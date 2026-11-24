@@ -1,17 +1,17 @@
 import type { Metadata } from "next";
-import { Inter, Oswald } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 
-const inter = Inter({
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700", "800"],
+const inter = localFont({
+  src: "./fonts/inter-latin-variable.woff2",
+  weight: "400 800",
   variable: "--font-body-var",
   display: "swap",
 });
 
-const oswald = Oswald({
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
+const oswald = localFont({
+  src: "./fonts/oswald-latin-variable.woff2",
+  weight: "400 700",
   variable: "--font-display-var",
   display: "swap",
 });
