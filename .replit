@@ -103,7 +103,7 @@ RESEND_FROM_EMAIL = "noreply@email.fittcoaching.ai"
 PORTAL_TENANT_ID = "00000000-0000-0000-0000-000000000001"
 
 [userenv.production]
-NEXT_PUBLIC_PORTAL_URL = "https://ballpark-app.replit.app"
+NEXT_PUBLIC_PORTAL_URL = "https://ih.fittcoaching.ai"
 EXPO_PUBLIC_PORTAL_URL = "https://ih.fittcoaching.ai"
 
 [userenv.development]
