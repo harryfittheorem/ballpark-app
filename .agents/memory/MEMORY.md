@@ -33,3 +33,5 @@
 - [Retention approval and evidence](retention-approval-evidence.md) — candidate policies are not approval; unknown prior segments stay unknown and late edits cannot rewrite closed periods.
 - [Coaching access policy](coaching-access-policy.md) — private lesson notes are author-only; no implicit GM or corporate readership.
 - [Supabase acceptance runtime](supabase-node-runtime.md) — Node clients need `ws`; browser QA needs correctly chunked cookies and in-process, test-session-only cleanup.
+- [Training Playbook performance](training-performance.md) — keep overview payload slim, heavy data on-demand; in-module nav is client-side via History API.
+- [Training uploads](training-uploads.md) — storage caps objects at 50 MB; training videos go to Mux, documents to the private bucket.

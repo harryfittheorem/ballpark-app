@@ -1,4 +1,5 @@
-import type { CourseContent, MigrationManifest, Question } from './types';
+import type { CourseContent, Lesson, MigrationManifest, Question } from './types';
+import { TRAINING_MIMES } from './formats';
 
 export class TrainingError extends Error {
   constructor(message: string, public status = 400) { super(message); }
@@ -7,84 +8,105 @@ export function requireValue(condition: unknown, message: string, status = 400):
   if (!condition) throw new TrainingError(message, status);
 }
 export function uuid(value: unknown): string {
-  requireValue(typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value), 'Invalid identifier');
+  requireValue(typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value), 'The link or item id is not valid. Reload the page and try again.');
   return value;
 }
-export function text(value: unknown, max = 500, required = false): string {
-  requireValue(typeof value === 'string', 'Expected text');
-  requireValue(value.length <= max && (!required || value.trim().length > 0), `Text must be ${required ? 'non-empty and ' : ''}at most ${max} characters`);
+export function text(value: unknown, max = 500, required = false, label = 'This field'): string {
+  if (value === undefined || value === null) value = '';
+  requireValue(typeof value === 'string', `${label} must be text.`);
+  requireValue(!required || value.trim().length > 0, `${label} can't be empty.`);
+  requireValue(value.length <= max, `${label} is too long (${value.length.toLocaleString('en-US')} characters). Shorten it to ${max.toLocaleString('en-US')} characters or fewer.`);
   return value.trim();
 }
-export function safeExternalUrl(value: unknown): string {
-  const s = text(value, 2000);
+export function safeExternalUrl(value: unknown, label = 'The link'): string {
+  const s = text(value, 2000, false, label);
   if (!s) return '';
   let url: URL;
-  try { url = new URL(s); } catch { throw new TrainingError('Enter a valid HTTPS URL'); }
-  requireValue(url.protocol === 'https:' && !url.username && !url.password, 'Only HTTPS links without credentials are accepted');
+  try { url = new URL(s); } catch { throw new TrainingError(`${label} "${s.slice(0, 80)}" isn't a valid web address. Paste the full link, starting with https://`); }
+  requireValue(url.protocol === 'https:', `${label} must start with https:// (secure link). "${s.slice(0, 80)}" isn't allowed.`);
+  requireValue(!url.username && !url.password, `${label} contains a username or password. Remove them from the link.`);
   return url.toString();
 }
+const quote = (s: unknown, fallback: string) => typeof s === 'string' && s.trim() ? `"${s.trim().slice(0, 60)}"` : fallback;
 export function validateCourse(value: unknown, publishing = false): CourseContent {
-  requireValue(value && typeof value === 'object', 'Course content is required');
+  requireValue(value && typeof value === 'object', 'The subject content is missing. Reload the page and try again.');
   const d = value as CourseContent;
-  const title = text(d.title, 180, true);
-  const description = text(d.description, 3000);
-  const category = text(d.category, 100, true);
-  requireValue(Array.isArray(d.lessons) && d.lessons.length <= 200, 'Use at most 200 lessons per course');
-  requireValue(!publishing || d.lessons.length > 0, 'Add at least one lesson before publishing');
+  const title = text(d.title, 180, true, 'Subject title (Settings)');
+  const description = text(d.description, 3000, false, 'Subject description (Settings)');
+  const category = text(d.category, 100, true, 'Subject category (Settings)');
+  requireValue(Array.isArray(d.lessons), 'The subject outline is missing. Reload the page and try again.');
+  requireValue(d.lessons.length <= 200, `This subject has ${d.lessons.length} steps. A subject can have at most 200 — split it into two subjects.`);
+  requireValue(!publishing || d.lessons.length > 0, 'Add at least one step before publishing.');
   const ids = new Set<string>();
-  const lessons = d.lessons.map(l => {
-    const id = text(l.id, 100, true);
-    requireValue(!ids.has(id), 'Lesson identifiers must be unique'); ids.add(id);
-    requireValue(['text','video','file','checklist'].includes(l.kind), 'Unknown lesson type');
-    const checklist = (l.checklist ?? []).map(c => text(c, 500, true));
-    requireValue(checklist.length <= 100, 'Use at most 100 checklist items');
-    const externalUrl = l.externalUrl ? safeExternalUrl(l.externalUrl) : '';
-    const body = text(l.body, 100000);
-    requireValue(!l.references || Array.isArray(l.references) && l.references.length <= 100, 'Invalid lesson references');
-    const references = l.references?.map(r => {
-      requireValue(['video','resource'].includes(r.kind) && ['linked','unavailable'].includes(r.status), 'Invalid reference type or state');
-      text(r.url,2000,true);
-      return {url:safeExternalUrl(r.url),kind:r.kind,label:text(r.label,500,true),status:r.status};
+  const lessons = d.lessons.map((l, i) => {
+    const where = `Step ${i + 1} ${quote(l.title, '(untitled)')}${l.section?.trim() ? ` in topic "${l.section.trim().slice(0, 60)}"` : ''}`;
+    const id = text(l.id, 100, true, `${where}: internal id`);
+    requireValue(!ids.has(id), `${where} is duplicated in the outline. Delete the copy and save again.`); ids.add(id);
+    requireValue(['text','video','file','checklist'].includes(l.kind), `${where} has an unknown step type "${String(l.kind)}".`);
+    requireValue(!l.checklist || Array.isArray(l.checklist), `${where}: checklist is invalid.`);
+    const checklist = (l.checklist ?? []).map((c, n) => text(c, 500, true, `${where}: checklist item ${n + 1}`));
+    requireValue(checklist.length <= 100, `${where} has ${checklist.length} checklist items; the limit is 100.`);
+    const externalUrl = l.externalUrl ? safeExternalUrl(l.externalUrl, `${where}: video link`) : '';
+    const body = text(l.body, 100000, false, `${where}: step content`);
+    requireValue(!l.references || Array.isArray(l.references) && l.references.length <= 100, `${where} has too many linked videos or resources (limit 100).`);
+    const references = l.references?.map((r, n) => {
+      requireValue(['video','resource'].includes(r.kind) && ['linked','unavailable'].includes(r.status), `${where}: linked item ${n + 1} has an unknown type.`);
+      return {url:safeExternalUrl(text(r.url,2000,true,`${where}: linked item ${n + 1} address`),`${where}: linked item ${n + 1}`),kind:r.kind,label:text(r.label,500,true,`${where}: linked item ${n + 1} name`),status:r.status};
     });
-    requireValue(!l.sourceWarnings || Array.isArray(l.sourceWarnings) && l.sourceWarnings.length <= 100, 'Invalid source warnings');
-    requireValue(!publishing || l.kind !== 'text' || body.length > 0, 'Text lessons need content');
-    requireValue(!publishing || !['video','file'].includes(l.kind) || l.assetId || externalUrl, 'Media lessons need an uploaded file or external link');
-    requireValue(!publishing || l.kind !== 'checklist' || checklist.length > 0, 'Checklist lessons need items');
-    return {id,title:text(l.title,180,true),section:text(l.section ?? '',180),kind:l.kind,body,
-      ...(l.assetId ? {assetId:uuid(l.assetId)} : {}),externalUrl,transcript:text(l.transcript ?? '',100000),
+    requireValue(!l.attachments || Array.isArray(l.attachments), `${where}: uploads list is invalid.`);
+    requireValue(!l.attachments || l.attachments.length <= 20, `${where} has ${l.attachments?.length} uploads. A step can hold at most 20 — move some into another step.`);
+    const attachments = l.attachments?.map(a => {
+      const name = quote(a?.filename, 'an uploaded file');
+      requireValue(a && typeof a === 'object' && Object.values(TRAINING_MIMES).includes(a.mime), `${where}: ${name} is a file type training can't show. Remove it and upload a video, PDF, Office document or image.`);
+      requireValue(typeof a.assetId === 'string' && /^[0-9a-f-]{36}$/i.test(a.assetId), `${where}: ${name} didn't finish uploading. Remove it and upload it again.`);
+      return {assetId:a.assetId,filename:text(a.filename,240,true,`${where}: file name`),mime:a.mime,...(Number.isInteger(a.size) ? {size:a.size} : {})};
+    });
+    requireValue(!l.sourceWarnings || Array.isArray(l.sourceWarnings) && l.sourceWarnings.length <= 100, `${where}: import notes are invalid.`);
+    const hasMedia = !!(attachments?.length || references?.length || l.assetId || externalUrl);
+    const stepTitle = text(l.title, 180, publishing, `${where}: step title`);
+    const section = text(l.section ?? '', 180, false, `${where}: topic name`);
+    requireValue(!publishing || l.kind !== 'text' || body.length > 0 || hasMedia, `${where} is empty. Add text, a video or a document before publishing.`);
+    requireValue(!publishing || !['video','file'].includes(l.kind) || hasMedia, `${where} needs an uploaded file or a video link before publishing.`);
+    requireValue(!publishing || l.kind !== 'checklist' || checklist.length > 0, `${where} is a checklist with no items. Add at least one item before publishing.`);
+    return {id,title:stepTitle,section,kind:l.kind,body,
+      ...(l.assetId ? {assetId:uuid(l.assetId)} : {}),externalUrl,transcript:text(l.transcript ?? '',100000,false,`${where}: transcript`),
       checklist,managerSignoff:l.managerSignoff === true,
       ...(references ? {references} : {}),
-      ...(l.sourceUrl ? {sourceUrl:safeExternalUrl(l.sourceUrl)} : {}),
-      ...(l.sectionId ? {sectionId:text(l.sectionId,100,true)} : {}),
+      ...(attachments?.length ? {attachments} : {}),
+      ...(l.sourceUrl ? {sourceUrl:safeExternalUrl(l.sourceUrl,`${where}: source link`)} : {}),
+      ...(l.sectionId ? {sectionId:text(l.sectionId,100,true,`${where}: topic id`)} : {}),
       ...(l.sourceNumber !== undefined ? {sourceNumber:l.sourceNumber} : {}),
-      ...(l.sourceWarnings ? {sourceWarnings:l.sourceWarnings.map(w=>text(w,3000))} : {})};
+      ...(l.sourceWarnings ? {sourceWarnings:l.sourceWarnings.map(w=>text(w,3000,false,`${where}: import note`))} : {})};
   });
-  requireValue(Array.isArray(d.questions) && d.questions.length <= 100, 'Use at most 100 questions');
+  requireValue(Array.isArray(d.questions), 'The test questions are missing. Reload the page and try again.');
+  requireValue(d.questions.length <= 100, `The test has ${d.questions.length} questions; the limit is 100.`);
   ids.clear();
-  const questions = d.questions.map(q => {
-    const id = text(q.id,100,true);
-    requireValue(!ids.has(id), 'Question identifiers must be unique'); ids.add(id);
-    requireValue(Array.isArray(q.options) && q.options.length >= 2 && q.options.length <= 10, 'Questions need 2–10 options');
-    const options = q.options.map(o => text(o,1000,true));
-    requireValue(Array.isArray(q.correct) && q.correct.length > 0 &&
-      q.correct.every(i => Number.isInteger(i) && i >= 0 && i < options.length) &&
-      new Set(q.correct).size === q.correct.length, 'Select valid correct answers');
-    return {id,prompt:text(q.prompt,3000,true),options,correct:[...q.correct].sort((a,b)=>a-b)};
+  const questions = d.questions.map((q, i) => {
+    const where = `Test question ${i + 1}${q.prompt?.trim() ? ` "${q.prompt.trim().slice(0, 60)}"` : ''}`;
+    const id = text(q.id,100,true,`${where}: internal id`);
+    requireValue(!ids.has(id), `${where} is duplicated. Delete the copy and save again.`); ids.add(id);
+    requireValue(Array.isArray(q.options) && q.options.length >= 2, `${where} needs at least 2 answer options.`);
+    requireValue(q.options.length <= 10, `${where} has ${q.options.length} answer options; the limit is 10.`);
+    const options = q.options.map((o, n) => text(o,1000,true,`${where}: answer ${n + 1}`));
+    requireValue(Array.isArray(q.correct) && q.correct.length > 0, `${where}: mark at least one answer as correct.`);
+    requireValue(q.correct.every(n => Number.isInteger(n) && n >= 0 && n < options.length) && new Set(q.correct).size === q.correct.length, `${where}: the correct answer points to an option that no longer exists. Re-select the correct answer.`);
+    return {id,prompt:text(q.prompt,3000,true,`${where}: question text`),options,correct:[...q.correct].sort((a,b)=>a-b)};
   });
-  requireValue(Number.isInteger(d.passingScore) && d.passingScore >= 1 && d.passingScore <= 100, 'Passing score must be 1–100');
-  requireValue(Number.isInteger(d.maxAttempts) && d.maxAttempts >= 1 && d.maxAttempts <= 100, 'Attempts must be 1–100');
-  requireValue(Array.isArray(d.audience) && d.audience.length > 0 && d.audience.every(r => ['owner','admin','coach','staff'].includes(r)), 'Choose at least one valid audience role');
-  requireValue(!d.reviewDate || /^\d{4}-\d{2}-\d{2}$/.test(d.reviewDate) && Number.isFinite(Date.parse(d.reviewDate)), 'Invalid review date');
+  requireValue(Number.isInteger(d.passingScore) && d.passingScore >= 1 && d.passingScore <= 100, `Passing score (Settings → Test) must be a whole number from 1 to 100${d.passingScore !== undefined ? `; it is "${d.passingScore}"` : ''}.`);
+  requireValue(Number.isInteger(d.maxAttempts) && d.maxAttempts >= 1 && d.maxAttempts <= 100, `Attempts allowed (Settings → Test) must be a whole number from 1 to 100${d.maxAttempts !== undefined ? `; it is "${d.maxAttempts}"` : ''}.`);
+  requireValue(Array.isArray(d.audience) && d.audience.length > 0, 'Choose at least one role under "Who can see this subject" in Settings.');
+  requireValue(d.audience.every(r => ['owner','admin','coach','staff'].includes(r)), 'Audience can only include owners, admins, coaches and staff. Re-select the roles in Settings.');
+  requireValue(!d.reviewDate || /^\d{4}-\d{2}-\d{2}$/.test(d.reviewDate) && Number.isFinite(Date.parse(d.reviewDate)), `Review date (Settings) "${d.reviewDate}" isn't a valid date. Pick it again or clear it.`);
   let sourceReview: CourseContent['sourceReview'];
   if(d.sourceReview) {
     const r=d.sourceReview;
-    requireValue(Array.isArray(r.warnings) && r.warnings.length<=100 && Array.isArray(r.tests) && r.tests.length<=20,'Invalid source review');
-    sourceReview={updated:text(r.updated,200),notes:text(r.notes,50000),warnings:r.warnings.map(w=>text(w,3000)),
-      tests:r.tests.map(t=>({title:text(t.title,500,true),body:text(t.body,100000,true)}))};
+    requireValue(Array.isArray(r.warnings) && r.warnings.length<=100 && Array.isArray(r.tests) && r.tests.length<=20,'The Trainual import notes on this subject are invalid. Reload the page and try again.');
+    sourceReview={updated:text(r.updated,200,false,'Import note date'),notes:text(r.notes,50000,false,'Import notes'),warnings:r.warnings.map(w=>text(w,3000,false,'Import warning')),
+      tests:r.tests.map((t,n)=>({title:text(t.title,500,true,`Imported test ${n + 1} title`),body:text(t.body,100000,true,`Imported test ${n + 1} text`)}))};
   }
   return {title,description,category,lessons,questions,passingScore:d.passingScore,maxAttempts:d.maxAttempts,
     ...(sourceReview ? {sourceReview} : {}),
-    audience:[...new Set(d.audience)],acknowledgment:text(d.acknowledgment,10000),reviewDate:d.reviewDate || null};
+    audience:[...new Set(d.audience)],acknowledgment:text(d.acknowledgment,10000,false,'Acknowledgment text (Settings)'),reviewDate:d.reviewDate || null};
 }
 export function gradeQuiz(questions: Question[], input: unknown) {
   requireValue(questions.length > 0, 'This course has no quiz');
@@ -133,6 +155,10 @@ export function validateManifest(value: unknown): MigrationManifest {
     if (h.evidence) text(h.evidence,20000);
   }
   return m;
+}
+/** Every private upload a lesson references. */
+export function lessonAssetIds(lesson: Lesson): string[] {
+  return [...(lesson.assetId ? [lesson.assetId] : []), ...(lesson.attachments ?? []).map(a => a.assetId)];
 }
 export function learnerContent(content: CourseContent): CourseContent {
   return {...content,questions:content.questions.map(({correct: _correct,...q}) => q as Question)};

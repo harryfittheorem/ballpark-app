@@ -1,4 +1,6 @@
 export type TrainingRole = 'owner' | 'admin' | 'coach';
+/** A privately stored upload (video, document, image or audio) shown inside a step. */
+export type LessonAttachment = { assetId: string; filename: string; mime: string; size?: number };
 export type Lesson = {
   id: string;
   title: string;
@@ -14,6 +16,7 @@ export type Lesson = {
   sourceNumber?: number;
   sectionId?: string;
   references?: { url: string; kind: 'video' | 'resource'; label: string; status: 'linked' | 'unavailable' }[];
+  attachments?: LessonAttachment[];
   sourceWarnings?: string[];
 };
 export type Question = {
@@ -42,6 +45,8 @@ export type Course = {
   published_version: number | null;
   archived: boolean;
   editors: string[];
+  /** Library-wide training order set by owners/admins (null = after ordered subjects). */
+  position: number | null;
   updated_at: string;
   created_at: string;
   created_by: string;
@@ -61,15 +66,24 @@ export type MigrationItem = { sourceId: string; title: string; kind: string; sta
 export type MigrationManifest = { format: 'ballpark-training-v1'; source: string; items: MigrationItem[]; sourceArchives?: { filename: string; sha256: string; content: string }[]; historicalRecords?: { sourceId: string; email: string; courseSourceId: string; completedAt: string; score?: number; evidence?: string }[] };
 export type MigrationBatch = { id: string; source: string; checksum: string; status: string; manifest: MigrationManifest; created_at: string; imported_at: string | null; rolled_back_at: string | null };
 export type TrainingAsset = { id: string; filename: string; mime: string; size: number; checksum: string | null; status: string; created_at: string };
+/** Lightweight course listing used by the overview; full content loads per course. */
+export type CourseCardContent = Pick<CourseContent, 'title' | 'description' | 'category' | 'reviewDate' | 'audience'> & {
+  topics: number; steps: number; reviewState: string;
+  /** Last-updated date (YYYY-MM-DD): Trainual's date for imports, otherwise the course's own. */
+  updatedOn: string;
+};
+export type CourseCard = Omit<Course, 'draft'> & { draft: CourseCardContent };
 export type TrainingOverview = {
   viewer: { id: string; role: TrainingRole; canManage: boolean };
-  courses: Course[];
+  courses: CourseCard[];
   assignments: Assignment[];
   people: TrainingPerson[];
   paths: LearningPath[];
-  batches: MigrationBatch[];
   assets: TrainingAsset[];
+  /** Completed step count for each of the viewer's own enrollments. */
+  completedSteps: Record<string, number>;
 };
+export type TrainingSearchIndex = { index: { id: string; text: string }[] };
 export const emptyCourse = (): CourseContent => ({
   title: '', description: '', category: 'Onboarding', lessons: [], questions: [],
   passingScore: 80, maxAttempts: 3, acknowledgment: '', audience: ['owner', 'admin', 'coach'], reviewDate: null,
@@ -78,7 +92,9 @@ export const emptyCourse = (): CourseContent => ({
 /**
  * Browser API contract (all errors: {error:string} with non-2xx status).
  *
- * GET /api/training -> TrainingOverview, filtered for learner access.
+ * GET /api/training -> TrainingOverview (course cards only), filtered for learner access.
+ * GET /api/training/search -> TrainingSearchIndex: lowercased full text of visible courses.
+ * GET /api/training/migrations -> {batches:MigrationBatch[]} (managers only).
  * GET /api/training/courses/:id -> {course, revisions:Revision[], assignment:Assignment|null,
  *   progress:Progress[], attempts:Attempt[], content:CourseContent}. ?assignmentId= selects enrollment.
  * POST /api/training/courses {draft:CourseContent} -> {id}

@@ -2,13 +2,9 @@ import type { CourseContent, Lesson } from '@/lib/training/types';
 import { FormattedText } from './FormattedText';
 import { safeUrl } from './media';
 import styles from './training.module.css';
+import { sourceReviewState } from '@/lib/training/review';
 
-export function sourceReviewState(content: CourseContent) {
-  const warnings = (content.sourceReview?.warnings.length || 0) + content.lessons.reduce((count, lesson) => count + (lesson.sourceWarnings?.length || 0) + (lesson.references?.filter(r => r.status === 'unavailable').length || 0), 0);
-  if (content.sourceReview?.tests.length) return 'Answer-key review required';
-  if (warnings) return 'Source review required';
-  return content.sourceReview ? 'Source imported · verify before publishing' : 'No source review recorded';
-}
+export { sourceReviewState };
 
 export function SourceReview({ content }: { content: CourseContent }) {
   const review = content.sourceReview;
@@ -24,11 +20,11 @@ export function SourceReview({ content }: { content: CourseContent }) {
 
 export function LessonSource({ lesson }: { lesson: Lesson }) {
   const url = safeUrl(lesson.sourceUrl);
-  if (!lesson.sourceUrl && lesson.sourceNumber === undefined && !lesson.sectionId && !lesson.sourceWarnings?.length) return null;
+  // Only imported (Trainual) steps carry source details; the internal topic id is never shown.
+  if (!lesson.sourceUrl && lesson.sourceNumber === undefined && !lesson.sourceWarnings?.length) return null;
   return <div className={`${styles.notice} ${styles.stack}`}>
     <div className={styles.sourceMeta}>
       {lesson.sourceNumber !== undefined && <span>Source step {lesson.sourceNumber}</span>}
-      {lesson.sectionId && <span>Source topic: {lesson.sectionId}</span>}
       {lesson.sourceUrl && (url ? <a className={styles.link} href={url} target="_blank" rel="noopener noreferrer">Open original source</a> : <span>Source URL unavailable or invalid</span>)}
     </div>
     {!!lesson.sourceWarnings?.length && <ul className="list-disc space-y-2 pl-5">{lesson.sourceWarnings.map((warning, i) => <li key={i}>{warning}</li>)}</ul>}
