@@ -143,12 +143,29 @@ The provider rehearsal also needs a confirmed **non-production backend
 configuration**. Initial schema checks used the representative private
 PostgreSQL rehearsal. A read-only follow-up after the coaching merge found
 the CRM and pilot tables already present in shared development Supabase, but
-**Frisco has no pilot configuration, no CRM connection binding and no active
-provider pilot**. This access-approval step did not run remote migrations.
+**Frisco has no pilot configuration, no provider connection binding and no active
+provider pilot**. The initial access-approval step did not run remote migrations.
 Table presence alone is not provider verification. Preview remains
 simulation-only even if its binding is mistakenly changed. Do not enable real
 transport by repurposing that preview, resetting shared development data or
 silently choosing another backend. Production remains outside this task.
+
+### Approved disconnected workspace initialization
+
+The creator subsequently approved initializing Frisco's normal CRM workspace
+without messaging. One missing configuration row was inserted idempotently
+from the canonical location, tenant and timezone, guarded by the existing
+owner role and location grant. No existing row was updated, and no role,
+grant, provider account, sender, credentials, webhook or dispatch policy was
+changed. The connection remains missing and workflows remain disabled.
+
+Fresh, temporary owner-session HTTP checks returned **200** from `/api/crm`
+on both the workspace and published site, with the Frisco workspace, no
+conversations and workflows disabled. Ungranted location requests were denied
+on both sites; an anonymous published-site request was also denied. Only the
+temporary verification session was revoked. These are authenticated API
+checks, not a new browser walkthrough or provider rehearsal. No publish was
+needed for this database-only initialization.
 
 ## Reproduce safely
 

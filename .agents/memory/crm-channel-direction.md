@@ -11,6 +11,9 @@ Each facility connects **its own Twilio account** and sender numbers. Parent-dir
 
 The approved one-location staff communications pilot is **Frisco Academy**. It is a staff-only staging rehearsal, not permission for family outreach, payment work or production rollout.
 
-**Why:** The creator approved Frisco Academy after supplying the pilot handoff; provider numbers, routing and contact-policy approvals are separate decisions.
+The creator also approved initializing Frisco's normal CRM as an empty,
+disconnected workspace, without messaging or enabled workflows.
+
+**Why:** The creator approved Frisco Academy after supplying the pilot handoff, then explicitly approved disconnected initialization; provider numbers, routing and contact-policy approvals are separate decisions.
 
 **How to apply:** Keep simulated, staging-verified and provider-verified evidence distinct. An approved owner operator does not establish non-owner front-desk access or authorize new role grants. Never treat synthetic fixture numbers or contact policies as live approvals.
