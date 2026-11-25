@@ -2425,6 +2425,108 @@ export type Database = {
           },
         ]
       }
+      kid_referral_tracking: {
+        Row: {
+          id: string
+          kid_id: string
+          referral_asked: boolean
+          referral_asked_at: string | null
+          referral_given: boolean
+          referral_given_at: string | null
+          tenant_id: string
+          updated_at: string
+          updated_by: string | null
+        }
+        Insert: {
+          id?: string
+          kid_id: string
+          referral_asked?: boolean
+          referral_asked_at?: string | null
+          referral_given?: boolean
+          referral_given_at?: string | null
+          tenant_id: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          id?: string
+          kid_id?: string
+          referral_asked?: boolean
+          referral_asked_at?: string | null
+          referral_given?: boolean
+          referral_given_at?: string | null
+          tenant_id?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "kid_referral_tracking_kid_id_fkey"
+            columns: ["kid_id"]
+            isOneToOne: false
+            referencedRelation: "kids"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "kid_referral_tracking_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      kid_review_tracking: {
+        Row: {
+          id: string
+          kid_id: string
+          review_asked: boolean
+          review_asked_at: string | null
+          review_left: boolean
+          review_left_at: string | null
+          tenant_id: string
+          updated_at: string
+          updated_by: string | null
+        }
+        Insert: {
+          id?: string
+          kid_id: string
+          review_asked?: boolean
+          review_asked_at?: string | null
+          review_left?: boolean
+          review_left_at?: string | null
+          tenant_id: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          id?: string
+          kid_id?: string
+          review_asked?: boolean
+          review_asked_at?: string | null
+          review_left?: boolean
+          review_left_at?: string | null
+          tenant_id?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "kid_review_tracking_kid_id_fkey"
+            columns: ["kid_id"]
+            isOneToOne: false
+            referencedRelation: "kids"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "kid_review_tracking_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       kid_swing_favorites: {
         Row: {
           created_at: string
@@ -2478,6 +2580,8 @@ export type Database = {
         Row: {
           age_group: string | null
           avatar_url: string | null
+          birthday: string | null
+          competition_level: string | null
           created_at: string
           current_streak_days: number
           date_of_birth: string | null
@@ -2488,11 +2592,14 @@ export type Database = {
           last_name: string | null
           points_balance: number
           primary_position: string | null
+          sport_type: string | null
           updated_at: string
         }
         Insert: {
           age_group?: string | null
           avatar_url?: string | null
+          birthday?: string | null
+          competition_level?: string | null
           created_at?: string
           current_streak_days?: number
           date_of_birth?: string | null
@@ -2503,11 +2610,14 @@ export type Database = {
           last_name?: string | null
           points_balance?: number
           primary_position?: string | null
+          sport_type?: string | null
           updated_at?: string
         }
         Update: {
           age_group?: string | null
           avatar_url?: string | null
+          birthday?: string | null
+          competition_level?: string | null
           created_at?: string
           current_streak_days?: number
           date_of_birth?: string | null
@@ -2518,6 +2628,7 @@ export type Database = {
           last_name?: string | null
           points_balance?: number
           primary_position?: string | null
+          sport_type?: string | null
           updated_at?: string
         }
         Relationships: [
@@ -2875,9 +2986,13 @@ export type Database = {
           cancel_at: string | null
           cancel_effective_at: string | null
           cancel_requested_at: string | null
+          cancellation_reason: string | null
           cancelled_at: string | null
+          competitor_name: string | null
           contract_url: string | null
           created_at: string
+          exit_interview_requested: boolean
+          exit_interview_requested_at: string | null
           expires_at: string | null
           family_id: string
           id: string
@@ -2902,6 +3017,9 @@ export type Database = {
           stripe_subscription_id: string | null
           tenant_id: string
           updated_at: string
+          waiver_authorized: boolean
+          waiver_authorized_at: string | null
+          waiver_authorized_by: string | null
           weekly_period_start: string | null
           weekly_sessions_used: number
         }
@@ -2911,9 +3029,13 @@ export type Database = {
           cancel_at?: string | null
           cancel_effective_at?: string | null
           cancel_requested_at?: string | null
+          cancellation_reason?: string | null
           cancelled_at?: string | null
+          competitor_name?: string | null
           contract_url?: string | null
           created_at?: string
+          exit_interview_requested?: boolean
+          exit_interview_requested_at?: string | null
           expires_at?: string | null
           family_id: string
           id?: string
@@ -2938,6 +3060,9 @@ export type Database = {
           stripe_subscription_id?: string | null
           tenant_id: string
           updated_at?: string
+          waiver_authorized?: boolean
+          waiver_authorized_at?: string | null
+          waiver_authorized_by?: string | null
           weekly_period_start?: string | null
           weekly_sessions_used?: number
         }
@@ -2947,9 +3072,13 @@ export type Database = {
           cancel_at?: string | null
           cancel_effective_at?: string | null
           cancel_requested_at?: string | null
+          cancellation_reason?: string | null
           cancelled_at?: string | null
+          competitor_name?: string | null
           contract_url?: string | null
           created_at?: string
+          exit_interview_requested?: boolean
+          exit_interview_requested_at?: string | null
           expires_at?: string | null
           family_id?: string
           id?: string
@@ -2974,6 +3103,9 @@ export type Database = {
           stripe_subscription_id?: string | null
           tenant_id?: string
           updated_at?: string
+          waiver_authorized?: boolean
+          waiver_authorized_at?: string | null
+          waiver_authorized_by?: string | null
           weekly_period_start?: string | null
           weekly_sessions_used?: number
         }
@@ -3129,6 +3261,62 @@ export type Database = {
           },
           {
             foreignKeyName: "orders_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      owner_notifications: {
+        Row: {
+          body: string
+          created_at: string
+          cta_href: string | null
+          cta_label: string | null
+          dismissed: boolean
+          dismissed_at: string | null
+          dismissed_by: string | null
+          expires_at: string | null
+          id: string
+          kind: string
+          severity: string
+          tenant_id: string
+          title: string
+        }
+        Insert: {
+          body: string
+          created_at?: string
+          cta_href?: string | null
+          cta_label?: string | null
+          dismissed?: boolean
+          dismissed_at?: string | null
+          dismissed_by?: string | null
+          expires_at?: string | null
+          id?: string
+          kind: string
+          severity?: string
+          tenant_id: string
+          title: string
+        }
+        Update: {
+          body?: string
+          created_at?: string
+          cta_href?: string | null
+          cta_label?: string | null
+          dismissed?: boolean
+          dismissed_at?: string | null
+          dismissed_by?: string | null
+          expires_at?: string | null
+          id?: string
+          kind?: string
+          severity?: string
+          tenant_id?: string
+          title?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "owner_notifications_tenant_id_fkey"
             columns: ["tenant_id"]
             isOneToOne: false
             referencedRelation: "tenants"
@@ -4093,61 +4281,58 @@ export type Database = {
       }
       self_reported_games: {
         Row: {
-          at_bats: number
+          at_bats: number | null
+          avg_exit_velo: number | null
           created_at: string
-          doubles: number
+          game_date: string
           hits: number | null
-          home_runs: number
+          home_runs: number | null
           id: string
           kid_id: string
-          notes: string
-          played_on: string
-          rbis: number
-          recorded_by: string
-          singles: number
+          notes: string | null
+          opponent: string | null
+          peak_exit_velo: number | null
+          rbi: number | null
+          reported_by: string | null
+          result: string | null
           source: string
-          strikeouts: number
           tenant_id: string
-          triples: number
-          walks: number
         }
         Insert: {
-          at_bats: number
+          at_bats?: number | null
+          avg_exit_velo?: number | null
           created_at?: string
-          doubles: number
+          game_date: string
           hits?: number | null
-          home_runs: number
+          home_runs?: number | null
           id?: string
           kid_id: string
-          notes?: string
-          played_on: string
-          rbis: number
-          recorded_by: string
-          singles: number
+          notes?: string | null
+          opponent?: string | null
+          peak_exit_velo?: number | null
+          rbi?: number | null
+          reported_by?: string | null
+          result?: string | null
           source?: string
-          strikeouts: number
           tenant_id: string
-          triples: number
-          walks: number
         }
         Update: {
-          at_bats?: number
+          at_bats?: number | null
+          avg_exit_velo?: number | null
           created_at?: string
-          doubles?: number
+          game_date?: string
           hits?: number | null
-          home_runs?: number
+          home_runs?: number | null
           id?: string
           kid_id?: string
-          notes?: string
-          played_on?: string
-          rbis?: number
-          recorded_by?: string
-          singles?: number
+          notes?: string | null
+          opponent?: string | null
+          peak_exit_velo?: number | null
+          rbi?: number | null
+          reported_by?: string | null
+          result?: string | null
           source?: string
-          strikeouts?: number
           tenant_id?: string
-          triples?: number
-          walks?: number
         }
         Relationships: [
           {
@@ -4593,6 +4778,7 @@ export type Database = {
           name: string
           royalty_config: Json
           slug: string
+          staff_access_config: Json | null
           stripe_account_id: string | null
           updated_at: string
         }
@@ -4605,6 +4791,7 @@ export type Database = {
           name: string
           royalty_config?: Json
           slug: string
+          staff_access_config?: Json | null
           stripe_account_id?: string | null
           updated_at?: string
         }
@@ -4617,6 +4804,7 @@ export type Database = {
           name?: string
           royalty_config?: Json
           slug?: string
+          staff_access_config?: Json | null
           stripe_account_id?: string | null
           updated_at?: string
         }
@@ -4629,7 +4817,11 @@ export type Database = {
           filename: string
           id: string
           mime: string
+          mux_asset_id: string | null
+          mux_playback_id: string | null
+          mux_upload_id: string | null
           path: string
+          provider: string
           size: number
           status: string
           tenant_id: string
@@ -4641,7 +4833,11 @@ export type Database = {
           filename: string
           id?: string
           mime: string
+          mux_asset_id?: string | null
+          mux_playback_id?: string | null
+          mux_upload_id?: string | null
           path: string
+          provider?: string
           size: number
           status?: string
           tenant_id: string
@@ -4653,7 +4849,11 @@ export type Database = {
           filename?: string
           id?: string
           mime?: string
+          mux_asset_id?: string | null
+          mux_playback_id?: string | null
+          mux_upload_id?: string | null
           path?: string
+          provider?: string
           size?: number
           status?: string
           tenant_id?: string
@@ -4827,6 +5027,7 @@ export type Database = {
           editors: string[]
           id: string
           import_batch_id: string | null
+          position: number | null
           published_version: number | null
           source_id: string | null
           tenant_id: string
@@ -4840,6 +5041,7 @@ export type Database = {
           editors?: string[]
           id?: string
           import_batch_id?: string | null
+          position?: number | null
           published_version?: number | null
           source_id?: string | null
           tenant_id: string
@@ -4853,6 +5055,7 @@ export type Database = {
           editors?: string[]
           id?: string
           import_batch_id?: string | null
+          position?: number | null
           published_version?: number | null
           source_id?: string | null
           tenant_id?: string
