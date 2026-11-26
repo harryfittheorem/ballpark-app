@@ -152,6 +152,12 @@ silently choosing another backend. Production remains outside this task.
 
 ### Approved disconnected workspace initialization
 
+**Later verification:** See [Frisco pilot verification and blockers](frisco-pilot-verification.md)
+for the November 25 follow-up. The current login now receives a global
+super-admin role without a tenant, and both fresh-session CRM API checks are
+denied. The successful checks below are historical, not current front-desk
+or provider acceptance. The disconnected workspace still exists.
+
 The creator subsequently approved initializing Frisco's normal CRM workspace
 without messaging. One missing configuration row was inserted idempotently
 from the canonical location, tenant and timezone, guarded by the existing

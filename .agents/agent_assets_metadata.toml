@@ -340,3 +340,17 @@ mtime_ms = 1795297678261
 storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/db114817-2220-4851-824d-85223ace5a9c/161afffb-fc7d-460b-8b26-cf4e2fbb19b4"
 storage_version_token = "1795297679218002"
 content_type = "text/html"
+
+[[outputs]]
+id = "M6otQbVgR3VVB0j146IhS"
+uri = "file://generated-artifacts/frisco-pilot-verification.html"
+type = "html"
+title = "Frisco CRM pilot — verification results and blockers"
+description = "Current access diagnosis, 32 passing isolated tests, per-exercise provider status, and exact operator inputs still required."
+logical_id = "2ded568b-0430-4493-b571-02f0c98b97c5"
+content_hash = "sha256:c891736d6d5eefae4731ff30325c51ba1c6f4b536d6ce03bede683f71d08cab3"
+size = 6502
+mtime_ms = 1795657175710
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/2ded568b-0430-4493-b571-02f0c98b97c5/c54cdfa8-a718-4674-ae3c-982cd681494b"
+storage_version_token = "1795657199404349"
+content_type = "text/html"
