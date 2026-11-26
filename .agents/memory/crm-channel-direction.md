@@ -5,15 +5,16 @@ description: Approved independent facility Twilio ownership; live outreach and e
 
 Each facility connects **its own Twilio account** and sender numbers. Parent-directed communication stays inside native Clubhouse; HighLevel is not the runtime. The creator selected **Google Workspace or Gmail** for CRM email.
 
-The creator selected an **existing Facebook Page** for Meta lead intake and **Anthropic** for AI drafts.
-
-**Why:** The creator explicitly selected these providers while resolving the seven-phase CRM authorization gates.
-
-**How to apply:** Do not implicitly substitute OpenAI or treat the signed local Meta adapter as real Page authorization. Platform application registration, account authorization and live acceptance remain separate from the provider choice.
-
 **Why:** The uploaded implementation handoff explicitly settled independent facility-owned accounts after the earlier connector-only proposal.
 
 **How to apply:** Do not substitute centrally managed subaccounts, a shared sender or fallback credentials. Buying numbers, live connections, real family outreach and autonomous voice require separate approval. Build Gmail as location-owned UI authorization, not a shared workspace mailbox. The creator chose an existing Google project, not a new dedicated project. Project identity, OAuth registration, requested scopes and actual mailbox authorization remain separate gates.
+
+## Anthropic account and Meta scope
+The creator selected **their own Anthropic API account**, an **existing Meta developer app**, and an **existing Facebook Page**. Clearwater's Page is **metadata only for now**.
+
+**Why:** The creator explicitly selected these authorization options and limited the Page's staging scope.
+
+**How to apply:** Do not implicitly substitute OpenAI or treat the signed local Meta adapter as real Page authorization. Do not create a new Meta app, import Clearwater leads, subscribe callbacks or route that Page to Frisco under metadata-only approval. Account credentials, application identity and real-provider acceptance remain separate gates.
 
 ## Separate Google client and private credential handling
 The creator approved a separate Clubhouse staging web OAuth client in the existing Google project. Leave the existing application client, its redirects and shared branding unchanged; shared consent/audience changes require a separate decision.

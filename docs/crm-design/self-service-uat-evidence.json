@@ -104,13 +104,15 @@
     "mailbox": "Google Workspace or Gmail",
     "lead_source": "existing Facebook Page",
     "page_candidate": "https://www.facebook.com/infinitehittingclearwater",
-    "page_location_gate": "Clearwater candidate has not been mapped to the Frisco pilot; no subscriptions, lead reads or routing",
+    "meta_app_choice": "existing developer app; app ID/ownership not yet supplied or verified",
+    "page_location_gate": "creator selected metadata-only; no subscriptions, lead reads or routing to Frisco are approved",
+    "runtime_meta_gate": "development configured metadata-only; real Meta lead receiver returned 503 as expected; actual Page metadata access not yet verified",
     "model": "Anthropic",
     "anthropic_contract_sources": [
       "https://platform.claude.com/docs/en/api/messages/create",
       "https://platform.claude.com/docs/en/models/overview"
     ],
-    "anthropic_account_authorization": "not_provisioned",
+    "anthropic_account_authorization": "creator approved own API account; secure key provisioning pending",
     "approved_staff_email_pair": "provided by creator; not duplicated in evidence"
   },
   "real_provider_acceptance": {
@@ -133,8 +135,8 @@
     "Old exposed Google secret revocation is not independently verified",
     "Approved real location-owned Twilio account authorized through UI",
     "Approved dedicated staging sender and second distinct staff/callback handset",
-    "Meta developer app ownership/authorization, Page/form access, approved staging location mapping and real retrieval",
-    "Anthropic account authorization/provisioning and a real bounded synthetic-only model request",
+    "Existing Meta developer app identity/ownership and Page metadata access; actual lead intake is not approved under metadata-only scope",
+    "Secure provisioning of creator-approved Anthropic API account and a real bounded synthetic-only model request",
     "Supervised real-provider and physical-handset acceptance",
     "Detailed reliability audit artifacts were not present in the checkout"
   ],
