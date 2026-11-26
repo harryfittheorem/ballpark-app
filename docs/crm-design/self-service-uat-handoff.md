@@ -2,7 +2,7 @@
 
 **Status: partial staging delivery, not final UAT-ready or production-ready.**
 
-The native seven-phase staging functionality remains available. This delivery adds a location-scoped Twilio connection wizard and connects its encrypted credential store to the existing staff-only worker and signed callback handler. It does **not** turn test adapters into real Gmail, Meta or model integrations.
+The native seven-phase staging functionality remains available. This delivery adds a location-scoped Twilio connection wizard, a separate Gmail OAuth/correspondence UI, and an Anthropic adapter restricted to synthetic context. Their actual provider acceptance is distinct from passing tests with doubles. Meta remains a signed local adapter, not a real Page connection.
 
 ## What a location manager can now do in the application
 
@@ -18,6 +18,19 @@ The native seven-phase staging functionality remains available. This delivery ad
 
 Credentials are encrypted server-side and are not returned by the API or kept in browser storage. Disconnect retains encrypted credentials for signed STOP and pending receipt processing; it does not revoke the Twilio token or restore previous provider routes. Do not bind a number carrying customer traffic.
 
+### Gmail: UI-only staff rehearsal
+
+1. Open `/crm-staging/login` in a **full browser tab**, not the embedded preview, with the securely supplied fixture manager account. Google does not permit embedded sign-in. Open **Contacts → Gmail staff rehearsal**. Normal production activation remains blocked.
+2. Enter the approved location mailbox and a **different approved staff correspondent**; map that address to the exact readable synthetic thread. The two staff email addresses supplied by the creator are approved for rehearsal, not family campaigns.
+3. Record staff-only consent and contact-policy approval; set hours/cap. Both facility and recipient timezones, STOP and a shared native SMS/email attempt budget are enforced.
+4. Choose **Authorize with Google**, select the exact expected mailbox, and approve the requested read/send scopes. Existing Google project consent/audience settings were not changed; a provider denial is a blocked acceptance result, not an application success.
+5. Back in Contacts, choose sync to retrieve at most ten recent approved-correspondent messages since connection approval. No historical mailbox import, attachment processing or HTML rendering is claimed.
+6. Review an inbound message in its exact thread, write a draft, and review recipient/thread/subject/body before explicitly confirming a real staff email. Gmail **accepted** is never labelled delivered or read.
+7. An unknown/attempting result blocks new replies. Reconcile checks the existing RFC message identity and Google thread; it never resends, and absence of evidence remains unknown.
+8. Disconnect stops this location immediately while preserving evidence, including uncertain attempts. Reconciliation can use retained grants after local disconnect. The separate revoke action requests Google grant revocation; its result is explicit. Google revocation may affect this same mailbox at other Clubhouse locations using the application.
+
+Platform client identifiers and the replacement secret are provisioned for development; no per-location environment edits are required. The private staging migration was applied without resetting its history. Real Google account consent and a real email exchange have **not** yet been demonstrated.
+
 ## Seven-phase implementation and evidence
 
 | Area | Available staging functionality | Evidence level | Not certified |
@@ -28,7 +41,7 @@ Credentials are encrypted server-side and are not returned by the API or kept in
 | 4. Workflow runtime | Versioned publication, simulation, waits, pause/reentry protections and cancellation gates | Isolated integration; no provider campaign dispatched | Unattended real outreach and equivalence with every GoHighLevel workflow feature |
 | 5. Booking and lifecycle | Native final-slot race, booking reconciliation, no-show/rebooking, stopped stale sales follow-up, internal reevaluation rules | Isolated PostgreSQL integration | Physical staff/provider booking walkthrough against real phones |
 | 6. Business / corporate | Cohorts, counts, permissioned exports, location-scoped corporate proposals | Isolated integration | Production reporting completeness or an approved retention-policy change |
-| 7. Recovery / import / email | GHL dry-run/apply/replay/rollback and bounded mailbox test adapter | Isolated integration | Actual Google authorization, Gmail synchronization/reply, provider revocation and real email threading |
+| 7. Recovery / import / email | GHL dry-run/apply/replay/rollback, bounded mailbox test adapter, separate real-path Gmail authorization/sync/reply/revocation UI | Isolated integration with Google HTTP doubles; authenticated desktop/phone form walkthrough | Actual Google consent, real Gmail synchronization/reply, provider revocation and real email threading |
 
 The workspace exposes **ten tabs** covering these seven implementation phases; phase count is not a tab count.
 
@@ -46,11 +59,11 @@ The workspace exposes **ten tabs** covering these seven implementation phases; p
 | Native booking cancels stale follow-up; STOP/tenant/guardian protections | Passed, isolated suite/legacy integration | Real staffed acceptance remains pending |
 | Portal production build and focused lint | Passed | No production publication performed |
 | Desktop/phone connection form | Walkthrough found one default-number state defect; fixed by removing the contradictory state reset | Initial walkthrough used browser-only POST doubles; see browser notes below |
-| Gmail provider choice | Google Workspace / Gmail selected; Cloud access checked, Gmail API enabled and separate Clubhouse staging web client created | Secure replacement-secret provisioning, Google consent/scopes, application integration and real mailbox acceptance remain **incomplete/unverified** |
-| Meta provider | Signed local adapter only | Real page/form authorization and retrieval remain blocked |
-| Real model | Manual/deterministic fallback retained, no invented booking/price | Model authorization and real-model acceptance remain blocked |
+| Gmail provider choice | Gmail API enabled, separate staging client registered, replacement secret stored securely; UI and durable lifecycle tested with doubles | Actual mailbox OAuth consent/scopes, identity/token acceptance and real email exchange remain **unverified**; old exposed secret revocation is not independently confirmed |
+| Meta provider | Creator selected existing Facebook Page; candidate is `https://www.facebook.com/infinitehittingclearwater`; signed local adapter remains | Meta app ownership/authorization, Page/form access and staging location mapping remain blocked; no Clearwater traffic was routed to Frisco |
+| Real model | Creator selected Anthropic; synthetic-only adapter added, bounded context/output and failures tested | Account authorization and a real model call remain blocked; no silent OpenAI or simulated fallback for a failed staging model call |
 
-**Real Twilio provider acceptance rows passed in this delivery: none.** The passing transport tests used controlled HTTP doubles; no real SMS, call, email, account grant, number purchase or external routing change was made.
+**Real Twilio provider acceptance rows passed in this delivery: none.** No real SMS, call, email, mailbox grant, number purchase, lead import or external routing change was made. The approved Google API/client-registration steps are real platform setup, not mailbox acceptance.
 
 ### Browser notes
 
@@ -58,21 +71,24 @@ The manager signed in through the staging login form; the real connections GET s
 
 The displayed first number was initially cleared from component state after authorization, requiring re-selection. The second state reset was removed. Additional review corrected loopback callback generation to use the proxied development domain and added distinct synthetic operator display names. These focused fixes received source/type/build checks; the entire browser walkthrough was not repeated.
 
+A focused follow-up with the same tester verified the new Gmail form at 1440px/390px: real authenticated GET reported platform ready and no linked mailbox; intercepted connect POST included both approvals, exact thread, numeric hours/cap and staff-only consent. Google navigation was blocked before any provider request. Connected/unknown/reply-review states were browser mocks only. No overflow; real-send and revoke confirmations behaved correctly; cleanup left the real server disconnected and signed out. A duplicate blocker-count label found in the mock state was replaced with “Replies blocked”; no second full browser pass was run.
+
 ## Exact outstanding inputs and work
 
 ### Operator / organization inputs
 
 - The **existing Google Cloud project has been accessed**. With approval, Gmail API was enabled and a separate Clubhouse staging web client created; the existing application client and shared branding were not changed.
-- The new unused client secret appeared in an automatic browser capture and must not be used. A private replacement-secret handoff was completed, but handback alone does not verify rotation/revocation. Secure replacement-secret provisioning is pending. Never paste passwords, MFA codes or secrets into chat.
+- The original new client secret appeared in an automatic browser capture and must not be used. A private replacement-secret handoff completed and the replacement was submitted securely; old-secret rotation/revocation is not independently verified. Never paste passwords, MFA codes or secrets into chat.
 - Authorize the location-owned Twilio account through the application and select its approved dedicated staging number. The account previously named by the operator is not proof of authorization.
 - Supply a **second distinct approved staff handset** and confirm callback ownership, trial verified-recipient restrictions, messaging registration and the approved contact window/cap.
 - Have staff perform the physical inbound/reply/call/missed-call/STOP actions during a supervised rehearsal. The agent cannot manufacture handset evidence.
-- Real Meta and model authorization, and any operating policies still requiring approval, must be resolved separately before activating those capabilities.
+- Meta is now selected as the supplied existing Facebook Page, and the model provider is Anthropic. The Meta developer app/authorization and Anthropic account authorization remain outstanding. The candidate Page is Clearwater while the approved staff-phone pilot is Frisco; do not subscribe or route live Page traffic to Frisco without explicit location approval.
 
 ### Engineering work still blocking full-product UAT
 
-- Complete Google OAuth consent/scope approval and secure platform-credential provisioning. Gmail protocol helpers, a staging handler and a new Gmail panel have been drafted; five offline protocol tests, focused typecheck and lint passed. These are not yet a linked, transaction-tested application journey. Wire the routes/panel, apply only the private staging migration, and verify nonce replay/session binding, role isolation, refresh/revocation, exact staff threads, contact windows/caps, STOP, persistence and unknown-send reconciliation before real mailbox acceptance. The currently exposed mailbox remains **only a test adapter**.
-- Complete actual Meta authorization/retrieval and real-model acceptance; their present UI states correctly remain blocked.
+- Complete actual Google mailbox consent and real staff synchronization/reply/revocation acceptance. Route wiring, UI, private migration, durable nonce/session/replay controls, encrypted refresh, location/role gates, exact staff threads, local windows, shared SMS/email caps, STOP and unknown reconciliation passed offline checks. Real authorization may expose provider consent/audience/verification requirements that were deliberately not altered in the shared project.
+- Complete Meta app ownership/authorization and approved location mapping before implementing/testing Page-specific live onboarding. The existing signed test adapter is not real Graph API retrieval or Page OAuth.
+- Provision approved Anthropic account access and run bounded synthetic-only acceptance. The adapter uses the current official Messages API contract and `claude-sonnet-5-5`; no real model request has been made. Actual provider conversations are rejected before model dispatch, and manual work remains available on error.
 - Complete all real-provider acceptance rows above, with account/number/handset evidence. Passing local tests is not a substitute.
 - Apply reviewed migrations and provision platform-wide worker/encryption configuration only to an explicitly approved release target. The new migration was applied **only to private local rehearsal databases**. Location administrators must not be asked to run SQL, scripts or environment edits.
 - Reconcile the detailed reliability-audit artifacts when available in this checkout. The audit task's record was read, but its reported audit directory was absent; this handoff does not claim its full defect register was reviewed.
@@ -85,11 +101,12 @@ Tests reset only their named disposable profiles. Never reset `staging`.
 
 ```text
 node --test portal/tests/crm-connections.test.cjs
+node --test portal/tests/crm-google-mail.test.cjs portal/tests/crm-gmail.test.cjs portal/tests/crm-anthropic.test.cjs
 node --test portal/tests/crm-suite.test.cjs portal/tests/crm-pilot.test.cjs portal/tests/crm-context.test.cjs
 CRM_REHEARSAL_PROFILE=regression node --test portal/tests/crm.test.cjs
 npm --prefix portal run build
 ```
 
-Final focused connection checks: 12 passing Node test results, including the enclosing test. The unchanged suite/pilot/context tests and legacy journey also passed during this delivery. Build output is isolated in `.next-build`, not the active `.next` preview directory.
+Final focused connection checks: 12 passing Node results including its enclosing test. Gmail protocol: five passed. Gmail durable lifecycle: six nested checks and its container passed, including actual native SMS dispatch held by the shared email-attempt cap. Anthropic: three offline checks passed. Suite/pilot/context checks and the 18-result legacy journey passed. The new cross-channel test initially assumed send itself dispatched and then lacked explicit disposable-profile pilot setup; those test fixtures were corrected, without changing application behavior to satisfy the assertion. Build output is isolated in `.next-build`, not the active `.next` preview directory.
 
 See `portal/tests/crm-connections.test.cjs` for provider-double provenance and the unchanged earlier suite evidence in `docs/crm-design/overnight-evidence.json`. No external-provider row is inferred from that historical evidence.

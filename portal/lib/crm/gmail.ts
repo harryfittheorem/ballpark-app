@@ -6,7 +6,7 @@ import { applicationOrigin } from './connections';
 import { openCredential, sealCredential, vaultReady } from './credentialVault';
 import {
   exchangeGoogleCode, fetchStaffMessage, googleMailboxProfile, GoogleMailError,
-  listStaffMessageIds, newGoogleAuthorization, reconcileStaffReply, refreshGoogleGrant, sendStaffReply, staffEmail, staffReplyEnvelope,
+  listStaffMessageIds, newGoogleAuthorization, reconcileStaffReply, refreshGoogleGrant, revokeGoogleGrant, sendStaffReply, staffEmail, staffReplyEnvelope,
   type GoogleMailConfig, type GoogleMailGrant, type GoogleMailMessage,
 } from './googleMail';
 
@@ -59,8 +59,8 @@ function browserHash(request: Request) {
   if (!cookie) fail('Staff sign-in required');
   return hash(cookie);
 }
-async function currentGrant(ctx: CRMContext, location: string, row: Mailbox, config: GoogleMailConfig, request: typeof fetch, lease: string) {
-  if (row.info.state !== 'connected' || !row.encrypted_grant) fail('Reconnect this location’s approved Google mailbox.');
+async function currentGrant(ctx: CRMContext, location: string, row: Mailbox, config: GoogleMailConfig, request: typeof fetch, lease: string, reconcileOnly=false) {
+  if ((!reconcileOnly && row.info.state !== 'connected') || !row.encrypted_grant) fail('Reconnect this location’s approved Google mailbox.');
   let grant = JSON.parse(await openCredential(row.encrypted_grant!,scope(ctx,location,row.epoch),true)) as GoogleMailGrant;
   if (grant.expires_at < Date.now()+60000) {
     try {
@@ -119,7 +119,7 @@ export function gmailHandlers(resolve: (request: Request) => Promise<CRMContext>
       if (raw.length>16000) fail('Mailbox request is too large');
       const body = JSON.parse(raw);
       let row = await mailbox(location);
-      if (['connect','disconnect'].includes(body.action) && !canManage) fail('Connection manager permission required');
+      if (['connect','disconnect','revoke'].includes(body.action) && !canManage) fail('Connection manager permission required');
       if (body.action === 'connect') {
         if (!Number.isInteger(body.revision) || body.revision !== (row?.revision || 0)) fail('Mailbox changed. Refresh before continuing.');
         const expected = staffEmail(body.mailbox_email), approval = typeof body.approval === 'string' ? body.approval.trim() : '';
@@ -207,17 +207,23 @@ export function gmailHandlers(resolve: (request: Request) => Promise<CRMContext>
             WHERE id='${id}' AND location_id='${location}' AND epoch='${row!.epoch}' AND status IN ('attempting','unknown');`);
           if (!attempt) fail('No current uncertain reply was found. Refresh status.');
           const record=await localSQL(`SELECT data FROM crm_suite_records WHERE id='${attempt.message_id}' AND location_id='${location}';`);
-          const grant=await currentGrant(ctx,location,row!,getConfig(callback),requestGoogle,lease);
+          const grant=await currentGrant(ctx,location,row!,getConfig(callback),requestGoogle,lease,true);
           const found=await reconcileStaffReply(grant.access_token,attempt.rfc_message_id,record.google_message.thread_id,requestGoogle);
           const reconciled=found?'accepted':'unknown';
           await localSQL(`UPDATE crm_google_send_attempts SET status=${text(reconciled)},provider_id=${text(found)} WHERE id='${id}';
             UPDATE crm_suite_records SET data=data||jsonb_build_object('status',${text(reconciled)}),updated_at=now()
             WHERE location_id='${location}' AND kind='email' AND external_key=${text('gmail-out:'+id)}; SELECT true;`);
-        } else if (body.action === 'disconnect') {
+        } else if (['disconnect','revoke'].includes(body.action)) {
           if (body.confirm_disconnect!==true || body.revision!==row!.revision) fail('Review and confirm disconnect for the current mailbox revision.');
-          if (await pending(location)) fail('Reconcile uncertain sends before disconnecting. Disconnect will not resend them.');
           await localSQL(`UPDATE crm_google_mailboxes SET revision=revision+1,info=info||'{"state":"disconnected","error":"CRM access is disconnected. Google consent is retained; remove the application in your Google account to revoke provider access."}'
             WHERE location_id='${location}';DELETE FROM crm_google_oauth_states WHERE location_id='${location}';SELECT true;`);
+          if (body.action==='revoke') {
+            const grant=row!.encrypted_grant ? JSON.parse(await openCredential(row!.encrypted_grant,scope(ctx,location,row!.epoch),true)) as GoogleMailGrant : null;
+            const revoked=!!grant && await revokeGoogleGrant(grant.refresh_token,requestGoogle);
+            await localSQL(`UPDATE crm_google_mailboxes SET encrypted_grant=${revoked?'NULL':'encrypted_grant'},
+              info=info||${literal({error:revoked?'Google confirmed application grant revocation. Prior send evidence is retained.':'CRM access is disconnected, but Google revocation is unconfirmed. Retry revocation or remove access in Google; never resend uncertain replies.'})}
+              WHERE location_id='${location}'; SELECT true;`);
+          }
         } else fail('Unsupported mailbox action');
       }
       return Response.json(await status(ctx,location,canManage,callback,getConfig),{headers:{'Cache-Control':'no-store'}});

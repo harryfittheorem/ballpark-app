@@ -8,6 +8,7 @@ import { Card } from "@/components/ui/Card";
 import { Input, Select, TextArea } from "@/components/ui/Input";
 import "./crm.css";
 import CRMPilotPanel from "./CRMPilotPanel";
+import CRMGmailPanel from "./CRMGmailPanel";
 import CRMSuitePanel from "./CRMSuitePanel";
 import type { SuiteView } from "@/lib/crm/suite-types";
 
@@ -255,6 +256,7 @@ export default function CRMWorkspace({ preview = false, initialLocation, initial
       </header>
       {preview && <div className="crm-preview" role="status"><b>Isolated staging records</b><span>Simulation by default · real staff-only transport requires explicit connection approval · no production rollout</span></div>}
       {locationId && <CRMPilotPanel key={`${preview}:${locationId}`} locationId={locationId} preview={preview} />}
+      {locationId && view === "contacts" && <CRMGmailPanel key={`gmail:${preview}:${locationId}`} locationId={locationId} preview={preview} />}
       <nav className="crm-nav" aria-label="CRM sections">{VIEWS.map((item) => <button key={item.id} aria-current={view === item.id ? "page" : undefined} onClick={() => { setView(item.id); setMobileThread(false); }}>{item.label}</button>)}</nav>
       {loadError && <div className="crm-error" role="alert" style={{ marginBottom: 14 }}>Latest refresh failed: {loadError} <button className="crm-btn quiet" onClick={() => void reload()}>Retry</button></div>}
       {actionFeedback}

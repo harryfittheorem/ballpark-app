@@ -189,3 +189,11 @@ export async function reconcileStaffReply(access: string, rfcId: string, threadI
   const headers=Array.isArray(payload?.headers) ? payload.headers.filter(h=>h.name?.toLowerCase()==='message-id') : [];
   return found.id===id && found.threadId===thread && headers.length===1 && headers[0].value===target ? id : null;
 }
+export async function revokeGoogleGrant(refreshToken: string, request: Transport = fetch) {
+  try {
+    const response=await request('https://oauth2.googleapis.com/revoke',{method:'POST',redirect:'error',
+      signal:AbortSignal.timeout(15000),headers:{'Content-Type':'application/x-www-form-urlencoded'},
+      body:new URLSearchParams({token:refreshToken})});
+    return response.status===200;
+  } catch { return false; }
+}

@@ -5,6 +5,12 @@ description: Approved independent facility Twilio ownership; live outreach and e
 
 Each facility connects **its own Twilio account** and sender numbers. Parent-directed communication stays inside native Clubhouse; HighLevel is not the runtime. The creator selected **Google Workspace or Gmail** for CRM email.
 
+The creator selected an **existing Facebook Page** for Meta lead intake and **Anthropic** for AI drafts.
+
+**Why:** The creator explicitly selected these providers while resolving the seven-phase CRM authorization gates.
+
+**How to apply:** Do not implicitly substitute OpenAI or treat the signed local Meta adapter as real Page authorization. Platform application registration, account authorization and live acceptance remain separate from the provider choice.
+
 **Why:** The uploaded implementation handoff explicitly settled independent facility-owned accounts after the earlier connector-only proposal.
 
 **How to apply:** Do not substitute centrally managed subaccounts, a shared sender or fallback credentials. Buying numbers, live connections, real family outreach and autonomous voice require separate approval. Build Gmail as location-owned UI authorization, not a shared workspace mailbox. The creator chose an existing Google project, not a new dedicated project. Project identity, OAuth registration, requested scopes and actual mailbox authorization remain separate gates.
@@ -24,6 +30,12 @@ disconnected workspace, without messaging or enabled workflows.
 **Why:** The creator approved Frisco Academy after supplying the pilot handoff, then explicitly approved disconnected initialization; provider numbers, routing and contact-policy approvals are separate decisions.
 
 **How to apply:** Keep simulated, staging-verified and provider-verified evidence distinct. An approved owner operator does not establish non-owner front-desk access or authorize new role grants. Never treat synthetic fixture numbers or contact policies as live approvals.
+
+Queued work is not a provider attempt. A delivery-policy denial must preserve manual review/recovery rather than make queue creation itself fail.
+
+**Why:** Staff need to retain editable work while transport, contact limits or permissions block dispatch; confusing queue acceptance with delivery encourages unsafe fixes and misleading evidence.
+
+**How to apply:** Check suppression and contact caps at the actual dispatch boundary, and report queued, held, attempted, accepted and delivered separately.
 
 For Frisco's staff pilot, the creator named **Fit theorem** as the intended
 Twilio account.

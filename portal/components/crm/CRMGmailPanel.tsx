@@ -8,7 +8,7 @@ type Props = { locationId: string; preview: boolean };
 type ActionError = { error?: string };
 type Mapping = { email: string; thread_id: string };
 type ReplyReview = { message: GmailMessage; text: string };
-type Action = "connect" | "sync" | "reply" | "reconcile" | "disconnect";
+type Action = "connect" | "sync" | "reply" | "reconcile" | "disconnect" | "revoke";
 type GmailPolicy = { start_hour: number; end_hour: number; daily_cap: number; approval: string };
 type GmailStatusWithPolicy = GmailStatus & { policy?: GmailPolicy };
 
@@ -76,6 +76,9 @@ export default function CRMGmailPanel({ locationId, preview }: Props) {
       }
       const status = result as GmailStatusWithPolicy;
       setData(status);
+      if (new URLSearchParams(window.location.search).get("gmail") === "authorization_failed") {
+        setActionError("Google authorization did not complete. Reconnect with the approved mailbox; no email was read or sent.");
+      }
       if (status.policy) {
         setStartHour(String(status.policy.start_hour));
         setEndHour(String(status.policy.end_hour));
@@ -201,6 +204,7 @@ export default function CRMGmailPanel({ locationId, preview }: Props) {
       revision: data.revision,
       mailbox_email: mailboxEmail.trim(),
       links: approvedLinks,
+      approval: approval.trim(),
       confirm_staff_only: true,
       policy: {
         start_hour: policyStart,
@@ -383,7 +387,7 @@ export default function CRMGmailPanel({ locationId, preview }: Props) {
         {hasUnresolved && <section className="crm-gmail-attempts" aria-labelledby="crm-gmail-attempts-title">
           <div className="crm-gmail-section-title">
             <div><span className="crm-gmail-step">DELIVERY EVIDENCE</span><h3 id="crm-gmail-attempts-title">Needs reconciliation</h3></div>
-            <span className="crm-gmail-pill unknown">{unresolvedAttempts.length + unresolvedMessages.length} blocking</span>
+            <span className="crm-gmail-pill unknown">Replies blocked</span>
           </div>
           <p>Unknown or attempting sends block additional replies. Reconcile checks the existing attempt only; it never resends. Gmail acceptance does not mean delivered.</p>
           {unresolvedAttempts.map(attempt => <article className="crm-gmail-attempt-row" key={attempt.id}>
@@ -420,13 +424,16 @@ export default function CRMGmailPanel({ locationId, preview }: Props) {
           })}
         </section>}
 
-        {canManage && isConnected && <section className="crm-gmail-disconnect" aria-labelledby="crm-gmail-disconnect-title">
+        {canManage && data.mailbox && <section className="crm-gmail-disconnect" aria-labelledby="crm-gmail-disconnect-title">
           <div><span className="crm-gmail-step">MAINTENANCE</span><h3 id="crm-gmail-disconnect-title">Disconnect mailbox</h3>
-            <p>Disconnecting removes this location’s Gmail connection. Existing Google consent may still need to be revoked from the Google account.</p></div>
+            <p>Disconnect stops only this location. Revoking Google access can also disconnect this same mailbox at other Clubhouse locations using this application. Existing messages and uncertain-send evidence are retained.</p></div>
           <label className="crm-gmail-check"><input type="checkbox" checked={disconnectConsent} onChange={event => setDisconnectConsent(event.target.checked)} />
-            I understand the existing provider consent may remain active until revoked separately.</label>
+            I understand local disconnect versus mailbox-wide Google revocation, and want to perform the selected action.</label>
           <button className="crm-btn warn" type="button" disabled={!disconnectConsent || !!busyAction} onClick={() => void postAction("disconnect", { revision: data.revision, confirm_disconnect: true })}>
             {busyAction === "disconnect" ? "Disconnecting…" : "Disconnect Gmail"}
+          </button>
+          <button className="crm-btn warn" type="button" disabled={!disconnectConsent || !!busyAction} onClick={() => void postAction("revoke", { revision: data.revision, confirm_disconnect: true })}>
+            {busyAction === "revoke" ? "Revoking…" : "Disconnect and revoke Google access"}
           </button>
         </section>}
 

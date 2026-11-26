@@ -110,6 +110,9 @@ EXPO_PUBLIC_PORTAL_URL = "https://ih.fittcoaching.ai"
 EXPO_PUBLIC_PORTAL_URL = "https://4799229d-16d5-4596-8bee-aa8967d74d38-00-jk387h4icuwo-ej9sks4f.riker.replit.dev"
 CRM_GOOGLE_CLIENT_ID = "72203888911-c3qu5nndp4r7e4boek15mmvggedug4an.apps.googleusercontent.com"
 CRM_GOOGLE_PROJECT_NUMBER = "72203888911"
+CRM_MODEL_NAME = "claude-sonnet-5-5"
+CRM_MODEL_PROVIDER = "anthropic"
+CRM_MODEL_STAGING_ENABLED = "synthetic-only"
 
 [postMerge]
 path = "scripts/post-merge.sh"

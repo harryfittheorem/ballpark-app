@@ -10,15 +10,15 @@
     "existing_client_and_branding": "unchanged",
     "new_secret": "appeared in automatic capture; must not be used",
     "private_rotation_handoff": "returned; rotation and old-secret revocation are not independently verified",
-    "replacement_secret_provisioning": "pending secure form",
-    "new_gmail_protocol_checks": "five offline tests, focused typecheck and lint passed",
-    "gmail_handler_panel": "drafted, not yet wired or transaction-tested",
+    "replacement_secret_provisioning": "provided through secure form; value not read or printed",
+    "new_gmail_protocol_checks": "five protocol checks and six durable lifecycle checks plus their container passed with provider doubles",
+    "gmail_handler_panel": "wired in Contacts; private staging migration applied without reset; authenticated desktop/phone follow-up passed with browser-intercepted POST",
     "real_mailbox_read_or_send": false
   },
   "targets": {
     "application": "Portal dev, port 5000",
     "durable_fixture": "private PostgreSQL staging profile, preserved without reset",
-    "automated_tests": "disposable connections-acceptance, acceptance, pilot-acceptance and regression profiles",
+    "automated_tests": "disposable gmail-acceptance, connections-acceptance, acceptance, pilot-acceptance and regression profiles",
     "shared_database_migrations_applied": false,
     "production_changed": false
   },
@@ -31,9 +31,16 @@
     },
     {
       "command": "node --test portal/tests/crm-connections.test.cjs portal/tests/crm-suite.test.cjs portal/tests/crm-pilot.test.cjs portal/tests/crm-context.test.cjs",
-      "result": "passed_before_final_focused_fixes",
-      "test_results_including_containers": 41,
-      "note": "Final focused connection checks were subsequently expanded to 12 and passed; other three files were unchanged."
+      "result": "passed_with_current_gmail_migration",
+      "test_results_including_containers": 43,
+      "note": "All four files passed in the combined run; a new Gmail cap-test fixture then needed correction and passed its focused rerun."
+    },
+    {
+      "command": "node --test portal/tests/crm-google-mail.test.cjs portal/tests/crm-gmail.test.cjs portal/tests/crm-anthropic.test.cjs",
+      "result": "all_files_passed_across_combined_and_focused_runs",
+      "test_results_including_containers": 15,
+      "provider": "Google and Anthropic HTTP doubles; no real mailbox or model calls",
+      "test_fixture_correction": "Cross-channel assertion now tests dispatch, not queue creation, and explicitly configures only its disposable pilot fixture"
     },
     {
       "command": "CRM_REHEARSAL_PROFILE=regression node --test portal/tests/crm.test.cjs",
@@ -75,6 +82,37 @@
       {"id": "cdr7t5", "description": "Signed out"}
     ]
   },
+  "gmail_browser_followup": {
+    "tester": "same persistent tester as initial walkthrough",
+    "widths": [1440,390],
+    "real_get": "200; platform_ready true; disconnected; no mailbox or correspondence",
+    "connect_post": "intercepted, not forwarded; validated top-level approval, policy approval, numeric hours/cap, exact thread and staff-only consent",
+    "google_navigation": "blocked before provider request",
+    "layout": "no page-wide overflow or clipped controls",
+    "mock_only": ["connected state","unknown attempt controls","reconcile no-resend controls","real-send review dialog","disconnect/revoke confirmation"],
+    "minor_fix": "Changed duplicate blocker-count label to Replies blocked; source/build verification, no second full browser pass",
+    "cleanup": "real server still disconnected; no provider writes; signed out",
+    "screenshots": [
+      {"id":"yx1w71","description":"Real disconnected desktop form"},
+      {"id":"3f7hld","description":"Real disconnected phone form"},
+      {"id":"igo3uk","description":"Mock unknown-state controls"},
+      {"id":"qb7ong","description":"Mock real-send review, nothing sent"},
+      {"id":"7wn4aq","description":"Signed out"}
+    ]
+  },
+  "selected_providers": {
+    "mailbox": "Google Workspace or Gmail",
+    "lead_source": "existing Facebook Page",
+    "page_candidate": "https://www.facebook.com/infinitehittingclearwater",
+    "page_location_gate": "Clearwater candidate has not been mapped to the Frisco pilot; no subscriptions, lead reads or routing",
+    "model": "Anthropic",
+    "anthropic_contract_sources": [
+      "https://platform.claude.com/docs/en/api/messages/create",
+      "https://platform.claude.com/docs/en/models/overview"
+    ],
+    "anthropic_account_authorization": "not_provisioned",
+    "approved_staff_email_pair": "provided by creator; not duplicated in evidence"
+  },
   "real_provider_acceptance": {
     "twilio_account_authorized": "not_run",
     "dedicated_sender_routing_changed": "not_run",
@@ -85,17 +123,18 @@
     "physical_handset_booking_journey": "blocked",
     "real_queued_followup_cancellation": "blocked",
     "real_stop": "blocked",
-    "gmail": "not_implemented_live_test_adapter_only",
+    "gmail": "real_path_implemented_and_doubled; actual Google consent and correspondence not verified",
     "meta": "local_adapter_only",
-    "model": "not_verified",
+    "model": "Anthropic adapter implemented and doubled; account access and real request not verified",
     "real_outreach_performed": false
   },
   "blockers": [
-    "Separate Google staging client created and Gmail API enabled; replacement-secret provisioning and consent/scope acceptance remain pending",
-    "New Gmail protocol, handler and panel still require route integration and full transaction/role/recovery tests before real acceptance",
+    "Actual Google mailbox OAuth consent, provider scopes/audience acceptance and real staff email exchange remain unverified",
+    "Old exposed Google secret revocation is not independently verified",
     "Approved real location-owned Twilio account authorized through UI",
     "Approved dedicated staging sender and second distinct staff/callback handset",
-    "Real Meta authorization/retrieval and model authorization/acceptance",
+    "Meta developer app ownership/authorization, Page/form access, approved staging location mapping and real retrieval",
+    "Anthropic account authorization/provisioning and a real bounded synthetic-only model request",
     "Supervised real-provider and physical-handset acceptance",
     "Detailed reliability audit artifacts were not present in the checkout"
   ],
