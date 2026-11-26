@@ -13,6 +13,52 @@ shared CRM record was changed during this verification.
 
 ## Current access diagnosis
 
+### Follow-up: nominated front-desk operator
+
+The creator subsequently designated `admin@infinitehitting.com` for the
+front-desk rehearsal, named **Fit theorem** as the intended Twilio account,
+and approved one staff phone (ending **5847**). No sender was identified;
+the creator requested help finding it. A distinct second handset is still
+needed for the staff-first voice bridge. These inputs were not silently
+installed as a complete contact policy or provider configuration.
+
+Read-only canonical permission checks and a fresh, temporary session confirmed:
+
+- The nominated login exists and receives **owner**, not admin, with the
+  expected tenant claim. An email's name does not establish its role.
+- The login has **no explicit Frisco staff-location grant**.
+- Both `/api/crm?location_id=<Frisco>` and `/api/crm/pilot?location_id=<Frisco>`
+  returned **403, Location not authorized**, on the workspace and published site.
+- Only the temporary verification session was revoked. No grant, role,
+  password, or existing session was changed.
+
+This identifies an exact missing grant for the newly nominated operator,
+but does not establish which login/session produced the original browser
+split. Approval is still needed to add Frisco access while retaining the
+account's existing owner role, or to choose a different account with the
+intended limited staff permissions.
+
+The connected Twilio account lookup returned **401, code 70004
+(Unauthorized)**. The connection recovery check reports an API-key connection
+without an inline reconnect flow. Account ownership and number inventory
+therefore remain **unverified**; connection status alone is insufficient.
+The integration's key/permissions must be checked through Integrations, not
+posted in chat. No message or call was attempted.
+
+To find a sender, open the Twilio Console under the intended account and
+inspect **Phone Numbers → Manage → Active numbers**. An existing number must
+be dedicated to staging and approved for SMS and voice; leave any live
+inbox's webhooks and routing unchanged. If none is available, the account
+owner can use **Buy a Number**, filter for United States, SMS and Voice,
+review charges and regulatory requirements, and separately approve purchase.
+US local application-to-person SMS requires A2P 10DLC registration; owning
+a number alone does not establish messaging readiness.
+
+References: [Twilio number search and purchase](https://help.twilio.com/articles/223135247-How-to-search-for-phone-numbers),
+[Twilio error 70004](https://www.twilio.com/docs/api/errors/70004).
+
+### Original owner-login check
+
 Fresh temporary authentication for the previously approved owner login issued
 `app_role=super_admin` and **no tenant claim**. Both the workspace and published
 site returned:
@@ -51,9 +97,9 @@ and does not establish usable front-desk access. It demonstrates that missing
 pilot setup alone does not currently produce a permission exception when
 tenant-owner claims and the grant match.
 
-## Front-desk access
+## Front-desk access at initial verification
 
-There is exactly one Frisco staff-location grant, belonging to the previously
+At initial verification there was exactly one Frisco staff-location grant, belonging to the previously
 approved owner login. Its current canonical role is global super-admin.
 No distinct front-desk login is designated in the pilot configuration (there
 is no configuration row). Neither the previous owner walkthrough nor a
@@ -110,12 +156,14 @@ substitute for these missing verifications.
 
 ## Exact operator inputs and next verification
 
-1. Identify the front-desk login and approve its tenant-scoped role and exact
-   Frisco grant if missing. Retain existing global privileges unless explicitly
+1. Approve the nominated front-desk login's missing Frisco grant while
+   retaining its current owner role, or choose an existing limited staff
+   account. Retain the original owner's global privileges unless explicitly
    instructed otherwise.
-2. Identify Frisco's approved Twilio account, dedicated staging sender,
-   receiving staff test phone, and distinct staff callback handset. Their
-   approval is not present in the current configuration or supplied handoff.
+2. Verify the nominated Fit theorem Twilio account after resolving the
+   account-lookup authorization error. Identify a dedicated staging sender
+   and a distinct callback handset in addition to the one approved staff
+   phone. These approvals are not yet installed in a pilot configuration.
 3. Approve the staging callback URL and routing. Do not repoint a live inbox.
    Provision the location-owned provider credential securely; never paste it
    into a document or chat.

@@ -17,3 +17,10 @@ disconnected workspace, without messaging or enabled workflows.
 **Why:** The creator approved Frisco Academy after supplying the pilot handoff, then explicitly approved disconnected initialization; provider numbers, routing and contact-policy approvals are separate decisions.
 
 **How to apply:** Keep simulated, staging-verified and provider-verified evidence distinct. An approved owner operator does not establish non-owner front-desk access or authorize new role grants. Never treat synthetic fixture numbers or contact policies as live approvals.
+
+For Frisco's staff pilot, the creator named **Fit theorem** as the intended
+Twilio account.
+
+**Why:** The creator supplied that account name when identifying the pilot participants.
+
+**How to apply:** Verify that account's association and staging sender before binding it; the name alone does not authorize shared production routing.
