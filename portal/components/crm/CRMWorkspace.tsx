@@ -253,8 +253,8 @@ export default function CRMWorkspace({ preview = false, initialLocation, initial
           {!preview && locations.length > 1 ? <Select aria-label="Select facility" value={locationId} onChange={(event) => updateLocation(event.target.value)} className="!min-h-[44px] !w-auto !py-2">{locations.map((loc) => <option key={loc.id} value={loc.id}>{loc.name}</option>)}</Select> : <span className="crm-pill soft">{state?.location.name}</span>}
         </div>
       </header>
-      {preview && <div className="crm-preview" role="status"><b>Isolated rehearsal</b><span>Practice only · no family contacted · no production records changed</span></div>}
-      {locationId && <CRMPilotPanel locationId={locationId} preview={preview} />}
+      {preview && <div className="crm-preview" role="status"><b>Isolated staging records</b><span>Simulation by default · real staff-only transport requires explicit connection approval · no production rollout</span></div>}
+      {locationId && <CRMPilotPanel key={`${preview}:${locationId}`} locationId={locationId} preview={preview} />}
       <nav className="crm-nav" aria-label="CRM sections">{VIEWS.map((item) => <button key={item.id} aria-current={view === item.id ? "page" : undefined} onClick={() => { setView(item.id); setMobileThread(false); }}>{item.label}</button>)}</nav>
       {loadError && <div className="crm-error" role="alert" style={{ marginBottom: 14 }}>Latest refresh failed: {loadError} <button className="crm-btn quiet" onClick={() => void reload()}>Retry</button></div>}
       {actionFeedback}

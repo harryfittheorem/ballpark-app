@@ -3,7 +3,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { assertUUID, literal, localSQL, previewReady, rehearsalBase } from './local';
 
-type Binding = { location_id: string; account_sid: string; sender: string; credential_ref: string; connection: string; webhook_url: string | null };
+type Binding = { location_id: string; tenant_id: string; account_sid: string; sender: string; credential_ref: string; connection: string; webhook_url: string | null };
 export function twilioSignature(url: string, params: URLSearchParams, secret: string) {
   let input = url;
   for (const key of [...new Set(params.keys())].sort()) for (const value of [...new Set(params.getAll(key))].sort()) input += key + value;
@@ -28,7 +28,7 @@ async function bindingFor(account: string, preview: boolean): Promise<Binding | 
   }
   const { createServiceClient } = await import('../supabase/serviceClient');
   const { data, error } = await createServiceClient().from('crm_locations')
-    .select('location_id,account_sid,sender,credential_ref,connection,webhook_url').eq('account_sid', account).maybeSingle();
+    .select('location_id,tenant_id,account_sid,sender,credential_ref,connection,webhook_url').eq('account_sid', account).maybeSingle();
   if (error) throw new Error('Provider connection lookup unavailable');
   return data;
 }
@@ -41,7 +41,9 @@ export async function processProviderRequest(req: Request, preview = false) {
   if (!binding) return Response.json({ error: 'Unknown location binding' }, { status: 403 });
   const query = new URL(req.url).searchParams;
   const attempt = query.get('dispatch_id'), leg = query.get('leg');
-  let canonical = preview ? 'https://crm.synthetic.invalid/api/crm/provider?preview=1' : binding.webhook_url;
+  const synthetic = preview && binding.account_sid.startsWith('AC_SYNTH_');
+  let canonical = synthetic ? 'https://crm.synthetic.invalid/api/crm/provider?preview=1' : binding.webhook_url;
+  if (!attempt && [...query.keys()].some(key => key !== (preview ? 'preview' : ''))) return Response.json({ error: 'Invalid inbound callback scope' }, { status: 403 });
   if (attempt) {
     try { assertUUID(attempt); } catch { return Response.json({ error: 'Invalid dispatch' }, { status: 403 }); }
     if (!['sms','staff','recipient'].includes(leg || '') || !canonical ||
@@ -53,8 +55,10 @@ export async function processProviderRequest(req: Request, preview = false) {
     signedURL.searchParams.set('leg', leg!);
     canonical = signedURL.toString();
   }
-  const secret = preview && binding.account_sid.startsWith('AC_SYNTH_') ? await localSigner()
-    : /^CRM_TWILIO_[A-Z0-9_]+$/.test(binding.credential_ref) ? process.env[binding.credential_ref] : undefined;
+  const secret = synthetic ? await localSigner()
+    : binding.credential_ref === 'CRM_TWILIO_VAULT'
+      ? (await (await import('./connections')).connectionCredential(binding.location_id, binding.tenant_id, preview, true)).token
+      : /^CRM_TWILIO_[A-Z0-9_]+$/.test(binding.credential_ref) ? process.env[binding.credential_ref] : undefined;
   if (!canonical || !secret || !signatureValid(canonical, form, req.headers.get('x-twilio-signature') || '', secret)) return Response.json({ error: 'Invalid provider signature' }, { status: 403 });
   const isInbound = !attempt && (form.has('Body') || form.get('Direction') === 'inbound');
   const facility = isInbound ? form.get('To') : form.get('From');
@@ -86,7 +90,7 @@ export async function processProviderRequest(req: Request, preview = false) {
         if (error) throw new Error('Provider evidence rejected');
         evidence = data;
       }
-      return isInbound && !preview
+      return isInbound && !synthetic
         ? new Response('<Response/>', { headers: { 'Content-Type': 'text/xml' } })
         : Response.json(evidence);
     } catch { return Response.json({ error: 'Provider pilot evidence rejected' }, { status: 403 }); }

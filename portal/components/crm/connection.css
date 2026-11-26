@@ -1,0 +1,88 @@
+.clubhouse-crm .crm-connection-panel {
+  margin: 14px 0;
+  overflow: hidden;
+  border: 1px solid var(--crm-line);
+  border-radius: 16px;
+  background: linear-gradient(135deg, rgba(241, 229, 173, .055), transparent 45%), var(--crm-panel);
+}
+.clubhouse-crm .crm-connection-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 20px;
+  border-bottom: 1px solid var(--crm-line);
+}
+.clubhouse-crm .crm-connection-head h2 { margin: 4px 0 0; font: 500 23px var(--font-display), sans-serif; }
+.clubhouse-crm .crm-connection-head p { margin: 7px 0 0; color: var(--crm-muted); font-size: 12px; line-height: 1.55; max-width: 720px; }
+.clubhouse-crm .crm-connection-body { padding: 18px 20px 22px; }
+.clubhouse-crm .crm-connection-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 13px; }
+.clubhouse-crm .crm-connection-section {
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid rgba(241, 229, 173, .13);
+  border-radius: 12px;
+  background: rgba(10, 10, 9, .2);
+}
+.clubhouse-crm .crm-connection-section.wide { grid-column: 1 / -1; }
+.clubhouse-crm .crm-connection-section h3 { margin: 0 0 10px; font: 500 17px var(--font-display), sans-serif; }
+.clubhouse-crm .crm-connection-section > p { margin: 7px 0; color: var(--crm-muted); font-size: 12px; line-height: 1.55; }
+.clubhouse-crm .crm-connection-form { display: grid; gap: 12px; }
+.clubhouse-crm .crm-connection-form label { display: grid; gap: 6px; color: var(--crm-cream); font-size: 12px; font-weight: 650; }
+.clubhouse-crm .crm-connection-form input,
+.clubhouse-crm .crm-connection-form select,
+.clubhouse-crm .crm-connection-form textarea,
+.clubhouse-crm .crm-readonly {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 46px;
+  padding: 10px 12px;
+  border: 1px solid rgba(241, 229, 173, .22);
+  border-radius: 9px;
+  background: #171716;
+  color: var(--crm-cream);
+  font: 13px/1.45 var(--font-body), sans-serif;
+}
+.clubhouse-crm .crm-connection-form textarea { min-height: 94px; resize: vertical; }
+.clubhouse-crm .crm-connection-form input:focus,
+.clubhouse-crm .crm-connection-form select:focus,
+.clubhouse-crm .crm-connection-form textarea:focus,
+.clubhouse-crm .crm-readonly:focus { outline: 2px solid rgba(241, 229, 173, .72); outline-offset: 2px; }
+.clubhouse-crm .crm-readonly { overflow-wrap: anywhere; color: #d4cda9; }
+.clubhouse-crm .crm-connection-form input::placeholder,
+.clubhouse-crm .crm-connection-form textarea::placeholder { color: #827e75; }
+.clubhouse-crm .crm-connection-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.clubhouse-crm .crm-connection-note {
+  padding: 12px 14px;
+  border: 1px solid rgba(241, 229, 173, .18);
+  border-radius: 10px;
+  color: #d6cfb9;
+  background: rgba(241, 229, 173, .045);
+  font-size: 12px;
+  line-height: 1.55;
+}
+.clubhouse-crm .crm-connection-note.warning { border-color: rgba(232, 167, 71, .45); color: #efc77f; background: rgba(232, 167, 71, .08); }
+.clubhouse-crm .crm-connection-checks { display: grid; gap: 8px; margin: 12px 0; }
+.clubhouse-crm .crm-connection-checks label { display: flex; align-items: flex-start; gap: 10px; min-height: 44px; color: var(--crm-cream); font-size: 12px; line-height: 1.5; cursor: pointer; }
+.clubhouse-crm .crm-connection-checks input { flex: 0 0 20px; width: 20px; height: 20px; margin: 2px 0 0; accent-color: #d7c783; }
+.clubhouse-crm .crm-number-preview { display: grid; gap: 9px; margin-top: 12px; }
+.clubhouse-crm .crm-number-preview article { padding: 12px; border: 1px solid rgba(241, 229, 173, .12); border-radius: 9px; background: rgba(255,255,255,.018); }
+.clubhouse-crm .crm-number-preview strong { display: block; font-size: 13px; overflow-wrap: anywhere; }
+.clubhouse-crm .crm-number-preview dl { display: grid; grid-template-columns: minmax(95px, .35fr) 1fr; gap: 5px 10px; margin: 9px 0 0; font-size: 11px; }
+.clubhouse-crm .crm-number-preview dt { color: var(--crm-muted); }
+.clubhouse-crm .crm-number-preview dd { margin: 0; overflow-wrap: anywhere; }
+.clubhouse-crm .crm-blocked-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; margin-top: 10px; }
+.clubhouse-crm .crm-blocked-row { padding: 11px; border: 1px solid rgba(241, 229, 173, .12); border-radius: 9px; }
+.clubhouse-crm .crm-blocked-row strong { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; }
+.clubhouse-crm .crm-blocked-row p { margin: 6px 0 0; color: var(--crm-muted); font-size: 11px; line-height: 1.5; }
+.clubhouse-crm .crm-connection-inline { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.clubhouse-crm .crm-connection-status { display: inline-flex; align-items: center; min-height: 26px; padding: 0 10px; border-radius: 20px; color: var(--crm-gold); background: rgba(241, 229, 173, .09); font-size: 11px; text-transform: capitalize; }
+.clubhouse-crm .crm-connection-loading { min-height: 120px; margin: 18px; }
+@media (max-width: 720px) {
+  .clubhouse-crm .crm-connection-head { padding: 16px; flex-direction: column; }
+  .clubhouse-crm .crm-connection-body { padding: 12px; }
+  .clubhouse-crm .crm-connection-grid { grid-template-columns: 1fr; }
+  .clubhouse-crm .crm-connection-section.wide { grid-column: auto; }
+  .clubhouse-crm .crm-blocked-list { grid-template-columns: 1fr; }
+  .clubhouse-crm .crm-connection-actions > button { flex: 1 1 100%; }
+}

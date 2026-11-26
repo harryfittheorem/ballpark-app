@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Preview-only persistent outbox recovery; never opens a network provider.
+"""Isolated staging outbox recovery; simulation is the default.
+Real transport requires an explicitly UI-bound, approved staff-only location.
 Run after crm-preview.py. Re-running/restarting does not replay accepted actions.
 """
 import json
@@ -53,8 +54,11 @@ def execute(command):
 while True:
     try:
         enabled = preview.sql(f"SELECT connection='simulated' FROM crm_locations WHERE location_id='{LOCATION}';").strip()
-        if enabled != 't' and not preview.sql(f"SELECT account_sid LIKE 'AC_SYNTH_%' FROM crm_locations WHERE location_id='{LOCATION}';").strip() == 't':
-            raise RuntimeError('Worker requires isolated simulated binding')
+        real_staging = preview.sql(f"""SELECT EXISTS(SELECT 1 FROM crm_channel_connections c JOIN crm_locations l USING(location_id)
+          WHERE c.location_id='{LOCATION}' AND c.info->>'state'='routed' AND l.connection='rehearsal'
+          AND l.credential_ref='CRM_TWILIO_VAULT');""").strip() == 't'
+        if enabled != 't' and not real_staging and not preview.sql(f"SELECT account_sid LIKE 'AC_SYNTH_%' FROM crm_locations WHERE location_id='{LOCATION}';").strip() == 't':
+            raise RuntimeError('Worker requires an approved isolated binding')
         # One action identity per minute; a process restart reuses it.
         execute({'kind':'tick','key':f'worker:tick:{int(time.time()//60)}'})
         preview.sql(f"SET request.jwt.claims='{CLAIMS}'; SET ROLE authenticated; SELECT crm_reevaluate('{LOCATION}',NULL);")

@@ -35,7 +35,9 @@ export function safeNumber(row: Record<string, unknown>, account: string): CRMNu
     sms_url: text('sms_url'), voice_url: text('voice_url'), sms_method: text('sms_method'), voice_method: text('voice_method'),
     sms_application_sid: text('sms_application_sid'), voice_application_sid: text('voice_application_sid'), trunk_sid: text('trunk_sid') };
 }
-export async function inspectTwilio(credentials: TwilioCredentials, request?: TwilioRequest) {
+export async function inspectTwilio(credentials: TwilioCredentials, request?: TwilioRequest): Promise<{
+  account_name: string; account_type: string; account_status: string; numbers: CRMNumber[]; registration: string;
+}> {
   const account = await twilioRequest(credentials, '.json', undefined, request);
   if (account.sid !== credentials.account || account.status !== 'active') throw new Error('Selected Twilio account is not active or does not match');
   const numbers = await twilioRequest(credentials, '/IncomingPhoneNumbers.json?PageSize=1000', undefined, request);
@@ -46,7 +48,13 @@ export async function inspectTwilio(credentials: TwilioCredentials, request?: Tw
     registration: 'Not certified by connection. US local A2P 10DLC / toll-free verification, trial verified-recipient restrictions and account permissions must be satisfied. No number is purchased by Clubhouse.' };
 }
 export function routingFingerprint(number: CRMNumber) {
-  return createHash('sha256').update(JSON.stringify(number)).digest('hex');
+  // JSONB reorders object keys. Fingerprint routing values in a fixed order,
+  // not serialization order, so persisted previews compare consistently.
+  return createHash('sha256').update(JSON.stringify([
+    number.sid, number.phone, number.sms, number.voice,
+    number.sms_url, number.voice_url, number.sms_method, number.voice_method,
+    number.sms_application_sid, number.voice_application_sid, number.trunk_sid,
+  ])).digest('hex');
 }
 export async function routeTwilioNumber(credentials: TwilioCredentials, sid: string, fingerprint: string, callback: string, request?: TwilioRequest) {
   if (!pn.test(sid)) throw new Error('Select a number from the verified inventory');

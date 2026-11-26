@@ -48,7 +48,7 @@ export function pilotClaimProblem(claim: PilotClaim, enabled: boolean): string |
   try {
     const callback = new URL(claim.callback_url);
     if (callback.protocol !== 'https:' || callback.username || callback.password ||
-        callback.hash || callback.search || !callback.pathname.endsWith('/api/crm/provider')) {
+        callback.hash || (callback.search && callback.search !== '?preview=1') || !callback.pathname.endsWith('/api/crm/provider')) {
       return 'Approved canonical HTTPS callback URL required';
     }
   } catch { return 'Approved canonical HTTPS callback URL required'; }

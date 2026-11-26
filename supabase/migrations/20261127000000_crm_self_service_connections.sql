@@ -1,6 +1,6 @@
 -- Prepared for explicit target approval; staging applies only to private fixtures.
 BEGIN;
-CREATE TABLE public.crm_channel_connections (
+CREATE TABLE IF NOT EXISTS public.crm_channel_connections (
  location_id uuid PRIMARY KEY REFERENCES crm_locations(location_id),
  tenant_id uuid NOT NULL REFERENCES tenants(id),
  revision integer NOT NULL DEFAULT 1 CHECK(revision>0),
@@ -12,7 +12,7 @@ ALTER TABLE crm_channel_connections ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON crm_channel_connections FROM PUBLIC,anon,authenticated;
 GRANT ALL ON crm_channel_connections TO service_role;
 
-CREATE FUNCTION public.crm_connection_operators(p_location uuid) RETURNS jsonb
+CREATE OR REPLACE FUNCTION public.crm_connection_operators(p_location uuid) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=public,pg_temp AS $$
 DECLARE result jsonb;
 BEGIN
@@ -29,19 +29,22 @@ END; $$;
 REVOKE ALL ON FUNCTION crm_connection_operators(uuid) FROM PUBLIC,anon;
 GRANT EXECUTE ON FUNCTION crm_connection_operators(uuid) TO authenticated;
 
-CREATE FUNCTION public.crm_connection_setup(p_location uuid,p_binding jsonb,p_config jsonb) RETURNS jsonb
+CREATE OR REPLACE FUNCTION public.crm_connection_setup(p_location uuid,p_binding jsonb,p_config jsonb) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,pg_temp AS $$
 DECLARE l crm_locations%ROWTYPE; numbers text[]; operator uuid; handset text; policy jsonb;
 BEGIN
  IF NOT crm_suite_manager(p_location) THEN RAISE EXCEPTION 'Connection manager permission required'; END IF;
- SELECT * INTO l FROM crm_locations WHERE location_id=p_location FOR UPDATE;
+ -- Match the booking/CRM command lock order before locking the location row.
+ SELECT * INTO l FROM crm_locations WHERE location_id=p_location;
+ PERFORM pg_advisory_xact_lock(hashtextextended('booking:'||l.tenant_id::text,0));
  PERFORM pg_advisory_xact_lock(hashtextextended('crm:'||p_location::text,0));
+ SELECT * INTO l FROM crm_locations WHERE location_id=p_location FOR UPDATE;
  operator:=(p_config->>'operator_id')::uuid; handset:=p_config->>'staff_handset'; policy:=p_config->'policy';
  SELECT array_agg(DISTINCT value) INTO numbers FROM jsonb_array_elements_text(p_config->'approved_numbers');
  IF NOT crm_pilot_operator_allowed(operator,l.tenant_id,p_location) THEN RAISE EXCEPTION 'Select an eligible location operator'; END IF;
- IF p_binding->>'account_sid'!~'^AC[0-9a-fA-F]{32}$'
- OR p_binding->>'sender'!~'^\+[1-9][0-9]{7,14}$'
- OR p_binding->>'webhook_url'!~'^https://'
+ IF COALESCE(p_binding->>'account_sid','')!~'^AC[0-9a-fA-F]{32}$'
+ OR COALESCE(p_binding->>'sender','')!~'^\+[1-9][0-9]{7,14}$'
+ OR COALESCE(p_binding->>'webhook_url','')!~'^https://'
  OR NULLIF(p_config->>'approval','') IS NULL OR NULLIF(policy->>'approval','') IS NULL
  OR COALESCE((policy->>'start_hour')::int,-1) NOT BETWEEN 0 AND 23
  OR COALESCE((policy->>'end_hour')::int,-1) NOT BETWEEN 1 AND 24
@@ -50,9 +53,10 @@ BEGIN
  OR COALESCE(cardinality(numbers),0) NOT BETWEEN 3 AND 20
  OR NOT COALESCE((p_binding->>'sender')=ANY(numbers),false)
  OR NOT COALESCE(handset=ANY(numbers),false) OR handset=p_binding->>'sender'
- OR EXISTS(SELECT 1 FROM unnest(numbers) n WHERE n!~'^\+[1-9][0-9]{7,14}$')
+ OR EXISTS(SELECT 1 FROM unnest(numbers) n WHERE n IS NULL OR n!~'^\+[1-9][0-9]{7,14}$')
  THEN RAISE EXCEPTION 'Approved sender, distinct staff handsets, policy and consent evidence required'; END IF;
- IF EXISTS(SELECT 1 FROM crm_dispatch_attempts WHERE location_id=p_location AND status IN ('attempting','unknown'))
+ IF EXISTS(SELECT 1 FROM crm_pilot_attempts a JOIN crm_outbox o ON o.id=a.outbox_id
+  WHERE a.location_id=p_location AND (a.phase='attempting' OR o.status='unknown'))
  THEN RAISE EXCEPTION 'Reconcile uncertain dispatch attempts before changing a connection'; END IF;
  UPDATE crm_locations SET sender=p_binding->>'sender',account_sid=p_binding->>'account_sid',
   credential_ref='CRM_TWILIO_VAULT',webhook_url=p_binding->>'webhook_url',
@@ -68,4 +72,6 @@ BEGIN
 END; $$;
 REVOKE ALL ON FUNCTION crm_connection_setup(uuid,jsonb,jsonb) FROM PUBLIC,anon;
 GRANT EXECUTE ON FUNCTION crm_connection_setup(uuid,jsonb,jsonb) TO authenticated;
+CREATE OR REPLACE FUNCTION public.crm_connection_setup_version() RETURNS integer
+LANGUAGE sql IMMUTABLE SET search_path=public,pg_temp AS $$ SELECT 1; $$;
 COMMIT;

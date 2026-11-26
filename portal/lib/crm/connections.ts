@@ -15,9 +15,9 @@ async function readStored(location: string, isolated: boolean): Promise<StoredCo
   if (error) throw new Error('Connection storage is unavailable in this release target');
   return data;
 }
-export async function connectionCredential(location: string, tenant: string, isolated: boolean) {
+export async function connectionCredential(location: string, tenant: string, isolated: boolean, receiveOnly = false) {
   const stored = await readStored(location, isolated);
-  if (!stored || stored.info.state === 'disconnected') throw new Error('Location connection is disconnected');
+  if (!stored || (!receiveOnly && stored.info.state === 'disconnected')) throw new Error('Location connection is disconnected');
   return JSON.parse(await openCredential(stored.encrypted_credential, scope(tenant, location), isolated)) as TwilioCredentials;
 }
 async function writeStored(ctx: CRMContext, location: string, info: ConnectionInfo, encrypted: string, expected: number) {
@@ -53,7 +53,7 @@ async function pauseBinding(ctx: CRMContext, location: string) {
   } else {
     const { createServiceClient } = await import('../supabase/serviceClient');
     const client = createServiceClient();
-    const { error } = await client.from('crm_pilot_config').update({ paused: true }).eq('location_id', location).eq('operator_id', ctx.userId);
+    const { error } = await client.from('crm_pilot_config').update({ paused: true }).eq('location_id', location);
     if (error) throw new Error('Could not pause pilot; connection was not changed');
     const { error: failure } = await client.from('crm_locations').update({ connection: 'missing' }).eq('location_id', location).eq('tenant_id', ctx.tenantId);
     if (failure) throw new Error('Could not disconnect transport');
@@ -64,16 +64,43 @@ function expectedRevision(body: Record<string, unknown>, stored: StoredConnectio
 }
 export function connectionCallback(request: Request, isolated: boolean) {
   // Always same origin: an administrator cannot use this as an arbitrary URL writer.
-  const origin = new URL(request.url).origin;
+  const origin = applicationOrigin(request);
   const host = new URL(origin).hostname;
   if (!origin.startsWith('https://') && !['localhost', '127.0.0.1'].includes(host)) throw new Error('HTTPS is required for connection setup');
   return `${origin}/api/crm/provider${isolated ? '?preview=1' : ''}`;
+}
+async function ensureNoUncertain(ctx: CRMContext, location: string) {
+  let uncertain = false;
+  if (ctx.preview) {
+    uncertain = Boolean(await localSQL(`SELECT EXISTS(
+      SELECT 1 FROM crm_pilot_attempts WHERE location_id='${location}' AND phase='attempting'
+    ) OR EXISTS(SELECT 1 FROM crm_outbox WHERE location_id='${location}' AND status='unknown');`));
+  } else {
+    const { createServiceClient } = await import('../supabase/serviceClient');
+    const client = createServiceClient();
+    const [attempts, outbox] = await Promise.all([
+      client.from('crm_pilot_attempts').select('id').eq('location_id',location).eq('phase','attempting').limit(1),
+      client.from('crm_outbox').select('id').eq('location_id',location).eq('status','unknown').limit(1),
+    ]);
+    if (attempts.error || outbox.error) throw new Error('Dispatch state could not be verified; connection remains paused');
+    uncertain = !!attempts.data?.length || !!outbox.data?.length;
+  }
+  if (uncertain) throw new Error('Reconcile uncertain dispatch attempts before changing a connection');
+}
+export function applicationOrigin(request: Request) {
+  const incoming = new URL(request.url);
+  if (process.env.NODE_ENV !== 'production' && process.env.REPLIT_DEV_DOMAIN &&
+      (incoming.protocol !== 'https:' || ['localhost','127.0.0.1','[::1]'].includes(incoming.hostname))) {
+    return `https://${process.env.REPLIT_DEV_DOMAIN}`;
+  }
+  if (process.env.CRM_PUBLIC_ORIGIN && new URL(process.env.CRM_PUBLIC_ORIGIN).protocol === 'https:') return new URL(process.env.CRM_PUBLIC_ORIGIN).origin;
+  return incoming.origin;
 }
 export function connectionHandlers(resolve: (r: Request) => Promise<CRMContext>, requestTwilio?: TwilioRequest) {
   async function handle(request: Request, write: boolean) {
     let externalWrite = false;
     try {
-      if (write && (request.headers.get('origin') !== new URL(request.url).origin ||
+      if (write && (request.headers.get('origin') !== applicationOrigin(request) ||
           !request.headers.get('content-type')?.includes('application/json'))) return Response.json({ error: 'Same-origin JSON action required' }, { status: 403 });
       const ctx = await resolve(request), location = assertUUID(new URL(request.url).searchParams.get('location_id') || '');
       if (!ctx.locations.some(l => l.id === location)) return Response.json({ error: 'Location not authorized' }, { status: 403 });
@@ -95,8 +122,9 @@ export function connectionHandlers(resolve: (r: Request) => Promise<CRMContext>,
             if (old.account !== credentials.account) throw new Error('Reconnect the same account; changing a bound account requires a separately reviewed migration');
           }
           await pauseBinding(ctx, location);
+          await ensureNoUncertain(ctx, location);
           const encrypted = await sealCredential(JSON.stringify(credentials), scope(ctx.tenantId, location), ctx.preview);
-          await writeStored(ctx, location, { ...inspected, provider: 'twilio', revision: (stored?.revision || 0) + 1,
+          await writeStored(ctx, location, { ...stored?.info, ...inspected, provider: 'twilio', revision: (stored?.revision || 0) + 1,
             state: 'authorized', account_hint: '…' + credentials.account.slice(-6), checked_at: new Date().toISOString() }, encrypted, stored?.revision || 0);
         } else if (body.action === 'disconnect') {
           if (!stored) throw new Error('No connection to disconnect');
@@ -139,6 +167,7 @@ export function connectionHandlers(resolve: (r: Request) => Promise<CRMContext>,
           const credential = await connectionCredential(location, ctx.tenantId, ctx.preview);
           // Stop first. Network or persistence failures cannot leave old queued work active.
           await pauseBinding(ctx, location);
+          await ensureNoUncertain(ctx, location);
           externalWrite = true;
           const routed = await routeTwilioNumber(credential, number.sid, routingFingerprint(number), callback, requestTwilio);
           await connectionRPC(ctx, 'crm_connection_setup', location,

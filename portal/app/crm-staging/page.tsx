@@ -14,7 +14,7 @@ export default async function StagingPage() {
   if(!location)return <main>No approved staging location. An existing staff capability and explicit location grant are required.</main>;
   const corporate=await localSQL(`SELECT crm_suite_corporate('${location.id}');`,ctx);
   return <><div style={{background:'#1C1B1A',color:'#FAF6E8',padding:'10px 24px',display:'flex',justifyContent:'space-between',gap:12}}>
-    <span>Synthetic staging · {corporate?'Corporate templates':ctx.role==='coach'?'Front desk':'Location manager'} · No live outreach</span>
+    <span>Synthetic staging records · {corporate?'Corporate templates':ctx.role==='coach'?'Location staff':'Location manager'} · Real transport only after explicit staff-only connection approval</span>
     <form action="/crm-staging/signout" method="post"><button style={{minHeight:44,padding:'0 14px',border:'1px solid #F1E5AD',color:'#F1E5AD',background:'transparent'}}>Sign out</button></form>
   </div>{corporate?<CorporateWorkspace actorId={ctx.userId} locations={ctx.locations}/>:<CRMWorkspace preview initialLocation={location.id} initialActor={ctx.userId}/>}</>;
 }

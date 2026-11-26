@@ -3,11 +3,11 @@ name: CRM channel direction
 description: Approved independent facility Twilio ownership; live outreach and email remain separately gated.
 ---
 
-Each facility connects **its own Twilio account** and sender numbers. Parent-directed communication stays inside native Clubhouse; HighLevel is not the runtime. Gmail remains a suggestion, not an approved integration.
+Each facility connects **its own Twilio account** and sender numbers. Parent-directed communication stays inside native Clubhouse; HighLevel is not the runtime. The creator selected **Google Workspace or Gmail** for CRM email.
 
 **Why:** The uploaded implementation handoff explicitly settled independent facility-owned accounts after the earlier connector-only proposal.
 
-**How to apply:** Do not substitute centrally managed subaccounts, a shared sender or fallback credentials. Buying numbers, live connections, real family outreach and autonomous voice require separate approval. The broader approved implementation includes a location mailbox interface and test adapter; an actual mailbox/provider choice and authorization remain outstanding, not implied Gmail approval.
+**How to apply:** Do not substitute centrally managed subaccounts, a shared sender or fallback credentials. Buying numbers, live connections, real family outreach and autonomous voice require separate approval. Build Gmail as location-owned UI authorization, not a shared workspace mailbox. The creator chose an existing Google project, not a new dedicated project. Project identity, OAuth registration, requested scopes and actual mailbox authorization remain separate gates.
 
 The approved one-location staff communications pilot is **Frisco Academy**. It is a staff-only staging rehearsal, not permission for family outreach, payment work or production rollout.
 

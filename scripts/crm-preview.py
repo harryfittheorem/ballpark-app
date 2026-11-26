@@ -97,7 +97,7 @@ def start():
         # without resetting any fixture data or replaying table migrations.
         ('20261126000005_crm_import_details.sql', None),
         ('20261126000006_crm_native_projection.sql', "to_regprocedure('public.crm_suite_booking_projection()')"),
-        ('20261127000000_crm_self_service_connections.sql', "to_regclass('public.crm_channel_connections')"),
+        ('20261127000000_crm_self_service_connections.sql', "to_regprocedure('public.crm_connection_setup_version()')"),
     ]:
         if marker is None or sql(f"SELECT {marker} IS NOT NULL;").strip() == 'f':
             sql((ROOT/'supabase/migrations'/name).read_text())
@@ -132,8 +132,15 @@ def start():
         uid=account['user_id'];email=account['email']
         # Generated controlled fixture fields, not externally supplied SQL.
         sql(f"INSERT INTO crm_staging_accounts(user_id,email,password_hash) VALUES('{uid}','{email}','{salt}:{digest}') ON CONFLICT(user_id) DO NOTHING; SELECT true;")
+        # Synthetic UI labels only; leave existing human-edited display names intact.
+        label = {'90000000-0000-0000-0000-000000000010':'Frisco Manager (staging)',
+                 '90000000-0000-0000-0000-000000000011':'Frisco Front Desk (staging)',
+                 '90000000-0000-0000-0000-000000000012':'Other Location Staff (staging)',
+                 '90000000-0000-0000-0000-000000000013':'Corporate Reviewer (staging)'}.get(uid)
+        if label:
+            sql(f"UPDATE auth.users SET raw_user_meta_data=COALESCE(raw_user_meta_data,'{{}}'::jsonb)||jsonb_build_object('full_name','{label}') WHERE id='{uid}' AND NULLIF(raw_user_meta_data->>'full_name','') IS NULL; SELECT true;")
     (BASE/'suite-ready').write_text('isolated-suite-ready\n')
-    print('CRM rehearsal PostgreSQL ready; no live connections. Portal: /crm-staging/login')
+    print('Private CRM PostgreSQL ready. Simulation is the default; real staff-only transport requires an approved UI binding. Portal: /crm-staging/login')
 
 if __name__ == '__main__':
     try:

@@ -1,0 +1,91 @@
+{
+  "date_utc": "2026-11-26",
+  "base_revision": "4ffb742c",
+  "working_tree_changes_included": true,
+  "overall_acceptance": "blocked_partial_staging_delivery_not_final_uat",
+  "targets": {
+    "application": "Portal dev, port 5000",
+    "durable_fixture": "private PostgreSQL staging profile, preserved without reset",
+    "automated_tests": "disposable connections-acceptance, acceptance, pilot-acceptance and regression profiles",
+    "shared_database_migrations_applied": false,
+    "production_changed": false
+  },
+  "commands": [
+    {
+      "command": "node --test portal/tests/crm-connections.test.cjs",
+      "result": "passed",
+      "test_results_including_containers": 12,
+      "provider": "injected HTTP doubles and synthetic HMAC signatures"
+    },
+    {
+      "command": "node --test portal/tests/crm-connections.test.cjs portal/tests/crm-suite.test.cjs portal/tests/crm-pilot.test.cjs portal/tests/crm-context.test.cjs",
+      "result": "passed_before_final_focused_fixes",
+      "test_results_including_containers": 41,
+      "note": "Final focused connection checks were subsequently expanded to 12 and passed; other three files were unchanged."
+    },
+    {
+      "command": "CRM_REHEARSAL_PROFILE=regression node --test portal/tests/crm.test.cjs",
+      "result": "passed",
+      "test_results_including_containers": 18
+    },
+    {
+      "command": "npm --prefix portal run build",
+      "result": "passed_after_final_application_fixes",
+      "output_directory": ".next-build",
+      "note": "Does not publish the application."
+    },
+    {
+      "command": "portal/node_modules/.bin/eslint over changed CRM server and connection UI files",
+      "result": "passed"
+    }
+  ],
+  "browser": {
+    "result": "one_defect_found_and_fixed_with_cheaper_checks",
+    "journey": "manager login, real read-only connections GET, mocked authorization and bind, desktop/phone module navigation, logout",
+    "widths": [1440, 390],
+    "real_get": "passed",
+    "write_interception": "browser-only POST responses; no connection writes forwarded",
+    "ten_module_tabs": "reachable; no page-wide horizontal overflow",
+    "defect": "Visible first number was cleared from state after successful authorization",
+    "fix": "Removed the second number-state reset; final build/type/lint checks passed",
+    "additional_fixes": [
+      "Loopback staging requests generate the public proxied callback, covered by focused regression",
+      "Synthetic operator names distinguish manager and front desk"
+    ],
+    "full_browser_rerun_after_fixes": false,
+    "cleanup": "interception removed; real connection remained null; signed out",
+    "screenshots": [
+      {"id": "j28ngv", "description": "Manager staging banner and provider setup"},
+      {"id": "ia0ovv", "description": "Original default-number state defect"},
+      {"id": "hydgh2", "description": "Mocked routed binding remained paused"},
+      {"id": "15antm", "description": "Phone form within viewport"},
+      {"id": "vyuwm0", "description": "Phone module navigation"},
+      {"id": "cdr7t5", "description": "Signed out"}
+    ]
+  },
+  "real_provider_acceptance": {
+    "twilio_account_authorized": "not_run",
+    "dedicated_sender_routing_changed": "not_run",
+    "inbound_sms": "blocked",
+    "delivered_staff_reply": "blocked",
+    "staff_call_both_legs": "blocked",
+    "missed_call_callback": "blocked",
+    "physical_handset_booking_journey": "blocked",
+    "real_queued_followup_cancellation": "blocked",
+    "real_stop": "blocked",
+    "gmail": "not_implemented_live_test_adapter_only",
+    "meta": "local_adapter_only",
+    "model": "not_verified",
+    "real_outreach_performed": false
+  },
+  "blockers": [
+    "Existing Google Cloud project ID and organization-owned OAuth registration/scope approval",
+    "Per-location real Gmail OAuth, token lifecycle, sync and reply integration remain undelivered",
+    "Approved real location-owned Twilio account authorized through UI",
+    "Approved dedicated staging sender and second distinct staff/callback handset",
+    "Real Meta authorization/retrieval and model authorization/acceptance",
+    "Supervised real-provider and physical-handset acceptance",
+    "Detailed reliability audit artifacts were not present in the checkout"
+  ],
+  "handoff": "docs/crm-design/self-service-uat-handoff.md"
+}
