@@ -34,14 +34,15 @@ async function handle(req: Request, write: boolean) {
       if (process.env.CRM_PROVIDER_REHEARSAL_ENABLED !== 'staff-only') blockers.push('Server-side staff-only rehearsal enablement is missing');
       if (!process.env.CRM_WORKER_SECRET) blockers.push('Protected staging worker authorization is missing');
     }
-    status = { ...status, blockers, readiness: status.connection === 'missing' ? 'disconnected'
+    status = { ...status, blockers, readiness: !status.configured ? 'unconfigured' : status.connection === 'missing' ? 'disconnected'
       : blockers.length ? 'blocked' : status.paused ? 'paused' : ctx.preview ? 'simulated ready' : 'ready' };
     return Response.json({ pilot: status, actor_id: ctx.userId, role: ctx.role,
       provider_verification: 'pending' }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     const text = error instanceof Error ? error.message : 'Pilot request failed';
     const safe = text.includes('ERROR:') ? text.split('ERROR:')[1].split('\n')[0].trim() : text;
-    return Response.json({ error: safe.slice(0, 300) }, { status: /authorized|permission|sign-in|operator/i.test(safe) ? 403 : 409 });
+    const denied=/authorized|permission|sign-in|operator/i.test(safe);
+    return Response.json({ code:denied?'permission_denied':'connection_failure',error: safe.slice(0, 300) }, { status: denied ? 403 : 503, headers:{'Cache-Control':'no-store'} });
   }
 }
 export const GET = (req: Request) => handle(req, false);

@@ -7,7 +7,7 @@ Each facility connects **its own Twilio account** and sender numbers. Parent-dir
 
 **Why:** The uploaded implementation handoff explicitly settled independent facility-owned accounts after the earlier connector-only proposal.
 
-**How to apply:** Do not substitute centrally managed subaccounts, a shared sender or fallback credentials. Buying numbers, live connections, real family outreach and autonomous voice require separate approval. Keep email outside the approved inquiry slice.
+**How to apply:** Do not substitute centrally managed subaccounts, a shared sender or fallback credentials. Buying numbers, live connections, real family outreach and autonomous voice require separate approval. The broader approved implementation includes a location mailbox interface and test adapter; an actual mailbox/provider choice and authorization remain outstanding, not implied Gmail approval.
 
 The approved one-location staff communications pilot is **Frisco Academy**. It is a staff-only staging rehearsal, not permission for family outreach, payment work or production rollout.
 

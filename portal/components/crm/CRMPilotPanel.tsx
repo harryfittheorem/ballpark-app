@@ -7,6 +7,7 @@ type Pilot = {
   allowlist_count: number; staff_handset_configured: boolean; next_action: string;
   readiness: string; blockers: string[];
   last_worker_at: string | null;
+  sender?:string|null;callback_url?:string|null;staff_handset?:string|null;approved_numbers?:string[];
   outbox: { id: string; thread_id: string; status: string; reason: string | null;
     purpose: string; attempted_at: string | null }[];
 };
@@ -61,6 +62,11 @@ export default function CRMPilotPanel({ locationId, preview }: { locationId: str
       {!!pilot.blockers?.length && <ul>{pilot.blockers.map(blocker => <li key={blocker}>{blocker}</li>)}</ul>}
       <p>Approved identities: {pilot.allowlist_count} · Handset: {pilot.staff_handset_configured ? "configured" : "missing"} ·
         Operator: {pilot.operator_id ? "explicitly assigned" : "not assigned"}</p>
+      <dl><dt>Location sender</dt><dd>{pilot.sender||'Not configured'}</dd>
+        <dt>Permitted operator</dt><dd>{pilot.operator_id||'Not designated'}</dd>
+        <dt>Allowlisted staff test identities</dt><dd>{pilot.approved_numbers?.join(', ')||'Not configured'}</dd>
+        <dt>Separate callback handset</dt><dd>{pilot.staff_handset||'Not configured'}</dd>
+        <dt>Provider callback</dt><dd style={{overflowWrap:'anywhere'}}>{pilot.callback_url||'Not configured; simulated receipts are not provider verification'}</dd></dl>
       <p className="crm-label">Automatic worker: {pilot.last_worker_at ? `last checked ${new Date(pilot.last_worker_at).toLocaleString()}` : "not yet verified"}.
         Provider rehearsal sign-off remains separate.</p>
       <div className="crm-pilot-actions">
@@ -85,7 +91,7 @@ export default function CRMPilotPanel({ locationId, preview }: { locationId: str
         <summary>Owner configuration</summary>
         <p>Use an existing approved owner/admin identity with an explicit grant to this location.
           This does not create a role, grant access, buy a number or change provider routing.
-          A front-desk role decision is still required if that operator is not already an authorized admin.</p>
+          Ordinary front-desk staff need a separately approved CRM capability and location grant, never an owner role.</p>
         <div className="crm-pilot-form">
           <label>Existing authorized staff ID<input value={operator} onChange={e => setOperator(e.target.value)} autoComplete="off" /></label>
           <label>Approved staff-pilot numbers, including facility sender<textarea value={numbers} onChange={e => setNumbers(e.target.value)} rows={3} /></label>

@@ -1,5 +1,11 @@
 # One-location staff CRM pilot — implementation and verification
 
+> **Current follow-up:** [November 26 verification](frisco-pilot-verification.md).
+> The earlier owner-role assertion below is historical: the old bound account
+> now resolves canonically to Super Admin without a tenant claim. Its Frisco
+> grant remains, but current pilot eligibility fails. Real-provider verification
+> is still blocked; see the follow-up for current setup and operator inputs.
+
 ## Approved boundary
 
 Approved location: **Frisco Academy**. The creator named an existing account as

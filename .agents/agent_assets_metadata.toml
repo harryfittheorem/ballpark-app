@@ -354,3 +354,45 @@ mtime_ms = 1795657378526
 storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/2ded568b-0430-4493-b571-02f0c98b97c5/8f571647-ffa2-4c15-aaaa-36c662b58d1c"
 storage_version_token = "1795657400207285"
 content_type = "text/html"
+
+[[outputs]]
+id = "EipJ1BqIsHFr0lgJfmDmh"
+uri = "file://docs/crm-design/overnight-implementation.md"
+type = "text"
+title = "Updated CRM staging handoff"
+description = "Includes the merged portal’s passing typecheck, lint and production build, remaining regression failures and real-provider acceptance checklist."
+logical_id = "d5c6612a-b0ce-41bd-939c-450a9199c9e8"
+content_hash = "sha256:32111e231850c8b95f9d2d07befd4e51459d144da2901666391d6503fcd6cd13"
+size = 24527
+mtime_ms = 1795666082002
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/d5c6612a-b0ce-41bd-939c-450a9199c9e8/d9760d13-c785-4234-bae8-17a875c24505"
+storage_version_token = "1795666098585653"
+content_type = "text/markdown"
+
+[[outputs]]
+id = "N3NxcM52DUSPuQOaypcpH"
+uri = "file://generated-artifacts/crm-rollout/manager-1440-journeys.png"
+type = "image"
+title = "CRM desktop staging evidence"
+description = "Authenticated 1440×900 synthetic manager workspace; no provider activation."
+logical_id = "b77e2e63-294d-46f6-bff0-b31f062f4d9b"
+content_hash = "sha256:21275928ab9be373cd51cff2a56109b73ae0e79c576253d20e1826e55bf29537"
+size = 268018
+mtime_ms = 1795664210695
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/b77e2e63-294d-46f6-bff0-b31f062f4d9b/b18f81b9-9ea7-4d80-b7d2-0b3bcef391a0"
+storage_version_token = "1795666099452029"
+content_type = "image/png"
+
+[[outputs]]
+id = "Ke78kQRTGEgytzz1lxbdj"
+uri = "file://generated-artifacts/crm-rollout/narrow-390-context-fixed.png"
+type = "image"
+title = "CRM mobile staging evidence"
+description = "Authenticated 390×844 synthetic context with verified keyboard focus and 44px controls."
+logical_id = "5f494e23-1b07-4310-b01e-20056f1ef91b"
+content_hash = "sha256:d30d19228a48dec2c09fb5e4a41e698ef7716bc9c1569c52d83ac63b682bdb6d"
+size = 89945
+mtime_ms = 1795664557312
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/5f494e23-1b07-4310-b01e-20056f1ef91b/7faf7e09-36d9-48a1-98db-93e0d16c3790"
+storage_version_token = "1795666100143817"
+content_type = "image/png"

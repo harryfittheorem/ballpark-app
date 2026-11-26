@@ -3,11 +3,11 @@ name: CRM design-first scope
 description: Creator's design-first requirement and requested native CRM capabilities.
 ---
 
-The creator required design approval before implementation. The uploaded inquiry handoff now approves a narrow native staff-portal slice: Overview, Inbox, Pipeline and Workflows, with synthetic/provider-double inquiry-to-evaluation operation and staff-reviewed drafts by default. Broader shared messaging, configurable milestone/date-based workflows and manual/workflow tagging remain the longer-term design.
+The creator required design approval before implementation, then explicitly approved **all seven phases** of the CRM overnight implementation and rollout brief: staff pilot access, unified intake, full pipeline, configurable workflows/tags, native assistant, franchise reporting/templates, and email/cutover preparation.
 
-**Why:** The creator supplied an explicit implementation handoff after the design review. Continuing to treat the approved slice as design-only would block authorized development; implementing the entire earlier proposal would exceed it.
+**Why:** The creator selected “Implement all seven phases.” The earlier four-view inquiry-only handoff is no longer the implementation boundary.
 
-**How to apply:** Build the approved four-view development journey in the existing portal, not another sandbox. Do not infer permission for live outreach, new staff privileges, full graph execution, broad campaigns or parent-facing content beyond approved location material.
+**How to apply:** Extend the existing portal in isolated synthetic staging, not another sandbox. Keep live outreach, real account/grant changes, shared-database migrations, provider activation, publishing and GHL route switches separately gated. Use explicit CRM capabilities and location grants rather than owner escalation. Missing provider access must not block independent staging implementation or be presented as provider verification.
 
 Default the inquiry to one parent and one athlete; ask for an athlete choice only when genuinely needed. Shared phone numbers or uncertain guardians require explicit staff resolution, not guessed canonical linkage.
 

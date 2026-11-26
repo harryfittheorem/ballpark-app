@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual, randomBytes } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { assertUUID, literal, localSQL, previewReady, root } from './local';
+import { assertUUID, literal, localSQL, previewReady, rehearsalBase } from './local';
 
 type Binding = { location_id: string; account_sid: string; sender: string; credential_ref: string; connection: string; webhook_url: string | null };
 export function twilioSignature(url: string, params: URLSearchParams, secret: string) {
@@ -14,7 +14,7 @@ export function signatureValid(url: string, params: URLSearchParams, signature: 
   return expected.length === actual.length && timingSafeEqual(expected, actual);
 }
 export async function localSigner() {
-  const filename = path.join(root, 'generated-artifacts/crm-preview/signing-key');
+  const filename = path.join(rehearsalBase, 'signing-key');
   try { return await readFile(filename, 'utf8'); } catch {
     const token = randomBytes(32).toString('hex');
     try { await writeFile(filename, token, { mode: 0o600, flag: 'wx' }); return token; }

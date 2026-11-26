@@ -1,0 +1,22 @@
+[
+  {
+    "source_id": "synthetic-ghl-contact-001",
+    "external_contact_id": "synthetic-contact-001",
+    "external_opportunity_id": "synthetic-deal-001",
+    "adult_name": "Synthetic Export Guardian",
+    "athlete_name": "Synthetic Export Athlete",
+    "age": 11,
+    "phone": "+15005550125",
+    "program": "Evaluation",
+    "stage": "Decision pending",
+    "owner_user_id": "90000000-0000-0000-0000-000000000011",
+    "opt_out": true,
+    "consent_evidence": {"state": "opted_out", "source": "synthetic authorized export"},
+    "relationships": [{"external_guardian_id": "synthetic-contact-001", "external_athlete_id": "synthetic-athlete-001"}],
+    "tags": ["Synthetic seasonal camp interest"],
+    "tasks": [{"id": "synthetic-task-001", "text": "Review historical records internally; no outreach", "due_at": "2026-12-01T16:00:00Z"}],
+    "notes": [{"text": "Synthetic historical staff-only note", "timestamp": "2026-11-20T16:00:00Z", "author": "synthetic staff"}],
+    "messages": [{"text": "Synthetic historical conversation, not newly delivered", "timestamp": "2026-11-20T16:10:00Z", "author": "synthetic guardian"}],
+    "external_booking_id": "synthetic-ghl-appointment-001"
+  }
+]
