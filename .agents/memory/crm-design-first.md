@@ -14,3 +14,9 @@ Default the inquiry to one parent and one athlete; ask for an athlete choice onl
 **Why:** The implementation handoff explicitly requested the simple default without weakening identity safety.
 
 **How to apply:** Keep a single-child inquiry direct; expose explicit athlete selection when siblings or ambiguous identity make it necessary.
+
+Location administrators must connect Twilio and operate the CRM through the application UI, without backend configuration. Deliver all seven phases as a tested working product before the creator performs final UAT.
+
+**Why:** The creator explicitly rejected backend-driven connection setup and requested being the final UAT tester rather than completing engineering setup.
+
+**How to apply:** Treat self-service connection, human-readable operator selection, readiness diagnostics and engineering-owned platform provisioning as delivery requirements. Keep real provider evidence separate from synthetic tests and disclose any unresolved authorization decisions before claiming UAT readiness.
