@@ -9,6 +9,13 @@ Each facility connects **its own Twilio account** and sender numbers. Parent-dir
 
 **How to apply:** Do not substitute centrally managed subaccounts, a shared sender or fallback credentials. Buying numbers, live connections, real family outreach and autonomous voice require separate approval. Build Gmail as location-owned UI authorization, not a shared workspace mailbox. The creator chose an existing Google project, not a new dedicated project. Project identity, OAuth registration, requested scopes and actual mailbox authorization remain separate gates.
 
+## Separate Google client and private credential handling
+The creator approved a separate Clubhouse staging web OAuth client in the existing Google project. Leave the existing application client, its redirects and shared branding unchanged; shared consent/audience changes require a separate decision.
+
+**Why:** The Google project already serves another application; reusing or overwriting its client would affect unrelated integrations.
+
+**How to apply:** Keep platform OAuth setup separate from each location's mailbox consent. Google can expose a newly created client secret in automatic browser captures. Treat a captured secret as exposed, never use or share it, and use a private human handoff for replacement-secret creation/capture. Require secret displays closed before control returns, and provision the replacement through the secure secrets form. Handback alone does not prove rotation or old-secret revocation.
+
 The approved one-location staff communications pilot is **Frisco Academy**. It is a staff-only staging rehearsal, not permission for family outreach, payment work or production rollout.
 
 The creator also approved initializing Frisco's normal CRM as an empty,

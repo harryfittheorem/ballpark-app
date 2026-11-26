@@ -46,7 +46,7 @@ The workspace exposes **ten tabs** covering these seven implementation phases; p
 | Native booking cancels stale follow-up; STOP/tenant/guardian protections | Passed, isolated suite/legacy integration | Real staffed acceptance remains pending |
 | Portal production build and focused lint | Passed | No production publication performed |
 | Desktop/phone connection form | Walkthrough found one default-number state defect; fixed by removing the contradictory state reset | Initial walkthrough used browser-only POST doubles; see browser notes below |
-| Gmail provider choice | Google Workspace / Gmail selected; an existing Google project requested | Project ID, organization-owned OAuth registration/scopes and actual per-location flow are **not delivered/verified** |
+| Gmail provider choice | Google Workspace / Gmail selected; Cloud access checked, Gmail API enabled and separate Clubhouse staging web client created | Secure replacement-secret provisioning, Google consent/scopes, application integration and real mailbox acceptance remain **incomplete/unverified** |
 | Meta provider | Signed local adapter only | Real page/form authorization and retrieval remain blocked |
 | Real model | Manual/deterministic fallback retained, no invented booking/price | Model authorization and real-model acceptance remain blocked |
 
@@ -62,7 +62,8 @@ The displayed first number was initially cleared from component state after auth
 
 ### Operator / organization inputs
 
-- Identify the **existing Google Cloud project** that should own the OAuth application. Do not paste secrets into chat.
+- The **existing Google Cloud project has been accessed**. With approval, Gmail API was enabled and a separate Clubhouse staging web client created; the existing application client and shared branding were not changed.
+- The new unused client secret appeared in an automatic browser capture and must not be used. A private replacement-secret handoff was completed, but handback alone does not verify rotation/revocation. Secure replacement-secret provisioning is pending. Never paste passwords, MFA codes or secrets into chat.
 - Authorize the location-owned Twilio account through the application and select its approved dedicated staging number. The account previously named by the operator is not proof of authorization.
 - Supply a **second distinct approved staff handset** and confirm callback ownership, trial verified-recipient restrictions, messaging registration and the approved contact window/cap.
 - Have staff perform the physical inbound/reply/call/missed-call/STOP actions during a supervised rehearsal. The agent cannot manufacture handset evidence.
@@ -70,7 +71,7 @@ The displayed first number was initially cleared from component state after auth
 
 ### Engineering work still blocking full-product UAT
 
-- Register and approve the organization-owned Google OAuth application, then implement and verify per-location OAuth, token refresh/revocation, bounded staff correspondence, exact thread replies and unknown-send recovery. The current mailbox is **only a test adapter**; selecting Gmail did not create this integration.
+- Complete Google OAuth consent/scope approval and secure platform-credential provisioning. Gmail protocol helpers, a staging handler and a new Gmail panel have been drafted; five offline protocol tests, focused typecheck and lint passed. These are not yet a linked, transaction-tested application journey. Wire the routes/panel, apply only the private staging migration, and verify nonce replay/session binding, role isolation, refresh/revocation, exact staff threads, contact windows/caps, STOP, persistence and unknown-send reconciliation before real mailbox acceptance. The currently exposed mailbox remains **only a test adapter**.
 - Complete actual Meta authorization/retrieval and real-model acceptance; their present UI states correctly remain blocked.
 - Complete all real-provider acceptance rows above, with account/number/handset evidence. Passing local tests is not a substitute.
 - Apply reviewed migrations and provision platform-wide worker/encryption configuration only to an explicitly approved release target. The new migration was applied **only to private local rehearsal databases**. Location administrators must not be asked to run SQL, scripts or environment edits.

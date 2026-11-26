@@ -3,6 +3,18 @@
   "base_revision": "4ffb742c",
   "working_tree_changes_included": true,
   "overall_acceptance": "blocked_partial_staging_delivery_not_final_uat",
+  "google_setup_update": {
+    "project_access": "verified after private sign-in",
+    "gmail_api": "enabled with user approval",
+    "new_staging_web_client": "created with one staging callback and no JavaScript origins",
+    "existing_client_and_branding": "unchanged",
+    "new_secret": "appeared in automatic capture; must not be used",
+    "private_rotation_handoff": "returned; rotation and old-secret revocation are not independently verified",
+    "replacement_secret_provisioning": "pending secure form",
+    "new_gmail_protocol_checks": "five offline tests, focused typecheck and lint passed",
+    "gmail_handler_panel": "drafted, not yet wired or transaction-tested",
+    "real_mailbox_read_or_send": false
+  },
   "targets": {
     "application": "Portal dev, port 5000",
     "durable_fixture": "private PostgreSQL staging profile, preserved without reset",
@@ -79,8 +91,8 @@
     "real_outreach_performed": false
   },
   "blockers": [
-    "Existing Google Cloud project ID and organization-owned OAuth registration/scope approval",
-    "Per-location real Gmail OAuth, token lifecycle, sync and reply integration remain undelivered",
+    "Separate Google staging client created and Gmail API enabled; replacement-secret provisioning and consent/scope acceptance remain pending",
+    "New Gmail protocol, handler and panel still require route integration and full transaction/role/recovery tests before real acceptance",
     "Approved real location-owned Twilio account authorized through UI",
     "Approved dedicated staging sender and second distinct staff/callback handset",
     "Real Meta authorization/retrieval and model authorization/acceptance",
