@@ -1662,6 +1662,70 @@ export type Database = {
           },
         ]
       }
+      crm_ingress_events: {
+        Row: {
+          event_id: string
+          history: Json
+          location_id: string | null
+          payload: Json
+          provider: string
+          reason: string | null
+          received_at: string
+          source_id: string | null
+          status: string
+          thread_id: string | null
+          updated_at: string
+        }
+        Insert: {
+          event_id: string
+          history?: Json
+          location_id?: string | null
+          payload: Json
+          provider: string
+          reason?: string | null
+          received_at?: string
+          source_id?: string | null
+          status?: string
+          thread_id?: string | null
+          updated_at?: string
+        }
+        Update: {
+          event_id?: string
+          history?: Json
+          location_id?: string | null
+          payload?: Json
+          provider?: string
+          reason?: string | null
+          received_at?: string
+          source_id?: string | null
+          status?: string
+          thread_id?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "crm_ingress_events_location_id_fkey"
+            columns: ["location_id"]
+            isOneToOne: false
+            referencedRelation: "crm_locations"
+            referencedColumns: ["location_id"]
+          },
+          {
+            foreignKeyName: "crm_ingress_events_source_id_fkey"
+            columns: ["source_id"]
+            isOneToOne: false
+            referencedRelation: "crm_suite_records"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "crm_ingress_events_thread_id_fkey"
+            columns: ["thread_id"]
+            isOneToOne: false
+            referencedRelation: "crm_threads"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       crm_internal_tasks: {
         Row: {
           completed_at: string | null
@@ -1756,6 +1820,45 @@ export type Database = {
           },
           {
             foreignKeyName: "crm_locations_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      crm_operators: {
+        Row: {
+          access_role: string
+          can_export: boolean
+          location_id: string
+          tenant_id: string
+          user_id: string
+        }
+        Insert: {
+          access_role: string
+          can_export?: boolean
+          location_id: string
+          tenant_id: string
+          user_id: string
+        }
+        Update: {
+          access_role?: string
+          can_export?: boolean
+          location_id?: string
+          tenant_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "crm_operators_location_id_fkey"
+            columns: ["location_id"]
+            isOneToOne: false
+            referencedRelation: "crm_locations"
+            referencedColumns: ["location_id"]
+          },
+          {
+            foreignKeyName: "crm_operators_tenant_id_fkey"
             columns: ["tenant_id"]
             isOneToOne: false
             referencedRelation: "tenants"
@@ -2009,8 +2112,57 @@ export type Database = {
           },
         ]
       }
+      crm_suite_records: {
+        Row: {
+          created_at: string
+          data: Json
+          external_key: string | null
+          id: string
+          kind: string
+          location_id: string
+          tenant_id: string
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          data: Json
+          external_key?: string | null
+          id?: string
+          kind: string
+          location_id: string
+          tenant_id: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          data?: Json
+          external_key?: string | null
+          id?: string
+          kind?: string
+          location_id?: string
+          tenant_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "crm_suite_records_location_id_fkey"
+            columns: ["location_id"]
+            isOneToOne: false
+            referencedRelation: "crm_locations"
+            referencedColumns: ["location_id"]
+          },
+          {
+            foreignKeyName: "crm_suite_records_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       crm_threads: {
         Row: {
+          created_at: string | null
           data: Json
           family_id: string | null
           id: string
@@ -2020,6 +2172,7 @@ export type Database = {
           tenant_id: string
         }
         Insert: {
+          created_at?: string | null
           data: Json
           family_id?: string | null
           id?: string
@@ -2029,6 +2182,7 @@ export type Database = {
           tenant_id: string
         }
         Update: {
+          created_at?: string | null
           data?: Json
           family_id?: string | null
           id?: string
@@ -5792,6 +5946,7 @@ export type Database = {
         }
         Returns: Json
       }
+      crm_authorized_locations: { Args: never; Returns: Json }
       crm_can_access: {
         Args: { p_location: string; p_tenant: string }
         Returns: boolean
@@ -5812,6 +5967,19 @@ export type Database = {
       }
       crm_execute_core: {
         Args: { p_command: Json; p_location: string }
+        Returns: Json
+      }
+      crm_execute_inquiry: {
+        Args: { p_command: Json; p_location: string }
+        Returns: Json
+      }
+      crm_ingress: {
+        Args: {
+          p_event_id: string
+          p_payload: Json
+          p_provider: string
+          p_source: string
+        }
         Returns: Json
       }
       crm_pilot_begin: { Args: { p_attempt: string }; Returns: Json }
@@ -5849,7 +6017,12 @@ export type Database = {
         Returns: Json
       }
       crm_pilot_status: { Args: { p_location: string }; Returns: Json }
+      crm_pilot_status_inquiry: { Args: { p_location: string }; Returns: Json }
       crm_provider_event: {
+        Args: { p_account: string; p_destination: string; p_event: Json }
+        Returns: Json
+      }
+      crm_provider_event_inquiry: {
         Args: { p_account: string; p_destination: string; p_event: Json }
         Returns: Json
       }
@@ -5858,6 +6031,70 @@ export type Database = {
         Returns: Json
       }
       crm_snapshot: { Args: { p_location: string }; Returns: Json }
+      crm_suite_advance: { Args: { p_location: string }; Returns: undefined }
+      crm_suite_command: {
+        Args: { p_command: Json; p_location: string }
+        Returns: Json
+      }
+      crm_suite_corporate: { Args: { p_location: string }; Returns: boolean }
+      crm_suite_emit: {
+        Args: {
+          p_event: string
+          p_key: string
+          p_location: string
+          p_thread: string
+        }
+        Returns: undefined
+      }
+      crm_suite_enroll: {
+        Args: {
+          p_event: string
+          p_location: string
+          p_thread: string
+          p_workflow: string
+        }
+        Returns: string
+      }
+      crm_suite_entity: {
+        Args: { p_id: string; p_location: string; p_type: string }
+        Returns: string
+      }
+      crm_suite_execute: {
+        Args: { p_command: Json; p_location: string }
+        Returns: Json
+      }
+      crm_suite_import_details: {
+        Args: {
+          p_batch: string
+          p_location: string
+          p_raw: Json
+          p_thread: string
+        }
+        Returns: undefined
+      }
+      crm_suite_intake: {
+        Args: { p_data: Json; p_location: string }
+        Returns: string
+      }
+      crm_suite_manager: { Args: { p_location: string }; Returns: boolean }
+      crm_suite_record: {
+        Args: {
+          p_data: Json
+          p_key: string
+          p_kind: string
+          p_location: string
+        }
+        Returns: string
+      }
+      crm_suite_reports: {
+        Args: { p_filter?: Json; p_location: string }
+        Returns: Json
+      }
+      crm_suite_snapshot: {
+        Args: { p_filter?: Json; p_location: string }
+        Returns: Json
+      }
+      crm_suite_validate: { Args: { p_steps: Json }; Returns: undefined }
       custom_access_token_hook: { Args: { event: Json }; Returns: Json }
       deduct_session_credit: { Args: { p_booking_id: string }; Returns: number }
       deduct_session_credits: {
