@@ -97,6 +97,7 @@ def start():
         # without resetting any fixture data or replaying table migrations.
         ('20261126000005_crm_import_details.sql', None),
         ('20261126000006_crm_native_projection.sql', "to_regprocedure('public.crm_suite_booking_projection()')"),
+        ('20261127000000_crm_self_service_connections.sql', "to_regclass('public.crm_channel_connections')"),
     ]:
         if marker is None or sql(f"SELECT {marker} IS NOT NULL;").strip() == 'f':
             sql((ROOT/'supabase/migrations'/name).read_text())
