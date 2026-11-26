@@ -16,6 +16,12 @@ The creator selected **their own Anthropic API account**, an **existing Meta dev
 
 **How to apply:** Do not implicitly substitute OpenAI or treat the signed local Meta adapter as real Page authorization. Do not create a new Meta app, import Clearwater leads, subscribe callbacks or route that Page to Frisco under metadata-only approval. Account credentials, application identity and real-provider acceptance remain separate gates.
 
+A stored model key and a model listed in public documentation are not proof that the account can use that model.
+
+**Why:** Live model and metadata checks can reject requests even after offline protocol tests pass; repeated retries do not establish account access.
+
+**How to apply:** Verify permitted model metadata where possible, keep synthetic-only context guards, and pause generation when provider verification fails. Resolve account/request details rather than silently switching providers or treating test doubles as acceptance.
+
 ## Separate Google client and private credential handling
 The creator approved a separate Clubhouse staging web OAuth client in the existing Google project. Leave the existing application client, its redirects and shared branding unchanged; shared consent/audience changes require a separate decision.
 

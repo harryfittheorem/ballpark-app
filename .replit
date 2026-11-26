@@ -112,7 +112,7 @@ CRM_GOOGLE_CLIENT_ID = "72203888911-c3qu5nndp4r7e4boek15mmvggedug4an.apps.google
 CRM_GOOGLE_PROJECT_NUMBER = "72203888911"
 CRM_MODEL_NAME = "claude-sonnet-5-5"
 CRM_MODEL_PROVIDER = "anthropic"
-CRM_MODEL_STAGING_ENABLED = "synthetic-only"
+CRM_MODEL_STAGING_ENABLED = "verification-blocked"
 CRM_META_STAGING_ENABLED = "metadata-only"
 
 [postMerge]

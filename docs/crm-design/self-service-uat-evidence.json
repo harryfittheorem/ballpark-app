@@ -38,7 +38,7 @@
     {
       "command": "node --test portal/tests/crm-google-mail.test.cjs portal/tests/crm-gmail.test.cjs portal/tests/crm-anthropic.test.cjs",
       "result": "all_files_passed_across_combined_and_focused_runs",
-      "test_results_including_containers": 15,
+      "test_results_including_containers": 17,
       "provider": "Google and Anthropic HTTP doubles; no real mailbox or model calls",
       "test_fixture_correction": "Cross-channel assertion now tests dispatch, not queue creation, and explicitly configures only its disposable pilot fixture"
     },
@@ -112,7 +112,7 @@
       "https://platform.claude.com/docs/en/api/messages/create",
       "https://platform.claude.com/docs/en/models/overview"
     ],
-    "anthropic_account_authorization": "creator approved own API account; secure key provisioning pending",
+    "anthropic_account_authorization": "key provided securely; actual provider checks rejected with HTTP 400; account access not verified",
     "approved_staff_email_pair": "provided by creator; not duplicated in evidence"
   },
   "real_provider_acceptance": {
@@ -127,7 +127,7 @@
     "real_stop": "blocked",
     "gmail": "real_path_implemented_and_doubled; actual Google consent and correspondence not verified",
     "meta": "local_adapter_only",
-    "model": "Anthropic adapter implemented and doubled; account access and real request not verified",
+    "model": "Anthropic adapter doubled; live synthetic request and metadata returned HTTP 400; generation paused pending diagnosis",
     "real_outreach_performed": false
   },
   "blockers": [
@@ -136,9 +136,28 @@
     "Approved real location-owned Twilio account authorized through UI",
     "Approved dedicated staging sender and second distinct staff/callback handset",
     "Existing Meta developer app identity/ownership and Page metadata access; actual lead intake is not approved under metadata-only scope",
-    "Secure provisioning of creator-approved Anthropic API account and a real bounded synthetic-only model request",
+    "Resolve Anthropic HTTP 400 rejection with read-only account/request-detail review; generation paused, no valid model response",
     "Supervised real-provider and physical-handset acceptance",
     "Detailed reliability audit artifacts were not present in the checkout"
   ],
+  "anthropic_live_probe": {
+    "message_requests": 1,
+    "message_http_status": 400,
+    "provider_error_class": "invalid_request_error",
+    "model_metadata_requests": 3,
+    "metadata_http_statuses": [400,400,400],
+    "raw_provider_bodies_exposed": false,
+    "secret_values_exposed_to_chat_or_logs": false,
+    "customer_context_sent": false,
+    "context": "hand-authored synthetic fixture",
+    "validated_response": false,
+    "tools_executed": false,
+    "messages_sent": false,
+    "generation_paused": true,
+    "pause_gate_verified": "configured adapter rejected before any network request",
+    "generation_gate": "development verification-blocked",
+    "cause": "unresolved; authentication/header compatibility changes did not resolve rejection",
+    "next_step": "read-only Anthropic account request-detail review, not blind retries"
+  },
   "handoff": "docs/crm-design/self-service-uat-handoff.md"
 }

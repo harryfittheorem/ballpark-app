@@ -16,7 +16,8 @@ test('Anthropic requires platform enablement and synthetic-only events before an
 test('Anthropic gets bounded synthetic context, no phone or external tools; response remains staff-reviewed',async()=>{
  const model=anthropicStagingModel(config,async(url,init)=>{
   assert.equal(url,'https://api.anthropic.com/v1/messages');assert.equal(init.redirect,'error');
-  assert.equal(init.headers.Authorization,`Bearer ${config.key}`);assert.equal(init.headers['anthropic-version'],'2026-10-21');
+  assert.equal(init.headers['x-api-key'],config.key);assert.equal(init.headers['anthropic-version'],'2023-06-01');
+  assert.equal(init.headers.Authorization,undefined);
   const body=JSON.parse(init.body);assert.equal(body.model,config.model);assert.equal(body.max_tokens,4096);
   assert.equal(body.tools,undefined);assert.ok(!init.body.includes('NEVER_INCLUDE_PHONE'));
   return Response.json({stop_reason:'end_turn',content:[{type:'text',text:'{"type":"reply","text":"A staff-reviewed synthetic draft."}'}]});
@@ -30,6 +31,29 @@ test('Anthropic errors, refusals, truncation, malformed JSON and unsupported act
   ()=>Response.json({stop_reason:'end_turn',content:[{type:'text',text:'not JSON'}]}),
   ()=>Response.json({stop_reason:'end_turn',content:[{type:'text',text:'{"type":"tool","name":"send_sms","args":{}}'}]}),
  ]){
-  await assert.rejects(()=>anthropicStagingModel(config,async()=>response())(input),error=>/not confirmed/.test(error.message)&&!error.message.includes('private provider'));
+  await assert.rejects(()=>anthropicStagingModel(config,async()=>response())(input),error=>/not confirmed|rejected API authorization/.test(error.message)&&!error.message.includes('private provider'));
  }
+});
+test('provider validation failures are actionable without disclosing raw error text',async()=>{
+ for(const [status,message,code] of [
+  [400,'Private account: credit balance is too low','billing'],
+  [400,'anthropic-version unsupported private detail','version'],
+  [400,'2026-10-21 is not a valid API version','version'],
+  [400,'Private workspace selection required','workspace'],
+  [400,'Private OAuth authentication unavailable','authorization'],
+  [400,'Private unsupported request field','request'],
+  [404,'Private model identity','model'],
+  [403,'Private organization policy','permission'],
+  [429,'Private rate limit','rate_limit'],
+ ]){
+  await assert.rejects(()=>anthropicStagingModel(config,async()=>Response.json({error:{message}},{status}))(input),
+    error=>error.code===code&&!error.message.includes('Private')&&!error.message.includes('private detail'));
+ }
+});
+test('approved non-secret workspace selection is sent only in the provider header',async()=>{
+ const workspace='wrkspc_synthetic_fixture';
+ await anthropicStagingModel({...config,workspace},async(url,init)=>{
+  assert.equal(init.headers['anthropic-workspace-id'],workspace);assert.ok(!init.body.includes(workspace));
+  return Response.json({stop_reason:'end_turn',content:[{type:'text',text:'{"type":"reply","text":"Synthetic draft."}'}]});
+ })(input);
 });
