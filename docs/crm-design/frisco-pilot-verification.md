@@ -8,12 +8,39 @@ Checked November 25, 2026, America/Chicago (November 26, 01:38 UTC).
 
 The disconnected workspace initialization exists. Publishing does not create
 the separate pilot configuration, staff operator, phone approvals, or provider
-binding. No role, grant, provider configuration, number routing, booking, or
-shared CRM record was changed during this verification.
+binding. The creator subsequently approved one Frisco location grant for the
+nominated operator, as recorded below. No role, provider configuration,
+number routing, booking, or shared CRM conversation was changed.
 
 ## Current access diagnosis
 
-### Follow-up: nominated front-desk operator
+### Approved access grant and successful API verification
+
+After explicit creator approval, one Frisco staff-location grant was added
+for `admin@infinitehitting.com`, guarded by the exact account, tenant,
+location and existing canonical owner role. The insert was idempotent.
+The account's role and all other location grants were unchanged.
+
+A fresh temporary session then confirmed on both the workspace and published
+site:
+
+| Request | Result after approved grant |
+|---|---|
+| `GET /api/crm?location_id=<Frisco>` | 200; correct location; disconnected; workflow disabled |
+| `GET /api/crm/pilot?location_id=<Frisco>` | 200; readiness `disconnected`; unconfigured, inactive and paused |
+| Both endpoints with an ungranted location | 403 |
+| Both published endpoints without authentication | 403 |
+
+Only the temporary verification session was revoked. No publish or application
+code change was required. These are real authenticated HTTP checks, not a new
+desktop/phone walkthrough or Twilio rehearsal. The original super-admin login
+was not changed; the approved operator must sign in with the nominated account.
+
+The missing location grant is resolved for this operator. Provider setup,
+sender, distinct callback handset, contact policy, worker and evaluation
+capacity remain pending.
+
+### Earlier follow-up: nominated front-desk operator
 
 The creator subsequently designated `admin@infinitehitting.com` for the
 front-desk rehearsal, named **Fit theorem** as the intended Twilio account,
@@ -156,10 +183,9 @@ substitute for these missing verifications.
 
 ## Exact operator inputs and next verification
 
-1. Approve the nominated front-desk login's missing Frisco grant while
-   retaining its current owner role, or choose an existing limited staff
-   account. Retain the original owner's global privileges unless explicitly
-   instructed otherwise.
+1. Sign in with the nominated operator account whose Frisco grant is now
+   approved and verified. Its existing owner role was retained; this is not
+   evidence for a separate limited staff role or a new browser walkthrough.
 2. Verify the nominated Fit theorem Twilio account after resolving the
    account-lookup authorization error. Identify a dedicated staging sender
    and a distinct callback handset in addition to the one approved staff
