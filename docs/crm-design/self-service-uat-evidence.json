@@ -101,6 +101,7 @@
     ]
   },
   "selected_providers": {
+    "google_callback_registration": "2026-11-28: current kirk staging callback added to exact separate Clubhouse client; save and persistence verified; old riker callback preserved; no shared consent or credential changes; real OAuth callback completion unverified",
     "mailbox": "Google Workspace or Gmail",
     "lead_source": "existing Facebook Page",
     "page_candidate": "https://www.facebook.com/infinitehittingclearwater",

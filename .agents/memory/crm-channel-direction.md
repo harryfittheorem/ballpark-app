@@ -29,6 +29,12 @@ The creator approved a separate Clubhouse staging web OAuth client in the existi
 
 **How to apply:** Keep platform OAuth setup separate from each location's mailbox consent. Google can expose a newly created client secret in automatic browser captures. Treat a captured secret as exposed, never use or share it, and use a private human handoff for replacement-secret creation/capture. Require secret displays closed before control returns, and provision the replacement through the secure secrets form. Handback alone does not prove rotation or old-secret revocation.
 
+Recheck the live development host against the separate staging OAuth client's registered callback before real Google consent.
+
+**Why:** The development host changed while the previously registered callback host stopped serving the portal. Stored registration evidence alone did not establish a usable current callback.
+
+**How to apply:** Verify the current host is reachable, preserve existing callbacks when adding the current staging callback, and do not change the unrelated application client or shared consent settings.
+
 The approved one-location staff communications pilot is **Frisco Academy**. It is a staff-only staging rehearsal, not permission for family outreach, payment work or production rollout.
 
 The creator also approved initializing Frisco's normal CRM as an empty,
