@@ -104,6 +104,22 @@ test('self-service connection, durable encryption, authorization and signed real
   assert.equal(p.paused,true);assert.equal(p.active,false);assert.equal(p.operator_id,staff.userId);
   assert.equal(await localSQL('SELECT count(*) FROM crm_pilot_attempts;'),0);
  });
+ await t.test('repeat binding uses the confirmed routing snapshot and saves a changed operator',async()=>{
+  const current=await get();
+  assert.equal(routingFingerprint(current.connection.numbers[0]),routingFingerprint(safeNumber(number(),account)));
+  const bind=async(operator,revision)=>post({action:'bind',revision,number_sid:sid,operator_id:operator,
+   confirm_routing:true,confirm_dedicated:true,confirm_consent:true,confirm_registration:true,
+   approved_numbers:[recipient,handset],staff_handset:handset,approval:'Synthetic staff-only repeat approval',
+   policy:{start_hour:0,end_hour:24,daily_cap:3,approval:'Synthetic fixture only'}});
+  const changed=await bind(manager.userId,current.connection.revision);
+  assert.equal(changed.saved_operator_id,manager.userId);
+  assert.equal((await get()).saved_operator_id,manager.userId);
+  const restored=await bind(staff.userId,changed.connection.revision);
+  assert.equal(restored.saved_operator_id,staff.userId);
+  const pilot=await localSQL(`SELECT crm_pilot_status('${L}');`,staff);
+  assert.equal(pilot.paused,true);assert.equal(pilot.active,false);
+  assert.equal(await localSQL('SELECT count(*) FROM crm_pilot_attempts;'),0);
+ });
  await t.test('real-shaped signatures use canonical staging callback, never synthetic signer',async()=>{
   const callback='https://portal.test/api/crm/provider?preview=1';
   const form=new URLSearchParams({AccountSid:account,To:sender,From:recipient,MessageSid:'SM'+'d'.repeat(32),Body:'Synthetic inbound test'});
@@ -143,7 +159,7 @@ test('self-service connection, durable encryption, authorization and signed real
   await localExecute(L,{kind:'send',key:'connection-test:queued-stop',thread_id:thread,
    revision:snapshot.threads.find(t=>t.id===thread).revision,text:'Synthetic pending staff reply'},staff);
   rejectProvider=true;
-  const result=await handlers.POST(request({action:'health',revision:2}));assert.equal(result.status,409);
+  const result=await handlers.POST(request({action:'health',revision:(await get()).connection.revision}));assert.equal(result.status,409);
   const health=await get();assert.equal(health.connection.state,'authorization_error');
   assert.equal(await localSQL(`SELECT connection='missing' FROM crm_locations WHERE location_id='${L}';`),true);
   rejectProvider=false;

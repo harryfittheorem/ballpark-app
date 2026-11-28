@@ -58,7 +58,7 @@ Queued work is not a provider attempt. A delivery-policy denial must preserve ma
 
 An eligible pilot operator is not necessarily an account the tester can sign into.
 
-**Why:** A generic authorized fixture was bound while the usable manager login was different; an unsaved dropdown selection hid that distinction during rehearsal.
+**Why:** A generic authorized fixture was bound while the usable manager login was different. A visible manager selection did not prove it was saved; later diagnosis found repeat saves blocked by an outdated routing preview.
 
 **How to apply:** Before starting staff transport, verify the persisted designated operator against the tester's available approved login. Eligibility or a visible dropdown label alone is not start authorization.
 

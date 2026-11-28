@@ -178,6 +178,7 @@ export function connectionHandlers(resolve: (r: Request) => Promise<CRMContext>,
             throw new Error('Binding readback did not match the selected operator and paused state. Keep dispatch paused and review setup.');
           }
           await writeStored(ctx, location, { ...stored.info, state: 'routed', number_sid: routed.sid, sender: routed.phone,
+            numbers: stored.info.numbers!.map(n => n.sid === routed.sid ? routed : n),
             callback_url: callback, policy, revision: stored.revision + 1, routed_at: new Date().toISOString() }, stored.encrypted_credential, stored.revision);
         } else throw new Error('Unsupported connection action');
       }
