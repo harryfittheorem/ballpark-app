@@ -103,7 +103,7 @@
   "selected_providers": {
     "google_callback_registration": "2026-11-28: current kirk staging callback added to exact separate Clubhouse client; save and persistence verified; old riker callback preserved; no shared consent or credential changes; real OAuth callback completion unverified",
     "gmail_rehearsal_approved_policy": {"start_hour":8,"end_hour":20,"daily_shared_attempt_cap":5,"saved_to_connection":false},
-    "gmail_latest_status": "authenticated GET HTTP200, platform_ready=true, can_manage=true, disconnected, no saved policy or mappings; exact thread selection and mailbox consent pending",
+    "gmail_latest_status": "authenticated GET HTTP200, platform_ready=true, can_manage=true, disconnected, no saved policy or mappings; creator subsequently selected Avery Morgan synthetic thread; connection and mailbox consent pending",
     "mailbox": "Google Workspace or Gmail",
     "lead_source": "existing Facebook Page",
     "page_candidate": "https://www.facebook.com/infinitehittingclearwater",
