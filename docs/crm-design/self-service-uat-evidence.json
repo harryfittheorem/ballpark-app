@@ -112,7 +112,7 @@
       "https://platform.claude.com/docs/en/api/messages/create",
       "https://platform.claude.com/docs/en/models/overview"
     ],
-    "anthropic_account_authorization": "key provided securely; actual provider checks rejected with HTTP 400; account access not verified",
+    "anthropic_account_authorization": "replacement key provided securely; alternate-account metadata HTTP200 included configured model; one synthetic adapter draft validated; automatic generation paused",
     "approved_staff_email_pair": "provided by creator; not duplicated in evidence"
   },
   "real_provider_acceptance": {
@@ -127,7 +127,7 @@
     "real_stop": "blocked",
     "gmail": "real_path_implemented_and_doubled; actual Google consent and correspondence not verified",
     "meta": "local_adapter_only",
-    "model": "Anthropic adapter doubled; live synthetic request and metadata returned HTTP 400; generation paused pending diagnosis",
+    "model": "alternate-account metadata HTTP200 and one validated live synthetic adapter reply; no customer context, tool execution or outreach; automatic generation paused",
     "real_outreach_performed": false
   },
   "blockers": [
@@ -136,7 +136,7 @@
     "Approved real location-owned Twilio account authorized through UI",
     "Approved dedicated staging sender and second distinct staff/callback handset",
     "Existing Meta developer app identity/ownership and Page metadata access; actual lead intake is not approved under metadata-only scope",
-    "Account owner must review Anthropic organization hold; Console reported organization_on_hold and $0.00 balance. Original staging request correlation and model availability remain unverified; generation paused",
+    "Automatic model generation remains paused; real-conversation processing and full model-driven CRM journey acceptance not established by synthetic draft check",
     "Supervised real-provider and physical-handset acceptance",
     "Detailed reliability audit artifacts were not present in the checkout"
   ],
@@ -159,7 +159,22 @@
     "cause": "original request cause unresolved; Console-app organization_on_hold observed, but not correlated with staging request records",
     "console_review": "2026-11-28: human sign-in verified; read-only review observed Console-app HTTP400 organization_on_hold, active Default workspace and displayed $0.00 balance; no keys, headers or customer prompts inspected; no settings changes or extra staging API attempts",
     "alternate_account_review": "2026-11-28: user switched to a different account/organization; authenticated state verified; Console showed $12.75 balance, active Default workspace, no visible hold notice; API/model access unverified; stored CRM credential unchanged",
-    "next_step": "securely replace CRM credential with alternate-account key, then verify provider access; generation stays paused; no automatic purchases"
+    "alternate_account_verification": {
+      "replacement_key_supplied_securely": true,
+      "model_metadata_requests": 1,
+      "metadata_http_status": 200,
+      "configured_model_listed": true,
+      "model": "claude-sonnet-5-5",
+      "message_requests": 1,
+      "validated_response": true,
+      "result_type": "reply",
+      "nonempty_draft": true,
+      "customer_context_sent": false,
+      "tools_executed": false,
+      "messages_sent": false,
+      "automatic_generation_paused": true
+    },
+    "next_step": "complete remaining CRM provider acceptance; synthetic draft success does not establish customer-context approval or end-to-end workflow acceptance"
   },
   "handoff": "docs/crm-design/self-service-uat-handoff.md"
 }
