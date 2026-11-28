@@ -39,6 +39,8 @@ The creator approved Gmail rehearsal contact hours **08:00–20:00 local time** 
 
 After the private staging access file was found empty, the creator approved login recovery. Only the four existing fixture password hashes and local login signing key were replaced; previous staging sessions and attempt counters were cleared. Roles, CRM records, Google configuration and provider credentials were not changed. The restored private file uses mode 0600. Actual manager login and authorized Gmail status GET returned HTTP 200; invalid password returned 401, and the verification session was signed out. Gmail remained disconnected. Credentials were not printed or added to this handoff.
 
+**Duplicate-sync follow-up — November 28:** The creator ran two consecutive mailbox syncs and confirmed no duplicate messages. This passes the live duplicate-sync check listed as outstanding in the earlier update. Reply-threading, refresh longevity and revocation checks remain outstanding.
+
 ## Seven-phase implementation and evidence
 
 | Area | Available staging functionality | Evidence level | Not certified |
@@ -67,7 +69,7 @@ The workspace exposes **ten tabs** covering these seven implementation phases; p
 | Native booking cancels stale follow-up; STOP/tenant/guardian protections | Passed, isolated suite/legacy integration | Real staffed acceptance remains pending |
 | Portal production build and focused lint | Passed | No production publication performed |
 | Desktop/phone connection form | Walkthrough found one default-number state defect; fixed by removing the contradictory state reset | Initial walkthrough used browser-only POST doubles; see browser notes below |
-| Gmail provider choice | Real consent, connected mailbox, one imported inbound and one accepted reply; creator confirmed receiving and replying worked | Live refresh longevity, duplicate-sync/threading and revocation remain unverified; old exposed secret revocation is not independently confirmed |
+| Gmail provider choice | Real consent, connected mailbox, one imported inbound and one accepted reply; creator confirmed receive/reply and repeated sync without duplicates | Live refresh longevity, reply-threading and revocation remain unverified; old exposed secret revocation is not independently confirmed |
 | Meta provider | Creator supplied existing App ID `1028193016939074`, saved for development staging; existing Clearwater Page is **metadata only for now**; signed local adapter remains | App identity/ownership and metadata access remain unverified. Lead retrieval, subscriptions and routing are not approved in this step |
 | Real model | Alternate-account key supplied securely; live model-list HTTP 200 included configured Sonnet 5.5; one synthetic request returned a validated nonempty reply through the adapter | Automatic generation remains paused. No customer context, sending or tool execution was tested or authorized by this check |
 
