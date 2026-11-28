@@ -33,6 +33,8 @@ Platform client identifiers and the replacement secret are provisioned for devel
 
 On November 28, the current staging host was verified reachable while the previously registered host returned 404. After secure Google Cloud sign-in, the separate Clubhouse CRM staging client's redirect list was updated to additionally include `https://4799229d-16d5-4596-8bee-aa8967d74d38-00-2da6w4uekd8ym.kirk.replit.dev/api/crm/gmail/callback?preview=1`. Save confirmation and reopening verified persistence; the old redirect was preserved. Other clients, shared branding/audience/test users and credentials were not changed. This repairs platform callback registration only; actual mailbox consent, callback completion, synchronization and correspondence remain unverified.
 
+The creator approved Gmail rehearsal contact hours **08:00–20:00 local time** and a **daily shared SMS/email attempt cap of 5**. An authenticated read-only status check returned HTTP 200, `platform_ready=true`, manager access and `disconnected`, with no saved Gmail policy or mappings. These approved limits are not yet saved as an active connection. Exact synthetic-thread mapping still requires selection; mailbox consent and correspondence remain unverified.
+
 ## Seven-phase implementation and evidence
 
 | Area | Available staging functionality | Evidence level | Not certified |
