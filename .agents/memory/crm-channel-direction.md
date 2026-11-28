@@ -70,8 +70,8 @@ For Frisco's staff pilot, the creator explicitly approved the connected
 **How to apply:** Keep testing staff-only with a separately approved dedicated sender and handsets. Account approval alone does not authorize shared production routing.
 
 ## Everyday CRM usability
-The creator wants a seamless, GoHighLevel-like operating experience, rather than exposing connection setup and rehearsal safeguards throughout daily conversations. Design the simplified experience for review before changing the operating flow.
+The creator wants a seamless, GoHighLevel-like operating experience, rather than exposing connection setup and rehearsal safeguards throughout daily conversations. They reviewed the comparison and explicitly approved applying **Proposed CRM**, not the extracted Current CRM.
 
-**Why:** Staff testing exposed confusing repeated confirmations, queue terminology and guardian/athlete requirements for a staff-test reply. The creator explicitly agreed to redesign the contact-to-reply experience first.
+**Why:** Staff testing exposed confusing repeated confirmations, queue terminology and guardian/athlete requirements for a staff-test reply. The creator requested design review before implementation, then approved the proposed experience.
 
 **How to apply:** Separate manager channel setup from daily messaging, keep reliability queues internal, explain exceptional send states plainly, and design a distinct staff-test contact path without fictional family verification. Preserve consent, STOP, location access and private-athlete-data protections; a usability approval is not permission to remove those controls or expand outreach.

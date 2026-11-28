@@ -99,6 +99,7 @@ def start():
         ('20261126000006_crm_native_projection.sql', "to_regprocedure('public.crm_suite_booking_projection()')"),
         ('20261127000000_crm_self_service_connections.sql', "to_regprocedure('public.crm_connection_setup_version()')"),
         ('20261127000001_crm_google_mailbox.sql', "to_regclass('public.crm_google_mailboxes')"),
+        ('20261128000000_crm_contact_experience.sql', "to_regprocedure('public.crm_contact_experience_version()')"),
     ]:
         if marker is None or sql(f"SELECT {marker} IS NOT NULL;").strip() == 'f':
             sql((ROOT/'supabase/migrations'/name).read_text())

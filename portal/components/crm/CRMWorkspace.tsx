@@ -1,12 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { MessageCircle, Users, GitBranch, Settings2, Layers3, MoreHorizontal } from "lucide-react";
 import type { CRMCommand, CRMEvent, CRMState, CRMThread, CRMView, CRMSlot } from "@/lib/crm/types";
 import { PREVIEW_LOCATION } from "@/lib/crm/types";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Input, Select, TextArea } from "@/components/ui/Input";
 import "./crm.css";
+import "./experience.css";
+import CRMInboxExperience from "./CRMInboxExperience";
 import CRMPilotPanel from "./CRMPilotPanel";
 import CRMGmailPanel from "./CRMGmailPanel";
 import CRMSuitePanel from "./CRMSuitePanel";
@@ -25,6 +28,7 @@ const VIEWS: { id: CRMView; label: string }[] = [
   { id: "reports", label: "Reports" },
   { id: "recovery", label: "Recovery" },
   { id: "rollout", label: "Rollout" },
+  { id: "settings", label: "Settings" },
 ];
 const STAGES = ["New inquiry", "In follow-up", "Evaluation booked"];
 const dateTime = (value?: string | null, timezone?: string) => {
@@ -36,7 +40,8 @@ const dateTime = (value?: string | null, timezone?: string) => {
 const shortTime = (value?: string) => value ? dateTime(value).replace(/,/, " ·") : "";
 
 export default function CRMWorkspace({ preview = false, initialLocation, initialActor = '' }: { preview?: boolean; initialLocation?:string; initialActor?:string }) {
-  const [view, setView] = useState<CRMView>("overview");
+  const [view, setView] = useState<CRMView>(preview ? "inbox" : "overview");
+  const [settingsTab, setSettingsTab] = useState<"channels" | "email" | "test">("channels");
   const [state, setState] = useState<CRMState | null>(null);
   const [locations, setLocations] = useState<LocationOption[]>([]);
   const [locationId, setLocationId] = useState<string>(initialLocation || (preview ? PREVIEW_LOCATION : ""));
@@ -242,22 +247,38 @@ export default function CRMWorkspace({ preview = false, initialLocation, initial
     if (preview) await withThread("select_slot", { slot_id: slot.id });
   };
 
-  if (loading && !state) return <div className="clubhouse-crm"><div className="crm-shell"><div className="crm-loading" aria-label="Loading Clubhouse CRM" /></div></div>;
+  if (loading && !state) return <div className={`clubhouse-crm${preview ? " crm-integrated" : ""}`}><div className="crm-shell"><div className="crm-loading" aria-label="Loading Clubhouse CRM" /></div></div>;
   if (loadError && !state) return <div className="clubhouse-crm"><div className="crm-shell"><div className="crm-error" role="alert"><strong>Clubhouse could not connect.</strong><p>{loadError}</p><Button className="crm-btn gold" onClick={() => void reload()}>Retry connection</Button></div></div></div>;
 
-  return <main className="clubhouse-crm">
+  return <main className={`clubhouse-crm${preview ? " crm-integrated" : ""}`}>
     <div className="crm-shell">
       <header className="crm-top">
         <div className="crm-brand"><div className="crm-mark" aria-hidden="true">IH</div><div><small>INFINITE HITTING</small><strong>CLUBHOUSE</strong></div></div>
         <div className="crm-top-controls">
-          <div className="crm-connection"><span className={`crm-dot ${state?.location.connection?.toLowerCase() === "connected" ? "" : "off"}`} />{state?.location.sender || "Location sender"} · {state?.location.connection || "connection unknown"}</div>
+          <div className="crm-connection"><span className={`crm-dot ${["connected","rehearsal","simulated"].includes(state?.location.connection?.toLowerCase() || "") ? "" : "off"}`} />{state?.location.sender || "Location sender"} · {state?.location.connection || "connection unknown"}</div>
           {!preview && locations.length > 1 ? <Select aria-label="Select facility" value={locationId} onChange={(event) => updateLocation(event.target.value)} className="!min-h-[44px] !w-auto !py-2">{locations.map((loc) => <option key={loc.id} value={loc.id}>{loc.name}</option>)}</Select> : <span className="crm-pill soft">{state?.location.name}</span>}
         </div>
       </header>
-      {preview && <div className="crm-preview" role="status"><b>Isolated staging records</b><span>Simulation by default · real staff-only transport requires explicit connection approval · no production rollout</span></div>}
-      {locationId && <CRMPilotPanel key={`${preview}:${locationId}`} locationId={locationId} preview={preview} />}
-      {locationId && view === "contacts" && <CRMGmailPanel key={`gmail:${preview}:${locationId}`} locationId={locationId} preview={preview} />}
-      <nav className="crm-nav" aria-label="CRM sections">{VIEWS.map((item) => <button key={item.id} aria-current={view === item.id ? "page" : undefined} onClick={() => { setView(item.id); setMobileThread(false); }}>{item.label}</button>)}</nav>
+      {!preview && locationId && <CRMPilotPanel locationId={locationId} preview={preview} />}
+      {!preview && locationId && view === "contacts" && <CRMGmailPanel locationId={locationId} preview={preview} />}
+      <nav className="crm-nav" aria-label="CRM sections">
+        {!preview ? VIEWS.filter(item => item.id !== "settings").map(item => <button key={item.id} aria-current={view === item.id ? "page" : undefined} onClick={() => { setView(item.id); setMobileThread(false); }}>{item.label}</button>) : <>
+        {(["inbox","contacts","pipeline","workflows","settings"] as const).map(id => {
+          const item = VIEWS.find(v => v.id === id)!;
+          const Icon = id === "inbox" ? MessageCircle : id === "contacts" ? Users : id === "pipeline" ? Layers3 : id === "workflows" ? GitBranch : Settings2;
+          return <button key={id} aria-current={view === id ? "page" : undefined} onClick={() => { setView(id); setMobileThread(false); }}><Icon size={18} /><span>{id === "inbox" ? "Inbox" : item.label}</span></button>;
+        })}
+        <details className="cx-more-tools"><summary><MoreHorizontal size={18} /><span>More</span></summary><div>{VIEWS.filter(v => !["inbox","contacts","pipeline","workflows","settings"].includes(v.id)).map(item => <button key={item.id} onClick={e => { setView(item.id); e.currentTarget.closest("details")?.removeAttribute("open"); }}>{item.label}</button>)}</div></details>
+        </>}
+      </nav>
+      <div className={preview ? "crm-experience-content" : ""}>
+      {preview && <div className="cx-stage-badge" role="status">Staging · {state?.location.simulated ? "Simulated transport · no real messages" : state?.location.connection === "rehearsal" ? "Approved staff-only transport · real provider charges may apply" : "Transport not connected"} · No production rollout</div>}
+      {view === "settings" && locationId && <section className="cx-settings">
+        <h1>Settings</h1><p>Connect once. Keep everyday conversations simple.</p>
+        <nav aria-label="Channel settings">{(["channels","email","test"] as const).map(tab => <button key={tab} className="cx-btn" aria-current={settingsTab === tab ? "page" : undefined} onClick={() => setSettingsTab(tab)}>{tab === "channels" ? "Text & voice" : tab === "email" ? "Gmail" : "Test connection & delivery"}</button>)}</nav>
+        {settingsTab === "email" ? <CRMGmailPanel locationId={locationId} preview={preview} /> :
+          <CRMPilotPanel key={`${settingsTab}:${preview}:${locationId}`} locationId={locationId} preview={preview} mode={settingsTab === "channels" ? "connection" : "rehearsal"} />}
+      </section>}
       {loadError && <div className="crm-error" role="alert" style={{ marginBottom: 14 }}>Latest refresh failed: {loadError} <button className="crm-btn quiet" onClick={() => void reload()}>Retry</button></div>}
       {actionFeedback}
       {state && (['contacts','journeys','audiences','reports','recovery','rollout'] as string[]).includes(view) &&
@@ -293,7 +314,12 @@ export default function CRMWorkspace({ preview = false, initialLocation, initial
         </div>
       </>}
 
-      {view === "inbox" && <>
+      {preview && view === "inbox" && state && <CRMInboxExperience key={`${preview}:${locationId}`} state={state} actorId={actorId}
+        selectedId={selectedId} canManage={canManage} preview={preview} busy={busy} smsDraft={smsDraft} noteDraft={noteDraft}
+        onDraft={editDraft} onSelect={setSelectedId} onCommand={sendCommand} onRefresh={reload}
+        onSettings={(tab = "channels") => { setSettingsTab(tab); setView("settings"); }} onTools={() => setView("conversation-tools")} onContacts={() => setView("contacts")} />}
+      {(view === "conversation-tools" || (!preview && view === "inbox")) && <>
+        {preview && <button className="cx-btn" onClick={() => setView("inbox")}>Back to conversation</button>}
         {heading("Conversations", "One accountable adult conversation, with the next action always visible.")}
         <section className={`crm-card crm-inbox ${mobileThread ? "mobile-thread" : ""} ${contextOpen ? "context-open" : ""}`} aria-label="Conversation inbox">
           <aside className="crm-queue" aria-label="Conversation queue">
@@ -391,6 +417,7 @@ export default function CRMWorkspace({ preview = false, initialLocation, initial
         </div>
       </>}
       {busy && <p className="crm-label" role="status" style={{ marginTop: 14 }}>Saving with the location CRM…</p>}
+      </div>
     </div>
   </main>;
 }

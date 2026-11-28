@@ -113,10 +113,40 @@ Payments, production data changes, customer campaigns, number purchases, real ro
 
 ## Reproducible engineering checks
 
+### Approved Proposed CRM integration
+
+The simplified experience is now enabled for isolated staging only. Production
+keeps its previous operating flow until a separate promotion and schema review.
+Open the staging CRM and choose **Inbox**. Channel setup is under **Settings →
+Text & voice**, Gmail under **Settings → Gmail**, and rehearsal controls and
+delivery evidence under **Settings → Test connection & delivery**. Other CRM
+modules remain under the primary navigation and **More**.
+
+Contact review records a name and recipient timezone without asserting a
+guardian relationship, creating a family, granting consent or unlocking athlete
+booking. Approved staff-test phones can be labeled by a manager. SMS permission
+remains a separate evidenced action. The existing held reply is not released by
+saving contact details: review the retained message and explicitly choose
+**Review & send**. STOP, location access, quiet hours, shared contact caps,
+designated-operator checks and uncertain-outcome reconciliation remain enforced.
+
+New messages show **Send**, live dispatch/delivery states and actionable
+exceptions rather than exposing a queue as the daily workflow. Scheduled sends
+are persisted, skipped until due, rechecked at dispatch, and cancellable before
+an attempt. Cancellation races are checked again before the provider call.
+Email replies use the connected mailbox, exact approved thread and durable
+idempotency; drafts survive switching views within the same browser session.
+No prototype-generated delivery or connection results are used.
+
+This integration does not constitute new real Twilio acceptance. Real delivered
+reply, staff call, missed-call callback, booking, queued-follow-up cancellation
+and STOP still require the remaining operator-led rehearsal and evidence.
+
 Tests reset only their named disposable profiles. Never reset `staging`.
 
 ```text
 node --test portal/tests/crm-connections.test.cjs
+node --test portal/tests/crm-contact-experience.test.cjs portal/tests/crm-inbox-render.test.cjs
 node --test portal/tests/crm-google-mail.test.cjs portal/tests/crm-gmail.test.cjs portal/tests/crm-anthropic.test.cjs
 node --test portal/tests/crm-suite.test.cjs portal/tests/crm-pilot.test.cjs portal/tests/crm-context.test.cjs
 CRM_REHEARSAL_PROFILE=regression node --test portal/tests/crm.test.cjs

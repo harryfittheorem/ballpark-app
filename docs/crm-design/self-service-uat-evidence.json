@@ -3,6 +3,20 @@
   "base_revision": "4ffb742c",
   "working_tree_changes_included": true,
   "overall_acceptance": "blocked_partial_staging_delivery_not_final_uat",
+  "approved_inbox_integration": {
+    "scope": "Approved Proposed CRM graduated into isolated staging; production experience stays unchanged pending promotion",
+    "behavior": "Daily inbox separated from channel setup and provider rehearsal; real SMS/email/note adapters; contact-only review; persistent scheduling and cancellation",
+    "verification": [
+      "Production build passed",
+      "Connection regressions passed: 14 test results including container",
+      "Contact, Gmail and access regression batch passed: 22 test results including containers",
+      "Actual inbox component rendering checks passed: 4",
+      "Final TypeScript and focused ESLint checks passed"
+    ],
+    "staging_preservation": "Additive local migration only. Existing one held SMS retained, zero provider attempts at migration time. No connection or routing writes.",
+    "provider_acceptance": "No new real SMS, calls, email or routing changes performed by this integration",
+    "browser_scope": "Prior task browser pass not repeated. Signed-in read endpoints checked; public capture shows sign-in, not the authenticated inbox."
+  },
   "google_setup_update": {
     "project_access": "verified after private sign-in",
     "gmail_api": "enabled with user approval",

@@ -12,7 +12,7 @@ type Pilot = {
   outbox: { id: string; thread_id: string; status: string; reason: string | null;
     purpose: string; attempted_at: string | null }[];
 };
-export default function CRMPilotPanel({ locationId, preview }: { locationId: string; preview: boolean }) {
+export default function CRMPilotPanel({ locationId, preview, mode = "all" }: { locationId: string; preview: boolean; mode?: "all" | "connection" | "rehearsal" }) {
   const [pilot, setPilot] = useState<Pilot | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -47,8 +47,8 @@ export default function CRMPilotPanel({ locationId, preview }: { locationId: str
     finally { setBusy(false); }
   }
   return <>
-    <CRMConnectionPanel locationId={locationId} preview={preview} onChanged={() => void reload()} />
-    <details className="crm-pilot crm-section">
+    {mode !== "rehearsal" && <CRMConnectionPanel locationId={locationId} preview={preview} onChanged={() => void reload()} />}
+    {mode !== "connection" && <details className="crm-pilot crm-section" open={mode === "rehearsal" ? true : undefined}>
     <summary>Staff-only pilot · {pilot?.readiness || "Checking readiness"}</summary>
     <p>{pilot?.next_action || "Checking this location’s readiness…"}</p>
     <p className="crm-label">No production rollout. Only explicitly approved staff test identities.
@@ -91,6 +91,6 @@ export default function CRMPilotPanel({ locationId, preview }: { locationId: str
           <span>{item.reason || "Awaiting dispatch-time checks"}</span></li>)
         : <li>No dispatch attempts at this location.</li>}</ul>
     </>}
-    </details>
+    </details>}
   </>;
 }
