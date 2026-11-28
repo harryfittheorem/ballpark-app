@@ -28,7 +28,7 @@ export default function CRMConnectionPanel({ locationId, preview, onChanged }: P
   const [staffHandset, setStaffHandset] = useState("");
   const [startHour, setStartHour] = useState("9");
   const [endHour, setEndHour] = useState("18");
-  const [dailyCap, setDailyCap] = useState("12");
+  const [dailyCap, setDailyCap] = useState("5");
   const [policyApproval, setPolicyApproval] = useState("");
   const [approval, setApproval] = useState("");
   const [checks, setChecks] = useState(blankChecks);
@@ -83,15 +83,25 @@ export default function CRMConnectionPanel({ locationId, preview, onChanged }: P
     approvedList.every(number => /^\+[1-9]\d{7,14}$/.test(number)) &&
     approvedList.includes(staffHandset.trim()) &&
     approvedList.some(number => number !== staffHandset.trim() && number !== selectedNumber?.phone);
-  const canBind = !!data?.can_manage && !!connection &&
-    ["authorized", "routed"].includes(connection.state) &&
-    !!selectedNumber?.sms && !!selectedNumber?.voice && !!operatorId &&
-    !!staffHandset.trim() && validRecipientList &&
-    Number.isInteger(Number(startHour)) && Number(startHour) >= 0 && Number(startHour) < 24 &&
-    Number.isInteger(Number(endHour)) && Number(endHour) <= 24 && Number(endHour) > Number(startHour) &&
-    Number.isInteger(Number(dailyCap)) && Number(dailyCap) >= 1 && Number(dailyCap) <= 100 &&
-    !!policyApproval.trim() && !!approval.trim() &&
-    checks.dedicated && checks.routing && checks.consent && checks.registration;
+  const bindingRequirements: { met: boolean; message: string }[] = [
+    { met: !!data?.can_manage, message: "Sign in as an authorized location manager." },
+    { met: !!connection && ["authorized", "routed"].includes(connection.state), message: "Authorize the location's Twilio account." },
+    { met: !!selectedNumber?.sms && !!selectedNumber?.voice, message: "Select a dedicated number supporting both SMS and voice." },
+    { met: !!operatorId, message: "Select an eligible operator." },
+    { met: validRecipientList, message: "Enter two distinct staff phones in international format, one per line, and include the callback handset in that list." },
+    { met: /^\+[1-9]\d{7,14}$/.test(staffHandset.trim()) && staffHandset.trim() !== selectedNumber?.phone, message: "Enter a callback handset in international format, different from the Twilio sender." },
+    { met: Number.isInteger(Number(startHour)) && Number(startHour) >= 0 && Number(startHour) < 24 &&
+      Number.isInteger(Number(endHour)) && Number(endHour) <= 24 && Number(endHour) > Number(startHour), message: "Enter valid contact hours, with the end later than the start." },
+    { met: Number.isInteger(Number(dailyCap)) && Number(dailyCap) >= 1 && Number(dailyCap) <= 100, message: "Enter a daily cap from 1 to 100, within your approved limit." },
+    { met: !!policyApproval.trim(), message: "Record contact-policy approval evidence." },
+    { met: !!approval.trim(), message: "Record sender ownership and routing approval evidence." },
+    { met: checks.dedicated, message: "Confirm the selected sender is dedicated to staff-only use." },
+    { met: checks.routing, message: "Review and confirm the SMS and voice routing change." },
+    { met: checks.consent, message: "Confirm staff consent and exclusion of customer recipients." },
+    { met: checks.registration, message: "Review the account's messaging registration and restrictions." },
+  ];
+  const missingBindingRequirements = bindingRequirements.filter(requirement => !requirement.met);
+  const canBind = missingBindingRequirements.length === 0;
 
   async function submit(action: Action) {
     if (!data) return;
@@ -309,8 +319,12 @@ export default function CRMConnectionPanel({ locationId, preview, onChanged }: P
                 I reviewed the provider account’s registration status and any messaging restrictions.</label>
             </div>
             <div className="crm-connection-actions">
-              <button className="crm-btn gold" type="button" disabled={busy || !canBind} onClick={() => void submit("bind")}>Bind location, keep paused</button>
+              <button className="crm-btn gold" type="button" disabled={busy || !canBind} aria-describedby={!canBind ? "crm-binding-requirements" : undefined} onClick={() => void submit("bind")}>Bind location, keep paused</button>
             </div>
+            {!canBind && <div id="crm-binding-requirements" className="crm-connection-note" aria-live="polite">
+              <strong>Before you can bind this location:</strong>
+              <ul>{missingBindingRequirements.map(requirement => <li key={requirement.message}>{requirement.message}</li>)}</ul>
+            </div>}
             <p className="crm-label">Binding stops dispatch first. The server validates the inventory, eligibility, contact policy, evidence and callback; no provider status or delivery is inferred here.</p>
           </section>
 
