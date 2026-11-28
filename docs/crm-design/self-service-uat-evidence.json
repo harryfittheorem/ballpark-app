@@ -158,7 +158,8 @@
     "generation_gate": "development verification-blocked",
     "cause": "original request cause unresolved; Console-app organization_on_hold observed, but not correlated with staging request records",
     "console_review": "2026-11-28: human sign-in verified; read-only review observed Console-app HTTP400 organization_on_hold, active Default workspace and displayed $0.00 balance; no keys, headers or customer prompts inspected; no settings changes or extra staging API attempts",
-    "next_step": "account owner reviews hold at https://console.anthropic.com/appeal; resolve account blocker before provider verification, no blind retries or automatic purchases"
+    "alternate_account_review": "2026-11-28: user switched to a different account/organization; authenticated state verified; Console showed $12.75 balance, active Default workspace, no visible hold notice; API/model access unverified; stored CRM credential unchanged",
+    "next_step": "securely replace CRM credential with alternate-account key, then verify provider access; generation stays paused; no automatic purchases"
   },
   "handoff": "docs/crm-design/self-service-uat-handoff.md"
 }
