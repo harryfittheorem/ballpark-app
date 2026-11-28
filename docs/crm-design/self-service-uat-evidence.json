@@ -136,7 +136,7 @@
     "Approved real location-owned Twilio account authorized through UI",
     "Approved dedicated staging sender and second distinct staff/callback handset",
     "Existing Meta developer app identity/ownership and Page metadata access; actual lead intake is not approved under metadata-only scope",
-    "Resolve Anthropic HTTP 400 rejection with read-only account/request-detail review; generation paused, no valid model response",
+    "Account owner must review Anthropic organization hold; Console reported organization_on_hold and $0.00 balance. Original staging request correlation and model availability remain unverified; generation paused",
     "Supervised real-provider and physical-handset acceptance",
     "Detailed reliability audit artifacts were not present in the checkout"
   ],
@@ -156,9 +156,9 @@
     "generation_paused": true,
     "pause_gate_verified": "configured adapter rejected before any network request",
     "generation_gate": "development verification-blocked",
-    "cause": "unresolved; authentication/header compatibility changes did not resolve rejection",
-    "console_review": "authorized read-only; browser logged out; secure sign-in handoff timed out; no account data inspected or settings changed",
-    "next_step": "complete secure Anthropic Console sign-in before read-only account request-detail review; no blind retries"
+    "cause": "original request cause unresolved; Console-app organization_on_hold observed, but not correlated with staging request records",
+    "console_review": "2026-11-28: human sign-in verified; read-only review observed Console-app HTTP400 organization_on_hold, active Default workspace and displayed $0.00 balance; no keys, headers or customer prompts inspected; no settings changes or extra staging API attempts",
+    "next_step": "account owner reviews hold at https://console.anthropic.com/appeal; resolve account blocker before provider verification, no blind retries or automatic purchases"
   },
   "handoff": "docs/crm-design/self-service-uat-handoff.md"
 }
