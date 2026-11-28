@@ -35,6 +35,8 @@ On November 28, the current staging host was verified reachable while the previo
 
 The creator approved Gmail rehearsal contact hours **08:00–20:00 local time** and a **daily shared SMS/email attempt cap of 5**, and selected **Avery Morgan** as the exact synthetic thread for the approved staff correspondent. An authenticated read-only status check returned HTTP 200, `platform_ready=true`, manager access and `disconnected`, with no saved Gmail policy or mappings. These approved limits and mapping are not yet saved as an active connection; mailbox consent and correspondence remain unverified.
 
+After the private staging access file was found empty, the creator approved login recovery. Only the four existing fixture password hashes and local login signing key were replaced; previous staging sessions and attempt counters were cleared. Roles, CRM records, Google configuration and provider credentials were not changed. The restored private file uses mode 0600. Actual manager login and authorized Gmail status GET returned HTTP 200; invalid password returned 401, and the verification session was signed out. Gmail remained disconnected. Credentials were not printed or added to this handoff.
+
 ## Seven-phase implementation and evidence
 
 | Area | Available staging functionality | Evidence level | Not certified |
