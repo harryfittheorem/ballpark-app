@@ -13,6 +13,7 @@ export type ConnectionInfo = {
 };
 export type CRMConnections = {
   can_manage: boolean; operators: CRMOperator[]; connection: ConnectionInfo | null;
+  actor_id: string; saved_operator_id: string | null;
   callback_url: string; storage_ready: boolean; staging: boolean;
   gmail: { state: string; message: string };
   meta: { state: string; message: string };

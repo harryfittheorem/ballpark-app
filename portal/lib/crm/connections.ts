@@ -39,7 +39,7 @@ async function writeStored(ctx: CRMContext, location: string, info: ConnectionIn
     if (result.error || !result.data) throw new Error('Connection changed or could not be saved. Refresh before continuing.');
   }
 }
-async function connectionRPC(ctx: CRMContext, name: 'crm_suite_manager' | 'crm_connection_operators' | 'crm_connection_setup', location: string, binding?: unknown, config?: unknown) {
+async function connectionRPC(ctx: CRMContext, name: 'crm_suite_manager' | 'crm_connection_operators' | 'crm_connection_setup' | 'crm_pilot_status', location: string, binding?: unknown, config?: unknown) {
   if (ctx.preview) return localSQL(`SELECT ${name}('${assertUUID(location)}'${name === 'crm_connection_setup' ? `,${literal(binding)},${literal(config)}` : ''});`, ctx);
   if (!ctx.client) throw new Error('Authenticated staff client required');
   const { data, error } = await ctx.client.rpc(name, { p_location: location, ...(name === 'crm_connection_setup' ? { p_binding: binding, p_config: config } : {}) });
@@ -170,17 +170,22 @@ export function connectionHandlers(resolve: (r: Request) => Promise<CRMContext>,
           await ensureNoUncertain(ctx, location);
           externalWrite = true;
           const routed = await routeTwilioNumber(credential, number.sid, routingFingerprint(number), callback, requestTwilio);
-          await connectionRPC(ctx, 'crm_connection_setup', location,
+          const saved = await connectionRPC(ctx, 'crm_connection_setup', location,
             { account_sid: credential.account, sender: routed.phone, webhook_url: callback },
             { operator_id: body.operator_id, staff_handset: handset, approved_numbers: [...new Set([number.phone, ...recipients])],
               approval: String(body.approval).trim(), policy });
+          if (saved.operator_id !== body.operator_id || !saved.paused || saved.active) {
+            throw new Error('Binding readback did not match the selected operator and paused state. Keep dispatch paused and review setup.');
+          }
           await writeStored(ctx, location, { ...stored.info, state: 'routed', number_sid: routed.sid, sender: routed.phone,
             callback_url: callback, policy, revision: stored.revision + 1, routed_at: new Date().toISOString() }, stored.encrypted_credential, stored.revision);
         } else throw new Error('Unsupported connection action');
       }
       const current = await readStored(location, ctx.preview);
+      const pilot = await connectionRPC(ctx, 'crm_pilot_status', location);
       const { gmailConnectionSummary } = await import('./gmail');
       const result: CRMConnections = { can_manage: true, operators: await connectionRPC(ctx, 'crm_connection_operators', location),
+        actor_id: ctx.userId, saved_operator_id: pilot.operator_id || null,
         connection: current ? { ...current.info, revision: current.revision } : null,
         callback_url: callback, storage_ready: await vaultReady(ctx.preview), staging: ctx.preview,
         gmail: await gmailConnectionSummary(ctx,location,request),

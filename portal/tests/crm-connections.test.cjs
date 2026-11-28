@@ -96,6 +96,9 @@ test('self-service connection, durable encryption, authorization and signed real
    approved_numbers:[recipient,handset],staff_handset:handset,approval:'Synthetic staff-only test consent',
    policy:{start_hour:0,end_hour:24,daily_cap:3,approval:'Synthetic all-hours fixture policy only'}});
   assert.equal(writes,1);assert.equal(result.connection.state,'routed');
+  assert.equal(result.saved_operator_id,staff.userId);
+  assert.equal((await get()).saved_operator_id,staff.userId);
+  assert.equal(result.actor_id,manager.userId);
   assert.equal(result.connection.callback_url,'https://portal.test/api/crm/provider?preview=1');
   const p=await localSQL(`SELECT crm_pilot_status('${L}');`,staff);
   assert.equal(p.paused,true);assert.equal(p.active,false);assert.equal(p.operator_id,staff.userId);

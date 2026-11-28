@@ -56,6 +56,12 @@ Queued work is not a provider attempt. A delivery-policy denial must preserve ma
 
 **How to apply:** Check suppression and contact caps at the actual dispatch boundary, and report queued, held, attempted, accepted and delivered separately.
 
+An eligible pilot operator is not necessarily an account the tester can sign into.
+
+**Why:** A generic authorized fixture was bound while the usable manager login was different; an unsaved dropdown selection hid that distinction during rehearsal.
+
+**How to apply:** Before starting staff transport, verify the persisted designated operator against the tester's available approved login. Eligibility or a visible dropdown label alone is not start authorization.
+
 For Frisco's staff pilot, the creator explicitly approved the connected
 **FITT Coaching** Twilio account, superseding the earlier **Fit theorem** account name.
 

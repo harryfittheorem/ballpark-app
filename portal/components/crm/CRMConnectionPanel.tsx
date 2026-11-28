@@ -59,7 +59,8 @@ export default function CRMConnectionPanel({ locationId, preview, onChanged }: P
       setData(connections);
       setNumberSid(current => current || connections.connection?.number_sid || connections.connection?.numbers?.[0]?.sid || "");
       setOperatorId(current => connections.operators.some(operator => operator.id === current)
-        ? current : connections.operators[0]?.id || "");
+        ? current : connections.operators.find(operator => operator.id === connections.saved_operator_id)?.id ||
+          connections.operators.find(operator => operator.id === connections.actor_id)?.id || "");
     } catch (failure) {
       setLoadError(failure instanceof Error ? failure.message : "Connection information is unavailable");
     } finally {
@@ -157,7 +158,8 @@ export default function CRMConnectionPanel({ locationId, preview, onChanged }: P
       }
       if (action === "bind") {
         setChecks(blankChecks);
-        setActionSuccess("Location bound successfully and dispatch paused. The four confirmation boxes were cleared intentionally; they are required again only if you change or repeat the binding. Review the designated operator before starting the staff-only pilot.");
+        const savedOperator = updated.operators.find(operator => operator.id === updated.saved_operator_id);
+        setActionSuccess(`Location bound successfully for ${savedOperator?.name || "the saved operator"} and dispatch paused. The four confirmation boxes were cleared intentionally; they are required again only if you change or repeat the binding.`);
       }
       onChanged?.();
     } catch (failure) {
@@ -286,10 +288,14 @@ export default function CRMConnectionPanel({ locationId, preview, onChanged }: P
             <div className="crm-connection-form">
               <label htmlFor="crm-eligible-operator">Eligible operator
                 <select id="crm-eligible-operator" value={operatorId} onChange={event => setOperatorId(event.target.value)}>
-                  {data.operators.length === 0 && <option value="">No eligible operators available</option>}
+                  <option value="">{data.operators.length === 0 ? "No eligible operators available" : "Select an eligible operator"}</option>
                   {data.operators.map(operator => <option key={operator.id} value={operator.id}>{operator.name} · {operator.role}</option>)}
                 </select>
               </label>
+              <p className="crm-connection-note">
+                <strong>Saved operator:</strong> {data.operators.find(operator => operator.id === data.saved_operator_id)?.name || "Not assigned"}.
+                {operatorId && operatorId !== data.saved_operator_id && <span role="status"> Your dropdown selection is not saved yet. Complete the confirmations and bind to save it.</span>}
+              </p>
               <label htmlFor="crm-approved-numbers">Approved staff test numbers · E.164, one per line
                 <textarea id="crm-approved-numbers" value={approvedNumbers} onChange={event => setApprovedNumbers(event.target.value)} placeholder="+14155550123&#10;+14155550456" />
               </label>
