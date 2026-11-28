@@ -41,6 +41,8 @@ After the private staging access file was found empty, the creator approved logi
 
 **Duplicate-sync follow-up — November 28:** The creator ran two consecutive mailbox syncs and confirmed no duplicate messages. This passes the live duplicate-sync check listed as outstanding in the earlier update. Reply-threading, refresh longevity and revocation checks remain outstanding.
 
+**Threading follow-up — November 28:** The creator's screenshot shows the original inbound, accepted CRM reply and follow-up inbound under Avery Morgan. A read-only local check confirms two inbound messages share one Google thread ID, with both inbound messages and the outbound reply mapped to Avery Morgan. The live round-trip threading check passes; refresh longevity and provider revocation remain outstanding.
+
 ## Seven-phase implementation and evidence
 
 | Area | Available staging functionality | Evidence level | Not certified |
@@ -69,7 +71,7 @@ The workspace exposes **ten tabs** covering these seven implementation phases; p
 | Native booking cancels stale follow-up; STOP/tenant/guardian protections | Passed, isolated suite/legacy integration | Real staffed acceptance remains pending |
 | Portal production build and focused lint | Passed | No production publication performed |
 | Desktop/phone connection form | Walkthrough found one default-number state defect; fixed by removing the contradictory state reset | Initial walkthrough used browser-only POST doubles; see browser notes below |
-| Gmail provider choice | Real consent, connected mailbox, one imported inbound and one accepted reply; creator confirmed receive/reply and repeated sync without duplicates | Live refresh longevity, reply-threading and revocation remain unverified; old exposed secret revocation is not independently confirmed |
+| Gmail provider choice | Real consent, two inbound messages sharing one Google thread and one accepted reply; creator confirmed receive/reply and repeated sync without duplicates | Live refresh longevity and revocation remain unverified; old exposed secret revocation is not independently confirmed |
 | Meta provider | Creator supplied existing App ID `1028193016939074`, saved for development staging; existing Clearwater Page is **metadata only for now**; signed local adapter remains | App identity/ownership and metadata access remain unverified. Lead retrieval, subscriptions and routing are not approved in this step |
 | Real model | Alternate-account key supplied securely; live model-list HTTP 200 included configured Sonnet 5.5; one synthetic request returned a validated nonempty reply through the adapter | Automatic generation remains paused. No customer context, sending or tool execution was tested or authorized by this check |
 
