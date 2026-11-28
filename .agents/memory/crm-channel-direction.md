@@ -35,6 +35,12 @@ Recheck the live development host against the separate staging OAuth client's re
 
 **How to apply:** Verify the current host is reachable, preserve existing callbacks when adding the current staging callback, and do not change the unrelated application client or shared consent settings.
 
+Google displaying or completing consent does not establish that the server's OAuth client secret is valid.
+
+**Why:** Staff repeatedly completed consent while Google's token endpoint rejected application authentication. A mailbox mismatch and a client-credential failure required different remedies.
+
+**How to apply:** Distinguish consent, token exchange and mailbox identity failures without logging codes, secrets or provider response bodies. Resolve application authentication before asking staff to repeat consent.
+
 The approved one-location staff communications pilot is **Frisco Academy**. It is a staff-only staging rehearsal, not permission for family outreach, payment work or production rollout.
 
 The creator also approved initializing Frisco's normal CRM as an empty,
