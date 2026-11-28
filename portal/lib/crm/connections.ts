@@ -179,10 +179,11 @@ export function connectionHandlers(resolve: (r: Request) => Promise<CRMContext>,
         } else throw new Error('Unsupported connection action');
       }
       const current = await readStored(location, ctx.preview);
+      const { gmailConnectionSummary } = await import('./gmail');
       const result: CRMConnections = { can_manage: true, operators: await connectionRPC(ctx, 'crm_connection_operators', location),
         connection: current ? { ...current.info, revision: current.revision } : null,
         callback_url: callback, storage_ready: await vaultReady(ctx.preview), staging: ctx.preview,
-        gmail: { state: 'blocked', message: 'Google Workspace / Gmail selected. Platform OAuth application approval and secure authorization setup are not provisioned. The test mailbox is not live Gmail.' },
+        gmail: await gmailConnectionSummary(ctx,location,request),
         meta: { state: 'blocked', message: 'Real Meta page/form authorization is not available. Signed local ingestion tests are not provider retrieval.' },
         model: { state: 'blocked', message: 'Real-model authorization has not been verified. Deterministic assistant behavior is not real-model acceptance.' } };
       return Response.json(result, { headers: { 'Cache-Control': 'no-store' } });

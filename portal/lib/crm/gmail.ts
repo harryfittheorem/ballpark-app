@@ -30,6 +30,28 @@ function platformConfig(callback: string): GoogleMailConfig {
 async function mailbox(location: string): Promise<Mailbox | null> {
   return localSQL(`SELECT to_jsonb(m) FROM crm_google_mailboxes m WHERE location_id='${location}';`);
 }
+export function gmailCapability(preview: boolean, ready: boolean, state: string, hasGrant: boolean) {
+  if (!preview) return {state:'blocked',message:'Real Gmail is restricted to isolated staff-only staging. Production activation is not enabled.'};
+  if (!ready) return {state:'setup_required',message:'The Google application or private credential storage is not ready. Platform setup is required before mailbox authorization.'};
+  if (state==='connected' && hasGrant) return {state:'connected',message:'This location has an authorized Gmail mailbox for the approved staff-only rehearsal. This is not evidence of email delivery.'};
+  if (state==='authorizing') return {state,message:'Google authorization is pending. Complete it from Contacts → Gmail staff rehearsal using the approved mailbox.'};
+  if (state==='authorization_required' || (state==='connected' && !hasGrant)) return {state:'authorization_required',message:'Google mailbox authorization must be completed again in Contacts → Gmail staff rehearsal.'};
+  return {state:'disconnected',message:'Google platform setup is ready; no active mailbox is connected. Open Contacts → Gmail staff rehearsal and choose Authorize with Google. Twilio authorization does not connect Gmail.'};
+}
+/** Read local capability metadata only; never refresh a grant or read Gmail. */
+export async function gmailConnectionSummary(ctx: CRMContext, location: string, request: Request) {
+  if (!ctx.preview) return gmailCapability(false,false,'disconnected',false);
+  let ready=false;
+  try { newGoogleAuthorization(platformConfig(callbackURL(request))); ready=await vaultReady(true); } catch { /* Report setup separately from mailbox consent. */ }
+  if (!ready) return gmailCapability(true,false,'disconnected',false);
+  try {
+    const row=await localSQL(`SELECT jsonb_build_object('state',info->>'state','has_grant',encrypted_grant IS NOT NULL)
+      FROM crm_google_mailboxes WHERE location_id='${assertUUID(location)}' AND tenant_id='${assertUUID(ctx.tenantId)}';`) as {state:string;has_grant:boolean}|null;
+    return gmailCapability(true,true,row?.state || 'disconnected',row?.has_grant || false);
+  } catch {
+    return {state:'unavailable',message:'Mailbox connection status could not be read. Open Contacts → Gmail staff rehearsal to check readiness; no provider request was made.'};
+  }
+}
 async function access(ctx: CRMContext, location: string) {
   if (!ctx.preview) fail('Gmail is restricted to isolated staff-only staging. Production activation is outside this release.');
   if (!ctx.locations.some(l => l.id === location) ||
