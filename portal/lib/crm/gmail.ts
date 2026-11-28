@@ -15,6 +15,15 @@ type Info = { state: string; mailbox: string; links: GmailLink[]; approval: stri
 type Mailbox = { revision: number; epoch: string; info: Info; encrypted_grant: string | null };
 type Options = { request?: typeof fetch; config?: (callback: string) => GoogleMailConfig };
 class ActionError extends Error {}
+export function gmailAuthorizationFailure(stage: string, error: unknown): string {
+  const suffix = ' No email was read or sent.';
+  if (stage === 'identity') return 'The Google account does not match Expected staff mailbox. Change Expected staff mailbox to the account you control, then choose Authorize with Google again.' + suffix;
+  if (stage === 'consent') return 'Google consent was cancelled or this connection was replaced. Start a fresh authorization from the Gmail setup form.' + suffix;
+  if (error instanceof GoogleMailError && error.code === 'missing_scope') return 'Google did not grant both Gmail read and send permissions. Review both permissions when authorizing.' + suffix;
+  if (stage === 'token') return 'Google authorization code exchange failed. The application credentials, callback registration, or expired code need checking; this is not proof of a mailbox mismatch.' + suffix;
+  if (stage === 'profile') return 'Google mailbox identity could not be verified. Gmail API access or account authorization needs checking.' + suffix;
+  return 'The mailbox connection could not be securely saved. Contact the staging operator before retrying.' + suffix;
+}
 const text = (value: unknown) => `${literal(value)}#>>'{}'`;
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 const scope = (ctx: CRMContext, location: string, epoch: string) => `crm:gmail:${ctx.tenantId}:${location}:${epoch}`;
@@ -267,19 +276,24 @@ export function gmailHandlers(resolve: (request: Request) => Promise<CRMContext>
       const location=assertUUID(nonce.location_id);
       if (!await access(ctx,location)) return redirect('authorization_failed');
       const lease=await lock(location);
+      let stage='consent';
       try {
         const row=await mailbox(location);
         if (!row || row.revision!==nonce.revision || row.info.state!=='authorizing' || url.searchParams.has('error')) fail('Google authorization was not completed.');
+        stage='token';
         const verifier=await openCredential(nonce.encrypted_verifier,`crm:gmail:oauth:${stateHash}`,true);
         const config=getConfig(nonce.redirect_uri), grant=await exchangeGoogleCode(config,url.searchParams.get('code') || '',verifier,requestGoogle);
+        stage='profile';
         const profile=await googleMailboxProfile(grant.access_token,requestGoogle);
+        stage='identity';
         if (profile.email!==row!.info.mailbox) fail('Choose the exact approved location mailbox, not another Google account.');
+        stage='storage';
         await renew(location,lease);
         const encrypted=await sealCredential(JSON.stringify(grant),scope(ctx,location,row!.epoch),true);
         await localSQL(`UPDATE crm_google_mailboxes SET encrypted_grant=${text(encrypted)},info=info||'{"state":"connected","error":null}',updated_at=now()
           WHERE location_id='${location}' AND revision=${nonce.revision}; SELECT true;`);
-      } catch {
-        await localSQL(`UPDATE crm_google_mailboxes SET info=info||'{"state":"authorization_required","error":"Google authorization did not complete for the expected mailbox. Reconnect to retry authorization; no email was read or sent."}'
+      } catch (error) {
+        await localSQL(`UPDATE crm_google_mailboxes SET info=info||${literal({state:'authorization_required',error:gmailAuthorizationFailure(stage,error)})}
           WHERE location_id='${location}' AND revision=${nonce.revision};SELECT true;`);
         return redirect('authorization_failed');
       } finally { await unlock(location,lease); }

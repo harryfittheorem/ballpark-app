@@ -77,7 +77,7 @@ export default function CRMGmailPanel({ locationId, preview }: Props) {
       const status = result as GmailStatusWithPolicy;
       setData(status);
       if (new URLSearchParams(window.location.search).get("gmail") === "authorization_failed") {
-        setActionError("Google authorization did not complete. Reconnect with the approved mailbox; no email was read or sent.");
+        setActionError(clean(status.error, "Google authorization could not be matched to this staff session. Start a fresh authorization from this page; no email was read or sent."));
       }
       if (status.policy) {
         setStartHour(String(status.policy.start_hour));

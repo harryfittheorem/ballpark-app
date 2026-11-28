@@ -140,6 +140,7 @@ test('durable location Gmail lifecycle, provider doubles only; no real mailbox a
   profile='other@clubhouse.test';
   const state=await authorize();assert.match((await handlers.callback(callback(state))).headers.get('location'),/authorization_failed/);
   const current=await get();assert.equal(current.mailbox,mail);assert.equal(current.state,'authorization_required');
+  assert.match(current.error,/does not match Expected staff mailbox/);
   assert.equal(await localSQL(`SELECT encrypted_grant IS NULL FROM crm_google_mailboxes WHERE location_id='${L}';`),true);
  });
 });
