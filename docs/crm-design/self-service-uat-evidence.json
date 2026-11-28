@@ -123,7 +123,7 @@
   "real_provider_acceptance": {
     "twilio_account_authorized": "2026-11-28: UI-authorized credential passed fresh read-only Twilio account and number inspection; active Full account, two SMS/voice-capable numbers, no application/trunk override. Saved connection authorized but unbound; pilot paused/disconnected. Operator must confirm account and dedicated sender before routing.",
     "twilio_operator_setup_approval": "2026-11-28: creator explicitly chose the connected FITT Coaching account, dedicated sender ending 4154, receiving staff handset and a second distinct callback handset. UI binding/routing confirmation remains pending.",
-    "dedicated_sender_routing_changed": "not_run",
+    "dedicated_sender_routing_changed": "2026-11-28: creator bound approved sender through UI. Fresh read-only Twilio inspection confirmed SMS and voice URLs match staging callback with POST and no application/trunk override. Both approved handsets saved; pilot inactive/paused; saved hours 09:00–18:00 and cap five. Operator selected generic fixture account rather than available manager login; operator correction pending before start. Messaging registration not independently certified.",
     "inbound_sms": "blocked",
     "delivered_staff_reply": "blocked",
     "staff_call_both_legs": "blocked",

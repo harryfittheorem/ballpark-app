@@ -19,6 +19,7 @@ export default function CRMConnectionPanel({ locationId, preview, onChanged }: P
   const [managerOnly, setManagerOnly] = useState(false);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState("");
+  const [actionSuccess, setActionSuccess] = useState("");
   const [routingReviewRequired, setRoutingReviewRequired] = useState(false);
   const [accountSid, setAccountSid] = useState("");
   const [authToken, setAuthToken] = useState("");
@@ -107,6 +108,7 @@ export default function CRMConnectionPanel({ locationId, preview, onChanged }: P
     if (!data) return;
     setBusy(true);
     setActionError("");
+    setActionSuccess("");
     setRoutingReviewRequired(false);
     try {
       const body: Record<string, unknown> = { action, revision: data.connection?.revision ?? 0 };
@@ -153,7 +155,10 @@ export default function CRMConnectionPanel({ locationId, preview, onChanged }: P
         setAccountSid("");
         setChecks(blankChecks);
       }
-      if (action === "bind") setChecks(blankChecks);
+      if (action === "bind") {
+        setChecks(blankChecks);
+        setActionSuccess("Location bound successfully and dispatch paused. The four confirmation boxes were cleared intentionally; they are required again only if you change or repeat the binding. Review the designated operator before starting the staff-only pilot.");
+      }
       onChanged?.();
     } catch (failure) {
       setActionError(failure instanceof Error ? failure.message : "Connection change was not saved");
@@ -201,6 +206,7 @@ export default function CRMConnectionPanel({ locationId, preview, onChanged }: P
     </header>
     <div className="crm-connection-body">
       {(loadError || actionError) && <p className="crm-error" role="alert">{loadError || actionError}</p>}
+      {actionSuccess && <p className="crm-connection-note" role="status">{actionSuccess}</p>}
       {routingReviewRequired && <p className="crm-connection-note warning" role="alert">
         Routing review required. The pilot remains paused; inspect the number routing and refresh account health before any further bind or rehearsal.
       </p>}
@@ -322,7 +328,7 @@ export default function CRMConnectionPanel({ locationId, preview, onChanged }: P
               <button className="crm-btn gold" type="button" disabled={busy || !canBind} aria-describedby={!canBind ? "crm-binding-requirements" : undefined} onClick={() => void submit("bind")}>Bind location, keep paused</button>
             </div>
             {!canBind && <div id="crm-binding-requirements" className="crm-connection-note" aria-live="polite">
-              <strong>Before you can bind this location:</strong>
+              <strong>{connection?.state === "routed" ? "To change or repeat this binding:" : "Before you can bind this location:"}</strong>
               <ul>{missingBindingRequirements.map(requirement => <li key={requirement.message}>{requirement.message}</li>)}</ul>
             </div>}
             <p className="crm-label">Binding stops dispatch first. The server validates the inventory, eligibility, contact policy, evidence and callback; no provider status or delivery is inferred here.</p>
