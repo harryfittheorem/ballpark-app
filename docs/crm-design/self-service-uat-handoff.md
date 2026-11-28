@@ -75,7 +75,7 @@ The workspace exposes **ten tabs** covering these seven implementation phases; p
 | Meta provider | Creator supplied existing App ID `1028193016939074`, saved for development staging; existing Clearwater Page is **metadata only for now**; signed local adapter remains | App identity/ownership and metadata access remain unverified. Lead retrieval, subscriptions and routing are not approved in this step |
 | Real model | Alternate-account key supplied securely; live model-list HTTP 200 included configured Sonnet 5.5; one synthetic request returned a validated nonempty reply through the adapter | Automatic generation remains paused. No customer context, sending or tool execution was tested or authorized by this check |
 
-**Real Twilio provider acceptance rows passed in this delivery: none.** No real SMS, call, email, mailbox grant, number purchase, lead import or external routing change was made. The approved Google API/client-registration steps are real platform setup, not mailbox acceptance.
+**Latest Twilio acceptance update — November 28:** The UI-authorized account passed a fresh read-only Twilio inspection: active Full account, two SMS/voice-capable numbers, and no application/trunk override. No sender is bound; pilot readiness is disconnected and dispatch is paused. The account display name differs from the earlier intended account name, so the operator must confirm the account, dedicated sender and two approved staff handsets before routing changes. No real Twilio SMS, call, routing change or number purchase was performed. This account inspection is not SMS/voice acceptance. Real staff-only Gmail acceptance is recorded above; customer outreach remains outside scope.
 
 ### Browser notes
 

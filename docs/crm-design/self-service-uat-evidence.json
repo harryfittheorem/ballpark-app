@@ -121,7 +121,7 @@
     "approved_staff_email_pair": "provided by creator; not duplicated in evidence"
   },
   "real_provider_acceptance": {
-    "twilio_account_authorized": "not_run",
+    "twilio_account_authorized": "2026-11-28: UI-authorized credential passed fresh read-only Twilio account and number inspection; active Full account, two SMS/voice-capable numbers, no application/trunk override. Saved connection authorized but unbound; pilot paused/disconnected. Operator must confirm account and dedicated sender before routing.",
     "dedicated_sender_routing_changed": "not_run",
     "inbound_sms": "blocked",
     "delivered_staff_reply": "blocked",
