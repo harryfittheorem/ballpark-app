@@ -56,9 +56,9 @@ Queued work is not a provider attempt. A delivery-policy denial must preserve ma
 
 **How to apply:** Check suppression and contact caps at the actual dispatch boundary, and report queued, held, attempted, accepted and delivered separately.
 
-For Frisco's staff pilot, the creator named **Fit theorem** as the intended
-Twilio account.
+For Frisco's staff pilot, the creator explicitly approved the connected
+**FITT Coaching** Twilio account, superseding the earlier **Fit theorem** account name.
 
-**Why:** The creator supplied that account name when identifying the pilot participants.
+**Why:** After read-only inspection showed the different account name, the creator chose “Use FITT Coaching.”
 
-**How to apply:** Verify that account's association and staging sender before binding it; the name alone does not authorize shared production routing.
+**How to apply:** Keep testing staff-only with a separately approved dedicated sender and handsets. Account approval alone does not authorize shared production routing.
