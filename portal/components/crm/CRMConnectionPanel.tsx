@@ -161,6 +161,10 @@ export default function CRMConnectionPanel({ locationId, preview, onChanged }: P
         const savedOperator = updated.operators.find(operator => operator.id === updated.saved_operator_id);
         setActionSuccess(`Location bound successfully for ${savedOperator?.name || "the saved operator"} and dispatch paused. The four confirmation boxes were cleared intentionally; they are required again only if you change or repeat the binding.`);
       }
+      if (action === "health") {
+        setChecks(blankChecks);
+        setActionSuccess("Twilio inventory refreshed. No routing was changed and no rehearsal was started. Review the refreshed number routing below, recheck the four confirmations, then bind to save your operator selection.");
+      }
       onChanged?.();
     } catch (failure) {
       setActionError(failure instanceof Error ? failure.message : "Connection change was not saved");
@@ -209,9 +213,12 @@ export default function CRMConnectionPanel({ locationId, preview, onChanged }: P
     <div className="crm-connection-body">
       {(loadError || actionError) && <p className="crm-error" role="alert">{loadError || actionError}</p>}
       {actionSuccess && <p className="crm-connection-note" role="status">{actionSuccess}</p>}
-      {routingReviewRequired && <p className="crm-connection-note warning" role="alert">
-        Routing review required. The pilot remains paused; inspect the number routing and refresh account health before any further bind or rehearsal.
-      </p>}
+      {routingReviewRequired && <div className="crm-connection-note warning" role="alert">
+        <p>Routing review required. The pilot remains paused. The page Refresh button only reloads saved data; refresh Twilio inventory below, review the routes, and confirm again before binding.</p>
+        <button className="crm-btn" type="button" disabled={busy || !data} onClick={() => void submit("health")}>
+          {busy ? "Checking…" : "Refresh Twilio inventory"}
+        </button>
+      </div>}
       {!data && !loadError && !managerOnly && <p className="crm-connection-note">No connection details were returned for this location.</p>}
       {data && <>
         {preview && <p className="crm-connection-note warning">

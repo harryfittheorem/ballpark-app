@@ -104,6 +104,18 @@ test('self-service connection, durable encryption, authorization and signed real
   assert.equal(p.paused,true);assert.equal(p.active,false);assert.equal(p.operator_id,staff.userId);
   assert.equal(await localSQL('SELECT count(*) FROM crm_pilot_attempts;'),0);
  });
+ await t.test('health refresh repairs an older saved preview without routing writes or starting transport',async()=>{
+  await localSQL(`UPDATE crm_channel_connections SET info=jsonb_set(info,'{numbers,0,sms_url}','"https://old.invalid/inbox"'::jsonb) WHERE location_id='${L}';SELECT true;`);
+  const current=await get(),beforeWrites=writes;
+  assert.notEqual(routingFingerprint(current.connection.numbers[0]),routingFingerprint(safeNumber(number(),account)));
+  const refreshed=await post({action:'health',revision:current.connection.revision});
+  assert.equal(routingFingerprint(refreshed.connection.numbers[0]),routingFingerprint(safeNumber(number(),account)));
+  assert.equal(writes,beforeWrites);
+  assert.equal(refreshed.saved_operator_id,staff.userId);
+  const pilot=await localSQL(`SELECT crm_pilot_status('${L}');`,staff);
+  assert.equal(pilot.paused,true);assert.equal(pilot.active,false);
+  assert.equal(await localSQL('SELECT count(*) FROM crm_pilot_attempts;'),0);
+ });
  await t.test('repeat binding uses the confirmed routing snapshot and saves a changed operator',async()=>{
   const current=await get();
   assert.equal(routingFingerprint(current.connection.numbers[0]),routingFingerprint(safeNumber(number(),account)));
