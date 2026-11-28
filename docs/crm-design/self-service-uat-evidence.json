@@ -104,7 +104,7 @@
     "mailbox": "Google Workspace or Gmail",
     "lead_source": "existing Facebook Page",
     "page_candidate": "https://www.facebook.com/infinitehittingclearwater",
-    "meta_app_choice": "existing developer app; app ID/ownership not yet supplied or verified",
+    "meta_app_choice": "existing developer app; App ID 1028193016939074 supplied and saved for development staging; identity/ownership unverified",
     "page_location_gate": "creator selected metadata-only; no subscriptions, lead reads or routing to Frisco are approved",
     "runtime_meta_gate": "development configured metadata-only; real Meta lead receiver returned 503 as expected; actual Page metadata access not yet verified",
     "model": "Anthropic",
@@ -157,7 +157,8 @@
     "pause_gate_verified": "configured adapter rejected before any network request",
     "generation_gate": "development verification-blocked",
     "cause": "unresolved; authentication/header compatibility changes did not resolve rejection",
-    "next_step": "read-only Anthropic account request-detail review, not blind retries"
+    "console_review": "authorized read-only; browser logged out; secure sign-in handoff timed out; no account data inspected or settings changed",
+    "next_step": "complete secure Anthropic Console sign-in before read-only account request-detail review; no blind retries"
   },
   "handoff": "docs/crm-design/self-service-uat-handoff.md"
 }

@@ -114,6 +114,7 @@ CRM_MODEL_NAME = "claude-sonnet-5-5"
 CRM_MODEL_PROVIDER = "anthropic"
 CRM_MODEL_STAGING_ENABLED = "verification-blocked"
 CRM_META_STAGING_ENABLED = "metadata-only"
+CRM_META_APP_ID = "1028193016939074"
 
 [postMerge]
 path = "scripts/post-merge.sh"
