@@ -15,6 +15,7 @@ function load(module, file) {
 require.extensions[".ts"] = load; require.extensions[".tsx"] = load;
 require.extensions[".css"] = m => { m.exports = {}; };
 const model = require("../lib/crm/contacts-model.ts");
+const rules = require("../lib/crm/contact-rules.ts");
 const Contacts = require("../components/crm/CRMContactsExperience.tsx").default;
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 globalThis.window = { confirm: () => false };
@@ -55,6 +56,42 @@ test("plan and stage conditions cannot accidentally match different siblings", (
   assert.equal(model.filterContacts([c], { ...model.EMPTY_FILTERS, plan: "Ten lessons", stage: "New inquiry" }, now).length, 0);
   assert.equal(model.filterContacts([c], { ...model.EMPTY_FILTERS, plan: "Ten lessons", stage: "Enrolled" }, now).length, 1);
 });
+const advanced = (conditions, changes = {}) => ({ ...rules.emptyAdvanced(), groups: [
+  { id: "group", join: "AND", rules: conditions.map(([field, op, value], i) => ({ id: `r${i}`, field, op, value })) },
+], ...changes });
+test("advanced rules bind tags, plans and balances to the same athlete and membership", () => {
+  const c = contact({ athletes: [
+    { id: "kid1", name: "Paid athlete", memberships: [member({ plan: "Current" }), member({ id: "old", plan: "Old", status: "expired", remaining: 0 })], tags: [] },
+    { id: "kid2", name: "Lead athlete", memberships: [], tags: [{ id: "clinic", name: "Clinic", entity: "athlete" }] },
+  ] });
+  assert.equal(model.filterContacts([c], { ...model.EMPTY_FILTERS, advanced: advanced([["status", "eq", "package"]], { tagScope: "athlete", tagIds: ["clinic"] }) }, now).length, 0);
+  assert.equal(model.filterContacts([c], { ...model.EMPTY_FILTERS, advanced: advanced([["status", "eq", "lead"]], { tagScope: "athlete", tagIds: ["clinic"] }) }, now).length, 1);
+  assert.equal(model.filterContacts([c], { ...model.EMPTY_FILTERS, advanced: advanced([["plan", "eq", "Old"], ["remaining", "gt", "0"]]) }, now).length, 0);
+  assert.equal(model.filterContacts([c], { ...model.EMPTY_FILTERS, plan: "Old", advanced: advanced([["status", "eq", "package"]]) }, now).length, 0);
+});
+test("date rules use real UTC dates and unknown values never satisfy negative comparisons", () => {
+  const c = contact({ created_at: "2026-11-28T23:00:00-06:00", last_activity_at: null, sms_permission: "unknown",
+    athletes: [{ id: "kid1", name: "Unknown", memberships: [member({ remaining: null, expiry_known: false })] }] });
+  assert.equal(rules.matchesContactRules(c, advanced([["created", "eq", "2026-11-29"]]), now), true);
+  assert.equal(rules.matchesContactRules(c, advanced([["activity", "before", "2026-11-29"]]), now), false);
+  assert.equal(rules.matchesContactRules(c, advanced([["remaining", "ne", "0"]]), now), false);
+  assert.equal(rules.matchesContactRules(c, advanced([["status", "ne", "former"]]), now), false);
+  assert.equal(rules.matchesContactRules(c, advanced([["permission", "ne", "recorded"]]), now), false);
+});
+test("nested OR, tag any/all/none and text search evaluate current records", () => {
+  const c = contact({ tags: [{ id: "one", name: "Winter reactivation", entity: "family" }] });
+  const query = advanced([["name", "eq", "Nobody"]]);
+  query.groups.push({ id: "other", join: "AND", rules: [{ id: "other-rule", field: "status", op: "eq", value: "package" }] });
+  query.join = "OR";
+  assert.equal(rules.matchesContactRules(c, query, now), true);
+  assert.equal(rules.matchesContactRules(c, { ...query, tagIds: ["one"], tagMode: "all" }, now), true);
+  assert.equal(rules.matchesContactRules(c, { ...query, tagIds: ["one"], tagMode: "none" }, now), false);
+  assert.equal(model.filterContacts([c], { ...model.EMPTY_FILTERS, query: "winter" }, now).length, 1);
+  const unlinked = contact({ family_id: null, athletes: [] });
+  query.groups[0].rules[0].value = unlinked.name;
+  assert.equal(rules.matchesContactRules(unlinked, query, now), true, "A contact condition in an OR group does not require an athlete");
+  assert.equal(rules.matchesContactRules(unlinked, { ...query, tagScope: "athlete", tagMode: "none", tagIds: ["one"] }, now), false);
+});
 let data, writes, fail;
 beforeEach(() => {
   data = { contacts: [contact({})], lists: [], generated_at: new Date(now).toISOString() }; writes = []; fail = false;
@@ -69,6 +106,12 @@ beforeEach(() => {
       } else if (c.kind === "list_delete") data.lists = data.lists.filter(l => l.id !== c.id);
       else if (c.kind === "contact_save") data.contacts[0] = { ...data.contacts[0], ...c.data, version: 1 };
       else if (c.kind === "contact_create") data.contacts.push(contact({ id: `thread:${c.id}`, family_id: null, name: c.name, phone: c.phone, athletes: [], opportunities: [] }));
+      else if (c.kind === "tag_define") data.tags.push({ id: crypto.randomUUID(), name: c.name, entity: c.entity });
+      else if (c.kind === "tag_update") {
+        const tag = data.tags.find(tag => tag.id === c.tag_id);
+        data.contacts = data.contacts.map(row => c.targets.some(target => target.contact_id === row.id)
+          ? { ...row, tags: c.operation === "add" ? [...(row.tags || []).filter(t => t.id !== tag.id), tag] : (row.tags || []).filter(t => t.id !== tag.id) } : row);
+      } else if (c.kind === "filter_preview") data.matching_ids = model.filterContacts(data.contacts, c.filters, now).map(c => c.id);
       else assert.fail("Unexpected command " + c.kind);
     }
     return { ok: true, json: async () => ({ data: structuredClone(data) }) };
@@ -95,7 +138,7 @@ test("saved lists persist through remount, restore plan/search, support rename a
   assert.equal(writes[0].filters.plan, "Ten lessons");
   const savedId = writes[0].id;
   await perform(() => r.unmount()); r = await mount();
-  await perform(() => button(r, "Package customersSaved list").props.onClick());
+  await perform(() => r.root.findByProps({ "aria-label": "Saved Smart Lists" }).findAllByType("button").find(b => text(b).startsWith("Package customers")).props.onClick());
   assert.equal(r.root.findByProps({ "aria-label": "Filter contacts by plan" }).props.value, "Ten lessons");
   await perform(() => button(r, "Update / rename list").props.onClick());
   await perform(() => r.root.findByProps({ "aria-label": "Save contact list" }).findByType("input").props.onChange({ target: { value: "Lesson packs" } }));
@@ -104,6 +147,50 @@ test("saved lists persist through remount, restore plan/search, support rename a
   await perform(() => button(r, "Delete list").props.onClick());
   await perform(() => r.root.findByProps({ "aria-label": "Delete saved list" }).findByType("form").props.onSubmit({ preventDefault() {} }));
   assert.equal(data.lists.length, 0); assert.equal(data.contacts.length, 1);
+  await perform(() => r.unmount());
+});
+test("advanced date filters save with existing filters and manager sharing", async () => {
+  data.permissions = { manage_tags: true, bulk_tags: true, share_lists: true };
+  data.contacts[0].created_at = "2026-11-20T12:00:00Z";
+  const r = await mount();
+  await perform(() => button(r, "Advanced filters").props.onClick());
+  await perform(() => button(r, "Add nested group").props.onClick());
+  for (const field of ["updated", "activity", "expiry", "created"]) {
+    await perform(() => r.root.findByProps({ "aria-label": "Group 1 condition 1 field" }).props.onChange({ target: { value: field } }));
+    const dateInput = r.root.findByProps({ "aria-label": "Group 1 condition 1 value" });
+    assert.equal(dateInput.props.type, "date");
+    await perform(() => dateInput.props.onChange({ target: { value: "2026-11-20" } }));
+  }
+  await perform(() => button(r, "Apply advanced filters").props.onClick());
+  assert.equal(writes[0].kind, "filter_preview");
+  await perform(() => button(r, "Save current filters").props.onClick());
+  const dialog = r.root.findByProps({ "aria-label": "Save contact list" });
+  await perform(() => dialog.findByType("input").props.onChange({ target: { value: "Created on date" } }));
+  await perform(() => r.root.findByProps({ "aria-label": "Smart List visibility" }).props.onChange({ target: { value: "location" } }));
+  await perform(() => dialog.findByType("form").props.onSubmit({ preventDefault() {} }));
+  assert.equal(writes[1].scope, "location");
+  assert.equal(writes[1].filters.advanced.groups[0].rules[0].field, "created");
+  assert.equal(writes[1].filters.advanced.groups[0].rules[0].value, "2026-11-20");
+  await perform(() => r.unmount());
+});
+test("individual and bulk tags call only non-sending Contacts actions", async () => {
+  data.tags = [];
+  data.permissions = { manage_tags: true, bulk_tags: true, share_lists: true };
+  const r = await mount();
+  await perform(() => r.root.findByProps({ "aria-label": "Edit tags for Test parent" }).props.onClick());
+  await perform(() => r.root.findByProps({ "aria-label": "New tag name" }).props.onChange({ target: { value: "Winter reactivation" } }));
+  await perform(() => r.root.findByProps({ "aria-label": "Contact details" }).findByType("form").props.onSubmit({ preventDefault() {} }));
+  await perform(() => button(r, "Winter reactivationAdd").props.onClick());
+  assert.equal(data.contacts[0].tags[0].name, "Winter reactivation");
+  await perform(() => button(r, "Winter reactivationAdded · remove").props.onClick());
+  assert.equal(data.contacts[0].tags.length, 0);
+  await perform(() => r.root.findByProps({ "aria-label": "Close contact details" }).props.onClick());
+  await perform(() => r.root.findByProps({ "aria-label": "Select Test parent" }).props.onChange({ target: { checked: true } }));
+  await perform(() => r.root.findByProps({ "aria-label": "Choose bulk tag" }).props.onChange({ target: { value: data.tags[0].id } }));
+  await perform(() => button(r, "Add tag").props.onClick());
+  assert.equal(data.contacts[0].tags.length, 1);
+  assert.deepEqual(writes.map(c => c.kind), ["tag_define", "tag_update", "tag_update", "tag_update"]);
+  assert.ok(writes.every(c => c.key && !c.recipient && !c.body));
   await perform(() => r.unmount());
 });
 test("contact save rejects errors without losing edits and changes only profile data after success", async () => {

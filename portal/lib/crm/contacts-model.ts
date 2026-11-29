@@ -3,7 +3,9 @@ export type ContactMembership = {
   id: string; plan: string; type: string; status: string; remaining: number | null;
   expires_at: string | null; expiry_known: boolean; started_at: string | null; subscription: boolean; ending: boolean;
 };
-export type ContactAthlete = { id: string; name: string; memberships: ContactMembership[] };
+import { matchesContactRules, type ContactAdvanced } from "./contact-rules";
+export type ContactTag = { id: string; name: string; entity: "adult" | "family" | "athlete" };
+export type ContactAthlete = { id: string; name: string; memberships: ContactMembership[]; tags?: ContactTag[] };
 export type ContactOpportunity = {
   thread_id: string; kid_id: string | null; athlete: string; stage: string;
   owner: string | null; source: string; program: string; next_action: string; updated_at: string | null;
@@ -11,11 +13,13 @@ export type ContactOpportunity = {
 export type ContactProfile = { name: string; email: string; note: string; owner: string; source: string };
 export type CRMContact = ContactProfile & {
   id: string; family_id: string | null; phone: string; version: number; updated_at: string | null;
-  athletes: ContactAthlete[]; opportunities: ContactOpportunity[];
+  athletes: ContactAthlete[]; opportunities: ContactOpportunity[]; tags?: ContactTag[];
+  created_at?: string | null; last_activity_at?: string | null; sms_permission?: string;
+  tag_scopes?: { family: boolean; adult: boolean };
 };
-export type ContactFilters = { segment: string; owner: string; source: string; stage: string; plan: string; query: string; sort: string };
-export type ContactList = { id: string; name: string; filters: ContactFilters; version: number };
-export type ContactsSnapshot = { contacts: CRMContact[]; lists: ContactList[]; generated_at: string };
+export type ContactFilters = { segment: string; owner: string; source: string; stage: string; plan: string; query: string; sort: string; advanced?: ContactAdvanced };
+export type ContactList = { id: string; name: string; filters: ContactFilters; version: number; scope?: "private" | "location"; can_edit?: boolean };
+export type ContactsSnapshot = { contacts: CRMContact[]; lists: ContactList[]; generated_at: string; tags?: ContactTag[]; permissions?: { manage_tags: boolean; bulk_tags: boolean; share_lists: boolean }; list_counts?: Record<string,number>; matching_ids?: string[] };
 export const EMPTY_FILTERS: ContactFilters = { segment: "all", owner: "", source: "", stage: "", plan: "", query: "", sort: "recent" };
 export const CONTACT_SEGMENTS = [
   ["all", "All contacts"], ["lead", "Leads only"], ["paying", "Paying customers"],
@@ -63,7 +67,8 @@ export function filterContacts(contacts: CRMContact[], f: ContactFilters, now: n
     && (!f.plan || c.athletes.some(a => a.memberships.some(m => m.plan === f.plan)
       && (!f.stage || c.opportunities.some(o => o.kid_id === a.id && o.stage === f.stage))))
     && (!f.stage || f.plan || c.opportunities.some(o => o.stage === f.stage))
-    && `${c.name} ${c.phone} ${c.email} ${contactOwners(c)} ${contactSources(c)} ${c.athletes.map(a => `${a.name} ${a.memberships.map(m => m.plan)}`)} ${c.opportunities.map(o => `${o.athlete} ${o.program} ${o.next_action}`)}`.toLowerCase().includes(f.query.trim().toLowerCase())
+    && `${c.name} ${c.phone} ${c.email} ${contactOwners(c)} ${contactSources(c)} ${(c.tags || []).map(t => t.name)} ${c.athletes.map(a => `${a.name} ${a.memberships.map(m => m.plan)} ${(a.tags || []).map(t => t.name)}`)} ${c.opportunities.map(o => `${o.athlete} ${o.program} ${o.next_action}`)}`.toLowerCase().includes(f.query.trim().toLowerCase())
+    && matchesContactRules(c, f.advanced, now, f.plan, f.stage)
   ).sort((a, b) => f.sort === "name" ? a.name.localeCompare(b.name) : f.sort === "owner"
     ? contactOwners(a).join().localeCompare(contactOwners(b).join()) || a.name.localeCompare(b.name)
     : (Date.parse(b.updated_at || "") || 0) - (Date.parse(a.updated_at || "") || 0) || a.name.localeCompare(b.name));
