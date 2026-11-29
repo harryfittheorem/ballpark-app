@@ -25,3 +25,15 @@ PID belonged to a Node/libuv worker. Restarting the workflow alone did not help.
 the PID marker. Never signal an unrelated PID. Remove only a proven stale
 marker after confirming no PostgreSQL process owns that exact data directory;
 preserve database files and restart through the managed workflow.
+
+A task fork's private-database checks do not verify the main workspace's
+already-running rehearsal schema after merge.
+
+**Why:** Calendar code merged successfully while the persistent main rehearsal
+still lacked its required database functions, so the first calendar load failed.
+
+**How to apply:** Reconcile required schema against the exact running private
+profile after merge. Verify its socket and data-directory identity, apply only
+missing upgrades, and test the affected query with the intended role. Do not
+reseed fixtures, reset the rehearsal, or apply private CRM schema to shared
+Supabase merely to repair a staging mismatch.

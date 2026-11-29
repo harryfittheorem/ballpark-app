@@ -23,6 +23,14 @@ BASE = ROOT / f'generated-artifacts/crm-{PROFILE}'
 DATA = BASE / 'data'
 SOCKET = '/tmp/clubhouse-crm-pg' if PROFILE == 'preview' else f'/tmp/crm-{PROFILE}-pg'
 PORT = '15439'
+CALENDAR_UPGRADES = [
+    ('20261129000002_crm_lead_calendars.sql', "to_regclass('public.crm_lead_calendars')"),
+    ('20261129000003_crm_calendar_staff_reschedule.sql', "to_regprocedure('public.crm_calendar_reschedule(uuid,uuid,timestamptz,uuid)')"),
+    ('20261129000004_crm_lead_cancellation_contract.sql', "to_regprocedure('public.crm_lead_execute_reservation(text,jsonb,text)')"),
+    ('20261129000005_crm_lead_resource_buffers.sql', "to_regprocedure('public.is_scheduling_resource_free_without_lead_buffers(uuid,uuid,text,timestamptz,timestamptz,uuid,uuid)')"),
+    ('20261129000006_crm_calendar_configuration_lock.sql', "obj_description('public.crm_lead_execute(text,jsonb,text)'::regprocedure,'pg_proc')"),
+    ('20261129000007_crm_lead_management_duration.sql', "obj_description('public.crm_lead_summary(uuid)'::regprocedure,'pg_proc')"),
+]
 
 def run(*args, **kwargs):
     return subprocess.run(args, check=True, text=True, capture_output=True, **kwargs).stdout
@@ -30,6 +38,23 @@ def run(*args, **kwargs):
 def sql(text):
     return run('psql', '-XqAt', '-h', SOCKET, '-p', PORT, '-U', 'postgres',
                '-d', 'postgres', '-v', 'ON_ERROR_STOP=1', input=text)
+
+def upgrade_calendars():
+    """Upgrade an existing private rehearsal, without bootstrap or fixture writes."""
+    if not (DATA.exists() and (BASE/'ready').exists()
+            and Path(SOCKET, '.s.PGSQL.' + PORT).exists()):
+        raise RuntimeError('Calendar upgrade requires an existing running private rehearsal')
+    # Fail closed if a stale socket points at another profile or database.
+    actual = sql("SELECT current_setting('data_directory');").strip()
+    if Path(actual).resolve() != DATA.resolve():
+        raise RuntimeError('Calendar upgrade target does not match the private rehearsal profile')
+    for name, marker in CALENDAR_UPGRADES:
+        if sql(f"SELECT {marker} IS NOT NULL;").strip() == 'f':
+            sql((ROOT/'supabase/migrations'/name).read_text())
+            print(f'Private calendar schema applied: {name}')
+    if sql("SELECT to_regprocedure('public.crm_calendar_snapshot(uuid)') IS NOT NULL;").strip() != 't':
+        raise RuntimeError('Private calendar snapshot function is still missing')
+    print('Private calendar schema ready; existing data and provider configuration were not reseeded.')
 
 def start():
     BASE.mkdir(parents=True, exist_ok=True)
@@ -102,15 +127,10 @@ def start():
         ('20261128000000_crm_contact_experience.sql', "to_regprocedure('public.crm_contact_experience_version()')"),
         ('20261129000000_crm_contacts_lists.sql', "to_regprocedure('public.crm_contacts_snapshot(uuid)')"),
         ('20261129000001_crm_contact_smart_lists.sql', "to_regprocedure('public.crm_contacts_smart_lists_version()')"),
-        ('20261129000002_crm_lead_calendars.sql', "to_regclass('public.crm_lead_calendars')"),
-        ('20261129000003_crm_calendar_staff_reschedule.sql', "to_regprocedure('public.crm_calendar_reschedule(uuid,uuid,timestamptz,uuid)')"),
-        ('20261129000004_crm_lead_cancellation_contract.sql', "to_regprocedure('public.crm_lead_execute_reservation(text,jsonb,text)')"),
-        ('20261129000005_crm_lead_resource_buffers.sql', "to_regprocedure('public.is_scheduling_resource_free_without_lead_buffers(uuid,uuid,text,timestamptz,timestamptz,uuid,uuid)')"),
-        ('20261129000006_crm_calendar_configuration_lock.sql', "obj_description('public.crm_lead_execute(text,jsonb,text)'::regprocedure,'pg_proc')"),
-        ('20261129000007_crm_lead_management_duration.sql', "obj_description('public.crm_lead_summary(uuid)'::regprocedure,'pg_proc')"),
     ]:
         if marker is None or sql(f"SELECT {marker} IS NOT NULL;").strip() == 'f':
             sql((ROOT/'supabase/migrations'/name).read_text())
+    upgrade_calendars()
     sql(f"SET crm.fixture_profile='{PROFILE}';"+(ROOT/'scripts/fixtures/crm-suite.sql').read_text())
     if PROFILE == 'staging' and sql("SELECT EXISTS(SELECT 1 FROM crm_suite_records WHERE kind='stage' AND external_key='fixture-timezone');").strip() == 'f':
         sql("""BEGIN;
@@ -154,7 +174,9 @@ def start():
 
 if __name__ == '__main__':
     try:
-        if len(sys.argv)>1 and sys.argv[1]=='stop':
+        if len(sys.argv)>1 and sys.argv[1]=='upgrade-calendars':
+            upgrade_calendars()
+        elif len(sys.argv)>1 and sys.argv[1]=='stop':
             run('pg_ctl','-D',str(DATA),'-m','fast','-w','stop')
         else:
             if len(sys.argv)>1 and sys.argv[1]=='reset' and BASE.exists():
