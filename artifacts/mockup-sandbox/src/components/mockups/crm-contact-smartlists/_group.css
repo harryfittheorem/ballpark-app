@@ -1,0 +1,25 @@
+@font-face {
+  font-family: "Contacts Portal Inter";
+  src: url("/__mockup/crm-contacts-inter.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 400 800;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Contacts Portal Oswald";
+  src: url("/__mockup/crm-contacts-oswald.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+}
+/* Portal root variables, isolated to this preview document. Component styles
+   retain their own explicit light theme and approved Contacts typography. */
+:root {
+  color-scheme: dark;
+  --portal-header-height: 3.75rem;
+  --portal-scroll-offset: 5rem;
+}
+.smart-current-extraction {
+  --font-body: "Contacts Portal Inter", "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Contacts Portal Oswald", "Oswald", ui-sans-serif, system-ui, sans-serif;
+}
