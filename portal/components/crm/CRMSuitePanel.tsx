@@ -8,9 +8,10 @@ import CRMBulkTags from "./CRMBulkTags";
 import CRMTestMailbox from "./CRMTestMailbox";
 import CRMPipelineExperience from "./CRMPipelineExperience";
 import CRMWorkflowExperience from "./CRMWorkflowExperience";
+import CRMContactsExperience from "./CRMContactsExperience";
 
 type GrantedLocation = { id: string; name: string };
-type Props = { view: SuiteView; locationId: string; actorId: string; grantedLocations?: GrantedLocation[]; preview: boolean; state: CRMState; onOpenThread: (id: string) => void; onRefresh: () => void; experience?: "pipeline" | "workflows"; onOpenLocationWorkflow?: () => void };
+type Props = { view: SuiteView; locationId: string; actorId: string; grantedLocations?: GrantedLocation[]; preview: boolean; state: CRMState; onOpenThread: (id: string) => void; onRefresh: () => void; experience?: "pipeline" | "workflows" | "contacts"; onOpenLocationWorkflow?: () => void };
 type ApiSuite = SuiteSnapshot & { affected_records?: unknown; mapping?: unknown; preview?: boolean; preview_reason?: string };
 type ApiPayload = { suite?: ApiSuite; error?: string };
 type Drafts = Record<string, string>;
@@ -343,7 +344,8 @@ export default function CRMSuitePanel({ view, locationId, actorId, grantedLocati
         <div className="suite-actions" style={{ marginTop: 10 }}><button className="suite-btn primary" disabled={busy || corporatePrivate || !val("intake_adult").trim() || !val("intake_athlete").trim() || !val("intake_phone").trim() || !Number(val("intake_age"))}>Save inquiry</button>{corporatePrivate && <span className="suite-note">Corporate access does not expose private family intake.</span>}</div>
       </form>
     </section>;
-  const renderContacts = () => <div className="suite-wrap">
+  const renderContacts = (adminOnly = false) => <div className="suite-wrap">
+    {!adminOnly && <>
     {intakeForm}
     <section className="suite-panel">
       <div className="suite-record-head"><div><span className="suite-kicker">Opportunity queue</span><h3>{filteredOpportunities.length} records · {listMode === "board" ? "Board" : "List"}</h3></div><div className="suite-actions"><button className={`suite-btn ${listMode === "board" ? "primary" : ""}`} onClick={() => setListMode("board")} aria-pressed={listMode === "board"}>Board</button><button className={`suite-btn ${listMode === "list" ? "primary" : ""}`} onClick={() => setListMode("list")} aria-pressed={listMode === "list"}>List</button></div></div>
@@ -356,6 +358,7 @@ export default function CRMSuitePanel({ view, locationId, actorId, grantedLocati
     </section>
     {corporatePrivate && <div className="suite-banner">Private opportunities are not available in corporate context. Open a specifically authorized location workspace to work with family records.</div>}
     {stageForm}
+    </>}
     {snapshot?.capabilities.manage && <section className="suite-panel"><details><summary className="suite-selectable" style={{ cursor: "pointer", minHeight: 44, paddingTop: 10 }}>Configure canonical stages · preview before applying</summary><p className="suite-small">Exactly seven distinct labels, in canonical order, preserve stage meaning and history. Evaluation and enrollment evidence remain authoritative.</p><label className="suite-field"><span>Canonical display labels · one per line</span><textarea value={val("stages_text", DEFAULT_STAGES.join("\n"))} onChange={(event) => setVal("stages_text", event.target.value)} /></label>{!canonicalStageLabels && <div className="suite-banner error" role="alert">Use all seven canonical labels in their required order: {DEFAULT_STAGES.join(" → ")}.</div>}<label className="suite-field" style={{ marginTop: 9 }}><span>Reason</span><input value={val("stage_reason")} onChange={(event) => setVal("stage_reason", event.target.value)} /></label><div className="suite-actions" style={{ marginTop: 9 }}><button className="suite-btn" disabled={busy || !canonicalStageLabels || !val("stage_reason").trim()} onClick={() => void send("stage_config", { stages: stageConfigLabels, reason: val("stage_reason"), preview: true })}>Preview affected records</button><button className="suite-btn primary" disabled={busy || !stagePreviewMatches} onClick={() => void send("stage_config", { stages: stageConfigLabels, reason: val("stage_reason"), preview: false })}>Apply reviewed configuration</button></div>{stagePreview && <div className={`suite-banner ${stagePreviewMatches ? "" : "error"}`} role="status" style={{ marginTop: 10 }}><strong>{stagePreviewMatches ? "Server preview ready" : "Preview no longer matches or has expired"}</strong><p>{stagePreview.previewReason || "The server returned no preview explanation."}</p><div className="suite-grid-2">{affectedCountRows.map(([label, count]) => <div className="suite-record" key={label}><strong>{label}</strong><p>{count}</p></div>)}</div><strong style={{ display: "block", marginTop: 10 }}>Stage mapping</strong><pre className="suite-inline-code">{safeJson(stagePreview.mapping)}</pre><p>Applying the reviewed mapping preserves existing stage history. A stage label cannot create attendance or enrollment evidence.</p></div>}{records.filter((record) => isKind(record, "audit") && /stage_config/i.test(`${dataString(record, "kind")} ${dataString(record, "action")} ${dataString(record, "command")} ${dataString(record, "event")}`)).slice(0, 1).map((record) => <div className="suite-banner" key={record.id} style={{ marginTop: 10 }}><strong>Latest stage configuration evidence</strong><pre className="suite-inline-code">{safeJson(record.data)}</pre></div>)}</details></section>}
   </div>;
 
@@ -533,6 +536,19 @@ export default function CRMSuitePanel({ view, locationId, actorId, grantedLocati
   if (error && !snapshot) return <section className="suite-wrap"><div className="suite-banner error" role="alert"><strong>{denied ? "This location is not available to your role." : "CRM suite unavailable."}</strong><p>{error}</p><button className="suite-btn" onClick={() => void reload()}>Retry</button></div></section>;
   if (!snapshot) return <section className="suite-wrap">{empty("No suite data", "The endpoint returned no snapshot.")}</section>;
 
+  if (preview && experience === "contacts") return <section className="clubhouse-suite crm-ghl-live">
+    <CRMContactsExperience key={`${actorId}:${locationId}`} locationId={locationId} locationName={state.location.name}
+      refreshToken={snapshot.generated_at} privateAccess={corporatePrivate} busy={busy}
+      onCreated={() => { void reload(); onRefresh(); }}
+      intake={intakeForm} detail={stageForm} feedback={<>{fmtError}{notice && <p className="cg-notice" role="status">{notice}</p>}</>}
+      onOpenThread={onOpenThread} onEditOpportunity={id => {
+        const item = opportunities.find(o => o.thread_id === id);
+        if (!item) return;
+        setSelectedOpportunityId(item.id); setVal("move_stage", item.stage); setVal("move_reason", "");
+        setVal("move_next", item.next_action); setVal("move_owner", ""); setVal("move_due", facilityDateInput(item.due_at, snapshot.timezone));
+      }}/>
+    {snapshot.capabilities.manage && <div className="cg-location-workflow">{fmtError}{notice && <p className="cg-notice" role="status">{notice}</p>}{renderContacts(true)}</div>}
+  </section>;
   if (preview && experience) return <section className="clubhouse-suite crm-ghl-live" aria-label={`${experience} workspace`}>
     <div className="cg-actions" style={{ justifyContent: "flex-end", marginBottom: 8 }}><button className="cg-button" disabled={loading || busy} onClick={() => void reload()}>Refresh</button></div>
     {fmtError}

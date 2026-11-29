@@ -284,7 +284,7 @@ export default function CRMWorkspace({ preview = false, initialLocation, initial
       {loadError && <div className="crm-error" role="alert" style={{ marginBottom: 14 }}>Latest refresh failed: {loadError} <button className="crm-btn quiet" onClick={() => void reload()}>Retry</button></div>}
       {actionFeedback}
       {state && (['contacts','journeys','audiences','reports','recovery','rollout'] as string[]).includes(view) &&
-        <CRMSuitePanel view={view as SuiteView} locationId={locationId} preview={preview} state={state}
+        <CRMSuitePanel key={`${actorId}:${locationId}:${view}`} view={view as SuiteView} experience={preview && view === "contacts" ? "contacts" : undefined} locationId={locationId} preview={preview} state={state}
           actorId={actorId} grantedLocations={locations} onOpenThread={openThread} onRefresh={()=>void reload()}/>}
 
       {view === "overview" && <>

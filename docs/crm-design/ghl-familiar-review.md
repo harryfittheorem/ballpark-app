@@ -99,3 +99,40 @@ Verification: TypeScript and 14 targeted component/render/theme checks passed.
 Authenticated staging sign-in, page, CRM state and suite requests returned 200.
 The runtime check made no suite writes; no staging reset, provider activation,
 message send, schema change or production rollout was performed.
+
+## Approved Contacts integration
+
+The approved Contacts layout and customer-status/saved-list refinement are now
+connected in staging only; production's existing Contacts screen is unchanged.
+
+- Family rows use exact native family/athlete links. Shared names or phone
+  numbers never merge identities. Native families without CRM opportunities are
+  included in the authorized location.
+- Tabs separate sales stage from customer status. Paid groups may overlap for
+  mixed households; Leads only excludes paid households. Unknown identities,
+  paused/unconfirmed recurring billing and unavailable package expiry appear
+  under Needs review. Package eligibility requires positive remaining sessions
+  AND no elapsed expiry; known null expiry means no date limit. The isolated
+  rehearsal's older membership schema lacks expiry/subscription fields, so it
+  cannot honestly populate every paid segment.
+- Plan/package and stage filters must match the same athlete. Search, owner,
+  source, stage, plan and sort settings persist in private per-user/location
+  saved lists, with create, rename/update, delete and version-conflict handling.
+- Contact-only creation needs no athlete and uses a stable retry identifier.
+  It records no consent, native identity, paid membership or enabled workflow.
+  The existing guardian/athlete intake remains available as a separate option.
+- Contact profile names, email, notes and contact-level source/owner labels
+  persist separately from messaging recipients and opportunity ownership.
+  Phone routing is read-only here; profile edits do not verify identity or
+  authorize messages. Existing audited opportunity editing is retained.
+- Added tables/functions were applied only to the isolated staging database.
+  Existing records, fixtures, grants, stages and provider setup were not reset.
+
+Verification: portal TypeScript and 23 targeted component/model/theme checks
+passed. Transactional database checks covered persistence, RLS/user/location/
+tenant isolation, corporate denial, stale versions, exact sibling links,
+contact-only retry safety and absence of queued outreach; all test writes
+rolled back. Authenticated staging page and Contacts API requests returned 200,
+and cross-location access returned 403. The screenshot tool verified the
+public sign-in boundary; signed-in behavior was verified by components, SQL
+and authenticated HTTP, not a new browser test run.

@@ -1,0 +1,85 @@
+@import url("https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap");
+
+.clubhouse-crm.crm-integrated .crm-ghl-contacts {
+  --c-ink:#252f2c; --c-muted:#66766c; --c-paper:#f5f7f4; --c-line:#e2e8e3;
+  --c-green:#206b55; --c-mint:#eaf3ec;
+  padding:24px; min-width:0; background:var(--c-paper); color:var(--c-ink);
+  color-scheme:light; font:13px "DM Sans",sans-serif;
+}
+.clubhouse-crm.crm-integrated .crm-ghl-contacts * { box-sizing:border-box; }
+.clubhouse-crm.crm-integrated .crm-ghl-contacts :is(button,input,select,textarea) { font:inherit; color:#252f2c; }
+.clubhouse-crm.crm-integrated .crm-ghl-contacts :is(input,select,textarea) { color-scheme:light; }
+.clubhouse-crm.crm-integrated .crm-ghl-contacts :is(h1,h2,h3,strong) { color:#252f2c; }
+.clubhouse-crm.crm-integrated .crm-ghl-contacts button { cursor:pointer; }
+.clubhouse-crm.crm-integrated .crm-ghl-contacts :focus-visible { outline:3px solid #83b59b; outline-offset:2px; }
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-heading { display:flex; justify-content:space-between; align-items:flex-end; gap:16px; margin-bottom:19px; }
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-heading h1 { font:750 25px/1.2 "Manrope",sans-serif; letter-spacing:-.7px; margin:5px 0 4px; }
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-heading p { font-size:13px; color:#66756b; margin:0; line-height:1.5; }
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-eyebrow { font-size:10px; color:#6f7e74; font-weight:750; letter-spacing:1.2px; text-transform:uppercase; }
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-btn { min-height:36px; padding:0 11px; border:1px solid #dfe7e1; background:#fff; border-radius:6px; color:#496c54; font-size:12px; font-weight:650; display:inline-flex; align-items:center; justify-content:center; gap:7px; white-space:nowrap; transition:background .16s,border-color .16s; }
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-btn:hover:not(:disabled) { background:#f2f7f3; border-color:#bad2c0; }
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-btn.primary { background:#206b55; border-color:#206b55; color:#fff; }
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-btn.primary:hover:not(:disabled) { background:#164f3e; }
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-btn:disabled { opacity:.48; cursor:not-allowed; }
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-toolbar { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:12px; }
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-toolbar select { border:1px solid #e2e8e3; border-radius:6px; background:#fff; color:#252f2c; padding:0 10px; min-height:36px; font-size:11px; font-weight:650; max-width:230px; }
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-count { color:#526e5b; background:#eaf3ec; border-radius:20px; padding:6px 9px; font-size:11px; font-weight:700; }
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-search { display:flex; align-items:center; gap:7px; background:#fff; border:1px solid #e2e8e3; border-radius:6px; padding:0 9px; height:36px; color:#87938b; min-width:240px; }
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-search input { border:0; min-height:0; padding:0; flex:1; min-width:0; background:transparent; font-size:12px; }
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-list { overflow-x:auto; background:#fff; border:1px solid #e2e8e3; border-radius:8px; }
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-table { width:100%; border-collapse:collapse; min-width:1100px; }
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-table th { text-align:left; font-size:10px; color:#65756a; letter-spacing:.7px; text-transform:uppercase; background:#f8faf8; padding:12px 13px; border-bottom:1px solid #e2e8e3; white-space:nowrap; }
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-table td { padding:12px 13px; border-bottom:1px solid #edf1ed; font-size:12px; color:#4e5f54; vertical-align:middle; }
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-table tbody tr:hover { background:#fbfdfb; }
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-contact-cell { display:flex; align-items:center; gap:10px; min-width:190px; }
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-contact-avatar { width:34px; height:34px; display:grid; place-items:center; border-radius:9px; background:#eaf3ec; color:#3e7151; font:750 11px "Manrope",sans-serif; flex:none; }
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-person-name{font-weight:750;color:#293830;font-size:13px;display:block}
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-subline { display:block; margin-top:3px; color:#68766d; font-size:11px; line-height:1.35; }
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-name-button { border:0; background:transparent; text-align:left; padding:0; min-width:0; }
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-name-button:hover .ghc-person-name { text-decoration:underline; text-underline-offset:3px; }
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-opp-line { font-size:11px; color:#43564a; margin-bottom:4px; }
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-empty { padding:42px 20px; text-align:center; color:#738178; font-size:12px; }
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-empty strong { display:block; font:700 15px "Manrope",sans-serif; margin-bottom:6px; }
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-segmentbar { display:flex; align-items:stretch; gap:6px; overflow-x:auto; padding:3px 1px 9px; margin:0 0 10px; scrollbar-width:thin; }
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-segmentbar>button { min-height:42px; flex:none; display:flex; align-items:center; gap:9px; padding:0 11px; border:1px solid #e2e8e3; border-radius:7px; background:#fff; color:#58685e; font-size:11px; font-weight:650; white-space:nowrap; transition:background .15s,border-color .15s; }
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-segmentbar>button:hover { background:#f5f9f5; border-color:#c7d8ca; }
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-segmentbar>button>span { color:#748278; background:#f1f4f1; border-radius:12px; padding:3px 6px; font-size:9px; font-weight:700; }
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-segmentbar>button.active { background:#eaf3ec; border-color:#b7d1bd; color:#1c644c; }
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-segmentbar>button.active>span { background:#fff; color:#286b54; }
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-customer-tag { display:inline-flex; align-items:center; min-height:23px; padding:3px 8px; border-radius:18px; font-size:10px; font-weight:750; white-space:nowrap; background:#eef2ef; color:#637268; }
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-customer-tag.lead { background:#edf3f8; color:#516d83; }
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-customer-tag.autopay { background:#e7f3ed; color:#27704f; }
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-customer-tag.package { background:#fff3dd; color:#866534; }
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-customer-tag.former { background:#f3eded; color:#8b625e; }
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-customer-tag.review { background:#fff1da; color:#785319; }
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-level-stack { display:grid; gap:6px; min-width:145px; justify-items:start; }
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-banner { background:#eef5ef; border:1px solid #dce9df; color:#4c6654; border-radius:6px; padding:10px 11px; font-size:11px; line-height:1.45; margin-top:13px; }
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-error { padding:12px; border:1px solid #c87765; background:#fff1ec; color:#7b3424; }
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-drawer-head { display:flex; align-items:flex-start; justify-content:space-between; gap:15px; border-bottom:1px solid #e2e8e3; padding-bottom:16px; margin-bottom:17px; }
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-drawer-head h2 { font:750 20px "Manrope",sans-serif; margin:4px 0 3px; letter-spacing:-.4px; }
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-field { display:grid; gap:5px; margin:12px 0; color:#52635a; font-size:11px; font-weight:700; }
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-field :is(input,select,textarea) { width:100%; font-weight:500; border:1px solid #e2e8e3; border-radius:6px; background:#fff; color:#252f2c; padding:8px 10px; min-height:37px; font-size:12px; }
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-field textarea { resize:vertical; min-height:70px; }
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-detail-grid { display:grid; grid-template-columns:1fr 1fr; gap:0 12px; }
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-section { border-top:1px solid #edf1ed; padding-top:15px; margin-top:15px; }
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-section h3 { font-size:12px; margin:0 0 10px; }
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-linked-card { border:1px solid #e7ece8; background:#fbfcfb; border-radius:7px; padding:10px; margin-bottom:8px; }
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-linked-card strong { font-size:12px; display:block; color:#2e4035; }
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-linked-card p { margin:5px 0; font-size:11px; color:#64746a; line-height:1.45; }
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-drawer-actions { display:flex; gap:8px; margin-top:20px; justify-content:flex-end; }
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-note { margin-right:auto; align-self:center; font-size:10px; color:#68766d; }
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-view-actions { display:flex; gap:8px; flex-wrap:wrap; }
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .cg-overlay { z-index:60; }
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .cg-overlay~.cg-overlay { z-index:65; }
+.clubhouse-crm.crm-integrated .crm-ghl-contacts :is(.cg-modal,.cg-drawer) { color:#252f2c; background:#fff; }
+@media(max-width:650px) {
+  .clubhouse-crm.crm-integrated .crm-ghl-contacts { padding:14px; }
+  .clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-heading { align-items:flex-start; flex-direction:column; }
+  .clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-toolbar select { min-width:calc(50% - 4px); max-width:none; flex:1; }
+  .clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-search { min-width:100%; }
+  .clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-detail-grid { grid-template-columns:1fr; }
+  .clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-drawer-actions { flex-wrap:wrap; }
+}
+@media(prefers-reduced-motion:reduce) {
+  .clubhouse-crm.crm-integrated .crm-ghl-contacts * { animation-duration:.01ms!important; transition-duration:.01ms!important; }
+}

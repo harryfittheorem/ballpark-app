@@ -86,6 +86,19 @@ would help adoption tremendously and reduce retraining.
 
 **How to apply:** Use familiar navigation, terminology and task sequences when
 designing the remaining CRM screens. Review those designs before implementation;
-the creator has now also approved the proposed Pipeline and Workflow designs.
+the creator has now also approved the proposed Pipeline, Workflow and Contacts
+designs, including customer-status tabs, plan/package filters and saved lists.
 Those approvals establish the visual and interaction direction, not permission
 to replace existing stages, activate automations or expand real outreach.
+
+Customer status and sales stage are separate views. The approved Contacts
+direction distinguishes lead-only households, active autopay members, prepaid
+packages and former customers, with per-athlete details for mixed households.
+
+**Why:** Infinite staff already use GHL saved lists and need visibility into
+which package each athlete has without treating every contact as the same kind
+of customer.
+
+**How to apply:** Use authoritative membership and credit evidence; an
+unresolved identity or unavailable expiry is not proof of an active paid plan.
+Keep saved lists scoped to the staff user and location.

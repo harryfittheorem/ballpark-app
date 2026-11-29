@@ -100,6 +100,7 @@ def start():
         ('20261127000000_crm_self_service_connections.sql', "to_regprocedure('public.crm_connection_setup_version()')"),
         ('20261127000001_crm_google_mailbox.sql', "to_regclass('public.crm_google_mailboxes')"),
         ('20261128000000_crm_contact_experience.sql', "to_regprocedure('public.crm_contact_experience_version()')"),
+        ('20261129000000_crm_contacts_lists.sql', "to_regprocedure('public.crm_contacts_snapshot(uuid)')"),
     ]:
         if marker is None or sql(f"SELECT {marker} IS NOT NULL;").strip() == 'f':
             sql((ROOT/'supabase/migrations'/name).read_text())
