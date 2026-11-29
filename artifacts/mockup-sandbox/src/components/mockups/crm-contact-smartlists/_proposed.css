@@ -25,5 +25,13 @@
 .csp-everyday-filters>select{height:36px;max-width:190px;min-width:95px;background:#fff;border:1px solid var(--line);border-radius:6px;padding:0 8px;font-size:11px;color:var(--ink)}
 .csp-advanced-entry{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:0 0 13px}
 .csp-advanced-entry>span{flex:1;font-size:11px;line-height:1.5;color:#66766c}
+.csp-table{min-width:1360px}
+.csp-table thead th:last-child{min-width:198px}
+.csp-date{display:block;color:#49594f;font-size:10px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.csp-last-activity{font-weight:650;color:#35684d}
+.csp-date-stack{display:grid;gap:3px}
+.csp-date-stack span{display:grid;grid-template-columns:69px 1fr;align-items:baseline;gap:5px}
+.csp-date-stack i{font-style:normal;color:#79857d;font-size:9px}
+.csp-rule:has(input[type="date"]){grid-template-columns:minmax(160px,1.1fr) minmax(116px,.8fr) minmax(145px,1fr) 28px}
 @media(max-width:800px){.csp-everyday-filters>select{flex:1 1 130px;max-width:none}.csp-advanced-entry>span{flex-basis:100%}}
 @media(max-width:520px){.csp-everyday-filters .csp-search{flex-basis:100%;max-width:none;order:0}}

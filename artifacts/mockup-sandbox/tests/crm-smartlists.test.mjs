@@ -102,6 +102,24 @@ test("saved Smart Lists restore the built-in status, quick filters and sorting t
   assert.equal(root.findAllByProps({ "aria-label": "Filter field" }).length, 0);
 }));
 
+test("contact dates are visible and all date filters use real date inputs", () => withPreview(async root => {
+  assert.equal(rows(root)[0].findAllByType("time").length, 3);
+  await click(button(root, "Advanced filters"));
+  await click(button(root, "Add nested group"));
+  for (const [field,cutoff,count] of [
+    ["Date created","2026-09-01",4],
+    ["Updated date","2026-11-29",4],
+    ["Last activity date","2026-11-01",1],
+    ["Expiry","2026-12-01",2],
+  ]) {
+    await change(label(root, "Filter field"), field);
+    assert.equal(label(root, "Filter value").props.type, "date", field);
+    await change(label(root, "Filter operator"), "before");
+    await change(label(root, "Filter value"), cutoff);
+    assert.equal(rows(root).length, count, field);
+  }
+}));
+
 test("create, apply, remove and bulk-apply contact tags locally", () => withPreview(async root => {
   await all(root);
   await click(label(root, "Edit tags for Casey Reed"));
