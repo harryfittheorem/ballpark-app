@@ -66,7 +66,7 @@ export function samplePreviewSrc(): string {
 
 export async function fetchAdAccountId(adId: string, options?: GraphClientOptions): Promise<string | null> {
   const url = buildGraphUrl(adId, { fields: 'account_id' });
-  const response = await metaGraphFetch(url, { method: 'GET' }, options);
+  const response = await metaGraphFetch(url, { method: 'GET' }, { ...options, call: 'preview' });
   const body = await response.json() as { account_id?: string; error?: { code?: number } };
   if (body.error) {
     throw new MetaGraphError('Meta ad could not be read', {
@@ -80,7 +80,7 @@ export async function fetchAdAccountId(adId: string, options?: GraphClientOption
 export async function fetchAdPreview(adId: string, options?: GraphClientOptions): Promise<string | null> {
   if (!/^\d+$/.test(adId)) throw new MetaGraphError('Ad id is not a Meta object id');
   const url = buildGraphUrl(`${adId}/previews`, { ad_format: 'MOBILE_FEED_STANDARD' });
-  const response = await metaGraphFetch(url, { method: 'GET' }, options);
+  const response = await metaGraphFetch(url, { method: 'GET' }, { ...options, call: 'preview' });
   const body = await response.json() as { data?: Array<{ body?: string }>; error?: { code?: number } };
   if (body.error) {
     throw new MetaGraphError('Meta ad preview could not be read', {

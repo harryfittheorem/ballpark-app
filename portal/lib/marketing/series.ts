@@ -129,6 +129,29 @@ export function aggregateAdDaily(rows: AdDailyPoint[], from: string, to: string)
   });
 }
 
+/** Totals already cover one exact range, so they are not sliced by day. */
+export function slicesFromAdTotals(rows: Array<Pick<AdDailyPoint, 'id' | 'name' | 'spend_minor' | 'impressions' | 'inline_link_clicks' | 'leads'>>): AdSlice[] {
+  return rows.map((row) => {
+    const metrics = toMetricBlock({
+      spend_minor: row.spend_minor,
+      impressions: row.impressions,
+      inline_link_clicks: row.inline_link_clicks,
+      leads: row.leads,
+      reach: null,
+    });
+    return {
+      id: row.id,
+      name: row.name,
+      spend_minor: metrics.spend_minor,
+      impressions: metrics.impressions,
+      inline_link_clicks: metrics.inline_link_clicks,
+      leads: metrics.leads,
+      link_ctr: metrics.link_ctr,
+      cpl_minor: metrics.cpl_minor,
+    };
+  });
+}
+
 export type AdSortKey = 'spend' | 'leads' | 'cpl';
 
 /** Spend and leads descend. CPL ascends, and an unknown CPL stays last. */

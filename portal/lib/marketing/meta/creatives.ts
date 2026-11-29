@@ -10,10 +10,8 @@ import 'server-only';
 import type { AdCreativeSummary, AdFormat } from '../types';
 import { normalizeAdAccountId } from '../accounts';
 import {
-  MetaGraphError,
   buildGraphUrl,
   graphGetAll,
-  metaGraphFetch,
   type GraphClientOptions,
 } from './graphClient';
 
@@ -23,7 +21,6 @@ const AD_FIELDS = [
   'id',
   'name',
   'effective_status',
-  'account_id',
   'creative{thumbnail_url,image_url,image_hash,video_id,object_story_spec,asset_feed_spec,effective_instagram_media_id,instagram_permalink_url}',
 ].join(',');
 
@@ -93,11 +90,6 @@ export interface RawAdNode {
   account_id?: string;
   creative?: AdCreativeFields;
   error?: { message?: string; code?: number };
-}
-
-interface IdsBody {
-  error?: { message?: string; code?: number };
-  [id: string]: RawAdNode | IdsBody['error'] | undefined;
 }
 
 function text(value: unknown): string | null {
@@ -218,23 +210,22 @@ export function pickDisplayImage(
   return safeMediaUrl(feed(creative)?.videos?.[0]?.thumbnail_url);
 }
 
-function feedHasContent(spec: AssetFeedSpec | null): boolean {
-  if (!spec) return false;
-  return Boolean(
-    (spec.images && spec.images.length > 0)
-    || (spec.videos && spec.videos.length > 0)
-    || (spec.bodies && spec.bodies.length > 0)
-    || (spec.ad_formats && spec.ad_formats.length > 0),
-  );
+/** True when the creative has an asset feed. Shown as a second badge, not the format. */
+export function isFlexible(creative: AdCreativeFields | null | undefined): boolean {
+  return feed(creative) !== null;
 }
 
-/** Carousel story, then flexible asset feed, then a single video, otherwise an image. */
+/**
+ * Primary asset: a video id or any asset-feed video, then a carousel story, otherwise an image.
+ */
 export function classifyFormat(creative: AdCreativeFields | null | undefined): AdFormat {
   const spec = story(creative);
+  const videos = feed(creative)?.videos;
+  if (text(creative?.video_id) || text(spec?.video_data?.video_id) || (Array.isArray(videos) && videos.length > 0)) {
+    return 'video';
+  }
   const children = spec?.link_data?.child_attachments;
   if (Array.isArray(children) && children.length > 1) return 'carousel';
-  if (feedHasContent(feed(creative))) return 'flexible';
-  if (text(creative?.video_id) || text(spec?.video_data?.video_id)) return 'video';
   return 'image';
 }
 
@@ -255,6 +246,7 @@ export function presentCreative(node: RawAdNode, adImages: Record<string, string
     name: text(node.name) ?? 'Untitled',
     status: text(node.effective_status),
     format: creative ? classifyFormat(creative) : null,
+    flexible: creative ? isFlexible(creative) : false,
     copy: adCopy(creative),
     image_url: pickDisplayImage(creative, adImages),
     instagram_url: safeInstagramUrl(creative?.instagram_permalink_url),
@@ -269,8 +261,8 @@ function sameAccount(accountId: string, nodeAccount: string | undefined): boolea
 }
 
 /**
- * Batched ad read via `/?ids=` (50 ids per call). Ads from another account are dropped.
- * Failures are thrown by the Graph client; individual id errors are skipped.
+ * Ads in this account, filtered by id. Graph v26+ rejects a root ids query parameter.
+ * A failed batch is skipped so the route can still render the other cards.
  */
 export async function fetchAdCreatives(
   accountId: string,
@@ -280,62 +272,65 @@ export async function fetchAdCreatives(
   const ids = [...new Set(adIds.map((id) => id.trim()).filter((id) => /^\d+$/.test(id)))];
   const ads: RawAdNode[] = [];
   let incomplete = false;
+  const callOptions: GraphClientOptions = { ...options, call: 'creatives' };
   for (let offset = 0; offset < ids.length; offset += CREATIVE_BATCH_SIZE) {
     const batch = ids.slice(offset, offset + CREATIVE_BATCH_SIZE);
-    const url = buildGraphUrl('/', { ids: batch.join(','), fields: AD_FIELDS });
-    const response = await metaGraphFetch(url, { method: 'GET' }, options);
-    let body: IdsBody;
     try {
-      body = await response.json() as IdsBody;
-    } catch {
-      throw new MetaGraphError('Meta ad creatives returned a response that was not JSON');
-    }
-    const error = body.error;
-    if (error && !batch.some((id) => body[id])) {
-      throw new MetaGraphError('Meta ad creatives could not be read', {
-        code: typeof error.code === 'number' ? error.code : null,
+      const url = buildGraphUrl(`${accountId}/ads`, {
+        fields: AD_FIELDS,
+        filtering: JSON.stringify([{ field: 'ad.id', operator: 'IN', value: batch }]),
+        limit: String(Math.max(batch.length, 1)),
       });
-    }
-    for (const id of batch) {
-      const node = body[id];
-      if (!node || typeof node !== 'object' || !('id' in node)) {
-        incomplete = true;
-        continue;
+      const page = await graphGetAll<RawAdNode>(url, callOptions);
+      if (page.incomplete) incomplete = true;
+      const found = new Set<string>();
+      for (const node of page.rows) {
+        const id = text(node?.id);
+        if (!id || node.error || !sameAccount(accountId, node.account_id)) {
+          incomplete = true;
+          continue;
+        }
+        found.add(id);
+        ads.push(node);
       }
-      const ad = node as RawAdNode;
-      if (ad.error || !sameAccount(accountId, ad.account_id)) {
-        incomplete = true;
-        continue;
-      }
-      ads.push(ad);
+      if (found.size < batch.length) incomplete = true;
+    } catch {
+      incomplete = true;
     }
   }
   return { ads, incomplete };
 }
 
-/** Full-size images for hashes. `url` is preferred over `permalink_url`. */
+/** Full-size images for hashes. `url` is preferred over `permalink_url`. A failed batch leaves those hashes empty. */
 export async function fetchAdImages(
   accountId: string,
   hashes: string[],
   options?: GraphClientOptions,
-): Promise<Record<string, string>> {
+): Promise<{ images: Record<string, string>; incomplete: boolean }> {
   const unique = [...new Set(hashes.map((hash) => hash.trim()).filter((hash) => hash.length > 0))];
   const images: Record<string, string> = {};
+  let incomplete = false;
+  const callOptions: GraphClientOptions = { ...options, call: 'images' };
   for (let offset = 0; offset < unique.length; offset += CREATIVE_BATCH_SIZE) {
     const batch = unique.slice(offset, offset + CREATIVE_BATCH_SIZE);
-    const url = buildGraphUrl(`${accountId}/adimages`, {
-      hashes: JSON.stringify(batch),
-      fields: 'hash,url,permalink_url',
-      limit: '100',
-    });
-    const page = await graphGetAll<{ hash?: string; url?: string; permalink_url?: string }>(url, options);
-    for (const row of page.rows) {
-      const hash = text(row.hash);
-      const full = safeMediaUrl(row.url) ?? safeMediaUrl(row.permalink_url);
-      if (hash && full) images[hash] = full;
+    try {
+      const url = buildGraphUrl(`${accountId}/adimages`, {
+        hashes: JSON.stringify(batch),
+        fields: 'hash,url,permalink_url',
+        limit: '100',
+      });
+      const page = await graphGetAll<{ hash?: string; url?: string; permalink_url?: string }>(url, callOptions);
+      if (page.incomplete) incomplete = true;
+      for (const row of page.rows) {
+        const hash = text(row.hash);
+        const full = safeMediaUrl(row.url) ?? safeMediaUrl(row.permalink_url);
+        if (hash && full) images[hash] = full;
+      }
+    } catch {
+      incomplete = true;
     }
   }
-  return images;
+  return { images, incomplete };
 }
 
 export function hashesForAds(nodes: RawAdNode[]): string[] {

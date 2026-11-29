@@ -36,6 +36,8 @@ export interface GraphPage<T> {
   error?: { message?: string; code?: number; error_subcode?: number; fbtrace_id?: string; type?: string };
 }
 
+export type MetaCallKind = 'insights' | 'creatives' | 'images' | 'preview';
+
 export interface GraphClientOptions {
   maxPages?: number;
   fetchImpl?: typeof fetch;
@@ -44,6 +46,12 @@ export interface GraphClientOptions {
   maxRetries?: number;
   sleepImpl?: (ms: number) => Promise<void>;
   backoffMs?: (attempt: number) => number;
+  /** Names the failing call in the error. The token and request URL stay out of the message. */
+  call?: MetaCallKind;
+}
+
+function callName(call: MetaCallKind | undefined): MetaCallKind {
+  return call ?? 'insights';
 }
 
 export function graphApiVersion(): string {
@@ -104,11 +112,11 @@ function waitForTurn(minGapMs: number, sleepImpl: (ms: number) => Promise<void>)
   return run;
 }
 
-function errorFields(body: GraphPage<unknown> | null, status: number): { message: string; code: number | null; fbtraceId: string | null } {
+function errorFields(body: GraphPage<unknown> | null, status: number, call?: MetaCallKind): { message: string; code: number | null; fbtraceId: string | null } {
   const code = typeof body?.error?.code === 'number' ? body.error.code : null;
   const fbtraceId = typeof body?.error?.fbtrace_id === 'string' ? body.error.fbtrace_id : null;
   const detail = code === null ? `HTTP ${status}` : `HTTP ${status}, code ${code}`;
-  return { message: `Meta Insights request failed (${detail}).`, code, fbtraceId };
+  return { message: redactSecrets(`Meta ${callName(call)} request failed (${detail}).`), code, fbtraceId };
 }
 
 async function readBody(response: Response): Promise<{ text: string; json: GraphPage<unknown> | null }> {
@@ -149,7 +157,7 @@ export async function metaGraphFetch(url: string, init: { method?: string } = {}
       const response = await fetchImpl(url, { method: 'GET', signal: controller.signal });
       if (response.ok) return response;
       const { json } = await readBody(response);
-      const fields = errorFields(json, response.status);
+      const fields = errorFields(json, response.status, options.call);
       const retryable = response.status === 429 || (fields.code !== null && RETRYABLE_META_CODES.has(fields.code));
       lastError = new MetaGraphError(fields.message, { status: response.status, code: fields.code, fbtraceId: fields.fbtraceId });
       if (retryable && attempt < maxAttempts) {
@@ -162,9 +170,10 @@ export async function metaGraphFetch(url: string, init: { method?: string } = {}
     } catch (error) {
       if (error instanceof MetaGraphError) throw error;
       const aborted = error instanceof Error && error.name === 'AbortError';
+      const name = callName(options.call);
       const message = aborted
-        ? `Meta Insights request timed out after ${timeoutMs}ms`
-        : 'Meta Insights request failed before a response arrived';
+        ? `Meta ${name} request timed out after ${timeoutMs}ms`
+        : `Meta ${name} request failed before a response arrived`;
       lastError = new MetaGraphError(redactSecrets(message));
       if (attempt >= maxAttempts) {
         console.error(`[MetaAPI] ${lastError.message} url=${redactSecrets(url)}`);
@@ -175,7 +184,7 @@ export async function metaGraphFetch(url: string, init: { method?: string } = {}
       clearTimeout(timer);
     }
   }
-  throw lastError ?? new MetaGraphError('Meta Insights request failed');
+  throw lastError ?? new MetaGraphError(`Meta ${callName(options.call)} request failed`);
 }
 
 /** Follow paging.next until it is gone. A cursor left after the page cap sets incomplete. */
@@ -193,13 +202,14 @@ export async function graphGetAll<T>(startUrl: string, options: GraphClientOptio
     try {
       body = await response.json() as GraphPage<T>;
     } catch {
-      throw new MetaGraphError('Meta Insights returned a response that was not JSON');
+      throw new MetaGraphError(`Meta ${callName(options.call)} request failed (response was not JSON).`);
     }
     if (body.error) {
       const code = typeof body.error.code === 'number' ? body.error.code : null;
       const fbtraceId = typeof body.error.fbtrace_id === 'string' ? body.error.fbtrace_id : null;
+      const name = callName(options.call);
       throw new MetaGraphError(
-        code === null ? 'Meta Insights request failed' : `Meta Insights request failed (code ${code}).`,
+        code === null ? `Meta ${name} request failed` : `Meta ${name} request failed (code ${code}).`,
         { status: 200, code, fbtraceId },
       );
     }

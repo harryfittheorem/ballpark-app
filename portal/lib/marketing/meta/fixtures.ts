@@ -3,7 +3,7 @@
  * attaches a real ad account id. The Nov 19–25 2026 week is a fixed series so
  * screenshots and the ratio tests stay stable.
  */
-import { eachIsoDate, yesterdayInTimeZone, windowIncludesOpenDay } from '../metrics';
+import { AD_RANGE_NOTE, eachIsoDate, yesterdayInTimeZone, windowIncludesOpenDay } from '../metrics';
 import {
   ATTRIBUTION_LABEL,
   ATTRIBUTION_WINDOWS,
@@ -368,6 +368,7 @@ const FIXTURE_CREATIVES: AdCreativeSummary[] = [
     name: 'Cage session video',
     status: 'ACTIVE',
     format: 'video',
+    flexible: false,
     copy: 'Book a free hitting evaluation. See the cage before you sign up.',
     image_url: sampleThumb('Video', '#B8A268'),
     instagram_url: 'https://www.instagram.com/p/samplecage/',
@@ -377,6 +378,7 @@ const FIXTURE_CREATIVES: AdCreativeSummary[] = [
     name: 'Free eval carousel',
     status: 'ACTIVE',
     format: 'carousel',
+    flexible: false,
     copy: 'The cage, the coaches, and the plan — swipe through.',
     image_url: sampleThumb('Carousel', '#7ba8c4'),
     instagram_url: null,
@@ -386,6 +388,7 @@ const FIXTURE_CREATIVES: AdCreativeSummary[] = [
     name: 'Retarget static',
     status: 'PAUSED',
     format: 'image',
+    flexible: false,
     copy: 'Your evaluation spot is still open this week.',
     image_url: sampleThumb('Image', '#a8c67f'),
     instagram_url: null,
@@ -394,7 +397,8 @@ const FIXTURE_CREATIVES: AdCreativeSummary[] = [
     id: FIXTURE_AD_IDS[3],
     name: 'Skills clinic',
     status: 'ACTIVE',
-    format: 'flexible',
+    format: 'image',
+    flexible: true,
     copy: 'Summer skills clinic for 10U to 14U players.',
     image_url: sampleThumb('Flexible', '#e8a747'),
     instagram_url: 'https://www.instagram.com/p/sampleclinic/',
@@ -412,6 +416,8 @@ export function fixtureAdsResponse(input: {
   from: string;
   to: string;
   now?: Date;
+  /** One total per ad for this exact range, instead of daily rows. */
+  aggregate?: boolean;
 }): MarketingAdsResponse {
   const locations = sampleLocations(input.locations);
   const locationId = input.locationId && locations.some((location) => location.id === input.locationId)
@@ -437,6 +443,7 @@ export function fixtureAdsResponse(input: {
       });
     });
   }
+  const aggregate = input.aggregate ? totalsFromDaily(daily) : null;
   return {
     mode: 'sample',
     location_id: locationId,
@@ -448,8 +455,31 @@ export function fixtureAdsResponse(input: {
     fetched_at: (input.now ?? new Date()).toISOString(),
     incomplete: false,
     creatives: FIXTURE_CREATIVES,
-    daily,
+    daily: input.aggregate ? [] : daily,
+    aggregate,
+    range_note: input.aggregate ? AD_RANGE_NOTE : null,
     config_error: null,
     note: SAMPLE_LABEL,
   };
+}
+
+function totalsFromDaily(daily: AdDailyPoint[]): AdDailyPoint[] {
+  const grouped = new Map<string, AdDailyPoint>();
+  for (const row of daily) {
+    const current = grouped.get(row.id) ?? {
+      date: '',
+      id: row.id,
+      name: row.name,
+      spend_minor: 0,
+      impressions: 0,
+      inline_link_clicks: 0,
+      leads: 0,
+    };
+    current.spend_minor = (current.spend_minor ?? 0) + (row.spend_minor ?? 0);
+    current.impressions = (current.impressions ?? 0) + (row.impressions ?? 0);
+    current.inline_link_clicks = (current.inline_link_clicks ?? 0) + (row.inline_link_clicks ?? 0);
+    current.leads = (current.leads ?? 0) + (row.leads ?? 0);
+    grouped.set(row.id, current);
+  }
+  return [...grouped.values()];
 }

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Chip, KPICard, OCard, SectionHeader } from '@/components/owner/ui';
 import { brand, fonts } from '@/lib/ownerBrandTokens';
 import {
+  adRangeOutsideDaily,
   formatCount,
   formatCpl,
   formatFrequency,
@@ -11,11 +12,12 @@ import {
   formatMinor,
   formatPercent,
   formatSyncedAt,
+  needsAdDailyFetch,
   needsSeriesFetch,
   resolveReportRange,
   type ReportRangeId,
 } from '@/lib/marketing/metrics';
-import { aggregateAdDaily, REACH_TOOLTIP, REACH_UNAVAILABLE, sortAdSlices, viewForRange, type AdSortKey } from '@/lib/marketing/series';
+import { aggregateAdDaily, REACH_TOOLTIP, REACH_UNAVAILABLE, slicesFromAdTotals, sortAdSlices, viewForRange, type AdSortKey } from '@/lib/marketing/series';
 import { CRM_TRACKING_LABEL, SAMPLE_LABEL, type AdCreativeSummary, type EntityLevel, type EntityRow, type MarketingAdsResponse, type MarketingMetaResponse } from '@/lib/marketing/types';
 import { DollarSign, ExternalLink, Eye, Info, MousePointerClick, Radio, TrendingUp, Users } from 'lucide-react';
 import './ads.css';
@@ -50,7 +52,6 @@ const FUNNEL_FIELDS = ['Showed', 'Signed up', 'Revenue', 'ROAS', 'ROI'] as const
 function formatName(format: AdCreativeSummary['format']): string | null {
   if (format === 'video') return 'Video';
   if (format === 'carousel') return 'Carousel';
-  if (format === 'flexible') return 'Flexible';
   if (format === 'image') return 'Image';
   return null;
 }
@@ -99,6 +100,7 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
 }) {
   const [report, setReport] = useState<MarketingMetaResponse | null>(initialReport);
   const [ads, setAds] = useState<MarketingAdsResponse | null>(initialAds);
+  const [rangeAds, setRangeAds] = useState<MarketingAdsResponse | null>(null);
   const [children, setChildren] = useState<EntityRow[] | null>(null);
   const [loading, setLoading] = useState(!initialReport);
   const [error, setError] = useState<string | null>(null);
@@ -114,6 +116,8 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
   const [previewLoading, setPreviewLoading] = useState(false);
   const appliedRefresh = useRef(0);
   const appliedAdsRefresh = useRef(0);
+  const appliedRangeRefresh = useRef(0);
+  const rangeCache = useRef(new Map<string, MarketingAdsResponse>());
   const previewRequest = useRef(0);
   const coverageRef = useRef(report?.coverage ?? null);
   const adsCoverageRef = useRef(initialAds?.coverage ?? null);
@@ -173,20 +177,14 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
 
   useEffect(() => {
     const refreshing = refresh !== appliedAdsRefresh.current;
-    if (!needsSeriesFetch(adsCoverageRef.current, {
-      rangeId,
-      from: customFrom,
-      to: customTo,
-      refresh: refreshing,
-    })) return undefined;
-    if (refreshing) appliedAdsRefresh.current = refresh;
+    if (!needsAdDailyFetch(adsCoverageRef.current, refreshing)) return undefined;
+    if (refreshing) {
+      appliedAdsRefresh.current = refresh;
+      rangeCache.current.clear();
+    }
     const params = new URLSearchParams();
     if (preview) params.set('preview', '1');
     if (locationId) params.set('location', locationId);
-    if (rangeId === 'custom' && customFrom && customTo) {
-      params.set('from', customFrom);
-      params.set('to', customTo);
-    }
     if (refreshing) params.set('refresh', '1');
     const controller = new AbortController();
     setAdsError(null);
@@ -205,7 +203,7 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
         setAdsError(cause instanceof Error ? cause.message : 'Top ads could not be loaded');
       });
     return () => controller.abort();
-  }, [preview, locationId, rangeId, customFrom, customTo, refresh]);
+  }, [preview, locationId, refresh]);
 
   const zone = report?.timezone || 'UTC';
   const resolved = resolveReportRange(rangeId, zone, new Date(), { from: customFrom, to: customTo });
@@ -214,6 +212,45 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
   const view = report && report.connection !== 'not_connected' && rangeFrom
     ? viewForRange(report, rangeFrom, rangeTo)
     : null;
+  const outsideDaily = Boolean(rangeFrom && rangeTo && adRangeOutsideDaily(ads?.coverage ?? null, rangeFrom, rangeTo));
+  if (outsideDaily && rangeAds && (rangeAds.coverage.from !== rangeFrom || rangeAds.coverage.to !== rangeTo)) {
+    setRangeAds(null);
+  }
+
+  useEffect(() => {
+    if (!outsideDaily || !rangeFrom || !rangeTo) return undefined;
+    const refreshing = refresh !== appliedRangeRefresh.current;
+    const key = `${locationId}|${rangeFrom}|${rangeTo}`;
+    if (!refreshing && rangeCache.current.has(key)) {
+      setRangeAds(rangeCache.current.get(key) ?? null);
+      return undefined;
+    }
+    if (refreshing) appliedRangeRefresh.current = refresh;
+    const params = new URLSearchParams();
+    params.set('aggregate', '1');
+    params.set('from', rangeFrom);
+    params.set('to', rangeTo);
+    if (preview) params.set('preview', '1');
+    if (locationId) params.set('location', locationId);
+    if (refreshing) params.set('refresh', '1');
+    const controller = new AbortController();
+    setAdsError(null);
+    fetch(`/api/owner/marketing/meta/ads?${params.toString()}`, { signal: controller.signal })
+      .then(async (response) => {
+        const body = await response.json() as MarketingAdsResponse & { error?: string };
+        if (!response.ok) throw new Error(body.error || 'Top ads could not be loaded');
+        return body;
+      })
+      .then((body) => {
+        rangeCache.current.set(key, body);
+        setRangeAds(body);
+      })
+      .catch((cause: unknown) => {
+        if (cause instanceof Error && cause.name === 'AbortError') return;
+        setAdsError(cause instanceof Error ? cause.message : 'Top ads could not be loaded');
+      });
+    return () => controller.abort();
+  }, [outsideDaily, rangeFrom, rangeTo, refresh, locationId, preview]);
 
   useEffect(() => {
     if (drill.level === 'campaign' || !rangeFrom || !rangeTo || !report || report.connection === 'not_connected') return undefined;
@@ -433,7 +470,7 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
 
           {report.connection !== 'not_connected' && !view?.noDelivery && rangeFrom && (
             <TopAds
-              ads={ads}
+              ads={outsideDaily ? rangeAds : ads}
               from={rangeFrom}
               to={rangeTo}
               currency={currency}
@@ -588,22 +625,24 @@ function TopAds({ ads, from, to, currency, sort, onSort, error, onRetry, onPrevi
   onRetry: () => void;
   onPreview: (creative: AdCreativeSummary) => void;
 }) {
-  const cards = ads
-    ? sortAdSlices(aggregateAdDaily(ads.daily, from, to), sort)
-      .filter((row) => !(row.spend_minor === 0 && row.impressions === 0))
-      .map((row) => ({
-        row,
-        creative: ads.creatives.find((item) => item.id === row.id) ?? {
-          id: row.id,
-          name: row.name,
-          status: null,
-          format: null,
-          copy: null,
-          image_url: null,
-          instagram_url: null,
-        },
-      }))
+  const measured = ads
+    ? (ads.aggregate ? slicesFromAdTotals(ads.aggregate) : aggregateAdDaily(ads.daily, from, to))
     : [];
+  const cards = sortAdSlices(measured, sort)
+    .filter((row) => !(row.spend_minor === 0 && row.impressions === 0))
+    .map((row) => ({
+      row,
+      creative: ads?.creatives.find((item) => item.id === row.id) ?? {
+        id: row.id,
+        name: row.name,
+        status: null,
+        format: null,
+        flexible: false,
+        copy: null,
+        image_url: null,
+        instagram_url: null,
+      },
+    }));
 
   return (
     <section className="mkt-top-ads" aria-label="Top ads">
@@ -621,6 +660,9 @@ function TopAds({ ads, from, to, currency, sort, onSort, error, onRetry, onPrevi
           </label>
         )}
       />
+      {ads?.range_note && (
+        <div style={{ fontSize: 12, color: brand.textMuted, marginTop: -6, marginBottom: 12 }}>{ads.range_note}</div>
+      )}
       {ads?.incomplete && (
         <div style={{ fontSize: 12, color: brand.textMuted, marginTop: -6, marginBottom: 12 }}>Some ad rows were left out, so this list can be short.</div>
       )}
@@ -645,6 +687,7 @@ function TopAds({ ads, from, to, currency, sort, onSort, error, onRetry, onPrevi
                 <AdThumb src={creative.image_url} name={creative.name} />
                 <div className="mkt-ad-badges">
                   {format && <Chip size="sm" color="gold">{format}</Chip>}
+                  {creative.flexible && <Chip size="sm">Flexible</Chip>}
                   {status && <Chip size="sm" color={statusColor(creative.status)}>{status}</Chip>}
                 </div>
                 <button type="button" className="mkt-ad-play" onClick={() => onPreview(creative)}>

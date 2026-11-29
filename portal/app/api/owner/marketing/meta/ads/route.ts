@@ -1,11 +1,11 @@
 import { NextResponse } from 'next/server';
 import { accountForLocation, parseAdAccountMap, reportingMode } from '@/lib/marketing/accounts';
-import { coverageWindow, parseIsoDate } from '@/lib/marketing/metrics';
+import { AD_RANGE_NOTE, adDailyCoverage, parseIsoDate } from '@/lib/marketing/metrics';
 import { MarketingAuthError, requireMarketingOwner, selectAuthorizedLocation } from '@/lib/marketing/meta/access';
 import { fetchAdCreatives, fetchAdImages, hashesForAds, presentCreative } from '@/lib/marketing/meta/creatives';
 import { FIXTURE_TIMEZONE, fixtureAdsResponse } from '@/lib/marketing/meta/fixtures';
 import { MetaGraphError } from '@/lib/marketing/meta/graphClient';
-import { fetchAccountNode, fetchAdDaily, type AdDailyRow } from '@/lib/marketing/meta/insights';
+import { fetchAccountNode, fetchAdAggregate, fetchAdDaily, type AdDailyRow } from '@/lib/marketing/meta/insights';
 import { readResponseCache, responseCacheKey, writeResponseCache } from '@/lib/marketing/meta/responseCache';
 import type { AdCreativeSummary, MarketingAdsResponse } from '@/lib/marketing/types';
 
@@ -19,7 +19,7 @@ function json(body: unknown, status = 200) {
 }
 
 interface CachedAds {
-  daily: AdDailyRow[];
+  rows: AdDailyRow[];
   creatives: AdCreativeSummary[];
   currency: string | null;
   incomplete: boolean;
@@ -37,45 +37,62 @@ async function loadProfile(accountId: string, refresh: boolean) {
   return profile;
 }
 
-function withPlaceholders(daily: AdDailyRow[], creatives: AdCreativeSummary[]): AdCreativeSummary[] {
+function withPlaceholders(rows: AdDailyRow[], creatives: AdCreativeSummary[]): AdCreativeSummary[] {
   const byId = new Map(creatives.map((creative) => [creative.id, creative]));
   const ids: string[] = [];
-  for (const row of daily) {
+  for (const row of rows) {
     if (!ids.includes(row.id)) ids.push(row.id);
   }
   return ids.map((id) => byId.get(id) ?? {
     id,
-    name: daily.find((row) => row.id === id)?.name ?? 'Untitled',
+    name: rows.find((row) => row.id === id)?.name ?? 'Untitled',
     status: null,
     format: null,
+    flexible: false,
     copy: null,
     image_url: null,
     instagram_url: null,
   });
 }
 
-async function loadAds(accountId: string, from: string, to: string, refresh: boolean): Promise<CachedAds> {
-  const key = responseCacheKey(accountId, from, to, 'ads');
+/** Creative and image failures become missing thumbnails. They do not fail the route. */
+async function loadCreatives(accountId: string, rows: AdDailyRow[]): Promise<{ creatives: AdCreativeSummary[]; incomplete: boolean }> {
+  const ids = [...new Set(rows.map((row) => row.id))];
+  if (ids.length === 0) return { creatives: [], incomplete: false };
+  const fetched = await fetchAdCreatives(accountId, ids);
+  const images = fetched.ads.length > 0
+    ? await fetchAdImages(accountId, hashesForAds(fetched.ads))
+    : { images: {}, incomplete: false };
+  const presented = fetched.ads
+    .map((node) => presentCreative(node, images.images))
+    .filter((item): item is AdCreativeSummary => item !== null);
+  return {
+    creatives: withPlaceholders(rows, presented),
+    incomplete: fetched.incomplete || images.incomplete,
+  };
+}
+
+async function loadRows(
+  accountId: string,
+  from: string,
+  to: string,
+  refresh: boolean,
+  kind: 'daily' | 'aggregate',
+): Promise<CachedAds> {
+  const key = responseCacheKey(accountId, from, to, kind === 'daily' ? 'ads-daily' : 'ads-range');
   if (!refresh) {
     const cached = readResponseCache<CachedAds>(key);
     if (cached) return cached;
   }
-  const daily = await fetchAdDaily(accountId, from, to);
-  const ids = [...new Set(daily.rows.map((row) => row.id))];
-  const creatives = ids.length > 0
-    ? await fetchAdCreatives(accountId, ids)
-    : { ads: [], incomplete: false };
-  const images = creatives.ads.length > 0
-    ? await fetchAdImages(accountId, hashesForAds(creatives.ads))
-    : {};
-  const presented = creatives.ads
-    .map((node) => presentCreative(node, images))
-    .filter((item): item is AdCreativeSummary => item !== null);
+  const metrics = kind === 'daily'
+    ? await fetchAdDaily(accountId, from, to)
+    : await fetchAdAggregate(accountId, from, to);
+  const creatives = await loadCreatives(accountId, metrics.rows);
   const stored: CachedAds = {
-    daily: daily.rows,
-    creatives: withPlaceholders(daily.rows, presented),
-    currency: daily.currency,
-    incomplete: daily.incomplete || creatives.incomplete,
+    rows: metrics.rows,
+    creatives: creatives.creatives,
+    currency: metrics.currency,
+    incomplete: metrics.incomplete || creatives.incomplete,
     fetched_at: new Date().toISOString(),
   };
   writeResponseCache(key, stored);
@@ -112,20 +129,26 @@ export async function GET(request: Request) {
     const customTo = parseIsoDate(url.searchParams.get('to'));
     const custom = customFrom && customTo && customFrom <= customTo ? { from: customFrom, to: customTo } : null;
 
+    const sampleLocations = locations.map((item) => ({
+      id: item.id,
+      name: item.name,
+      ad_account_id: null,
+      connection: 'sample' as const,
+    }));
     if (mode === 'sample') {
-      const windowResult = coverageWindow(FIXTURE_TIMEZONE, now, custom ?? undefined);
+      const aggregate = url.searchParams.get('aggregate') === '1';
+      const windowResult = aggregate && custom
+        ? custom
+        : adDailyCoverage(FIXTURE_TIMEZONE, now);
       if ('error' in windowResult) return json({ error: windowResult.error }, 400);
+      if (aggregate && !custom) return json({ error: 'A date range is required' }, 400);
       return json(fixtureAdsResponse({
-        locations: locations.map((item) => ({
-          id: item.id,
-          name: item.name,
-          ad_account_id: null,
-          connection: 'sample',
-        })),
+        locations: sampleLocations,
         locationId: location?.id ?? null,
         from: windowResult.from,
         to: windowResult.to,
         now,
+        aggregate,
       }));
     }
 
@@ -133,7 +156,7 @@ export async function GET(request: Request) {
     const accountId = location ? accountForLocation(location.id, parsedMap.map) : null;
     if (parsedMap.error || !location || !accountId) {
       const zone = location?.timezone ?? 'UTC';
-      const windowResult = coverageWindow(zone, now, custom ?? undefined);
+      const windowResult = adDailyCoverage(zone, now);
       if ('error' in windowResult) return json({ error: windowResult.error }, 400);
       return json({
         mode: 'live',
@@ -147,6 +170,8 @@ export async function GET(request: Request) {
         incomplete: false,
         creatives: [],
         daily: [],
+        aggregate: null,
+        range_note: null,
         config_error: parsedMap.error,
         note: null,
       } satisfies MarketingAdsResponse);
@@ -160,9 +185,13 @@ export async function GET(request: Request) {
       profile = { timezone: null, currency: null, name: null };
     }
 
-    const windowResult = coverageWindow(profile.timezone ?? 'UTC', now, custom ?? undefined);
+    const aggregate = url.searchParams.get('aggregate') === '1';
+    if (aggregate && !custom) return json({ error: 'A date range is required' }, 400);
+    const windowResult = aggregate && custom
+      ? custom
+      : adDailyCoverage(profile.timezone ?? 'UTC', now);
     if ('error' in windowResult) return json({ error: windowResult.error }, 400);
-    const loaded = await loadAds(accountId, windowResult.from, windowResult.to, refresh);
+    const loaded = await loadRows(accountId, windowResult.from, windowResult.to, refresh, aggregate ? 'aggregate' : 'daily');
     return json(scrub({
       mode: 'live',
       location_id: location.id,
@@ -174,7 +203,9 @@ export async function GET(request: Request) {
       fetched_at: loaded.fetched_at,
       incomplete: loaded.incomplete,
       creatives: loaded.creatives,
-      daily: loaded.daily,
+      daily: aggregate ? [] : loaded.rows,
+      aggregate: aggregate ? loaded.rows : null,
+      range_note: aggregate ? AD_RANGE_NOTE : null,
       config_error: null,
       note: null,
     }));

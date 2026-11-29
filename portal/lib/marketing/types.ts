@@ -10,7 +10,7 @@ export const DEFAULT_GRAPH_API_VERSION = 'v27.0';
 export type ReportingMode = 'sample' | 'live';
 export type LocationConnection = 'connected' | 'not_connected' | 'sample';
 export type EntityLevel = 'campaign' | 'adset' | 'ad';
-export type AdFormat = 'video' | 'image' | 'carousel' | 'flexible';
+export type AdFormat = 'video' | 'image' | 'carousel';
 
 /** CRM outcomes are not on this tab. Never render them as zero. */
 export const CRM_TRACKING_LABEL = 'Needs CRM tracking';
@@ -120,7 +120,10 @@ export interface AdCreativeSummary {
   id: string;
   name: string;
   status: string | null;
+  /** Primary asset. Flexible is a separate badge, not a format. */
   format: AdFormat | null;
+  /** True when the creative carries an asset_feed_spec. */
+  flexible: boolean;
   copy: string | null;
   image_url: string | null;
   instagram_url: string | null;
@@ -138,7 +141,12 @@ export interface MarketingAdsResponse {
   fetched_at: string;
   incomplete: boolean;
   creatives: AdCreativeSummary[];
+  /** Daily rows inside the 90-day window. Empty when `aggregate` is the payload. */
   daily: AdDailyPoint[];
+  /** One total per ad for a range outside the daily window. Null on the daily payload. */
+  aggregate: AdDailyPoint[] | null;
+  /** Set on an exact-range aggregate. The daily payload leaves this null. */
+  range_note: string | null;
   config_error: string | null;
   note: string | null;
 }

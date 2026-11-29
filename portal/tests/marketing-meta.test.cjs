@@ -27,12 +27,12 @@ require.extensions['.ts'] = (module, filename) => {
 };
 
 const { graphGetAll, metaGraphFetch, RETRYABLE_META_CODES } = require('../lib/marketing/meta/graphClient.ts');
-const { parseInsightRow, buildAccountReport, extractLeads, toMetricBlock } = require('../lib/marketing/meta/insights.ts');
+const { parseInsightRow, buildAccountReport, extractLeads, toMetricBlock, fetchAccountSeries, fetchAdDaily, fetchAdAggregate } = require('../lib/marketing/meta/insights.ts');
 const { parseAdAccountMap, accountForLocation, connectionForAccount, reportingMode } = require('../lib/marketing/accounts.ts');
 const { fixtureResponse, canonicalDailyReachSum } = require('../lib/marketing/meta/fixtures.ts');
-const { toMinorUnits, ratioFromSums, resolveWindow, resolveReportRange, coverageWindow, needsSeriesFetch, isNoDelivery, formatCpl } = require('../lib/marketing/metrics.ts');
+const { toMinorUnits, ratioFromSums, resolveWindow, resolveReportRange, coverageWindow, needsSeriesFetch, needsAdDailyFetch, adDailyCoverage, adRangeOutsideDaily, isNoDelivery, formatCpl, AD_RANGE_NOTE } = require('../lib/marketing/metrics.ts');
 const { aggregateDailyRows, aggregateAdDaily, viewForRange, loadMarketingSeries, sortAdSlices } = require('../lib/marketing/series.ts');
-const { pickDisplayImage, classifyFormat, adCopy, fetchAdCreatives, fetchAdImages } = require('../lib/marketing/meta/creatives.ts');
+const { pickDisplayImage, classifyFormat, isFlexible, adCopy, fetchAdCreatives, fetchAdImages } = require('../lib/marketing/meta/creatives.ts');
 const { resolvePreviewAccess, safePreviewSrc, fetchAdPreview, previewAllowed } = require('../lib/marketing/meta/preview.ts');
 const { fixtureAdsResponse, fixtureAdAllowed } = require('../lib/marketing/meta/fixtures.ts');
 const { PREVIEW_CACHE_TTL_MS } = require('../lib/marketing/meta/responseCache.ts');
@@ -429,7 +429,15 @@ test('display image follows hash, url, thumbnail, carousel, story, then asset fe
       bodies: [{ text: 'Summer skills, your pace.' }],
     },
   };
-  assert.equal(classifyFormat(flexible), 'flexible');
+  assert.equal(classifyFormat(flexible), 'video');
+  assert.equal(isFlexible(flexible), true);
+  assert.equal(classifyFormat({ asset_feed_spec: { images: [{ url: feed }], bodies: [{ text: 'Still image feed' }] } }), 'image');
+  assert.equal(isFlexible({ asset_feed_spec: { images: [{ url: feed }] } }), true);
+  assert.equal(isFlexible(carousel), false);
+  assert.equal(classifyFormat({
+    video_id: '9',
+    object_story_spec: { link_data: { child_attachments: [{ picture: child }, { picture: child }] } },
+  }), 'video');
   assert.equal(pickDisplayImage(flexible, { 'feed-hash': full }), full);
   assert.equal(pickDisplayImage(flexible), feed);
   assert.equal(pickDisplayImage({ asset_feed_spec: { videos: [{ thumbnail_url: feedThumb }] } }), feedThumb);
@@ -552,19 +560,22 @@ test('creative responses and logs never include the token', async () => {
           calls += 1;
           const parsed = new URL(url);
           assert.equal(parsed.searchParams.get('access_token'), TOKEN);
-          const requested = parsed.searchParams.get('ids').split(',');
+          assert.equal(parsed.searchParams.has('ids'), false);
+          assert.equal(parsed.pathname.endsWith('/ads'), true);
+          const filtering = JSON.parse(parsed.searchParams.get('filtering'));
+          assert.equal(filtering[0].field, 'ad.id');
+          assert.equal(filtering[0].operator, 'IN');
+          const requested = filtering[0].value;
           assert.ok(requested.length <= 50);
-          const body = {};
-          for (const id of requested) {
-            body[id] = {
+          return jsonResponse({
+            data: requested.map((id) => ({
               id,
               name: 'Ad',
               effective_status: 'ACTIVE',
               account_id: id === '1050' ? '99' : '42',
               creative: { image_hash: 'abc', image_url: 'https://scontent.example/secret-image.jpg' },
-            };
-          }
-          return jsonResponse(body);
+            })),
+          });
         },
       });
       assert.equal(calls, 2);
@@ -573,7 +584,16 @@ test('creative responses and logs never include the token', async () => {
         ...fast,
         fetchImpl: async () => jsonResponse({ data: [{ hash: 'abc', url: 'https://scontent.example/full-size.jpg', permalink_url: 'https://scontent.example/perma.jpg' }] }),
       });
-      assert.equal(images.abc, 'https://scontent.example/full-size.jpg');
+      assert.equal(images.images.abc, 'https://scontent.example/full-size.jpg');
+      const failed = await fetchAdCreatives('act_42', ['1000'], {
+        ...fast,
+        fetchImpl: async (url) => {
+          assert.equal(new URL(url).searchParams.has('ids'), false);
+          return jsonResponse({ error: { message: 'The ids query parameter is deprecated in v26.0+', code: 100 } }, 400);
+        },
+      });
+      assert.equal(failed.ads.length, 0);
+      assert.equal(failed.incomplete, true);
       const preview = await fetchAdPreview('23853000000000001', {
         ...fast,
         fetchImpl: async () => jsonResponse({ data: [{ body: leaked }] }),
@@ -620,7 +640,10 @@ test('fixture ads show the sample chip and presets do not refetch', async () => 
     assert.equal(text.includes(TOKEN), false);
     assert.equal(ads.creatives.length, 4);
     const formats = ads.creatives.map((creative) => creative.format).sort();
-    assert.deepEqual(formats, ['carousel', 'flexible', 'image', 'video']);
+    assert.deepEqual(formats, ['carousel', 'image', 'image', 'video']);
+    assert.equal(ads.creatives.filter((creative) => creative.flexible).map((creative) => creative.name).join(','), 'Skills clinic');
+    assert.equal(ads.aggregate, null);
+    assert.equal(ads.range_note, null);
     let calls = 0;
     await loadMarketingSeries(async () => {
       calls += 1;
@@ -633,6 +656,145 @@ test('fixture ads show the sample chip and presets do not refetch', async () => 
     assert.equal(needsSeriesFetch(ads.coverage, { rangeId: 'yesterday', from: null, to: null, refresh: false }), false);
     assert.equal(calls, 1);
   });
+});
+
+test('ad creatives never call the deprecated ids query', () => {
+  const creativeSource = fs.readFileSync(path.join(portalRoot, 'lib/marketing/meta/creatives.ts'), 'utf8');
+  const insightSource = fs.readFileSync(path.join(portalRoot, 'lib/marketing/meta/insights.ts'), 'utf8');
+  const routeSource = fs.readFileSync(path.join(portalRoot, 'app/api/owner/marketing/meta/ads/route.ts'), 'utf8');
+  for (const source of [creativeSource, insightSource, routeSource]) {
+    assert.equal(source.includes('/?ids'), false);
+    assert.equal(source.includes('?ids='), false);
+    assert.equal(source.includes("searchParams.set('ids'"), false);
+  }
+  assert.equal(creativeSource.includes("field: 'ad.id'"), true);
+  assert.equal(routeSource.includes('fetchAdAggregate'), true);
+});
+
+test('ad daily rows cover 90 days and older presets use one aggregate', async () => {
+  const chicago = new Date('2026-11-26T18:00:00Z');
+  const coverage = adDailyCoverage('America/Chicago', chicago);
+  assert.equal(coverage.to, '2026-11-26');
+  const last90 = resolveReportRange('last_90', 'America/Chicago', chicago);
+  assert.equal(adRangeOutsideDaily(coverage, last90.from, last90.to), false);
+  assert.equal(last90.from >= coverage.from, true);
+  const ytd = resolveReportRange('ytd', 'America/Chicago', chicago);
+  assert.equal(ytd.from, '2026-01-01');
+  assert.equal(adRangeOutsideDaily(coverage, ytd.from, ytd.to), true);
+  assert.equal(adRangeOutsideDaily(coverage, '2026-01-01', '2026-02-01'), true);
+  assert.equal(needsAdDailyFetch(coverage, false), false);
+  assert.equal(needsAdDailyFetch(coverage, true), true);
+  assert.equal(needsAdDailyFetch(null, false), true);
+
+  await withEnv(async () => {
+    process.env.META_SYSTEM_USER_TOKEN = TOKEN;
+    const urls = [];
+    const daily = await fetchAdDaily('act_42', coverage.from, coverage.to, {
+      ...fast,
+      fetchImpl: async (url) => {
+        urls.push(String(url));
+        const parsed = new URL(url);
+        if (!parsed.searchParams.get('after') && parsed.pathname.endsWith('/insights')) {
+          assert.equal(parsed.searchParams.has('ids'), false);
+          assert.equal(parsed.searchParams.get('level'), 'ad');
+          assert.equal(parsed.searchParams.get('time_increment'), '1');
+          assert.equal(parsed.searchParams.get('limit'), '500');
+          const fields = parsed.searchParams.get('fields') || '';
+          assert.equal(fields.includes('reach'), false);
+          assert.equal(fields.includes('ad_id'), true);
+          assert.equal(fields.includes('actions'), true);
+          assert.match(String(url), /Meta|act_42/);
+          return jsonResponse({
+            data: [{ ad_id: '1', ad_name: 'A', spend: '1.00', impressions: '10', inline_link_clicks: '1', date_start: '2026-11-01', account_currency: 'USD' }],
+            paging: { next: 'https://graph.facebook.com/v27.0/act_42/insights?after=cursor' },
+          });
+        }
+        return jsonResponse({
+          data: [{ ad_id: '1', ad_name: 'A', spend: '2.00', impressions: '4', inline_link_clicks: '0', date_start: '2026-11-02', account_currency: 'USD', actions: [{ action_type: 'lead', value: '1' }] }],
+        });
+      },
+    });
+    assert.equal(urls.length, 2);
+    assert.equal(daily.rows.length, 2);
+    assert.equal(daily.incomplete, false);
+    assert.equal(urls.some((url) => url.includes('ids=')), false);
+
+    let aggregateUrl = '';
+    const aggregate = await fetchAdAggregate('act_42', ytd.from, ytd.to, {
+      ...fast,
+      fetchImpl: async (url) => {
+        aggregateUrl = String(url);
+        const parsed = new URL(url);
+        assert.equal(parsed.searchParams.get('level'), 'ad');
+        assert.equal(parsed.searchParams.get('time_increment'), null);
+        assert.equal(parsed.searchParams.get('limit'), '500');
+        assert.equal(parsed.searchParams.has('ids'), false);
+        return jsonResponse({
+          data: [{ ad_id: '5', ad_name: 'Year', spend: '10.00', impressions: '80', inline_link_clicks: '4', account_currency: 'USD', actions: [{ action_type: 'lead', value: '2' }, { action_type: 'offsite_conversion.fb_pixel_lead', value: '9' }] }],
+        });
+      },
+    });
+    assert.equal(aggregate.rows.length, 1);
+    assert.equal(aggregate.rows[0].leads, 2);
+    assert.equal(aggregate.rows[0].spend_minor, 1000);
+    const timeRange = JSON.parse(new URL(aggregateUrl).searchParams.get('time_range'));
+    assert.equal(timeRange.since, ytd.from);
+    assert.equal(timeRange.until, ytd.to);
+
+    const accountUrls = [];
+    await fetchAccountSeries('act_42', '2025-10-26', '2026-11-26', {
+      ...fast,
+      fetchImpl: async (url) => {
+        accountUrls.push(String(url));
+        const parsed = new URL(url);
+        const level = parsed.searchParams.get('level');
+        const increment = parsed.searchParams.get('time_increment');
+        if (level === 'account' && increment === '1' && !parsed.searchParams.get('after')) {
+          assert.equal(parsed.searchParams.get('limit'), '500');
+          return jsonResponse({
+            data: [{ spend: '1.00', impressions: '10', date_start: '2026-11-01', account_currency: 'USD' }],
+            paging: { next: 'https://graph.facebook.com/v27.0/act_42/insights?after=account-2' },
+          });
+        }
+        return jsonResponse({ data: level === 'account' && !increment ? [{ spend: '3.00', impressions: '20', reach: '15', account_currency: 'USD' }] : [] });
+      },
+    });
+    const accountDaily = accountUrls.filter((url) => {
+      const parsed = new URL(url);
+      return parsed.searchParams.get('level') === 'account' && parsed.searchParams.get('time_increment') === '1';
+    });
+    assert.equal(accountDaily.length >= 1, true);
+    assert.equal(accountUrls.some((url) => url.includes('after=account-2') || url.includes('after%3Daccount-2') || url.endsWith('after=account-2')), true);
+
+    let labeled = null;
+    await assert.rejects(
+      () => fetchAdPreview('23853000000000001', {
+        ...fast,
+        fetchImpl: async () => jsonResponse({ error: { code: 100, message: `token ${TOKEN}` } }, 400),
+      }),
+      (error) => {
+        labeled = error;
+        return true;
+      },
+    );
+    assert.match(labeled.message, /Meta preview request failed/);
+    assert.equal(labeled.message.includes(TOKEN), false);
+    assert.equal(labeled.message.includes('access_token'), false);
+    delete process.env.META_SYSTEM_USER_TOKEN;
+  });
+
+  const ranged = fixtureAdsResponse({
+    locations: [],
+    locationId: null,
+    from: '2026-01-01',
+    to: '2026-11-26',
+    aggregate: true,
+    now: chicago,
+  });
+  assert.equal(ranged.range_note, AD_RANGE_NOTE);
+  assert.equal(ranged.daily.length, 0);
+  assert.equal(ranged.aggregate.length, 4);
+  assert.equal(needsAdDailyFetch(coverage, false), false);
 });
 
 test('date presets end on yesterday in the account timezone', () => {
