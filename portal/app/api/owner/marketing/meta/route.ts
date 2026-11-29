@@ -4,16 +4,20 @@ import {
   accountForLocation,
   accountIsShared,
   listAuthorizedLocations,
+  listNetworkLocations,
+  listTenantLocations,
   parseAdAccountMap,
   reportingMode,
   type AuthorizedLocation,
 } from '@/lib/marketing/accounts';
+import { marketingRole } from '@/lib/marketing/access';
 import { coverageWindow, parseIsoDate, windowIncludesOpenDay, yesterdayInTimeZone } from '@/lib/marketing/metrics';
 import { FIXTURE_TIMEZONE, fixtureResponse } from '@/lib/marketing/meta/fixtures';
 import { MetaGraphError, graphApiVersion } from '@/lib/marketing/meta/graphClient';
 import { fetchAccountNode, fetchAccountSeries, fetchChildEntities } from '@/lib/marketing/meta/insights';
 import { readResponseCache, responseCacheKey, writeResponseCache } from '@/lib/marketing/meta/responseCache';
 import { createClient } from '@/lib/supabase/server';
+import { createServiceClient } from '@/lib/supabase/serviceClient';
 import {
   ATTRIBUTION_LABEL,
   ATTRIBUTION_WINDOWS,
@@ -71,13 +75,20 @@ export async function GET(request: Request) {
   const { data: { user } } = await client.auth.getUser();
   const { data: { session } } = await client.auth.getSession();
   if (!user || !session) return json({ error: 'Sign in required' }, 401);
-  if (readAppRole(session) !== 'owner') return json({ error: 'Owner access required' }, 403);
+  const role = marketingRole(readAppRole(session), user.app_metadata?.app_role);
+  if (!role) return json({ error: 'Marketing access required' }, 403);
   const tenantId = readTenantId(session);
-  if (!tenantId) return json({ error: 'Owner access required' }, 403);
+  if (role !== 'super_admin' && !tenantId) return json({ error: 'Marketing access required' }, 403);
 
   let locations: AuthorizedLocation[];
   try {
-    locations = await listAuthorizedLocations(client, user.id, tenantId);
+    if (role === 'owner') {
+      locations = await listAuthorizedLocations(client, user.id, tenantId as string);
+    } else if (role === 'admin') {
+      locations = await listTenantLocations(createServiceClient(), tenantId as string);
+    } else {
+      locations = await listNetworkLocations(createServiceClient());
+    }
   } catch (error) {
     const message = error instanceof Error ? error.message : '';
     if (message === 'Could not verify staff location grants' || message === 'Could not load authorized locations') {
@@ -219,6 +230,7 @@ function locationRows(locations: AuthorizedLocation[], map: Record<string, strin
     return {
       id: location.id,
       name: location.name,
+      tenant_name: location.tenant_name ?? null,
       ad_account_id: adAccountId,
       connection: adAccountId ? 'connected' : 'not_connected',
     };

@@ -28,7 +28,8 @@ require.extensions['.ts'] = (module, filename) => {
 
 const { graphGetAll, metaGraphFetch, RETRYABLE_META_CODES } = require('../lib/marketing/meta/graphClient.ts');
 const { parseInsightRow, buildAccountReport, extractLeads, toMetricBlock } = require('../lib/marketing/meta/insights.ts');
-const { parseAdAccountMap, accountForLocation, connectionForAccount, reportingMode } = require('../lib/marketing/accounts.ts');
+const { parseAdAccountMap, accountForLocation, connectionForAccount, reportingMode, listAuthorizedLocations, listTenantLocations, listNetworkLocations } = require('../lib/marketing/accounts.ts');
+const { marketingRole, locationGroups } = require('../lib/marketing/access.ts');
 const { fixtureResponse, canonicalDailyReachSum } = require('../lib/marketing/meta/fixtures.ts');
 const { toMinorUnits, ratioFromSums, resolveWindow, resolveReportRange, coverageWindow, needsSeriesFetch, isNoDelivery, formatCpl } = require('../lib/marketing/metrics.ts');
 const { aggregateDailyRows, viewForRange, loadMarketingSeries } = require('../lib/marketing/series.ts');
@@ -373,6 +374,73 @@ test('daily rows aggregate to the account total and presets do not refetch', asy
   viewForRange(series, '2026-11-01', '2026-11-01');
   viewForRange(series, '2026-11-02', '2026-11-02');
   assert.equal(calls, 1);
+});
+
+function fakeClient(tables) {
+  return {
+    from(table) {
+      const filters = {};
+      const api = {
+        select() { return api; },
+        eq(col, val) { filters[col] = val; return api; },
+        in(col, vals) { filters[col] = vals; return api; },
+        order() { return Promise.resolve(api._run()); },
+        then(resolve, reject) { return Promise.resolve(api._run()).then(resolve, reject); },
+        _run() {
+          let data = (tables[table] || []).map((row) => ({ ...row }));
+          for (const [col, val] of Object.entries(filters)) {
+            data = Array.isArray(val) ? data.filter((row) => val.includes(row[col])) : data.filter((row) => row[col] === val);
+          }
+          return { data, error: null };
+        },
+      };
+      return api;
+    },
+  };
+}
+
+test('marketing roles allow owners, tenant admins, and super admins only', async () => {
+  assert.equal(marketingRole('owner', null), 'owner');
+  assert.equal(marketingRole('admin', null), 'admin');
+  assert.equal(marketingRole('super_admin', null), 'super_admin');
+  assert.equal(marketingRole('parent', 'admin'), 'admin');
+  assert.equal(marketingRole('coach', null), null);
+  assert.equal(marketingRole('parent', null), null);
+  assert.equal(marketingRole('parent', 'coach'), null);
+
+  const db = fakeClient({
+    staff_locations: [{ user_id: 'owner-1', location_id: 'loc-a' }],
+    locations: [
+      { id: 'loc-a', name: 'Frisco', timezone: 'America/Chicago', tenant_id: 't1' },
+      { id: 'loc-b', name: 'Austin', timezone: 'America/Chicago', tenant_id: 't1' },
+      { id: 'loc-c', name: 'Other', timezone: 'America/New_York', tenant_id: 't2' },
+    ],
+    tenants: [
+      { id: 't1', name: 'Infinite Hitting' },
+      { id: 't2', name: 'Other Franchise' },
+    ],
+  });
+  const ownerRows = await listAuthorizedLocations(db, 'owner-1', 't1');
+  assert.deepEqual(ownerRows.map((row) => row.id), ['loc-a']);
+  const adminRows = await listTenantLocations(db, 't1');
+  assert.deepEqual(adminRows.map((row) => row.id), ['loc-a', 'loc-b']);
+  const network = await listNetworkLocations(db);
+  assert.equal(network.length, 3);
+  assert.equal(network.find((row) => row.id === 'loc-a').tenant_name, 'Infinite Hitting');
+  assert.equal(network.find((row) => row.id === 'loc-c').tenant_name, 'Other Franchise');
+  const groups = locationGroups(network.map((row) => ({ id: row.id, name: row.name, tenant_name: row.tenant_name })));
+  assert.deepEqual(groups.map((group) => group.tenant), ['Infinite Hitting', 'Other Franchise']);
+  assert.equal(locationGroups(adminRows), null);
+
+  const shell = fs.readFileSync(path.resolve(__dirname, '../components/PortalShell.tsx'), 'utf8');
+  const adminNav = shell.slice(shell.indexOf('const ADMIN_NAV'), shell.indexOf('const OWNER_NAV'));
+  const coachNav = shell.slice(shell.indexOf('const COACH_BASE_NAV'), shell.indexOf('const ADMIN_NAV'));
+  assert.match(adminNav, /href: '\/admin\/marketing'/);
+  assert.equal(coachNav.includes('marketing'), false);
+  const hq = fs.readFileSync(path.resolve(__dirname, '../components/hq/HQShell.tsx'), 'utf8');
+  assert.match(hq, /href: '\/admin\/marketing'/);
+  const page = fs.readFileSync(path.resolve(__dirname, '../app/admin/marketing/page.tsx'), 'utf8');
+  assert.match(page, /MarketingContent/);
 });
 
 test('date presets end on yesterday in the account timezone', () => {

@@ -15,6 +15,7 @@ import {
   resolveReportRange,
   type ReportRangeId,
 } from '@/lib/marketing/metrics';
+import { locationGroups } from '@/lib/marketing/access';
 import { REACH_TOOLTIP, REACH_UNAVAILABLE, viewForRange } from '@/lib/marketing/series';
 import type { EntityLevel, EntityRow, MarketingMetaResponse } from '@/lib/marketing/types';
 import { SAMPLE_LABEL } from '@/lib/marketing/types';
@@ -194,9 +195,22 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
             style={controlStyle}
             onChange={(event) => { setReport(null); setLocationId(event.target.value); resetDrill(); }}
           >
-            {(report?.locations ?? []).map((location) => (
-              <option key={location.id} value={location.id}>{location.name}</option>
-            ))}
+            {(() => {
+              const locations = report?.locations ?? [];
+              const groups = locationGroups(locations);
+              if (!groups) {
+                return locations.map((location) => (
+                  <option key={location.id} value={location.id}>{location.name}</option>
+                ));
+              }
+              return groups.map((group) => (
+                <optgroup key={group.tenant} label={group.tenant}>
+                  {group.locations.map((location) => (
+                    <option key={location.id} value={location.id}>{location.name}</option>
+                  ))}
+                </optgroup>
+              ));
+            })()}
           </select>
         </label>
       </div>

@@ -6,7 +6,7 @@ import { brand, fonts } from '@/lib/ownerBrandTokens';
 import {
   MapPin, Users, DollarSign,
   Settings, ChevronLeft, ChevronRight, Globe2, LogOut,
-  Trophy, UserCircle, Activity,
+  Trophy, UserCircle, Activity, Megaphone,
 } from 'lucide-react';
 
 interface NavItem {
@@ -23,6 +23,7 @@ const hqNav: NavItem[] = [
   { label: 'Leaderboards', href: '/hq/leaderboards', icon: Trophy },
   { label: 'Owner Profiles', href: '/hq/owners', icon: UserCircle },
   { label: 'Engagement', href: '/hq/engagement', icon: Activity },
+  { label: 'Marketing', href: '/admin/marketing', icon: Megaphone },
 ];
 
 interface HQShellProps {
