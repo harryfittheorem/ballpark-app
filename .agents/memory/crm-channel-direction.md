@@ -75,3 +75,14 @@ The creator wants a seamless, GoHighLevel-like operating experience, rather than
 **Why:** Staff testing exposed confusing repeated confirmations, queue terminology and guardian/athlete requirements for a staff-test reply. The creator requested design review before implementation, then approved the proposed experience.
 
 **How to apply:** Separate manager channel setup from daily messaging, keep reliability queues internal, explain exceptional send states plainly, and design a distinct staff-test contact path without fictional family verification. Preserve consent, STOP, location access and private-athlete-data protections; a usability approval is not permission to remove those controls or expand outreach.
+
+Infinite currently uses GoHighLevel. The creator wants familiar workflows and
+pipeline design as well as Conversations, so staff adoption does not require
+learning a different operating model.
+
+**Why:** The creator explicitly said similarity to the system staff already use
+would help adoption tremendously and reduce retraining.
+
+**How to apply:** Use familiar navigation, terminology and task sequences when
+designing the remaining CRM screens. Review those designs before implementation;
+approval of Conversations alone is not approval of unreviewed replacement screens.
