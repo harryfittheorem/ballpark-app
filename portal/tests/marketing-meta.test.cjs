@@ -32,7 +32,7 @@ const { parseAdAccountMap, accountForLocation, connectionForAccount, reportingMo
 const { marketingRole, locationGroups } = require('../lib/marketing/access.ts');
 const { fixtureResponse, canonicalDailyReachSum } = require('../lib/marketing/meta/fixtures.ts');
 const { toMinorUnits, ratioFromSums, resolveWindow, resolveReportRange, coverageWindow, needsSeriesFetch, isNoDelivery, formatCpl } = require('../lib/marketing/metrics.ts');
-const { aggregateDailyRows, viewForRange, loadMarketingSeries } = require('../lib/marketing/series.ts');
+const { aggregateDailyRows, viewForRange, loadMarketingSeries, SHOW_REACH_FREQUENCY } = require('../lib/marketing/series.ts');
 
 const TOKEN = 'super-secret-token-value';
 let envChain = Promise.resolve();
@@ -398,6 +398,14 @@ function fakeClient(tables) {
     },
   };
 }
+
+test('reach and frequency stay in the payload and off the marketing cards', () => {
+  assert.equal(SHOW_REACH_FREQUENCY, false);
+  const ads = fs.readFileSync(path.resolve(__dirname, '../app/owner/marketing/AdsTab.tsx'), 'utf8');
+  assert.equal((ads.match(/<KPICard label="Reach"/g) || []).length, 1);
+  assert.match(ads, /SHOW_REACH_FREQUENCY && \([\s\S]*<KPICard label="Reach"/);
+  assert.match(ads, /SHOW_REACH_FREQUENCY && \([\s\S]*data-label="Frequency"/);
+});
 
 test('marketing roles allow owners, tenant admins, and super admins only', async () => {
   assert.equal(marketingRole('owner', null), 'owner');
