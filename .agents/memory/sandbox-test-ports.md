@@ -14,3 +14,9 @@ Component test servers must also use a separate dependency cache from the runnin
 **Why:** A middleware-mode component check with a different Vite configuration replaced the preview's dependency cache, leaving otherwise working pages blank with `504 Outdated Optimize Dep`. Automatic discovery also scanned unrelated historical mockups.
 
 **How to apply:** Give each test harness an isolated ignored cache directory and disable automatic dependency discovery when loading only specified components. Do not run a second differently configured Vite server against the preview's cache.
+
+Cross-workspace component checks must use the same React instance as their renderer.
+
+**Why:** Loading portal components through a sandbox-rooted test server resolved a second React installation, producing invalid-hook errors unrelated to the app. Resolver aliases alone did not reliably prevent it.
+
+**How to apply:** Explicitly unify the React runtime before importing components from another workspace. Prefer a small component-only test harness over another development server when no browser rendering is needed.

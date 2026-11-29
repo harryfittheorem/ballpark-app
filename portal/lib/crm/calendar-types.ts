@@ -17,6 +17,7 @@ export type CalendarSnapshot = {
   services: { id: string; name: string; duration: number }[];
   resources: { cage: string }[]; appointments: CalendarAppointment[];
   manage: boolean; timezone: string;
+  viewer_id?: string;
 };
 export type PublicCalendar = Pick<LeadCalendar, 'name' | 'description' | 'kind' | 'timezone' | 'duration' | 'active'> & {
   location: string; slots: { starts_at: string; ends_at: string }[];

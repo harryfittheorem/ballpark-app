@@ -46,7 +46,7 @@ export function calendarHandlers(resolve: (r: Request) => Promise<CRMContext>) {
         } else throw new Error('Unknown calendar action');
       }
       const snapshot = await localSQL(`SELECT ${query};`, ctx);
-      return Response.json({ snapshot }, { headers: noStore });
+      return Response.json({ snapshot: { ...snapshot, viewer_id: ctx.userId } }, { headers: noStore });
     } catch (error) { return errorResponse(error); }
   }
   return { GET: (r: Request) => handle(r, false), POST: (r: Request) => handle(r, true) };
