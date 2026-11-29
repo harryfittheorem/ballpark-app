@@ -10,6 +10,12 @@ import type { AdDailyPoint, CampaignDailyPoint, DailyPoint, EntityRow, MetricBlo
 export const REACH_UNAVAILABLE = 'n/a for custom ranges';
 export const REACH_TOOLTIP = 'Reach is an account total for the synced window. It is not added across days.';
 
+/**
+ * Reach and frequency stay on the insights payload. Set this to true to show
+ * them on the Marketing KPI grid, campaign table, and details drawer again.
+ */
+export const SHOW_REACH_FREQUENCY = false;
+
 export interface SeriesSlice {
   summary: MetricBlock;
   daily: DailyPoint[];

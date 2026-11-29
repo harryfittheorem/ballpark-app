@@ -28,13 +28,13 @@ require.extensions['.ts'] = (module, filename) => {
 
 const { graphGetAll, metaGraphFetch, RETRYABLE_META_CODES } = require('../lib/marketing/meta/graphClient.ts');
 const { parseInsightRow, buildAccountReport, extractLeads, toMetricBlock, fetchAccountSeries, fetchAdDaily, fetchAdAggregate } = require('../lib/marketing/meta/insights.ts');
-const { parseAdAccountMap, accountForLocation, connectionForAccount, reportingMode } = require('../lib/marketing/accounts.ts');
-const { fixtureResponse, canonicalDailyReachSum } = require('../lib/marketing/meta/fixtures.ts');
+const { parseAdAccountMap, accountForLocation, connectionForAccount, reportingMode, listAuthorizedLocations, listTenantLocations, listNetworkLocations } = require('../lib/marketing/accounts.ts');
+const { marketingRole, locationGroups } = require('../lib/marketing/access.ts');
+const { fixtureResponse, canonicalDailyReachSum, fixtureAdsResponse, fixtureAdAllowed } = require('../lib/marketing/meta/fixtures.ts');
 const { toMinorUnits, ratioFromSums, resolveWindow, resolveReportRange, coverageWindow, needsSeriesFetch, needsAdDailyFetch, adDailyCoverage, adRangeOutsideDaily, isNoDelivery, formatCpl, AD_RANGE_NOTE } = require('../lib/marketing/metrics.ts');
-const { aggregateDailyRows, aggregateAdDaily, viewForRange, loadMarketingSeries, sortAdSlices } = require('../lib/marketing/series.ts');
+const { aggregateDailyRows, aggregateAdDaily, viewForRange, loadMarketingSeries, sortAdSlices, SHOW_REACH_FREQUENCY } = require('../lib/marketing/series.ts');
 const { pickDisplayImage, classifyFormat, isFlexible, adCopy, fetchAdCreatives, fetchAdImages } = require('../lib/marketing/meta/creatives.ts');
 const { resolvePreviewAccess, safePreviewSrc, fetchAdPreview, previewAllowed } = require('../lib/marketing/meta/preview.ts');
-const { fixtureAdsResponse, fixtureAdAllowed } = require('../lib/marketing/meta/fixtures.ts');
 const { PREVIEW_CACHE_TTL_MS } = require('../lib/marketing/meta/responseCache.ts');
 
 const TOKEN = 'super-secret-token-value';
@@ -836,6 +836,81 @@ test('ad daily rows cover 90 days and older presets use one aggregate', async ()
   assert.equal(ranged.daily.length, 0);
   assert.equal(ranged.aggregate.length, 4);
   assert.equal(needsAdDailyFetch(coverage, false), false);
+});
+
+function fakeClient(tables) {
+  return {
+    from(table) {
+      const filters = {};
+      const api = {
+        select() { return api; },
+        eq(col, val) { filters[col] = val; return api; },
+        in(col, vals) { filters[col] = vals; return api; },
+        order() { return Promise.resolve(api._run()); },
+        then(resolve, reject) { return Promise.resolve(api._run()).then(resolve, reject); },
+        _run() {
+          let data = (tables[table] || []).map((row) => ({ ...row }));
+          for (const [col, val] of Object.entries(filters)) {
+            data = Array.isArray(val) ? data.filter((row) => val.includes(row[col])) : data.filter((row) => row[col] === val);
+          }
+          return { data, error: null };
+        },
+      };
+      return api;
+    },
+  };
+}
+
+test('reach and frequency stay in the payload and off the marketing cards', () => {
+  assert.equal(SHOW_REACH_FREQUENCY, false);
+  const ads = fs.readFileSync(path.resolve(__dirname, '../app/owner/marketing/AdsTab.tsx'), 'utf8');
+  assert.equal((ads.match(/<KPICard label="Reach"/g) || []).length, 1);
+  assert.match(ads, /SHOW_REACH_FREQUENCY && \([\s\S]*<KPICard label="Reach"/);
+  assert.match(ads, /SHOW_REACH_FREQUENCY && \([\s\S]*data-label="Frequency"/);
+});
+
+test('marketing roles allow owners, tenant admins, and super admins only', async () => {
+  assert.equal(marketingRole('owner', null), 'owner');
+  assert.equal(marketingRole('admin', null), 'admin');
+  assert.equal(marketingRole('super_admin', null), 'super_admin');
+  assert.equal(marketingRole('parent', 'admin'), 'admin');
+  assert.equal(marketingRole('coach', null), null);
+  assert.equal(marketingRole('parent', null), null);
+  assert.equal(marketingRole('parent', 'coach'), null);
+
+  const db = fakeClient({
+    staff_locations: [{ user_id: 'owner-1', location_id: 'loc-a' }],
+    locations: [
+      { id: 'loc-a', name: 'Frisco', timezone: 'America/Chicago', tenant_id: 't1' },
+      { id: 'loc-b', name: 'Austin', timezone: 'America/Chicago', tenant_id: 't1' },
+      { id: 'loc-c', name: 'Other', timezone: 'America/New_York', tenant_id: 't2' },
+    ],
+    tenants: [
+      { id: 't1', name: 'Infinite Hitting' },
+      { id: 't2', name: 'Other Franchise' },
+    ],
+  });
+  const ownerRows = await listAuthorizedLocations(db, 'owner-1', 't1');
+  assert.deepEqual(ownerRows.map((row) => row.id), ['loc-a']);
+  const adminRows = await listTenantLocations(db, 't1');
+  assert.deepEqual(adminRows.map((row) => row.id), ['loc-a', 'loc-b']);
+  const network = await listNetworkLocations(db);
+  assert.equal(network.length, 3);
+  assert.equal(network.find((row) => row.id === 'loc-a').tenant_name, 'Infinite Hitting');
+  assert.equal(network.find((row) => row.id === 'loc-c').tenant_name, 'Other Franchise');
+  const groups = locationGroups(network.map((row) => ({ id: row.id, name: row.name, tenant_name: row.tenant_name })));
+  assert.deepEqual(groups.map((group) => group.tenant), ['Infinite Hitting', 'Other Franchise']);
+  assert.equal(locationGroups(adminRows), null);
+
+  const shell = fs.readFileSync(path.resolve(__dirname, '../components/PortalShell.tsx'), 'utf8');
+  const adminNav = shell.slice(shell.indexOf('const ADMIN_NAV'), shell.indexOf('const OWNER_NAV'));
+  const coachNav = shell.slice(shell.indexOf('const COACH_BASE_NAV'), shell.indexOf('const ADMIN_NAV'));
+  assert.match(adminNav, /href: '\/admin\/marketing'/);
+  assert.equal(coachNav.includes('marketing'), false);
+  const hq = fs.readFileSync(path.resolve(__dirname, '../components/hq/HQShell.tsx'), 'utf8');
+  assert.match(hq, /href: '\/admin\/marketing'/);
+  const page = fs.readFileSync(path.resolve(__dirname, '../app/admin/marketing/page.tsx'), 'utf8');
+  assert.match(page, /MarketingContent/);
 });
 
 test('date presets end on yesterday in the account timezone', () => {

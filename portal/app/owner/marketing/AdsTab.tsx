@@ -17,7 +17,8 @@ import {
   resolveReportRange,
   type ReportRangeId,
 } from '@/lib/marketing/metrics';
-import { aggregateAdDaily, REACH_TOOLTIP, REACH_UNAVAILABLE, slicesFromAdTotals, sortAdSlices, viewForRange, type AdSortKey } from '@/lib/marketing/series';
+import { locationGroups } from '@/lib/marketing/access';
+import { aggregateAdDaily, REACH_TOOLTIP, REACH_UNAVAILABLE, SHOW_REACH_FREQUENCY, slicesFromAdTotals, sortAdSlices, viewForRange, type AdSortKey } from '@/lib/marketing/series';
 import { CRM_TRACKING_LABEL, SAMPLE_LABEL, type AdCreativeSummary, type EntityLevel, type EntityRow, type MarketingAdsResponse, type MarketingMetaResponse } from '@/lib/marketing/types';
 import { DollarSign, ExternalLink, Eye, Info, MousePointerClick, Radio, TrendingUp, Users } from 'lucide-react';
 import './ads.css';
@@ -364,9 +365,22 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
             style={controlStyle}
             onChange={(event) => { setReport(null); setAds(null); setLocationId(event.target.value); resetDrill(); }}
           >
-            {(report?.locations ?? []).map((location) => (
-              <option key={location.id} value={location.id}>{location.name}</option>
-            ))}
+            {(() => {
+              const locations = report?.locations ?? [];
+              const groups = locationGroups(locations);
+              if (!groups) {
+                return locations.map((location) => (
+                  <option key={location.id} value={location.id}>{location.name}</option>
+                ));
+              }
+              return groups.map((group) => (
+                <optgroup key={group.tenant} label={group.tenant}>
+                  {group.locations.map((location) => (
+                    <option key={location.id} value={location.id}>{location.name}</option>
+                  ))}
+                </optgroup>
+              ));
+            })()}
           </select>
         </label>
       </div>
@@ -446,11 +460,15 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
               <div className="mkt-kpis">
                 <KPICard label="CPC" value={formatMinor(summary.cpc_minor, currency)} icon={DollarSign} deltaLabel="Spend / link clicks" />
                 <KPICard label="Impressions" value={formatCount(summary.impressions)} icon={Eye} />
-                <KPICard label="Reach" value={reachLabel} icon={Radio} deltaLabel={view?.reachAvailable ? 'Window total, not summed' : REACH_TOOLTIP} />
-                <KPICard label="Frequency" value={frequencyLabel} icon={TrendingUp} deltaLabel={view?.reachAvailable ? 'Impressions / reach' : REACH_TOOLTIP} />
+                {SHOW_REACH_FREQUENCY && (
+                  <>
+                    <KPICard label="Reach" value={reachLabel} icon={Radio} deltaLabel={view?.reachAvailable ? 'Window total, not summed' : REACH_TOOLTIP} />
+                    <KPICard label="Frequency" value={frequencyLabel} icon={TrendingUp} deltaLabel={view?.reachAvailable ? 'Impressions / reach' : REACH_TOOLTIP} />
+                  </>
+                )}
               </div>
 
-              <SectionHeader title="Daily spend" subtitle="Each bar is one account day. Reach is not added across days." />
+              <SectionHeader title="Daily spend" subtitle={SHOW_REACH_FREQUENCY ? 'Each bar is one account day. Reach is not added across days.' : 'Each bar is one account day.'} />
               <OCard style={{ marginBottom: 20 }}>
                 <div className={`mkt-trend${(view?.daily.length ?? 0) > 14 ? ' is-dense' : ''}`} role="img" aria-label="Daily ad spend">
                   {(view?.daily ?? []).map((day) => {
@@ -511,7 +529,7 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
                 <table className="mkt-entity-table">
                   <thead>
                     <tr style={{ background: brand.surfaceAlt, color: brand.textMuted, fontFamily: fonts.display }}>
-                      {['Name', 'Spend', 'Leads', 'Meta CPL', 'Link CTR', 'CPC', 'Impressions', 'Reach', 'Frequency', ''].map((label) => (
+                      {['Name', 'Spend', 'Leads', 'Meta CPL', 'Link CTR', 'CPC', 'Impressions', ...(SHOW_REACH_FREQUENCY ? ['Reach', 'Frequency'] : []), ''].map((label) => (
                         <th key={label || 'details'}>{label}</th>
                       ))}
                     </tr>
@@ -519,7 +537,7 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
                   <tbody>
                     {rows.length === 0 && (
                       <tr>
-                        <td colSpan={10} style={{ color: brand.textMuted }}>No rows in this window.</td>
+                        <td colSpan={SHOW_REACH_FREQUENCY ? 10 : 8} style={{ color: brand.textMuted }}>No rows in this window.</td>
                       </tr>
                     )}
                     {rows.map((row) => (
@@ -531,8 +549,12 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
                         <td data-label="Link CTR">{formatPercent(row.link_ctr)}</td>
                         <td data-label="CPC">{formatMinor(row.cpc_minor, currency)}</td>
                         <td data-label="Impressions">{formatCount(row.impressions)}</td>
-                        <td data-label="Reach" title={REACH_TOOLTIP}>{drill.level === 'campaign' ? REACH_UNAVAILABLE : formatCount(row.reach)}</td>
-                        <td data-label="Frequency" title={REACH_TOOLTIP}>{drill.level === 'campaign' ? REACH_UNAVAILABLE : formatFrequency(row.frequency)}</td>
+                        {SHOW_REACH_FREQUENCY && (
+                          <>
+                            <td data-label="Reach" title={REACH_TOOLTIP}>{drill.level === 'campaign' ? REACH_UNAVAILABLE : formatCount(row.reach)}</td>
+                            <td data-label="Frequency" title={REACH_TOOLTIP}>{drill.level === 'campaign' ? REACH_UNAVAILABLE : formatFrequency(row.frequency)}</td>
+                          </>
+                        )}
                         <td data-label="Details">
                           {row.level !== 'ad' && (
                             <button type="button" className="mkt-details-btn" style={{ ...controlStyle, cursor: 'pointer' }} onClick={(event) => { event.stopPropagation(); setDrawer(row); }}>
@@ -573,8 +595,10 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
                 ['Link CTR', formatPercent(drawer.link_ctr)],
                 ['CPC', formatMinor(drawer.cpc_minor, currency)],
                 ['Impressions', formatCount(drawer.impressions)],
-                ['Reach', drawer.level === 'campaign' ? REACH_UNAVAILABLE : formatCount(drawer.reach)],
-                ['Frequency', drawer.level === 'campaign' ? REACH_UNAVAILABLE : formatFrequency(drawer.frequency)],
+                ...(SHOW_REACH_FREQUENCY ? [
+                  ['Reach', drawer.level === 'campaign' ? REACH_UNAVAILABLE : formatCount(drawer.reach)],
+                  ['Frequency', drawer.level === 'campaign' ? REACH_UNAVAILABLE : formatFrequency(drawer.frequency)],
+                ] : []),
               ].map(([label, value]) => (
                 <div key={label}>
                   <dt style={{ fontSize: 10, letterSpacing: 0.6, textTransform: 'uppercase', color: brand.textMuted }}>{label}</dt>
