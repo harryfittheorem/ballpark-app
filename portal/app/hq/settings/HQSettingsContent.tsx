@@ -3,7 +3,8 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { brand, fonts } from '@/lib/ownerBrandTokens';
-import { Settings, Globe, Percent, Loader2, CheckCircle2, Save } from 'lucide-react';
+import { HqAdAccountPanel } from '@/components/marketing/AdAccountSettings';
+import { Settings, Globe, Percent, Loader2, CheckCircle2, Save, Megaphone } from 'lucide-react';
 
 interface Tenant {
   id: string;
@@ -202,6 +203,10 @@ export function HQSettingsContent({ settings, tenants }: Props) {
             )}
           </div>
         </form>
+      </SectionCard>
+
+      <SectionCard title="Ad accounts" icon={Megaphone}>
+        <HqAdAccountPanel />
       </SectionCard>
 
       {/* Royalty Rates */}

@@ -2,7 +2,8 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { brand, fonts } from '@/lib/ownerBrandTokens';
-import { OCard, PageHeader, OButton, SectionHeader } from '@/components/owner/ui';
+import { LocationAdAccountPanel } from '@/components/marketing/AdAccountSettings';
+import { OCard, PageHeader, OButton } from '@/components/owner/ui';
 import { createClient } from '@/lib/supabase/client';
 
 // Nav sections that can be toggled per preset.
@@ -359,6 +360,15 @@ export function SettingsContent() {
         </OCard>
 
         <StaffAccessPanel />
+
+        <OCard style={{ marginTop: 24 }}>
+          <div style={{ padding: '4px 4px 8px' }}>
+            <div style={{ fontSize: 14, fontWeight: 700, fontFamily: fonts.display, color: brand.text, letterSpacing: 0.5, textTransform: 'uppercase', marginBottom: 12 }}>
+              Ad account
+            </div>
+            <LocationAdAccountPanel />
+          </div>
+        </OCard>
       </div>
 
       {/* Toast */}
