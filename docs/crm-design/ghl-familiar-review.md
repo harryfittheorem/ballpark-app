@@ -68,3 +68,34 @@ Approve the design before starting integration into the working application.
 
 The proposed Workflow canvas opens directly in the builder; **Workflows list**
 returns to the sample list. All preview changes reset on reload.
+
+## Approved staging integration
+
+The creator approved both designs and subsequently authorized integration into
+staging. The working Pipeline and Workflows navigation now uses the graduated
+layouts only in staging; the production legacy screens remain unchanged.
+
+- Pipeline uses the existing suite snapshot, configured stage labels, intake
+  form and audited stage command. Moves are shown as saved only after server
+  confirmation. Lost transitions open the reason/next-action editor rather than
+  inventing a loss reason. Canonical booking and enrollment evidence remains
+  authoritative. Monetary opportunity values are not invented.
+- Workflow editing uses persisted suite workflow definitions and the supported
+  server step types. Saving calls the existing draft API; saved authority, SMS
+  approval and intent are preserved. New drafts remain selected after creation,
+  and unsaved new drafts survive returning to the list.
+- Testing calls the server's non-sending simulation for a **saved** workflow.
+  History shows persisted run summaries/publication history, not fabricated
+  per-step receipts. Publishing is disabled in this integration. Automatic
+  owner-assignment actions remain unsupported and are labeled accordingly.
+- Built-in location inquiry follow-up, eligibility review, version history and
+  internal reevaluations remain accessible through **Open location workflow**.
+  Its existing activation settings were not changed.
+- Drawers/test dialogs provide keyboard focus containment, Escape/close behavior
+  and visible save/failure feedback. Corporate pipeline access hides private
+  contacts.
+
+Verification: TypeScript and 14 targeted component/render/theme checks passed.
+Authenticated staging sign-in, page, CRM state and suite requests returned 200.
+The runtime check made no suite writes; no staging reset, provider activation,
+message send, schema change or production rollout was performed.

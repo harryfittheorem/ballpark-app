@@ -76,6 +76,7 @@ export default function CRMWorkspace({ preview = false, initialLocation, initial
   const [authority, setAuthority] = useState<"draft" | "delegated">("draft");
   const [workflowEnabled, setWorkflowEnabled] = useState(false);
   const [workflowPreview, setWorkflowPreview] = useState(false);
+  const [locationWorkflowOpen, setLocationWorkflowOpen] = useState(false);
   const [rehearsalText, setRehearsalText] = useState("");
   const [queueFilter,setQueueFilter]=useState<"all"|"reply"|"callback"|"today">("all");
   const [canManage,setCanManage]=useState(false);
@@ -112,6 +113,7 @@ export default function CRMWorkspace({ preview = false, initialLocation, initial
   }, [locationId, preview,initialActor]);
 
   useEffect(() => { void reload(); }, [reload]);
+  useEffect(() => { setLocationWorkflowOpen(false); }, [view, locationId]);
 
   const thread = useMemo(() => state?.threads.find((item) => item.id === selectedId) ?? null, [state, selectedId]);
   const savedSMS = thread?.sms_draft ?? "", savedNote = thread?.note_draft ?? "", savedSelection = thread?.selection ?? "";
@@ -368,7 +370,13 @@ export default function CRMWorkspace({ preview = false, initialLocation, initial
         </section>
       </>}
 
-      {view === "pipeline" && <>
+      {preview && state && (view === "pipeline" || view === "workflows" && !locationWorkflowOpen) && <CRMSuitePanel
+        key={`${actorId}:${locationId}:${view}`} view={view === "pipeline" ? "contacts" : "journeys"} experience={view === "pipeline" ? "pipeline" : "workflows"}
+        locationId={locationId} actorId={actorId} grantedLocations={locations} preview={preview} state={state}
+        onOpenThread={id => { setView("inbox"); openThread(id); }} onRefresh={() => void reload()}
+        onOpenLocationWorkflow={() => setLocationWorkflowOpen(true)}
+      />}
+      {view === "pipeline" && !preview && <>
         {heading("Evaluation pipeline", "Move the work forward by opening the conversation. Stage labels reflect persisted thread state.")}
         <div className="crm-pipeline">{STAGES.map((stage) => {
           const items = (state?.threads ?? []).filter((item) => item.stage === stage);
@@ -378,7 +386,8 @@ export default function CRMWorkspace({ preview = false, initialLocation, initial
         })}</div>
       </>}
 
-      {view === "workflows" && <>
+      {view === "workflows" && (!preview || locationWorkflowOpen) && <div className={preview ? "crm-ghl-live cg-location-workflow" : ""}>
+        {preview && <button className="cg-button" onClick={() => setLocationWorkflowOpen(false)}>← Workflows list</button>}
         {heading("Inquiry follow-up", "A versioned, explainable journey. Draft authority never sends or books on its own.")}
         <div className="crm-workflow-grid">
           <Card className="crm-workflow-body">
@@ -415,7 +424,7 @@ export default function CRMWorkspace({ preview = false, initialLocation, initial
             {state?.threads.length ? <div className="crm-list">{state.threads.map((item) => <div key={item.id} className="crm-row"><div className="crm-row-main"><strong>{item.parent} · {item.athlete}</strong><small>{item.nurture.reason || `Status: ${item.nurture.status} · next check ${dateTime(item.nurture.due, state.location.timezone)}`}</small></div><span className={`crm-pill ${item.nurture.status === "blocked" ? "alert" : "soft"}`}>{item.nurture.status}</span></div>)}</div> : <div className="crm-empty"><strong>No journey records</strong>Workflow runs will appear when persisted by the CRM.</div>}
           </Card>
         </div>
-      </>}
+      </div>}
       {busy && <p className="crm-label" role="status" style={{ marginTop: 14 }}>Saving with the location CRM…</p>}
       </div>
     </div>

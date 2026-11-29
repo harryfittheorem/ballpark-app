@@ -19,6 +19,7 @@ export type SuiteWorkflow = {
   id: string; name: string; trigger: string; version: number; status: string;
   steps: WorkflowStep[]; published_steps: WorkflowStep[];
   pause_new: boolean; pause_outbound: boolean; reentry: string;filters?:{source?:string;program?:string;stage?:string};
+  authority?: "draft" | "delegated"; approved_sms?: boolean; intent?: string;
 };
 export type SuiteReport = {
   key: string; label: string; value: number | null; denominator: number | null;

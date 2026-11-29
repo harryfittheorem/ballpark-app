@@ -6,9 +6,11 @@ import type { CRMState } from "@/lib/crm/types";
 import "./suite.css";
 import CRMBulkTags from "./CRMBulkTags";
 import CRMTestMailbox from "./CRMTestMailbox";
+import CRMPipelineExperience from "./CRMPipelineExperience";
+import CRMWorkflowExperience from "./CRMWorkflowExperience";
 
 type GrantedLocation = { id: string; name: string };
-type Props = { view: SuiteView; locationId: string; actorId: string; grantedLocations?: GrantedLocation[]; preview: boolean; state: CRMState; onOpenThread: (id: string) => void; onRefresh: () => void };
+type Props = { view: SuiteView; locationId: string; actorId: string; grantedLocations?: GrantedLocation[]; preview: boolean; state: CRMState; onOpenThread: (id: string) => void; onRefresh: () => void; experience?: "pipeline" | "workflows"; onOpenLocationWorkflow?: () => void };
 type ApiSuite = SuiteSnapshot & { affected_records?: unknown; mapping?: unknown; preview?: boolean; preview_reason?: string };
 type ApiPayload = { suite?: ApiSuite; error?: string };
 type Drafts = Record<string, string>;
@@ -78,7 +80,7 @@ const stepsFrom = (value: string, fallback: WorkflowStep[]) => {
 };
 const newStep = (type: WorkflowStep["type"]): WorkflowStep => ({ id: crypto.randomUUID(), type, ...(type === "wait" || type === "reply_or_timeout" ? { minutes: 30 } : {}), ...(type === "draft" || type === "sms" || type === "task" || type === "reply_or_timeout" ? { text: "" } : {}) });
 
-export default function CRMSuitePanel({ view, locationId, actorId, grantedLocations = [], preview, state, onOpenThread, onRefresh }: Props) {
+export default function CRMSuitePanel({ view, locationId, actorId, grantedLocations = [], preview, state, onOpenThread, onRefresh, experience, onOpenLocationWorkflow }: Props) {
   const scope = `${actorId}:${locationId}:${state.location.id}:${preview ? "preview" : "live"}`;
   const [drafts, setDrafts] = useState<Drafts>({});
   const draftsRef = useRef(drafts);
@@ -210,7 +212,15 @@ export default function CRMSuitePanel({ view, locationId, actorId, grantedLocati
         pendingCommand.current = null;
         try { sessionStorage.removeItem(pendingStorageKey); } catch { /* Ignore unavailable session storage. */ }
       }
-      setNotice("Saved successfully.");
+      if (kind === "workflow_save" && !fields.id) {
+        const priorIds = new Set(snapshot?.workflows.map(workflow => workflow.id));
+        const created = payload.suite.workflows.find(workflow => !priorIds.has(workflow.id) && workflow.name === fields.name);
+        if (created) {
+          setSelectedWorkflowId(created.id);
+          setDrafts(current => Object.fromEntries(Object.entries(current).filter(([key]) => !key.startsWith("workflow:__new__:"))));
+        }
+      }
+      setNotice(kind === "workflow_simulate" ? "Simulation completed. No actions were executed." : "Saved successfully.");
       onRefresh();
       return true;
     } catch (caught) {
@@ -311,8 +321,7 @@ export default function CRMSuitePanel({ view, locationId, actorId, grantedLocati
     <div className="suite-actions" style={{ marginTop: 10 }}><button className="suite-btn primary" disabled={busy || !val("move_next").trim() || !val("move_due") || !val("move_reason").trim()}>Save stage & next action</button></div>
   </form> : null;
 
-  const renderContacts = () => <div className="suite-wrap">
-    <section className="suite-panel">
+  const intakeForm = <section className="suite-panel">
       <div className="suite-record-head"><div><span className="suite-kicker">New opportunity</span><h3>Walk-in or native inquiry</h3></div><span className="suite-status muted">One athlete · staff entered</span></div>
       <p className="suite-small">A saved intake creates the guardian, athlete opportunity, source and follow-up in one server-validated operation. Similar phone matches remain a staff review.</p>
       <form onSubmit={(event) => {
@@ -333,7 +342,9 @@ export default function CRMSuitePanel({ view, locationId, actorId, grantedLocati
         </div>
         <div className="suite-actions" style={{ marginTop: 10 }}><button className="suite-btn primary" disabled={busy || corporatePrivate || !val("intake_adult").trim() || !val("intake_athlete").trim() || !val("intake_phone").trim() || !Number(val("intake_age"))}>Save inquiry</button>{corporatePrivate && <span className="suite-note">Corporate access does not expose private family intake.</span>}</div>
       </form>
-    </section>
+    </section>;
+  const renderContacts = () => <div className="suite-wrap">
+    {intakeForm}
     <section className="suite-panel">
       <div className="suite-record-head"><div><span className="suite-kicker">Opportunity queue</span><h3>{filteredOpportunities.length} records · {listMode === "board" ? "Board" : "List"}</h3></div><div className="suite-actions"><button className={`suite-btn ${listMode === "board" ? "primary" : ""}`} onClick={() => setListMode("board")} aria-pressed={listMode === "board"}>Board</button><button className={`suite-btn ${listMode === "list" ? "primary" : ""}`} onClick={() => setListMode("list")} aria-pressed={listMode === "list"}>List</button></div></div>
       <div className="suite-toolbar" style={{ margin: "12px 0" }}><input className="suite-search" aria-label="Search opportunities" placeholder="Search guardian, athlete, phone, source…" value={val("contact_search")} onChange={(event) => setVal("contact_search", event.target.value)} /></div>
@@ -521,6 +532,49 @@ export default function CRMSuitePanel({ view, locationId, actorId, grantedLocati
   if (loading && !snapshot) return <section className="suite-wrap" aria-label="Loading CRM suite"><div className="suite-skeleton" /><div className="suite-skeleton" /></section>;
   if (error && !snapshot) return <section className="suite-wrap"><div className="suite-banner error" role="alert"><strong>{denied ? "This location is not available to your role." : "CRM suite unavailable."}</strong><p>{error}</p><button className="suite-btn" onClick={() => void reload()}>Retry</button></div></section>;
   if (!snapshot) return <section className="suite-wrap">{empty("No suite data", "The endpoint returned no snapshot.")}</section>;
+
+  if (preview && experience) return <section className="clubhouse-suite crm-ghl-live" aria-label={`${experience} workspace`}>
+    <div className="cg-actions" style={{ justifyContent: "flex-end", marginBottom: 8 }}><button className="cg-button" disabled={loading || busy} onClick={() => void reload()}>Refresh</button></div>
+    {fmtError}
+    {notice && <p className="cg-notice" role="status">{notice}</p>}
+    {experience === "pipeline" ? <CRMPipelineExperience opportunities={opportunities} stages={stages} busy={busy || loading}
+      privateAccess={corporatePrivate} locationName={state.location.name} detail={stageForm} intake={intakeForm}
+      feedback={<>{fmtError}{notice && <p className="cg-notice" role="status">{notice}</p>}</>}
+      onSelect={(item, stage) => {
+        setSelectedOpportunityId(item.id);
+        setVal("move_stage", stage ?? item.stage); setVal("move_reason", "");
+        setVal("move_next", item.next_action); setVal("move_owner", "");
+        setVal("move_due", facilityDateInput(item.due_at, snapshot.timezone));
+      }}
+      onMove={(item, stage) => send("move_stage", {
+        thread_id: item.thread_id, stage, reason: `Staff moved opportunity from ${item.stage} to ${stage} using the pipeline.`,
+        next_action: item.next_action.trim() || `Review ${stage.toLowerCase()}`,
+        due_at: item.due_at,
+      })}
+    /> : onOpenLocationWorkflow ? <CRMWorkflowExperience snapshot={snapshot} state={state} workflow={activeWorkflow}
+      steps={editorSteps} selectedId={selectedWorkflowId} busy={busy || loading} readOnly={readOnly}
+      value={workflowVal} setValue={setWorkflowVal} onOpenLocationWorkflow={onOpenLocationWorkflow}
+      feedback={<>{fmtError}{notice && <p className="cg-notice" role="status">{notice}</p>}</>}
+      onSelect={id => {
+        setSelectedWorkflowId(id);
+      }}
+      onSteps={steps => setWorkflowVal("steps", safeJson(steps))}
+      onSave={() => {
+        const existing = records.find(record => record.id === activeWorkflow?.id);
+        const savedAuthority = activeWorkflow?.authority ?? (typeof existing?.data.authority === "string" ? existing.data.authority : "draft");
+        return send("workflow_save", {
+          ...(activeWorkflow ? { id: activeWorkflow.id } : {}),
+          name: workflowVal("name", activeWorkflow?.name ?? ""), trigger: workflowVal("trigger", activeWorkflow?.trigger ?? "lead_created"),
+          steps: editorSteps, reentry: workflowVal("reentry", activeWorkflow?.reentry ?? "never"),
+          filters: Object.fromEntries((["source", "program", "stage"] as const).map(key => [key, workflowVal(`filter_${key}`, activeFilters[key] ?? "")]).filter(([, value]) => value)),
+          authority: savedAuthority, approved_sms: activeWorkflow?.approved_sms ?? existing?.data.approved_sms === true,
+          intent: activeWorkflow?.intent ?? (typeof existing?.data.intent === "string" ? existing.data.intent : "campaign"),
+        });
+      }}
+      onTest={threadId => activeWorkflow ? send("workflow_simulate", { id: activeWorkflow.id, thread_id: threadId }) : Promise.resolve(false)}
+    /> : <p role="alert">The location workflow navigation is unavailable.</p>}
+    <p className="cg-notice">Staging · {state.location.name} · Data and actions remain location-scoped. No provider connection or automation was activated by this integration.</p>
+  </section>;
 
   return <section className="clubhouse-suite" aria-label={`${title} workspace`}>
     <div className="suite-wrap">
