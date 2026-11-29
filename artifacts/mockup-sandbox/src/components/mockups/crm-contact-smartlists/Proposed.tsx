@@ -2,13 +2,16 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, ChevronDown, CircleHelp, Filter, ListFilter, Plus, Search, SlidersHorizontal, Tag, Trash2, Users, X } from "lucide-react";
 import "./_group.css";
 import "./_proposed.css";
+import { CONTACT_SEGMENTS } from "./_contacts-model";
 
 type Athlete = { id:string; name:string; plan:string; status:"Lead"|"Active package"|"Active member"|"Former / expired"|"Unknown"; remaining:number|null; expires:string; tags?:string[] };
 type Contact = { id:string; name:string; phone:string; email:string; source:string; owner:string; updated:string; stage:string; note:string; tags:string[]; athletes:Athlete[]; consent:string };
 type Clause = { id:string; field:string; op:string; value:string };
 type Group = { id:string; join:"AND"|"OR"; clauses:Clause[] };
 type Filters = { groups:Group[]; groupJoin:"AND"|"OR"; tagMode:"any"|"all"|"none"; tagValues:string[]; tagScope:"Contact / household"|"Athlete" };
-type SmartList = { id:string; name:string; scope:"Private"|"Location shared"; filters:Filters; query:string };
+type QuickFilters = { segment:string; owner:string; source:string; stage:string; plan:string; sort:string };
+type SmartList = { id:string; name:string; scope:"Private"|"Location shared"; filters:Filters; query:string; quick:QuickFilters };
+const defaultQuick=():QuickFilters=>({segment:"all",owner:"",source:"",stage:"",plan:"",sort:"recent"});
 const contactsSeed:Contact[]=[
   {id:"c1",name:"Avery Morgan",phone:"(214) 555-0148",email:"avery.morgan@example.test",source:"Website inquiry",owner:"Maya Chen",updated:"2026-11-29",stage:"New inquiry",note:"Prefers weekday afternoons.",tags:["New inquiry","Website"],consent:"Not recorded",athletes:[{id:"a1",name:"Eli Morgan · 10U",plan:"",status:"Lead",remaining:null,expires:""}]},
   {id:"c2",name:"Jordan Diaz",phone:"(469) 555-0182",email:"jordan.diaz@example.test",source:"Front desk",owner:"Jordan Lee",updated:"2026-11-29",stage:"In follow-up",note:"Asked about lesson availability.",tags:["Call back"],consent:"Not recorded",athletes:[{id:"a2",name:"Sam Diaz · 10U",plan:"Performance membership",status:"Active member",remaining:null,expires:""}]},
@@ -25,7 +28,7 @@ const defaultOperator=(field:string)=>field==="Sessions remaining"?"is":field===
 const fieldOptions:Record<string,string[]>={"Customer status":["Lead","Active package","Active member","Former / expired","Unknown"],"Plan":["10-session hitting package","5-session pitching package","Performance membership","Private lesson package"],"Opportunity stage":["New inquiry","In follow-up","Evaluation booked","Evaluated","Decision pending","Enrolled","Lost"],"Source":["Website inquiry","Front desk","Referral","Phone","Web form"],"Owner":["Maya Chen","Jordan Lee","Unassigned"],"Permission":["Recorded","Not recorded","Opted out"]};
 const blankFilters=():Filters=>({groups:[{id:"g1",join:"AND",clauses:[{id:"r1",field:"Customer status",op:"is",value:"Former / expired"},{id:"r2",field:"Sessions remaining",op:"is less than or equal to",value:"0"}]}],groupJoin:"AND",tagMode:"any",tagValues:[],tagScope:"Contact / household"});
 const noFilters=():Filters=>({groups:[],groupJoin:"AND",tagMode:"any",tagValues:[],tagScope:"Contact / household"});
-const initialLists:SmartList[]=[{id:"reactivate",name:"Reactivation · expired packages",scope:"Private",filters:blankFilters(),query:""}];
+const initialLists:SmartList[]=[{id:"reactivate",name:"Reactivation · expired packages",scope:"Private",filters:blankFilters(),query:"",quick:defaultQuick()}];
 const allTags=["Call back","Family","Former family","New inquiry","Package","Package ended","Reactivation","Referral","Website"];
 const initials=(s:string)=>s.split(/\s+/).map(x=>x[0]).join("").slice(0,2).toUpperCase();
 const matches=(c:Contact,f:Filters)=>{
@@ -45,11 +48,27 @@ const matches=(c:Contact,f:Filters)=>{
  const contactTagsMatch=tagMatch(c.tags);
  return contactTagsMatch&&(hasAthleteRules?c.athletes.some(a=>forAthlete(a)):forAthlete());
 };
+const segmentMatches=(c:Contact,segment:string)=>{
+ const statuses=new Set(c.athletes.map(a=>a.status));
+ const paid=statuses.has("Active member")||statuses.has("Active package");
+ if(segment==="all")return true;
+ if(segment==="paying")return paid;
+ if(segment==="lead")return statuses.has("Lead")&&!paid&&!statuses.has("Former / expired")&&!statuses.has("Unknown");
+ if(segment==="former")return statuses.has("Former / expired")&&!paid&&!statuses.has("Unknown");
+ return statuses.has(segment==="autopay"?"Active member":segment==="package"?"Active package":"Unknown");
+};
+const searchMatches=(c:Contact,q:string)=>!q||`${c.name} ${c.email} ${c.phone} ${c.athletes.map(a=>a.name).join(" ")} ${c.tags.join(" ")} ${c.athletes.flatMap(a=>a.tags??[]).join(" ")}`.toLowerCase().includes(q.toLowerCase());
+const audienceMatches=(c:Contact,filters:Filters,quick:QuickFilters,query:string)=>
+ searchMatches(c,query)&&segmentMatches(c,quick.segment)
+ &&(!quick.owner||c.owner===quick.owner)&&(!quick.source||c.source===quick.source)
+ &&(!quick.stage||c.stage===quick.stage)&&(!quick.plan||c.athletes.some(a=>a.plan===quick.plan))
+ &&matches(quick.plan?{...c,athletes:c.athletes.filter(a=>a.plan===quick.plan)}:c,filters);
 function Proposed(){
  const [contacts,setContacts]=useState(contactsSeed);
- const [filters,setFilters]=useState<Filters>(blankFilters);
+ const [filters,setFilters]=useState<Filters>(noFilters);
+ const [quick,setQuick]=useState<QuickFilters>(defaultQuick);
  const [lists,setLists]=useState(initialLists);
- const [activeList,setActiveList]=useState("reactivate");
+ const [activeList,setActiveList]=useState("");
  const [query,setQuery]=useState("");
  const [selected,setSelected]=useState<string[]>([]);
  const [openId,setOpenId]=useState("");
@@ -71,12 +90,11 @@ function Proposed(){
   overlayStateRef.current={modal,openId};
  const activeContact=contacts.find(c=>c.id===openId);
  const active=lists.find(l=>l.id===activeList);
-  const activeListModified=!!active&&(JSON.stringify(active.filters)!==JSON.stringify(filters)||active.query!==query);
+  const activeListModified=!!active&&(JSON.stringify(active.filters)!==JSON.stringify(filters)||active.query!==query||JSON.stringify(active.quick)!==JSON.stringify(quick));
  const availableTags=useMemo(()=>[...allTags,...newTags].sort(),[newTags]);
-  const searchMatches=(c:Contact,q:string)=>!q||`${c.name} ${c.email} ${c.phone} ${c.athletes.map(a=>a.name).join(" ")} ${c.tags.join(" ")} ${c.athletes.flatMap(a=>a.tags??[]).join(" ")}`.toLowerCase().includes(q.toLowerCase());
-  const visible=useMemo(()=>contacts.filter(c=>searchMatches(c,query)&&matches(c,filters)).map(c=>({...c,tags:[...c.tags,...c.athletes.flatMap(a=>(a.tags??[]).map(t=>`${t} · athlete`))]})),[contacts,query,filters]);
+  const visible=useMemo(()=>contacts.filter(c=>audienceMatches(c,filters,quick,query)).sort((a,b)=>quick.sort==="name"?a.name.localeCompare(b.name):quick.sort==="owner"?a.owner.localeCompare(b.owner)||a.name.localeCompare(b.name):b.updated.localeCompare(a.updated)||a.name.localeCompare(b.name)).map(c=>({...c,tags:[...c.tags,...c.athletes.flatMap(a=>(a.tags??[]).map(t=>`${t} · athlete`))]})),[contacts,query,filters,quick]);
   useEffect(()=>{if(openId){const record=contacts.find(c=>c.id===openId);setTagScope("Contact / household");setFocusedAthlete(record?.athletes[0]?.id??"");setSearch("")}},[openId]);
-  useEffect(()=>setSelected([]),[filters,query,activeList]);
+  useEffect(()=>setSelected([]),[filters,query,activeList,quick]);
   useEffect(()=>{
    if(!modal&&!openId)return;
    const top=modal?document.querySelector<HTMLElement>(".csp-modal"):document.querySelector<HTMLElement>(".csp-drawer");
@@ -99,8 +117,8 @@ function Proposed(){
  const toast=(s:string)=>{setNotice(s);window.setTimeout(()=>setNotice(""),2600)};
   const patchRule=(groupId:string,ruleId:string,key:keyof Clause,value:string)=>setFilters(f=>({...f,groups:f.groups.map(g=>g.id===groupId?{...g,clauses:g.clauses.map(r=>r.id===ruleId?{...r,[key]:value,...(key==="field"?{value:"",op:defaultOperator(value)}:{})}:r)}:g)}));
  const addRule=(groupId:string)=>setFilters(f=>({...f,groups:f.groups.map(g=>g.id===groupId?{...g,clauses:[...g.clauses,{id:`r${Date.now()}`,field:"Opportunity stage",op:"is",value:"New inquiry"}]}:g)}));
-  const applyList=(l:SmartList)=>{setFilters(l.filters);setQuery(l.query);setActiveList(l.id);toast(`Showing current matches for “${l.name}”.`);};
-  const saveList=()=>{if(!listName.trim())return;const updating=modal==="edit"&&!!activeList;const id=updating?activeList:`list-${Date.now()}`;setLists(ls=>updating?ls.map(l=>l.id===id?{...l,name:listName.trim(),scope:listScope,filters,query}:l):[...ls,{id,name:listName.trim(),scope:listScope,filters,query}]);setActiveList(id);setModal(null);toast(updating?"Smart List updated in this preview.":"Smart List saved in this preview.");};
+  const applyList=(l:SmartList)=>{setFilters(l.filters);setQuick({...l.quick});setQuery(l.query);setActiveList(l.id);toast(`Showing current matches for “${l.name}”.`);};
+  const saveList=()=>{if(!listName.trim())return;const updating=modal==="edit"&&!!activeList;const id=updating?activeList:`list-${Date.now()}`;setLists(ls=>updating?ls.map(l=>l.id===id?{...l,name:listName.trim(),scope:listScope,filters,query,quick:{...quick}}:l):[...ls,{id,name:listName.trim(),scope:listScope,filters,query,quick:{...quick}}]);setActiveList(id);setModal(null);toast(updating?"Smart List updated in this preview.":"Smart List saved in this preview.");};
   const tagContact=(contactId:string,tag:string,remove=false)=>setContacts(cs=>cs.map(c=>{if(c.id!==contactId)return c;if(tagScope==="Athlete"&&focusedAthlete){return {...c,athletes:c.athletes.map(a=>a.id===focusedAthlete?{...a,tags:remove?(a.tags??[]).filter(t=>t!==tag):Array.from(new Set([...(a.tags??[]),tag]))}:a)}}return {...c,tags:remove?c.tags.filter(t=>t!==tag):Array.from(new Set([...c.tags,tag]))}}));
  const applyBulk=(remove=false)=>{if(!bulkTag||!selected.length)return;setContacts(cs=>cs.map(c=>selected.includes(c.id)?{...c,tags:remove?c.tags.filter(t=>t!==bulkTag):Array.from(new Set([...c.tags,bulkTag]))}:c));setSelected([]);toast(`${remove?"Removed":"Added"} “${bulkTag}” ${remove?"from":"to"} selected contacts.`);};
  const saveNewTag=()=>{const t=tagName.trim();if(t&&!availableTags.includes(t)){setNewTags(v=>[...v,t]);setTagName("");setModal(null);toast(`“${t}” created for this preview.`)}};
@@ -114,7 +132,10 @@ function Proposed(){
   <nav className="csp-nav"><span>Dashboard</span><b>Contacts</b><span>Conversations</span><span>Calendars</span><span>Automation</span><span>Sites</span></nav>
   <section className="csp-main">
    <div className="csp-title"><div><div className="csp-kicker">CONTACTS · FRISCO ACADEMY</div><h1>Contacts</h1><p>Find the right family, then the athlete and opportunity you mean.</p></div><div className="csp-action-top"><button className="csp-btn" onClick={()=>setFiltersOpen(v=>!v)}><SlidersHorizontal size={15}/>Advanced filters</button><button className="csp-btn green" onClick={()=>openSave("save")}><Plus size={15}/>Save as Smart List</button></div></div>
-   <div className="csp-tabs" role="tablist" aria-label="Contact Smart Lists"><button className={!activeList?"selected":""} onClick={()=>{setActiveList("");setFilters(noFilters());setQuery("")}}>All contacts <small>{contacts.length}</small></button>{lists.map(l=><button key={l.id} className={activeList===l.id?"selected":""} onClick={()=>applyList(l)}>{l.name}<small>{l.scope==="Private"?"Private":"Location shared"} · {contacts.filter(c=>searchMatches(c,l.query)&&matches(c,l.filters)).length}</small></button>)}<button className="csp-save-tab" onClick={()=>openSave("save")}><Plus size={13}/> Save current filters</button></div>
+   <div className="csp-tabs csp-default-tabs" role="group" aria-label="Contact status filters">
+    {CONTACT_SEGMENTS.map(([key,name])=><button key={key} aria-pressed={!activeList&&quick.segment===key} className={!activeList&&quick.segment===key?"selected":""} onClick={()=>{setActiveList("");setQuick({...defaultQuick(),segment:key});setFilters(noFilters());setQuery("")}}>{name}<small>{contacts.filter(c=>segmentMatches(c,key)).length}</small></button>)}
+   </div>
+   <div className="csp-tabs csp-custom-tabs" role="group" aria-label="Saved Smart Lists"><span className="csp-saved-label">Your Smart Lists</span>{lists.map(l=><button key={l.id} className={activeList===l.id?"selected":""} aria-pressed={activeList===l.id} onClick={()=>applyList(l)}>{l.name}<small>{l.scope==="Private"?"Private":"Location shared"} · {contacts.filter(c=>audienceMatches(c,l.filters,l.quick,l.query)).length}</small></button>)}<button className="csp-save-tab" onClick={()=>openSave("save")}><Plus size={13}/> New Smart List</button></div>
    {activeList&&<div className="csp-list-meta"><span><ListFilter size={14}/>Showing current matching contacts for <b>{active?.name}</b> <em>{visible.length} matches</em>{activeListModified&&<strong className="csp-unsaved">Unsaved criteria or search changes</strong>}</span><div><button onClick={()=>openSave("edit")}>{activeListModified?"Update list":"Rename / update"}</button><button className="danger-text" onClick={()=>setModal("delete")}>Delete list</button></div></div>}
    {filtersOpen&&<section className="csp-filter-panel"><div className="csp-filter-head"><div><strong><Filter size={15}/> Advanced Filters</strong><span>Build precise household and athlete audiences with live counts.</span></div><button className="csp-close" aria-label="Close advanced filters" onClick={()=>setFiltersOpen(false)}><X size={17}/></button></div>
     <div className="csp-groups">{filters.groups.map((g,gi)=><div className="csp-group" key={g.id}><div className="csp-group-label"><b>{gi===0?"Group 1":`Nested group ${gi}`}</b><select aria-label="Rule group match mode" value={g.join} onChange={e=>setFilters(f=>({...f,groups:f.groups.map(x=>x.id===g.id?{...x,join:e.target.value as "AND"|"OR"}:x)}))}><option>AND</option><option>OR</option></select><span>of these rules</span>{gi>0&&<button className="icon-lite" aria-label="Remove group" onClick={()=>setFilters(f=>({...f,groups:f.groups.filter(x=>x.id!==g.id)}))}><Trash2 size={14}/></button>}</div>
@@ -124,10 +145,17 @@ function Proposed(){
      <div className="csp-tag-filter"><b>Tags</b><label className="csp-tag-filter-scope">Scope<select aria-label="Tag filter scope" value={filters.tagScope} onChange={e=>setFilters(f=>({...f,tagScope:e.target.value as Filters["tagScope"]}))}><option>Contact / household</option><option>Athlete</option></select></label><select aria-label="Tag matching mode" value={filters.tagMode} onChange={e=>setFilters(f=>({...f,tagMode:e.target.value as Filters["tagMode"]}))}><option value="any">Include any</option><option value="all">Include all</option><option value="none">Include none</option></select><div className="csp-tag-choices">{availableTags.map(t=><label key={t}><input type="checkbox" checked={filters.tagValues.includes(t)} onChange={e=>setFilters(f=>({...f,tagValues:e.target.checked?[...f.tagValues,t]:f.tagValues.filter(x=>x!==t)}))}/>{t}</label>)}</div></div>
     <div className="csp-filter-foot"><span><b>{visible.length}</b> matching contacts <small>· recalculates as rules change</small></span><button className="csp-btn" onClick={()=>{setFilters(noFilters());setActiveList("")}}>Clear rules</button><button className="csp-btn green" onClick={()=>openSave(activeList?"edit":"save")}>{activeList?"Update Smart List":"Save as Smart List"}</button></div>
    </section>}
-   <div className="csp-toolbar"><span className="csp-count">{visible.length} contacts</span><label className="csp-search"><Search size={15}/><input placeholder="Search name, phone, athlete, tag…" aria-label="Search contacts" value={query} onChange={e=>setQuery(e.target.value)}/>{query&&<button aria-label="Clear search" onClick={()=>setQuery("")}><X size={13}/></button>}</label><button className="csp-btn small" onClick={()=>setFiltersOpen(v=>!v)}><SlidersHorizontal size={14}/>Filters{filters.groups.length>0&&<i className="csp-filter-dot"/>}</button><button className="csp-btn small" onClick={()=>setShowAll(v=>!v)}>{showAll?"Compact rows":"Show all details"}</button></div>
+   <div className="csp-toolbar csp-everyday-filters">
+    <span className="csp-count">{visible.length} contacts</span>
+    <label className="csp-search"><Search size={15}/><input placeholder="Search name, phone, athlete…" aria-label="Search contacts" value={query} onChange={e=>setQuery(e.target.value)}/>{query&&<button aria-label="Clear search" onClick={()=>setQuery("")}><X size={13}/></button>}</label>
+    {(["owner","source","stage","plan"] as const).map(key=><select key={key} aria-label={`Filter contacts by ${key}`} value={quick[key]} onChange={e=>setQuick(q=>({...q,[key]:e.target.value}))}><option value="">{({owner:"All owners",source:"All sources",stage:"All stages",plan:"All plans"})[key]}</option>{[...new Set(key==="plan"?contacts.flatMap(c=>c.athletes.map(a=>a.plan)).filter(p=>p&&p!=="Unknown"):contacts.map(c=>c[key]))].sort().map(value=><option key={value}>{value}</option>)}</select>)}
+    <select aria-label="Sort contacts" value={quick.sort} onChange={e=>setQuick(q=>({...q,sort:e.target.value}))}><option value="recent">Recently updated</option><option value="name">Name A–Z</option><option value="owner">Owner</option></select>
+    <button className="csp-btn small" onClick={()=>openSave("save")}>Save current filters</button>
+   </div>
+   <div className="csp-advanced-entry"><span>Need more conditions? Refine these filters and save another Smart List.</span><button className="csp-btn small" aria-expanded={filtersOpen} onClick={()=>setFiltersOpen(v=>!v)}><SlidersHorizontal size={14}/>{filtersOpen?"Hide advanced filters":"Advanced filters"}{(filters.groups.length>0||filters.tagValues.length>0)&&<i className="csp-filter-dot"/>}</button><button className="csp-btn small" onClick={()=>setShowAll(v=>!v)}>{showAll?"Compact rows":"Show all details"}</button></div>
    {selected.length>0&&<div className="csp-bulk"><span><Check size={15}/><b>{selected.length}</b> selected</span><select aria-label="Choose bulk tag" value={bulkTag} onChange={e=>setBulkTag(e.target.value)}><option value="">Choose a tag</option>{availableTags.map(t=><option key={t}>{t}</option>)}</select><button disabled={!bulkTag} onClick={()=>applyBulk(false)}>Add tag</button><button disabled={!bulkTag} onClick={()=>applyBulk(true)}>Remove tag</button><button className="csp-bulk-cancel" onClick={()=>setSelected([])}>Clear selection</button><small>Applies at contact / household scope.</small></div>}
     <div className={`csp-table-wrap ${showAll?"show-all":""}`}><table className="csp-table"><thead><tr><th><input type="checkbox" aria-label="Select visible contacts" checked={allVisibleSelected} onChange={selectVisible}/></th><th>Contact name</th><th>Phone</th><th>Linked athletes · opportunities</th><th>Customer status / plan</th><th>Tags</th><th>Source</th><th>Owner</th></tr></thead><tbody>{visible.map(c=><tr key={c.id}><td><input type="checkbox" aria-label={`Select ${c.name}`} checked={selected.includes(c.id)} onChange={()=>toggleOne(c.id)}/></td><td><div className="csp-person"><span className="csp-initials">{initials(c.name)}</span><button onClick={()=>{setOpenId(c.id);setDrawerTab("details")}}><b>{c.name}</b><small>{c.email}</small></button></div></td><td className="csp-phone">{c.phone}</td><td><div className="csp-athletes">{c.athletes.map(a=><div key={a.id}><b>{a.name}</b><small>{c.stage} · separate opportunity</small></div>)}</div></td><td><div className="csp-statuses">{c.athletes.map(a=><div key={a.id}><span className={`csp-status ${a.status.includes("Former")?"former":a.status==="Lead"?"lead":a.status==="Unknown"?"unknown":"member"}`}>{a.status}</span><small>{a.name.split(" · ")[0]} · {a.plan||"No plan recorded"}{a.remaining!==null?` · ${a.remaining} sessions`:a.status==="Unknown"?" · data unavailable":""}</small></div>)}</div></td><td><div className="csp-tags">{c.tags.map(t=><button key={t} className="csp-tag" onClick={()=>{setOpenId(c.id);setDrawerTab("tags")}}>{t}</button>)}<button className="csp-tag-add" aria-label={`Edit tags for ${c.name}`} onClick={()=>{setOpenId(c.id);setDrawerTab("tags")}}><Plus size={12}/></button></div></td><td>{c.source}</td><td>{c.owner}</td></tr>)}</tbody></table>
-     {!visible.length&&<div className="csp-empty"><span><Search size={19}/></span><b>No contacts match these filters</b><p>Try widening a rule or clearing the search.</p><button className="csp-btn" onClick={()=>{setFilters(noFilters());setQuery("");setActiveList("")}}>Clear filters</button></div>}
+     {!visible.length&&<div className="csp-empty"><span><Search size={19}/></span><b>No contacts match these filters</b><p>Try widening a rule or clearing the search.</p><button className="csp-btn" onClick={()=>{setFilters(noFilters());setQuick(defaultQuick());setQuery("");setActiveList("")}}>Clear filters</button></div>}
    </div>
    <div className="csp-footnote"><CircleHelp size={15}/><span>Tags are labels only. They do not establish academy membership, identity or permission to text. Membership status and sales stage remain separate; sibling athlete records are evaluated individually. Unknown data is not treated as a match.</span></div>
    <div className="csp-preview-note">Design preview · synthetic sample data · changes reset on reload. Nothing is saved to a CRM, no messages are sent, and adding a tag or saving a list never starts an automation.</div>

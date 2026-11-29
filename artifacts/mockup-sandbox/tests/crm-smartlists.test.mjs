@@ -57,9 +57,49 @@ test("extracted current Contacts uses its local adapter, not a live API", () => 
 }, Current));
 
 test("reactivation example recalculates and all contacts restores eight samples", () => withPreview(async root => {
+  assert.equal(rows(root).length, 8);
+  await click(startsButton(root, "Reactivation · expired packages"));
   assert.equal(rows(root).length, 2);
   assert.ok(text(rows(root)[0]).includes("Casey Reed"));
   await all(root); assert.equal(rows(root).length, 8);
+}));
+
+test("all original status tabs and quick filters remain directly available", () => withPreview(async root => {
+  const expected = [
+    ["All contacts",8],["Leads only",1],["Paying customers",4],
+    ["Autopay members",2],["Active packages",2],["Former / expired",2],["Needs review",1],
+  ];
+  for (const [name,count] of expected) {
+    await click(startsButton(root, name));
+    assert.equal(rows(root).length, count, name);
+  }
+  await all(root);
+  await change(label(root, "Filter contacts by owner"), "Maya Chen");
+  assert.equal(rows(root).length, 4);
+  await change(label(root, "Filter contacts by source"), "Referral");
+  assert.equal(rows(root).length, 3);
+  await change(label(root, "Filter contacts by stage"), "Enrolled");
+  assert.equal(rows(root).length, 1);
+  await change(label(root, "Filter contacts by plan"), "10-session hitting package");
+  assert.equal(rows(root).length, 1);
+  await change(label(root, "Sort contacts"), "name");
+  assert.ok(text(rows(root)[0]).includes("Taylor Bennett"));
+  assert.equal(root.findAllByProps({ "aria-label": "Filter field" }).length, 0, "Advanced filters stay optional");
+}));
+
+test("saved Smart Lists restore the built-in status, quick filters and sorting too", () => withPreview(async root => {
+  await click(startsButton(root, "Active packages"));
+  await change(label(root, "Filter contacts by source"), "Referral");
+  await change(label(root, "Sort contacts"), "name");
+  await click(button(root, "Save current filters"));
+  await change(root.findByProps({ placeholder: "e.g. Packages to reactivate" }), "Package referrals");
+  await click(button(root, "Save Smart List"));
+  await all(root);
+  await click(startsButton(root, "Package referrals"));
+  assert.equal(rows(root).length, 1);
+  assert.equal(label(root, "Filter contacts by source").props.value, "Referral");
+  assert.equal(label(root, "Sort contacts").props.value, "name");
+  assert.equal(root.findAllByProps({ "aria-label": "Filter field" }).length, 0);
 }));
 
 test("create, apply, remove and bulk-apply contact tags locally", () => withPreview(async root => {

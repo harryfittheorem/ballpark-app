@@ -112,3 +112,11 @@ right reactivation audience without manually rebuilding searches.
 **How to apply:** Keep manual campaign labels separate from authoritative
 membership status and channel permissions. This request for recommendations
 does not authorize messaging, enrollment or activating tag-triggered workflows.
+
+Keep all the original Contacts filters as-is; Advanced Filters are an optional
+addition for refining audiences and making more Smart Lists, not a replacement.
+
+**Why:** The creator explicitly requested keeping the initial design's filters.
+
+**How to apply:** Preserve the original customer-status tabs and visible search,
+owner, source, stage, plan and sorting controls when extending Contacts.
