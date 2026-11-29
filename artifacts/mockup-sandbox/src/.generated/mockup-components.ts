@@ -6,6 +6,7 @@ export const modules: ModuleMap = {
   "./components/mockups/clubhouse-crm/CRMWorkbench.tsx": () => import("../components/mockups/clubhouse-crm/CRMWorkbench.tsx"),
   "./components/mockups/crm-contact-smartlists/Current.tsx": () => import("../components/mockups/crm-contact-smartlists/Current.tsx"),
   "./components/mockups/crm-contact-smartlists/Proposed.tsx": () => import("../components/mockups/crm-contact-smartlists/Proposed.tsx"),
+  "./components/mockups/crm-lead-calendars/Calendars.tsx": () => import("../components/mockups/crm-lead-calendars/Calendars.tsx"),
   "./components/mockups/crm-ghl/Contacts.tsx": () => import("../components/mockups/crm-ghl/Contacts.tsx"),
   "./components/mockups/crm-ghl/CurrentContacts.tsx": () => import("../components/mockups/crm-ghl/CurrentContacts.tsx"),
   "./components/mockups/crm-ghl/CurrentPipeline.tsx": () => import("../components/mockups/crm-ghl/CurrentPipeline.tsx"),
