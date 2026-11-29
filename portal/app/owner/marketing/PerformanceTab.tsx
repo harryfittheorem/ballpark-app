@@ -11,7 +11,7 @@ import {
 } from '@/lib/marketing/economics/calc';
 import { sampleCohortFacts } from '@/lib/marketing/economics/fixtures';
 import type { CampaignEconomics, EconomicsSource, EconomicsView, Horizon } from '@/lib/marketing/economics/types';
-import { formatIsoDate, formatMinor } from '@/lib/marketing/metrics';
+import { PARTIAL_RANGE_LABEL, REPORT_RANGE_LABELS, formatIsoDate, formatMinor, rangeIsPartial, type ReportRangeId } from '@/lib/marketing/metrics';
 import { SAMPLE_LABEL } from '@/lib/marketing/types';
 import './ads.css';
 import './performance.css';
@@ -44,10 +44,13 @@ function isPhone(): boolean {
   return typeof window !== 'undefined' && window.matchMedia('(max-width: 760px)').matches;
 }
 
-export function PerformanceTab({ preview = false, initialSection = 'overview', initialDrawer = false }: {
+export function PerformanceTab({ preview = false, initialSection = 'overview', initialDrawer = false, rangeId = 'last_7', customFrom = null, customTo = null }: {
   preview?: boolean;
   initialSection?: Section;
   initialDrawer?: boolean;
+  rangeId?: ReportRangeId;
+  customFrom?: string | null;
+  customTo?: string | null;
 }) {
   const [section, setSection] = useState<Section>(initialSection);
   const [horizon, setHorizon] = useState<Horizon>('realized');
@@ -109,6 +112,11 @@ export function PerformanceTab({ preview = false, initialSection = 'overview', i
         ['--mkt-panel' as string]: brand.surfaceAlt,
       }}
     >
+      <div style={{ fontSize: 12, color: brand.textMuted, marginBottom: 12 }}>
+        Reporting window: {REPORT_RANGE_LABELS[rangeId]}
+        {rangeId === 'custom' && customFrom && customTo ? ` (${customFrom} – ${customTo})` : ''}
+        {rangeIsPartial(rangeId) ? ` · ${PARTIAL_RANGE_LABEL}` : ''}
+      </div>
       {preview && (
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', padding: '12px 16px', background: brand.surfaceAlt, border: `1px solid ${brand.goldDeep}`, borderRadius: 8, marginBottom: 16 }}>
           <Chip color="gold" size="sm">Sample data</Chip>

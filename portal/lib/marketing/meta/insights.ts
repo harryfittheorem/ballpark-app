@@ -14,7 +14,8 @@ import 'server-only';
  * account_timezone is not an Insights field (asking for it fails the call).
  * Timezone is read from the ad account node as timezone_name.
  */
-import { ratioFromSums, sumNumbers, toMinorUnits, parseCount, unifyCurrency } from '../metrics';
+import { sumNumbers, toMetricBlock, toMinorUnits, parseCount, unifyCurrency } from '../metrics';
+export { toMetricBlock } from '../metrics';
 import { ATTRIBUTION_WINDOWS, type EntityLevel, type MetricBlock } from '../types';
 import { MetaGraphError, buildGraphUrl, graphGetAll, metaGraphFetch, type GraphClientOptions } from './graphClient';
 
@@ -81,8 +82,18 @@ export interface ParsedInsight {
   parent_id: string | null;
 }
 
-export function extractLeads(actions: RawAction[] | null | undefined): number | null {
-  if (!Array.isArray(actions)) return null;
+/**
+ * Typed lead actions only. When both typed actions are present, keep the larger
+ * value so the same leads are not added twice. A present but unreadable value
+ * stays null.
+ *
+ * Meta omits the lead action when the count is 0. If the row has delivery
+ * (`delivered`: spend or impressions was returned), that omission is 0 leads.
+ * Null remains only when the row has no delivery fields, or the action value
+ * could not be read.
+ */
+export function extractLeads(actions: RawAction[] | null | undefined, delivered = false): number | null {
+  if (!Array.isArray(actions)) return delivered ? 0 : null;
   const values: number[] = [];
   for (const actionType of [GROUPED_LEAD_ACTION, LEAD_ACTION]) {
     const found = actions.find((action) => action?.action_type === actionType);
@@ -91,8 +102,12 @@ export function extractLeads(actions: RawAction[] | null | undefined): number | 
     if (parsed === null) return null;
     values.push(parsed);
   }
-  if (values.length === 0) return null;
+  if (values.length === 0) return delivered ? 0 : null;
   return Math.max(...values);
+}
+
+function fieldPresent(value: unknown): boolean {
+  return value !== undefined && value !== null && String(value).trim() !== '';
 }
 
 export function parseInsightRow(row: RawInsight, level: 'account' | EntityLevel): ParsedInsight {
@@ -112,31 +127,11 @@ export function parseInsightRow(row: RawInsight, level: 'account' | EntityLevel)
     currency,
     impressions: parseCount(row.impressions),
     inline_link_clicks: parseCount(row.inline_link_clicks),
-    leads: extractLeads(row.actions),
+    leads: extractLeads(row.actions, fieldPresent(row.spend) || fieldPresent(row.impressions)),
     reach: parseCount(row.reach),
     entity_id: identity.id,
     entity_name: identity.name,
     parent_id: identity.parent,
-  };
-}
-
-export function toMetricBlock(parts: {
-  spend_minor: number | null;
-  impressions: number | null;
-  inline_link_clicks: number | null;
-  leads: number | null;
-  reach: number | null;
-}): MetricBlock {
-  return {
-    spend_minor: parts.spend_minor,
-    impressions: parts.impressions,
-    inline_link_clicks: parts.inline_link_clicks,
-    leads: parts.leads,
-    reach: parts.reach,
-    link_ctr: ratioFromSums(parts.inline_link_clicks, parts.impressions),
-    cpc_minor: ratioFromSums(parts.spend_minor, parts.inline_link_clicks),
-    cpl_minor: ratioFromSums(parts.spend_minor, parts.leads),
-    frequency: ratioFromSums(parts.impressions, parts.reach),
   };
 }
 
@@ -169,11 +164,17 @@ function summedAdditive(rows: ParsedInsight[]): {
   const spend = currency === null && rows.some((row) => row.spend_minor !== null)
     ? null
     : sumNumbers(rows.map((row) => row.spend_minor), 'zero');
+  // A delivered day with no lead action is 0. It must not blank the period total.
+  const leads = rows.map((row) => {
+    if (row.leads !== null) return row.leads;
+    if (row.spend_minor !== null || row.impressions !== null) return 0;
+    return null;
+  });
   return {
     spend_minor: spend,
     impressions: sumNumbers(rows.map((row) => row.impressions), 'zero'),
     inline_link_clicks: sumNumbers(rows.map((row) => row.inline_link_clicks), 'zero'),
-    leads: sumNumbers(rows.map((row) => row.leads), 'null'),
+    leads: sumNumbers(leads, 'null'),
     currency,
   };
 }
@@ -338,6 +339,66 @@ export async function fetchAccountBundle(
   });
   if (!report.currency && profileResult.currency) report.currency = profileResult.currency;
   return { profile: profileResult, report };
+}
+
+export interface AccountSeries {
+  daily: BuiltAccountReport['daily'];
+  campaignDaily: Array<{
+    date: string;
+    id: string;
+    name: string;
+    spend_minor: number | null;
+    impressions: number | null;
+    inline_link_clicks: number | null;
+    leads: number | null;
+  }>;
+  reach: number | null;
+  currency: string | null;
+  incomplete: boolean;
+}
+
+/** One wide read: account days, one account reach total, and campaign days. */
+export async function fetchAccountSeries(
+  accountId: string,
+  from: string,
+  to: string,
+  options?: GraphClientOptions,
+): Promise<AccountSeries> {
+  const [dailyPage, aggregatePage, campaignPage] = await Promise.all([
+    readInsights(accountId, insightQuery('account', from, to, { time_increment: '1' }), options),
+    readInsights(accountId, insightQuery('account', from, to), options),
+    readInsights(accountId, insightQuery('campaign', from, to, { time_increment: '1' }), options),
+  ]);
+  const daily = dailyPage.rows.map((row) => parseInsightRow(row, 'account'));
+  const aggregate = aggregatePage.rows.map((row) => parseInsightRow(row, 'account'));
+  const report = buildAccountReport({
+    daily,
+    aggregate,
+    campaigns: [],
+    dailyIncomplete: dailyPage.incomplete,
+    aggregateIncomplete: aggregatePage.incomplete,
+    campaignsIncomplete: false,
+  });
+  const campaignDaily = campaignPage.rows.flatMap((row) => {
+    const parsed = parseInsightRow(row, 'campaign');
+    if (!parsed.date || !parsed.entity_id) return [];
+    return [{
+      date: parsed.date,
+      id: parsed.entity_id,
+      name: parsed.entity_name?.trim() || 'Untitled',
+      spend_minor: parsed.spend_minor,
+      impressions: parsed.impressions,
+      inline_link_clicks: parsed.inline_link_clicks,
+      leads: parsed.leads,
+    }];
+  });
+  return {
+    daily: report.daily,
+    campaignDaily,
+    reach: aggregate.length === 1 ? aggregate[0].reach : null,
+    currency: report.currency,
+    incomplete: report.incomplete || campaignPage.incomplete,
+  };
 }
 
 export async function fetchChildEntities(
