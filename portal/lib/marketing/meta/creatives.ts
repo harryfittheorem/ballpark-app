@@ -12,10 +12,24 @@ import { normalizeAdAccountId } from '../accounts';
 import {
   buildGraphUrl,
   graphGetAll,
+  metaGraphFetch,
   type GraphClientOptions,
 } from './graphClient';
 
 export const CREATIVE_BATCH_SIZE = 50;
+export const CREATIVE_FALLBACK_CONCURRENCY = 5;
+
+/** The ads edge hides ARCHIVED and DELETED unless they are requested. Insights still return their spend. */
+export const AD_EFFECTIVE_STATUSES = [
+  'ACTIVE',
+  'PAUSED',
+  'ARCHIVED',
+  'DELETED',
+  'CAMPAIGN_PAUSED',
+  'ADSET_PAUSED',
+  'IN_PROCESS',
+  'WITH_ISSUES',
+] as const;
 
 const AD_FIELDS = [
   'id',
@@ -260,45 +274,78 @@ function sameAccount(accountId: string, nodeAccount: string | undefined): boolea
   return expected === actual;
 }
 
+async function readOneAd(adId: string, options: GraphClientOptions): Promise<RawAdNode | null> {
+  try {
+    const url = buildGraphUrl(adId, { fields: AD_FIELDS });
+    const response = await metaGraphFetch(url, { method: 'GET' }, options);
+    const body = await response.json() as RawAdNode;
+    if (!body || body.error || !text(body.id)) return null;
+    return body;
+  } catch {
+    return null;
+  }
+}
+
+async function readMissingAds(ids: string[], options: GraphClientOptions): Promise<RawAdNode[]> {
+  const found: RawAdNode[] = [];
+  let cursor = 0;
+  async function worker() {
+    while (cursor < ids.length) {
+      const index = cursor;
+      cursor += 1;
+      const node = await readOneAd(ids[index], options);
+      if (node) found.push(node);
+    }
+  }
+  const workers = Math.min(CREATIVE_FALLBACK_CONCURRENCY, ids.length);
+  await Promise.all(Array.from({ length: workers }, () => worker()));
+  return found;
+}
+
 /**
- * Ads in this account, filtered by id. Graph v26+ rejects a root ids query parameter.
- * A failed batch is skipped so the route can still render the other cards.
+ * Ads in this account, filtered by id and effective status so archived ads are included.
+ * Graph v26+ rejects a root ids query parameter. Ids the edge still omits are read one at a time.
+ * A missing creative is omitted. It does not mean the insight numbers are incomplete.
  */
 export async function fetchAdCreatives(
   accountId: string,
   adIds: string[],
   options?: GraphClientOptions,
-): Promise<{ ads: RawAdNode[]; incomplete: boolean }> {
+): Promise<{ ads: RawAdNode[] }> {
   const ids = [...new Set(adIds.map((id) => id.trim()).filter((id) => /^\d+$/.test(id)))];
   const ads: RawAdNode[] = [];
-  let incomplete = false;
   const callOptions: GraphClientOptions = { ...options, call: 'creatives' };
   for (let offset = 0; offset < ids.length; offset += CREATIVE_BATCH_SIZE) {
     const batch = ids.slice(offset, offset + CREATIVE_BATCH_SIZE);
+    const seen = new Set<string>();
     try {
       const url = buildGraphUrl(`${accountId}/ads`, {
         fields: AD_FIELDS,
-        filtering: JSON.stringify([{ field: 'ad.id', operator: 'IN', value: batch }]),
+        filtering: JSON.stringify([
+          { field: 'ad.id', operator: 'IN', value: batch },
+          { field: 'effective_status', operator: 'IN', value: [...AD_EFFECTIVE_STATUSES] },
+        ]),
         limit: String(Math.max(batch.length, 1)),
       });
       const page = await graphGetAll<RawAdNode>(url, callOptions);
-      if (page.incomplete) incomplete = true;
-      const found = new Set<string>();
       for (const node of page.rows) {
         const id = text(node?.id);
-        if (!id || node.error || !sameAccount(accountId, node.account_id)) {
-          incomplete = true;
-          continue;
-        }
-        found.add(id);
+        if (!id) continue;
+        seen.add(id);
+        if (node.error || !sameAccount(accountId, node.account_id)) continue;
         ads.push(node);
       }
-      if (found.size < batch.length) incomplete = true;
     } catch {
-      incomplete = true;
+      // The edge failed. The per-ad reads below still try the batch.
+    }
+    const missing = batch.filter((id) => !seen.has(id));
+    if (missing.length === 0) continue;
+    for (const node of await readMissingAds(missing, callOptions)) {
+      if (!sameAccount(accountId, node.account_id)) continue;
+      ads.push(node);
     }
   }
-  return { ads, incomplete };
+  return { ads };
 }
 
 /** Full-size images for hashes. `url` is preferred over `permalink_url`. A failed batch leaves those hashes empty. */

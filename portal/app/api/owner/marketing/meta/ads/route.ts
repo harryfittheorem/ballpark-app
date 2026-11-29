@@ -55,10 +55,10 @@ function withPlaceholders(rows: AdDailyRow[], creatives: AdCreativeSummary[]): A
   });
 }
 
-/** Creative and image failures become missing thumbnails. They do not fail the route. */
-async function loadCreatives(accountId: string, rows: AdDailyRow[]): Promise<{ creatives: AdCreativeSummary[]; incomplete: boolean }> {
+/** Creative and image failures become missing thumbnails. They do not fail the route or mark the numbers incomplete. */
+async function loadCreatives(accountId: string, rows: AdDailyRow[]): Promise<AdCreativeSummary[]> {
   const ids = [...new Set(rows.map((row) => row.id))];
-  if (ids.length === 0) return { creatives: [], incomplete: false };
+  if (ids.length === 0) return [];
   const fetched = await fetchAdCreatives(accountId, ids);
   const images = fetched.ads.length > 0
     ? await fetchAdImages(accountId, hashesForAds(fetched.ads))
@@ -66,10 +66,7 @@ async function loadCreatives(accountId: string, rows: AdDailyRow[]): Promise<{ c
   const presented = fetched.ads
     .map((node) => presentCreative(node, images.images))
     .filter((item): item is AdCreativeSummary => item !== null);
-  return {
-    creatives: withPlaceholders(rows, presented),
-    incomplete: fetched.incomplete || images.incomplete,
-  };
+  return withPlaceholders(rows, presented);
 }
 
 async function loadRows(
@@ -90,9 +87,9 @@ async function loadRows(
   const creatives = await loadCreatives(accountId, metrics.rows);
   const stored: CachedAds = {
     rows: metrics.rows,
-    creatives: creatives.creatives,
+    creatives,
     currency: metrics.currency,
-    incomplete: metrics.incomplete || creatives.incomplete,
+    incomplete: metrics.incomplete,
     fetched_at: new Date().toISOString(),
   };
   writeResponseCache(key, stored);

@@ -563,9 +563,12 @@ test('creative responses and logs never include the token', async () => {
           assert.equal(parsed.searchParams.has('ids'), false);
           assert.equal(parsed.pathname.endsWith('/ads'), true);
           const filtering = JSON.parse(parsed.searchParams.get('filtering'));
-          assert.equal(filtering[0].field, 'ad.id');
-          assert.equal(filtering[0].operator, 'IN');
-          const requested = filtering[0].value;
+          const idFilter = filtering.find((item) => item.field === 'ad.id');
+          const statusFilter = filtering.find((item) => item.field === 'effective_status');
+          assert.equal(idFilter.operator, 'IN');
+          assert.equal(statusFilter.value.includes('ARCHIVED'), true);
+          assert.equal(statusFilter.value.includes('DELETED'), true);
+          const requested = idFilter.value;
           assert.ok(requested.length <= 50);
           return jsonResponse({
             data: requested.map((id) => ({
@@ -593,7 +596,6 @@ test('creative responses and logs never include the token', async () => {
         },
       });
       assert.equal(failed.ads.length, 0);
-      assert.equal(failed.incomplete, true);
       const preview = await fetchAdPreview('23853000000000001', {
         ...fast,
         fetchImpl: async () => jsonResponse({ data: [{ body: leaked }] }),
@@ -668,7 +670,43 @@ test('ad creatives never call the deprecated ids query', () => {
     assert.equal(source.includes("searchParams.set('ids'"), false);
   }
   assert.equal(creativeSource.includes("field: 'ad.id'"), true);
+  assert.equal(creativeSource.includes("field: 'effective_status'"), true);
   assert.equal(routeSource.includes('fetchAdAggregate'), true);
+  assert.equal(routeSource.includes('incomplete: metrics.incomplete,'), true);
+  assert.equal(routeSource.includes('creatives.incomplete'), false);
+  assert.equal(insightSource.includes("limit: '100'"), false);
+  assert.equal(insightSource.includes("limit: '500'"), true);
+});
+
+test('an ad the edge omits is loaded one at a time and does not mark the numbers incomplete', async () => {
+  await withEnv(async () => {
+    process.env.META_SYSTEM_USER_TOKEN = TOKEN;
+    const paths = [];
+    const result = await fetchAdCreatives('act_42', ['10', '11'], {
+      ...fast,
+      fetchImpl: async (url) => {
+        const parsed = new URL(url);
+        paths.push(parsed.pathname);
+        if (parsed.pathname.endsWith('/ads')) {
+          const filtering = JSON.parse(parsed.searchParams.get('filtering'));
+          const status = filtering.find((item) => item.field === 'effective_status');
+          for (const value of ['ACTIVE', 'PAUSED', 'ARCHIVED', 'DELETED', 'CAMPAIGN_PAUSED', 'ADSET_PAUSED', 'IN_PROCESS', 'WITH_ISSUES']) {
+            assert.equal(status.value.includes(value), true);
+          }
+          return jsonResponse({
+            data: [{ id: '10', name: 'Live', effective_status: 'ACTIVE', creative: { image_url: 'https://cdn.example/live.jpg' } }],
+          });
+        }
+        assert.equal(parsed.pathname.endsWith('/11'), true);
+        return jsonResponse({ id: '11', name: 'Old', effective_status: 'ARCHIVED', creative: { image_url: 'https://cdn.example/old.jpg' } });
+      },
+    });
+    assert.deepEqual(result.ads.map((ad) => ad.id).sort(), ['10', '11']);
+    assert.equal(result.ads.find((ad) => ad.id === '11').effective_status, 'ARCHIVED');
+    assert.equal(paths.some((path) => path.endsWith('/11')), true);
+    assert.equal('incomplete' in result, false);
+    delete process.env.META_SYSTEM_USER_TOKEN;
+  });
 });
 
 test('ad daily rows cover 90 days and older presets use one aggregate', async () => {
@@ -749,6 +787,9 @@ test('ad daily rows cover 90 days and older presets use one aggregate', async ()
         const parsed = new URL(url);
         const level = parsed.searchParams.get('level');
         const increment = parsed.searchParams.get('time_increment');
+        if ((level === 'account' || level === 'campaign') && !parsed.searchParams.get('after')) {
+          assert.equal(parsed.searchParams.get('limit'), '500');
+        }
         if (level === 'account' && increment === '1' && !parsed.searchParams.get('after')) {
           assert.equal(parsed.searchParams.get('limit'), '500');
           return jsonResponse({

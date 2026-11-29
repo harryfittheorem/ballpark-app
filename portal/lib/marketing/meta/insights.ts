@@ -281,7 +281,7 @@ function insightQuery(level: string, from: string, to: string, extra: Record<str
     fields: INSIGHT_FIELDS,
     time_range: JSON.stringify({ since: from, until: to }),
     action_attribution_windows: JSON.stringify([...ATTRIBUTION_WINDOWS]),
-    limit: '100',
+    limit: '500',
     ...extra,
   };
 }
@@ -365,8 +365,8 @@ export async function fetchAccountSeries(
   options?: GraphClientOptions,
 ): Promise<AccountSeries> {
   const [dailyPage, aggregatePage, campaignPage] = await Promise.all([
-    // About 400 account-days over 13 months. limit 500 returns them in one page; further pages are still followed.
-    readInsights(accountId, insightQuery('account', from, to, { time_increment: '1', limit: '500' }), options),
+    // About 400 account-days over 13 months. The shared limit of 500 returns them in one page; further pages are still followed.
+    readInsights(accountId, insightQuery('account', from, to, { time_increment: '1' }), options),
     readInsights(accountId, insightQuery('account', from, to), options),
     readInsights(accountId, insightQuery('campaign', from, to, { time_increment: '1' }), options),
   ]);
