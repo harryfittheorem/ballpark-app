@@ -15,10 +15,9 @@ import {
   resolveReportRange,
   type ReportRangeId,
 } from '@/lib/marketing/metrics';
-import { REACH_TOOLTIP, REACH_UNAVAILABLE, viewForRange } from '@/lib/marketing/series';
-import type { EntityLevel, EntityRow, MarketingMetaResponse } from '@/lib/marketing/types';
-import { SAMPLE_LABEL } from '@/lib/marketing/types';
-import { DollarSign, Eye, Info, MousePointerClick, Radio, TrendingUp, Users } from 'lucide-react';
+import { aggregateAdDaily, REACH_TOOLTIP, REACH_UNAVAILABLE, sortAdSlices, viewForRange, type AdSortKey } from '@/lib/marketing/series';
+import { CRM_TRACKING_LABEL, SAMPLE_LABEL, type AdCreativeSummary, type EntityLevel, type EntityRow, type MarketingAdsResponse, type MarketingMetaResponse } from '@/lib/marketing/types';
+import { DollarSign, ExternalLink, Eye, Info, MousePointerClick, Radio, TrendingUp, Users } from 'lucide-react';
 import './ads.css';
 
 type Drill =
@@ -46,24 +45,84 @@ function drillLabel(level: EntityLevel): string {
   return 'Campaigns';
 }
 
-export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null, customTo = null, initialReport = null }: {
+const FUNNEL_FIELDS = ['Showed', 'Signed up', 'Revenue', 'ROAS', 'ROI'] as const;
+
+function formatName(format: AdCreativeSummary['format']): string | null {
+  if (format === 'video') return 'Video';
+  if (format === 'carousel') return 'Carousel';
+  if (format === 'flexible') return 'Flexible';
+  if (format === 'image') return 'Image';
+  return null;
+}
+
+function statusColor(status: string | null): 'success' | 'warning' | 'default' {
+  if (status === 'ACTIVE') return 'success';
+  if (status === 'PAUSED') return 'warning';
+  return 'default';
+}
+
+function statusLabel(status: string | null): string | null {
+  if (!status) return null;
+  return status.toLowerCase().replace(/_/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+
+function instagramHref(value: string | null): string | null {
+  if (!value) return null;
+  try {
+    const url = new URL(value);
+    const host = url.hostname.toLowerCase();
+    if (url.protocol !== 'https:') return null;
+    if (host !== 'instagram.com' && host !== 'www.instagram.com') return null;
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
+
+function AdThumb({ src, name }: { src: string | null; name: string }) {
+  const [failed, setFailed] = useState(false);
+  if (!src || failed) {
+    return <div className="mkt-ad-fallback" aria-hidden="true">{name.slice(0, 1).toUpperCase()}</div>;
+  }
+  // Creative hosts vary and the URLs expire, so this stays a plain img.
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img src={src} alt="" onError={() => setFailed(true)} />;
+}
+
+export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null, customTo = null, initialReport = null, initialAds = null }: {
   preview?: boolean;
   rangeId?: ReportRangeId;
   customFrom?: string | null;
   customTo?: string | null;
   initialReport?: MarketingMetaResponse | null;
+  initialAds?: MarketingAdsResponse | null;
 }) {
   const [report, setReport] = useState<MarketingMetaResponse | null>(initialReport);
+  const [ads, setAds] = useState<MarketingAdsResponse | null>(initialAds);
   const [children, setChildren] = useState<EntityRow[] | null>(null);
   const [loading, setLoading] = useState(!initialReport);
   const [error, setError] = useState<string | null>(null);
+  const [adsError, setAdsError] = useState<string | null>(null);
   const [refresh, setRefresh] = useState(0);
   const [locationId, setLocationId] = useState(initialReport?.location_id ?? '');
   const [drill, setDrill] = useState<Drill>({ level: 'campaign' });
   const [drawer, setDrawer] = useState<EntityRow | null>(null);
+  const [adSort, setAdSort] = useState<AdSortKey>('spend');
+  const [previewAd, setPreviewAd] = useState<AdCreativeSummary | null>(null);
+  const [previewSrc, setPreviewSrc] = useState<string | null>(null);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
   const appliedRefresh = useRef(0);
+  const appliedAdsRefresh = useRef(0);
+  const previewRequest = useRef(0);
   const coverageRef = useRef(report?.coverage ?? null);
+  const adsCoverageRef = useRef(initialAds?.coverage ?? null);
+  const adsLocationRef = useRef(locationId);
   coverageRef.current = report?.coverage ?? null;
+  if (adsLocationRef.current !== locationId) {
+    adsLocationRef.current = locationId;
+    adsCoverageRef.current = null;
+  }
   const rangeKey = `${rangeId}|${customFrom ?? ''}|${customTo ?? ''}`;
   const [drillRange, setDrillRange] = useState(rangeKey);
   if (drillRange !== rangeKey) {
@@ -108,6 +167,42 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
+  }, [preview, locationId, rangeId, customFrom, customTo, refresh]);
+
+  useEffect(() => {
+    const refreshing = refresh !== appliedAdsRefresh.current;
+    if (!needsSeriesFetch(adsCoverageRef.current, {
+      rangeId,
+      from: customFrom,
+      to: customTo,
+      refresh: refreshing,
+    })) return undefined;
+    if (refreshing) appliedAdsRefresh.current = refresh;
+    const params = new URLSearchParams();
+    if (preview) params.set('preview', '1');
+    if (locationId) params.set('location', locationId);
+    if (rangeId === 'custom' && customFrom && customTo) {
+      params.set('from', customFrom);
+      params.set('to', customTo);
+    }
+    if (refreshing) params.set('refresh', '1');
+    const controller = new AbortController();
+    setAdsError(null);
+    fetch(`/api/owner/marketing/meta/ads?${params.toString()}`, { signal: controller.signal })
+      .then(async (response) => {
+        const body = await response.json() as MarketingAdsResponse & { error?: string };
+        if (!response.ok) throw new Error(body.error || 'Top ads could not be loaded');
+        return body;
+      })
+      .then((body) => {
+        adsCoverageRef.current = body.coverage ?? null;
+        setAds(body);
+      })
+      .catch((cause: unknown) => {
+        if (cause instanceof Error && cause.name === 'AbortError') return;
+        setAdsError(cause instanceof Error ? cause.message : 'Top ads could not be loaded');
       });
     return () => controller.abort();
   }, [preview, locationId, rangeId, customFrom, customTo, refresh]);
@@ -176,9 +271,47 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
     }
   }
 
+  function closePreview() {
+    previewRequest.current += 1;
+    setPreviewAd(null);
+    setPreviewSrc(null);
+    setPreviewError(null);
+    setPreviewLoading(false);
+  }
+
+  function openAdPreview(creative: AdCreativeSummary) {
+    const requestId = previewRequest.current + 1;
+    previewRequest.current = requestId;
+    setPreviewAd(creative);
+    setPreviewSrc(null);
+    setPreviewError(null);
+    setPreviewLoading(true);
+    const params = new URLSearchParams();
+    params.set('ad', creative.id);
+    if (preview) params.set('preview', '1');
+    if (locationId) params.set('location', locationId);
+    fetch(`/api/owner/marketing/meta/preview?${params.toString()}`)
+      .then(async (response) => {
+        const body = await response.json() as { src?: string | null; error?: string };
+        if (!response.ok) throw new Error(body.error || 'Preview could not be loaded');
+        return typeof body.src === 'string' ? body.src : null;
+      })
+      .then((src) => {
+        if (previewRequest.current !== requestId) return;
+        setPreviewSrc(src);
+      })
+      .catch((cause: unknown) => {
+        if (previewRequest.current !== requestId) return;
+        setPreviewError(cause instanceof Error ? cause.message : 'Preview could not be loaded');
+      })
+      .finally(() => {
+        if (previewRequest.current === requestId) setPreviewLoading(false);
+      });
+  }
+
   return (
     <div className="mkt" style={{ ['--mkt-line' as string]: brand.border, ['--mkt-muted' as string]: brand.textMuted }}>
-      {report?.mode === 'sample' && (
+      {(report?.mode === 'sample' || ads?.mode === 'sample') && (
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', padding: '12px 16px', background: brand.surfaceAlt, border: `1px solid ${brand.goldDeep}`, borderRadius: 8, marginBottom: 16 }}>
           <Chip color="gold" size="sm">Sample data</Chip>
           <span style={{ fontSize: 13, color: brand.text }}>{SAMPLE_LABEL}</span>
@@ -192,7 +325,7 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
             aria-label="Location"
             value={locationId}
             style={controlStyle}
-            onChange={(event) => { setReport(null); setLocationId(event.target.value); resetDrill(); }}
+            onChange={(event) => { setReport(null); setAds(null); setLocationId(event.target.value); resetDrill(); }}
           >
             {(report?.locations ?? []).map((location) => (
               <option key={location.id} value={location.id}>{location.name}</option>
@@ -296,6 +429,20 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
                 </div>
               </OCard>
             </>
+          )}
+
+          {report.connection !== 'not_connected' && !view?.noDelivery && rangeFrom && (
+            <TopAds
+              ads={ads}
+              from={rangeFrom}
+              to={rangeTo}
+              currency={currency}
+              sort={adSort}
+              onSort={setAdSort}
+              error={adsError}
+              onRetry={() => setRefresh((value) => value + 1)}
+              onPreview={openAdPreview}
+            />
           )}
 
           {report.connection !== 'not_connected' && !view?.noDelivery && (
@@ -406,6 +553,129 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
           </aside>
         </div>
       )}
+
+      {previewAd && (
+        <div className="mkt-modal">
+          <button type="button" className="mkt-modal-backdrop" aria-label="Close preview" onClick={closePreview} />
+          <div className="mkt-modal-panel" role="dialog" aria-modal="true" aria-label={`${previewAd.name} preview`} style={{ background: brand.surface, color: brand.text, border: `1px solid ${brand.border}` }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'center', marginBottom: 12 }}>
+              <h2 style={{ margin: 0, fontFamily: fonts.display, fontSize: 22 }}>{previewAd.name}</h2>
+              <button type="button" onClick={closePreview} style={{ ...controlStyle, cursor: 'pointer' }}>Close</button>
+            </div>
+            {previewLoading && <div style={{ fontSize: 13, color: brand.textMuted }}>Loading preview…</div>}
+            {previewError && <div style={{ fontSize: 13, color: brand.text }}>{previewError}</div>}
+            {!previewLoading && !previewError && previewSrc && (
+              <iframe className="mkt-preview-frame" src={previewSrc} title={`${previewAd.name} preview`} />
+            )}
+            {!previewLoading && !previewError && !previewSrc && (
+              <div style={{ fontSize: 13, color: brand.textMuted }}>Preview is unavailable.</div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
+  );
+}
+
+function TopAds({ ads, from, to, currency, sort, onSort, error, onRetry, onPreview }: {
+  ads: MarketingAdsResponse | null;
+  from: string;
+  to: string;
+  currency: string | null;
+  sort: AdSortKey;
+  onSort: (sort: AdSortKey) => void;
+  error: string | null;
+  onRetry: () => void;
+  onPreview: (creative: AdCreativeSummary) => void;
+}) {
+  const cards = ads
+    ? sortAdSlices(aggregateAdDaily(ads.daily, from, to), sort)
+      .filter((row) => !(row.spend_minor === 0 && row.impressions === 0))
+      .map((row) => ({
+        row,
+        creative: ads.creatives.find((item) => item.id === row.id) ?? {
+          id: row.id,
+          name: row.name,
+          status: null,
+          format: null,
+          copy: null,
+          image_url: null,
+          instagram_url: null,
+        },
+      }))
+    : [];
+
+  return (
+    <section className="mkt-top-ads" aria-label="Top ads">
+      <SectionHeader
+        title="Top ads"
+        subtitle="Creative and Meta delivery for the selected dates"
+        action={(
+          <label style={{ color: brand.textMuted, fontSize: 11, fontWeight: 700, letterSpacing: 0.4 }}>
+            Sort
+            <select aria-label="Sort top ads" value={sort} style={{ ...controlStyle, marginLeft: 8 }} onChange={(event) => onSort(event.target.value as AdSortKey)}>
+              <option value="spend">Spend</option>
+              <option value="leads">Leads</option>
+              <option value="cpl">CPL</option>
+            </select>
+          </label>
+        )}
+      />
+      {ads?.incomplete && (
+        <div style={{ fontSize: 12, color: brand.textMuted, marginTop: -6, marginBottom: 12 }}>Some ad rows were left out, so this list can be short.</div>
+      )}
+      {error && (
+        <OCard style={{ marginBottom: 16 }}>
+          <div style={{ fontSize: 13, color: brand.text }}>{error}</div>
+          <button type="button" onClick={onRetry} style={{ ...controlStyle, marginTop: 10, cursor: 'pointer' }}>Retry</button>
+        </OCard>
+      )}
+      {!ads && !error && <div style={{ fontSize: 13, color: brand.textMuted, marginBottom: 16 }}>Loading top ads…</div>}
+      {ads && cards.length === 0 && !error && (
+        <div style={{ fontSize: 13, color: brand.textMuted, marginBottom: 16 }}>No ads in this range.</div>
+      )}
+      <div className="mkt-ad-grid">
+        {cards.map(({ row, creative }) => {
+          const format = formatName(creative.format);
+          const status = statusLabel(creative.status);
+          const instagram = instagramHref(creative.instagram_url);
+          return (
+            <article key={row.id} className="mkt-ad-card" style={{ background: brand.surface, border: `1px solid ${brand.border}` }}>
+              <div className="mkt-ad-thumb">
+                <AdThumb src={creative.image_url} name={creative.name} />
+                <div className="mkt-ad-badges">
+                  {format && <Chip size="sm" color="gold">{format}</Chip>}
+                  {status && <Chip size="sm" color={statusColor(creative.status)}>{status}</Chip>}
+                </div>
+                <button type="button" className="mkt-ad-play" onClick={() => onPreview(creative)}>
+                  {creative.format === 'video' ? 'Play' : 'Preview'}
+                </button>
+              </div>
+              <h3 style={{ margin: '10px 0 4px', fontSize: 15, fontFamily: fonts.display, letterSpacing: 0.2 }}>{creative.name}</h3>
+              {creative.copy && <p className="mkt-ad-copy" style={{ color: brand.textMuted }}>{creative.copy}</p>}
+              <dl className="mkt-ad-metrics">
+                <div><dt>Spend</dt><dd>{formatMinor(row.spend_minor, currency)}</dd></div>
+                <div><dt>Leads</dt><dd>{formatCount(row.leads)}</dd></div>
+                <div><dt>CPL</dt><dd>{formatCpl(row.spend_minor, row.leads, currency)}</dd></div>
+                <div><dt>CTR</dt><dd>{formatPercent(row.link_ctr)}</dd></div>
+              </dl>
+              <dl className="mkt-ad-funnel">
+                {FUNNEL_FIELDS.map((label) => (
+                  <div key={label}>
+                    <dt>{label}</dt>
+                    <dd>{CRM_TRACKING_LABEL}</dd>
+                  </div>
+                ))}
+              </dl>
+              {instagram && (
+                <a className="mkt-ad-ig" href={instagram} target="_blank" rel="noopener noreferrer" style={{ color: brand.goldDeep }}>
+                  <ExternalLink size={13} /> Instagram
+                </a>
+              )}
+            </article>
+          );
+        })}
+      </div>
+    </section>
   );
 }

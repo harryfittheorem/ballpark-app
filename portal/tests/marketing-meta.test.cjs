@@ -31,7 +31,11 @@ const { parseInsightRow, buildAccountReport, extractLeads, toMetricBlock } = req
 const { parseAdAccountMap, accountForLocation, connectionForAccount, reportingMode } = require('../lib/marketing/accounts.ts');
 const { fixtureResponse, canonicalDailyReachSum } = require('../lib/marketing/meta/fixtures.ts');
 const { toMinorUnits, ratioFromSums, resolveWindow, resolveReportRange, coverageWindow, needsSeriesFetch, isNoDelivery, formatCpl } = require('../lib/marketing/metrics.ts');
-const { aggregateDailyRows, viewForRange, loadMarketingSeries } = require('../lib/marketing/series.ts');
+const { aggregateDailyRows, aggregateAdDaily, viewForRange, loadMarketingSeries, sortAdSlices } = require('../lib/marketing/series.ts');
+const { pickDisplayImage, classifyFormat, adCopy, fetchAdCreatives, fetchAdImages } = require('../lib/marketing/meta/creatives.ts');
+const { resolvePreviewAccess, safePreviewSrc, fetchAdPreview, previewAllowed } = require('../lib/marketing/meta/preview.ts');
+const { fixtureAdsResponse, fixtureAdAllowed } = require('../lib/marketing/meta/fixtures.ts');
+const { PREVIEW_CACHE_TTL_MS } = require('../lib/marketing/meta/responseCache.ts');
 
 const TOKEN = 'super-secret-token-value';
 let envChain = Promise.resolve();
@@ -373,6 +377,262 @@ test('daily rows aggregate to the account total and presets do not refetch', asy
   viewForRange(series, '2026-11-01', '2026-11-01');
   viewForRange(series, '2026-11-02', '2026-11-02');
   assert.equal(calls, 1);
+});
+
+test('display image follows hash, url, thumbnail, carousel, story, then asset feed', () => {
+  const full = 'https://cdn.example/full.jpg';
+  const image = 'https://cdn.example/image.jpg';
+  const thumb = 'https://cdn.example/thumb.jpg';
+  const child = 'https://cdn.example/child.jpg';
+  const link = 'https://cdn.example/link.jpg';
+  const poster = 'https://cdn.example/poster.jpg';
+  const feed = 'https://cdn.example/feed.jpg';
+  const feedThumb = 'https://cdn.example/feed-thumb.jpg';
+  const creative = {
+    image_hash: 'hash-1',
+    image_url: image,
+    thumbnail_url: thumb,
+    object_story_spec: {
+      link_data: {
+        picture: link,
+        child_attachments: [{ picture: child, image_hash: 'child-hash' }, { picture: 'https://cdn.example/other.jpg' }],
+      },
+      video_data: { image_url: poster },
+    },
+    asset_feed_spec: {
+      images: [{ hash: 'feed-hash', url: feed }],
+      videos: [{ thumbnail_url: feedThumb }],
+    },
+  };
+  assert.equal(pickDisplayImage(creative, { 'hash-1': full }), full);
+  const withoutHash = { ...creative, image_hash: undefined };
+  assert.equal(pickDisplayImage(withoutHash, {}), image);
+  assert.equal(pickDisplayImage({ ...withoutHash, image_url: undefined }, {}), thumb);
+  const carousel = {
+    object_story_spec: {
+      link_data: {
+        picture: link,
+        message: 'Swipe the cage.',
+        child_attachments: [{ picture: child }, { picture: 'https://cdn.example/other.jpg' }],
+      },
+    },
+  };
+  assert.equal(pickDisplayImage(carousel), child);
+  assert.equal(classifyFormat(carousel), 'carousel');
+  assert.equal(adCopy(carousel), 'Swipe the cage.');
+  assert.equal(pickDisplayImage({ object_story_spec: { link_data: { picture: link }, video_data: { image_url: poster } } }), link);
+  assert.equal(pickDisplayImage({ object_story_spec: { video_data: { image_url: poster, message: 'Watch the swing.', video_id: '99' } }, video_id: '99' }), poster);
+  const flexible = {
+    asset_feed_spec: {
+      images: [{ hash: 'feed-hash', url: feed }],
+      videos: [{ thumbnail_url: feedThumb, video_id: '55' }],
+      bodies: [{ text: 'Summer skills, your pace.' }],
+    },
+  };
+  assert.equal(classifyFormat(flexible), 'flexible');
+  assert.equal(pickDisplayImage(flexible, { 'feed-hash': full }), full);
+  assert.equal(pickDisplayImage(flexible), feed);
+  assert.equal(pickDisplayImage({ asset_feed_spec: { videos: [{ thumbnail_url: feedThumb }] } }), feedThumb);
+  assert.equal(adCopy(flexible), 'Summer skills, your pace.');
+  assert.equal(classifyFormat({ video_id: '99', thumbnail_url: thumb }), 'video');
+  assert.equal(classifyFormat({ image_url: image }), 'image');
+  assert.equal(pickDisplayImage({ image_url: `https://cdn.example/a.jpg?access_token=${TOKEN}` }), null);
+});
+
+test('each ad counts typed leads only, and a missing action is not zero', () => {
+  const delivered = parseInsightRow({
+    date_start: '2026-11-19',
+    ad_id: '23853000000000001',
+    ad_name: 'Cage session video',
+    spend: '12.00',
+    impressions: '200',
+    inline_link_clicks: '8',
+    account_currency: 'USD',
+    actions: [{ action_type: 'offsite_conversion.fb_pixel_lead', value: '6' }],
+    conversions: '6',
+  }, 'ad');
+  assert.equal(delivered.leads, 0);
+  assert.equal(delivered.entity_id, '23853000000000001');
+  const unread = parseInsightRow({
+    ad_id: '23853000000000009',
+    ad_name: 'Broken',
+    actions: [{ action_type: 'lead', value: 'n/a' }],
+  }, 'ad');
+  assert.equal(unread.leads, null);
+  const typed = parseInsightRow({
+    date_start: '2026-11-20',
+    ad_id: '23853000000000001',
+    ad_name: 'Cage session video',
+    spend: '4.00',
+    impressions: '40',
+    inline_link_clicks: '2',
+    account_currency: 'USD',
+    actions: [
+      { action_type: 'lead', value: '1' },
+      { action_type: 'onsite_conversion.lead_grouped', value: '1' },
+      { action_type: 'offsite_conversion.fb_pixel_purchase', value: '9' },
+    ],
+  }, 'ad');
+  assert.equal(typed.leads, 1);
+  const summed = aggregateAdDaily([
+    { date: '2026-11-19', id: delivered.entity_id, name: delivered.entity_name, spend_minor: delivered.spend_minor, impressions: delivered.impressions, inline_link_clicks: delivered.inline_link_clicks, leads: delivered.leads },
+    { date: '2026-11-20', id: typed.entity_id, name: typed.entity_name, spend_minor: typed.spend_minor, impressions: typed.impressions, inline_link_clicks: typed.inline_link_clicks, leads: typed.leads },
+  ], '2026-11-19', '2026-11-20');
+  assert.equal(summed[0].leads, 1);
+  assert.equal(summed[0].spend_minor, 1600);
+  const missingOnly = aggregateAdDaily([{
+    date: '2026-11-19', id: '1', name: 'Quiet', spend_minor: null, impressions: null, inline_link_clicks: null, leads: null,
+  }], '2026-11-19', '2026-11-19');
+  assert.equal(missingOnly[0].leads, null);
+  assert.equal(sortAdSlices(summed, 'cpl')[0].cpl_minor, 1600);
+});
+
+test('preview access rejects an ad outside the owner accounts', () => {
+  assert.equal(previewAllowed('999', ['act_42']), false);
+  assert.equal(previewAllowed('act_42', ['act_42']), true);
+  const foreign = resolvePreviewAccess({
+    mode: 'live',
+    adId: '23853000000000001',
+    adAccountId: '999',
+    authorizedAccountIds: ['act_42'],
+  });
+  assert.equal(foreign.ok, false);
+  assert.equal(foreign.status, 403);
+  const owned = resolvePreviewAccess({
+    mode: 'live',
+    adId: '23853000000000001',
+    adAccountId: '42',
+    authorizedAccountIds: ['act_42'],
+  });
+  assert.equal(owned.ok, true);
+  const outsideSample = resolvePreviewAccess({
+    mode: 'sample',
+    adId: '999',
+    adAccountId: null,
+    authorizedAccountIds: [],
+  });
+  assert.equal(outsideSample.status, 403);
+  assert.equal(fixtureAdAllowed('23853000000000001'), true);
+  assert.equal(resolvePreviewAccess({
+    mode: 'sample',
+    adId: '23853000000000001',
+    adAccountId: null,
+    authorizedAccountIds: [],
+  }).ok, true);
+});
+
+test('creative responses and logs never include the token', async () => {
+  assert.equal(PREVIEW_CACHE_TTL_MS, 10 * 60 * 1000);
+  const leaked = `<iframe src="https://www.facebook.com/ads/api/preview_iframe.php?d=abc&amp;access_token=${TOKEN}"></iframe>`;
+  const src = safePreviewSrc(leaked, TOKEN);
+  assert.equal(src, 'https://www.facebook.com/ads/api/preview_iframe.php?d=abc');
+  assert.equal(src.includes(TOKEN), false);
+  assert.equal(src.includes('access_token'), false);
+  const route = fs.readFileSync(path.join(portalRoot, 'app/api/owner/marketing/meta/preview/route.ts'), 'utf8');
+  assert.equal(route.includes('resolvePreviewAccess'), true);
+  assert.equal(route.includes('access.status'), true);
+  const clean = safePreviewSrc('<iframe src="https://www.facebook.com/ads/api/preview_iframe.php?d=abc"></iframe>', TOKEN);
+  assert.equal(clean.includes(TOKEN), false);
+  assert.equal(clean.includes('access_token'), false);
+
+  await withEnv(async () => {
+    process.env.META_SYSTEM_USER_TOKEN = TOKEN;
+    const logs = [];
+    const previous = { error: console.error, warn: console.warn, log: console.log, info: console.info };
+    console.error = (...parts) => logs.push(parts.join(' '));
+    console.warn = (...parts) => logs.push(parts.join(' '));
+    console.log = (...parts) => logs.push(parts.join(' '));
+    console.info = (...parts) => logs.push(parts.join(' '));
+    try {
+      const ids = Array.from({ length: 51 }, (_, index) => String(1000 + index));
+      let calls = 0;
+      const ads = await fetchAdCreatives('act_42', ids, {
+        ...fast,
+        fetchImpl: async (url) => {
+          calls += 1;
+          const parsed = new URL(url);
+          assert.equal(parsed.searchParams.get('access_token'), TOKEN);
+          const requested = parsed.searchParams.get('ids').split(',');
+          assert.ok(requested.length <= 50);
+          const body = {};
+          for (const id of requested) {
+            body[id] = {
+              id,
+              name: 'Ad',
+              effective_status: 'ACTIVE',
+              account_id: id === '1050' ? '99' : '42',
+              creative: { image_hash: 'abc', image_url: 'https://scontent.example/secret-image.jpg' },
+            };
+          }
+          return jsonResponse(body);
+        },
+      });
+      assert.equal(calls, 2);
+      assert.equal(ads.ads.some((ad) => ad.account_id === '99'), false);
+      const images = await fetchAdImages('act_42', ['abc'], {
+        ...fast,
+        fetchImpl: async () => jsonResponse({ data: [{ hash: 'abc', url: 'https://scontent.example/full-size.jpg', permalink_url: 'https://scontent.example/perma.jpg' }] }),
+      });
+      assert.equal(images.abc, 'https://scontent.example/full-size.jpg');
+      const preview = await fetchAdPreview('23853000000000001', {
+        ...fast,
+        fetchImpl: async () => jsonResponse({ data: [{ body: leaked }] }),
+      });
+      assert.equal(preview, 'https://www.facebook.com/ads/api/preview_iframe.php?d=abc');
+      assert.equal(preview.includes(TOKEN), false);
+      assert.equal(preview.includes('access_token'), false);
+      await assert.rejects(
+        () => fetchAdPreview('23853000000000001', {
+          ...fast,
+          fetchImpl: async () => { throw new Error('network down'); },
+        }),
+      );
+    } finally {
+      console.error = previous.error;
+      console.warn = previous.warn;
+      console.log = previous.log;
+      console.info = previous.info;
+      delete process.env.META_SYSTEM_USER_TOKEN;
+    }
+    const text = logs.join('\n');
+    assert.equal(text.includes(TOKEN), false);
+    assert.equal(text.includes('access_token'), false);
+    assert.equal(text.includes('scontent.example'), false);
+    assert.equal(text.includes('secret-image'), false);
+  });
+});
+
+test('fixture ads show the sample chip and presets do not refetch', async () => {
+  await withEnv(async () => {
+    delete process.env.META_SYSTEM_USER_TOKEN;
+    const ads = fixtureAdsResponse({
+      locations: [{ id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', name: 'Frisco Academy', ad_account_id: 'act_999', connection: 'connected' }],
+      locationId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+      from: '2026-11-19',
+      to: '2026-11-25',
+      now: new Date('2026-11-26T18:00:00Z'),
+    });
+    const text = JSON.stringify(ads);
+    assert.equal(ads.mode, 'sample');
+    assert.equal(ads.ad_account_id, null);
+    assert.equal(ads.note, 'Sample data, not provider-verified');
+    assert.equal(text.includes('access_token'), false);
+    assert.equal(text.includes(TOKEN), false);
+    assert.equal(ads.creatives.length, 4);
+    const formats = ads.creatives.map((creative) => creative.format).sort();
+    assert.deepEqual(formats, ['carousel', 'flexible', 'image', 'video']);
+    let calls = 0;
+    await loadMarketingSeries(async () => {
+      calls += 1;
+      return { ok: true, json: async () => ads };
+    }, '/api/owner/marketing/meta/ads?preview=1');
+    const week = aggregateAdDaily(ads.daily, '2026-11-19', '2026-11-25');
+    const day = aggregateAdDaily(ads.daily, '2026-11-19', '2026-11-19');
+    assert.notEqual(week[0].spend_minor, day.find((row) => row.id === week[0].id).spend_minor);
+    assert.equal(needsSeriesFetch(ads.coverage, { rangeId: 'last_7', from: null, to: null, refresh: false }), false);
+    assert.equal(needsSeriesFetch(ads.coverage, { rangeId: 'yesterday', from: null, to: null, refresh: false }), false);
+    assert.equal(calls, 1);
+  });
 });
 
 test('date presets end on yesterday in the account timezone', () => {

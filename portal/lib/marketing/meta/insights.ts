@@ -401,6 +401,44 @@ export async function fetchAccountSeries(
   };
 }
 
+export interface AdDailyRow {
+  date: string;
+  id: string;
+  name: string;
+  spend_minor: number | null;
+  impressions: number | null;
+  inline_link_clicks: number | null;
+  leads: number | null;
+}
+
+/** Daily ad rows for the same wide window as the account series. */
+export async function fetchAdDaily(
+  accountId: string,
+  from: string,
+  to: string,
+  options?: GraphClientOptions,
+): Promise<{ rows: AdDailyRow[]; incomplete: boolean; currency: string | null }> {
+  const page = await readInsights(accountId, insightQuery('ad', from, to, { time_increment: '1' }), options);
+  const parsed = page.rows.map((row) => parseInsightRow(row, 'ad'));
+  const rows = parsed.flatMap((row) => {
+    if (!row.date || !row.entity_id) return [];
+    return [{
+      date: row.date,
+      id: row.entity_id,
+      name: row.entity_name?.trim() || 'Untitled',
+      spend_minor: row.spend_minor,
+      impressions: row.impressions,
+      inline_link_clicks: row.inline_link_clicks,
+      leads: row.leads,
+    }];
+  });
+  return {
+    rows,
+    incomplete: page.incomplete,
+    currency: unifyCurrency(parsed.map((row) => row.currency)),
+  };
+}
+
 export async function fetchChildEntities(
   accountId: string,
   from: string,

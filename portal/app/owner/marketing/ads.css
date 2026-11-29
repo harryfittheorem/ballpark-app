@@ -69,9 +69,79 @@
 .mkt-drawer { display: none; }
 .mkt-crumb { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
 .mkt-crumb button { background: none; border: 0; cursor: pointer; padding: 0; }
+.mkt-top-ads { margin: 8px 0 22px; }
+.mkt-ad-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+.mkt-ad-card { border-radius: 12px; padding: 12px; min-width: 0; }
+.mkt-ad-thumb {
+  position: relative;
+  aspect-ratio: 1 / 1;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #1c1b1a;
+}
+.mkt-ad-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.mkt-ad-fallback {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 42px;
+  font-weight: 700;
+  color: #b8a268;
+}
+.mkt-ad-badges { position: absolute; top: 8px; left: 8px; display: flex; flex-wrap: wrap; gap: 6px; }
+.mkt-ad-play {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  border: 0;
+  border-radius: 999px;
+  padding: 8px 12px;
+  min-height: 36px;
+  background: #f1e5ad;
+  color: #1c1b1a;
+  font-weight: 700;
+  cursor: pointer;
+}
+.mkt-ad-copy {
+  margin: 0 0 10px;
+  font-size: 12px;
+  line-height: 1.45;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.mkt-ad-metrics, .mkt-ad-funnel { display: grid; gap: 8px; margin: 0; }
+.mkt-ad-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: 10px; }
+.mkt-ad-funnel { grid-template-columns: 1fr; }
+.mkt-ad-metrics dt, .mkt-ad-funnel dt {
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--mkt-muted);
+}
+.mkt-ad-metrics dd, .mkt-ad-funnel dd { margin: 2px 0 0; font-size: 13px; font-weight: 700; }
+.mkt-ad-funnel div { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.mkt-ad-funnel dd { margin: 0; font-weight: 600; font-size: 12px; color: var(--mkt-muted); text-align: right; }
+.mkt-ad-ig { display: inline-flex; align-items: center; gap: 6px; margin-top: 10px; font-size: 12px; font-weight: 700; text-decoration: none; }
+.mkt-modal { position: fixed; inset: 0; z-index: 70; display: flex; align-items: flex-end; justify-content: center; }
+.mkt-modal-backdrop { position: absolute; inset: 0; border: 0; background: rgba(0, 0, 0, 0.55); }
+.mkt-modal-panel { position: relative; width: 100%; max-height: 92vh; overflow: auto; border-radius: 16px 16px 0 0; padding: 16px; }
+.mkt-preview-frame { width: 100%; height: min(70vh, 640px); border: 0; background: #fff; border-radius: 12px; }
 
+@media (min-width: 761px) {
+  .mkt-modal { align-items: center; padding: 24px; }
+  .mkt-modal-panel { width: min(420px, 100%); border-radius: 16px; }
+}
 @media (max-width: 1100px) {
   .mkt-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .mkt-ad-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 @media (max-width: 760px) {
@@ -80,6 +150,8 @@
   .mkt-filters select,
   .mkt-filters input { width: 100%; min-height: 44px; }
   .mkt-kpis { grid-template-columns: 1fr; }
+  .mkt-ad-grid { grid-template-columns: 1fr; }
+  .mkt-ad-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .mkt-entity-table thead { display: none; }
   .mkt-entity-table,
   .mkt-entity-table tbody,

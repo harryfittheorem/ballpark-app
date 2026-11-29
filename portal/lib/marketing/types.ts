@@ -10,6 +10,10 @@ export const DEFAULT_GRAPH_API_VERSION = 'v27.0';
 export type ReportingMode = 'sample' | 'live';
 export type LocationConnection = 'connected' | 'not_connected' | 'sample';
 export type EntityLevel = 'campaign' | 'adset' | 'ad';
+export type AdFormat = 'video' | 'image' | 'carousel' | 'flexible';
+
+/** CRM outcomes are not on this tab. Never render them as zero. */
+export const CRM_TRACKING_LABEL = 'Needs CRM tracking';
 
 export interface MetricBlock {
   spend_minor: number | null;
@@ -97,5 +101,44 @@ export interface MarketingMetaResponse {
   entity_level: EntityLevel;
   config_error: string | null;
   shared_account: boolean;
+  note: string | null;
+}
+
+/** One ad-day. Reach is not included; it cannot be summed across days. */
+export interface AdDailyPoint {
+  date: string;
+  id: string;
+  name: string;
+  spend_minor: number | null;
+  impressions: number | null;
+  inline_link_clicks: number | null;
+  leads: number | null;
+}
+
+/** Creative fields safe to send to the browser. Image URLs are not stored. */
+export interface AdCreativeSummary {
+  id: string;
+  name: string;
+  status: string | null;
+  format: AdFormat | null;
+  copy: string | null;
+  image_url: string | null;
+  instagram_url: string | null;
+}
+
+export interface MarketingAdsResponse {
+  mode: ReportingMode;
+  location_id: string | null;
+  connection: LocationConnection;
+  /** Null in sample mode so a fixture is never paired with a real ad account id. */
+  ad_account_id: string | null;
+  currency: string | null;
+  timezone: string | null;
+  coverage: { from: string; to: string };
+  fetched_at: string;
+  incomplete: boolean;
+  creatives: AdCreativeSummary[];
+  daily: AdDailyPoint[];
+  config_error: string | null;
   note: string | null;
 }

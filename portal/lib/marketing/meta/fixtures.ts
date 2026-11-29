@@ -8,9 +8,12 @@ import {
   ATTRIBUTION_LABEL,
   ATTRIBUTION_WINDOWS,
   SAMPLE_LABEL,
+  type AdCreativeSummary,
+  type AdDailyPoint,
   type CampaignDailyPoint,
   type EntityLevel,
   type EntityRow,
+  type MarketingAdsResponse,
   type MarketingLocation,
   type MarketingMetaResponse,
   type MetricBlock,
@@ -345,4 +348,108 @@ function campaignDailyFrom(daily: Array<MetricBlock & { date: string }>): Campai
 /** Exposed for the reach test: daily reach summed across the canonical week. */
 export function canonicalDailyReachSum(): number {
   return Object.values(CANONICAL).reduce((sum, day) => sum + day.reach, 0);
+}
+
+export const FIXTURE_AD_IDS = [
+  '23853000000000001',
+  '23853000000000002',
+  '23853000000000003',
+  '23853000000000004',
+] as const;
+
+function sampleThumb(label: string, color: string): string {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="640"><rect width="100%" height="100%" fill="${color}"/><text x="36" y="330" fill="#1C1B1A" font-size="42" font-family="sans-serif">${label}</text></svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+
+const FIXTURE_CREATIVES: AdCreativeSummary[] = [
+  {
+    id: FIXTURE_AD_IDS[0],
+    name: 'Cage session video',
+    status: 'ACTIVE',
+    format: 'video',
+    copy: 'Book a free hitting evaluation. See the cage before you sign up.',
+    image_url: sampleThumb('Video', '#B8A268'),
+    instagram_url: 'https://www.instagram.com/p/samplecage/',
+  },
+  {
+    id: FIXTURE_AD_IDS[1],
+    name: 'Free eval carousel',
+    status: 'ACTIVE',
+    format: 'carousel',
+    copy: 'The cage, the coaches, and the plan — swipe through.',
+    image_url: sampleThumb('Carousel', '#7ba8c4'),
+    instagram_url: null,
+  },
+  {
+    id: FIXTURE_AD_IDS[2],
+    name: 'Retarget static',
+    status: 'PAUSED',
+    format: 'image',
+    copy: 'Your evaluation spot is still open this week.',
+    image_url: sampleThumb('Image', '#a8c67f'),
+    instagram_url: null,
+  },
+  {
+    id: FIXTURE_AD_IDS[3],
+    name: 'Skills clinic',
+    status: 'ACTIVE',
+    format: 'flexible',
+    copy: 'Summer skills clinic for 10U to 14U players.',
+    image_url: sampleThumb('Flexible', '#e8a747'),
+    instagram_url: 'https://www.instagram.com/p/sampleclinic/',
+  },
+];
+
+export function fixtureAdAllowed(adId: string): boolean {
+  return (FIXTURE_AD_IDS as readonly string[]).includes(adId);
+}
+
+/** Sample creatives and ad-days. Does not read the token or attach an ad account id. */
+export function fixtureAdsResponse(input: {
+  locations: MarketingLocation[];
+  locationId: string | null;
+  from: string;
+  to: string;
+  now?: Date;
+}): MarketingAdsResponse {
+  const locations = sampleLocations(input.locations);
+  const locationId = input.locationId && locations.some((location) => location.id === input.locationId)
+    ? input.locationId
+    : locations[0]?.id ?? null;
+  const weights = [25, 17, 18, 40];
+  const daily: AdDailyPoint[] = [];
+  for (const date of eachIsoDate(input.from, input.to)) {
+    const seed = seedFor(date);
+    const spends = splitInts(seed.spend, weights);
+    const impressions = splitInts(seed.impressions, weights);
+    const clicks = splitInts(seed.clicks, weights);
+    const leads = splitInts(seed.leads, weights);
+    FIXTURE_CREATIVES.forEach((creative, index) => {
+      daily.push({
+        date,
+        id: creative.id,
+        name: creative.name,
+        spend_minor: spends[index] ?? 0,
+        impressions: impressions[index] ?? 0,
+        inline_link_clicks: clicks[index] ?? 0,
+        leads: leads[index] ?? 0,
+      });
+    });
+  }
+  return {
+    mode: 'sample',
+    location_id: locationId,
+    connection: 'sample',
+    ad_account_id: null,
+    currency: FIXTURE_CURRENCY,
+    timezone: FIXTURE_TIMEZONE,
+    coverage: { from: input.from, to: input.to },
+    fetched_at: (input.now ?? new Date()).toISOString(),
+    incomplete: false,
+    creatives: FIXTURE_CREATIVES,
+    daily,
+    config_error: null,
+    note: SAMPLE_LABEL,
+  };
 }
