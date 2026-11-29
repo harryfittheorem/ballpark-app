@@ -119,6 +119,26 @@
 .cl-note-card p { margin: 4px 0 0; color: #6d7b72; font-size: 10px; line-height: 1.45; }
 .cl-preview-note { display: flex; align-items: flex-start; gap: 8px; margin-top: 11px; padding: 9px 11px; border: 1px solid #e2e9e3; border-radius: 6px; background: #f1f5f1; color: #65746a; font-size: 10px; line-height: 1.5; }
 .cl-preview-note svg { flex: none; margin-top: 1px; color: #63826a; }
+.cl-booking-paths{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:-4px 0 15px}
+.cl-booking-paths article{display:flex;align-items:center;gap:11px;min-width:0;padding:13px;border:1px solid var(--cl-line);border-radius:7px;background:#fff}
+.cl-booking-paths .lead-path{border-color:#cbdfd0;background:#f7faf6}
+.cl-path-mark{display:grid;place-items:center;flex:none;width:31px;height:31px;border-radius:7px;background:#e8f0e7;color:#346b52}
+.cl-booking-paths article>div{flex:1;min-width:0}
+.cl-booking-paths article b{display:block;color:#35483b;font-size:11px}
+.cl-booking-paths article p{margin:4px 0 0;color:#6f7d74;font-size:10px;line-height:1.45}
+.cl-member-badge{display:flex;flex:none;align-items:center;gap:5px;padding:6px 8px;border:1px solid #e1e7e1;border-radius:5px;background:#f8faf8;color:#5f7165;font-size:9px;font-weight:700}
+.cl-public-shell{max-width:1180px}
+.cl-public-card{grid-template-columns:minmax(300px,.83fr) minmax(0,1.17fr)}
+.cl-member-entry{position:relative;margin-top:15px;padding:11px 12px;border:1px solid #dfe7e0;border-radius:7px;background:#fbfcfa}
+.cl-member-entry>div:first-child b{color:#3b5141;font-size:11px}
+.cl-member-entry>div:first-child p{margin:4px 0 8px;color:#6c7970;font-size:10px;line-height:1.45}
+.cl-member-entry-button{display:inline-flex;align-items:center;gap:6px;min-height:30px;padding:0 9px;border:1px solid #d7e2d8;border-radius:5px;background:#fff;color:#397254;font-size:10px;font-weight:650}
+.cl-member-entry-detail{display:grid;gap:7px;margin-top:9px;padding-top:9px;border-top:1px solid #e3e9e3}
+.cl-member-entry-detail strong{display:flex;align-items:center;gap:5px;color:#456750;font-size:10px}
+.cl-member-entry-detail span{color:#69776e;font-size:10px;line-height:1.5}
+.cl-member-entry-detail>button{justify-self:start;border:0;padding:2px 0;background:transparent;color:#317252;text-decoration:underline;font-size:10px}
+@media(max-width:900px){.cl-booking-paths{grid-template-columns:1fr}.cl-booking-paths article{align-items:flex-start}.cl-public-card{grid-template-columns:minmax(260px,.72fr) minmax(0,1.28fr)}}
+@media(max-width:680px){.cl-booking-paths{gap:7px;margin:0 0 12px}.cl-booking-paths article{align-items:flex-start;flex-wrap:wrap;padding:10px}.cl-booking-paths article>div{flex-basis:calc(100% - 44px)}.cl-booking-paths article .cl-button{margin-left:42px}.cl-member-badge{margin-left:42px}.cl-public-card{grid-template-columns:1fr}}
 
 /* Calendar editor */
 .cl-editor-main { padding-top: 19px; }

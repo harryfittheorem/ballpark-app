@@ -146,6 +146,7 @@ export function Calendars() {
   const [bookingStep, setBookingStep] = useState<"details" | "review" | "confirmed" | "manage">("details");
   const [bookingId, setBookingId] = useState("CH-2048");
   const [cancelled, setCancelled] = useState(false);
+  const [memberFlowOpen, setMemberFlowOpen] = useState(false);
   const [calendarChoice, setCalendarChoice] = useState(sharedSeed.id);
   const [timeZone, setTimeZone] = useState("America/Chicago");
   const active = calendars.find(calendar => calendar.id === activeId) ?? sharedSeed;
@@ -304,6 +305,18 @@ export function Calendars() {
         <div className="cl-summary-stat"><b>{calendars.filter(calendar => calendar.kind === "Assessment").length}</b><span>first assessments</span></div>
         <div className="cl-summary-stat"><b>{calendars.filter(calendar => calendar.kind === "Reassessment").length}</b><span>reassessments</span></div>
       </section>
+      <section className="cl-booking-paths" aria-label="Separate lead and member booking paths">
+        <article className="lead-path">
+          <span className="cl-path-mark"><Users size={16}/></span>
+          <div><b>Lead appointments · no member login</b><p>Share an assessment or reassessment link. Families pick an available time and submit guardian and athlete details.</p></div>
+          <button className="cl-button primary" onClick={() => go("booking")}>Preview lead booking</button>
+        </article>
+        <article className="member-path">
+          <span className="cl-path-mark"><UserRound size={16}/></span>
+          <div><b>Member classes · existing sign-in stays</b><p>Members keep using the current signed-in booking calendar for their athletes and class credits.</p></div>
+          <span className="cl-member-badge"><ShieldCheck size={13}/>Login required · unchanged</span>
+        </article>
+      </section>
       <div className="cl-toolbar">
         <div className="cl-search"><Search size={16} /><input aria-label="Search calendars" placeholder="Search calendars or staff…" value={query} onChange={event => setQuery(event.target.value)} />{query && <button aria-label="Clear search" onClick={() => setQuery("")}><X size={14} /></button>}</div>
         <label className="cl-filter"><SlidersHorizontal size={15} /><select aria-label="Filter by appointment type" value={kindFilter} onChange={event => setKindFilter(event.target.value)}><option>All appointment types</option><option>Assessment</option><option>Reassessment</option><option>Custom</option></select></label>
@@ -406,6 +419,17 @@ export function Calendars() {
           <div className="cl-public-meta"><span><Clock3 size={15} />{publicCalendar.duration} minutes</span><span><MapPin size={15} />{publicCalendar.location}</span><span>{publicCalendar.mode === "Shared pool" ? <Users size={15} /> : <UserRound size={15} />}{publicCalendar.mode === "Shared pool" ? `One available coach from ${publicCalendar.staff.length}` : publicCalendar.staff[0]}</span></div>
           <div className="cl-public-type">{publicCalendar.kind === "Assessment" ? "NEW ATHLETE · ASSESSMENT" : publicCalendar.kind === "Reassessment" ? "RETURNING ATHLETE · REASSESSMENT" : "APPOINTMENT"}</div>
           <div className="cl-public-footnote"><ShieldCheck size={15} />No member login or paid membership needed to request a visit.</div>
+          <div className="cl-member-entry">
+            <div><b>Already a member?</b><p>Your classes still use the existing signed-in member calendar. This public link is only for lead appointments.</p></div>
+            <button className="cl-member-entry-button" onClick={() => setMemberFlowOpen(value => !value)} aria-expanded={memberFlowOpen}>
+              <UserRound size={14}/>{memberFlowOpen ? "Hide member calendar details" : "Member calendar"}
+            </button>
+            {memberFlowOpen && <div className="cl-member-entry-detail" role="status">
+              <strong><ShieldCheck size={14}/> Member sign-in remains required.</strong>
+              <span>Members continue through the current account-based booking flow to choose a linked athlete, class and eligible credits. This lead calendar design does not replace or change that path.</span>
+              <button onClick={() => setMemberFlowOpen(false)}>Return to lead booking</button>
+            </div>}
+          </div>
           <button className="cl-public-settings" onClick={() => beginEdit(publicCalendar)}><Settings2 size={14} /> Calendar settings</button>
         </aside>
         <section className="cl-booking-content">
