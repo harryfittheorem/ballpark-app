@@ -2,12 +2,12 @@
 
 /* Graduated from the approved crm-seamless/Proposed design; scoped so the
    rest of the owner portal retains its existing identity. */
-.crm-integrated {
+.clubhouse-crm.crm-integrated {
  --cx-ink:#252f2c;--cx-muted:#67736c;--cx-paper:#f5f7f4;--cx-line:#e4e9e5;--cx-green:#206b55;--cx-mint:#e9f3ed;
  --crm-bg:var(--cx-paper);--crm-panel:#fff;--crm-raised:#edf4ef;--crm-line:var(--cx-line);
  --crm-gold:var(--cx-green);--crm-muted:var(--cx-muted);--crm-cream:var(--cx-ink);
  --font-body:"DM Sans",sans-serif;--font-display:"Manrope",sans-serif;
- background:var(--cx-paper);color:var(--cx-ink);font-family:var(--font-body);min-height:100dvh;
+ background:var(--cx-paper);color:var(--cx-ink);color-scheme:light;font-family:var(--font-body);min-height:100dvh;
 }
 .crm-integrated *{box-sizing:border-box}
 .crm-integrated button,.crm-integrated input,.crm-integrated textarea,.crm-integrated select{font:inherit}
@@ -30,6 +30,22 @@
 .crm-experience-content{min-width:0;padding:15px 28px 30px;grid-column:2}
 .cx-stage-badge{font-size:10px;color:#75613d;margin-bottom:14px}
 .cx-workspace{max-width:1600px;margin:auto}
+/* Critical foregrounds are local to the light inbox, not inherited from a
+   portal ancestor or a native button's dark color scheme. */
+.clubhouse-crm.crm-integrated .cx-workspace,
+.clubhouse-crm.crm-integrated .cx-inbox,
+.clubhouse-crm.crm-integrated .cx-thread,
+.clubhouse-crm.crm-integrated .cx-bubble,
+.clubhouse-crm.crm-integrated .cx-dialog{color:#252f2c}
+.clubhouse-crm.crm-integrated .cx-workspace :is(h1,h2,h3,strong),
+.clubhouse-crm.crm-integrated .cx-thread-copy strong,
+.clubhouse-crm.crm-integrated .cx-thread.selected .cx-thread-copy strong,
+.clubhouse-crm.crm-integrated .cx-thread-head strong,
+.clubhouse-crm.crm-integrated .cx-contact h2{color:#252f2c;opacity:1}
+.clubhouse-crm.crm-integrated .cx-thread-copy strong{font-size:13px;font-weight:750}
+.clubhouse-crm.crm-integrated .cx-thread-head strong{font-size:14px;font-weight:750}
+.clubhouse-crm.crm-integrated .cx-workspace input::placeholder,
+.clubhouse-crm.crm-integrated .cx-workspace textarea::placeholder{color:#67736c;opacity:1}
 .cx-pagehead{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:10px 0 22px}
 .cx-pagehead small,.cx-eyebrow{font-size:9px;letter-spacing:1.2px;font-weight:750;color:var(--cx-muted);text-transform:uppercase}
 .cx-pagehead h1{font:750 26px/1.2 var(--font-display);letter-spacing:-.8px;margin:7px 0}

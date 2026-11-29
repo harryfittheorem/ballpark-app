@@ -15,7 +15,8 @@
     ],
     "staging_preservation": "Additive local migration only. Existing one held SMS retained, zero provider attempts at migration time. No connection or routing writes.",
     "provider_acceptance": "No new real SMS, calls, email or routing changes performed by this integration",
-    "browser_scope": "Prior task browser pass not repeated. Signed-in read endpoints checked; public capture shows sign-in, not the authenticated inbox."
+    "browser_scope": "Prior task browser pass not repeated. Signed-in read endpoints checked; public capture shows sign-in, not the authenticated inbox.",
+    "readability_fix": "User screenshot and follow-up exposed unreadable inherited name/body colors. The light theme has an order-independent root and explicit dark foregrounds on names, selected headings and message bodies; native controls use a light color scheme. CSS regressions cover both stylesheet orders, name/body foregrounds and contrast; production legacy theme preserved. A fresh authenticated visual pass is not claimed."
   },
   "google_setup_update": {
     "project_access": "verified after private sign-in",

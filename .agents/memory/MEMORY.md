@@ -21,6 +21,7 @@
 - [Subscription.create off_session bug pattern](stripe-subscription-create-confirm.md) — passing off_session to Subscription.create doesn't confirm the invoice PaymentIntent; must explicitly confirm when status=requires_confirmation or new subs never activate.
 - [invoice.lines period vs invoice.period_end](stripe-invoice-period-fields.md) — on renewal invoices invoice.period_end is the just-elapsed period, not the new one; use invoice.lines.data[0].period.end for next_billing_at.
 - [CRM channel direction](crm-channel-direction.md) — facility-owned Twilio and Google Workspace/Gmail via UI; real account authorization, routing and outreach remain gated.
+- [CRM theme isolation](crm-theme-isolation.md) — light-theme overrides must survive either global CSS chunk order; preserve the legacy production theme.
 - [CRM implementation scope](crm-design-first.md) — all seven overnight phases are approved in isolated staging; live outreach, real grants, provider activation and cutover remain gated.
 - [Sandbox test port isolation](sandbox-test-ports.md) — middleware-mode Vite tests can register unwanted preview ports unless their WebSocket listener is disabled too.
 - [Isolated PostgreSQL lifecycle](isolated-postgres-lifecycle.md) — persistent rehearsals need a managed workflow; detached shell readiness may not survive the next tool call.

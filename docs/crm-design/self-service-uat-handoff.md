@@ -147,6 +147,7 @@ Tests reset only their named disposable profiles. Never reset `staging`.
 ```text
 node --test portal/tests/crm-connections.test.cjs
 node --test portal/tests/crm-contact-experience.test.cjs portal/tests/crm-inbox-render.test.cjs
+node --test portal/tests/crm-theme.test.cjs
 node --test portal/tests/crm-google-mail.test.cjs portal/tests/crm-gmail.test.cjs portal/tests/crm-anthropic.test.cjs
 node --test portal/tests/crm-suite.test.cjs portal/tests/crm-pilot.test.cjs portal/tests/crm-context.test.cjs
 CRM_REHEARSAL_PROFILE=regression node --test portal/tests/crm.test.cjs
