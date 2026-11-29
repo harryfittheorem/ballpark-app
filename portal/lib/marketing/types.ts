@@ -62,6 +62,8 @@ export interface EntityRow extends MetricBlock {
 export interface MarketingLocation {
   id: string;
   name: string;
+  /** Set for super admins so the picker can group locations by tenant. */
+  tenant_name?: string | null;
   /** Null in sample mode so a fixture is never paired with a real ad account id. */
   ad_account_id: string | null;
   connection: LocationConnection;

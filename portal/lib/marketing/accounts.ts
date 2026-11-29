@@ -18,6 +18,7 @@ export interface AuthorizedLocation {
   id: string;
   name: string;
   timezone: string | null;
+  tenant_name?: string | null;
 }
 
 export function reportingMode(preview: boolean): 'sample' | 'live' {
@@ -91,4 +92,40 @@ export async function listAuthorizedLocations(
       timezone: record.timezone ?? null,
     };
   }).filter((location) => location.id.length > 0);
+}
+
+function asLocations(rows: unknown[] | null): AuthorizedLocation[] {
+  return (rows ?? []).map((row) => {
+    const record = row as { id?: string; name?: string | null; timezone?: string | null; tenant_name?: string | null };
+    return {
+      id: String(record.id ?? ''),
+      name: record.name?.trim() ? record.name : 'Location',
+      timezone: record.timezone ?? null,
+      tenant_name: record.tenant_name ?? null,
+    };
+  }).filter((location) => location.id.length > 0);
+}
+
+/** Every location in one tenant. Used for tenant admins, not owners. */
+export async function listTenantLocations(client: SupabaseClient, tenantId: string): Promise<AuthorizedLocation[]> {
+  const result = await client.from('locations').select('id, name, timezone').eq('tenant_id', tenantId).order('name');
+  if (result.error) throw new Error('Could not load authorized locations');
+  return asLocations(result.data);
+}
+
+/** Every location, labeled with its tenant. Used for super admins. */
+export async function listNetworkLocations(client: SupabaseClient): Promise<AuthorizedLocation[]> {
+  const [locations, tenants] = await Promise.all([
+    client.from('locations').select('id, name, timezone, tenant_id').order('name'),
+    client.from('tenants').select('id, name'),
+  ]);
+  if (locations.error || tenants.error) throw new Error('Could not load authorized locations');
+  const names = new Map((tenants.data ?? []).map((row) => {
+    const record = row as { id?: string; name?: string | null };
+    return [String(record.id ?? ''), record.name?.trim() || 'Unknown tenant'] as const;
+  }));
+  return asLocations((locations.data ?? []).map((row) => {
+    const record = row as { tenant_id?: string };
+    return { ...record, tenant_name: names.get(String(record.tenant_id ?? '')) ?? 'Unknown tenant' };
+  }));
 }

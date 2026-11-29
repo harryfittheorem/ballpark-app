@@ -47,6 +47,22 @@
   border-radius: 4px 4px 0 0;
   min-height: 2px;
 }
+.mkt-trend-bar.is-gap {
+  min-height: 0;
+  height: 0;
+  background: transparent;
+}
+.mkt-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+@media (max-width: 760px) {
+  .mkt-actions { width: 100%; }
+  .mkt-actions select,
+  .mkt-actions button { min-height: 44px; }
+}
 .mkt-trend-col span {
   font-size: 9px;
   font-weight: 600;

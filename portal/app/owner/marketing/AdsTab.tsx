@@ -17,9 +17,14 @@ import {
   resolveReportRange,
   type ReportRangeId,
 } from '@/lib/marketing/metrics';
-import { aggregateAdDaily, REACH_TOOLTIP, REACH_UNAVAILABLE, slicesFromAdTotals, sortAdSlices, viewForRange, type AdSortKey } from '@/lib/marketing/series';
-import { CRM_TRACKING_LABEL, SAMPLE_LABEL, type AdCreativeSummary, type EntityLevel, type EntityRow, type MarketingAdsResponse, type MarketingMetaResponse } from '@/lib/marketing/types';
-import { DollarSign, ExternalLink, Eye, Info, MousePointerClick, Radio, TrendingUp, Users } from 'lucide-react';
+import { locationGroups } from '@/lib/marketing/access';
+import { comparePeriods, dailyCpl, kpiDeltaProps } from '@/lib/marketing/compare';
+import { dailyCsv, downloadCsv, entityCsv, exportFilename, topAdsCsv } from '@/lib/marketing/csv';
+import { loadLocationReports, locationsToFetch, seriesRequestUrl } from '@/lib/marketing/portfolio';
+import { aggregateAdDaily, REACH_TOOLTIP, REACH_UNAVAILABLE, SHOW_REACH_FREQUENCY, slicesFromAdTotals, viewForRange, visibleAdSlices, type AdSortKey } from '@/lib/marketing/series';
+import { CRM_TRACKING_LABEL, SAMPLE_LABEL, type AdCreativeSummary, type DailyPoint, type EntityLevel, type EntityRow, type MarketingAdsResponse, type MarketingMetaResponse } from '@/lib/marketing/types';
+import { DollarSign, Download, ExternalLink, Eye, Info, MousePointerClick, Radio, TrendingUp, Users } from 'lucide-react';
+import { PortfolioSection } from './PortfolioSection';
 import './ads.css';
 
 type Drill =
@@ -39,6 +44,58 @@ const controlStyle = {
 
 function isPhone(): boolean {
   return typeof window !== 'undefined' && window.matchMedia('(max-width: 760px)').matches;
+}
+
+function ExportButton({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} style={{ ...controlStyle, cursor: 'pointer', minHeight: 36, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+      <Download size={13} />
+      {label}
+    </button>
+  );
+}
+
+function measuredAds(ads: MarketingAdsResponse | null, from: string, to: string, sort: AdSortKey) {
+  if (!ads || !from || !to) return [];
+  const slices = ads.aggregate ? slicesFromAdTotals(ads.aggregate) : aggregateAdDaily(ads.daily, from, to);
+  return visibleAdSlices(slices, sort);
+}
+
+function DailyBars({
+  days,
+  label,
+  color,
+  value,
+  formatValue,
+  gapWhenNull = false,
+}: {
+  days: DailyPoint[];
+  label: string;
+  color: string;
+  value: (day: DailyPoint) => number | null;
+  formatValue: (amount: number | null) => string;
+  gapWhenNull?: boolean;
+}) {
+  const amounts = days.map(value);
+  const max = Math.max(...amounts.filter((item): item is number => item !== null && item > 0), 1);
+  return (
+    <div className={`mkt-trend${days.length > 14 ? ' is-dense' : ''}`} role="img" aria-label={label}>
+      {days.map((day, index) => {
+        const amount = amounts[index];
+        const gap = gapWhenNull && amount === null;
+        const height = amount === null ? 0 : Math.max(2, (amount / max) * 100);
+        return (
+          <div key={day.date} className="mkt-trend-col" title={`${day.date}: ${formatValue(amount)}`}>
+            <div
+              className={gap ? 'mkt-trend-bar is-gap' : 'mkt-trend-bar'}
+              style={{ height: gap ? 0 : `${height}%`, background: gap ? 'transparent' : amount === null ? brand.border : color }}
+            />
+            <span style={{ color: brand.textMuted }}>{day.date.slice(5)}</span>
+          </div>
+        );
+      })}
+    </div>
+  );
 }
 
 function drillLabel(level: EntityLevel): string {
@@ -90,13 +147,15 @@ function AdThumb({ src, name }: { src: string | null; name: string }) {
   return <img src={src} alt="" onError={() => setFailed(true)} />;
 }
 
-export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null, customTo = null, initialReport = null, initialAds = null }: {
+export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null, customTo = null, initialReport = null, initialAds = null, hq = false }: {
   preview?: boolean;
   rangeId?: ReportRangeId;
   customFrom?: string | null;
   customTo?: string | null;
   initialReport?: MarketingMetaResponse | null;
   initialAds?: MarketingAdsResponse | null;
+  /** Admin and HQ marketing. Owners with more than one location also see the portfolio. */
+  hq?: boolean;
 }) {
   const [report, setReport] = useState<MarketingMetaResponse | null>(initialReport);
   const [ads, setAds] = useState<MarketingAdsResponse | null>(initialAds);
@@ -117,12 +176,20 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
   const appliedRefresh = useRef(0);
   const appliedAdsRefresh = useRef(0);
   const appliedRangeRefresh = useRef(0);
+  const appliedPortfolioRefresh = useRef(0);
   const rangeCache = useRef(new Map<string, MarketingAdsResponse>());
+  const seriesCache = useRef(new Map<string, MarketingMetaResponse>());
+  const [portfolioErrors, setPortfolioErrors] = useState<Record<string, string>>({});
+  const [portfolioPending, setPortfolioPending] = useState<string[]>([]);
+  const [portfolioTick, setPortfolioTick] = useState(0);
   const previewRequest = useRef(0);
   const coverageRef = useRef(report?.coverage ?? null);
   const adsCoverageRef = useRef(initialAds?.coverage ?? null);
   const adsLocationRef = useRef(locationId);
   coverageRef.current = report?.coverage ?? null;
+  if (report?.location_id && report.connection !== 'not_connected') {
+    seriesCache.current.set(report.location_id, report);
+  }
   if (adsLocationRef.current !== locationId) {
     adsLocationRef.current = locationId;
     adsCoverageRef.current = null;
@@ -205,12 +272,70 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
     return () => controller.abort();
   }, [preview, locationId, refresh]);
 
+  const showPortfolio = hq || (report?.locations.length ?? 0) > 1;
+  useEffect(() => {
+    if (!showPortfolio || !report) return undefined;
+    const refreshing = refresh !== appliedPortfolioRefresh.current;
+    if (refreshing) appliedPortfolioRefresh.current = refresh;
+    const request = { rangeId, from: customFrom, to: customTo, refresh: refreshing };
+    const todo = locationsToFetch(report.locations, seriesCache.current, request)
+      .filter((id) => id !== report.location_id);
+    setPortfolioPending(todo);
+    if (todo.length === 0) return undefined;
+    const controller = new AbortController();
+    let cancelled = false;
+    loadLocationReports({
+      locations: report.locations.filter((location) => todo.includes(location.id)),
+      cache: seriesCache.current,
+      request,
+      fetchReport: async (id) => {
+        const response = await fetch(seriesRequestUrl({
+          locationId: id,
+          preview,
+          refresh: refreshing,
+          rangeId,
+          from: customFrom,
+          to: customTo,
+        }), { signal: controller.signal });
+        const body = await response.json() as MarketingMetaResponse & { error?: string };
+        if (!response.ok) throw new Error(body.error || 'Ads could not be loaded');
+        return body;
+      },
+    }).then((outcome) => {
+      if (cancelled) {
+        setPortfolioTick((value) => value + 1);
+        return;
+      }
+      setPortfolioErrors((current) => {
+        const next = { ...current };
+        for (const row of outcome) {
+          if (row.aborted) continue;
+          if (row.error) next[row.id] = row.error;
+          else delete next[row.id];
+        }
+        return next;
+      });
+      setPortfolioPending([]);
+      setPortfolioTick((value) => value + 1);
+    }).catch((cause: unknown) => {
+      if (cause instanceof Error && cause.name === 'AbortError') return;
+      if (!cancelled) setPortfolioPending([]);
+    });
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [showPortfolio, report, rangeId, customFrom, customTo, refresh, preview]);
+
   const zone = report?.timezone || 'UTC';
   const resolved = resolveReportRange(rangeId, zone, new Date(), { from: customFrom, to: customTo });
   const rangeFrom = 'error' in resolved ? '' : resolved.from;
   const rangeTo = 'error' in resolved ? '' : resolved.to;
   const view = report && report.connection !== 'not_connected' && rangeFrom
     ? viewForRange(report, rangeFrom, rangeTo)
+    : null;
+  const comparison = report && report.connection !== 'not_connected' && rangeFrom && rangeTo
+    ? comparePeriods({ daily: report.daily, coverage: report.coverage, from: rangeFrom, to: rangeTo })
     : null;
   const outsideDaily = Boolean(rangeFrom && rangeTo && adRangeOutsideDaily(ads?.coverage ?? null, rangeFrom, rangeTo));
   if (outsideDaily && rangeAds && (rangeAds.coverage.from !== rangeFrom || rangeAds.coverage.to !== rangeTo)) {
@@ -287,6 +412,33 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
     setChildren(null);
   }
 
+  function openLocation(id: string) {
+    const cached = seriesCache.current.get(id);
+    const covered = Boolean(cached && !needsSeriesFetch(cached.coverage, {
+      rangeId,
+      from: customFrom,
+      to: customTo,
+      refresh: false,
+    }));
+    setAds(null);
+    setRangeAds(null);
+    resetDrill();
+    setLocationId(id);
+    setReport(covered && cached ? cached : null);
+  }
+
+  function saveCsv(kind: string, csv: string) {
+    if (!rangeFrom || !rangeTo) return;
+    const locationName = report?.locations.find((item) => item.id === (locationId || report.location_id))?.name ?? 'location';
+    downloadCsv(exportFilename(locationName, rangeFrom, rangeTo, kind), csv);
+  }
+
+  const portfolioReports: Record<string, MarketingMetaResponse> = {};
+  seriesCache.current.forEach((value, id) => {
+    portfolioReports[id] = value;
+  });
+  void portfolioTick;
+
   function openRow(row: EntityRow) {
     if (isPhone()) {
       setDrawer(row);
@@ -362,11 +514,24 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
             aria-label="Location"
             value={locationId}
             style={controlStyle}
-            onChange={(event) => { setReport(null); setAds(null); setLocationId(event.target.value); resetDrill(); }}
+            onChange={(event) => openLocation(event.target.value)}
           >
-            {(report?.locations ?? []).map((location) => (
-              <option key={location.id} value={location.id}>{location.name}</option>
-            ))}
+            {(() => {
+              const locations = report?.locations ?? [];
+              const groups = locationGroups(locations);
+              if (!groups) {
+                return locations.map((location) => (
+                  <option key={location.id} value={location.id}>{location.name}</option>
+                ));
+              }
+              return groups.map((group) => (
+                <optgroup key={group.tenant} label={group.tenant}>
+                  {group.locations.map((location) => (
+                    <option key={location.id} value={location.id}>{location.name}</option>
+                  ))}
+                </optgroup>
+              ));
+            })()}
           </select>
         </label>
       </div>
@@ -417,6 +582,18 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
             );
           })()}
 
+          {showPortfolio && (
+            <PortfolioSection
+              locations={report.locations}
+              reports={portfolioReports}
+              errors={portfolioErrors}
+              pending={portfolioPending}
+              from={rangeFrom}
+              to={rangeTo}
+              onOpen={openLocation}
+            />
+          )}
+
           {report.connection === 'not_connected' ? (
             <OCard>
               <SectionHeader title="Not connected" subtitle={report.locations.find((item) => item.id === report.location_id)?.name ?? 'This location'} />
@@ -430,6 +607,11 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
               <div style={{ fontSize: 13, color: brand.textMuted, lineHeight: 1.5 }}>
                 This account has no spend and no impressions for the selected dates.
               </div>
+              {rangeFrom && rangeTo && (
+                <div style={{ marginTop: 12 }}>
+                  <ExportButton label="Export daily CSV" onClick={() => saveCsv('daily', dailyCsv(view?.daily ?? [], currency))} />
+                </div>
+              )}
             </OCard>
           ) : summary && (
             <>
@@ -438,32 +620,58 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
                 subtitle={`${'error' in resolved ? '' : `${formatIsoDate(resolved.from)} – ${formatIsoDate(resolved.to)} · `}${report.timezone ?? 'timezone unavailable'}`}
               />
               <div className="mkt-kpis">
-                <KPICard label="Ad spend" value={formatMinor(summary.spend_minor, currency)} icon={DollarSign} color="gold" />
-                <KPICard label="Meta leads" value={formatCount(summary.leads)} icon={Users} deltaLabel="Typed lead actions only" />
-                <KPICard label="Meta CPL" value={formatCpl(summary.spend_minor, summary.leads, currency)} icon={TrendingUp} />
-                <KPICard label="Link CTR" value={formatPercent(summary.link_ctr)} icon={MousePointerClick} />
+                <KPICard label="Ad spend" value={formatMinor(summary.spend_minor, currency)} icon={DollarSign} color="gold" {...kpiDeltaProps(comparison?.deltas.spend ?? null)} />
+                <KPICard label="Meta leads" value={formatCount(summary.leads)} icon={Users} {...kpiDeltaProps(comparison?.deltas.leads ?? null)} deltaLabel={kpiDeltaProps(comparison?.deltas.leads ?? null).delta === undefined ? 'Typed lead actions only' : 'vs previous period'} />
+                <KPICard label="Meta CPL" value={formatCpl(summary.spend_minor, summary.leads, currency)} icon={TrendingUp} deltaInvert {...kpiDeltaProps(comparison?.deltas.cpl ?? null)} />
+                <KPICard label="Link CTR" value={formatPercent(summary.link_ctr)} icon={MousePointerClick} {...kpiDeltaProps(comparison?.deltas.ctr ?? null)} />
               </div>
               <div className="mkt-kpis">
-                <KPICard label="CPC" value={formatMinor(summary.cpc_minor, currency)} icon={DollarSign} deltaLabel="Spend / link clicks" />
-                <KPICard label="Impressions" value={formatCount(summary.impressions)} icon={Eye} />
-                <KPICard label="Reach" value={reachLabel} icon={Radio} deltaLabel={view?.reachAvailable ? 'Window total, not summed' : REACH_TOOLTIP} />
-                <KPICard label="Frequency" value={frequencyLabel} icon={TrendingUp} deltaLabel={view?.reachAvailable ? 'Impressions / reach' : REACH_TOOLTIP} />
+                <KPICard label="Clicks" value={formatCount(summary.inline_link_clicks)} icon={MousePointerClick} {...kpiDeltaProps(comparison?.deltas.clicks ?? null)} />
+                <KPICard label="CPC" value={formatMinor(summary.cpc_minor, currency)} icon={DollarSign} deltaInvert {...(kpiDeltaProps(comparison?.deltas.cpc ?? null).delta === undefined ? { deltaLabel: 'Spend / link clicks' } : kpiDeltaProps(comparison?.deltas.cpc ?? null))} />
+                <KPICard label="Impressions" value={formatCount(summary.impressions)} icon={Eye} {...kpiDeltaProps(comparison?.deltas.impressions ?? null)} />
+                {SHOW_REACH_FREQUENCY && (
+                  <>
+                    <KPICard label="Reach" value={reachLabel} icon={Radio} deltaLabel={view?.reachAvailable ? 'Window total, not summed' : REACH_TOOLTIP} />
+                    <KPICard label="Frequency" value={frequencyLabel} icon={TrendingUp} deltaLabel={view?.reachAvailable ? 'Impressions / reach' : REACH_TOOLTIP} />
+                  </>
+                )}
               </div>
 
-              <SectionHeader title="Daily spend" subtitle="Each bar is one account day. Reach is not added across days." />
+              <SectionHeader
+                title="Daily spend"
+                subtitle={SHOW_REACH_FREQUENCY ? 'Each bar is one account day. Reach is not added across days.' : 'Each bar is one account day.'}
+                action={rangeFrom && rangeTo ? <ExportButton label="Export daily CSV" onClick={() => saveCsv('daily', dailyCsv(view?.daily ?? [], currency))} /> : undefined}
+              />
               <OCard style={{ marginBottom: 20 }}>
-                <div className={`mkt-trend${(view?.daily.length ?? 0) > 14 ? ' is-dense' : ''}`} role="img" aria-label="Daily ad spend">
-                  {(view?.daily ?? []).map((day) => {
-                    const max = Math.max(...(view?.daily ?? []).map((item) => item.spend_minor ?? 0), 1);
-                    const height = day.spend_minor === null ? 0 : Math.max(2, (day.spend_minor / max) * 100);
-                    return (
-                      <div key={day.date} className="mkt-trend-col" title={`${day.date}: ${formatMinor(day.spend_minor, currency)}`}>
-                        <div className="mkt-trend-bar" style={{ height: `${height}%`, background: day.spend_minor === null ? brand.border : brand.goldDeep }} />
-                        <span style={{ color: brand.textMuted }}>{day.date.slice(5)}</span>
-                      </div>
-                    );
-                  })}
-                </div>
+                <DailyBars
+                  days={view?.daily ?? []}
+                  label="Daily ad spend"
+                  color={brand.goldDeep}
+                  value={(day) => day.spend_minor}
+                  formatValue={(amount) => formatMinor(amount, currency)}
+                />
+              </OCard>
+              <SectionHeader title="Daily leads" subtitle="Each bar is one account day. A missing lead count is a gap, not zero." />
+              <OCard style={{ marginBottom: 20 }}>
+                <DailyBars
+                  days={view?.daily ?? []}
+                  label="Daily leads"
+                  color={brand.info}
+                  value={(day) => day.leads}
+                  formatValue={(amount) => formatCount(amount)}
+                  gapWhenNull
+                />
+              </OCard>
+              <SectionHeader title="Daily CPL" subtitle="Spend divided by that day's leads. Days with no leads are gaps, not a zero cost." />
+              <OCard style={{ marginBottom: 20 }}>
+                <DailyBars
+                  days={view?.daily ?? []}
+                  label="Daily cost per lead"
+                  color={brand.gold}
+                  value={(day) => dailyCpl(day)}
+                  formatValue={(amount) => (amount === null ? '—' : formatMinor(amount, currency))}
+                  gapWhenNull
+                />
               </OCard>
             </>
           )}
@@ -479,6 +687,7 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
               error={adsError}
               onRetry={() => setRefresh((value) => value + 1)}
               onPreview={openAdPreview}
+              onExport={(exported) => saveCsv('top-ads', topAdsCsv(exported, currency))}
             />
           )}
 
@@ -506,12 +715,24 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
                   </>
                 )}
               </div>
-              <SectionHeader title={drillLabel(drill.level === 'campaign' ? 'campaign' : drill.level)} subtitle={loading ? 'Loading…' : 'Select a row to open the next level'} />
+              <SectionHeader
+                title={drillLabel(drill.level === 'campaign' ? 'campaign' : drill.level)}
+                subtitle={loading ? 'Loading…' : 'Select a row to open the next level'}
+                action={rangeFrom && rangeTo ? (
+                  <ExportButton
+                    label="Export CSV"
+                    onClick={() => saveCsv(
+                      drill.level === 'adset' ? 'ad-sets' : drill.level === 'ad' ? 'ads' : 'campaigns',
+                      entityCsv(rows, currency),
+                    )}
+                  />
+                ) : undefined}
+              />
               <div className="mkt-table-scroll" style={{ background: brand.surface, border: `1px solid ${brand.border}`, borderRadius: 12 }}>
                 <table className="mkt-entity-table">
                   <thead>
                     <tr style={{ background: brand.surfaceAlt, color: brand.textMuted, fontFamily: fonts.display }}>
-                      {['Name', 'Spend', 'Leads', 'Meta CPL', 'Link CTR', 'CPC', 'Impressions', 'Reach', 'Frequency', ''].map((label) => (
+                      {['Name', 'Spend', 'Leads', 'Meta CPL', 'Link CTR', 'CPC', 'Impressions', ...(SHOW_REACH_FREQUENCY ? ['Reach', 'Frequency'] : []), ''].map((label) => (
                         <th key={label || 'details'}>{label}</th>
                       ))}
                     </tr>
@@ -519,7 +740,7 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
                   <tbody>
                     {rows.length === 0 && (
                       <tr>
-                        <td colSpan={10} style={{ color: brand.textMuted }}>No rows in this window.</td>
+                        <td colSpan={SHOW_REACH_FREQUENCY ? 10 : 8} style={{ color: brand.textMuted }}>No rows in this window.</td>
                       </tr>
                     )}
                     {rows.map((row) => (
@@ -531,8 +752,12 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
                         <td data-label="Link CTR">{formatPercent(row.link_ctr)}</td>
                         <td data-label="CPC">{formatMinor(row.cpc_minor, currency)}</td>
                         <td data-label="Impressions">{formatCount(row.impressions)}</td>
-                        <td data-label="Reach" title={REACH_TOOLTIP}>{drill.level === 'campaign' ? REACH_UNAVAILABLE : formatCount(row.reach)}</td>
-                        <td data-label="Frequency" title={REACH_TOOLTIP}>{drill.level === 'campaign' ? REACH_UNAVAILABLE : formatFrequency(row.frequency)}</td>
+                        {SHOW_REACH_FREQUENCY && (
+                          <>
+                            <td data-label="Reach" title={REACH_TOOLTIP}>{drill.level === 'campaign' ? REACH_UNAVAILABLE : formatCount(row.reach)}</td>
+                            <td data-label="Frequency" title={REACH_TOOLTIP}>{drill.level === 'campaign' ? REACH_UNAVAILABLE : formatFrequency(row.frequency)}</td>
+                          </>
+                        )}
                         <td data-label="Details">
                           {row.level !== 'ad' && (
                             <button type="button" className="mkt-details-btn" style={{ ...controlStyle, cursor: 'pointer' }} onClick={(event) => { event.stopPropagation(); setDrawer(row); }}>
@@ -573,8 +798,10 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
                 ['Link CTR', formatPercent(drawer.link_ctr)],
                 ['CPC', formatMinor(drawer.cpc_minor, currency)],
                 ['Impressions', formatCount(drawer.impressions)],
-                ['Reach', drawer.level === 'campaign' ? REACH_UNAVAILABLE : formatCount(drawer.reach)],
-                ['Frequency', drawer.level === 'campaign' ? REACH_UNAVAILABLE : formatFrequency(drawer.frequency)],
+                ...(SHOW_REACH_FREQUENCY ? [
+                  ['Reach', drawer.level === 'campaign' ? REACH_UNAVAILABLE : formatCount(drawer.reach)],
+                  ['Frequency', drawer.level === 'campaign' ? REACH_UNAVAILABLE : formatFrequency(drawer.frequency)],
+                ] : []),
               ].map(([label, value]) => (
                 <div key={label}>
                   <dt style={{ fontSize: 10, letterSpacing: 0.6, textTransform: 'uppercase', color: brand.textMuted }}>{label}</dt>
@@ -614,7 +841,7 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
   );
 }
 
-function TopAds({ ads, from, to, currency, sort, onSort, error, onRetry, onPreview }: {
+function TopAds({ ads, from, to, currency, sort, onSort, error, onRetry, onPreview, onExport }: {
   ads: MarketingAdsResponse | null;
   from: string;
   to: string;
@@ -624,25 +851,28 @@ function TopAds({ ads, from, to, currency, sort, onSort, error, onRetry, onPrevi
   error: string | null;
   onRetry: () => void;
   onPreview: (creative: AdCreativeSummary) => void;
+  onExport: (rows: Parameters<typeof topAdsCsv>[0]) => void;
 }) {
-  const measured = ads
-    ? (ads.aggregate ? slicesFromAdTotals(ads.aggregate) : aggregateAdDaily(ads.daily, from, to))
-    : [];
-  const cards = sortAdSlices(measured, sort)
-    .filter((row) => !(row.spend_minor === 0 && row.impressions === 0))
-    .map((row) => ({
-      row,
-      creative: ads?.creatives.find((item) => item.id === row.id) ?? {
-        id: row.id,
-        name: row.name,
-        status: null,
-        format: null,
-        flexible: false,
-        copy: null,
-        image_url: null,
-        instagram_url: null,
-      },
-    }));
+  const cards = measuredAds(ads, from, to, sort).map((row) => ({
+    row,
+    creative: ads?.creatives.find((item) => item.id === row.id) ?? {
+      id: row.id,
+      name: row.name,
+      status: null,
+      format: null,
+      flexible: false,
+      copy: null,
+      image_url: null,
+      instagram_url: null,
+    },
+  }));
+  const exportRows = cards.map(({ row, creative }) => ({
+    ...row,
+    reach: null,
+    frequency: null,
+    status: creative.status,
+    format: creative.format,
+  }));
 
   return (
     <section className="mkt-top-ads" aria-label="Top ads">
@@ -650,14 +880,18 @@ function TopAds({ ads, from, to, currency, sort, onSort, error, onRetry, onPrevi
         title="Top ads"
         subtitle="Creative and Meta delivery for the selected dates"
         action={(
-          <label style={{ color: brand.textMuted, fontSize: 11, fontWeight: 700, letterSpacing: 0.4 }}>
-            Sort
-            <select aria-label="Sort top ads" value={sort} style={{ ...controlStyle, marginLeft: 8 }} onChange={(event) => onSort(event.target.value as AdSortKey)}>
-              <option value="spend">Spend</option>
-              <option value="leads">Leads</option>
-              <option value="cpl">CPL</option>
-            </select>
-          </label>
+          <div className="mkt-actions">
+            <label style={{ color: brand.textMuted, fontSize: 11, fontWeight: 700, letterSpacing: 0.4 }}>
+              Sort
+              <select aria-label="Sort top ads" value={sort} style={{ ...controlStyle, marginLeft: 8 }} onChange={(event) => onSort(event.target.value as AdSortKey)}>
+                <option value="spend">Spend</option>
+                <option value="leads">Leads</option>
+                <option value="cpl">CPL</option>
+                <option value="ctr">CTR</option>
+              </select>
+            </label>
+            <ExportButton label="Export top ads CSV" onClick={() => onExport(exportRows)} />
+          </div>
         )}
       />
       {ads?.range_note && (
@@ -674,7 +908,9 @@ function TopAds({ ads, from, to, currency, sort, onSort, error, onRetry, onPrevi
       )}
       {!ads && !error && <div style={{ fontSize: 13, color: brand.textMuted, marginBottom: 16 }}>Loading top ads…</div>}
       {ads && cards.length === 0 && !error && (
-        <div style={{ fontSize: 13, color: brand.textMuted, marginBottom: 16 }}>No ads in this range.</div>
+        <div style={{ fontSize: 13, color: brand.textMuted, marginBottom: 16 }}>
+          {sort === 'cpl' ? 'No ads with leads in this range.' : 'No ads in this range.'}
+        </div>
       )}
       <div className="mkt-ad-grid">
         {cards.map(({ row, creative }) => {
