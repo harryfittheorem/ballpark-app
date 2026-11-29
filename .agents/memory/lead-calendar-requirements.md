@@ -5,6 +5,12 @@ description: Creator's requested GHL-style calendar capabilities for leads, sepa
 
 Support multiple configurable lead appointment calendars, including assessment and reassessment types. Staff need personal calendars and shared calendars assigned to users, configurable appointment availability, and booking links that prospects can use themselves.
 
+New calendars must default to the timezone from the overall account settings.
+
+**Why:** The creator explicitly said timezone should come from the overall account settings and default to that.
+
+**How to apply:** In calendar creation and its design previews, use the account-configured timezone instead of starting blank or choosing the browser timezone.
+
 Shared calendars assign one available coach from the pool, not every assigned coach.
 
 **Why:** The creator approved this behavior with the three-screen lead calendar prototype before implementation.
