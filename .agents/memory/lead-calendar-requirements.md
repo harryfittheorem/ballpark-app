@@ -11,6 +11,18 @@ New calendars must default to the timezone from the overall account settings.
 
 **How to apply:** In calendar creation and its design previews, use the account-configured timezone instead of starting blank or choosing the browser timezone.
 
+Use the approved three-step calendar creation flow: appointment details,
+available hours, then review and activate. Keep special hours and advanced
+booking rules expandable, and retain coach-specific exceptions and multiple
+time windows.
+
+**Why:** The creator approved the simplified redesign after finding the original
+calendar creation form too complex.
+
+**How to apply:** Preserve the approved guided flow when integrating or extending
+calendar setup. Simplify presentation without removing scheduling capabilities;
+fictional preview policy values are not approval of real operating defaults.
+
 Shared calendars assign one available coach from the pool, not every assigned coach.
 
 **Why:** The creator approved this behavior with the three-screen lead calendar prototype before implementation.
