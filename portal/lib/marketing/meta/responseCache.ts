@@ -18,7 +18,8 @@ const store = new Map<string, Entry<unknown>>();
 export function readResponseCache<T>(key: string, now = Date.now()): T | null {
   const hit = store.get(key);
   if (!hit) return null;
-  if (now - hit.at > hit.ttl) {
+  const ttl = hit.ttl ?? RESPONSE_CACHE_TTL_MS;
+  if (now - hit.at > ttl) {
     store.delete(key);
     return null;
   }
