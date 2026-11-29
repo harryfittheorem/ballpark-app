@@ -98,6 +98,7 @@ export interface AdSlice {
   inline_link_clicks: number | null;
   leads: number | null;
   link_ctr: number | null;
+  cpc_minor: number | null;
   cpl_minor: number | null;
 }
 
@@ -130,6 +131,7 @@ export function aggregateAdDaily(rows: AdDailyPoint[], from: string, to: string)
       inline_link_clicks: metrics.inline_link_clicks,
       leads: metrics.leads,
       link_ctr: metrics.link_ctr,
+      cpc_minor: metrics.cpc_minor,
       cpl_minor: metrics.cpl_minor,
     };
   });
@@ -153,25 +155,38 @@ export function slicesFromAdTotals(rows: Array<Pick<AdDailyPoint, 'id' | 'name' 
       inline_link_clicks: metrics.inline_link_clicks,
       leads: metrics.leads,
       link_ctr: metrics.link_ctr,
+      cpc_minor: metrics.cpc_minor,
       cpl_minor: metrics.cpl_minor,
     };
   });
 }
 
-export type AdSortKey = 'spend' | 'leads' | 'cpl';
+export type AdSortKey = 'spend' | 'leads' | 'cpl' | 'ctr';
 
-/** Spend and leads descend. CPL ascends, and an unknown CPL stays last. */
+/**
+ * Spend, leads, and CTR descend. CPL ascends and leaves out ads with no leads,
+ * because those ads have no CPL. Null CTR stays last.
+ */
 export function sortAdSlices(rows: AdSlice[], sort: AdSortKey): AdSlice[] {
-  return [...rows].sort((a, b) => {
+  const source = sort === 'cpl'
+    ? rows.filter((row) => row.leads !== null && row.leads > 0 && row.cpl_minor !== null)
+    : rows;
+  return [...source].sort((a, b) => {
     if (sort === 'leads') return (b.leads ?? -1) - (a.leads ?? -1) || (b.spend_minor ?? -1) - (a.spend_minor ?? -1);
-    if (sort === 'cpl') {
-      if (a.cpl_minor === null && b.cpl_minor === null) return (b.spend_minor ?? -1) - (a.spend_minor ?? -1);
-      if (a.cpl_minor === null) return 1;
-      if (b.cpl_minor === null) return -1;
-      return a.cpl_minor - b.cpl_minor;
+    if (sort === 'cpl') return (a.cpl_minor ?? 0) - (b.cpl_minor ?? 0) || (b.spend_minor ?? -1) - (a.spend_minor ?? -1);
+    if (sort === 'ctr') {
+      if (a.link_ctr === null && b.link_ctr === null) return (b.spend_minor ?? -1) - (a.spend_minor ?? -1);
+      if (a.link_ctr === null) return 1;
+      if (b.link_ctr === null) return -1;
+      return b.link_ctr - a.link_ctr || (b.spend_minor ?? -1) - (a.spend_minor ?? -1);
     }
     return (b.spend_minor ?? -1) - (a.spend_minor ?? -1);
   });
+}
+
+/** Ads the Top ads grid shows for a sort: ranked, then rows with no delivery removed. */
+export function visibleAdSlices(rows: AdSlice[], sort: AdSortKey): AdSlice[] {
+  return sortAdSlices(rows, sort).filter((row) => !(row.spend_minor === 0 && row.impressions === 0));
 }
 
 /** One network read. Callers slice presets with viewForRange and do not call this again. */

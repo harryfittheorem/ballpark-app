@@ -33,6 +33,19 @@ const { marketingRole, locationGroups } = require('../lib/marketing/access.ts');
 const { fixtureResponse, canonicalDailyReachSum, fixtureAdsResponse, fixtureAdAllowed } = require('../lib/marketing/meta/fixtures.ts');
 const { toMinorUnits, ratioFromSums, resolveWindow, resolveReportRange, coverageWindow, needsSeriesFetch, needsAdDailyFetch, adDailyCoverage, adRangeOutsideDaily, isNoDelivery, formatCpl, AD_RANGE_NOTE } = require('../lib/marketing/metrics.ts');
 const { aggregateDailyRows, aggregateAdDaily, viewForRange, loadMarketingSeries, sortAdSlices, SHOW_REACH_FREQUENCY } = require('../lib/marketing/series.ts');
+const { previousWindow, percentChange, comparePeriods, dailyCpl, roundedPercent } = require('../lib/marketing/compare.ts');
+const { dailyCsv, entityCsv, topAdsCsv, exportFilename, csvCell } = require('../lib/marketing/csv.ts');
+const {
+  CPL_ATTENTION_MULTIPLE,
+  attentionFlags,
+  portfolioTotals,
+  buildPortfolioRows,
+  locationsToFetch,
+  loadLocationReports,
+  mapWithConcurrency,
+  seriesRequestUrl,
+  recentDeliveryWindow,
+} = require('../lib/marketing/portfolio.ts');
 const { pickDisplayImage, classifyFormat, isFlexible, adCopy, fetchAdCreatives, fetchAdImages } = require('../lib/marketing/meta/creatives.ts');
 const { resolvePreviewAccess, safePreviewSrc, fetchAdPreview, previewAllowed } = require('../lib/marketing/meta/preview.ts');
 const { PREVIEW_CACHE_TTL_MS } = require('../lib/marketing/meta/responseCache.ts');
@@ -911,6 +924,318 @@ test('marketing roles allow owners, tenant admins, and super admins only', async
   assert.match(hq, /href: '\/admin\/marketing'/);
   const page = fs.readFileSync(path.resolve(__dirname, '../app/admin/marketing/page.tsx'), 'utf8');
   assert.match(page, /MarketingContent/);
+});
+
+function point(date, spend, impressions, clicks, leads, reach = 9) {
+  return {
+    date,
+    spend_minor: spend,
+    impressions,
+    inline_link_clicks: clicks,
+    leads,
+    reach,
+    frequency: null,
+    link_ctr: null,
+    cpc_minor: null,
+    cpl_minor: null,
+  };
+}
+
+function block(spend, impressions, clicks, leads) {
+  return toMetricBlock({
+    spend_minor: spend,
+    impressions,
+    inline_link_clicks: clicks,
+    leads,
+    reach: null,
+  });
+}
+
+test('previous period is the equal-length window and ratios come from sums', () => {
+  assert.deepEqual(previousWindow('2026-11-19', '2026-11-25'), { from: '2026-11-12', to: '2026-11-18' });
+  assert.deepEqual(previousWindow('2026-11-25', '2026-11-25'), { from: '2026-11-24', to: '2026-11-24' });
+  assert.deepEqual(previousWindow('2026-03-01', '2026-03-31'), { from: '2026-01-29', to: '2026-02-28' });
+  assert.equal(percentChange(200, 100), 100);
+  assert.equal(percentChange(50, 100), -50);
+  assert.equal(percentChange(null, 100), null);
+  assert.equal(percentChange(40, 0), null);
+  assert.equal(percentChange(0, 0), 0);
+  assert.equal(roundedPercent(-49.6), -50);
+  assert.equal(roundedPercent(null), null);
+
+  const daily = [
+    point('2026-11-01', 100, 100, 10, 1, 5),
+    point('2026-11-02', 100, 10, 5, 3, 8),
+    point('2026-11-03', 200, 40, 4, 1, 7),
+    point('2026-11-04', 200, 40, 4, 1, 6),
+  ];
+  const compared = comparePeriods({
+    daily,
+    coverage: { from: '2025-10-26', to: '2026-11-26' },
+    from: '2026-11-03',
+    to: '2026-11-04',
+  });
+  assert.deepEqual(compared.previousWindow, { from: '2026-11-01', to: '2026-11-02' });
+  assert.equal(compared.current.spend_minor, 400);
+  assert.equal(compared.current.leads, 2);
+  assert.equal(compared.current.cpl_minor, 200);
+  assert.equal(compared.current.reach, null);
+  assert.notEqual(compared.current.reach, 13);
+  const averageDailyCpl = ((100 / 1) + (100 / 3)) / 2;
+  assert.equal(compared.previous.cpl_minor, 50);
+  assert.notEqual(compared.previous.cpl_minor, averageDailyCpl);
+  assert.equal(compared.deltas.cpl, (200 - 50) / 50 * 100);
+  assert.equal(compared.deltas.spend, 100);
+  assert.equal(compared.deltas.leads, (2 - 4) / 4 * 100);
+  assert.equal(compared.current.link_ctr, 8 / 80);
+  assert.equal(compared.previous.link_ctr, 15 / 110);
+  assert.notEqual(compared.previous.link_ctr, ((10 / 100) + (5 / 10)) / 2);
+
+  const outside = comparePeriods({
+    daily,
+    coverage: { from: '2026-11-01', to: '2026-11-04' },
+    from: '2026-11-01',
+    to: '2026-11-02',
+  });
+  assert.equal(outside.previous, null);
+  assert.deepEqual(outside.deltas, {
+    spend: null, leads: null, cpl: null, ctr: null, cpc: null, clicks: null, impressions: null,
+  });
+  assert.equal(dailyCpl({ spend_minor: 100, leads: 0 }), null);
+  assert.equal(dailyCpl({ spend_minor: 100, leads: null }), null);
+  assert.equal(dailyCpl({ spend_minor: 100, leads: 2 }), 50);
+  assert.notEqual(dailyCpl({ spend_minor: 100, leads: 0 }), 0);
+});
+
+test('csv export leaves nulls blank and escapes names', () => {
+  const quiet = {
+    ...block(4200, 3100, 62, 0),
+    date: '2026-11-19',
+  };
+  const csv = dailyCsv([quiet], 'USD');
+  assert.equal(csv.includes('$'), false);
+  assert.equal(csv.includes('4,200'), false);
+  assert.equal(csv.includes('reach'), false);
+  const line = csv.trim().split('\n')[1];
+  assert.equal(line, '2026-11-19,42.00,3100,62,0,0.02,0.67,');
+  assert.equal(line.endsWith(','), true);
+
+  const named = entityCsv([{
+    ...block(100, 10, 1, null),
+    name: 'Say "hello", friend\nnext',
+    id: 'ad-1',
+  }], 'USD');
+  assert.match(named, /"Say ""hello"", friend\nnext"/);
+  assert.equal(csvCell('plain'), 'plain');
+  assert.equal(csvCell(null), '');
+  const ads = topAdsCsv([{
+    ...block(250, 100, 5, 1),
+    name: 'Cage, session',
+    id: '23853000000000001',
+    status: 'ACTIVE',
+    format: 'video',
+  }], 'USD');
+  assert.match(ads, /"Cage, session",23853000000000001,ACTIVE,video,2.50,100,5,1,/);
+  assert.equal(ads.trim().split('\n')[1].endsWith(','), false);
+  assert.equal(exportFilename('Austin, TX', '2026-11-19', '2026-11-25', 'daily'), 'austin-tx-2026-11-19-to-2026-11-25-daily.csv');
+});
+
+test('attention flags and portfolio totals follow the reporting rules', () => {
+  assert.equal(CPL_ATTENTION_MULTIPLE, 1.5);
+  const expensive = block(151, 10, 1, 1);
+  const borderline = block(150, 10, 1, 1);
+  assert.equal(expensive.cpl_minor, 151);
+  assert.ok(attentionFlags({
+    linked: true, error: null, summary: expensive, portfolioCpl: 100, recentNoDelivery: false,
+  }).includes('high_cpl'));
+  assert.equal(attentionFlags({
+    linked: true, error: null, summary: borderline, portfolioCpl: 100, recentNoDelivery: false,
+  }).includes('high_cpl'), false);
+  assert.ok(attentionFlags({
+    linked: true, error: null, summary: block(500, 20, 2, 0), portfolioCpl: 100, recentNoDelivery: false,
+  }).includes('spend_no_leads'));
+  assert.equal(attentionFlags({
+    linked: true, error: null, summary: block(500, 20, 2, null), portfolioCpl: 100, recentNoDelivery: false,
+  }).includes('spend_no_leads'), false);
+  assert.deepEqual(attentionFlags({
+    linked: false, error: 'nope', summary: block(500, 20, 2, 0), portfolioCpl: 100, recentNoDelivery: true,
+  }), ['not_linked']);
+  assert.deepEqual(attentionFlags({
+    linked: true, error: 'Meta insights request failed', summary: block(500, 20, 2, 0), portfolioCpl: 100, recentNoDelivery: true,
+  }), ['sync_error']);
+  assert.ok(attentionFlags({
+    linked: true, error: null, summary: block(0, 0, 0, 0), portfolioCpl: 100, recentNoDelivery: true,
+  }).includes('no_recent_delivery'));
+
+  const totals = portfolioTotals([
+    { ...block(100, 10, 1, 1), currency: 'USD', reach: 10 },
+    { ...block(100, 30, 3, 3), currency: 'USD', reach: 20 },
+  ]);
+  assert.equal(totals.reach, null);
+  assert.equal(totals.spend_minor, 200);
+  assert.equal(totals.leads, 4);
+  assert.equal(totals.cpl_minor, 50);
+  assert.notEqual(totals.cpl_minor, ((100 / 1) + (100 / 3)) / 2);
+  assert.equal(totals.impressions, 40);
+  assert.equal(totals.inline_link_clicks, 4);
+  const mixed = portfolioTotals([
+    { ...block(100, 10, 1, 1), currency: 'USD' },
+    { ...block(100, 10, 1, 1), currency: 'EUR' },
+  ]);
+  assert.equal(mixed.spend_minor, null);
+  assert.equal(mixed.cpl_minor, null);
+  assert.equal(mixed.leads, 2);
+  assert.equal(mixed.reach, null);
+
+  const now = new Date('2026-11-26T18:00:00Z');
+  assert.deepEqual(recentDeliveryWindow('America/Chicago', now), { from: '2026-11-20', to: '2026-11-26' });
+  const coverage = { from: '2025-10-26', to: '2026-11-26' };
+  const quietDaily = [point('2026-10-01', 800, 40, 4, 0, 12)];
+  const activeDaily = [
+    point('2026-09-29', 200, 20, 2, 1, 4),
+    point('2026-09-30', 200, 20, 2, 1, 4),
+    point('2026-10-01', 100, 10, 1, 1, 4),
+    point('2026-10-02', 300, 20, 2, 1, 5),
+    point('2026-11-25', 50, 10, 1, 1, 3),
+  ];
+  const built = buildPortfolioRows({
+    now,
+    from: '2026-10-01',
+    to: '2026-10-02',
+    errors: { 'loc-bad': 'Meta insights request failed' },
+    locations: [
+      { id: 'loc-quiet', name: 'Quiet', connection: 'connected' },
+      { id: 'loc-active', name: 'Active', connection: 'connected' },
+      { id: 'loc-open', name: 'Unmapped', connection: 'not_connected' },
+      { id: 'loc-bad', name: 'Broken', connection: 'connected' },
+    ],
+    reports: {
+      'loc-quiet': { mode: 'live', currency: 'USD', timezone: 'America/Chicago', fetched_at: '2026-11-26T18:00:00Z', coverage, daily: quietDaily },
+      'loc-active': { mode: 'live', currency: 'USD', timezone: 'America/Chicago', fetched_at: '2026-11-26T18:05:00Z', coverage, daily: activeDaily },
+      'loc-bad': { mode: 'live', currency: 'USD', timezone: 'America/Chicago', fetched_at: '2026-11-26T18:00:00Z', coverage, daily: activeDaily },
+    },
+  });
+  const quiet = built.rows.find((row) => row.locationId === 'loc-quiet');
+  const active = built.rows.find((row) => row.locationId === 'loc-active');
+  const open = built.rows.find((row) => row.locationId === 'loc-open');
+  const bad = built.rows.find((row) => row.locationId === 'loc-bad');
+  assert.ok(quiet.flags.includes('no_recent_delivery'));
+  assert.ok(quiet.flags.includes('spend_no_leads'));
+  assert.equal(active.flags.includes('no_recent_delivery'), false);
+  assert.equal(active.spend_minor, 400);
+  assert.equal(active.leads, 2);
+  assert.equal(active.cpl_minor, 200);
+  assert.equal(active.deltas.spend, 0);
+  assert.equal(active.deltas.cpl, 0);
+  assert.equal(active.deltas.leads, 0);
+  assert.equal(open.flags.includes('not_linked'), true);
+  assert.equal(open.spend_minor, null);
+  assert.deepEqual(bad.flags, ['sync_error']);
+  assert.equal(bad.spend_minor, null);
+  assert.equal(built.totals.reach, null);
+  assert.equal(built.totals.spend_minor, quiet.spend_minor + active.spend_minor);
+  assert.equal(built.totals.leads, 2);
+  assert.equal(built.portfolioCpl, built.totals.spend_minor / built.totals.leads);
+  assert.equal(built.rows.length, 4);
+});
+
+test('portfolio fetches stay inside the cache when the date filter changes', async () => {
+  const locations = [
+    { id: 'loc-a', connection: 'connected' },
+    { id: 'loc-b', connection: 'connected' },
+    { id: 'loc-c', connection: 'not_connected' },
+  ];
+  const coverage = { from: '2025-10-26', to: '2026-11-26' };
+  const cache = new Map([
+    ['loc-a', { coverage }],
+    ['loc-b', { coverage }],
+  ]);
+  assert.deepEqual(locationsToFetch(locations, cache, { rangeId: 'last_7', from: null, to: null, refresh: false }), []);
+  assert.deepEqual(locationsToFetch(locations, cache, { rangeId: 'last_30', from: null, to: null, refresh: false }), []);
+  assert.deepEqual(
+    locationsToFetch(locations, cache, { rangeId: 'custom', from: '2024-01-01', to: '2026-11-01', refresh: false }),
+    ['loc-a', 'loc-b'],
+  );
+  assert.deepEqual(locationsToFetch([{ id: 'loc-c', connection: 'not_connected' }], new Map(), {
+    rangeId: 'last_7', from: null, to: null, refresh: false,
+  }), []);
+  const last7 = seriesRequestUrl({ locationId: 'loc-a', preview: true, refresh: false, rangeId: 'last_7', from: null, to: null });
+  const last30 = seriesRequestUrl({ locationId: 'loc-a', preview: true, refresh: false, rangeId: 'last_30', from: null, to: null });
+  assert.equal(last7, last30);
+  assert.equal(last7.includes('from='), false);
+
+  let calls = 0;
+  const warm = new Map([
+    ['loc-a', { coverage, daily: [] }],
+    ['loc-b', { coverage, daily: [] }],
+  ]);
+  await loadLocationReports({
+    locations,
+    cache: warm,
+    request: { rangeId: 'last_14', from: null, to: null, refresh: false },
+    fetchReport: async () => {
+      calls += 1;
+      throw new Error('filter change must not call the API');
+    },
+  });
+  await loadLocationReports({
+    locations,
+    cache: warm,
+    request: { rangeId: 'ytd', from: null, to: null, refresh: false },
+    fetchReport: async () => {
+      calls += 1;
+      throw new Error('filter change must not call the API');
+    },
+  });
+  assert.equal(calls, 0);
+
+  let active = 0;
+  let maxActive = 0;
+  const loaded = await mapWithConcurrency(['1', '2', '3', '4', '5', '6'], 4, async (id) => {
+    active += 1;
+    maxActive = Math.max(maxActive, active);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    active -= 1;
+    return id;
+  });
+  assert.equal(maxActive <= 4, true);
+  assert.equal(maxActive > 1, true);
+  assert.deepEqual(loaded, ['1', '2', '3', '4', '5', '6']);
+
+  const cold = new Map();
+  const outcome = await loadLocationReports({
+    locations: [
+      { id: 'ok', connection: 'connected' },
+      { id: 'bad', connection: 'connected' },
+    ],
+    cache: cold,
+    request: { rangeId: 'last_7', from: null, to: null, refresh: false },
+    concurrency: 4,
+    fetchReport: async (id) => {
+      if (id === 'bad') throw new Error('Meta insights request failed');
+      return { location_id: id, coverage, daily: [] };
+    },
+  });
+  assert.equal(outcome.find((row) => row.id === 'bad').error, 'Meta insights request failed');
+  assert.equal(outcome.find((row) => row.id === 'ok').report.location_id, 'ok');
+  assert.equal(cold.has('bad'), false);
+  assert.equal(cold.has('ok'), true);
+});
+
+test('top ads sort by CTR and leave zero-lead ads out of CPL order', () => {
+  const rows = [
+    { id: 'a', name: 'A', spend_minor: 100, impressions: 100, inline_link_clicks: 1, leads: 0, link_ctr: 0.01, cpl_minor: null },
+    { id: 'b', name: 'B', spend_minor: 100, impressions: 100, inline_link_clicks: 5, leads: 2, link_ctr: 0.05, cpl_minor: 50 },
+    { id: 'c', name: 'C', spend_minor: 80, impressions: 100, inline_link_clicks: 2, leads: 1, link_ctr: 0.02, cpl_minor: 80 },
+  ];
+  assert.deepEqual(sortAdSlices(rows, 'cpl').map((row) => row.id), ['b', 'c']);
+  assert.deepEqual(sortAdSlices(rows, 'ctr').map((row) => row.id), ['b', 'c', 'a']);
+  assert.deepEqual(sortAdSlices(rows, 'spend').map((row) => row.id), ['a', 'b', 'c']);
+  const ads = fs.readFileSync(path.resolve(__dirname, '../app/owner/marketing/AdsTab.tsx'), 'utf8');
+  assert.match(ads, /label="Clicks"/);
+  assert.match(ads, /Export daily CSV/);
+  assert.match(ads, /PortfolioSection/);
+  assert.match(ads, /value="ctr"/);
 });
 
 test('date presets end on yesterday in the account timezone', () => {
