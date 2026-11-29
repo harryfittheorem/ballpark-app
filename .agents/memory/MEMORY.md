@@ -23,7 +23,7 @@
 - [CRM channel direction](crm-channel-direction.md) — facility-owned Twilio and Google Workspace/Gmail via UI; real account authorization, routing and outreach remain gated.
 - [CRM theme isolation](crm-theme-isolation.md) — light-theme overrides must survive either global CSS chunk order; preserve the legacy production theme.
 - [CRM implementation scope](crm-design-first.md) — all seven overnight phases are approved in isolated staging; live outreach, real grants, provider activation and cutover remain gated.
-- [Sandbox test port isolation](sandbox-test-ports.md) — middleware-mode Vite tests can register unwanted preview ports unless their WebSocket listener is disabled too.
+- [Sandbox test isolation](sandbox-test-ports.md) — disable test WebSockets and isolate Vite dependency caches; middleware tests can otherwise disrupt the running preview.
 - [Isolated PostgreSQL lifecycle](isolated-postgres-lifecycle.md) — persistent rehearsals need a managed workflow; detached shell readiness may not survive the next tool call.
 - [Enrollment recovery](enrollment-recovery.md) — reserve identity before Auth creation; card setup is not first-invoice payment, and recovery must reuse the original subscription.
 - [Mobile enrollment scope](mobile-enrollment-parity.md) — keep location on screen 2; fix functional compatibility without relocating fields to match the web layout.

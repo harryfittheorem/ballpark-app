@@ -76,7 +76,8 @@ The creator wants a seamless, GoHighLevel-like operating experience, rather than
 
 **How to apply:** Separate manager channel setup from daily messaging, keep reliability queues internal, explain exceptional send states plainly, and design a distinct staff-test contact path without fictional family verification. Preserve consent, STOP, location access and private-athlete-data protections; a usability approval is not permission to remove those controls or expand outreach.
 
-Infinite currently uses GoHighLevel. The creator wants familiar workflows and
+Infinite currently uses GoHighLevel; the creator says its UI is standard, not
+customized. The creator wants familiar workflows and
 pipeline design as well as Conversations, so staff adoption does not require
 learning a different operating model.
 

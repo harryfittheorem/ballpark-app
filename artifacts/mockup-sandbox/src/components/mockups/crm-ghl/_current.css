@@ -1,0 +1,44 @@
+@import url("https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap");
+/* Targeted source selectors from crm.css, inherited experience.css tokens,
+   and shared Card/Input primitives. All selectors are isolated to extraction. */
+.crm-ghl-current{--font-body:"DM Sans",sans-serif;--font-display:Manrope,sans-serif;--crm-bg:#f5f7f4;--crm-panel:#fff;--crm-raised:#edf4ef;--crm-line:#e4e9e5;--crm-gold:#206b55;--crm-muted:#67736c;--crm-cream:#252f2c;color:var(--crm-cream);background:var(--crm-bg);min-height:100dvh;font-family:var(--font-body);color-scheme:light}
+.crm-ghl-current *{box-sizing:border-box}
+.crm-ghl-current .crm-shell{max-width:1600px;margin:0 auto;padding:22px clamp(14px,2.5vw,38px) 48px}
+.crm-ghl-current .crm-heading{display:flex;justify-content:space-between;align-items:flex-end;gap:20px;margin:0 0 20px}
+.crm-ghl-current .crm-heading h1{margin:4px 0 0;font:500 clamp(28px,3vw,40px)/1.05 var(--font-display);letter-spacing:.025em}
+.crm-ghl-current .crm-heading p{color:var(--crm-muted);font-size:13px;margin:8px 0 0}
+.crm-ghl-current .crm-eyebrow,.crm-ghl-current .crm-label{color:var(--crm-muted);font-size:10px;font-weight:700;letter-spacing:.14em;text-transform:uppercase}
+.crm-ghl-current .crm-card{background:linear-gradient(145deg,rgba(255,255,255,.018),transparent 45%),var(--crm-panel);border:1px solid var(--crm-line);border-radius:16px;box-shadow:0 12px 26px -25px #000}
+.crm-ghl-current .crm-btn{min-height:44px;border:1px solid var(--crm-line);border-radius:10px;padding:0 14px;background:#fff;color:var(--crm-cream);font-size:12px;font-weight:650;cursor:pointer}
+.crm-ghl-current .crm-btn.gold{background:var(--crm-gold);border-color:var(--crm-gold);color:#fff}
+.crm-ghl-current .crm-actions{display:flex;flex-wrap:wrap;gap:8px}
+.crm-ghl-current .crm-pill{display:inline-flex;align-items:center;min-height:23px;padding:0 9px;border-radius:99px;background:rgba(241,229,173,.1);color:var(--crm-gold);font-size:10px;white-space:nowrap}
+.crm-ghl-current .crm-pill.soft{background:rgba(255,255,255,.055);color:#c7c1b5}
+.crm-ghl-current .crm-thread-meta{display:flex;align-items:center;justify-content:space-between;gap:8px;color:var(--crm-muted);font-size:10px}
+.crm-ghl-current .crm-section-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:15px}
+.crm-ghl-current .crm-section-head h2{margin:0;font:500 21px var(--font-display);letter-spacing:.03em}
+.crm-ghl-current .crm-pipeline{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:13px;align-items:start}
+.crm-ghl-current .crm-stage{padding:14px;min-height:190px}
+.crm-ghl-current .crm-stage-title{display:flex;justify-content:space-between;align-items:center;padding:3px 2px 13px}
+.crm-ghl-current .crm-stage-title h2{margin:0;font:500 19px var(--font-display)}
+.crm-ghl-current .crm-deal{padding:14px;margin-bottom:9px;cursor:pointer;transition:transform .16s ease,border-color .16s ease}
+.crm-ghl-current .crm-deal:hover{transform:translateY(-2px);border-color:rgba(241,229,173,.4)}
+.crm-ghl-current .crm-deal strong{font-size:13px}
+.crm-ghl-current .crm-deal p{margin:5px 0 12px;color:var(--crm-muted);font-size:11px}
+.crm-ghl-current .crm-workflow-grid{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(290px,.8fr);gap:14px}
+.crm-ghl-current .crm-workflow-body{padding:20px}
+.crm-ghl-current .crm-flowline{display:grid;grid-template-columns:32px 1fr;gap:12px;position:relative;padding-bottom:23px}
+.crm-ghl-current .crm-flowline:not(:last-child):before{content:"";position:absolute;top:29px;bottom:0;left:15px;width:1px;background:rgba(241,229,173,.25)}
+.crm-ghl-current .crm-flow-icon{display:grid;place-items:center;width:31px;height:31px;border:1px solid rgba(241,229,173,.35);border-radius:50%;color:var(--crm-gold);font-size:11px;background:var(--crm-panel);z-index:1}
+.crm-ghl-current .crm-flowline strong{font-size:13px}
+.crm-ghl-current .crm-flowline p{color:var(--crm-muted);font-size:11px;margin:5px 0 0;line-height:1.45}
+.crm-ghl-current .crm-history{border-top:1px solid var(--crm-line);margin-top:17px;padding-top:15px}
+.crm-ghl-current .crm-history-item{display:flex;justify-content:space-between;gap:10px;padding:8px 0;color:var(--crm-muted);font-size:11px}
+.crm-ghl-current .crm-empty{padding:36px 18px;text-align:center;color:var(--crm-muted)}
+.crm-ghl-current .bg-darker{background:#1c1b1a;border:1px solid rgba(241,229,173,.2);border-radius:24px;box-shadow:0 8px 24px -12px #0008}
+.crm-ghl-current .p-4{padding:16px}.crm-ghl-current .p-6{padding:24px}
+.crm-ghl-current .source-field{display:grid;gap:6px;font-size:11px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:#b8a268}
+.crm-ghl-current .source-field :is(input,textarea,select){width:100%;border-radius:12px;border:1px solid rgba(241,229,173,.2);background:#0f0e0ecc;padding:10px 14px;color:#fdfbf2;font:13px/1.5 var(--font-body);letter-spacing:normal;text-transform:none}
+.crm-ghl-current .source-caption{font:600 10px var(--font-body);letter-spacing:.12em;color:var(--crm-muted);margin-bottom:25px}
+.crm-ghl-current .source-notice{padding:12px;background:#e9f3ed;color:#206b55;font-size:12px}
+@media(max-width:760px){.crm-ghl-current .crm-pipeline,.crm-ghl-current .crm-workflow-grid{grid-template-columns:1fr}}

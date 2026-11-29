@@ -8,3 +8,9 @@ In-process Vite test servers should not open WebSocket listeners, even when runn
 **Why:** In this environment a test-only WebSocket listener was automatically registered as a persistent preview-port mapping. Disabling hot reload alone did not prevent the listener.
 
 **How to apply:** Disable the WebSocket server as well for component-only test harnesses, close the test server after the run and check for unintended port-configuration changes. Keep the managed preview workflow separate from the test harness.
+
+Component test servers must also use a separate dependency cache from the running preview and avoid automatic whole-sandbox dependency discovery.
+
+**Why:** A middleware-mode component check with a different Vite configuration replaced the preview's dependency cache, leaving otherwise working pages blank with `504 Outdated Optimize Dep`. Automatic discovery also scanned unrelated historical mockups.
+
+**How to apply:** Give each test harness an isolated ignored cache directory and disable automatic dependency discovery when loading only specified components. Do not run a second differently configured Vite server against the preview's cache.
