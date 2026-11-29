@@ -1,4 +1,4 @@
-export type CRMView = 'overview' | 'inbox' | 'pipeline' | 'workflows' | 'contacts' | 'journeys' | 'audiences' | 'reports' | 'recovery' | 'rollout' | 'settings' | 'conversation-tools';
+export type CRMView = 'overview' | 'inbox' | 'pipeline' | 'workflows' | 'contacts' | 'journeys' | 'audiences' | 'reports' | 'recovery' | 'rollout' | 'settings' | 'conversation-tools' | 'calendars';
 export type CRMEvent = { id: string; kind: string; author: string; body: string; status: string; at: string; simulated: boolean };
 export type CRMThread = {
   id: string; parent: string; athlete: string; age: number; phone: string;

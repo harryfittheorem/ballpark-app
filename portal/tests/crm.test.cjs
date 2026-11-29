@@ -8,7 +8,7 @@ const ts = require('typescript');
 require.extensions['.ts'] = (module, filename) => module._compile(ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
 }).outputText, filename);
-const { localSQL, literal, fixtureLocation:L, fixtureTenant:T } = require('../lib/crm/local.ts');
+const { localSQL, literal, fixtureLocation:L, fixtureTenant:T, rehearsalBase } = require('../lib/crm/local.ts');
 const { makeCRMHandlers } = require('../lib/crm/http.ts');
 const { processProviderRequest, twilioSignature, syntheticInbound, syntheticReceipt } = require('../lib/crm/provider.ts');
 const { runAssistant, TransientModelError } = require('../lib/crm/engine.ts');
@@ -79,7 +79,7 @@ test('staff CRM application handlers and PostgreSQL transactional acceptance',as
   const url='https://crm.synthetic.invalid/api/crm/provider?preview=1';
   const invalid=new Request(url,{method:'POST',body:new URLSearchParams({AccountSid:'AC_SYNTH_CLEARWATER',From:'+15005550102',To:'+15005550006',Body:'Hello',MessageSid:'bad'})});
   assert.equal((await processProviderRequest(invalid,true)).status,403);
-  const secret=fs.readFileSync(path.resolve(__dirname,'../../generated-artifacts/crm-preview/signing-key'),'utf8');
+  const secret=fs.readFileSync(path.join(rehearsalBase,'signing-key'),'utf8');
   const form=new URLSearchParams({AccountSid:'AC_SYNTH_CLEARWATER',From:'+15005550102',To:'+15005550007',Body:'Hello',MessageSid:'wrong'});
   assert.equal((await processProviderRequest(new Request(url,{method:'POST',body:form,headers:{'x-twilio-signature':twilioSignature(url,form,secret)}}),true)).status,403);
   await expectFailure('consent',{text:'A new reply is not re-opt-in'},/STOP/,B);
@@ -90,7 +90,7 @@ test('staff CRM application handlers and PostgreSQL transactional acceptance',as
   assert.equal(await localSQL(`SELECT count(*) FROM crm_outbox WHERE thread_id='${B}' AND status='suppressed' AND reason='STOP suppression';`),1);
   await patch(B,{hold:null,consent:false,verified:false});
   await act('send',{text:'Ambiguous'},B);await act('dispatch',{},B);
-  assert.equal(await localSQL(`SELECT count(*) FROM crm_outbox WHERE thread_id='${B}' AND reason='Guardian unresolved';`),1);
+  assert.equal(await localSQL(`SELECT count(*) FROM crm_outbox WHERE thread_id='${B}' AND reason='Contact details need review';`),1);
   await patch(B,{verified:true});await act('send',{text:'Missing permission'},B);await act('dispatch',{},B);
   assert.equal(await localSQL(`SELECT count(*) FROM crm_outbox WHERE thread_id='${B}' AND reason='Missing SMS inquiry consent';`),1);
   await patch(B,{consent:true});

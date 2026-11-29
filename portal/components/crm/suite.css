@@ -12,6 +12,15 @@
   font-family: var(--font-body), Inter, sans-serif;
   min-width: 0;
 }
+/* Staging has the reviewed light theme even when suite.css loads last.
+   Preserve the legacy production CRM's palette outside this exact scope. */
+.clubhouse-crm.crm-integrated .clubhouse-suite {
+ --suite-bg:#f5f7f4;--suite-panel:#fff;--suite-raised:#edf4ef;--suite-line:#dfe7e1;
+ --suite-gold:#206b55;--suite-cream:#252f2c;--suite-muted:#66756b;--suite-danger:#975842;
+ color:#252f2c;
+}
+.clubhouse-crm.crm-integrated .clubhouse-suite :is(.suite-field input,.suite-field select,.suite-field textarea,.suite-search,.suite-btn) { background:#fff;color:#33443a;border-color:#dfe7e1;color-scheme:light; }
+.clubhouse-crm.crm-integrated .clubhouse-suite .suite-btn.primary { background:#206b55;color:white;border-color:#206b55; }
 .suite-wrap { display:grid; gap:15px; }
 .suite-head { display:flex; justify-content:space-between; align-items:flex-end; gap:16px; }
 .suite-head h2 { font:500 clamp(25px,2.4vw,34px)/1.08 var(--font-display),Oswald,sans-serif; letter-spacing:.025em; margin:4px 0 0; }

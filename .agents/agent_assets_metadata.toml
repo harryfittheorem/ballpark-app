@@ -396,3 +396,59 @@ mtime_ms = 1795664557312
 storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/5f494e23-1b07-4310-b01e-20056f1ef91b/7faf7e09-36d9-48a1-98db-93e0d16c3790"
 storage_version_token = "1795666100143817"
 content_type = "image/png"
+
+[[outputs]]
+id = "o_JuN5BfAr-I88wHHIoOe"
+uri = "file://generated-artifacts/crm-release/lead-calendars-release-review.html"
+type = "html"
+title = "Lead calendars and CRM release review"
+description = "Calendar implementation, acceptance matrix, 135 automated test results, browser evidence, fixes and remaining provider release blockers. No merge or publishing performed."
+logical_id = "7ec48cac-9f13-4fec-93b0-fd6b2c6274d6"
+content_hash = "sha256:cd8a00678f98026f42c860cad23225ddd9079fe90c7a8d566e9166368c228742"
+size = 23961
+mtime_ms = 1795984830646
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/7ec48cac-9f13-4fec-93b0-fd6b2c6274d6/0061ade5-aa4d-4a13-b76c-675e7183361e"
+storage_version_token = "1795984831395068"
+content_type = "text/html"
+
+[[outputs]]
+id = "OFs6cpLDH7iK3Ih45DRKS"
+uri = "file://generated-artifacts/crm-release/staff-only-provider-test-scope.html"
+type = "html"
+title = "Staff-only provider test scope"
+description = "Three separately approved phases, exact safety boundaries, accepted checks that need no repeat, and the corrected CRM release report."
+logical_id = "11f21e80-88ca-4a96-af1b-edc1bd492d4b"
+content_hash = "sha256:3b0e3839b17b933eacbd0d3ed3651c52d5cadc2f10876ca6176614443e51a4fb"
+size = 34987
+mtime_ms = 1795985295227
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/11f21e80-88ca-4a96-af1b-edc1bd492d4b/9c0c1d5c-acef-42df-b5f9-f82ee8f2fcab"
+storage_version_token = "1795985295841875"
+content_type = "text/html"
+
+[[outputs]]
+id = "FXl9_t-AwfuL2ml8TyOpA"
+uri = "file://generated-artifacts/crm-release/provider-preflight-review.html"
+type = "html"
+title = "Read-only provider preflight results"
+description = "Current staging setup, active-pilot stopping guard, held-message counts, distinct saved channel policies and remaining acceptance gaps. No provider requests or settings changes were made."
+logical_id = "56c98bff-d237-4860-846f-5fbe22f6a537"
+content_hash = "sha256:2c4d91e7ed830c46a61f9f8de92eb486b28147a6c2c305f4b9a3ff2b84521568"
+size = 42744
+mtime_ms = 1795985972664
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/56c98bff-d237-4860-846f-5fbe22f6a537/0f649483-af94-4e5c-80e3-6720c795abe0"
+storage_version_token = "1795985973405894"
+content_type = "text/html"
+
+[[outputs]]
+id = "Cn7sk925yD2ZM2gfHXKEO"
+uri = "file://generated-artifacts/crm-release/provider-preflight-final.html"
+type = "html"
+title = "Completed read-only preflight — final findings"
+description = "Two read-only Twilio checks passed; callback compatibility, Gmail refresh and Meta access remain unresolved. Existing pilot, routes, grants and messages were preserved."
+logical_id = "e740c06c-dc5d-4cb1-aed7-a70857a23836"
+content_hash = "sha256:74a212bfde7ddc0a231be2d7ef28565c231c4f2f796ac4fb96013217354775f4"
+size = 43909
+mtime_ms = 1795986118653
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/e740c06c-dc5d-4cb1-aed7-a70857a23836/931ed3d9-de86-4f18-a917-44737e154d36"
+storage_version_token = "1795986118973568"
+content_type = "text/html"

@@ -29,12 +29,15 @@ action('send','upgrade-legacy-uncertain',text='Synthetic historical uncertain se
 preview.sql("UPDATE crm_outbox SET status='unknown',reason='Synthetic pre-upgrade uncertain outcome' WHERE logical_key='upgrade-legacy-uncertain';")
 evidence_sql=f"""SELECT jsonb_build_object(
  'threads',(SELECT jsonb_agg(jsonb_build_object('id',id,'phone',phone,'data',data) ORDER BY id) FROM crm_threads),
- 'bookings',(SELECT jsonb_agg(to_jsonb(b) ORDER BY id) FROM bookings b),
- 'outbox',(SELECT jsonb_agg(to_jsonb(o) ORDER BY id) FROM crm_outbox o),
+ -- Ignore the additive nullable adapter reference, not any reservation values.
+ 'bookings',(SELECT jsonb_agg(to_jsonb(b)-'lead_appointment_id' ORDER BY id) FROM bookings b),
+ 'outbox',(SELECT jsonb_agg(to_jsonb(o)-'scheduled_at' ORDER BY id) FROM crm_outbox o),
  'actions',(SELECT jsonb_agg(to_jsonb(a) ORDER BY key) FROM crm_actions a));"""
 before=json.loads(preview.sql(evidence_sql))
 subprocess.run(['python','scripts/crm-preview.py'],cwd=ROOT,env={k:v for k,v in os.environ.items() if k!='CRM_REHEARSAL_BASELINE_ONLY'},check=True,capture_output=True)
 after=json.loads(preview.sql(evidence_sql))
+assert preview.sql("SELECT count(*) FROM bookings WHERE lead_appointment_id IS NOT NULL;").strip()=='0'
+assert preview.sql("SELECT count(*) FROM crm_outbox WHERE scheduled_at IS NOT NULL;").strip()=='0'
 assert before==after,'Upgrade modified legacy history, native bookings, outbox or idempotency ledger'
 action('book','upgrade-legacy-booking',slot_id=slot)  # original identity replays
 assert preview.sql('SELECT count(*) FROM bookings;').strip()=='1','Replaying an existing booking duplicated it'

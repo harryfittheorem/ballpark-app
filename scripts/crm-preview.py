@@ -102,6 +102,12 @@ def start():
         ('20261128000000_crm_contact_experience.sql', "to_regprocedure('public.crm_contact_experience_version()')"),
         ('20261129000000_crm_contacts_lists.sql', "to_regprocedure('public.crm_contacts_snapshot(uuid)')"),
         ('20261129000001_crm_contact_smart_lists.sql', "to_regprocedure('public.crm_contacts_smart_lists_version()')"),
+        ('20261129000002_crm_lead_calendars.sql', "to_regclass('public.crm_lead_calendars')"),
+        ('20261129000003_crm_calendar_staff_reschedule.sql', "to_regprocedure('public.crm_calendar_reschedule(uuid,uuid,timestamptz,uuid)')"),
+        ('20261129000004_crm_lead_cancellation_contract.sql', "to_regprocedure('public.crm_lead_execute_reservation(text,jsonb,text)')"),
+        ('20261129000005_crm_lead_resource_buffers.sql', "to_regprocedure('public.is_scheduling_resource_free_without_lead_buffers(uuid,uuid,text,timestamptz,timestamptz,uuid,uuid)')"),
+        ('20261129000006_crm_calendar_configuration_lock.sql', "obj_description('public.crm_lead_execute(text,jsonb,text)'::regprocedure,'pg_proc')"),
+        ('20261129000007_crm_lead_management_duration.sql', "obj_description('public.crm_lead_summary(uuid)'::regprocedure,'pg_proc')"),
     ]:
         if marker is None or sql(f"SELECT {marker} IS NOT NULL;").strip() == 'f':
             sql((ROOT/'supabase/migrations'/name).read_text())

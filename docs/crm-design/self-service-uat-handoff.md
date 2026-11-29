@@ -77,6 +77,30 @@ The workspace exposes **ten tabs** covering these seven implementation phases; p
 
 **Latest Twilio acceptance update — November 28:** The UI-authorized account passed a fresh read-only Twilio inspection: active Full account, two SMS/voice-capable numbers, and no application/trunk override. No sender is bound; pilot readiness is disconnected and dispatch is paused. The account display name differs from the earlier intended account name, so the operator must confirm the account, dedicated sender and two approved staff handsets before routing changes. No real Twilio SMS, call, routing change or number purchase was performed. This account inspection is not SMS/voice acceptance. Real staff-only Gmail acceptance is recorded above; customer outreach remains outside scope.
 
+**Subsequent account-choice reconciliation:** The creator explicitly selected
+**FITT Coaching**, superseding the earlier intended account name. That account
+choice does not need to be repeated. It does not establish a dedicated sender,
+staff handset approval, current route-change authorization or real SMS/voice
+delivery. No fresh provider inspection was performed during this reconciliation.
+The proposed remaining scope is in `staff-only-provider-test-scope.md`; it also
+credits the later Gmail duplicate-sync/threading passes rather than treating the
+older outstanding lists as current.
+
+**Read-only local preflight — November 29:** Authenticated current metadata
+shows FITT Coaching already routed/bound, two distinct staff recipients and an
+active, unpaused pilot. This supersedes the older disconnected snapshot above;
+it does not prove live SMS/call/STOP acceptance. Two outbox records are held
+without an attempt timestamp or provider ID, and one inbound receipt exists.
+The saved text/voice policy is 09:00–18:00 / 5; Gmail remains 09:00–18:00 / 3.
+No settings were changed. After an initial active-state guard stop, the existing
+inspection adapter completed two enforced GET-only Twilio requests, both HTTP
+200. FITT Coaching is active/Full with two SMS/voice-capable numbers and no
+application/trunk override. Neither combined SMS/voice callback configuration
+matches this task workspace's expected callback; review the intended target
+without automatically rerouting working traffic. See
+`provider-preflight-results.md` for evidence, the Gmail exact-thread refresh
+limitation and the next approval boundary.
+
 ### Browser notes
 
 The manager signed in through the staging login form; the real connections GET succeeded, returned safe metadata and eligible operators, and showed Gmail/Meta/model as blocked. Browser-only POST doubles verified authorization/inventory rendering, credential clearing, confirmations, bind-paused behavior and no automatic start. All ten tabs could be activated at a 390px phone width; desktop and phone had no page-wide horizontal overflow. This is responsive web evidence, not native iOS/Android evidence.

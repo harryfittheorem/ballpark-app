@@ -5,6 +5,12 @@ description: Creator's requested GHL-style calendar capabilities for leads, sepa
 
 Support multiple configurable lead appointment calendars, including assessment and reassessment types. Staff need personal calendars and shared calendars assigned to users, configurable appointment availability, and booking links that prospects can use themselves.
 
+Shared calendars assign one available coach from the pool, not every assigned coach.
+
+**Why:** The creator approved this behavior with the three-screen lead calendar prototype before implementation.
+
+**How to apply:** Preserve single-host assignment when extending shared calendars; do not reinterpret a pool as a multi-host meeting.
+
 Keep member calendar access and booking behind login. Leads must be able to schedule lead appointments without logging in or creating an account.
 
 **Why:** The creator explicitly asked to preserve member login while allowing leads to schedule without login.

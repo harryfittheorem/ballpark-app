@@ -13,6 +13,7 @@ import CRMInboxExperience from "./CRMInboxExperience";
 import CRMPilotPanel from "./CRMPilotPanel";
 import CRMGmailPanel from "./CRMGmailPanel";
 import CRMSuitePanel from "./CRMSuitePanel";
+import CRMLeadCalendars from "./CRMLeadCalendars";
 import type { SuiteView } from "@/lib/crm/suite-types";
 
 type LocationOption = { id: string; name: string };
@@ -23,6 +24,7 @@ const VIEWS: { id: CRMView; label: string }[] = [
   { id: "pipeline", label: "Pipeline" },
   { id: "workflows", label: "Workflows" },
   { id: "contacts", label: "Contacts" },
+  { id: "calendars", label: "Calendars" },
   { id: "journeys", label: "Journey builder" },
   { id: "audiences", label: "Tags & audiences" },
   { id: "reports", label: "Reports" },
@@ -264,7 +266,7 @@ export default function CRMWorkspace({ preview = false, initialLocation, initial
       {!preview && locationId && <CRMPilotPanel locationId={locationId} preview={preview} />}
       {!preview && locationId && view === "contacts" && <CRMGmailPanel locationId={locationId} preview={preview} />}
       <nav className="crm-nav" aria-label="CRM sections">
-        {!preview ? VIEWS.filter(item => item.id !== "settings").map(item => <button key={item.id} aria-current={view === item.id ? "page" : undefined} onClick={() => { setView(item.id); setMobileThread(false); }}>{item.label}</button>) : <>
+        {!preview ? VIEWS.filter(item => item.id !== "settings" && item.id !== "calendars").map(item => <button key={item.id} aria-current={view === item.id ? "page" : undefined} onClick={() => { setView(item.id); setMobileThread(false); }}>{item.label}</button>) : <>
         {(["inbox","contacts","pipeline","workflows","settings"] as const).map(id => {
           const item = VIEWS.find(v => v.id === id)!;
           const Icon = id === "inbox" ? MessageCircle : id === "contacts" ? Users : id === "pipeline" ? Layers3 : id === "workflows" ? GitBranch : Settings2;
@@ -283,6 +285,7 @@ export default function CRMWorkspace({ preview = false, initialLocation, initial
       </section>}
       {loadError && <div className="crm-error" role="alert" style={{ marginBottom: 14 }}>Latest refresh failed: {loadError} <button className="crm-btn quiet" onClick={() => void reload()}>Retry</button></div>}
       {actionFeedback}
+      {preview && view === "calendars" && locationId && <CRMLeadCalendars key={locationId} locationId={locationId} onOpenThread={openThread}/>}
       {state && (['contacts','journeys','audiences','reports','recovery','rollout'] as string[]).includes(view) &&
         <CRMSuitePanel key={`${actorId}:${locationId}:${view}`} view={view as SuiteView} experience={preview && view === "contacts" ? "contacts" : undefined} locationId={locationId} preview={preview} state={state}
           actorId={actorId} grantedLocations={locations} onOpenThread={openThread} onRefresh={()=>void reload()}/>}
