@@ -5,6 +5,8 @@ import { brand, fonts } from '@/lib/ownerBrandTokens';
 import { PageHeader, SectionHeader, OCard, Chip } from '@/components/owner/ui';
 import { Megaphone, Calendar, ExternalLink, BookOpen } from 'lucide-react';
 import { AdsTab } from './AdsTab';
+import { ReportRangePicker } from './ReportRangePicker';
+import { useReportRange } from './useReportRange';
 
 type Tab = 'calendar' | 'ads' | 'resources';
 
@@ -92,6 +94,7 @@ function ResourcesTab() {
 
 export function MarketingContent({ preview = false }: { preview?: boolean }) {
   const [tab, setTab] = useState<Tab>('calendar');
+  const range = useReportRange();
 
   const tabs: Array<{ key: Tab; label: string; icon: React.ReactNode }> = [
     { key: 'calendar', label: 'Calendar', icon: <Calendar size={13} /> },
@@ -104,6 +107,7 @@ export function MarketingContent({ preview = false }: { preview?: boolean }) {
       <PageHeader title="Marketing" subtitle="Corporate campaigns, ad performance, and brand resources" />
 
       <div style={{ padding: '0 24px 24px' }}>
+        <ReportRangePicker rangeId={range.rangeId} from={range.from} to={range.to} onChange={range.setRange} />
         {/* Tab strip */}
         <div style={{ display: 'flex', gap: 8, marginBottom: 24 }}>
           {tabs.map(t => (
@@ -126,7 +130,7 @@ export function MarketingContent({ preview = false }: { preview?: boolean }) {
         </div>
 
         {tab === 'calendar' && <CalendarTab />}
-        {tab === 'ads' && <AdsTab preview={preview} />}
+        {tab === 'ads' && <AdsTab preview={preview} rangeId={range.rangeId} customFrom={range.from} customTo={range.to} />}
         {tab === 'resources' && <ResourcesTab />}
       </div>
     </div>

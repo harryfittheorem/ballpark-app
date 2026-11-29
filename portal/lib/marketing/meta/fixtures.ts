@@ -8,6 +8,7 @@ import {
   ATTRIBUTION_LABEL,
   ATTRIBUTION_WINDOWS,
   SAMPLE_LABEL,
+  type CampaignDailyPoint,
   type EntityLevel,
   type EntityRow,
   type MarketingLocation,
@@ -288,6 +289,7 @@ export function fixtureResponse(input: {
       ? tree.adsets.filter((row) => row.parent_id === input.parent)
       : tree.campaigns;
   const lastComplete = yesterdayInTimeZone(FIXTURE_TIMEZONE, now);
+  const summary = input.level === 'campaign' ? tree.summary : null;
   return {
     mode: 'sample',
     location_id: locationId,
@@ -306,7 +308,10 @@ export function fixtureResponse(input: {
     attribution: [...ATTRIBUTION_WINDOWS],
     attribution_label: ATTRIBUTION_LABEL,
     graph_version: null,
-    summary: input.level === 'campaign' ? tree.summary : null,
+    coverage: { from: input.from, to: input.to },
+    campaign_daily: input.level === 'campaign' ? campaignDailyFrom(tree.daily) : [],
+    reach_window: summary ? { from: input.from, to: input.to, reach: summary.reach } : null,
+    summary,
     daily: input.level === 'campaign' ? tree.daily : [],
     entities,
     entity_level: input.level,
@@ -314,6 +319,27 @@ export function fixtureResponse(input: {
     shared_account: false,
     note: SAMPLE_LABEL,
   };
+}
+
+function splitCount(total: number | null, firstShare: number): [number | null, number | null] {
+  if (total === null) return [null, null];
+  const first = Math.round(total * firstShare);
+  return [first, total - first];
+}
+
+function campaignDailyFrom(daily: Array<MetricBlock & { date: string }>): CampaignDailyPoint[] {
+  const rows: CampaignDailyPoint[] = [];
+  for (const day of daily) {
+    const [spendA, spendB] = splitCount(day.spend_minor, 0.6);
+    const [imprA, imprB] = splitCount(day.impressions, 0.6);
+    const [clicksA, clicksB] = splitCount(day.inline_link_clicks, 0.6);
+    const [leadsA, leadsB] = splitCount(day.leads, 0.6);
+    rows.push(
+      { date: day.date, id: '23851000000000001', name: 'Evaluation bookings', spend_minor: spendA, impressions: imprA, inline_link_clicks: clicksA, leads: leadsA },
+      { date: day.date, id: '23851000000000002', name: 'Summer skills', spend_minor: spendB, impressions: imprB, inline_link_clicks: clicksB, leads: leadsB },
+    );
+  }
+  return rows;
 }
 
 /** Exposed for the reach test: daily reach summed across the canonical week. */

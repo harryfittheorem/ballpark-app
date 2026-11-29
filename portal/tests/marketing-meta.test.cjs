@@ -30,7 +30,8 @@ const { graphGetAll, metaGraphFetch, RETRYABLE_META_CODES } = require('../lib/ma
 const { parseInsightRow, buildAccountReport, extractLeads, toMetricBlock } = require('../lib/marketing/meta/insights.ts');
 const { parseAdAccountMap, accountForLocation, connectionForAccount, reportingMode } = require('../lib/marketing/accounts.ts');
 const { fixtureResponse, canonicalDailyReachSum } = require('../lib/marketing/meta/fixtures.ts');
-const { toMinorUnits, ratioFromSums, resolveWindow } = require('../lib/marketing/metrics.ts');
+const { toMinorUnits, ratioFromSums, resolveWindow, resolveReportRange, coverageWindow, needsSeriesFetch, isNoDelivery, formatCpl } = require('../lib/marketing/metrics.ts');
+const { aggregateDailyRows, viewForRange, loadMarketingSeries } = require('../lib/marketing/series.ts');
 
 const TOKEN = 'super-secret-token-value';
 let envChain = Promise.resolve();
@@ -104,7 +105,7 @@ test('retryable Meta codes include the ads throttles', () => {
   for (const code of [4, 17, 613, 80004]) assert.equal(RETRYABLE_META_CODES.has(code), true);
 });
 
-test('a missing lead action is null, and conversions are not a fallback', () => {
+test('a delivered row with no lead action is 0, and conversions are not a fallback', () => {
   const missing = parseInsightRow({
     spend: '10.00',
     account_currency: 'USD',
@@ -113,7 +114,10 @@ test('a missing lead action is null, and conversions are not a fallback', () => 
     conversions: '9',
     actions: [{ action_type: 'offsite_conversion.fb_pixel_lead', value: '4' }],
   }, 'account');
-  assert.equal(missing.leads, null);
+  assert.equal(missing.leads, 0);
+  assert.equal(toMetricBlock(missing).cpl_minor, null);
+  const unread = parseInsightRow({ conversions: '9', actions: [{ action_type: 'link_click', value: 'nope' }] }, 'account');
+  assert.equal(unread.leads, null);
   assert.equal(extractLeads([{ action_type: 'purchase', value: '3' }]), null);
 
   const both = parseInsightRow({
@@ -261,6 +265,114 @@ test('fixture week keeps currency, recomputes ratios, and does not sum reach', (
   assert.notEqual(entityReach, report.summary.reach);
   assert.equal(report.locations[0].connection, 'sample');
   assert.equal(report.note, 'Sample data, not provider-verified');
+});
+
+test('a zero-lead day does not blank the fallback period total', () => {
+  const withLead = parseInsightRow({
+    date_start: '2026-11-01', spend: '10.00', impressions: '100', inline_link_clicks: '4', account_currency: 'USD',
+    actions: [{ action_type: 'lead', value: '2' }],
+  }, 'account');
+  const zeroLead = parseInsightRow({
+    date_start: '2026-11-02', spend: '5.00', impressions: '40', inline_link_clicks: '1', account_currency: 'USD',
+  }, 'account');
+  assert.equal(zeroLead.leads, 0);
+  const report = buildAccountReport({
+    daily: [withLead, zeroLead], aggregate: [], campaigns: [],
+    dailyIncomplete: false, aggregateIncomplete: false, campaignsIncomplete: false,
+  });
+  assert.equal(report.summary.leads, 2);
+  assert.equal(report.summary.spend_minor, 1500);
+  assert.equal(formatCpl(report.summary.spend_minor, 0, 'USD'), '\u2014');
+});
+
+test('no delivery is spend 0 and impressions 0, including an empty result', () => {
+  const empty = buildAccountReport({
+    daily: [], aggregate: [], campaigns: [],
+    dailyIncomplete: false, aggregateIncomplete: false, campaignsIncomplete: false,
+  });
+  assert.equal(isNoDelivery(empty.summary), true);
+  const quiet = parseInsightRow({ spend: '0.00', impressions: '0', account_currency: 'USD' }, 'account');
+  const report = buildAccountReport({
+    daily: [quiet], aggregate: [quiet], campaigns: [],
+    dailyIncomplete: false, aggregateIncomplete: false, campaignsIncomplete: false,
+  });
+  assert.equal(report.summary.spend_minor, 0);
+  assert.equal(report.summary.impressions, 0);
+  assert.equal(report.summary.leads, 0);
+  assert.equal(isNoDelivery(report.summary), true);
+  assert.equal(isNoDelivery({ spend_minor: null, impressions: null }), false);
+});
+
+test('reporting presets end yesterday except today and to-date ranges', () => {
+  const chicago = new Date('2026-11-26T18:00:00Z');
+  const last7 = resolveReportRange('last_7', 'America/Chicago', chicago);
+  assert.equal(last7.from, '2026-11-19');
+  assert.equal(last7.to, '2026-11-25');
+  assert.equal(last7.partial, false);
+  const last30 = resolveReportRange('last_30', 'America/Chicago', chicago);
+  assert.equal(last30.to, '2026-11-25');
+  assert.equal(last30.from, '2026-10-27');
+  const monthStart = new Date('2026-03-01T06:30:00Z');
+  const mtd = resolveReportRange('mtd', 'America/Chicago', monthStart);
+  assert.equal(mtd.from, '2026-03-01');
+  assert.equal(mtd.to, '2026-03-01');
+  assert.equal(mtd.partial, true);
+  const edge = new Date('2026-03-01T05:30:00Z');
+  const chicagoYesterday = resolveReportRange('yesterday', 'America/Chicago', edge);
+  const utcYesterday = resolveReportRange('yesterday', 'UTC', edge);
+  assert.equal(chicagoYesterday.from, '2026-02-27');
+  assert.equal(utcYesterday.from, '2026-02-28');
+  const lastMonth = resolveReportRange('last_month', 'America/Chicago', monthStart);
+  assert.equal(lastMonth.from, '2026-02-01');
+  assert.equal(lastMonth.to, '2026-02-28');
+  assert.equal(lastMonth.partial, false);
+  const qtd = resolveReportRange('qtd', 'UTC', monthStart);
+  assert.equal(qtd.from, '2026-01-01');
+  assert.equal(qtd.partial, true);
+  const ytd = resolveReportRange('ytd', 'UTC', monthStart);
+  assert.equal(ytd.from, '2026-01-01');
+  assert.equal(ytd.to, '2026-03-01');
+  const covered = coverageWindow('America/Chicago', chicago);
+  assert.equal(covered.to, '2026-11-26');
+  assert.equal(covered.from, '2025-10-26');
+});
+
+test('daily rows aggregate to the account total and presets do not refetch', async () => {
+  const daily = [
+    { date: '2026-11-01', spend_minor: 1000, impressions: 100, inline_link_clicks: 10, leads: 2, reach: 80, frequency: null, link_ctr: null, cpc_minor: null, cpl_minor: null },
+    { date: '2026-11-02', spend_minor: 500, impressions: 40, inline_link_clicks: 0, leads: 0, reach: 30, frequency: null, link_ctr: null, cpc_minor: null, cpl_minor: null },
+  ];
+  const summed = aggregateDailyRows(daily, '2026-11-01', '2026-11-02');
+  assert.equal(summed.spend_minor, 1500);
+  assert.equal(summed.impressions, 140);
+  assert.equal(summed.inline_link_clicks, 10);
+  assert.equal(summed.leads, 2);
+  assert.equal(summed.link_ctr, 10 / 140);
+  assert.equal(summed.reach, null);
+  const series = {
+    daily,
+    campaign_daily: [],
+    reach_window: { from: '2026-11-01', to: '2026-11-02', reach: 90 },
+  };
+  const matched = viewForRange(series, '2026-11-01', '2026-11-02');
+  assert.equal(matched.reachAvailable, true);
+  assert.equal(matched.summary.reach, 90);
+  assert.notEqual(matched.summary.reach, 110);
+  const sliced = viewForRange(series, '2026-11-01', '2026-11-01');
+  assert.equal(sliced.reachAvailable, false);
+  assert.equal(sliced.summary.reach, null);
+  assert.equal(needsSeriesFetch({ from: '2025-10-26', to: '2026-11-26' }, { rangeId: 'last_30', from: null, to: null, refresh: false }), false);
+  assert.equal(needsSeriesFetch({ from: '2025-10-26', to: '2026-11-26' }, { rangeId: 'custom', from: '2024-01-01', to: '2026-11-26', refresh: false }), true);
+
+  let calls = 0;
+  const payload = { ...series, error: undefined };
+  await loadMarketingSeries(async () => {
+    calls += 1;
+    return { ok: true, json: async () => payload };
+  }, '/api/owner/marketing/meta');
+  viewForRange(series, '2026-11-01', '2026-11-01');
+  viewForRange(series, '2026-11-02', '2026-11-02');
+  assert.equal(calls, 1);
 });
 
 test('date presets end on yesterday in the account timezone', () => {

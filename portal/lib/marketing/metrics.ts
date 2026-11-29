@@ -55,11 +55,43 @@ export function sumNumbers(values: Array<number | null>, empty: 'zero' | 'null')
   return (values as number[]).reduce((total, value) => total + value, 0);
 }
 
+export interface MetricParts {
+  spend_minor: number | null;
+  impressions: number | null;
+  inline_link_clicks: number | null;
+  leads: number | null;
+  reach: number | null;
+  frequency: number | null;
+  link_ctr: number | null;
+  cpc_minor: number | null;
+  cpl_minor: number | null;
+}
+
 /** Null when either side is null or the denominator is 0. A zero numerator with a positive denominator is 0. */
 export function ratioFromSums(numerator: number | null, denominator: number | null): number | null {
   if (numerator === null || denominator === null) return null;
   if (denominator === 0) return null;
   return numerator / denominator;
+}
+
+export function toMetricBlock(parts: {
+  spend_minor: number | null;
+  impressions: number | null;
+  inline_link_clicks: number | null;
+  leads: number | null;
+  reach: number | null;
+}): MetricParts {
+  return {
+    spend_minor: parts.spend_minor,
+    impressions: parts.impressions,
+    inline_link_clicks: parts.inline_link_clicks,
+    leads: parts.leads,
+    reach: parts.reach,
+    link_ctr: ratioFromSums(parts.inline_link_clicks, parts.impressions),
+    cpc_minor: ratioFromSums(parts.spend_minor, parts.inline_link_clicks),
+    cpl_minor: ratioFromSums(parts.spend_minor, parts.leads),
+    frequency: ratioFromSums(parts.impressions, parts.reach),
+  };
 }
 
 export function unifyCurrency(currencies: Array<string | null>): string | null {
@@ -98,6 +130,20 @@ export function formatPercent(ratio: number | null): string {
 export function formatFrequency(value: number | null): string {
   if (value === null) return 'unavailable';
   return value.toFixed(2);
+}
+
+export function formatSyncedAt(iso: string, timeZone: string | null): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return 'Synced from Meta';
+  const formatted = new Intl.DateTimeFormat('en-US', {
+    timeZone: timeZone || 'UTC',
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZoneName: 'short',
+  }).format(date);
+  return `Synced from Meta at ${formatted}`;
 }
 
 export function formatIsoDate(iso: string | null): string {
@@ -184,6 +230,151 @@ export function resolveWindow(input: {
   if (from > to) return { error: 'The start date must be on or before the end date' };
   if (inclusiveDayCount(from, to) > 90) return { error: 'Date range cannot exceed 90 days' };
   return { from, to, usedUtcFallback: false };
+}
+
+/** CPL is an em dash when leads are a verified zero. Missing inputs stay unavailable. */
+export function formatCpl(spendMinor: number | null, leads: number | null, currency: string | null): string {
+  if (leads === 0 && spendMinor !== null) return '\u2014';
+  if (spendMinor === null || leads === null) return 'unavailable';
+  return formatMinor(ratioFromSums(spendMinor, leads), currency);
+}
+
+/** Spend and impressions are both a verified zero, including an empty insights result. */
+export function isNoDelivery(summary: { spend_minor: number | null; impressions: number | null } | null): boolean {
+  if (!summary) return false;
+  return summary.spend_minor === 0 && summary.impressions === 0;
+}
+
+export const REPORT_RANGE_IDS = [
+  'today',
+  'yesterday',
+  'last_7',
+  'last_14',
+  'last_30',
+  'last_90',
+  'mtd',
+  'last_month',
+  'qtd',
+  'ytd',
+  'custom',
+] as const;
+
+export type ReportRangeId = (typeof REPORT_RANGE_IDS)[number];
+
+export const REPORT_RANGE_LABELS: Record<ReportRangeId, string> = {
+  today: 'Today',
+  yesterday: 'Yesterday',
+  last_7: 'Last 7 days',
+  last_14: 'Last 14 days',
+  last_30: 'Last 30 days',
+  last_90: 'Last 90 days',
+  mtd: 'Month to date',
+  last_month: 'Last month',
+  qtd: 'Quarter to date',
+  ytd: 'Year to date',
+  custom: 'Custom range',
+};
+
+const PARTIAL_RANGES = new Set<ReportRangeId>(['today', 'mtd', 'qtd', 'ytd']);
+
+export function parseReportRangeId(value: string | null | undefined): ReportRangeId | null {
+  if (!value) return null;
+  return (REPORT_RANGE_IDS as readonly string[]).includes(value) ? value as ReportRangeId : null;
+}
+
+/** Today and the to-date presets include the open account day. */
+export function rangeIsPartial(id: ReportRangeId): boolean {
+  return PARTIAL_RANGES.has(id);
+}
+
+export const PARTIAL_RANGE_LABEL = 'partial, today still updating';
+
+function pad2(value: number): string {
+  return String(value).padStart(2, '0');
+}
+
+/** Shift a calendar date by whole months, clamping the day to the target month. */
+export function shiftIsoMonths(iso: string, delta: number): string {
+  const [year, month, day] = iso.split('-').map(Number);
+  const index = year * 12 + (month - 1) + delta;
+  const nextYear = Math.floor(index / 12);
+  const nextMonth = (index % 12) + 1;
+  const lastDay = new Date(Date.UTC(nextYear, nextMonth, 0)).getUTCDate();
+  return `${nextYear}-${pad2(nextMonth)}-${pad2(Math.min(day, lastDay))}`;
+}
+
+export interface ResolvedRange {
+  id: ReportRangeId;
+  from: string;
+  to: string;
+  partial: boolean;
+}
+
+/**
+ * Presets other than Today and the to-date ranges end yesterday in `timeZone`.
+ * Last 30 days matches Meta's last_30d (30 days ending yesterday).
+ */
+export function resolveReportRange(
+  id: ReportRangeId,
+  timeZone: string,
+  now = new Date(),
+  custom?: { from: string | null; to: string | null } | null,
+): ResolvedRange | { error: string } {
+  const today = formatDateInTimeZone(now, timeZone);
+  if (!today) return { error: 'Could not resolve the account date' };
+  const yesterday = addIsoDays(today, -1);
+  if (id === 'today') return { id, from: today, to: today, partial: true };
+  if (id === 'yesterday') return { id, from: yesterday, to: yesterday, partial: false };
+  if (id === 'last_7' || id === 'last_14' || id === 'last_30' || id === 'last_90') {
+    const days = id === 'last_7' ? 7 : id === 'last_14' ? 14 : id === 'last_30' ? 30 : 90;
+    return { id, from: addIsoDays(yesterday, -(days - 1)), to: yesterday, partial: false };
+  }
+  if (id === 'mtd') return { id, from: `${today.slice(0, 7)}-01`, to: today, partial: true };
+  if (id === 'last_month') {
+    const [year, month] = today.split('-').map(Number);
+    const previous = month === 1 ? { year: year - 1, month: 12 } : { year, month: month - 1 };
+    const from = `${previous.year}-${pad2(previous.month)}-01`;
+    return { id, from, to: addIsoDays(`${today.slice(0, 7)}-01`, -1), partial: false };
+  }
+  if (id === 'qtd') {
+    const [year, month] = today.split('-').map(Number);
+    const startMonth = Math.floor((month - 1) / 3) * 3 + 1;
+    return { id, from: `${year}-${pad2(startMonth)}-01`, to: today, partial: true };
+  }
+  if (id === 'ytd') return { id, from: `${today.slice(0, 4)}-01-01`, to: today, partial: true };
+  const from = parseIsoDate(custom?.from);
+  const to = parseIsoDate(custom?.to);
+  if (!from || !to) return { error: 'Custom dates must be YYYY-MM-DD' };
+  if (from > to) return { error: 'The start date must be on or before the end date' };
+  if (inclusiveDayCount(from, to) > 800) return { error: 'Date range cannot exceed 800 days' };
+  return { id: 'custom', from, to, partial: false };
+}
+
+/** At least the past 13 months through today, widened when a custom range sticks out. */
+export function coverageWindow(
+  timeZone: string,
+  now = new Date(),
+  custom?: { from: string; to: string } | null,
+): { from: string; to: string } | { error: string } {
+  const today = formatDateInTimeZone(now, timeZone);
+  if (!today) return { error: 'Could not resolve the account date' };
+  let from = shiftIsoMonths(today, -13);
+  let to = today;
+  if (custom) {
+    if (custom.from < from) from = custom.from;
+    if (custom.to > to) to = custom.to;
+  }
+  if (inclusiveDayCount(from, to) > 800) return { error: 'Date range cannot exceed 800 days' };
+  return { from, to };
+}
+
+export function needsSeriesFetch(
+  loaded: { from: string; to: string } | null,
+  request: { rangeId: string; from: string | null; to: string | null; refresh: boolean },
+): boolean {
+  if (request.refresh || !loaded) return true;
+  if (request.rangeId !== 'custom' || !request.from || !request.to) return false;
+  return request.from < loaded.from || request.to > loaded.to;
 }
 
 export function eachIsoDate(from: string, to: string): string[] {

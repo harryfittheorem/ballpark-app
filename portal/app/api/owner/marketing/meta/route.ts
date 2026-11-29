@@ -1,4 +1,3 @@
-import { unstable_cache } from 'next/cache';
 import { NextResponse } from 'next/server';
 import { readAppRole, readTenantId } from '@/lib/auth';
 import {
@@ -9,10 +8,11 @@ import {
   reportingMode,
   type AuthorizedLocation,
 } from '@/lib/marketing/accounts';
-import { resolveWindow, windowIncludesOpenDay, yesterdayInTimeZone } from '@/lib/marketing/metrics';
+import { coverageWindow, parseIsoDate, windowIncludesOpenDay, yesterdayInTimeZone } from '@/lib/marketing/metrics';
 import { FIXTURE_TIMEZONE, fixtureResponse } from '@/lib/marketing/meta/fixtures';
 import { MetaGraphError, graphApiVersion } from '@/lib/marketing/meta/graphClient';
-import { fetchAccountBundle, fetchAccountNode, fetchChildEntities } from '@/lib/marketing/meta/insights';
+import { fetchAccountNode, fetchAccountSeries, fetchChildEntities } from '@/lib/marketing/meta/insights';
+import { readResponseCache, responseCacheKey, writeResponseCache } from '@/lib/marketing/meta/responseCache';
 import { createClient } from '@/lib/supabase/server';
 import {
   ATTRIBUTION_LABEL,
@@ -27,30 +27,40 @@ export const dynamic = 'force-dynamic';
 
 const NO_STORE = { 'Cache-Control': 'no-store' };
 
-const loadProfile = unstable_cache(
-  async (accountId: string) => fetchAccountNode(accountId),
-  ['owner-marketing-meta-profile-v1'],
-  { revalidate: 900 },
-);
+async function loadProfile(accountId: string, refresh: boolean) {
+  const key = responseCacheKey(accountId, '', '', 'profile');
+  if (!refresh) {
+    const cached = readResponseCache<Awaited<ReturnType<typeof fetchAccountNode>>>(key);
+    if (cached) return cached;
+  }
+  const profile = await fetchAccountNode(accountId);
+  writeResponseCache(key, profile);
+  return profile;
+}
 
-const loadAccountBundle = unstable_cache(
-  async (accountId: string, from: string, to: string, profileJson: string) => {
-    const profile = JSON.parse(profileJson) as { timezone: string | null; currency: string | null; name: string | null };
-    const bundle = await fetchAccountBundle(accountId, from, to, undefined, profile);
-    return { bundle, fetched_at: new Date().toISOString() };
-  },
-  ['owner-marketing-meta-account-v1'],
-  { revalidate: 900 },
-);
+async function loadSeries(accountId: string, from: string, to: string, refresh: boolean) {
+  const key = responseCacheKey(accountId, from, to, 'series');
+  if (!refresh) {
+    const cached = readResponseCache<Awaited<ReturnType<typeof fetchAccountSeries>> & { fetched_at: string }>(key);
+    if (cached) return cached;
+  }
+  const series = await fetchAccountSeries(accountId, from, to);
+  const stored = { ...series, fetched_at: new Date().toISOString() };
+  writeResponseCache(key, stored);
+  return stored;
+}
 
-const loadChildren = unstable_cache(
-  async (accountId: string, from: string, to: string, level: string, parent: string) => {
-    const entities = await fetchChildEntities(accountId, from, to, level === 'ad' ? 'ad' : 'adset', parent);
-    return { entities, fetched_at: new Date().toISOString() };
-  },
-  ['owner-marketing-meta-children-v1'],
-  { revalidate: 900 },
-);
+async function loadChildren(accountId: string, from: string, to: string, level: string, parent: string, refresh: boolean) {
+  const key = responseCacheKey(accountId, from, to, `${level}|${parent}`);
+  if (!refresh) {
+    const cached = readResponseCache<Awaited<ReturnType<typeof fetchChildEntities>> & { fetched_at: string }>(key);
+    if (cached) return cached;
+  }
+  const entities = await fetchChildEntities(accountId, from, to, level === 'ad' ? 'ad' : 'adset', parent);
+  const stored = { ...entities, fetched_at: new Date().toISOString() };
+  writeResponseCache(key, stored);
+  return stored;
+}
 
 function json(body: unknown, status = 200) {
   return NextResponse.json(body, { status, headers: NO_STORE });
@@ -89,18 +99,16 @@ export async function GET(request: Request) {
   const preview = url.searchParams.get('preview') === '1';
   const mode = reportingMode(preview);
   const now = new Date();
-  const preset = url.searchParams.get('preset');
-  const hasCustom = url.searchParams.has('from') || url.searchParams.has('to');
+  const refresh = url.searchParams.get('refresh') === '1';
+  const customFrom = parseIsoDate(url.searchParams.get('from'));
+  const customTo = parseIsoDate(url.searchParams.get('to'));
+  const custom = customFrom && customTo && customFrom <= customTo ? { from: customFrom, to: customTo } : null;
 
   if (mode === 'sample') {
-    const windowResult = resolveWindow({
-      preset: hasCustom ? null : (preset ?? '7'),
-      from: url.searchParams.get('from'),
-      to: url.searchParams.get('to'),
-      timeZone: FIXTURE_TIMEZONE,
-      now,
-    });
+    const windowResult = coverageWindow(FIXTURE_TIMEZONE, now, level === 'campaign' ? custom : (custom ?? undefined));
     if ('error' in windowResult) return json({ error: windowResult.error }, 400);
+    const sampleFrom = level === 'campaign' ? windowResult.from : (custom?.from ?? windowResult.from);
+    const sampleTo = level === 'campaign' ? windowResult.to : (custom?.to ?? windowResult.to);
     const sampleLocations: MarketingLocation[] = locations.map((item) => ({
       id: item.id,
       name: item.name,
@@ -110,8 +118,8 @@ export async function GET(request: Request) {
     return json(fixtureResponse({
       locations: sampleLocations,
       locationId: location?.id ?? null,
-      from: windowResult.from,
-      to: windowResult.to,
+      from: sampleFrom,
+      to: sampleTo,
       level,
       parent,
       now,
@@ -121,14 +129,8 @@ export async function GET(request: Request) {
   const parsedMap = parseAdAccountMap(process.env.META_AD_ACCOUNT_MAP);
   const accountId = location ? accountForLocation(location.id, parsedMap.map) : null;
   if (parsedMap.error || !location || !accountId) {
-    const zone = location?.timezone ?? null;
-    const windowResult = resolveWindow({
-      preset: hasCustom ? null : (preset ?? '7'),
-      from: url.searchParams.get('from'),
-      to: url.searchParams.get('to'),
-      timeZone: zone,
-      now,
-    });
+    const zone = location?.timezone ?? 'UTC';
+    const windowResult = coverageWindow(zone, now, custom ?? undefined);
     if ('error' in windowResult) return json({ error: windowResult.error }, 400);
     return json(disconnectedResponse({
       locations,
@@ -138,7 +140,7 @@ export async function GET(request: Request) {
       to: windowResult.to,
       level,
       configError: parsedMap.error,
-      usedUtcFallback: windowResult.usedUtcFallback,
+      usedUtcFallback: !location?.timezone,
       now,
     }));
   }
@@ -149,24 +151,20 @@ export async function GET(request: Request) {
 
   let profile: { timezone: string | null; currency: string | null; name: string | null };
   try {
-    profile = await loadProfile(accountId);
+    profile = await loadProfile(accountId, refresh);
   } catch (error) {
     if (error instanceof MetaGraphError) return json({ error: error.message }, 502);
     profile = { timezone: null, currency: null, name: null };
   }
 
-  const windowResult = resolveWindow({
-    preset: hasCustom ? null : (preset ?? '7'),
-    from: url.searchParams.get('from'),
-    to: url.searchParams.get('to'),
-    timeZone: profile.timezone,
-    now,
-  });
+  const windowResult = coverageWindow(profile.timezone ?? 'UTC', now, custom ?? undefined);
   if ('error' in windowResult) return json({ error: windowResult.error }, 400);
+  const childFrom = custom?.from ?? windowResult.from;
+  const childTo = custom?.to ?? windowResult.to;
 
   try {
     if (level === 'campaign') {
-      const loaded = await loadAccountBundle(accountId, windowResult.from, windowResult.to, JSON.stringify(profile));
+      const loaded = await loadSeries(accountId, windowResult.from, windowResult.to, refresh);
       return json(connectedResponse({
         locations,
         location,
@@ -176,33 +174,37 @@ export async function GET(request: Request) {
         to: windowResult.to,
         level,
         profile,
-        summary: loaded.bundle.report.summary,
-        daily: loaded.bundle.report.daily,
-        entities: loaded.bundle.report.entities,
-        currency: loaded.bundle.report.currency ?? profile.currency,
-        incomplete: loaded.bundle.report.incomplete,
+        summary: null,
+        daily: loaded.daily,
+        campaignDaily: loaded.campaignDaily,
+        reach: loaded.reach,
+        entities: [],
+        currency: loaded.currency ?? profile.currency,
+        incomplete: loaded.incomplete,
         fetchedAt: loaded.fetched_at,
-        usedUtcFallback: windowResult.usedUtcFallback,
+        usedUtcFallback: !profile.timezone,
         now,
       }));
     }
-    const loaded = await loadChildren(accountId, windowResult.from, windowResult.to, level, parent ?? '');
+    const loaded = await loadChildren(accountId, childFrom, childTo, level, parent ?? '', refresh);
     return json(connectedResponse({
       locations,
       location,
       accountId,
       map: parsedMap.map,
-      from: windowResult.from,
-      to: windowResult.to,
+      from: childFrom,
+      to: childTo,
       level,
       profile,
       summary: null,
       daily: [],
-      entities: loaded.entities.entities,
-      currency: loaded.entities.currency ?? profile.currency,
-      incomplete: loaded.entities.incomplete,
+      campaignDaily: [],
+      reach: null,
+      entities: loaded.entities,
+      currency: loaded.currency ?? profile.currency,
+      incomplete: loaded.incomplete,
       fetchedAt: loaded.fetched_at,
-      usedUtcFallback: windowResult.usedUtcFallback,
+      usedUtcFallback: !profile.timezone,
       now,
     }));
   } catch (error) {
@@ -260,6 +262,9 @@ function disconnectedResponse(input: {
     attribution: [...ATTRIBUTION_WINDOWS],
     attribution_label: ATTRIBUTION_LABEL,
     graph_version: graphApiVersion(),
+    coverage: { from: input.from, to: input.to },
+    campaign_daily: [],
+    reach_window: null,
     summary: null,
     daily: [],
     entities: [],
@@ -281,6 +286,8 @@ function connectedResponse(input: {
   profile: { timezone: string | null; currency: string | null; name: string | null };
   summary: MarketingMetaResponse['summary'];
   daily: MarketingMetaResponse['daily'];
+  campaignDaily: MarketingMetaResponse['campaign_daily'];
+  reach: number | null;
   entities: MarketingMetaResponse['entities'];
   currency: string | null;
   incomplete: boolean;
@@ -312,6 +319,9 @@ function connectedResponse(input: {
     attribution: [...ATTRIBUTION_WINDOWS],
     attribution_label: ATTRIBUTION_LABEL,
     graph_version: graphApiVersion(),
+    coverage: { from: input.from, to: input.to },
+    campaign_daily: input.campaignDaily,
+    reach_window: input.level === 'campaign' ? { from: input.from, to: input.to, reach: input.reach } : null,
     summary: input.summary,
     daily: input.daily,
     entities: input.entities,

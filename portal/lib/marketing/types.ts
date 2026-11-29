@@ -30,6 +30,24 @@ export interface DailyPoint extends MetricBlock {
   date: string;
 }
 
+/** Account-day rows used to slice presets. Reach on a day is that day only. */
+export interface CampaignDailyPoint {
+  date: string;
+  id: string;
+  name: string;
+  spend_minor: number | null;
+  impressions: number | null;
+  inline_link_clicks: number | null;
+  leads: number | null;
+}
+
+/** Reach for one fetched account window. It is not a sum of daily reach. */
+export interface ReachWindow {
+  from: string;
+  to: string;
+  reach: number | null;
+}
+
 export interface EntityRow extends MetricBlock {
   id: string;
   name: string;
@@ -68,6 +86,11 @@ export interface MarketingMetaResponse {
   attribution_label: string;
   /** Null in sample mode. Live responses name the version that was called. */
   graph_version: string | null;
+  /** Wide window the daily rows cover. Presets are sliced from this on the client. */
+  coverage: { from: string; to: string };
+  campaign_daily: CampaignDailyPoint[];
+  /** Present only for `coverage`. Other ranges show reach as n/a. */
+  reach_window: ReachWindow | null;
   summary: MetricBlock | null;
   daily: DailyPoint[];
   entities: EntityRow[];
