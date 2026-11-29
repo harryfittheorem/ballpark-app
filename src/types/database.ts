@@ -607,6 +607,7 @@ export type Database = {
           id: string
           is_guest: boolean
           kid_id: string | null
+          lead_appointment_id: string | null
           location_id: string
           notes: string | null
           scheduled_end: string
@@ -632,6 +633,7 @@ export type Database = {
           id?: string
           is_guest?: boolean
           kid_id?: string | null
+          lead_appointment_id?: string | null
           location_id: string
           notes?: string | null
           scheduled_end: string
@@ -657,6 +659,7 @@ export type Database = {
           id?: string
           is_guest?: boolean
           kid_id?: string | null
+          lead_appointment_id?: string | null
           location_id?: string
           notes?: string | null
           scheduled_end?: string
@@ -687,6 +690,13 @@ export type Database = {
             columns: ["kid_id"]
             isOneToOne: false
             referencedRelation: "kids"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "bookings_lead_appointment_id_fkey"
+            columns: ["lead_appointment_id"]
+            isOneToOne: false
+            referencedRelation: "crm_lead_appointments"
             referencedColumns: ["id"]
           },
           {
@@ -1574,6 +1584,134 @@ export type Database = {
           },
         ]
       }
+      crm_channel_connections: {
+        Row: {
+          encrypted_credential: string
+          info: Json
+          location_id: string
+          revision: number
+          tenant_id: string
+          updated_at: string
+        }
+        Insert: {
+          encrypted_credential: string
+          info: Json
+          location_id: string
+          revision?: number
+          tenant_id: string
+          updated_at?: string
+        }
+        Update: {
+          encrypted_credential?: string
+          info?: Json
+          location_id?: string
+          revision?: number
+          tenant_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "crm_channel_connections_location_id_fkey"
+            columns: ["location_id"]
+            isOneToOne: true
+            referencedRelation: "crm_locations"
+            referencedColumns: ["location_id"]
+          },
+          {
+            foreignKeyName: "crm_channel_connections_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      crm_contact_lists: {
+        Row: {
+          filters: Json
+          id: string
+          location_id: string
+          name: string
+          scope: string
+          tenant_id: string
+          updated_at: string
+          user_id: string
+          version: number
+        }
+        Insert: {
+          filters: Json
+          id: string
+          location_id: string
+          name: string
+          scope?: string
+          tenant_id: string
+          updated_at?: string
+          user_id: string
+          version?: number
+        }
+        Update: {
+          filters?: Json
+          id?: string
+          location_id?: string
+          name?: string
+          scope?: string
+          tenant_id?: string
+          updated_at?: string
+          user_id?: string
+          version?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "crm_contact_lists_location_id_fkey"
+            columns: ["location_id"]
+            isOneToOne: false
+            referencedRelation: "crm_locations"
+            referencedColumns: ["location_id"]
+          },
+          {
+            foreignKeyName: "crm_contact_lists_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      crm_contact_profiles: {
+        Row: {
+          contact_id: string
+          data: Json
+          location_id: string
+          updated_at: string
+          updated_by: string | null
+          version: number
+        }
+        Insert: {
+          contact_id: string
+          data?: Json
+          location_id: string
+          updated_at?: string
+          updated_by?: string | null
+          version?: number
+        }
+        Update: {
+          contact_id?: string
+          data?: Json
+          location_id?: string
+          updated_at?: string
+          updated_by?: string | null
+          version?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "crm_contact_profiles_location_id_fkey"
+            columns: ["location_id"]
+            isOneToOne: false
+            referencedRelation: "crm_locations"
+            referencedColumns: ["location_id"]
+          },
+        ]
+      }
       crm_evaluation_openings: {
         Row: {
           cage_number: string
@@ -1658,6 +1796,172 @@ export type Database = {
             columns: ["session_type_id"]
             isOneToOne: false
             referencedRelation: "session_types"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      crm_google_mailboxes: {
+        Row: {
+          busy_until: string | null
+          encrypted_grant: string | null
+          epoch: string
+          info: Json
+          lease_id: string | null
+          location_id: string
+          revision: number
+          tenant_id: string
+          updated_at: string
+        }
+        Insert: {
+          busy_until?: string | null
+          encrypted_grant?: string | null
+          epoch?: string
+          info?: Json
+          lease_id?: string | null
+          location_id: string
+          revision?: number
+          tenant_id: string
+          updated_at?: string
+        }
+        Update: {
+          busy_until?: string | null
+          encrypted_grant?: string | null
+          epoch?: string
+          info?: Json
+          lease_id?: string | null
+          location_id?: string
+          revision?: number
+          tenant_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "crm_google_mailboxes_location_id_fkey"
+            columns: ["location_id"]
+            isOneToOne: true
+            referencedRelation: "crm_locations"
+            referencedColumns: ["location_id"]
+          },
+          {
+            foreignKeyName: "crm_google_mailboxes_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      crm_google_oauth_states: {
+        Row: {
+          actor_id: string
+          encrypted_verifier: string
+          expires_at: string
+          id: string
+          location_id: string
+          redirect_uri: string
+          revision: number
+          session_hash: string
+          tenant_id: string
+        }
+        Insert: {
+          actor_id: string
+          encrypted_verifier: string
+          expires_at?: string
+          id: string
+          location_id: string
+          redirect_uri: string
+          revision: number
+          session_hash: string
+          tenant_id: string
+        }
+        Update: {
+          actor_id?: string
+          encrypted_verifier?: string
+          expires_at?: string
+          id?: string
+          location_id?: string
+          redirect_uri?: string
+          revision?: number
+          session_hash?: string
+          tenant_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "crm_google_oauth_states_location_id_fkey"
+            columns: ["location_id"]
+            isOneToOne: false
+            referencedRelation: "crm_google_mailboxes"
+            referencedColumns: ["location_id"]
+          },
+          {
+            foreignKeyName: "crm_google_oauth_states_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      crm_google_send_attempts: {
+        Row: {
+          actor_id: string
+          created_at: string
+          epoch: string
+          id: string
+          location_id: string
+          message_id: string
+          payload_hash: string
+          provider_id: string | null
+          rfc_message_id: string
+          status: string
+          tenant_id: string
+        }
+        Insert: {
+          actor_id: string
+          created_at?: string
+          epoch: string
+          id: string
+          location_id: string
+          message_id: string
+          payload_hash: string
+          provider_id?: string | null
+          rfc_message_id: string
+          status: string
+          tenant_id: string
+        }
+        Update: {
+          actor_id?: string
+          created_at?: string
+          epoch?: string
+          id?: string
+          location_id?: string
+          message_id?: string
+          payload_hash?: string
+          provider_id?: string | null
+          rfc_message_id?: string
+          status?: string
+          tenant_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "crm_google_send_attempts_location_id_fkey"
+            columns: ["location_id"]
+            isOneToOne: false
+            referencedRelation: "crm_google_mailboxes"
+            referencedColumns: ["location_id"]
+          },
+          {
+            foreignKeyName: "crm_google_send_attempts_message_id_fkey"
+            columns: ["message_id"]
+            isOneToOne: false
+            referencedRelation: "crm_suite_records"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "crm_google_send_attempts_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
             referencedColumns: ["id"]
           },
         ]
@@ -1766,6 +2070,145 @@ export type Database = {
             columns: ["kid_id"]
             isOneToOne: false
             referencedRelation: "kids"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      crm_lead_appointments: {
+        Row: {
+          after_minutes: number
+          before_minutes: number
+          booking_id: string
+          calendar_id: string
+          calendar_snapshot: Json
+          id: string
+          payload: Json
+          request_key: string
+          thread_id: string
+          token_hash: string
+        }
+        Insert: {
+          after_minutes: number
+          before_minutes: number
+          booking_id: string
+          calendar_id: string
+          calendar_snapshot: Json
+          id: string
+          payload: Json
+          request_key: string
+          thread_id: string
+          token_hash: string
+        }
+        Update: {
+          after_minutes?: number
+          before_minutes?: number
+          booking_id?: string
+          calendar_id?: string
+          calendar_snapshot?: Json
+          id?: string
+          payload?: Json
+          request_key?: string
+          thread_id?: string
+          token_hash?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "crm_lead_appointments_booking_id_fkey"
+            columns: ["booking_id"]
+            isOneToOne: true
+            referencedRelation: "booking_instructor_attribution"
+            referencedColumns: ["booking_id"]
+          },
+          {
+            foreignKeyName: "crm_lead_appointments_booking_id_fkey"
+            columns: ["booking_id"]
+            isOneToOne: true
+            referencedRelation: "bookings"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "crm_lead_appointments_calendar_id_fkey"
+            columns: ["calendar_id"]
+            isOneToOne: false
+            referencedRelation: "crm_lead_calendars"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "crm_lead_appointments_thread_id_fkey"
+            columns: ["thread_id"]
+            isOneToOne: false
+            referencedRelation: "crm_threads"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      crm_lead_calendars: {
+        Row: {
+          data: Json
+          id: string
+          location_id: string
+          slug: string
+          tenant_id: string
+          updated_at: string
+        }
+        Insert: {
+          data: Json
+          id?: string
+          location_id: string
+          slug: string
+          tenant_id: string
+          updated_at?: string
+        }
+        Update: {
+          data?: Json
+          id?: string
+          location_id?: string
+          slug?: string
+          tenant_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "crm_lead_calendars_location_id_fkey"
+            columns: ["location_id"]
+            isOneToOne: false
+            referencedRelation: "crm_locations"
+            referencedColumns: ["location_id"]
+          },
+          {
+            foreignKeyName: "crm_lead_calendars_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      crm_lead_receipts: {
+        Row: {
+          appointment_id: string
+          key: string
+          payload: Json
+          result: Json
+        }
+        Insert: {
+          appointment_id: string
+          key: string
+          payload: Json
+          result: Json
+        }
+        Update: {
+          appointment_id?: string
+          key?: string
+          payload?: Json
+          result?: Json
+        }
+        Relationships: [
+          {
+            foreignKeyName: "crm_lead_receipts_appointment_id_fkey"
+            columns: ["appointment_id"]
+            isOneToOne: false
+            referencedRelation: "crm_lead_appointments"
             referencedColumns: ["id"]
           },
         ]
@@ -1879,6 +2322,7 @@ export type Database = {
           purpose: string
           reason: string | null
           revision: number
+          scheduled_at: string | null
           status: string
           tenant_id: string
           thread_id: string
@@ -1895,6 +2339,7 @@ export type Database = {
           purpose?: string
           reason?: string | null
           revision: number
+          scheduled_at?: string | null
           status?: string
           tenant_id: string
           thread_id: string
@@ -1911,6 +2356,7 @@ export type Database = {
           purpose?: string
           reason?: string | null
           revision?: number
+          scheduled_at?: string | null
           status?: string
           tenant_id?: string
           thread_id?: string
@@ -5947,10 +6393,76 @@ export type Database = {
         Returns: Json
       }
       crm_authorized_locations: { Args: never; Returns: Json }
+      crm_calendar_hosts: {
+        Args: { p_calendar: string; p_exclude?: string; p_start: string }
+        Returns: string[]
+      }
+      crm_calendar_outcome: {
+        Args: { p_id: string; p_location: string; p_status: string }
+        Returns: Json
+      }
+      crm_calendar_outcome_reservation: {
+        Args: { p_id: string; p_location: string; p_status: string }
+        Returns: Json
+      }
+      crm_calendar_public: {
+        Args: { p_date: string; p_slug: string }
+        Returns: Json
+      }
+      crm_calendar_reschedule: {
+        Args: {
+          p_id: string
+          p_key: string
+          p_location: string
+          p_start: string
+        }
+        Returns: Json
+      }
+      crm_calendar_save: {
+        Args: { p_data: Json; p_location: string }
+        Returns: Json
+      }
+      crm_calendar_snapshot: { Args: { p_location: string }; Returns: Json }
       crm_can_access: {
         Args: { p_location: string; p_tenant: string }
         Returns: boolean
       }
+      crm_connection_operators: { Args: { p_location: string }; Returns: Json }
+      crm_connection_setup: {
+        Args: { p_binding: Json; p_config: Json; p_location: string }
+        Returns: Json
+      }
+      crm_connection_setup_version: { Args: never; Returns: number }
+      crm_contact_attempt_count: {
+        Args: {
+          p_email?: string
+          p_location: string
+          p_phone: string
+          p_thread: string
+        }
+        Returns: number
+      }
+      crm_contact_experience_version: { Args: never; Returns: number }
+      crm_contacts_execute: {
+        Args: { p_command: Json; p_location: string }
+        Returns: Json
+      }
+      crm_contacts_execute_base: {
+        Args: { p_command: Json; p_location: string }
+        Returns: Json
+      }
+      crm_contacts_smart_lists_version: { Args: never; Returns: number }
+      crm_contacts_snapshot: { Args: { p_location: string }; Returns: Json }
+      crm_contacts_snapshot_base: {
+        Args: { p_location: string }
+        Returns: Json
+      }
+      crm_contacts_tag_target: {
+        Args: { c: Json; p_kid?: string; p_location: string; p_scope: string }
+        Returns: string
+      }
+      crm_contacts_timestamp: { Args: { value: string }; Returns: string }
+      crm_contacts_validate_filters: { Args: { f: Json }; Returns: undefined }
       crm_event: {
         Args: {
           p_author: string
@@ -5965,6 +6477,10 @@ export type Database = {
         Args: { p_command: Json; p_location: string }
         Returns: Json
       }
+      crm_execute_before_experience: {
+        Args: { p_command: Json; p_location: string }
+        Returns: Json
+      }
       crm_execute_core: {
         Args: { p_command: Json; p_location: string }
         Returns: Json
@@ -5972,6 +6488,15 @@ export type Database = {
       crm_execute_inquiry: {
         Args: { p_command: Json; p_location: string }
         Returns: Json
+      }
+      crm_google_reply_reason: {
+        Args: {
+          p_email: string
+          p_location: string
+          p_policy: Json
+          p_thread: string
+        }
+        Returns: string
       }
       crm_ingress: {
         Args: {
@@ -5982,6 +6507,16 @@ export type Database = {
         }
         Returns: Json
       }
+      crm_lead_execute: {
+        Args: { p_cmd: Json; p_hash: string; p_slug: string }
+        Returns: Json
+      }
+      crm_lead_execute_reservation: {
+        Args: { p_cmd: Json; p_hash: string; p_slug: string }
+        Returns: Json
+      }
+      crm_lead_summary: { Args: { p_id: string }; Returns: Json }
+      crm_message_status: { Args: { p_location: string }; Returns: Json }
       crm_pilot_begin: { Args: { p_attempt: string }; Returns: Json }
       crm_pilot_finish: {
         Args: { p_attempt: string; p_result: Json }
@@ -6030,6 +6565,7 @@ export type Database = {
         Args: { p_complete?: string; p_location: string }
         Returns: Json
       }
+      crm_reply_identity_allowed: { Args: { d: Json }; Returns: boolean }
       crm_snapshot: { Args: { p_location: string }; Returns: Json }
       crm_suite_advance: { Args: { p_location: string }; Returns: undefined }
       crm_suite_command: {
@@ -6233,6 +6769,18 @@ export type Database = {
       }
       get_staff_coaching_records: { Args: { p_booking: string }; Returns: Json }
       is_scheduling_resource_free: {
+        Args: {
+          p_cage: string
+          p_end: string
+          p_exclude_booking?: string
+          p_exclude_camp_day?: string
+          p_location: string
+          p_start: string
+          p_tenant: string
+        }
+        Returns: boolean
+      }
+      is_scheduling_resource_free_without_lead_buffers: {
         Args: {
           p_cage: string
           p_end: string
