@@ -86,4 +86,6 @@ would help adoption tremendously and reduce retraining.
 
 **How to apply:** Use familiar navigation, terminology and task sequences when
 designing the remaining CRM screens. Review those designs before implementation;
-approval of Conversations alone is not approval of unreviewed replacement screens.
+the creator has now also approved the proposed Pipeline and Workflow designs.
+Those approvals establish the visual and interaction direction, not permission
+to replace existing stages, activate automations or expand real outreach.
