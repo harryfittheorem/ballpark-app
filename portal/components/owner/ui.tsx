@@ -59,6 +59,7 @@ const metricDescriptions: Record<string, string> = {
   'Link CTR': 'Inline link clicks divided by impressions. Recomputed from those totals, not an average of daily rates.',
   'CPC': 'Spend divided by inline link clicks. Recomputed from those totals.',
   'Impressions': 'Impressions reported by Meta for this account and window.',
+  'Clicks': 'Inline link clicks reported by Meta for this account and window. Missing clicks are unavailable, not zero.',
   'Reach': 'Unique accounts reached for this exact window. Reach is never added across days, campaigns, or ads.',
   'Frequency': 'Impressions divided by reach for this same window. Unavailable when reach is unavailable.',
 };
@@ -228,7 +229,7 @@ export function PageHeader({ title, subtitle, actions, breadcrumb }: {
 
 export function SectionHeader({ title, subtitle, action }: { title: string; subtitle?: string; action?: ReactNode }) {
   return (
-    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: 14 }}>
+    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: 8, marginBottom: 14 }}>
       <div>
         <div style={{ fontSize: 14, fontWeight: 700, fontFamily: fonts.display, letterSpacing: 0.5, color: brand.text, textTransform: 'uppercase' }}>{title}</div>
         {subtitle && <div style={{ fontSize: 11, color: brand.textMuted, marginTop: 2 }}>{subtitle}</div>}

@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { usePathname } from 'next/navigation';
 import { brand, fonts } from '@/lib/ownerBrandTokens';
 import { PageHeader, SectionHeader, OCard, Chip } from '@/components/owner/ui';
 import { Megaphone, Calendar, ExternalLink, BookOpen } from 'lucide-react';
@@ -95,6 +96,7 @@ function ResourcesTab() {
 export function MarketingContent({ preview = false }: { preview?: boolean }) {
   const [tab, setTab] = useState<Tab>('calendar');
   const range = useReportRange();
+  const hq = usePathname().startsWith('/admin');
 
   const tabs: Array<{ key: Tab; label: string; icon: React.ReactNode }> = [
     { key: 'calendar', label: 'Calendar', icon: <Calendar size={13} /> },
@@ -130,7 +132,7 @@ export function MarketingContent({ preview = false }: { preview?: boolean }) {
         </div>
 
         {tab === 'calendar' && <CalendarTab />}
-        {tab === 'ads' && <AdsTab preview={preview} rangeId={range.rangeId} customFrom={range.from} customTo={range.to} />}
+        {tab === 'ads' && <AdsTab preview={preview} rangeId={range.rangeId} customFrom={range.from} customTo={range.to} hq={hq} />}
         {tab === 'resources' && <ResourcesTab />}
       </div>
     </div>
