@@ -102,3 +102,13 @@ of customer.
 **How to apply:** Use authoritative membership and credit evidence; an
 unresolved identity or unavailable expiry is not proof of an active paid plan.
 Keep saved lists scoped to the staff user and location.
+
+The creator considers tags important for reactivation and wants GHL-like custom
+filtering and Smart Lists available directly under Contacts.
+
+**Why:** Staff need to label contacts for specific initiatives, then find the
+right reactivation audience without manually rebuilding searches.
+
+**How to apply:** Keep manual campaign labels separate from authoritative
+membership status and channel permissions. This request for recommendations
+does not authorize messaging, enrollment or activating tag-triggered workflows.
