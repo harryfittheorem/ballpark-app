@@ -2112,7 +2112,18 @@ export function MemberDetailContent({ member: initialMember, waiverStatus, waive
                 ))}
               </div>
               <div style={{ padding: 16 }}>
-                {msgTab === 'Email' ? (
+                {!isDemo(m) ? (
+                  <div style={{ textAlign: 'center', padding: '24px 0', color: brand.textMuted, fontSize: 12 }}>
+                    No message history on record yet.{m.parentPhone && msgTab === 'SMS' && (
+                      <div style={{ marginTop: 10 }}>
+                        <a href={`sms:${m.parentPhone}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 14px', background: brand.goldDeep, color: brand.darker, borderRadius: 8, fontSize: 12, fontWeight: 700, textDecoration: 'none' }}>
+                          <MessageSquare size={13} />
+                          Open in Messages
+                        </a>
+                      </div>
+                    )}
+                  </div>
+                ) : msgTab === 'Email' ? (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                     {[
                       { date: 'Nov 25, 2026', subject: 'Session reminder: tomorrow at 10am', from: 'System' },

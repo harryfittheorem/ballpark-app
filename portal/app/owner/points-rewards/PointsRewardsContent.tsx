@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, Fragment } from 'react';
 import { brand, fonts } from '@/lib/ownerBrandTokens';
 import { OButton, PageHeader, SectionHeader, OCard, OTable, Chip } from '@/components/owner/ui';
 import type { TableColumn } from '@/components/owner/ui';
@@ -396,7 +396,7 @@ export function PointsRewardsContent({ data }: Props) {
           const rawLeaderboard = data.hittraxLeaderboard;
           const leaderboard = hittraxSport === 'All'
             ? rawLeaderboard
-            : rawLeaderboard.filter(e => (e as unknown as Record<string, unknown>)['sport'] === hittraxSport);
+            : rawLeaderboard.filter(e => e.sport === hittraxSport);
 
           if (rawLeaderboard.length === 0) {
             return (
@@ -446,6 +446,13 @@ export function PointsRewardsContent({ data }: Props) {
                   <span style={{ fontSize: 11, color: brand.textMuted, marginLeft: 4 }}>({leaderboard.length} of {rawLeaderboard.length} athletes)</span>
                 )}
               </div>
+              {ageGroups.length === 0 && (
+                <OCard>
+                  <div style={{ padding: '32px 16px', textAlign: 'center', color: brand.textMuted, fontSize: 13 }}>
+                    No athletes found for {hittraxSport}. Try selecting a different sport.
+                  </div>
+                </OCard>
+              )}
               {ageGroups.map(ag => {
                 const rows = byAge[ag] ?? [];
                 return (
@@ -458,22 +465,22 @@ export function PointsRewardsContent({ data }: Props) {
                         <div style={{ padding: '7px 10px', fontSize: 10, fontWeight: 700, letterSpacing: 0.6, color: brand.textMuted, borderBottom: `1px solid ${brand.border}`, background: brand.surfaceAlt, textAlign: 'right' }}>Best EV (mph)</div>
                         <div style={{ padding: '7px 10px', fontSize: 10, fontWeight: 700, letterSpacing: 0.6, color: brand.textMuted, borderBottom: `1px solid ${brand.border}`, background: brand.surfaceAlt, textAlign: 'right' }}>Max Dist (ft)</div>
                         {rows.map((e, i) => (
-                          <>
-                            <div key={`${e.kidId}-rank`} style={{ padding: '9px 10px', fontSize: 11, color: brand.textMuted, borderBottom: i < rows.length - 1 ? `1px solid ${brand.border}` : 'none', display: 'flex', alignItems: 'center' }}>
+                          <Fragment key={e.kidId}>
+                            <div style={{ padding: '9px 10px', fontSize: 11, color: brand.textMuted, borderBottom: i < rows.length - 1 ? `1px solid ${brand.border}` : 'none', display: 'flex', alignItems: 'center' }}>
                               <span style={{ width: 20, height: 20, borderRadius: 10, background: i === 0 ? brand.gold : i === 1 ? '#aaa' : i === 2 ? '#cd7f32' : brand.dark, color: i < 3 ? brand.dark : brand.gold, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 10, fontWeight: 800, fontFamily: fonts.display }}>
                                 {i + 1}
                               </span>
                             </div>
-                            <div key={`${e.kidId}-name`} style={{ padding: '9px 10px', borderBottom: i < rows.length - 1 ? `1px solid ${brand.border}` : 'none', display: 'flex', alignItems: 'center' }}>
+                            <div style={{ padding: '9px 10px', borderBottom: i < rows.length - 1 ? `1px solid ${brand.border}` : 'none', display: 'flex', alignItems: 'center' }}>
                               <PlayerLink name={e.name} reference={{ kidId: e.kidId }} />
                             </div>
-                            <div key={`${e.kidId}-ev`} style={{ padding: '9px 10px', fontFamily: fonts.mono, fontWeight: 700, fontSize: 13, color: brand.text, textAlign: 'right', borderBottom: i < rows.length - 1 ? `1px solid ${brand.border}` : 'none', display: 'flex', alignItems: 'center', justifyContent: 'flex-end' }}>
+                            <div style={{ padding: '9px 10px', fontFamily: fonts.mono, fontWeight: 700, fontSize: 13, color: brand.text, textAlign: 'right', borderBottom: i < rows.length - 1 ? `1px solid ${brand.border}` : 'none', display: 'flex', alignItems: 'center', justifyContent: 'flex-end' }}>
                               {e.bestEv != null ? e.bestEv.toFixed(1) : '—'}
                             </div>
-                            <div key={`${e.kidId}-dist`} style={{ padding: '9px 10px', fontFamily: fonts.mono, fontWeight: 700, fontSize: 13, color: brand.textMuted, textAlign: 'right', borderBottom: i < rows.length - 1 ? `1px solid ${brand.border}` : 'none', display: 'flex', alignItems: 'center', justifyContent: 'flex-end' }}>
+                            <div style={{ padding: '9px 10px', fontFamily: fonts.mono, fontWeight: 700, fontSize: 13, color: brand.textMuted, textAlign: 'right', borderBottom: i < rows.length - 1 ? `1px solid ${brand.border}` : 'none', display: 'flex', alignItems: 'center', justifyContent: 'flex-end' }}>
                               {e.maxDistance != null ? e.maxDistance : '—'}
                             </div>
-                          </>
+                          </Fragment>
                         ))}
                       </div>
                     </OCard>

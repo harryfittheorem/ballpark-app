@@ -1194,6 +1194,7 @@ export type HittraxLeaderboardEntry = {
   kidId: string;
   name: string;
   ageGroup: string;
+  sport: string;
   bestEv: number | null;
   maxDistance: number | null;
 };
@@ -1254,13 +1255,13 @@ export async function getPointsRewardsData(supabase: SupabaseClient, tenantId: s
   // HitTrax leaderboard: best ev + max distance per kid, ordered by ev.
   const { data: hittraxSessions } = await supabase
     .from('sessions')
-    .select('kid_id, best_exit_velocity_mph, max_distance_ft, kids(first_name, last_name, age_group)')
+    .select('kid_id, best_exit_velocity_mph, max_distance_ft, kids(first_name, last_name, age_group, sport)')
     .eq('tenant_id', tenantId)
     .not('best_exit_velocity_mph', 'is', null)
     .order('best_exit_velocity_mph', { ascending: false });
 
-  type HittraxRow = { kid_id: string; best_exit_velocity_mph: number | null; max_distance_ft: number | null; kids: { first_name: string; last_name: string | null; age_group: string | null } | null };
-  const evByKid: Record<string, { bestEv: number; maxDist: number; name: string; ageGroup: string }> = {};
+  type HittraxRow = { kid_id: string; best_exit_velocity_mph: number | null; max_distance_ft: number | null; kids: { first_name: string; last_name: string | null; age_group: string | null; sport: string | null } | null };
+  const evByKid: Record<string, { bestEv: number; maxDist: number; name: string; ageGroup: string; sport: string }> = {};
   for (const row of (hittraxSessions ?? []) as unknown as HittraxRow[]) {
     if (!row.kid_id || row.best_exit_velocity_mph == null) continue;
     const existing = evByKid[row.kid_id];
@@ -1269,16 +1270,17 @@ export async function getPointsRewardsData(supabase: SupabaseClient, tenantId: s
     const kid = row.kids;
     const name = kid ? [kid.first_name, kid.last_name].filter(Boolean).join(' ') : 'Unknown';
     const ageGroup = kid?.age_group ?? 'Unknown';
+    const sport = kid?.sport ?? 'Baseball';
     if (!existing || ev > existing.bestEv) {
-      evByKid[row.kid_id] = { bestEv: ev, maxDist: Math.max(existing?.maxDist ?? 0, dist), name, ageGroup };
+      evByKid[row.kid_id] = { bestEv: ev, maxDist: Math.max(existing?.maxDist ?? 0, dist), name, ageGroup, sport };
     } else if (dist > existing.maxDist) {
       evByKid[row.kid_id].maxDist = dist;
     }
   }
   const hittraxLeaderboard: HittraxLeaderboardEntry[] = Object.entries(evByKid)
     .sort(([, a], [, b]) => b.bestEv - a.bestEv)
-    .map(([kidId, { bestEv, maxDist, name, ageGroup }]) => ({
-      kidId, name, ageGroup,
+    .map(([kidId, { bestEv, maxDist, name, ageGroup, sport }]) => ({
+      kidId, name, ageGroup, sport,
       bestEv,
       maxDistance: maxDist || null,
     }));
