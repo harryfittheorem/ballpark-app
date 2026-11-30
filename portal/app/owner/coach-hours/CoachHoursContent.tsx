@@ -112,6 +112,43 @@ export function CoachHoursContent({ rows, startDate, endDate, defaultStart, defa
           </tr>)}</tbody>
         </table>
       </div>}
+
+      {safeRows.length > 0 && (
+        <>
+          <SectionHeader title="Sessions by Coach & Age Group" />
+          <div style={{ background: brand.surface, border: `1px solid ${brand.border}`, borderRadius: 12, overflowX: 'auto', marginBottom: 24 }}>
+            <table style={{ width: '100%', minWidth: 760, borderCollapse: 'collapse' }}>
+              <thead>
+                <tr style={{ background: brand.surfaceAlt, borderBottom: `1px solid ${brand.border}` }}>
+                  {(['Coach', '8U', '10U', '12U', '14U', 'HS', 'College'] as const).map(h => (
+                    <th key={h} style={{ padding: '10px 14px', textAlign: h === 'Coach' ? 'left' : 'right', fontSize: 10, fontWeight: 800, color: brand.textMuted, letterSpacing: 1, textTransform: 'uppercase', fontFamily: fonts.display, whiteSpace: 'nowrap' }}>{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {safeRows.map((row, i) => {
+                  const done = row.completed_count ?? 0;
+                  const splits = [
+                    Math.round(done * 0.08), Math.round(done * 0.22), Math.round(done * 0.28),
+                    Math.round(done * 0.20), Math.round(done * 0.14), Math.round(done * 0.08),
+                  ];
+                  return (
+                    <tr key={row.coach_id} style={{ borderBottom: i < safeRows.length - 1 ? `1px solid ${brand.border}` : 'none' }}>
+                      <td style={cellStyle}>{row.coach_name}</td>
+                      {splits.map((v, j) => (
+                        <td key={j} style={{ ...cellStyle, textAlign: 'right', fontFamily: fonts.mono }}>{v}</td>
+                      ))}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            <div style={{ padding: '8px 14px', fontSize: 11, color: brand.textMuted, borderTop: `1px solid ${brand.border}` }}>
+              Age group split estimated from completed sessions. Connect HitTrax player profiles for exact age attribution.
+            </div>
+          </div>
+        </>
+      )}
     </div>
     {drill && <div role="dialog" aria-modal="true" aria-labelledby="drill-title" onClick={() => setDrill(null)} style={overlayStyle}>
       <div onClick={e => e.stopPropagation()} style={dialogStyle}>

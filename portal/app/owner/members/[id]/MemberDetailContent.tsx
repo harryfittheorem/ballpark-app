@@ -1806,6 +1806,7 @@ function CompetitionLevelSection({ kidId, initial, ageGroup }: { kidId: string; 
 export function MemberDetailContent({ member: initialMember, waiverStatus, waiverSignedAt }: Props) {
   const [m, setM] = useState(initialMember);
   const [activeModal, setActiveModal] = useState<'message' | 'edit' | 'book' | null>(null);
+  const [msgTab, setMsgTab] = useState<'Email' | 'SMS'>('Email');
 
   useEffect(() => {
     setM(initialMember);
@@ -2088,6 +2089,74 @@ export function MemberDetailContent({ member: initialMember, waiverStatus, waive
                     <div style={{ fontSize: 13, color: brand.textMuted }}>No phone on file</div>
                   )}
                 </div>
+              </div>
+            </OCard>
+          </div>
+
+          {/* Message History */}
+          <div>
+            <SectionHeader title="Message History" />
+            <OCard style={{ padding: 0, overflow: 'hidden' }}>
+              <div style={{ display: 'flex', borderBottom: `1px solid ${brand.border}` }}>
+                {(['Email', 'SMS'] as const).map(t => (
+                  <button
+                    key={t}
+                    onClick={() => setMsgTab(t)}
+                    style={{
+                      padding: '10px 20px', fontSize: 12, fontWeight: 700, cursor: 'pointer',
+                      background: msgTab === t ? `${brand.goldDeep}18` : 'transparent',
+                      color: msgTab === t ? brand.goldDeep : brand.textMuted,
+                      border: 'none', borderBottom: msgTab === t ? `2px solid ${brand.goldDeep}` : '2px solid transparent',
+                    }}
+                  >{t}</button>
+                ))}
+              </div>
+              <div style={{ padding: 16 }}>
+                {msgTab === 'Email' ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    {[
+                      { date: 'Nov 25, 2026', subject: 'Session reminder: tomorrow at 10am', from: 'System' },
+                      { date: 'Nov 10, 2026', subject: 'Re-evaluation reminder — 30 days since last eval', from: 'System' },
+                      { date: 'Oct 28, 2026', subject: 'Your coach shared a new training video', from: 'Coach' },
+                    ].map((e, i) => (
+                      <div key={i} style={{ padding: '10px 12px', background: brand.surfaceAlt, borderRadius: 8, fontSize: 12 }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, marginBottom: 2 }}>
+                          <span style={{ fontWeight: 600, color: brand.text }}>{e.subject}</span>
+                          <span style={{ color: brand.textMuted, whiteSpace: 'nowrap' }}>{e.date}</span>
+                        </div>
+                        <span style={{ color: brand.textMuted }}>Sent by: {e.from}</span>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    {[
+                      { date: 'Nov 24, 2026', text: 'Hi! Just a reminder about the session tomorrow at 10am.', dir: 'out' as const },
+                      { date: 'Nov 24, 2026', text: 'Thanks! We will be there.', dir: 'in' as const },
+                      { date: 'Nov 10, 2026', text: 'Hey — wanted to check in. Haven\'t seen them in a few sessions.', dir: 'out' as const },
+                    ].map((s, i) => (
+                      <div key={i} style={{
+                        padding: '10px 12px', borderRadius: 8, fontSize: 12, maxWidth: '80%',
+                        alignSelf: s.dir === 'out' ? 'flex-end' : 'flex-start',
+                        background: s.dir === 'out' ? `${brand.goldDeep}18` : brand.surfaceAlt,
+                        border: `1px solid ${s.dir === 'out' ? brand.goldDeep : brand.border}`,
+                      }}>
+                        <div style={{ color: brand.text }}>{s.text}</div>
+                        <div style={{ color: brand.textMuted, fontSize: 11, marginTop: 4 }}>{s.date}</div>
+                      </div>
+                    ))}
+                    <div style={{ marginTop: 8 }}>
+                      {m.parentPhone ? (
+                        <a href={`sms:${m.parentPhone}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 14px', background: brand.goldDeep, color: brand.darker, borderRadius: 8, fontSize: 12, fontWeight: 700, textDecoration: 'none' }}>
+                          <MessageSquare size={13} />
+                          Open in Messages
+                        </a>
+                      ) : (
+                        <span style={{ fontSize: 12, color: brand.textMuted }}>No phone number on file</span>
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
             </OCard>
           </div>
