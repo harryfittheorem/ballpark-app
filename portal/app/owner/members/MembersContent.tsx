@@ -148,9 +148,14 @@ const columns: TableColumn<OwnerMember & Record<string, unknown>>[] = [
       const resumeDate = rawStatus === 'paused' && m.pauseEnd ? m.pauseEnd.slice(0, 10) : null;
       const hasPendingCancel = !!(m.cancelRequestedAt) && rawStatus !== 'cancelled';
       const sessionBalance = rawStatus === 'paused' && m.sessionsRemaining != null ? m.sessionsRemaining : null;
+      const riskTooltip = m.riskReason && (m.churnRisk === 'high' || m.churnRisk === 'medium') ? m.riskReason : undefined;
       return (
         <div>
-          <Chip color={color}>{label}</Chip>
+          {riskTooltip ? (
+            <span title={riskTooltip} style={{ cursor: 'help' }}><Chip color={color}>{label}</Chip></span>
+          ) : (
+            <Chip color={color}>{label}</Chip>
+          )}
           {sessionBalance != null && (
             <div style={{ fontSize: 10, color: brand.textMuted, marginTop: 3 }}>
               {sessionBalance} session{sessionBalance !== 1 ? 's' : ''} remaining

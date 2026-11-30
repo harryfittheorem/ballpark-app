@@ -9,7 +9,7 @@ import {
   UserCog, Sparkles, AlertCircle, Clock, AlertTriangle, BarChart3,
   MessageSquare, BookOpen, Video, Settings, ChevronLeft, ChevronRight,
   Menu, X, LogOut, ClipboardCheck, ClipboardList, Tag, XCircle, Battery,
-  Megaphone, Activity, FileSearch,
+  Megaphone, Activity, FileSearch, Package, CalendarClock,
 } from 'lucide-react';
 import { signOut } from '@/app/login/actions';
 
@@ -107,6 +107,8 @@ const OWNER_NAV: NavSection[] = [
     items: [
       { label: 'Billing', href: '/owner/billing', icon: CreditCard },
       { label: 'Failed Payments', href: '/owner/failed-payments', icon: AlertCircle },
+      { label: 'Session Packs', href: '/owner/packs', icon: Package },
+      { label: 'Appointments', href: '/owner/appointments', icon: CalendarClock },
       { label: 'Revenue Reports', href: '/owner/revenue-reports', icon: BarChart3 },
       { label: 'Coach Hours', href: '/owner/coach-hours', icon: ClipboardList },
     ],

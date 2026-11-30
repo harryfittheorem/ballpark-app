@@ -18,7 +18,7 @@ function LTVPanel({ ltv }: { ltv: LTVData }) {
     {
       label: 'Lifetime Value (LTV)',
       value: ltv.ltv != null ? `$${ltv.ltv.toLocaleString()}` : '—',
-      sub: 'Avg tenure × avg MRR · cancelled members',
+      sub: ltv.ltvSource === 'actual' ? 'Based on actual collected payments' : 'Avg tenure × avg MRR · cancelled members',
       accent: brand.goldDeep,
     },
     {

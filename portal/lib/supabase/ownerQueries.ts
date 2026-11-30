@@ -61,8 +61,12 @@ function churnRisk(daysSinceLastSession: number): 'low' | 'medium' | 'high' {
   return 'low';
 }
 
-function engagementScore(daysSinceLastSession: number): number {
-  return Math.max(0, Math.min(100, 100 - daysSinceLastSession * 4));
+function engagementScore(daysSinceLastSession: number, daysSinceAppOpen: number | null, daysSinceReeval: number): number {
+  const recency   = Math.max(0, 40 - daysSinceLastSession * 2.5);
+  const frequency = daysSinceLastSession < 7 ? 30 : daysSinceLastSession < 14 ? 20 : daysSinceLastSession < 30 ? 10 : 0;
+  const app       = daysSinceAppOpen === null ? 10 : daysSinceAppOpen < 7 ? 20 : daysSinceAppOpen < 14 ? 15 : daysSinceAppOpen < 30 ? 5 : 0;
+  const reeval    = daysSinceReeval <= 30 ? 10 : daysSinceReeval <= 60 ? 5 : 0;
+  return Math.round(Math.min(100, recency + frequency + app + reeval));
 }
 
 function nextChargeLabel(anchorDay: number | null, status: string): string {
@@ -520,7 +524,7 @@ export async function getOwnerMembers(supabase: SupabaseClient, tenantId: string
       program: r.plan_name,
       planType,
       status: memberStatus,
-      engagementScore: engagementScore(days),
+      engagementScore: engagementScore(days, daysSinceAppOpen > 9998 ? null : daysSinceAppOpen, daysSinceReeval),
       churnRisk: risk,
       lastSession: relativeTime(lastTs),
       nextCharge: nextChargeLabel(r.billing_anchor_day, r.status),
@@ -1840,7 +1844,7 @@ export async function getMemberDetail(
     program: mem.plan_name,
     planType,
     status: memberStatus,
-    engagementScore: engagementScore(days),
+    engagementScore: engagementScore(days, null, 9999),
     churnRisk: risk,
     lastSession: relativeTime(lastBookingTs),
     nextCharge: nextChargeLabel(mem.billing_anchor_day, mem.status),
@@ -1946,10 +1950,11 @@ export type LTVData = {
   avgTenureMonths: number | null;
   ltv: number | null;
   cancelledMemberCount: number;
+  ltvSource: 'actual' | 'formula';
 };
 
 export async function getLTVData(supabase: SupabaseClient, tenantId: string): Promise<LTVData> {
-  const [activeRes, cancelledRes] = await Promise.all([
+  const [activeRes, cancelledRes, paymentsRes] = await Promise.all([
     supabase
       .from('memberships')
       .select('amount_cents')
@@ -1957,15 +1962,21 @@ export async function getLTVData(supabase: SupabaseClient, tenantId: string): Pr
       .eq('status', 'active'),
     supabase
       .from('memberships')
-      .select('started_at, cancel_effective_at')
+      .select('id, started_at, cancel_effective_at')
       .eq('tenant_id', tenantId)
       .eq('status', 'cancelled')
       .not('cancel_effective_at', 'is', null)
       .not('started_at', 'is', null),
+    supabase
+      .from('payment_events')
+      .select('membership_id, amount_cents')
+      .eq('tenant_id', tenantId)
+      .eq('status', 'paid'),
   ]);
 
   const activeRows = (activeRes.data ?? []) as Array<{ amount_cents: number }>;
-  const cancelledRows = (cancelledRes.data ?? []) as Array<{ started_at: string; cancel_effective_at: string }>;
+  const cancelledRows = (cancelledRes.data ?? []) as Array<{ id: string; started_at: string; cancel_effective_at: string }>;
+  const paymentRows = (paymentsRes.data ?? []) as Array<{ membership_id: string; amount_cents: number }>;
 
   const activeMemberCount = activeRows.length;
   const avgMrrCents = activeMemberCount > 0
@@ -1983,11 +1994,27 @@ export async function getLTVData(supabase: SupabaseClient, tenantId: string): Pr
     ? Math.round((tenures.reduce((a, b) => a + b, 0) / tenures.length) * 10) / 10
     : null;
 
-  const ltv = avgTenureMonths != null && avgMrrCents > 0
+  // Try to compute LTV from actual collected payment sums on cancelled memberships
+  const cancelledIds = new Set(cancelledRows.map(r => r.id));
+  const lifetimeByCancelledMembership: Record<string, number> = {};
+  for (const p of paymentRows) {
+    if (p.membership_id && cancelledIds.has(p.membership_id)) {
+      lifetimeByCancelledMembership[p.membership_id] = (lifetimeByCancelledMembership[p.membership_id] ?? 0) + p.amount_cents;
+    }
+  }
+  const actualLifetimes = Object.values(lifetimeByCancelledMembership);
+  const actualLtv = actualLifetimes.length > 0
+    ? Math.round(actualLifetimes.reduce((s, v) => s + v, 0) / actualLifetimes.length / 100)
+    : null;
+
+  const formulaLtv = avgTenureMonths != null && avgMrrCents > 0
     ? Math.round((avgTenureMonths * avgMrrCents) / 100)
     : null;
 
-  return { activeMemberCount, avgMrrCents, avgTenureMonths, ltv, cancelledMemberCount: cancelledRows.length };
+  const ltv = actualLtv ?? formulaLtv;
+  const ltvSource: 'actual' | 'formula' = actualLtv != null ? 'actual' : 'formula';
+
+  return { activeMemberCount, avgMrrCents, avgTenureMonths, ltv, cancelledMemberCount: cancelledRows.length, ltvSource };
 }
 
 // ─── Coach Hours ─────────────────────────────────────────────────────────────
