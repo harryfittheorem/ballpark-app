@@ -389,7 +389,7 @@ export async function getOwnerMembers(supabase: SupabaseClient, tenantId: string
   const kidIds = [...new Set(rows.map(r => r.kid_id))];
   const membershipIds = rows.map(r => r.id);
 
-  const [{ data: bookings }, { data: payments }, { data: recentFailed }, { data: recentMeasurements }] = await Promise.all([
+  const [{ data: bookings }, { data: payments }, { data: recentFailed }, { data: recentMeasurements }, { data: reviewData }] = await Promise.all([
     supabase
       .from('bookings')
       .select('kid_id, scheduled_start')
@@ -416,6 +416,11 @@ export async function getOwnerMembers(supabase: SupabaseClient, tenantId: string
       .eq('tenant_id', tenantId)
       .in('kid_id', kidIds)
       .order('recorded_on', { ascending: false }),
+    supabase
+      .from('kid_review_tracking')
+      .select('kid_id, review_left')
+      .eq('tenant_id', tenantId)
+      .in('kid_id', kidIds),
   ]);
 
   const lastBookingByKid: Record<string, string> = {};
@@ -442,6 +447,11 @@ export async function getOwnerMembers(supabase: SupabaseClient, tenantId: string
     if (!lastReevalByKid[m.kid_id]) lastReevalByKid[m.kid_id] = m.recorded_on;
   }
 
+  const reviewLeftByKid: Record<string, boolean> = {};
+  for (const rv of (reviewData ?? []) as { kid_id: string; review_left: boolean }[]) {
+    reviewLeftByKid[rv.kid_id] = rv.review_left;
+  }
+
   return rows.map(r => {
     const kid = r.kids as unknown as { first_name: string; last_name: string | null; age_group: string | null; competition_level: string | null };
     const fam = r.families as unknown as {
@@ -461,12 +471,14 @@ export async function getOwnerMembers(supabase: SupabaseClient, tenantId: string
     const lastReevalDate = lastReevalByKid[r.kid_id] ?? null;
     const daysSinceReeval = daysSince(lastReevalDate);
     const noReeval = daysSinceReeval > 30;
+    const reviewLeft = reviewLeftByKid[r.kid_id] ?? false;
 
     const sessionRisk = churnRisk(days);
-    // Escalate to high if: payment failed, account is paused, or no re-eval in 30+ days
+    // Escalate to high if: payment failed or paused; medium if no re-eval in 30d or no Google review
     const risk: 'low' | 'medium' | 'high' =
       (hasFailedPayment || isPaused) && sessionRisk !== 'high' ? 'high'
       : (noReeval && sessionRisk === 'low') ? 'medium'
+      : (!reviewLeft && sessionRisk === 'low') ? 'medium'
       : sessionRisk;
 
     const planType = r.plan_type as 'eft' | 'otc';
@@ -483,6 +495,7 @@ export async function getOwnerMembers(supabase: SupabaseClient, tenantId: string
       }
       if (isPaused) parts.push('Account is paused');
       if (noReeval) parts.push(`No re-evaluation in ${daysSinceReeval} days`);
+      if (!reviewLeft) parts.push('No Google review left');
       if (parts.length > 0) {
         riskReason = parts.join(' · ') + (risk === 'high' ? '. Call within 48 hours.' : '. Send an engagement message.');
       }
