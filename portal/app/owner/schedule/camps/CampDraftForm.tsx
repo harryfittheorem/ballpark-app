@@ -44,8 +44,8 @@ export function CampDraftForm({ locationId, options, event, onSaved, onCancel }:
     } catch { setError('The draft was not saved. Check the dates and try again.'); }
     finally { setBusy(false); }
   };
-  const field = { display: 'block', width: '100%', padding: 9, marginTop: 5, marginBottom: 14, border: '1px solid #bbb', borderRadius: 6 };
-  return <form onSubmit={submit} style={{ border: '1px solid #ddd', borderRadius: 8, padding: 20, margin: '16px 0' }}>
+  const field = { display: 'block', width: '100%', padding: 9, marginTop: 5, marginBottom: 14, border: '1px solid #3A3836', borderRadius: 6, background: '#1C1B1A', color: '#FAF6E8' };
+  return <form onSubmit={submit} style={{ border: '1px solid #3A3836', borderRadius: 8, padding: 20, margin: '16px 0', background: '#2D2B2A', color: '#FAF6E8' }}>
     <h2>{event ? 'Edit camp or clinic draft' : 'New camp or clinic draft'}</h2>
     {error && <p role="alert" style={{ color: '#b91c1c' }}>{error}</p>}
     <label>Name<input required maxLength={120} disabled={busy} style={field} value={name} onChange={e => setName(e.target.value)} /></label>
@@ -58,7 +58,7 @@ export function CampDraftForm({ locationId, options, event, onSaved, onCancel }:
     {!options.types.some(t => t.type_category === 'group') && <p>No active group event type is configured. A camp draft cannot be saved until one exists.</p>}
     <label>Full-event athlete capacity<input required min="1" max="2147483647" step="1" type="number" disabled={busy} style={field} value={capacity} onChange={e => setCapacity(e.target.value)} /></label>
     <p>Define every attendance window in order (device timezone). Facility lesson limits and cage conflicts still apply; this event capacity does not override them.</p>
-    {days.map((day, index) => <fieldset key={index} disabled={busy} style={{ border: '1px solid #ddd', padding: 12, margin: '12px 0' }}>
+    {days.map((day, index) => <fieldset key={index} disabled={busy} style={{ border: '1px solid #3A3836', padding: 12, margin: '12px 0', background: '#1C1B1A', color: '#FAF6E8' }}>
       <legend>Day/window {index + 1}</legend>
       <label>Start<input required type="datetime-local" style={field} value={day.start} onChange={e => changeDay(index, { start: e.target.value })} /></label>
       <label>End<input required type="datetime-local" style={field} value={day.end} onChange={e => changeDay(index, { end: e.target.value })} /></label>

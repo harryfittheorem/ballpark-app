@@ -72,7 +72,7 @@ export function CampManager({ basePath = '/owner/schedule', checkInHref = '/admi
       {location && !events && <p>{error ? 'Events unavailable.' : 'Loading events…'}</p>}
       {events?.length === 0 && <p>No camp or clinic drafts at this location.</p>}
       {events && <p>Showing the latest 100 events, including archived drafts.</p>}
-      {events?.map(event => <section key={event.id} style={{ border: '1px solid #ddd', borderRadius: 8, padding: 18, marginTop: 16 }}>
+      {events?.map(event => <section key={event.id} style={{ border: '1px solid #3A3836', borderRadius: 8, padding: 18, marginTop: 16, background: '#2D2B2A', color: '#FAF6E8' }}>
         <h2>{event.name} · {event.offering_category}</h2>
         <p>{event.status} · {event.enrolled}/{event.capacity} enrolled · {event.camp_event_days.length} day windows · Sales disabled in this release</p>
         <ol>{event.camp_event_days.map(day => <li key={day.id}>{new Date(day.starts_at).toLocaleString()} – {new Date(day.ends_at).toLocaleString()} · {day.cage_number ? `Cage ${day.cage_number}` : 'Resource unassigned'}</li>)}</ol>
