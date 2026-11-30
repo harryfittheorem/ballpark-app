@@ -27,7 +27,9 @@ export async function POST(req: NextRequest) {
 
     const appRole = role === 'instructor' ? 'instructor' : 'staff';
 
+    const portalUrl = process.env.NEXT_PUBLIC_PORTAL_URL ?? 'https://ih.fittcoaching.ai';
     const { data, error } = await adminClient.auth.admin.inviteUserByEmail(email.trim().toLowerCase(), {
+      redirectTo: `${portalUrl}/owner/settings`,
       data: {
         tenant_id: tenantId,
         tenant_slug: tenant.slug,

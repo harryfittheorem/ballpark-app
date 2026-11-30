@@ -63,6 +63,7 @@ export async function POST(req: NextRequest) {
         .insert({
           tenant_id: tenantId,
           parent_first_name: parentFirst,
+          parent_last_name: '',
           parent_email: body.email.toLowerCase().trim(),
           parent_phone: body.phone ?? null,
         })
