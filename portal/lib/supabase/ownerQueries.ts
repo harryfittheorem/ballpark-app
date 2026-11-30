@@ -376,7 +376,7 @@ export async function getOwnerMembers(supabase: SupabaseClient, tenantId: string
       cancel_requested_at,
       cancel_effective_at,
       kids!inner(first_name, last_name, age_group, competition_level),
-      families!inner(parent_first_name, parent_last_name, parent_email, parent_phone, card_last4, card_brand, card_exp_month, card_exp_year)
+      families!inner(parent_first_name, parent_last_name, parent_email, parent_phone, card_last4, card_brand, card_exp_month, card_exp_year, last_active_at)
     `)
     .eq('tenant_id', tenantId)
     .order('started_at', { ascending: false });
@@ -463,6 +463,7 @@ export async function getOwnerMembers(supabase: SupabaseClient, tenantId: string
       card_brand: string | null;
       card_exp_month: number | null;
       card_exp_year: number | null;
+      last_active_at: string | null;
     };
     const lastTs = lastBookingByKid[r.kid_id] ?? null;
     const days = daysSince(lastTs);
@@ -472,13 +473,16 @@ export async function getOwnerMembers(supabase: SupabaseClient, tenantId: string
     const daysSinceReeval = daysSince(lastReevalDate);
     const noReeval = daysSinceReeval > 30;
     const reviewLeft = reviewLeftByKid[r.kid_id] ?? false;
+    const daysSinceAppOpen = daysSince(fam.last_active_at);
+    const appInactive = fam.last_active_at !== null && daysSinceAppOpen > 14;
 
     const sessionRisk = churnRisk(days);
-    // Escalate to high if: payment failed or paused; medium if no re-eval in 30d or no Google review
+    // Escalate to high if: payment failed or paused; medium if no re-eval in 30d, no Google review, or app inactive 14d
     const risk: 'low' | 'medium' | 'high' =
       (hasFailedPayment || isPaused) && sessionRisk !== 'high' ? 'high'
       : (noReeval && sessionRisk === 'low') ? 'medium'
       : (!reviewLeft && sessionRisk === 'low') ? 'medium'
+      : (appInactive && sessionRisk === 'low') ? 'medium'
       : sessionRisk;
 
     const planType = r.plan_type as 'eft' | 'otc';
@@ -496,6 +500,7 @@ export async function getOwnerMembers(supabase: SupabaseClient, tenantId: string
       if (isPaused) parts.push('Account is paused');
       if (noReeval) parts.push(`No re-evaluation in ${daysSinceReeval} days`);
       if (!reviewLeft) parts.push('No Google review left');
+      if (appInactive) parts.push(`App not opened in ${daysSinceAppOpen} day${daysSinceAppOpen !== 1 ? 's' : ''}`);
       if (parts.length > 0) {
         riskReason = parts.join(' · ') + (risk === 'high' ? '. Call within 48 hours.' : '. Send an engagement message.');
       }
