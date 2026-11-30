@@ -103,10 +103,10 @@ export function NewBookingForm({ onSaved, onClose, initialAthleteId, showNotes =
     } finally { setBusy(false); }
   };
 
-  const field = { display: 'block', width: '100%', padding: 9, marginTop: 5, marginBottom: 14, border: '1px solid #bbb', borderRadius: 6 };
+  const field = { display: 'block', width: '100%', padding: 9, marginTop: 5, marginBottom: 14, border: '1px solid #3A3836', borderRadius: 6, background: '#1C1B1A', color: '#FAF6E8' };
   return (
-    <form onSubmit={submit} style={{ padding: 24 }}>
-      <p style={{ fontSize: 13, marginBottom: 16 }}>Book Infinite Hitting. Staff records the actual instructor at check-in.</p>
+    <form onSubmit={submit} style={{ padding: 24, color: '#FAF6E8' }}>
+      <p style={{ fontSize: 13, marginBottom: 16, color: '#A8A3A0' }}>Book Infinite Hitting. Staff records the actual instructor at check-in.</p>
       {error && <p role="alert" style={{ color: '#b91c1c', marginBottom: 12 }}>{error}</p>}
       {!options ? <p>{error ? 'Booking options unavailable.' : 'Loading booking options…'}</p> : <>
         <label>Location<select required disabled={!!initialAthleteId} style={field} value={location} onChange={e => { setLocation(e.target.value); setAthlete(null); setSearch(''); setCage(''); }}>
@@ -119,9 +119,8 @@ export function NewBookingForm({ onSaved, onClose, initialAthleteId, showNotes =
             .map(r => <option key={r.cage_number} value={r.cage_number}>Cage {r.cage_number}</option>)}
         </select></label>
         {options.locations.length === 0 && <p>No authorized locations available.</p>}
-        {location && !capacityReady && <p role="status" style={{ marginBottom: 14 }}>
-          A tenant owner must configure the manual capacity for this location and booking category before saving.
-          Use Location capacity on the Schedule page.
+        {location && !capacityReady && <p role="status" style={{ marginBottom: 14, color: '#F1A44A', fontSize: 12 }}>
+          Configure manual capacity for this location via Location Capacity on the Schedule page before saving.
         </p>}
         {!initialAthleteId && (
           <div style={{ position: 'relative' }}>
@@ -130,13 +129,13 @@ export function NewBookingForm({ onSaved, onClose, initialAthleteId, showNotes =
             {searching && <p role="status" style={{ marginBottom: 8 }}>Searching athletes…</p>}
             {!athlete && !searching && !error && search.trim().length >= 2 && athletes.length === 0 && <p style={{ marginBottom: 8 }}>No matching athletes at this location.</p>}
             {!athlete && athletes.length > 0 && (
-              <div style={{ position: 'absolute', top: 0, left: 0, right: 0, zIndex: 10, maxHeight: 200, overflowY: 'auto', background: '#1C1B1A', border: '1px solid #3A3836', borderRadius: 6, boxShadow: '0 4px 16px rgba(0,0,0,0.4)' }}>
+              <div style={{ position: 'absolute', top: '100%', left: 0, right: 0, zIndex: 10, maxHeight: 200, overflowY: 'auto', background: '#1C1B1A', border: '1px solid #3A3836', borderRadius: 6, boxShadow: '0 4px 16px rgba(0,0,0,0.4)' }}>
                 {athletes.map(k => <button type="button" key={k.id} onClick={() => { setAthlete(k); setSearch(k.name); }} style={{ display: 'block', width: '100%', padding: '10px 12px', textAlign: 'left', background: 'none', border: 'none', borderBottom: '1px solid #3A3836', color: '#F5F0EB', fontSize: 13, cursor: 'pointer' }}>{k.name}</button>)}
               </div>
             )}
           </div>
         )}
-        {athlete && <p role="status">Selected athlete: {athlete.name}</p>}
+        {athlete && <p role="status" style={{ marginBottom: 14, color: '#F1E5AD', fontSize: 13, fontWeight: 600 }}>✓ {athlete.name}</p>}
         {showNotes && <label>Notes (optional)<textarea style={field} maxLength={2000} rows={3} value={notes} onChange={e => setNotes(e.target.value)} /></label>}
         <label>Session type<select required style={field} value={type} onChange={e => { setType(e.target.value); setCage(''); }}>
           <option value="">Select type</option>
