@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { OButton } from '@/components/owner/ui';
+import { brand } from '@/lib/ownerBrandTokens';
 import { getSchedulingOptions } from './actions';
 import { fetchSchedulingResources, saveSchedulingResource } from './resourceActions';
 
@@ -48,13 +49,13 @@ export function ResourceSettings({ onClose, onChanged }: { onClose: () => void; 
     } catch { setError('The resource could not be saved.'); }
     finally { setBusy(false); }
   };
-  const field = { display: 'block', width: '100%', padding: 9, marginTop: 5, marginBottom: 14, border: '1px solid #bbb', borderRadius: 6 };
-  return <div style={{ padding: 24 }}>
-    <h2 style={{ fontSize: 20, marginBottom: 12 }}>Location cages</h2>
-    <p style={{ fontSize: 13, marginBottom: 16 }}>Enter the actual cages available at each location. Rentals require an assigned cage;
+  const field = { display: 'block', width: '100%', padding: 9, marginTop: 5, marginBottom: 14, border: `1px solid ${brand.border}`, borderRadius: 6, background: brand.surfaceAlt, color: brand.text };
+  return <div style={{ padding: 24, color: brand.text }}>
+    <h2 style={{ fontSize: 20, marginBottom: 12, color: brand.text }}>Location cages</h2>
+    <p style={{ fontSize: 13, marginBottom: 16, color: brand.textMuted }}>Enter the actual cages available at each location. Rentals require an assigned cage;
       lessons may be assigned later. Retire resources rather than deleting their history.</p>
-    {error && <p role="alert" style={{ color: '#b91c1c' }}>{error}</p>}
-    {message && <p role="status">{message}</p>}
+    {error && <p role="alert" style={{ color: '#f87171', marginBottom: 8 }}>{error}</p>}
+    {message && <p role="status" style={{ color: brand.textMuted, marginBottom: 8 }}>{message}</p>}
     {!options ? <p>{error ? 'Settings unavailable.' : 'Loading locations…'}</p> : <>
       <label>Location<select required style={field} disabled={busy || editing} value={location} onChange={e => {
         setInventory(null); setLocation(e.target.value); reset(); setError(''); setMessage('');
@@ -73,7 +74,7 @@ export function ResourceSettings({ onClose, onChanged }: { onClose: () => void; 
       {inventory && <>
         <h3 style={{ marginTop: 18 }}>Configured cages</h3>
         {inventory.resources.length === 0 && <p>No cages configured. Rentals remain unavailable until a rental or shared cage is configured.</p>}
-        {inventory.resources.map(row => <div key={row.id} style={{ borderBottom: '1px solid #ddd', padding: '10px 0' }}>
+        {inventory.resources.map(row => <div key={row.id} style={{ borderBottom: `1px solid ${brand.border}`, padding: '10px 0' }}>
           <p>Cage {row.cage_number} · {row.purpose} · {row.is_active ? 'Available' : 'Retired'}</p>
           {options.canConfigureCapacity && <OButton disabled={busy} onClick={() => {
             setEditing(true); setCage(row.cage_number); setPurpose(row.purpose); setActive(row.is_active); setReason(''); setError(''); setMessage('');
