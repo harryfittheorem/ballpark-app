@@ -116,6 +116,9 @@ export type OwnerMember = {
   cancelRequestedAt?: string | null;
   cancelEffectiveAt?: string | null;
   competitionLevel?: 'Rec' | 'Travel' | 'Both' | null;
+  noReeval?: boolean;
+  daysSinceReeval?: number | null;
+  lastReevalDate?: string | null;
 };
 
 export type OwnerCoach = {
@@ -537,6 +540,9 @@ export async function getOwnerMembers(supabase: SupabaseClient, tenantId: string
       competitionLevel: (kid.competition_level as 'Rec' | 'Travel' | 'Both' | null) ?? null,
       cancelRequestedAt: (r as unknown as { cancel_requested_at?: string | null }).cancel_requested_at ?? null,
       cancelEffectiveAt: (r as unknown as { cancel_effective_at?: string | null }).cancel_effective_at ?? null,
+      noReeval,
+      daysSinceReeval: daysSinceReeval < 9999 ? daysSinceReeval : null,
+      lastReevalDate,
     };
   });
 }
@@ -1535,6 +1541,7 @@ export type MemberDetail = OwnerMember & {
     recordedOn: string;
     averageEv: number | null;
     peakEv: number | null;
+    avgDistanceFt: number | null;
     unit: string;
     source: string;
   }>;
@@ -1673,7 +1680,7 @@ export async function getMemberDetail(
       .limit(20),
     supabase
       .from('coaching_measurements')
-      .select('id, recorded_on, average_ev, peak_ev, unit, source')
+      .select('id, recorded_on, average_ev, peak_ev, distance_ft, unit, source')
       .eq('kid_id', kid.id)
       .is('replaces_id', null)
       .order('recorded_on', { ascending: false })
@@ -1693,12 +1700,13 @@ export async function getMemberDetail(
     createdAt: e.created_at,
   }));
 
-  type MeasurementRow = { id: string; recorded_on: string; average_ev: number | null; peak_ev: number | null; unit: string; source: string };
+  type MeasurementRow = { id: string; recorded_on: string; average_ev: number | null; peak_ev: number | null; distance_ft: number | null; unit: string; source: string };
   const measurements = ((measurementsRes.data ?? []) as MeasurementRow[]).map(m => ({
     id: m.id,
     recordedOn: m.recorded_on,
     averageEv: m.average_ev ?? null,
     peakEv: m.peak_ev ?? null,
+    avgDistanceFt: m.distance_ft ?? null,
     unit: m.unit ?? 'mph',
     source: m.source ?? 'manual',
   }));
@@ -2594,4 +2602,97 @@ export async function getLowBalancePacks(
       lastSessionLabel: relativeTime(lastTs),
     };
   });
+}
+
+// ── Pause Analytics ─────────────────────────────────────────────────────────
+
+export type PauseAnalyticsRow = {
+  month: string;
+  newPauses: number;
+  reactivated: number;
+  convertedToCancel: number;
+  avgDurationDays: number | null;
+};
+
+export type PauseAnalytics = {
+  kpis: {
+    currentlyPaused: number;
+    pauseToCancelRate: number | null;
+    avgPauseDurationDays: number | null;
+    reactivationRate: number | null;
+  };
+  rows: PauseAnalyticsRow[];
+};
+
+export async function getPauseAnalytics(
+  supabase: SupabaseClient,
+  tenantId: string,
+): Promise<PauseAnalytics> {
+  const ninetyDaysAgo = new Date(Date.now() - 90 * 86_400_000).toISOString();
+
+  const { data: rows } = await (supabase as unknown as import('@supabase/supabase-js').SupabaseClient)
+    .from('memberships')
+    .select('status, paused_at, cancelled_at, pause_start, pause_end')
+    .eq('tenant_id', tenantId)
+    .or(`paused_at.gte.${ninetyDaysAgo},cancelled_at.gte.${ninetyDaysAgo},status.eq.paused`);
+
+  type Row = { status: string; paused_at: string | null; cancelled_at: string | null; pause_start: string | null; pause_end: string | null };
+  const all = (rows ?? []) as Row[];
+
+  const currentlyPaused = all.filter(r => r.status === 'paused').length;
+
+  // group pauses by calendar month
+  const monthMap = new Map<string, { pauses: number; cancels: number; durations: number[] }>();
+  const getOrCreate = (m: string) => {
+    if (!monthMap.has(m)) monthMap.set(m, { pauses: 0, cancels: 0, durations: [] });
+    return monthMap.get(m)!;
+  };
+
+  for (const r of all) {
+    if (r.paused_at && r.paused_at >= ninetyDaysAgo) {
+      const month = r.paused_at.slice(0, 7); // 'YYYY-MM'
+      const bucket = getOrCreate(month);
+      bucket.pauses += 1;
+      if (r.pause_start && r.pause_end) {
+        const days = Math.round((new Date(r.pause_end).getTime() - new Date(r.pause_start).getTime()) / 86_400_000);
+        if (days > 0) bucket.durations.push(days);
+      }
+    }
+    if (r.cancelled_at && r.cancelled_at >= ninetyDaysAgo && r.paused_at) {
+      const month = r.cancelled_at.slice(0, 7);
+      getOrCreate(month).cancels += 1;
+    }
+  }
+
+  const sortedMonths = [...monthMap.keys()].sort();
+  const analyticsRows: PauseAnalyticsRow[] = sortedMonths.map(m => {
+    const b = monthMap.get(m)!;
+    const avgDuration = b.durations.length > 0
+      ? Math.round(b.durations.reduce((s, d) => s + d, 0) / b.durations.length)
+      : null;
+    return {
+      month: new Date(m + '-01').toLocaleDateString('en-US', { month: 'short', year: 'numeric' }),
+      newPauses: b.pauses,
+      reactivated: Math.max(0, b.pauses - b.cancels),
+      convertedToCancel: b.cancels,
+      avgDurationDays: avgDuration,
+    };
+  });
+
+  const totalPauses = analyticsRows.reduce((s, r) => s + r.newPauses, 0);
+  const totalCancels = analyticsRows.reduce((s, r) => s + r.convertedToCancel, 0);
+  const allDurations = [...monthMap.values()].flatMap(b => b.durations);
+  const avgPauseDuration = allDurations.length > 0
+    ? Math.round(allDurations.reduce((s, d) => s + d, 0) / allDurations.length)
+    : null;
+
+  return {
+    kpis: {
+      currentlyPaused,
+      pauseToCancelRate: totalPauses > 0 ? Math.round((totalCancels / totalPauses) * 100) : null,
+      avgPauseDurationDays: avgPauseDuration,
+      reactivationRate: totalPauses > 0 ? Math.round(((totalPauses - totalCancels) / totalPauses) * 100) : null,
+    },
+    rows: analyticsRows,
+  };
 }
