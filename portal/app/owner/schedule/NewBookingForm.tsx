@@ -123,13 +123,17 @@ export function NewBookingForm({ onSaved, onClose, initialAthleteId, showNotes =
           A tenant owner must configure the manual capacity for this location and booking category before saving.
           Use Location capacity on the Schedule page.
         </p>}
-        {!initialAthleteId && <label>Find existing athlete<input style={field} value={search} disabled={!location || busy}
-          onChange={e => { setSearch(e.target.value); setAthlete(null); }} placeholder="Search first or last name" /></label>}
-        {searching && <p role="status">Searching athletes…</p>}
-        {!athlete && !searching && !error && search.trim().length >= 2 && athletes.length === 0 && <p>No matching athletes at this location.</p>}
-        {!athlete && athletes.length > 0 && (
-          <div style={{ maxHeight: 240, overflowY: 'auto', border: '1px solid #ddd', borderRadius: 6 }}>
-            {athletes.map(k => <button type="button" key={k.id} onClick={() => { setAthlete(k); setSearch(k.name); }} style={{ ...field, textAlign: 'left', borderBottom: '1px solid #eee', borderRadius: 0 }}>{k.name}</button>)}
+        {!initialAthleteId && (
+          <div style={{ position: 'relative' }}>
+            <label>Find existing athlete<input style={field} value={search} disabled={!location || busy}
+              onChange={e => { setSearch(e.target.value); setAthlete(null); }} placeholder="Search first or last name" /></label>
+            {searching && <p role="status" style={{ marginBottom: 8 }}>Searching athletes…</p>}
+            {!athlete && !searching && !error && search.trim().length >= 2 && athletes.length === 0 && <p style={{ marginBottom: 8 }}>No matching athletes at this location.</p>}
+            {!athlete && athletes.length > 0 && (
+              <div style={{ position: 'absolute', top: 0, left: 0, right: 0, zIndex: 10, maxHeight: 200, overflowY: 'auto', background: '#1C1B1A', border: '1px solid #3A3836', borderRadius: 6, boxShadow: '0 4px 16px rgba(0,0,0,0.4)' }}>
+                {athletes.map(k => <button type="button" key={k.id} onClick={() => { setAthlete(k); setSearch(k.name); }} style={{ display: 'block', width: '100%', padding: '10px 12px', textAlign: 'left', background: 'none', border: 'none', borderBottom: '1px solid #3A3836', color: '#F5F0EB', fontSize: 13, cursor: 'pointer' }}>{k.name}</button>)}
+              </div>
+            )}
           </div>
         )}
         {athlete && <p role="status">Selected athlete: {athlete.name}</p>}

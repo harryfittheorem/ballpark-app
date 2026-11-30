@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { OButton } from '@/components/owner/ui';
+import { brand } from '@/lib/ownerBrandTokens';
 import { getSchedulingOptions, saveManualLocationCapacity } from './actions';
 
 type Options = Awaited<ReturnType<typeof getSchedulingOptions>>;
@@ -39,10 +40,10 @@ export function CapacitySettings({ onClose, onSaved }: { onClose: () => void; on
       setError(err instanceof Error ? err.message : 'Capacity was not saved.');
     } finally { setBusy(false); }
   };
-  const field = { display: 'block', width: '100%', padding: 9, marginTop: 5, marginBottom: 14, border: '1px solid #bbb', borderRadius: 6 };
-  return <form onSubmit={save} style={{ padding: 24 }}>
-    <h2 style={{ fontSize: 20, marginBottom: 12 }}>Location capacity</h2>
-    <p style={{ fontSize: 13, marginBottom: 16 }}>
+  const field = { display: 'block', width: '100%', padding: 9, marginTop: 5, marginBottom: 14, border: `1px solid ${brand.border}`, borderRadius: 6, background: brand.surfaceAlt, color: brand.text };
+  return <form onSubmit={save} style={{ padding: 24, color: brand.text }}>
+    <h2 style={{ fontSize: 20, marginBottom: 12, color: brand.text }}>Location capacity</h2>
+    <p style={{ fontSize: 13, marginBottom: 16, color: brand.textMuted }}>
       Set the maximum number of simultaneous lesson bookings and rental bookings at this location.
       These are booking limits, not cage counts or daily totals. No numbers are assumed.
       Existing cage conflict checks still apply.
@@ -55,10 +56,10 @@ export function CapacitySettings({ onClose, onSaved }: { onClose: () => void; on
           <option value="">Select location</option>
           {options.locations.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}
         </select></label>
-        {options.locations.length === 0 && <p>No authorized locations available.</p>}
+        {options.locations.length === 0 && <p style={{ color: brand.textMuted }}>No authorized locations available.</p>}
         <label>Simultaneous lessons<input required disabled={busy} style={field} type="number" min="1" max="2147483647" step="1" value={lessons} onChange={e => setLessons(e.target.value)} /></label>
         <label>Simultaneous rentals<input required disabled={busy} style={field} type="number" min="1" max="2147483647" step="1" value={rentals} onChange={e => setRentals(e.target.value)} /></label>
-        <p style={{ fontSize: 12, marginBottom: 16 }}>
+        <p style={{ fontSize: 12, marginBottom: 16, color: brand.textMuted }}>
           Saving records who set these limits. A limit below existing reservations is rejected;
           no existing bookings are cancelled. This does not enable walk-in exceptions, recurring charges or camp sales.
         </p>

@@ -720,7 +720,7 @@ export function ScheduleContent({ data, tenantId, basePath = '/owner/schedule' }
       )}
       {showCapacity && (
         <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)', zIndex: 200, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <div role="dialog" aria-modal="true" aria-label="Location capacity" style={{ background: 'white', borderRadius: 12, width: 'min(520px,95vw)', maxHeight: '90vh', overflowY: 'auto' }}>
+          <div role="dialog" aria-modal="true" aria-label="Location capacity" style={{ background: brand.surface, borderRadius: 12, width: 'min(520px,95vw)', maxHeight: '90vh', overflowY: 'auto', border: `1px solid ${brand.border}` }}>
             <CapacitySettings onClose={() => setShowCapacity(false)} onSaved={() => {
               setShowCapacity(false); setRevision(n => n + 1); setToast('Location capacity saved.');
             }} />
@@ -728,16 +728,18 @@ export function ScheduleContent({ data, tenantId, basePath = '/owner/schedule' }
         </div>
       )}
       {showNewBooking && (
-        <div onClick={() => setShowNewBooking(false)} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)', zIndex: 200, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <div onClick={e => e.stopPropagation()} style={{ width: 480, background: brand.surface, borderRadius: 12, border: `1px solid ${brand.border}`, boxShadow: '0 16px 48px rgba(0,0,0,0.2)', maxHeight: '90vh', overflowY: 'auto' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '18px 24px', borderBottom: `1px solid ${brand.border}` }}>
+        <div onClick={() => setShowNewBooking(false)} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)', zIndex: 200, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px' }}>
+          <div onClick={e => e.stopPropagation()} style={{ width: 'min(480px,100%)', background: brand.surface, borderRadius: 12, border: `1px solid ${brand.border}`, boxShadow: '0 16px 48px rgba(0,0,0,0.2)', maxHeight: '90vh', display: 'flex', flexDirection: 'column' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '18px 24px', borderBottom: `1px solid ${brand.border}`, flexShrink: 0 }}>
               <div style={{ fontSize: 16, fontWeight: 700, fontFamily: fonts.display }}>New Booking</div>
               <button type="button" onClick={() => setShowNewBooking(false)} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 4 }}><X size={16} color={brand.textMuted} /></button>
             </div>
-            <NewBookingForm onClose={() => setShowNewBooking(false)} onSaved={(date, count = 1) => {
-              setCurrentDate(date); setViewMode('day'); setRevision(n => n + 1);
-              setShowNewBooking(false); setToast(count > 1 ? `${count} recurring bookings saved.` : 'Booking saved.');
-            }} />
+            <div style={{ overflowY: 'auto', flex: 1 }}>
+              <NewBookingForm onClose={() => setShowNewBooking(false)} onSaved={(date, count = 1) => {
+                setCurrentDate(date); setViewMode('day'); setRevision(n => n + 1);
+                setShowNewBooking(false); setToast(count > 1 ? `${count} recurring bookings saved.` : 'Booking saved.');
+              }} />
+            </div>
           </div>
         </div>
       )}
