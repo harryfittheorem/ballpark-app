@@ -706,14 +706,14 @@ export function ScheduleContent({ data, tenantId, basePath = '/owner/schedule' }
       {/* ── New Booking modal ────────────────────────────────────────────── */}
       {showResources && (
         <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)', zIndex: 200, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <div role="dialog" aria-modal="true" aria-label="Location cages" style={{ background: 'white', borderRadius: 12, width: 'min(640px,95vw)', maxHeight: '90vh', overflowY: 'auto' }}>
+          <div role="dialog" aria-modal="true" aria-label="Location cages" style={{ background: brand.surface, borderRadius: 12, width: 'min(640px,95vw)', maxHeight: '90vh', overflowY: 'auto', border: `1px solid ${brand.border}` }}>
             <ResourceSettings onClose={() => setShowResources(false)} onChanged={() => setRevision(n => n + 1)} />
           </div>
         </div>
       )}
       {showCapacityOverrides && (
         <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)', zIndex: 200, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <div role="dialog" aria-modal="true" aria-label="Dated capacity override" style={{ background: 'white', borderRadius: 12, width: 'min(640px,95vw)', maxHeight: '90vh', overflowY: 'auto' }}>
+          <div role="dialog" aria-modal="true" aria-label="Dated capacity override" style={{ background: brand.surface, borderRadius: 12, width: 'min(640px,95vw)', maxHeight: '90vh', overflowY: 'auto', border: `1px solid ${brand.border}` }}>
             <CapacityOverrides onClose={() => setShowCapacityOverrides(false)} onChanged={() => setRevision(n => n + 1)} />
           </div>
         </div>
