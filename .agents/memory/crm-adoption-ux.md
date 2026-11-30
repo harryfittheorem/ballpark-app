@@ -14,3 +14,9 @@ Keep all original Contacts status tabs and everyday filters visible and unchange
 **Why:** The creator explicitly asked to keep the existing filters “as is” before approving the Contacts build.
 
 **How to apply:** New tagging or audience-building features must layer onto the original controls rather than hide or consolidate them.
+
+Organize the application so users can switch between managing existing members, managing and nurturing leads, marketing, and reporting without seeing every feature at once.
+
+**Why:** The creator asked for clear sections that expose all built features without overwhelming owners and managers.
+
+**How to apply:** Review navigation as a whole rather than adding each new feature as another permanent sidebar link. Specific navigation designs still require approval.
