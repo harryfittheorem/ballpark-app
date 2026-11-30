@@ -9,7 +9,10 @@ export function portalDestinations(role: 'owner' | 'admin'): PortalDestination[]
   const crm = (section: PortalSection, label: string, view: string, staging = false, group?: string): PortalDestination =>
     ({ section, label, href: `${staging ? '/crm-staging' : `${base}/crm`}?view=${view}`, staging, group });
   return [
-    page('Home', 'Home', '', role === 'owner' ? { aliases: ['/owner/dashboard', '/owner/today'] } : {}),
+    ...(role === 'owner' ? [
+      page('Home', 'Dashboard', ''),
+      page('Home', 'Today', '/dashboard', { aliases: ['/owner/today'] }),
+    ] : [page('Home', 'Home', '')]),
     crm('Leads', 'Overview', 'overview'),
     crm('Leads', 'Conversations', 'inbox'),
     crm('Leads', 'Contacts', 'contacts'),

@@ -166,7 +166,7 @@ test('foreign membership selection cannot open another player through a valid pr
   await assert.rejects(page({ params: Promise.resolve({ id: kidId }), searchParams: Promise.resolve({ membership: locationId }) }), /not-found/);
 });
 
-test('Home replaces duplicate dashboard links while Members keeps its active navigation state', () => {
+test('Home exposes separate Dashboard and Today screens with independent active states', () => {
   for (const pathname of ['/owner', '/owner/dashboard', '/owner/members', `/owner/players/${kidId}`]) {
     const { PortalShell } = load('components/PortalShell.tsx', {
       'next/navigation': { ...navigation, usePathname: () => pathname },
@@ -177,7 +177,12 @@ test('Home replaces duplicate dashboard links while Members keeps its active nav
     assert.match(html, /Clubhouse/);
     assert.match(html, /by Infinite Hitting/i);
     assert.match(html, /href="\/owner"/);
-    assert.doesNotMatch(html, />Dashboard<\/|>Today<\//);
+    if (pathname === '/owner' || pathname === '/owner/dashboard') {
+      assert.match(html, />Dashboard<\//);
+      assert.match(html, />Today<\//);
+      const activeLabel = pathname === '/owner' ? 'Dashboard' : 'Today';
+      assert.match(html, new RegExp(`aria-current="page"[^>]*><span class="flex-1">${activeLabel}</span>`));
+    }
     assert.match(html, /aria-label="Home"/);
     assert.match(html, /aria-label="Members"/);
     if (pathname.includes('/members') || pathname.includes('/players')) assert.match(html, /Member Directory/);
@@ -190,6 +195,7 @@ test('approved portal navigation retains original owner destinations and newer s
   const { portalDestinations } = load('components/navigation/portalNavigation.ts');
   const items = portalDestinations('owner');
   const paths = new Set(items.map(item => item.href.split('?')[0]));
+  assert.deepEqual(items.filter(item => item.section === 'Home').map(item => [item.label, item.href]), [['Dashboard', '/owner'], ['Today', '/owner/dashboard']]);
   for (const route of ['','/members','/billing','/failed-payments','/packs','/appointments','/evaluations','/schedule','/coaches','/revenue-reports','/coach-hours','/retention','/missing-in-action','/at-risk','/churn-analysis','/cancellations','/expiring-packs','/low-balance-packs','/marketing','/engagement','/points-rewards','/payments','/settings','/crm']) {
     assert.ok(paths.has(`/owner${route}`), `missing owner route ${route}`);
   }
@@ -211,8 +217,9 @@ test('active sections follow CRM views, marketing tabs, legacy Home and player l
   const { portalDestinations, activeDestination } = load('components/navigation/portalNavigation.ts');
   const items = portalDestinations('owner');
   for (const [pathname, query, section, label] of [
-    ['/owner', '', 'Home', 'Home'],
-    ['/owner/dashboard', '', 'Home', 'Home'],
+    ['/owner', '', 'Home', 'Dashboard'],
+    ['/owner/dashboard', '', 'Home', 'Today'],
+    ['/owner/today', '', 'Home', 'Today'],
     ['/owner/crm', '', 'Leads', 'Overview'],
     ['/owner/crm', '?view=contacts', 'Leads', 'Contacts'],
     ['/owner/crm', '?view=workflows', 'Settings', 'Workflows'],
@@ -279,10 +286,16 @@ test('section shortcuts, history and feature search use the actual navigation co
     });
     assert.equal(dom.window.location.search, '?view=contacts');
     assert.equal(button('Contacts').getAttribute('aria-current'), 'page');
+    await act(async () => button('Home').click());
+    assert.ok(button('Dashboard'));
+    assert.ok(button('Today'));
+    assert.equal(dom.window.location.search, '?view=contacts');
     await act(async () => button('All features').click());
     assert.ok(dom.window.document.querySelector('[role="dialog"]'));
     assert.equal(dom.window.document.activeElement.getAttribute('aria-label'), 'Search features');
-    assert.match(dom.window.document.querySelector('[role="dialog"]').textContent, /Daily Activity \(Today\)/);
+    const catalogText = dom.window.document.querySelector('[role="dialog"]').textContent;
+    assert.match(catalogText, /Dashboard/);
+    assert.match(catalogText, /Today/);
     assert.equal(dom.window.document.querySelectorAll('button[aria-haspopup="dialog"]').length, 1);
     await act(async () => dom.window.document.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
     assert.equal(dom.window.document.querySelector('[role="dialog"]'), null);

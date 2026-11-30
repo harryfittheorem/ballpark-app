@@ -25,15 +25,16 @@ export function PortalSectionNavigation({ role, collapsed, onExpand, paymentPaus
       const Icon = icons[section];
       const selected = current?.section === section;
       const open = expanded === section && !collapsed;
+      const hasSubmenu = section !== 'Home' || pages.length > 1;
       const shown = pages.filter(item => !item.group || item.group === item.label || item.group === 'Automations');
       return <section key={section} className="mb-2">
-        <button type="button" aria-expanded={open} aria-current={selected ? (section === 'Home' ? 'page' : 'location') : undefined} title={collapsed ? section : undefined} aria-label={section}
-          onClick={() => { onExpand(); setExpanded(section); if (section === 'Home') navigate(pages[0].href); }}
+        <button type="button" aria-expanded={hasSubmenu ? open : undefined} aria-current={selected ? (hasSubmenu ? 'location' : 'page') : undefined} title={collapsed ? section : undefined} aria-label={section}
+          onClick={() => { onExpand(); setExpanded(section); if (!hasSubmenu) navigate(pages[0].href); }}
           className={`flex w-full items-center gap-3 rounded-lg border px-3 py-3 text-[13px] transition-colors ${selected ? 'border-border-gold-strong bg-gold/10 text-gold font-bold' : 'border-transparent text-text-light hover:bg-darkest hover:text-cream-light'}`}>
           <Icon size={17} className="shrink-0" />
-          {!collapsed && <><span className="flex-1 text-left">{section}</span>{section !== 'Home' && <ChevronDown size={14} className={open ? '' : '-rotate-90'} />}</>}
+          {!collapsed && <><span className="flex-1 text-left">{section}</span>{hasSubmenu && <ChevronDown size={14} className={open ? '' : '-rotate-90'} />}</>}
         </button>
-        {open && section !== 'Home' && <div className="ml-5 mt-1 border-l border-border-gold pl-3">
+        {open && hasSubmenu && <div className="ml-5 mt-1 border-l border-border-gold pl-3">
           {shown.map((item, index) => {
             const active = current?.href === item.href || (!!item.group && item.group === current?.group && item.group !== 'Automations');
             return <div key={`${item.label}:${item.href}`}>
@@ -75,8 +76,6 @@ export function PortalFeatureSearch({ role }: { role: 'owner' | 'admin' }) {
     return () => document.removeEventListener('keydown', keydown);
   }, [open]);
   const destinations = portalDestinations(role);
-  // Preserve the established daily dashboard without bringing back duplicate Home sidebar links.
-  if (role === 'owner') destinations.push({ section: 'Home', label: 'Daily Activity (Today)', href: '/owner/dashboard' });
   const results = destinations.filter(item => `${item.label} ${item.section} ${item.group ?? ''} ${item.href.replaceAll('-', ' ')}`.toLowerCase().includes(query.toLowerCase()));
   return <>
     <button ref={trigger} type="button" onClick={() => { setQuery(''); setOpen(true); }} aria-haspopup="dialog" className="flex items-center gap-2 rounded-lg border border-border-gold bg-darkest px-3 py-2 text-xs text-cream-light hover:text-gold"><Search size={15} /><span>All features</span></button>

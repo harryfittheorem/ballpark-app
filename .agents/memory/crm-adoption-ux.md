@@ -26,3 +26,9 @@ For application navigation changes, keep all existing screens and their page lay
 **Why:** The creator explicitly said, “Don't lose the existing screens. Don't change any of the screens or the layout. I do want to show them everything that we have right now.”
 
 **How to apply:** Change navigation organization only; preserve current destinations, controls and page bodies. Do not treat approval of the navigation preview as approval to redesign individual screens.
+
+Keep Dashboard and Today as separate, visible destinations under Home; do not consolidate them into a single Home destination or hide Today only in search.
+
+**Why:** The creator corrected the navigation: “They were separate earlier” and “I don't want to lose any of the screens we had existing. I don't see Today.”
+
+**How to apply:** Retain each original screen and its distinct active state when reorganizing navigation.
