@@ -155,6 +155,7 @@ function productToForm(p: PointsProduct): RewardForm {
 export function PointsRewardsContent({ data }: Props) {
   const [tab,   setTab]   = useState<'rules' | 'rewards' | 'hittrax'>('rules');
   const [rules, setRules] = useState<Rule[]>(INITIAL_RULES);
+  const [hittraxSport, setHittraxSport] = useState<'All' | 'Baseball' | 'Softball'>('All');
 
   const [editingRule, setEditingRule] = useState<Rule | null>(null);
   const [showAddRule, setShowAddRule] = useState(false);
@@ -392,8 +393,12 @@ export function PointsRewardsContent({ data }: Props) {
         )}
 
         {tab === 'hittrax' && (() => {
-          const leaderboard = data.hittraxLeaderboard;
-          if (leaderboard.length === 0) {
+          const rawLeaderboard = data.hittraxLeaderboard;
+          const leaderboard = hittraxSport === 'All'
+            ? rawLeaderboard
+            : rawLeaderboard.filter(e => (e as unknown as Record<string, unknown>)['sport'] === hittraxSport);
+
+          if (rawLeaderboard.length === 0) {
             return (
               <OCard>
                 <div style={{ padding: '32px 16px', textAlign: 'center', color: brand.textMuted, fontSize: 13 }}>
@@ -417,6 +422,29 @@ export function PointsRewardsContent({ data }: Props) {
               <div style={{ padding: '10px 14px', background: brand.surfaceAlt, borderRadius: 8, border: `1px solid ${brand.border}`, fontSize: 12, color: brand.textMuted }}>
                 <strong style={{ color: brand.text }}>HitTrax Leaderboard</strong> — Best exit velocity (mph) and max distance (ft) per athlete, pulled from all recorded HitTrax sessions.
                 Grouped by age division. Click any athlete to open their profile.
+              </div>
+              {/* Sport filter */}
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                <span style={{ fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.6, textTransform: 'uppercase' }}>Sport</span>
+                {(['All', 'Baseball', 'Softball'] as const).map(s => (
+                  <button
+                    key={s}
+                    type="button"
+                    onClick={() => setHittraxSport(s)}
+                    style={{
+                      padding: '5px 14px', borderRadius: 20, fontSize: 12, fontWeight: 700,
+                      cursor: 'pointer', fontFamily: fonts.display,
+                      background: hittraxSport === s ? brand.dark : brand.surface,
+                      color: hittraxSport === s ? brand.gold : brand.textMuted,
+                      border: `1px solid ${hittraxSport === s ? brand.dark : brand.border}`,
+                    }}
+                  >
+                    {s}
+                  </button>
+                ))}
+                {leaderboard.length !== rawLeaderboard.length && (
+                  <span style={{ fontSize: 11, color: brand.textMuted, marginLeft: 4 }}>({leaderboard.length} of {rawLeaderboard.length} athletes)</span>
+                )}
               </div>
               {ageGroups.map(ag => {
                 const rows = byAge[ag] ?? [];
