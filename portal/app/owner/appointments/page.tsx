@@ -32,7 +32,7 @@ export default async function AppointmentsPage() {
     locations: { name: string } | null;
   };
 
-  const appointments = ((rows ?? []) as Row[]).map(r => ({
+  const appointments = ((rows ?? []) as unknown as Row[]).map(r => ({
     id: r.id,
     start: r.scheduled_start,
     end: r.scheduled_end,
