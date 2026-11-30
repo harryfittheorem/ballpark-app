@@ -741,20 +741,18 @@ export async function getFailedPayments(supabase: SupabaseClient, tenantId: stri
   const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 
   // ── Membership payment failures (recurring billing) ───────────────────────
+  // Service client bypasses RLS; tenant_id on payment_events is sufficient isolation.
   const { data: membershipFailures, error: membershipError } = await supabase
     .from('payment_events')
     .select(`
       id, amount_cents, error_code, created_at,
       membership_id,
       memberships!inner(plan_name, status, payment_failure_count, payment_paused_reason, kid_id, family_id,
-        kids!inner(first_name, last_name, families!inner(tenant_id)),
+        kids!inner(first_name, last_name),
         families!inner(parent_first_name, parent_last_name)
       )
     `)
     .eq('tenant_id', tenantId)
-    .eq('memberships.tenant_id', tenantId)
-    .eq('memberships.kids.families.tenant_id', tenantId)
-    .eq('memberships.families.tenant_id', tenantId)
     .eq('status', 'failed')
     .order('created_at', { ascending: false });
 
@@ -800,13 +798,11 @@ export async function getFailedPayments(supabase: SupabaseClient, tenantId: stri
     .select(`
       id, amount_paid_cents, created_at, failure_reason,
       kid_id,
-      kids!inner(first_name, last_name, families!inner(tenant_id)),
+      kids!inner(first_name, last_name),
       families!inner(parent_first_name, parent_last_name),
       products!inner(name)
     `)
     .eq('tenant_id', tenantId)
-    .eq('kids.families.tenant_id', tenantId)
-    .eq('families.tenant_id', tenantId)
     .eq('payment_method', 'card')
     .eq('status', 'payment_failed')
     .order('created_at', { ascending: false });
