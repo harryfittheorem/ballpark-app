@@ -241,7 +241,7 @@ test('follow-up groups keep the original screens and calendars remain in staging
   assert.equal(items.filter(item => item.group === 'Payment Follow-up').length, 3);
   assert.equal(items.filter(item => item.group === 'Retention Follow-up').length, 3);
   const calendar = items.find(item => item.label === 'Appointment Calendars');
-  assert.equal(calendar.href, '/crm-staging?view=calendars');
+  assert.equal(calendar.href, '/owner/crm?view=calendars');
   assert.equal(calendar.staging, true);
 });
 

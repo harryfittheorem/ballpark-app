@@ -17,7 +17,7 @@ export function portalDestinations(role: 'owner' | 'admin'): PortalDestination[]
     crm('Leads', 'Conversations', 'inbox'),
     crm('Leads', 'Contacts', 'contacts'),
     crm('Leads', 'Pipeline', 'pipeline'),
-    crm('Leads', 'Appointment Calendars', 'calendars', true),
+    { ...crm('Leads', 'Appointment Calendars', 'calendars'), staging: true },
     ...(role === 'owner' ? [
       page('Members', 'Member Directory', '/members', { aliases: ['/owner/players/'] }),
       page('Members', 'Memberships & Billing', '/billing'),

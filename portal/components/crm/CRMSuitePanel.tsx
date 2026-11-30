@@ -498,7 +498,7 @@ export default function CRMSuitePanel({ view, locationId, actorId, grantedLocati
     const importRows = (() => { try { const parsed = JSON.parse(val("import_rows", "[]")) as unknown; return Array.isArray(parsed) ? parsed : []; } catch { return null; } })();
     return <div className="suite-wrap">
       <div className="suite-banner" role="status"><strong>No live integration is claimed.</strong> Provider setup, mailbox authorization, source routing and GHL ownership require explicit per-location verification. No real-family campaign or route switch is performed by these controls.</div>
-      <CRMTestMailbox records={records} threads={threads} endpoint={queryUrl()} onSaved={()=>void reload()}/>
+      {preview && <CRMTestMailbox records={records} threads={threads} endpoint={queryUrl()} onSaved={()=>void reload()}/>}
       <div className="suite-split">
         <section className="suite-panel"><span className="suite-kicker">Source mapping</span><h3>{sources.length} configured sources</h3><p className="suite-small">Manual, native and Meta sources only. Meta page/form mapping must be authorized server-side. Source states are disconnected, unmapped, test-adapter or ready.</p>
           <div className="suite-grid-2" style={{ marginTop: 10 }}>{control("Name", "source_name", undefined, "text", "Frisco inquiry form")}{control("Kind", "source_kind", ["manual", "native", "meta"])}{control("Page ID (Meta)", "source_page")}{control("Form ID", "source_form")}<label className="suite-field"><span>Enabled</span><select aria-label="Source enabled" value={val("source_enabled", "true")} onChange={(event) => setVal("source_enabled", event.target.value)}><option value="true">Enabled</option><option value="false">Disabled</option></select></label></div>
@@ -536,8 +536,8 @@ export default function CRMSuitePanel({ view, locationId, actorId, grantedLocati
   if (error && !snapshot) return <section className="suite-wrap"><div className="suite-banner error" role="alert"><strong>{denied ? "This location is not available to your role." : "CRM suite unavailable."}</strong><p>{error}</p><button className="suite-btn" onClick={() => void reload()}>Retry</button></div></section>;
   if (!snapshot) return <section className="suite-wrap">{empty("No suite data", "The endpoint returned no snapshot.")}</section>;
 
-  if (preview && experience === "contacts") return <section className="clubhouse-suite crm-ghl-live">
-    <CRMContactsExperience key={`${actorId}:${locationId}`} locationId={locationId} locationName={state.location.name}
+  if (experience === "contacts") return <section className="clubhouse-suite crm-ghl-live">
+    <CRMContactsExperience key={`${preview}:${actorId}:${locationId}`} preview={preview} locationId={locationId} locationName={state.location.name}
       refreshToken={snapshot.generated_at} privateAccess={corporatePrivate} busy={busy}
       onCreated={() => { void reload(); onRefresh(); }}
       intake={intakeForm} detail={stageForm} feedback={<>{fmtError}{notice && <p className="cg-notice" role="status">{notice}</p>}</>}
@@ -549,7 +549,7 @@ export default function CRMSuitePanel({ view, locationId, actorId, grantedLocati
       }}/>
     {snapshot.capabilities.manage && <div className="cg-location-workflow">{fmtError}{notice && <p className="cg-notice" role="status">{notice}</p>}{renderContacts(true)}</div>}
   </section>;
-  if (preview && experience) return <section className="clubhouse-suite crm-ghl-live" aria-label={`${experience} workspace`}>
+  if (experience) return <section className="clubhouse-suite crm-ghl-live" aria-label={`${experience} workspace`}>
     <div className="cg-actions" style={{ justifyContent: "flex-end", marginBottom: 8 }}><button className="cg-button" disabled={loading || busy} onClick={() => void reload()}>Refresh</button></div>
     {fmtError}
     {notice && <p className="cg-notice" role="status">{notice}</p>}

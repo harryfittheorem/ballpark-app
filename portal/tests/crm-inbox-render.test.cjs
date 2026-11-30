@@ -14,10 +14,10 @@ const contact = {
   contact_kind: 'staff_test', recipient_timezone: 'America/Chicago', hold: null, owner: null,
   booking: null, events: [], nurture: { status: 'paused' },
 };
-function render(thread = contact) {
+function render(thread = contact, preview = true) {
   return renderToStaticMarkup(React.createElement(Inbox, {
     state: { location: { id: 'test-location', name: 'Test facility', timezone: 'America/Chicago', sender: '+15005550006', connection: 'rehearsal', simulated: false }, threads: [thread] },
-    actorId: 'test-actor', selectedId: thread.id, canManage: true, preview: true, busy: false,
+    actorId: 'test-actor', selectedId: thread.id, canManage: true, preview, busy: false,
     smsDraft: 'Synthetic rendering check', noteDraft: '', onDraft() {}, onSelect() {},
     async onCommand() { throw new Error('Rendering must never send a command'); },
     async onRefresh() {}, onSettings() {}, onTools() {}, onContacts() {},
@@ -38,6 +38,13 @@ test('STOP disables send but retains private-note and email tabs', () => {
   assert.match(html, /class="cx-primary" disabled=""/);
   assert.match(html, /Internal note/);
   assert.match(html, /EMAIL/);
+});
+test('approved live inbox retains STOP protection and the reviewed conversation layout', () => {
+  const html = render({ ...contact, hold: 'STOP' }, false);
+  assert.match(html, /opted out of SMS/);
+  assert.match(html, /class="cx-primary" disabled=""/);
+  assert.match(html, /Internal note/);
+  assert.doesNotMatch(html, /Queue SMS/);
 });
 test('unreviewed contacts have an explicit contact-only review path, not pretend family verification', () => {
   const html = render({ ...contact, parent: 'Guardian verification required', contact_reviewed: false, contact_kind: undefined, recipient_timezone: undefined });
