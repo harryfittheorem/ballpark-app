@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient as _createClient } from '@supabase/supabase-js';
 import { requireOwnerContext } from '@/lib/ownerAccess';
+import { createServiceClient } from '@/lib/supabase/serviceClient';
 
 export async function POST(req: NextRequest) {
   try {
@@ -12,12 +13,25 @@ export async function POST(req: NextRequest) {
     const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
     if (!url || !key) return NextResponse.json({ error: 'Server config error' }, { status: 500 });
 
+    // Fetch tenant_slug — required by handle_new_user trigger
+    const supabase = createServiceClient();
+    const { data: tenant } = await (supabase as unknown as import('@supabase/supabase-js').SupabaseClient)
+      .from('tenants')
+      .select('slug')
+      .eq('id', tenantId)
+      .maybeSingle();
+
+    if (!tenant?.slug) return NextResponse.json({ error: 'Tenant not found' }, { status: 400 });
+
     const adminClient = _createClient(url, key, { auth: { persistSession: false } });
+
+    const appRole = role === 'instructor' ? 'instructor' : 'staff';
 
     const { data, error } = await adminClient.auth.admin.inviteUserByEmail(email.trim().toLowerCase(), {
       data: {
         tenant_id: tenantId,
-        app_role: role === 'instructor' ? 'instructor' : 'staff',
+        tenant_slug: tenant.slug,
+        app_role: appRole,
       },
     });
 

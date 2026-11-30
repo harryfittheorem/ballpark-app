@@ -835,7 +835,9 @@ export async function getFailedPayments(supabase: SupabaseClient, tenantId: stri
     .eq('status', 'payment_failed')
     .order('created_at', { ascending: false });
 
-  if (membershipError || ordersError) throw new Error('Unable to load failed payment history. Please retry.');
+  if (membershipError) throw new Error('Unable to load failed payment history. Please retry.');
+  // ordersError is non-fatal — store orders table may not have payment_method/products columns yet
+  if (ordersError) console.warn('[getFailedPayments] orders query skipped:', ordersError.message);
   const orderRows: FailedPayment[] = (orderFailures ?? []).map((row) => {
     const kid = row.kids as unknown as { first_name: string; last_name: string | null };
     const fam = row.families as unknown as { parent_first_name: string; parent_last_name: string | null };
