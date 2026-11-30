@@ -5,13 +5,13 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import type { ReactNode } from 'react';
 import {
-  LayoutDashboard, Users, Calendar, CreditCard, TrendingDown, TrendingUp,
-  UserCog, Sparkles, AlertCircle, Clock, AlertTriangle, BarChart3,
-  MessageSquare, BookOpen, Video, Settings, ChevronLeft, ChevronRight,
-  Menu, X, LogOut, ClipboardCheck, ClipboardList, Tag, XCircle, Battery,
-  Megaphone, Activity, FileSearch, Package, CalendarClock,
+  LayoutDashboard, Users, Calendar, TrendingDown, TrendingUp, Sparkles,
+  MessageSquare, BookOpen, ChevronLeft, ChevronRight,
+  Menu, X, LogOut, ClipboardCheck,
 } from 'lucide-react';
 import { signOut } from '@/app/login/actions';
+import { PortalSectionNavigation, PortalFeatureSearch, PortalFollowupNavigation } from './navigation/PortalSectionNavigation';
+import { useNavigationSearch } from './navigation/useNavigationSearch';
 
 interface NavItem {
   label: string;
@@ -71,78 +71,6 @@ function buildCoachNav(isStaff: boolean, accessConfig?: { instructor?: string[];
   return [COACH_BASE_NAV, { label: 'Operations', items: filteredExtra }];
 }
 
-const ADMIN_NAV: NavSection[] = [
-  { label: 'Operations', items: [{ label: 'Training Playbook', href: '/training', icon: BookOpen }] },
-  {
-    items: [
-      { label: 'Check-In', href: '/admin/check-in', icon: ClipboardCheck },
-      { label: 'Marketing', href: '/admin/marketing', icon: Megaphone },
-      { label: 'Schedule', href: '/admin/schedule', icon: Calendar },
-      { label: 'Redemptions', href: '/admin/redemptions', icon: Sparkles },
-      { label: 'Training Videos', href: '/admin/training-videos', icon: Video },
-      { label: 'Messages', href: '/admin/messages', icon: MessageSquare },
-      { label: 'Staff CRM', href: '/admin/crm', icon: MessageSquare },
-      { label: 'Promo Codes', href: '/admin/promo-codes', icon: Tag },
-      { label: 'Settings', href: '/admin/settings', icon: Settings },
-    ],
-  },
-];
-
-const OWNER_NAV: NavSection[] = [
-  {
-    label: 'Operations',
-    items: [
-      { label: 'Dashboard', href: '/owner', icon: LayoutDashboard },
-      { label: 'Today',     href: '/owner/dashboard',  icon: LayoutDashboard },
-      { label: 'Members',   href: '/owner/members',    icon: Users },
-      { label: 'Staff CRM', href: '/owner/crm',        icon: MessageSquare },
-      { label: 'Schedule',  href: '/owner/schedule',   icon: Calendar },
-      { label: 'Check-In',  href: '/admin/check-in',   icon: ClipboardCheck },
-      { label: 'Coaches',   href: '/owner/coaches',    icon: UserCog },
-      { label: 'Training Playbook',  href: '/training', icon: BookOpen },
-    ],
-  },
-  {
-    label: 'Revenue',
-    items: [
-      { label: 'Billing', href: '/owner/billing', icon: CreditCard },
-      { label: 'Failed Payments', href: '/owner/failed-payments', icon: AlertCircle },
-      { label: 'Session Packs', href: '/owner/packs', icon: Package },
-      { label: 'Appointments', href: '/owner/appointments', icon: CalendarClock },
-      { label: 'Revenue Reports', href: '/owner/revenue-reports', icon: BarChart3 },
-      { label: 'Coach Hours', href: '/owner/coach-hours', icon: ClipboardList },
-    ],
-  },
-  {
-    label: 'Retention',
-    items: [
-      { label: 'Retention', href: '/owner/retention', icon: TrendingUp },
-      { label: 'Missing in Action', href: '/owner/missing-in-action', icon: Clock },
-      { label: 'At-Risk', href: '/owner/at-risk', icon: AlertTriangle },
-      { label: 'Evaluations Due', href: '/owner/evaluations', icon: FileSearch },
-      { label: 'Churn Analysis', href: '/owner/churn-analysis', icon: TrendingDown },
-      { label: 'Cancellations', href: '/owner/cancellations', icon: XCircle },
-      { label: 'Expiring Packs', href: '/owner/expiring-packs', icon: Clock },
-      { label: 'Low Balance Packs', href: '/owner/low-balance-packs', icon: Battery },
-    ],
-  },
-  {
-    label: 'Growth',
-    items: [
-      { label: 'Marketing', href: '/owner/marketing', icon: Megaphone },
-      { label: 'Engagement', href: '/owner/engagement', icon: Activity },
-    ],
-  },
-  {
-    label: 'Config',
-    items: [
-      { label: 'Points & Rewards', href: '/owner/points-rewards', icon: Sparkles },
-      { label: 'Payments', href: '/owner/payments', icon: CreditCard },
-      { label: 'Settings', href: '/owner/settings', icon: Settings },
-    ],
-  },
-];
-
 const FRANCHISOR_NAV: NavSection[] = [
   {
     label: 'Network',
@@ -189,6 +117,7 @@ export function PortalShell({
   staffAccessConfig,
 }: PortalShellProps) {
   const pathname = usePathname();
+  const navigationSearch = useNavigationSearch();
   const router = useRouter();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -201,11 +130,12 @@ export function PortalShell({
 
   useEffect(() => {
     setMobileOpen(false);
-    if (previousPathRef.current !== pathname) {
-      previousPathRef.current = pathname;
+    const destination = `${pathname}${navigationSearch}`;
+    if (previousPathRef.current !== destination) {
+      previousPathRef.current = destination;
       mobileTriggerRef.current?.focus();
     }
-  }, [pathname]);
+  }, [pathname, navigationSearch]);
 
   useEffect(() => {
     if (!mobileOpen) return;
@@ -238,27 +168,12 @@ export function PortalShell({
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [mobileOpen]);
 
-  const baseOwnerNav: NavSection[] = role === 'owner' ? OWNER_NAV.map(section => ({
-    ...section,
-    items: section.items.map(item => {
-      if (item.href === '/owner/failed-payments' && paymentPausedCount > 0) {
-        return { ...item, badge: paymentPausedCount };
-      }
-      return item;
-    }),
-  })) : OWNER_NAV;
-
-  const sections =
-    role === 'owner'
-      ? ownerSubRole === 'franchisor'
-        ? FRANCHISOR_NAV
-        : baseOwnerNav
-      : role === 'coach'
-        ? buildCoachNav(isStaff, staffAccessConfig)
-        : ADMIN_NAV;
+  // Coaches and network owners retain their existing navigation unchanged.
+  const sections = role === 'coach' ? buildCoachNav(isStaff, staffAccessConfig) : FRANCHISOR_NAV;
 
   const homeHref =
     role === 'coach' ? '/coach/inbox' : role === 'admin' ? '/admin' : '/owner';
+  const groupedNavigation = role !== 'coach' && !(role === 'owner' && ownerSubRole === 'franchisor');
 
   const displayName = userName ?? email ?? (role === 'owner' ? 'Owner' : role === 'coach' ? 'Coach' : 'Admin');
   const initial = displayName.charAt(0).toUpperCase();
@@ -320,7 +235,7 @@ export function PortalShell({
       )}
 
       {/* Nav */}
-      <nav aria-label="Primary navigation" className="flex-1 overflow-y-auto overflow-x-hidden py-2 min-h-0">
+      {groupedNavigation ? <PortalSectionNavigation role={role as 'owner' | 'admin'} collapsed={collapsed} onExpand={() => setCollapsed(false)} paymentPausedCount={paymentPausedCount} /> : <nav aria-label="Primary navigation" className="flex-1 overflow-y-auto overflow-x-hidden py-2 min-h-0">
         {sections.map((section, si) => (
           <div key={si} className="mb-4">
             {section.label && !collapsed && (
@@ -368,7 +283,7 @@ export function PortalShell({
             })}
           </div>
         ))}
-      </nav>
+      </nav>}
 
       {/* Collapse toggle (desktop only) */}
       <button
@@ -431,6 +346,7 @@ export function PortalShell({
           </button>
 
           <div className="flex-1" />
+          {groupedNavigation && <PortalFeatureSearch role={role as 'owner' | 'admin'} />}
 
           {/* User info + avatar + sign out */}
           <div className="flex items-center gap-3">
@@ -466,6 +382,7 @@ export function PortalShell({
         {/* Page content */}
         <main id="portal-main" tabIndex={-1} className="flex-1 overflow-y-auto min-h-0 scroll-smooth">
           <a className="portal-skip-link" href="#portal-main">Skip to main content</a>
+          {groupedNavigation && <PortalFollowupNavigation role={role as 'owner' | 'admin'} />}
           {children}
         </main>
       </div>

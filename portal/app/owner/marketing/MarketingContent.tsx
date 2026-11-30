@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { brand, fonts } from '@/lib/ownerBrandTokens';
 import { PageHeader, SectionHeader, OCard, Chip } from '@/components/owner/ui';
@@ -8,6 +8,7 @@ import { Megaphone, Calendar, ExternalLink, BookOpen } from 'lucide-react';
 import { AdsTab } from './AdsTab';
 import { ReportRangePicker } from './ReportRangePicker';
 import { useReportRange } from './useReportRange';
+import { useNavigationSearch, usePortalNavigate } from '@/components/navigation/useNavigationSearch';
 
 type Tab = 'calendar' | 'ads' | 'resources';
 
@@ -94,7 +95,21 @@ function ResourcesTab() {
 }
 
 export function MarketingContent({ preview = false }: { preview?: boolean }) {
-  const [tab, setTab] = useState<Tab>('calendar');
+  const [tab, setTabState] = useState<Tab>('calendar');
+  const navigationSearch = useNavigationSearch();
+  const navigate = usePortalNavigate();
+  const pathname = usePathname();
+  useEffect(() => {
+    const value = new URLSearchParams(navigationSearch).get('tab');
+    setTabState(value === 'ads' || value === 'resources' ? value : 'calendar');
+  }, [navigationSearch]);
+  const setTab = (value: Tab) => {
+    setTabState(value);
+    const params = new URLSearchParams(window.location.search);
+    params.set('tab', value);
+    params.delete('nav_section');
+    navigate(`${pathname}?${params}`);
+  };
   const range = useReportRange();
   const hq = usePathname().startsWith('/admin');
 

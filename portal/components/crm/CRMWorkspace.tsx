@@ -15,6 +15,7 @@ import CRMGmailPanel from "./CRMGmailPanel";
 import CRMSuitePanel from "./CRMSuitePanel";
 import CRMLeadCalendars from "./CRMLeadCalendars";
 import type { SuiteView } from "@/lib/crm/suite-types";
+import { useNavigationSearch } from "@/components/navigation/useNavigationSearch";
 
 type LocationOption = { id: string; name: string };
 type CRMResponse = { state: CRMState; locations?: LocationOption[]; location_id?: string; actor_id?: string; error?: string };
@@ -42,7 +43,23 @@ const dateTime = (value?: string | null, timezone?: string) => {
 const shortTime = (value?: string) => value ? dateTime(value).replace(/,/, " ·") : "";
 
 export default function CRMWorkspace({ preview = false, initialLocation, initialActor = '' }: { preview?: boolean; initialLocation?:string; initialActor?:string }) {
-  const [view, setView] = useState<CRMView>(preview ? "inbox" : "overview");
+  const [view, setViewState] = useState<CRMView>(preview ? "inbox" : "overview");
+  const navigationSearch = useNavigationSearch();
+  useEffect(() => {
+    const requested = new URLSearchParams(navigationSearch).get("view");
+    if (VIEWS.some(item => item.id === requested) && (preview || !["calendars", "settings"].includes(requested!))) {
+      setViewState(requested as CRMView);
+    } else {
+      setViewState(preview ? "inbox" : "overview");
+    }
+  }, [navigationSearch, preview]);
+  const setView = (next: CRMView) => {
+    setViewState(next);
+    const url = new URL(window.location.href);
+    url.searchParams.set("view", next);
+    window.history.pushState(null, "", url.pathname + url.search);
+    window.dispatchEvent(new Event("portal-navigation"));
+  };
   const [settingsTab, setSettingsTab] = useState<"channels" | "email" | "test">("channels");
   const [state, setState] = useState<CRMState | null>(null);
   const [locations, setLocations] = useState<LocationOption[]>([]);
