@@ -729,7 +729,7 @@ export function ScheduleContent({ data, tenantId, basePath = '/owner/schedule' }
       )}
       {showNewBooking && (
         <div onClick={() => setShowNewBooking(false)} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)', zIndex: 200, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <div onClick={e => e.stopPropagation()} style={{ width: 480, background: brand.surface, borderRadius: 12, border: `1px solid ${brand.border}`, boxShadow: '0 16px 48px rgba(0,0,0,0.2)', overflow: 'hidden' }}>
+          <div onClick={e => e.stopPropagation()} style={{ width: 480, background: brand.surface, borderRadius: 12, border: `1px solid ${brand.border}`, boxShadow: '0 16px 48px rgba(0,0,0,0.2)', maxHeight: '90vh', overflowY: 'auto' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '18px 24px', borderBottom: `1px solid ${brand.border}` }}>
               <div style={{ fontSize: 16, fontWeight: 700, fontFamily: fonts.display }}>New Booking</div>
               <button type="button" onClick={() => setShowNewBooking(false)} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 4 }}><X size={16} color={brand.textMuted} /></button>
