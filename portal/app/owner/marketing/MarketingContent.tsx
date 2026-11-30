@@ -95,13 +95,13 @@ function ResourcesTab() {
 }
 
 export function MarketingContent({ preview = false }: { preview?: boolean }) {
-  const [tab, setTabState] = useState<Tab>('calendar');
+  const [tab, setTabState] = useState<Tab>('ads');
   const navigationSearch = useNavigationSearch();
   const navigate = usePortalNavigate();
   const pathname = usePathname();
   useEffect(() => {
     const value = new URLSearchParams(navigationSearch).get('tab');
-    setTabState(value === 'ads' || value === 'resources' ? value : 'calendar');
+    setTabState(value === 'calendar' || value === 'resources' ? value : 'ads');
   }, [navigationSearch]);
   const setTab = (value: Tab) => {
     setTabState(value);

@@ -3,7 +3,6 @@ type ModuleMap = Record<string, () => Promise<Record<string, unknown>>>;
 export const modules: ModuleMap = {
   "./components/mockups/application-navigation/Current.tsx": () => import("../components/mockups/application-navigation/Current.tsx"),
   "./components/mockups/application-navigation/Proposed.tsx": () => import("../components/mockups/application-navigation/Proposed.tsx"),
-  "./components/mockups/clubhouse-crm/CRMWorkbench.tsx": () => import("../components/mockups/clubhouse-crm/CRMWorkbench.tsx"),
   "./components/mockups/book-flow/CurrentFlow.tsx": () => import("../components/mockups/book-flow/CurrentFlow.tsx"),
   "./components/mockups/book-flow/ProposedFlow.tsx": () => import("../components/mockups/book-flow/ProposedFlow.tsx"),
   "./components/mockups/crm-calendar-simplify/Current.tsx": () => import("../components/mockups/crm-calendar-simplify/Current.tsx"),
@@ -14,10 +13,11 @@ export const modules: ModuleMap = {
   "./components/mockups/crm-ghl/CurrentWorkflow.tsx": () => import("../components/mockups/crm-ghl/CurrentWorkflow.tsx"),
   "./components/mockups/crm-ghl/Pipeline.tsx": () => import("../components/mockups/crm-ghl/Pipeline.tsx"),
   "./components/mockups/crm-ghl/Workflow.tsx": () => import("../components/mockups/crm-ghl/Workflow.tsx"),
-  "./components/mockups/crm-lead-calendars/Calendars.tsx": () => import("../components/mockups/crm-lead-calendars/Calendars.tsx"),
-  "./components/mockups/crm-contact-smartlists/Current.tsx": () => import("../components/mockups/crm-contact-smartlists/Current.tsx"),
-  "./components/mockups/crm-contact-smartlists/Proposed.tsx": () => import("../components/mockups/crm-contact-smartlists/Proposed.tsx"),
   "./components/mockups/crm-seamless/Current.tsx": () => import("../components/mockups/crm-seamless/Current.tsx"),
   "./components/mockups/crm-seamless/Proposed.tsx": () => import("../components/mockups/crm-seamless/Proposed.tsx"),
+  "./components/mockups/crm-contact-smartlists/Current.tsx": () => import("../components/mockups/crm-contact-smartlists/Current.tsx"),
+  "./components/mockups/crm-contact-smartlists/Proposed.tsx": () => import("../components/mockups/crm-contact-smartlists/Proposed.tsx"),
+  "./components/mockups/clubhouse-crm/CRMWorkbench.tsx": () => import("../components/mockups/clubhouse-crm/CRMWorkbench.tsx"),
+  "./components/mockups/crm-lead-calendars/Calendars.tsx": () => import("../components/mockups/crm-lead-calendars/Calendars.tsx"),
   "./components/mockups/pitch-deck/PitchDeck.tsx": () => import("../components/mockups/pitch-deck/PitchDeck.tsx")
 };

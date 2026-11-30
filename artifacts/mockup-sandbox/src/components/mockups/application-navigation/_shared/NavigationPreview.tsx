@@ -2,6 +2,7 @@
 import { useMemo, useState } from 'react';
 import { ArrowLeft, Search, X } from 'lucide-react';
 import { PortalShell } from './ExtractedPortalShell';
+import { MarketingContent } from './marketing/MarketingContent';
 import { MembersContent } from './ExtractedMembersContent';
 import { PreviewRouter, usePathname, useRouter } from './PreviewRouter';
 import { FEATURES, OWNER_HREFS } from './featureCatalog';
@@ -106,7 +107,7 @@ function Screen({ variant }: { variant: Variant }) {
     <PortalShell role={variant === 'proposed' && role === 'manager' ? 'admin' : 'owner'} email="owner@infinitehitting.example" userName={role === 'manager' ? 'Facility Manager' : 'Clubhouse Owner'} locationName="Infinite Hitting · Frisco"
       groupedNavigation={variant === 'proposed'} previewLabel={variant === 'current'} previewRole={role}
       onRoleChange={(nextRole) => { setRole(nextRole); router.push(nextRole === 'manager' ? '/admin/crm' : '/owner/members'); }} onOpenCatalog={() => setCatalogOpen(true)}>
-      {isMembers ? <MembersContent /> : <Destination pathname={pathname} onBack={() => router.back()} />}
+      {isMembers ? <MembersContent /> : /^\/(?:owner|admin)\/marketing$/.test(normalizeHref(pathname)) ? <MarketingContent preview /> : <Destination pathname={pathname} onBack={() => router.back()} />}
     </PortalShell>
     {variant === 'proposed' && catalogOpen && <Catalog role={role} onClose={() => setCatalogOpen(false)} onNavigate={(feature) => { setCatalogOpen(false); router.push(feature.href); }} />}
   </div>;

@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { readAppRole, type AppRole } from "@/lib/auth";
 import { PortalShell } from "@/components/PortalShell";
+import { groupedNavigationEnabled } from "@/lib/navigationFlags";
 
 export default async function AdminLayout({
   children,
@@ -35,7 +36,7 @@ export default async function AdminLayout({
   }
 
   return (
-    <PortalShell role={role === "owner" ? "owner" : "admin"} email={user.email ?? null}>
+    <PortalShell role={role === "owner" ? "owner" : "admin"} email={user.email ?? null} enableGroupedNavigation={groupedNavigationEnabled()}>
       <div className="mx-auto max-w-5xl px-6 py-8">{children}</div>
     </PortalShell>
   );

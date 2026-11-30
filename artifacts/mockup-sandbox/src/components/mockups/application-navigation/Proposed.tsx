@@ -7,6 +7,7 @@ import {
   Workflow, X, GitBranch, Layers3,
 } from 'lucide-react';
 import { MembersContent } from './_shared/ExtractedMembersContent';
+import { MarketingContent } from './_shared/marketing/MarketingContent';
 import { PreviewRouter, usePathname, useRouter } from './_shared/PreviewRouter';
 import './Proposed.css';
 import './_group.css';
@@ -39,8 +40,8 @@ const sections: { name: SectionName; icon: typeof HomeIcon; pages: Page[] }[] = 
     { label: 'Retention Follow-up', href: '/owner/at-risk', section: 'Members', detail: 'One place for at-risk, missing-in-action and cancellation follow-up.' },
   ] },
   { name: 'Marketing', icon: Megaphone, pages: [
-    { label: 'Overview', href: '/owner/marketing', section: 'Marketing', detail: 'Marketing workspace overview (the existing Marketing destination).' },
-    { label: 'Ads Manager', href: '/owner/marketing?tab=ads-manager', section: 'Marketing', detail: 'Existing Ads Manager tab.' },
+    { label: 'Overview', href: '/owner/marketing?tab=ads', section: 'Marketing', detail: 'The existing Meta ads Performance Hub.' },
+    { label: 'Ads Manager', href: '/owner/marketing?tab=ads', section: 'Marketing', detail: 'Existing Ads Manager tab.' },
     { label: 'Campaign Calendar', href: '/owner/marketing?tab=calendar', section: 'Marketing', detail: 'Marketing campaign calendar. Separate from member sessions and lead appointments.' },
     { label: 'Resources', href: '/owner/marketing?tab=resources', section: 'Marketing', detail: 'Existing marketing resources tab.' },
   ] },
@@ -51,7 +52,7 @@ const sections: { name: SectionName; icon: typeof HomeIcon; pages: Page[] }[] = 
     { label: 'Churn Analysis', href: '/owner/churn-analysis', section: 'Reports', detail: 'Existing churn analysis.' },
     { label: 'Engagement', href: '/owner/engagement', section: 'Reports', detail: 'Existing engagement report.' },
     { label: 'Lead Conversion', href: '/crm-staging?view=reports', section: 'Reports', detail: 'Lead conversion reporting is a staging-only CRM view.', staging: true },
-    { label: 'Marketing Performance', href: '/owner/marketing?tab=ads-manager', section: 'Reports', detail: 'Existing Ads Manager tab; this shortcut does not add new metrics.' },
+    { label: 'Marketing Performance', href: '/owner/marketing?tab=ads', section: 'Reports', detail: 'Existing Ads Manager tab; this shortcut does not add new metrics.' },
   ] },
   { name: 'Operations', icon: ClipboardList, pages: [
     { label: 'Session Schedule', href: '/owner/schedule', section: 'Operations', detail: 'Existing schedule for member sessions.' },
@@ -100,7 +101,7 @@ function firstPage(section: SectionName) {
 function NavPreview() {
   const pathname = usePathname();
   const router = useRouter();
-  const [activeSection, setActiveSection] = useState<SectionName>('Members');
+  const [activeSection, setActiveSection] = useState<SectionName>(() => pageFor(pathname)?.section ?? 'Members');
   const [catalogOpen, setCatalogOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [role, setRole] = useState<'owner' | 'manager'>('owner');
@@ -212,7 +213,7 @@ function NavPreview() {
         </header>
 
         <main className="nav-v2-content">
-          {isMemberDirectory ? <MembersContent /> : (
+          {isMemberDirectory ? <MembersContent /> : /^\/(?:owner|admin)\/marketing$/.test(normalizedPath) ? <MarketingContent preview /> : (
             <div className="nav-v2-page-wrap">
               {current?.href === '/crm-staging?view=overview' && <div className="nav-v2-staging-note"><span>STAGING ONLY</span><p>Lead tools and CRM automations shown here are staging previews, not production access.</p></div>}
               <button type="button" className="nav-v2-back" onClick={backToSection}><ArrowLeft size={15} /> Back to {firstPage(currentSection)?.label ?? currentSection}</button>
@@ -257,5 +258,10 @@ function NavPreview() {
 }
 
 export function Proposed() {
-  return <PreviewRouter><NavPreview /></PreviewRouter>;
+  const params = new URLSearchParams(window.location.search);
+  const tab = params.get('tab');
+  const initialPath = params.get('screen') === 'marketing'
+    ? `/owner/marketing?tab=${tab === 'calendar' || tab === 'resources' ? tab : 'ads'}`
+    : '/owner/members';
+  return <PreviewRouter initialPath={initialPath}><NavPreview /></PreviewRouter>;
 }

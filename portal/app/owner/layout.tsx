@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { PortalShell } from '@/components/PortalShell';
+import { groupedNavigationEnabled } from '@/lib/navigationFlags';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { requireOwnerContext } from '@/lib/ownerAccess';
 import { getTenantName, getPaymentPausedCount } from '@/lib/supabase/ownerQueries';
@@ -16,7 +17,7 @@ export default async function OwnerLayout({ children }: { children: ReactNode })
   const fullName = user.user_metadata?.full_name;
   const userName = typeof fullName === 'string' && fullName ? fullName : user.email ?? 'Owner';
   return <PortalShell role="owner" email={user.email ?? null} userName={userName}
-    locationName={locationName} paymentPausedCount={paymentPausedCount}>
+    locationName={locationName} paymentPausedCount={paymentPausedCount} enableGroupedNavigation={groupedNavigationEnabled()}>
     <div className="owner-responsive-content" style={{ color: '#FAF6E8' }}>{children}</div>
   </PortalShell>;
 }

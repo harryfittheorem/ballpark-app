@@ -55,7 +55,7 @@ const crmViews = [
 
 const marketingTabs: Feature[] = [
   { label: 'Campaign Calendar', href: '/owner/marketing?tab=calendar', group: 'Marketing', detail: 'Marketing campaign calendar tab retained for discovery. Not the member Session Schedule or lead appointment calendar.' },
-  { label: 'Ads Manager', href: '/owner/marketing?tab=ads-manager', group: 'Marketing', detail: 'Ads Manager tab retained for discovery.' },
+  { label: 'Ads Manager', href: '/owner/marketing?tab=ads', group: 'Marketing', detail: 'Ads Manager tab retained for discovery.' },
   { label: 'Resources', href: '/owner/marketing?tab=resources', group: 'Marketing', detail: 'Marketing Resources tab retained for discovery.' },
 ];
 

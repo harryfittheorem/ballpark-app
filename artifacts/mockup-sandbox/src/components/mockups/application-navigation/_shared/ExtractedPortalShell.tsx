@@ -289,7 +289,7 @@ export function PortalShell({
     ],
     Reports: [
       ...allOwnerItems.filter((item) => ['Revenue Reports', 'Coach Hours', 'Retention', 'Churn Analysis', 'Engagement'].includes(item.label)),
-      { label: 'Marketing Performance', href: '/owner/marketing?tab=ads-manager', icon: BarChart3 },
+      { label: 'Marketing Performance', href: '/owner/marketing?tab=ads', icon: BarChart3 },
       { label: 'Lead Reports · staging', href: '/crm-staging?view=reports', icon: BarChart3 },
     ],
     Operations: allOwnerItems.filter((item) => ['Schedule', 'Check-In', 'Training Playbook', 'Coaches'].includes(item.label)),
@@ -308,7 +308,7 @@ export function PortalShell({
           ...managerItems.filter((item) => (managerCategory[activeGroup] ?? []).includes(item.label)),
           ...(activeGroup === 'Leads' ? groupedItems.Leads.filter(item => item.href.startsWith('/crm-staging')) : []),
           ...(activeGroup === 'Marketing' ? groupedItems.Marketing.filter(item => item.href.includes('?')).map(item => ({...item, href:item.href.replace('/owner/', '/admin/')})) : []),
-          ...(activeGroup === 'Reports' ? [{label:'Marketing Performance',href:'/admin/marketing?tab=ads-manager',icon:BarChart3}] : []),
+          ...(activeGroup === 'Reports' ? [{label:'Marketing Performance',href:'/admin/marketing?tab=ads',icon:BarChart3}] : []),
         ] }]
     : sections;
 

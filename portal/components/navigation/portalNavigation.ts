@@ -31,7 +31,7 @@ export function portalDestinations(role: 'owner' | 'admin'): PortalDestination[]
       page('Members', 'Appointments', '/appointments'),
       page('Members', 'Evaluations Due', '/evaluations'),
     ] : [page('Members', 'Membership Plans', '/memberships/plans')]),
-    page('Marketing', 'Overview', '/marketing'),
+    page('Marketing', 'Overview', '/marketing?tab=ads', { aliases: [`${base}/marketing`] }),
     page('Marketing', 'Ads Manager', '/marketing?tab=ads'),
     page('Marketing', 'Campaign Calendar', '/marketing?tab=calendar'),
     page('Marketing', 'Resources', '/marketing?tab=resources'),

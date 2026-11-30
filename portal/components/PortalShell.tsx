@@ -12,6 +12,7 @@ import {
 import { signOut } from '@/app/login/actions';
 import { PortalSectionNavigation, PortalFeatureSearch, PortalFollowupNavigation } from './navigation/PortalSectionNavigation';
 import { useNavigationSearch } from './navigation/useNavigationSearch';
+import { legacyPortalNavigation } from './navigation/legacyPortalNavigation';
 
 interface NavItem {
   label: string;
@@ -102,6 +103,8 @@ interface PortalShellProps {
   locationName?: string;
   isStaff?: boolean;
   paymentPausedCount?: number;
+  /** Off by default; only server layouts may opt into the grouped navigation rollout. */
+  enableGroupedNavigation?: boolean;
   /** Staff access config from tenant settings — applied when role === 'coach' */
   staffAccessConfig?: { instructor?: string[]; staff?: string[] } | null;
 }
@@ -114,6 +117,7 @@ export function PortalShell({
   locationName,
   isStaff = false,
   paymentPausedCount = 0,
+  enableGroupedNavigation = false,
   staffAccessConfig,
 }: PortalShellProps) {
   const pathname = usePathname();
@@ -168,12 +172,14 @@ export function PortalShell({
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [mobileOpen]);
 
-  // Coaches and network owners retain their existing navigation unchanged.
-  const sections = role === 'coach' ? buildCoachNav(isStaff, staffAccessConfig) : FRANCHISOR_NAV;
+  // Keep each role's established sidebar intact when the rollout flag is off.
+  const sections = role === 'coach' ? buildCoachNav(isStaff, staffAccessConfig)
+    : role === 'owner' && ownerSubRole === 'franchisor' ? FRANCHISOR_NAV
+    : legacyPortalNavigation(role, paymentPausedCount);
 
   const homeHref =
     role === 'coach' ? '/coach/inbox' : role === 'admin' ? '/admin' : '/owner';
-  const groupedNavigation = role !== 'coach' && !(role === 'owner' && ownerSubRole === 'franchisor');
+  const groupedNavigation = enableGroupedNavigation && role !== 'coach' && !(role === 'owner' && ownerSubRole === 'franchisor');
 
   const displayName = userName ?? email ?? (role === 'owner' ? 'Owner' : role === 'coach' ? 'Coach' : 'Admin');
   const initial = displayName.charAt(0).toUpperCase();

@@ -36,7 +36,7 @@ export function PortalSectionNavigation({ role, collapsed, onExpand, paymentPaus
         </button>
         {open && hasSubmenu && <div className="ml-5 mt-1 border-l border-border-gold pl-3">
           {shown.map((item, index) => {
-            const active = current?.href === item.href || (!!item.group && item.group === current?.group && item.group !== 'Automations');
+            const active = current === item || (!!item.group && item.group === current?.group && item.group !== 'Automations');
             return <div key={`${item.label}:${item.href}`}>
               {item.group === 'Automations' && shown[index - 1]?.group !== 'Automations' && <div className="px-2 pt-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-text-light">Automations</div>}
               <button type="button" onClick={() => navigate(item.href)} aria-current={active ? 'page' : undefined}
