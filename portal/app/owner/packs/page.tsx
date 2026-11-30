@@ -36,7 +36,7 @@ export default async function PacksPage() {
 
   type TypeRow = { id: string; name: string; type_category: string; duration_minutes: number; base_price_cents: number };
 
-  const packs = ((packsRes.data ?? []) as PackRow[]).map(r => ({
+  const packs = ((packsRes.data ?? []) as unknown as PackRow[]).map(r => ({
     id: r.id,
     planName: r.plan_name,
     kidName: [r.kids.first_name, r.kids.last_name].filter(Boolean).join(' '),
