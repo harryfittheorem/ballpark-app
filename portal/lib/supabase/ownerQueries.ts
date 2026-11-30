@@ -1255,12 +1255,12 @@ export async function getPointsRewardsData(supabase: SupabaseClient, tenantId: s
   // HitTrax leaderboard: best ev + max distance per kid, ordered by ev.
   const { data: hittraxSessions } = await supabase
     .from('sessions')
-    .select('kid_id, best_exit_velocity_mph, max_distance_ft, kids(first_name, last_name, age_group, sport)')
+    .select('kid_id, best_exit_velocity_mph, max_distance_ft, kids(first_name, last_name, age_group, sport_type)')
     .eq('tenant_id', tenantId)
     .not('best_exit_velocity_mph', 'is', null)
     .order('best_exit_velocity_mph', { ascending: false });
 
-  type HittraxRow = { kid_id: string; best_exit_velocity_mph: number | null; max_distance_ft: number | null; kids: { first_name: string; last_name: string | null; age_group: string | null; sport: string | null } | null };
+  type HittraxRow = { kid_id: string; best_exit_velocity_mph: number | null; max_distance_ft: number | null; kids: { first_name: string; last_name: string | null; age_group: string | null; sport_type: string | null } | null };
   const evByKid: Record<string, { bestEv: number; maxDist: number; name: string; ageGroup: string; sport: string }> = {};
   for (const row of (hittraxSessions ?? []) as unknown as HittraxRow[]) {
     if (!row.kid_id || row.best_exit_velocity_mph == null) continue;
@@ -1270,7 +1270,7 @@ export async function getPointsRewardsData(supabase: SupabaseClient, tenantId: s
     const kid = row.kids;
     const name = kid ? [kid.first_name, kid.last_name].filter(Boolean).join(' ') : 'Unknown';
     const ageGroup = kid?.age_group ?? 'Unknown';
-    const sport = kid?.sport ?? 'Baseball';
+    const sport = kid?.sport_type === 'softball' ? 'Softball' : 'Baseball';
     if (!existing || ev > existing.bestEv) {
       evByKid[row.kid_id] = { bestEv: ev, maxDist: Math.max(existing?.maxDist ?? 0, dist), name, ageGroup, sport };
     } else if (dist > existing.maxDist) {
