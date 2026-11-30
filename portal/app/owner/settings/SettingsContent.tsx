@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { brand, fonts } from '@/lib/ownerBrandTokens';
 import { OCard, PageHeader, OButton, SectionHeader } from '@/components/owner/ui';
 import { createClient } from '@/lib/supabase/client';
+import { Bell, MapPin, UserPlus } from 'lucide-react';
 
 // Nav sections that can be toggled per preset.
 const CONFIGURABLE_SECTIONS = [
@@ -123,6 +124,312 @@ function StaffAccessPanel() {
             {saving ? 'Saving…' : 'Save Access Config'}
           </OButton>
         </div>
+      </div>
+    </OCard>
+  );
+}
+
+const ALERT_DEFINITIONS = [
+  { key: 'preBillingReeval',       label: 'Pre-billing re-evaluation alert',  hint: 'Notify GM 10 days before billing when a member has not had a re-eval.' },
+  { key: 'anniversary',            label: 'Member anniversary reminder',       hint: 'Show anniversary notification in the Today checklist on the member\'s join anniversary.' },
+  { key: 'weeklyDigest',           label: 'Weekly summary digest',             hint: 'Send a weekly email summary of at-risk members, upcoming renewals, and low-balance packs.' },
+  { key: 'failedPayment',          label: 'Failed payment alert',              hint: 'Show failed payment count on the Today checklist and in Failed Payments.' },
+  { key: 'atRiskWeeklySummary',    label: 'At-risk weekly summary',            hint: 'Include a weekly at-risk member list in the email digest.' },
+] as const;
+
+type AlertKey = typeof ALERT_DEFINITIONS[number]['key'];
+type NotificationConfig = Record<AlertKey, boolean>;
+
+function defaultNotificationConfig(): NotificationConfig {
+  return { preBillingReeval: true, anniversary: true, weeklyDigest: false, failedPayment: true, atRiskWeeklySummary: false };
+}
+
+function NotificationSettingsPanel() {
+  const [config, setConfig] = useState<NotificationConfig>(defaultNotificationConfig());
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    const supabase = createClient();
+    (async () => {
+      try {
+        const { data } = await (supabase as unknown as import('@supabase/supabase-js').SupabaseClient)
+          .from('tenant_config').select('notification_config').maybeSingle();
+        if (data?.notification_config && typeof data.notification_config === 'object') {
+          const raw = data.notification_config as Partial<NotificationConfig>;
+          setConfig(prev => ({ ...prev, ...raw }));
+        }
+      } catch { /* silent */ }
+      finally { setLoading(false); }
+    })();
+  }, []);
+
+  const toggle = (key: AlertKey) => {
+    setConfig(prev => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const handleSave = async () => {
+    setSaving(true);
+    try {
+      const res = await fetch('/api/owner/settings/notifications', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(config),
+      });
+      if (!res.ok) throw new Error('Save failed');
+      setSaved(true);
+      setTimeout(() => setSaved(false), 3000);
+    } catch { /* silent */ }
+    finally { setSaving(false); }
+  };
+
+  return (
+    <OCard style={{ marginTop: 24 }}>
+      <div style={{ padding: '4px 4px 8px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+          <Bell size={15} color={brand.goldDeep} />
+          <div style={{ fontSize: 14, fontWeight: 700, fontFamily: fonts.display, color: brand.text, letterSpacing: 0.5, textTransform: 'uppercase' }}>
+            Alert Settings
+          </div>
+        </div>
+        <div style={{ fontSize: 12, color: brand.textMuted, marginBottom: 20 }}>
+          Configure which alerts and digests are active for this location. Alert delivery happens via the Today checklist and GM email notifications.
+        </div>
+        {loading ? <div style={{ fontSize: 12, color: brand.textMuted }}>Loading…</div> : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+            {ALERT_DEFINITIONS.map((alert, i) => (
+              <div key={alert.key} style={{
+                display: 'flex', alignItems: 'flex-start', gap: 12,
+                padding: '12px 0',
+                borderBottom: i < ALERT_DEFINITIONS.length - 1 ? `1px solid ${brand.border}` : 'none',
+              }}>
+                <label style={{ cursor: 'pointer', marginTop: 2, flexShrink: 0 }}>
+                  <input
+                    type="checkbox"
+                    checked={config[alert.key]}
+                    onChange={() => toggle(alert.key)}
+                    style={{ width: 16, height: 16, cursor: 'pointer', accentColor: brand.goldDeep }}
+                  />
+                </label>
+                <div>
+                  <div style={{ fontSize: 13, fontWeight: 600, color: brand.text }}>{alert.label}</div>
+                  <div style={{ fontSize: 11, color: brand.textMuted, marginTop: 2 }}>{alert.hint}</div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+        <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 12, marginTop: 16 }}>
+          {saved && <span style={{ fontSize: 12, color: brand.success }}>Saved!</span>}
+          <OButton variant="gold" onClick={() => void handleSave()} disabled={saving || loading}>
+            {saving ? 'Saving…' : 'Save Alert Settings'}
+          </OButton>
+        </div>
+      </div>
+    </OCard>
+  );
+}
+
+type LocationFields = {
+  name: string; address: string; city: string; state: string; zip: string;
+  phone: string; email: string; timezone: string;
+};
+
+function LocationSettingsPanel() {
+  const [loc, setLoc] = useState<LocationFields | null>(null);
+  const [locationId, setLocationId] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    const supabase = createClient();
+    (async () => {
+      try {
+        const { data } = await (supabase as unknown as import('@supabase/supabase-js').SupabaseClient)
+          .from('locations')
+          .select('id, name, address, city, state, zip, phone, email, timezone')
+          .order('name', { ascending: true })
+          .limit(1)
+          .maybeSingle();
+        if (data) {
+          const r = data as { id: string; name: string; address: string | null; city: string | null; state: string | null; zip: string | null; phone: string | null; email: string | null; timezone: string | null };
+          setLocationId(r.id);
+          setLoc({ name: r.name, address: r.address ?? '', city: r.city ?? '', state: r.state ?? '', zip: r.zip ?? '', phone: r.phone ?? '', email: r.email ?? '', timezone: r.timezone ?? '' });
+        }
+      } catch { /* silent */ }
+      finally { setLoading(false); }
+    })();
+  }, []);
+
+  const field = (key: keyof LocationFields) => ({
+    value: loc?.[key] ?? '',
+    onChange: (e: React.ChangeEvent<HTMLInputElement>) => setLoc(prev => prev ? { ...prev, [key]: e.target.value } : prev),
+  });
+
+  const handleSave = async () => {
+    if (!loc || !locationId) return;
+    setSaving(true);
+    try {
+      const res = await fetch('/api/owner/settings/location', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ locationId, ...loc }),
+      });
+      if (!res.ok) throw new Error('Save failed');
+      setSaved(true);
+      setTimeout(() => setSaved(false), 3000);
+    } catch { /* silent */ }
+    finally { setSaving(false); }
+  };
+
+  const iStyle: React.CSSProperties = { display: 'block', width: '100%', padding: '9px 12px', marginTop: 4, border: `1px solid ${brand.border}`, borderRadius: 7, fontSize: 13, color: brand.text, background: brand.surface, fontFamily: 'inherit', outline: 'none', boxSizing: 'border-box' };
+
+  return (
+    <OCard style={{ marginTop: 24 }}>
+      <div style={{ padding: '4px 4px 8px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+          <MapPin size={15} color={brand.goldDeep} />
+          <div style={{ fontSize: 14, fontWeight: 700, fontFamily: fonts.display, color: brand.text, letterSpacing: 0.5, textTransform: 'uppercase' }}>
+            Location Info
+          </div>
+        </div>
+        <div style={{ fontSize: 12, color: brand.textMuted, marginBottom: 20 }}>
+          Displayed in the app, receipts, and email footers. Address changes take effect immediately.
+        </div>
+        {loading ? <div style={{ fontSize: 12, color: brand.textMuted }}>Loading…</div> : loc ? (
+          <>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, marginBottom: 16 }}>
+              <div>
+                <label style={{ fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, textTransform: 'uppercase' }}>
+                  Location Name
+                  <input style={iStyle} {...field('name')} />
+                </label>
+              </div>
+              <div>
+                <label style={{ fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, textTransform: 'uppercase' }}>
+                  Street Address
+                  <input style={iStyle} {...field('address')} />
+                </label>
+              </div>
+              <div>
+                <label style={{ fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, textTransform: 'uppercase' }}>
+                  City
+                  <input style={iStyle} {...field('city')} />
+                </label>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                <label style={{ fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, textTransform: 'uppercase' }}>
+                  State
+                  <input style={iStyle} maxLength={2} placeholder="TX" {...field('state')} />
+                </label>
+                <label style={{ fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, textTransform: 'uppercase' }}>
+                  ZIP
+                  <input style={iStyle} {...field('zip')} />
+                </label>
+              </div>
+              <div>
+                <label style={{ fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, textTransform: 'uppercase' }}>
+                  Phone
+                  <input type="tel" style={iStyle} {...field('phone')} />
+                </label>
+              </div>
+              <div>
+                <label style={{ fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, textTransform: 'uppercase' }}>
+                  Email
+                  <input type="email" style={iStyle} {...field('email')} />
+                </label>
+              </div>
+              <div>
+                <label style={{ fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, textTransform: 'uppercase' }}>
+                  Timezone
+                  <input style={iStyle} placeholder="America/Chicago" {...field('timezone')} />
+                </label>
+              </div>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 12 }}>
+              {saved && <span style={{ fontSize: 12, color: brand.success }}>Saved!</span>}
+              <OButton variant="gold" onClick={() => void handleSave()} disabled={saving}>{saving ? 'Saving…' : 'Save Location'}</OButton>
+            </div>
+          </>
+        ) : (
+          <div style={{ fontSize: 13, color: brand.textMuted }}>No location found for this account.</div>
+        )}
+      </div>
+    </OCard>
+  );
+}
+
+function StaffInvitePanel() {
+  const [email, setEmail] = useState('');
+  const [role, setRole] = useState<'staff' | 'instructor'>('staff');
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ text: string; kind: 'success' | 'error' } | null>(null);
+
+  const handleInvite = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!email.trim() || busy) return;
+    setBusy(true); setMsg(null);
+    try {
+      const res = await fetch('/api/owner/settings/invite-staff', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: email.trim(), role }),
+      });
+      const data = await res.json() as { ok?: boolean; error?: string };
+      if (res.ok && data.ok) {
+        setMsg({ text: `Invite sent to ${email.trim()}`, kind: 'success' });
+        setEmail('');
+      } else {
+        setMsg({ text: data.error ?? 'Invite failed', kind: 'error' });
+      }
+    } catch {
+      setMsg({ text: 'Network error', kind: 'error' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const iStyle: React.CSSProperties = { display: 'block', width: '100%', padding: '9px 12px', marginTop: 4, border: `1px solid ${brand.border}`, borderRadius: 7, fontSize: 13, color: brand.text, background: brand.surface, fontFamily: 'inherit', outline: 'none', boxSizing: 'border-box' };
+
+  return (
+    <OCard style={{ marginTop: 24 }}>
+      <div style={{ padding: '4px 4px 8px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+          <UserPlus size={15} color={brand.goldDeep} />
+          <div style={{ fontSize: 14, fontWeight: 700, fontFamily: fonts.display, color: brand.text, letterSpacing: 0.5, textTransform: 'uppercase' }}>
+            Invite Staff
+          </div>
+        </div>
+        <div style={{ fontSize: 12, color: brand.textMuted, marginBottom: 20 }}>
+          Send a Supabase magic-link invite. The staff member will set their password on first login.
+        </div>
+        <form onSubmit={(e) => void handleInvite(e)}>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr auto auto', gap: 12, alignItems: 'end' }}>
+            <div>
+              <label style={{ fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, textTransform: 'uppercase' }}>
+                Staff Email
+                <input type="email" required style={iStyle} placeholder="coach@infinitehitting.com" value={email} onChange={e => setEmail(e.target.value)} />
+              </label>
+            </div>
+            <div>
+              <label style={{ fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, textTransform: 'uppercase' }}>
+                Role
+                <select style={iStyle} value={role} onChange={e => setRole(e.target.value as 'staff' | 'instructor')}>
+                  <option value="staff">GM / Staff</option>
+                  <option value="instructor">Instructor</option>
+                </select>
+              </label>
+            </div>
+            <OButton variant="gold" type="submit" icon={UserPlus} disabled={busy}>{busy ? 'Sending…' : 'Send Invite'}</OButton>
+          </div>
+          {msg && (
+            <div style={{ marginTop: 10, fontSize: 12, color: msg.kind === 'success' ? brand.success : brand.danger, fontWeight: 600 }}>
+              {msg.text}
+            </div>
+          )}
+        </form>
       </div>
     </OCard>
   );
@@ -359,6 +666,9 @@ export function SettingsContent() {
         </OCard>
 
         <StaffAccessPanel />
+        <NotificationSettingsPanel />
+        <LocationSettingsPanel />
+        <StaffInvitePanel />
       </div>
 
       {/* Toast */}

@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { brand, fonts } from '@/lib/ownerBrandTokens';
 import { KPICard, OButton, PageHeader, SectionHeader, OCard, OTable, DonutChart, Chip } from '@/components/owner/ui';
 import type { TableColumn } from '@/components/owner/ui';
-import { DollarSign, CheckCircle2, Activity, AlertCircle, Download, FileText } from 'lucide-react';
+import { DollarSign, CheckCircle2, Activity, AlertCircle, Download, FileText, TrendingUp } from 'lucide-react';
 import type { BillingData, RecentTransaction, MembershipPackage } from '@/lib/supabase/ownerQueries';
 import { exportCsv } from '@/lib/exportCsv';
 import { PlayerLink } from '@/components/owner/PlayerLink';
@@ -129,11 +129,12 @@ export function BillingContent({ data }: Props) {
       />
 
       <div style={{ padding: 24 }}>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 16, marginBottom: 24 }}>
-          <KPICard label="MRR"             value={`$${kpis.mrr.toLocaleString()}`}             icon={DollarSign}   color="gold" />
-          <KPICard label="Collected (MTD)" value={`$${kpis.collectedMtd.toLocaleString()}`}    icon={CheckCircle2} color="success" />
-          <KPICard label="Auto-Pay Rate"   value={`${kpis.autoPayRate}%`}                      icon={Activity}     color="success" />
-          <KPICard label="Past Due"        value={`$${kpis.pastDue.toLocaleString()}`}          icon={AlertCircle}  color="danger" />
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 16, marginBottom: 24 }}>
+          <KPICard label="MRR"                  value={`$${kpis.mrr.toLocaleString()}`}             icon={DollarSign}   color="gold" />
+          <KPICard label="Annual Projection"    value={`$${(kpis.mrr * 12).toLocaleString()}`}       icon={TrendingUp}   color="gold" />
+          <KPICard label="Collected (MTD)"      value={`$${kpis.collectedMtd.toLocaleString()}`}     icon={CheckCircle2} color="success" />
+          <KPICard label="Auto-Pay Rate"        value={`${kpis.autoPayRate}%`}                       icon={Activity}     color="success" />
+          <KPICard label="Past Due"             value={`$${kpis.pastDue.toLocaleString()}`}           icon={AlertCircle}  color="danger" />
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20, marginBottom: 20 }}>

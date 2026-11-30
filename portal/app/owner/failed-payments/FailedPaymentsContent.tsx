@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { brand, fonts } from '@/lib/ownerBrandTokens';
 import { KPICard, OButton, PageHeader, SectionHeader, OCard } from '@/components/owner/ui';
-import { AlertCircle, Users, TrendingUp, CreditCard, Mail, Phone, MessageCircle, Send, ShoppingBag, RefreshCw, RotateCcw, PauseCircle } from 'lucide-react';
+import { AlertCircle, Users, TrendingUp, CreditCard, Mail, Phone, MessageCircle, Send, ShoppingBag, RefreshCw, RotateCcw, PauseCircle, CheckCircle2 } from 'lucide-react';
 import type { FailedPayment } from '@/lib/supabase/ownerQueries';
 import { PlayerLink } from '@/components/owner/PlayerLink';
 
@@ -176,6 +176,33 @@ function FailedPaymentCard({ f, onToast }: { f: FailedPayment; onToast: (msg: st
   const isStoreOrder = f.source === 'store_order';
   const [retrying, setRetrying] = useState(false);
   const [showReset, setShowReset] = useState(false);
+  const [waiving, setWaiving] = useState(false);
+  const [waived, setWaived] = useState(false);
+
+  const handleWaive = async () => {
+    if (!confirm(`Waive the failed $${f.amount} payment for ${f.member}? This marks it as resolved and removes it from the failed list.`)) return;
+    setWaiving(true);
+    try {
+      const res = await fetch('/api/owner/payments/waive', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ paymentEventId: f.id }),
+      });
+      const data = await res.json() as { ok?: boolean; error?: string };
+      if (res.ok && data.ok) {
+        setWaived(true);
+        onToast(`Payment waived for ${f.member}.`);
+      } else {
+        onToast(data.error ?? 'Waive failed', true);
+      }
+    } catch {
+      onToast('Network error — waive failed', true);
+    } finally {
+      setWaiving(false);
+    }
+  };
+
+  if (waived) return null;
 
   const handleRetry = async () => {
     if (!f.membershipId) return;
@@ -284,6 +311,9 @@ function FailedPaymentCard({ f, onToast }: { f: FailedPayment; onToast: (msg: st
               <OButton variant="secondary" size="sm" icon={Mail} onClick={() => onToast(`Payment reminder email sent to ${f.parent}`)}>Email</OButton>
               <OButton variant="secondary" size="sm" icon={Phone} onClick={() => onToast(`Copied ${f.parent}'s phone number`)}>Call</OButton>
               <OButton variant="ghost" size="sm" icon={MessageCircle} onClick={() => onToast(`Opening message thread with ${f.parent}…`)}>Message</OButton>
+              <OButton variant="ghost" size="sm" icon={waiving ? undefined : CheckCircle2} onClick={() => void handleWaive()} disabled={waiving}>
+                {waiving ? 'Waiving…' : 'Waive Fee'}
+              </OButton>
             </div>
           </div>
         </div>

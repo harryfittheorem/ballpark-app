@@ -1640,6 +1640,10 @@ function ReEvalSection({ member }: { member: MemberDetail }) {
     if (m.peakEv == null) return best;
     return best == null || m.peakEv > best ? m.peakEv : best;
   }, null);
+  const bestDistanceFt = measurements.reduce<number | null>((best, m) => {
+    if (m.avgDistanceFt == null) return best;
+    return best == null || m.avgDistanceFt > best ? m.avgDistanceFt : best;
+  }, null);
   // chronological for sparkline
   const evTrend = [...measurements].reverse().map(m => m.averageEv ?? 0).filter(v => v > 0);
 
@@ -1662,11 +1666,12 @@ function ReEvalSection({ member }: { member: MemberDetail }) {
       ) : (
         <>
           {/* KPI strip */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10, marginBottom: 14 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10, marginBottom: 14 }}>
             {[
               { label: 'Total Sessions', value: String(measurementCount) },
               { label: 'Days Since Last', value: daysSinceLastMeasurement != null ? String(daysSinceLastMeasurement) : '—' },
               { label: 'Best Peak EV', value: bestPeakEv != null ? `${bestPeakEv} mph` : '—' },
+              { label: 'Best Distance', value: bestDistanceFt != null ? `${bestDistanceFt} ft` : '—' },
             ].map(({ label, value }) => (
               <OCard key={label} style={{ padding: '10px 14px', textAlign: 'center' }}>
                 <div style={{ fontSize: 10, color: brand.textMuted, textTransform: 'uppercase', letterSpacing: 0.5, fontWeight: 700, marginBottom: 4 }}>{label}</div>
@@ -1689,6 +1694,7 @@ function ReEvalSection({ member }: { member: MemberDetail }) {
               { key: 'date', label: 'Date' },
               { key: 'avgEv', label: 'Avg EV' },
               { key: 'peakEv', label: 'Peak EV' },
+              { key: 'distanceFt', label: 'Distance' },
               { key: 'source', label: 'Source' },
             ]}
             rows={measurements.map(m => ({
@@ -1696,6 +1702,7 @@ function ReEvalSection({ member }: { member: MemberDetail }) {
               date: new Date(m.recordedOn).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
               avgEv: m.averageEv != null ? `${m.averageEv} ${m.unit}` : '—',
               peakEv: m.peakEv != null ? `${m.peakEv} ${m.unit}` : '—',
+              distanceFt: m.avgDistanceFt != null ? `${m.avgDistanceFt} ft` : '—',
               source: m.source === 'hittrax' ? 'HitTrax' : 'Manual',
             }))}
           />
