@@ -43,7 +43,7 @@ export function EvaluationsContent({ members }: Props) {
                 {sorted.map((m, i) => (
                   <tr key={m.id} style={{ borderBottom: i < sorted.length - 1 ? `1px solid ${brand.border}` : 'none' }}>
                     <td style={{ padding: '12px 14px', fontWeight: 600 }}>
-                      <PlayerLink name={m.name} reference={m} section="evaluations" />
+                      <PlayerLink name={m.name} reference={m} />
                     </td>
                     <td style={{ padding: '12px 14px', color: brand.textMuted }}>{m.parent}</td>
                     <td style={{ padding: '12px 14px', color: brand.textMuted }}>{m.program}</td>
