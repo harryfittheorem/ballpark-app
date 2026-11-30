@@ -20,3 +20,9 @@ Organize the application so users can switch between managing existing members, 
 **Why:** The creator asked for clear sections that expose all built features without overwhelming owners and managers.
 
 **How to apply:** Review navigation as a whole rather than adding each new feature as another permanent sidebar link. Specific navigation designs still require approval.
+
+For the application navigation preview, keep all existing screens and their page layouts unchanged, and show every feature currently available.
+
+**Why:** The creator explicitly said, “Don't lose the existing screens. Don't change any of the screens or the layout. I do want to show them everything that we have right now.”
+
+**How to apply:** Change navigation organization only; preserve current destinations, controls and page bodies. Do not treat approval of the navigation preview as approval to redesign individual screens.
