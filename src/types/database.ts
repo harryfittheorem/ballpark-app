@@ -2717,11 +2717,12 @@ export type Database = {
           card_last4: string | null
           created_at: string
           id: string
+          last_active_at: string | null
           parent_email: string
           parent_first_name: string
           parent_last_name: string
           parent_phone: string | null
-          parent_user_id: string
+          parent_user_id: string | null
           primary_location_id: string | null
           role: string
           stripe_connected_customer_id: string | null
@@ -2736,11 +2737,12 @@ export type Database = {
           card_last4?: string | null
           created_at?: string
           id?: string
+          last_active_at?: string | null
           parent_email: string
           parent_first_name: string
           parent_last_name: string
           parent_phone?: string | null
-          parent_user_id: string
+          parent_user_id?: string | null
           primary_location_id?: string | null
           role?: string
           stripe_connected_customer_id?: string | null
@@ -2755,11 +2757,12 @@ export type Database = {
           card_last4?: string | null
           created_at?: string
           id?: string
+          last_active_at?: string | null
           parent_email?: string
           parent_first_name?: string
           parent_last_name?: string
           parent_phone?: string | null
-          parent_user_id?: string
+          parent_user_id?: string | null
           primary_location_id?: string | null
           role?: string
           stripe_connected_customer_id?: string | null
@@ -3937,6 +3940,8 @@ export type Database = {
           stripe_invoice_id: string | null
           stripe_payment_intent_id: string | null
           tenant_id: string
+          waived_at: string | null
+          waived_by: string | null
         }
         Insert: {
           amount_cents: number
@@ -3950,6 +3955,8 @@ export type Database = {
           stripe_invoice_id?: string | null
           stripe_payment_intent_id?: string | null
           tenant_id: string
+          waived_at?: string | null
+          waived_by?: string | null
         }
         Update: {
           amount_cents?: number
@@ -3963,6 +3970,8 @@ export type Database = {
           stripe_invoice_id?: string | null
           stripe_payment_intent_id?: string | null
           tenant_id?: string
+          waived_at?: string | null
+          waived_by?: string | null
         }
         Relationships: [
           {
@@ -5300,6 +5309,7 @@ export type Database = {
           created_at: string
           id: string
           membership_cancel_notice_days: number
+          notification_config: Json
           tenant_id: string
           updated_at: string
         }
@@ -5310,6 +5320,7 @@ export type Database = {
           created_at?: string
           id?: string
           membership_cancel_notice_days?: number
+          notification_config?: Json
           tenant_id: string
           updated_at?: string
         }
@@ -5320,6 +5331,7 @@ export type Database = {
           created_at?: string
           id?: string
           membership_cancel_notice_days?: number
+          notification_config?: Json
           tenant_id?: string
           updated_at?: string
         }
