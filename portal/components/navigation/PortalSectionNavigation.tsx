@@ -26,7 +26,7 @@ export function PortalSectionNavigation({ role, collapsed, onExpand, paymentPaus
       const selected = current?.section === section;
       const open = expanded === section && !collapsed;
       const hasSubmenu = section !== 'Home' || pages.length > 1;
-      const shown = pages.filter(item => !item.group || item.group === item.label || item.group === 'Automations');
+      const shown = role === 'owner' ? pages : pages.filter(item => !item.group || item.group === item.label || item.group === 'Automations');
       return <section key={section} className="mb-2">
         <button type="button" aria-expanded={hasSubmenu ? open : undefined} aria-current={selected ? (hasSubmenu ? 'location' : 'page') : undefined} title={collapsed ? section : undefined} aria-label={section}
           onClick={() => { onExpand(); setExpanded(section); if (!hasSubmenu) navigate(pages[0].href); }}

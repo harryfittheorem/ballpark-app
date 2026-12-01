@@ -103,7 +103,7 @@ interface PortalShellProps {
   locationName?: string;
   isStaff?: boolean;
   paymentPausedCount?: number;
-  /** Off by default; only server layouts may opt into the grouped navigation rollout. */
+  /** Server-controlled navigation selection only; never changes page permissions. */
   enableGroupedNavigation?: boolean;
   /** Staff access config from tenant settings — applied when role === 'coach' */
   staffAccessConfig?: { instructor?: string[]; staff?: string[] } | null;
@@ -179,7 +179,7 @@ export function PortalShell({
 
   const homeHref =
     role === 'coach' ? '/coach/inbox' : role === 'admin' ? '/admin' : '/owner';
-  const groupedNavigation = enableGroupedNavigation && role !== 'coach' && !(role === 'owner' && ownerSubRole === 'franchisor');
+  const groupedNavigation = enableGroupedNavigation && role !== 'coach';
 
   const displayName = userName ?? email ?? (role === 'owner' ? 'Owner' : role === 'coach' ? 'Coach' : 'Admin');
   const initial = displayName.charAt(0).toUpperCase();

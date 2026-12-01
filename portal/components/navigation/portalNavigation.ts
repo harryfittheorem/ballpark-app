@@ -12,6 +12,7 @@ export function portalDestinations(role: 'owner' | 'admin'): PortalDestination[]
     ...(role === 'owner' ? [
       page('Home', 'Dashboard', ''),
       page('Home', 'Today', '/dashboard', { aliases: ['/owner/today'] }),
+      page('Home', 'Network Overview', '/franchisor'),
     ] : [page('Home', 'Home', '')]),
     crm('Leads', 'Overview', 'overview'),
     crm('Leads', 'Conversations', 'inbox'),
@@ -29,7 +30,8 @@ export function portalDestinations(role: 'owner' | 'admin'): PortalDestination[]
       page('Members', 'Session Packs', '/packs'),
       page('Members', 'Appointments', '/appointments'),
       page('Members', 'Evaluations Due', '/evaluations'),
-    ] : [page('Members', 'Membership Plans', '/memberships/plans')]),
+    ] : []),
+    { section: 'Members', label: 'Membership Plans', href: '/admin/memberships/plans' },
     page('Marketing', 'Overview', '/marketing?tab=ads', { aliases: [`${base}/marketing`] }),
     page('Marketing', 'Ads Manager', '/marketing?tab=ads'),
     page('Marketing', 'Campaign Calendar', '/marketing?tab=calendar'),
@@ -47,14 +49,14 @@ export function portalDestinations(role: 'owner' | 'admin'): PortalDestination[]
     { section: 'Operations', label: 'Check-In', href: '/admin/check-in' },
     ...(role === 'owner' ? [page('Operations', 'Coaches', '/coaches')] : []),
     { section: 'Operations', label: 'Training Playbook', href: '/training' },
-    { section: 'Operations', label: 'Rewards & Redemptions', href: '/admin/redemptions' },
     ...(role === 'admin' ? [
+      { section: 'Operations' as const, label: 'Rewards & Redemptions', href: '/admin/redemptions' },
       page('Operations', 'Coaches', '/coaches'),
       page('Operations', 'Waivers', '/waivers'),
       page('Operations', 'Training Videos', '/training-videos'),
       page('Operations', 'Messages', '/messages'),
-      page('Settings', 'Promo Codes', '/promo-codes'),
     ] : []),
+    { section: 'Settings', label: 'Promo Codes', href: '/admin/promo-codes' },
     ...(role === 'owner' ? [
       page('Settings', 'Payments & Payouts', '/payments'),
       page('Settings', 'Points & Rewards setup', '/points-rewards'),
@@ -68,7 +70,7 @@ export function portalDestinations(role: 'owner' | 'admin'): PortalDestination[]
   ];
 }
 
-export const portalSections: PortalSection[] = ['Home', 'Leads', 'Members', 'Marketing', 'Reports', 'Operations', 'Settings'];
+export const portalSections: PortalSection[] = ['Home', 'Members', 'Leads', 'Marketing', 'Reports', 'Operations', 'Settings'];
 
 export function activeDestination(items: PortalDestination[], pathname: string, search: string): PortalDestination | undefined {
   const params = new URLSearchParams(search);
