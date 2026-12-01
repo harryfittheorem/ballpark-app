@@ -321,7 +321,7 @@ test('approved portal navigation retains original owner destinations and newer s
     assert.ok(paths.has(`/owner${route}`), `missing owner route ${route}`);
   }
   for (const route of ['/training','/admin/check-in','/admin/redemptions']) assert.ok(paths.has(route));
-  assert.deepEqual(items.filter(item => item.section === 'Leads').map(item => item.label), ['Overview','Conversations','Contacts','Pipeline','Appointment Calendars']);
+  assert.deepEqual(items.filter(item => item.section === 'Leads').map(item => item.label), ['Overview','Conversations','Contacts','Pipeline']);
   assert.deepEqual(items.filter(item => item.group === 'Automations').map(item => item.label), ['Workflows','Journey builder','Tags & audiences']);
   assert.deepEqual(items.filter(item => item.section === 'Marketing').map(item => item.label), ['Overview','Ads Manager','Campaign Calendar','Resources']);
 });
@@ -356,14 +356,57 @@ test('active sections follow CRM views, marketing tabs, legacy Home and player l
   }
 });
 
-test('follow-up groups keep the original screens and calendars remain in staging', () => {
+test('follow-up groups keep the original screens and omit unavailable lead calendars', () => {
   const { portalDestinations } = load('components/navigation/portalNavigation.ts');
   const items = portalDestinations('owner');
   assert.equal(items.filter(item => item.group === 'Payment Follow-up').length, 3);
   assert.equal(items.filter(item => item.group === 'Retention Follow-up').length, 3);
-  const calendar = items.find(item => item.label === 'Appointment Calendars');
-  assert.equal(calendar.href, '/owner/crm?view=calendars');
-  assert.equal(calendar.staging, true);
+  assert.equal(items.some(item => item.label === 'Appointment Calendars'), false);
+  assert.equal(items.some(item => item.href.startsWith('/crm-staging') || item.staging), false);
+});
+
+test('every grouped menu destination is an existing page and a supported tab rather than a staging placeholder', () => {
+  const { portalDestinations } = load('components/navigation/portalNavigation.ts');
+  const workspace = fs.readFileSync(path.join(root, 'components/crm/CRMWorkspace.tsx'), 'utf8');
+  const existingCRMViews = new Set([...workspace.matchAll(/\{ id: "([^"]+)", label:/g)].map(match => match[1]));
+  for (const role of ['owner', 'admin']) {
+    for (const item of portalDestinations(role)) {
+      const url = new URL(item.href, 'https://portal.example.test');
+      assert.equal(url.origin, 'https://portal.example.test');
+      assert.ok(fs.existsSync(path.join(root, 'app', url.pathname, 'page.tsx')), `Missing page: ${item.href}`);
+      assert.equal(item.staging, undefined, `Staging item must be omitted: ${item.label}`);
+      assert.notEqual(url.pathname, '/crm-staging');
+      if (url.pathname.endsWith('/crm')) {
+        assert.ok(existingCRMViews.has(url.searchParams.get('view')), `Missing CRM tab: ${item.href}`);
+        assert.notEqual(url.searchParams.get('view'), 'calendars', 'Do not link to the calendar availability placeholder');
+      }
+      if (url.pathname.endsWith('/marketing')) assert.ok(['ads', 'calendar', 'resources'].includes(url.searchParams.get('tab')));
+    }
+  }
+});
+
+test('coaches and staff retain their existing permission-filtered menus even with the grouped rollout flag enabled', () => {
+  for (const scenario of [
+    { isStaff: false, config: null, operations: ['/training'] },
+    { isStaff: true, config: null, operations: ['/coach/schedule', '/coach/check-in', '/coach/families', '/coach/redemptions', '/training'] },
+    { isStaff: false, config: { instructor: [] }, operations: [] },
+    { isStaff: true, config: { staff: ['schedule', 'playbook'] }, operations: ['/coach/schedule', '/training'] },
+    { isStaff: true, config: { staff: ['unknown', 'families'] }, operations: ['/coach/families'] },
+  ]) {
+    const { PortalShell } = load('components/PortalShell.tsx', {
+      'next/navigation': { ...navigation, usePathname: () => '/coach/inbox' },
+      'next/link': link,
+      '@/app/login/actions': { signOut() {} },
+    });
+    const props = { role: 'coach', isStaff: scenario.isStaff, staffAccessConfig: scenario.config };
+    const normal = renderToStaticMarkup(React.createElement(PortalShell, props, 'Existing screen'));
+    const flagged = renderToStaticMarkup(React.createElement(PortalShell, { ...props, enableGroupedNavigation: true }, 'Existing screen'));
+    const routes = html => [...new Set([...html.matchAll(/href="([^"]+)"/g)].map(match => match[1]).filter(href => href.startsWith('/')))].sort();
+    const expected = ['/coach/inbox', '/coach/sessions', '/coach/assignments', ...scenario.operations].sort();
+    assert.deepEqual(routes(normal), expected);
+    assert.deepEqual(routes(flagged), expected);
+    assert.doesNotMatch(flagged, /All features|href="\/(?:owner|admin)/);
+  }
 });
 
 test('section shortcuts, history and feature search use the actual navigation components', async () => {

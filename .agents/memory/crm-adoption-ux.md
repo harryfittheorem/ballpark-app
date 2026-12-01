@@ -27,6 +27,12 @@ For application navigation changes, keep all existing screens and their page lay
 
 **How to apply:** Change navigation organization only; preserve current destinations, controls and page bodies. Do not treat approval of the navigation preview as approval to redesign individual screens.
 
+Navigation work must link to existing pages or tabs only. Leave out destinations without a working existing page; do not create screens, sample data, demo pages or new designs. Keep coach/staff access unchanged.
+
+**Why:** The creator reiterated “Navigation only, no new designs” and requested only destinations staff can already open today.
+
+**How to apply:** Verify destination routes and supported tabs before listing them, omit staging-only placeholders from regular menus, and preserve existing role and staff-access filters without adding grants.
+
 Keep Dashboard and Today as separate, visible destinations under Home; do not consolidate them into a single Home destination or hide Today only in search.
 
 **Why:** The creator corrected the navigation: “They were separate earlier” and “I don't want to lose any of the screens we had existing. I don't see Today.”

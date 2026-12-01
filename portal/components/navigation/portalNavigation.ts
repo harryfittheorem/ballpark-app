@@ -6,8 +6,8 @@ export function portalDestinations(role: 'owner' | 'admin'): PortalDestination[]
   const base = `/${role}`;
   const page = (section: PortalSection, label: string, path: string, extra: Partial<PortalDestination> = {}): PortalDestination =>
     ({ section, label, href: `${base}${path}`, ...extra });
-  const crm = (section: PortalSection, label: string, view: string, staging = false, group?: string): PortalDestination =>
-    ({ section, label, href: `${staging ? '/crm-staging' : `${base}/crm`}?view=${view}`, staging, group });
+  const crm = (section: PortalSection, label: string, view: string, group?: string): PortalDestination =>
+    ({ section, label, href: `${base}/crm?view=${view}`, group });
   return [
     ...(role === 'owner' ? [
       page('Home', 'Dashboard', ''),
@@ -17,7 +17,6 @@ export function portalDestinations(role: 'owner' | 'admin'): PortalDestination[]
     crm('Leads', 'Conversations', 'inbox'),
     crm('Leads', 'Contacts', 'contacts'),
     crm('Leads', 'Pipeline', 'pipeline'),
-    { ...crm('Leads', 'Appointment Calendars', 'calendars'), staging: true },
     ...(role === 'owner' ? [
       page('Members', 'Member Directory', '/members', { aliases: ['/owner/players/'] }),
       page('Members', 'Memberships & Billing', '/billing'),
@@ -60,9 +59,9 @@ export function portalDestinations(role: 'owner' | 'admin'): PortalDestination[]
       page('Settings', 'Payments & Payouts', '/payments'),
       page('Settings', 'Points & Rewards setup', '/points-rewards'),
     ] : []),
-    crm('Settings', 'Workflows', 'workflows', false, 'Automations'),
-    crm('Settings', 'Journey builder', 'journeys', false, 'Automations'),
-    crm('Settings', 'Tags & audiences', 'audiences', false, 'Automations'),
+    crm('Settings', 'Workflows', 'workflows', 'Automations'),
+    crm('Settings', 'Journey builder', 'journeys', 'Automations'),
+    crm('Settings', 'Tags & audiences', 'audiences', 'Automations'),
     crm('Settings', 'Recovery', 'recovery'),
     crm('Settings', 'Rollout', 'rollout'),
     page('Settings', 'General', '/settings'),
