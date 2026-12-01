@@ -2,13 +2,9 @@
  * SwingDetailScreen — task #119.
  *
  * Layout:
- *   - 16:9 placeholder for the swing clip (per-swing Mux clips ship in
- *     a future task — until then we render a dark "no clip yet" panel).
  *   - PR-aware metric grid (exit velo / launch / distance / pitch speed).
- *   - SHARE + SEND TO COACH 50/50 action row (Alert.alert stubs — the
- *     9:16 share-card generator + coach-composer ship in a follow-up).
- *   - Favorite is a heart icon on the screen header (not in the action
- *     row, per spec — the row is reserved for share/send).
+ *   - SHARE + SEND TO COACH 50/50 action row.
+ *   - Favorite is a heart icon on the screen header.
  *   - When this swing IS a PR: a coach-note quote card + a dedicated
  *     points-earned sparkles card.
  */
@@ -129,7 +125,6 @@ export default function SwingDetailScreen() {
           favSaving={toggleFav.isPending}
           onFavorite={handleFavorite}
         />
-        <PlaceholderPlayer />
         <MetricGrid swing={swing} prs={prMatches.map((p) => p.metric)} />
         <ActionRow onShare={handleShare} onSend={handleSend} />
         {prMatches.length > 0 ? (
@@ -186,17 +181,6 @@ function Header({
           fill={favorited ? colors.gold : 'transparent'}
         />
       </Pressable>
-    </View>
-  );
-}
-
-function PlaceholderPlayer() {
-  return (
-    <View style={styles.player}>
-      <Text style={styles.playerLabel}>SWING CLIP COMING SOON</Text>
-      <Text style={styles.playerHint}>
-        Replays land here once your facility wires per-swing video capture.
-      </Text>
     </View>
   );
 }
@@ -358,30 +342,6 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
   },
   favBtnPressed: { opacity: 0.7 },
-  player: {
-    aspectRatio: 16 / 9,
-    backgroundColor: colors.darker,
-    borderRadius: radius['2xl'],
-    borderWidth: 1,
-    borderColor: colors.border,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: spacing['2xl'],
-    paddingHorizontal: spacing['3xl'],
-  },
-  playerLabel: {
-    color: colors.gold,
-    fontFamily: fontFamilies.oswaldBold,
-    fontSize: fontSizes.lg,
-    letterSpacing: tracking.wide,
-  },
-  playerHint: {
-    color: colors.textLight,
-    fontFamily: fontFamilies.interRegular,
-    fontSize: fontSizes.sm,
-    textAlign: 'center',
-    marginTop: spacing.base,
-  },
   grid: {
     flexDirection: 'row',
     flexWrap: 'wrap',

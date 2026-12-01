@@ -346,8 +346,8 @@ function Bubble({
       >
         {message.video ? (
           <Pressable
-            onPress={ready && !isSelf ? () => onPlayCoachVideo(message.id) : undefined}
-            disabled={!ready || isSelf}
+            onPress={ready ? () => onPlayCoachVideo(message.id) : undefined}
+            disabled={!ready}
             style={styles.videoBubble}
           >
             {ready ? (
