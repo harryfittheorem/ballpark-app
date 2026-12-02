@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { usePathname } from 'next/navigation';
-import { brand, fonts } from '@/lib/ownerBrandTokens';
+import { brand, fonts, withAlpha } from '@/lib/ownerBrandTokens';
 import { PageHeader, SectionHeader, OCard, Chip } from '@/components/owner/ui';
 import { Megaphone, Calendar, ExternalLink, BookOpen } from 'lucide-react';
 import { AdsTab } from './AdsTab';
@@ -74,7 +74,7 @@ function ResourcesTab() {
         {RESOURCES.map((r, i) => (
           <OCard key={i} style={{ padding: '14px 18px' }}>
             <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
-              <div style={{ width: 36, height: 36, borderRadius: 8, background: `${brand.goldDeep}22`, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+              <div style={{ width: 36, height: 36, borderRadius: 8, background: `${withAlpha(brand.goldDeep, '22')}`, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
                 <BookOpen size={16} color={brand.goldDeep} />
               </div>
               <div style={{ flex: 1 }}>

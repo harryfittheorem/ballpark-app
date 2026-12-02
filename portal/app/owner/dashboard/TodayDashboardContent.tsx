@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { brand, fonts } from '@/lib/ownerBrandTokens';
+import { brand, fonts, withAlpha } from '@/lib/ownerBrandTokens';
 import { KPICard, OButton, PageHeader, SectionHeader, OCard, Chip } from '@/components/owner/ui';
 import { Calendar, DollarSign, Users, Clock, ChevronRight, CheckSquare, Square, ClipboardList, AlertTriangle, Info, XCircle } from 'lucide-react';
 import { PlayerLink } from '@/components/owner/PlayerLink';
@@ -71,7 +71,7 @@ function BookingRow({ b }: { b: TodayBooking }) {
       borderBottom: `1px solid ${brand.border}`,
       opacity: isCancelled ? 0.55 : 1,
     }}>
-      <div style={{ width: 36, height: 36, borderRadius: 8, background: `${typeColor}22`, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+      <div style={{ width: 36, height: 36, borderRadius: 8, background: `${withAlpha(typeColor, '22')}`, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
         <span style={{ fontSize: 10, fontWeight: 800, color: typeColor, fontFamily: fonts.display, letterSpacing: 0.5 }}>
           {b.sessionType === 'Private' ? 'PRV' : b.sessionType === 'Group' ? 'GRP' : 'CGE'}
         </span>
@@ -138,7 +138,7 @@ function NotificationBanners({ notifications }: { notifications: OwnerNotificati
         const isWarning = n.severity === 'warning';
         const isCritical = n.severity === 'critical';
         const borderColor = isCritical ? brand.danger : isWarning ? brand.warning : brand.info;
-        const bg = isCritical ? `${brand.danger}11` : isWarning ? `${brand.warning}11` : `${brand.info}11`;
+        const bg = isCritical ? `${withAlpha(brand.danger, '11')}` : isWarning ? `${withAlpha(brand.warning, '11')}` : `${withAlpha(brand.info, '11')}`;
         const Icon = isCritical || isWarning ? AlertTriangle : Info;
         const iconColor = isCritical ? brand.danger : isWarning ? brand.warning : brand.info;
 
@@ -146,7 +146,7 @@ function NotificationBanners({ notifications }: { notifications: OwnerNotificati
           <div key={n.id} style={{
             display: 'flex', alignItems: 'flex-start', gap: 12,
             padding: '12px 16px', borderRadius: 10,
-            border: `1px solid ${borderColor}44`,
+            border: `1px solid ${withAlpha(borderColor, '44')}`,
             borderLeft: `4px solid ${borderColor}`,
             background: bg,
           }}>
@@ -241,9 +241,9 @@ function GMChecklist({ preChargeReevalCount, anniversaryCount }: { preChargeReev
         {/* Progress pill */}
         <div style={{
           fontSize: 11, fontWeight: 800, fontFamily: fonts.display,
-          background: pct === 100 ? `${brand.success}22` : `${brand.gold}22`,
+          background: pct === 100 ? `${withAlpha(brand.success, '22')}` : `${withAlpha(brand.gold, '22')}`,
           color: pct === 100 ? brand.success : brand.goldDeep,
-          border: `1px solid ${pct === 100 ? brand.success : brand.gold}44`,
+          border: `1px solid ${withAlpha(pct === 100 ? brand.success : brand.gold, '44')}`,
           borderRadius: 20, padding: '2px 10px',
         }}>
           {pct}%
@@ -267,7 +267,7 @@ function GMChecklist({ preChargeReevalCount, anniversaryCount }: { preChargeReev
               alignItems: 'flex-start',
               gap: 10,
               padding: '11px 20px',
-              background: done ? `${brand.success}09` : 'transparent',
+              background: done ? `${withAlpha(brand.success, '09')}` : 'transparent',
               cursor: 'pointer',
               textAlign: 'left',
               border: 'none',

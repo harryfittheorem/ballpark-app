@@ -3,7 +3,7 @@
 import { Spinner } from '@/components/training/ui';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { brand, fonts } from '@/lib/ownerBrandTokens';
+import { brand, fonts, withAlpha } from '@/lib/ownerBrandTokens';
 import { X, CheckCircle2 } from 'lucide-react';
 import type { HQLocation } from '@/lib/supabase/hqQueries';
 
@@ -198,7 +198,7 @@ export function HQEditLocationModal({ location, onClose }: Props) {
             <div style={{
               padding: '14px 16px', borderRadius: 8,
               background: form.isActive ? brand.successBg : brand.dangerBg,
-              border: `1px solid ${form.isActive ? brand.success + '40' : brand.danger + '40'}`,
+              border: `1px solid ${form.isActive ? withAlpha(brand.success, '40') : withAlpha(brand.danger, '40')}`,
               marginBottom: 20,
               display: 'flex', alignItems: 'center', justifyContent: 'space-between',
             }}>

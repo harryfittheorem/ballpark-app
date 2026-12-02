@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { createBrowserClient } from '@supabase/ssr';
 import { useRouter } from 'next/navigation';
 import { Shield } from 'lucide-react';
-import { brand, fonts } from '@/lib/ownerBrandTokens';
+import { brand, fonts, withAlpha } from '@/lib/ownerBrandTokens';
 
 export function SetupContent() {
   const router = useRouter();
@@ -92,7 +92,7 @@ export function SetupContent() {
         }}>
           <div style={{
             width: 40, height: 40, borderRadius: 10,
-            background: brand.goldDeep + '22',
+            background: withAlpha(brand.goldDeep, '22'),
             display: 'flex', alignItems: 'center', justifyContent: 'center',
           }}>
             <Shield size={20} color={brand.goldDeep} />
@@ -114,8 +114,8 @@ export function SetupContent() {
         <div style={{
           margin: '20px 32px 0',
           padding: '10px 14px', borderRadius: 8,
-          background: brand.goldDeep + '14',
-          border: `1px solid ${brand.goldDeep}30`,
+          background: withAlpha(brand.goldDeep, '14'),
+          border: `1px solid ${withAlpha(brand.goldDeep, '30')}`,
           fontSize: 12, color: brand.goldDeep, lineHeight: 1.5,
         }}>
           This page is available only once, before the platform is initialized.

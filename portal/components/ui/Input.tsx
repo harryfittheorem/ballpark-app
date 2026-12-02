@@ -1,18 +1,10 @@
-import type {
-  InputHTMLAttributes,
-  ReactNode,
-  SelectHTMLAttributes,
-  TextareaHTMLAttributes,
-} from "react";
-
-const FIELD_BASE =
-  "block w-full rounded-xl border border-border-gold bg-darkest/80 px-3.5 py-2.5 text-sm text-cream-light placeholder:text-text-light/60 shadow-inner transition-colors focus:border-gold focus:outline-none focus:ring-2 focus:ring-gold/40 disabled:cursor-not-allowed disabled:opacity-50 selection:bg-gold/30 selection:text-cream-light";
+import type { InputHTMLAttributes, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from "react";
 
 export function fieldClasses(extra = "") {
-  return `${FIELD_BASE} ${extra}`.trim();
+  return `ui-input ${extra}`.trim();
 }
 
-function Wrapper({
+export function FieldWrapper({
   id,
   label,
   helper,
@@ -28,113 +20,46 @@ function Wrapper({
   children: ReactNode;
 }) {
   return (
-    <div className="space-y-1.5">
+    <div className="ui-field">
       {label ? (
-        <label
-          htmlFor={id}
-          className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-[0.16em] text-gold-deep"
-        >
+        <label htmlFor={id} className="ui-label">
           <span>{label}</span>
-          {optional ? (
-            <span className="text-[10px] font-normal normal-case tracking-normal text-text-light">
-              optional
-            </span>
-          ) : null}
+          {optional ? <span className="ui-label-optional">optional</span> : null}
         </label>
       ) : null}
       {children}
-      {error ? (
-        <p className="text-xs text-danger">{error}</p>
-      ) : helper ? (
-        <p className="text-xs text-text-light">{helper}</p>
-      ) : null}
+      {error ? <p className="ui-error" role="alert">{error}</p> : helper ? <p className="ui-helper">{helper}</p> : null}
     </div>
   );
 }
 
-type InputProps = InputHTMLAttributes<HTMLInputElement> & {
-  label?: ReactNode;
-  helper?: ReactNode;
-  error?: ReactNode;
-  optional?: boolean;
-};
+type FieldProps = { label?: ReactNode; helper?: ReactNode; error?: ReactNode; optional?: boolean };
 
-export function Input({
-  label,
-  helper,
-  error,
-  optional,
-  className = "",
-  ...rest
-}: InputProps) {
+export function Input({ label, helper, error, optional, className = "", ...rest }: InputHTMLAttributes<HTMLInputElement> & FieldProps) {
   return (
-    <Wrapper
-      id={rest.id}
-      label={label}
-      helper={helper}
-      error={error}
-      optional={optional}
-    >
-      <input {...rest} className={fieldClasses(className)} />
-    </Wrapper>
+    <FieldWrapper id={rest.id} label={label} helper={helper} error={error} optional={optional}>
+      <input {...rest} aria-invalid={error ? true : rest["aria-invalid"]} className={fieldClasses(className)} />
+    </FieldWrapper>
   );
 }
 
-type TextAreaProps = TextareaHTMLAttributes<HTMLTextAreaElement> & {
-  label?: ReactNode;
-  helper?: ReactNode;
-  error?: ReactNode;
-  optional?: boolean;
-};
-
-export function TextArea({
-  label,
-  helper,
-  error,
-  optional,
-  className = "",
-  ...rest
-}: TextAreaProps) {
+export function TextArea({ label, helper, error, optional, className = "", ...rest }: TextareaHTMLAttributes<HTMLTextAreaElement> & FieldProps) {
   return (
-    <Wrapper
-      id={rest.id}
-      label={label}
-      helper={helper}
-      error={error}
-      optional={optional}
-    >
-      <textarea {...rest} className={fieldClasses(className)} />
-    </Wrapper>
+    <FieldWrapper id={rest.id} label={label} helper={helper} error={error} optional={optional}>
+      <textarea {...rest} aria-invalid={error ? true : rest["aria-invalid"]} className={fieldClasses(className)} />
+    </FieldWrapper>
   );
 }
 
-type SelectProps = SelectHTMLAttributes<HTMLSelectElement> & {
-  label?: ReactNode;
-  helper?: ReactNode;
-  error?: ReactNode;
-  optional?: boolean;
-};
+/** Alias with the common spelling. */
+export const Textarea = TextArea;
 
-export function Select({
-  label,
-  helper,
-  error,
-  optional,
-  className = "",
-  children,
-  ...rest
-}: SelectProps) {
+export function Select({ label, helper, error, optional, className = "", children, ...rest }: SelectHTMLAttributes<HTMLSelectElement> & FieldProps) {
   return (
-    <Wrapper
-      id={rest.id}
-      label={label}
-      helper={helper}
-      error={error}
-      optional={optional}
-    >
-      <select {...rest} className={fieldClasses(className)}>
+    <FieldWrapper id={rest.id} label={label} helper={helper} error={error} optional={optional}>
+      <select {...rest} aria-invalid={error ? true : rest["aria-invalid"]} className={fieldClasses(className)}>
         {children}
       </select>
-    </Wrapper>
+    </FieldWrapper>
   );
 }

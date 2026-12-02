@@ -18,6 +18,6 @@ export default async function OwnerLayout({ children }: { children: ReactNode })
   const userName = typeof fullName === 'string' && fullName ? fullName : user.email ?? 'Owner';
   return <PortalShell role="owner" email={user.email ?? null} userName={userName}
     locationName={locationName} paymentPausedCount={paymentPausedCount} enableGroupedNavigation={navigationEnabledForRole('owner')}>
-    <div className="owner-responsive-content" style={{ color: '#FAF6E8' }}>{children}</div>
+    <div className="owner-responsive-content" style={{ color: 'var(--ui-text)' }}>{children}</div>
   </PortalShell>;
 }

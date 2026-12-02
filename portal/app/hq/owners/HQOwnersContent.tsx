@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { brand, fonts } from '@/lib/ownerBrandTokens';
+import { brand, fonts, withAlpha } from '@/lib/ownerBrandTokens';
 import { User, MapPin, Phone, Mail, Calendar, CheckSquare, AlertCircle, ChevronDown, ChevronUp, Plus } from 'lucide-react';
 
 interface CallNote {
@@ -117,9 +117,9 @@ const OWNERS: FranchiseOwner[] = [
 const NETWORK_AVG: MonthPerf = { month: 'Nov 2026', mrr: 60800, newMembers: 7, leads: 18, closingRate: 57, churn: 5 };
 
 const deptColor = (dept: CallNote['dept']) => {
-  if (dept === 'Leadership') return { bg: `${brand.gold}18`, color: brand.goldDeep };
-  if (dept === 'Marketing')  return { bg: `${brand.info}18`, color: brand.info };
-  return { bg: `${brand.success}18`, color: brand.success };
+  if (dept === 'Leadership') return { bg: `${withAlpha(brand.gold, '18')}`, color: brand.goldDeep };
+  if (dept === 'Marketing')  return { bg: `${withAlpha(brand.info, '18')}`, color: brand.info };
+  return { bg: `${withAlpha(brand.success, '18')}`, color: brand.success };
 };
 
 const statusBadge = (status: 'Open' | 'Done' | 'Overdue') => {
@@ -150,7 +150,7 @@ export function HQOwnersContent() {
             onClick={() => setSelected(o)}
             style={{
               width: '100%', textAlign: 'left', padding: '12px 16px', cursor: 'pointer',
-              background: selected.id === o.id ? `${brand.gold}14` : 'transparent',
+              background: selected.id === o.id ? `${withAlpha(brand.gold, '14')}` : 'transparent',
               borderLeft: selected.id === o.id ? `3px solid ${brand.goldDeep}` : '3px solid transparent',
               border: 'none', borderRight: 'none', borderTop: 'none', borderBottom: `1px solid ${brand.border}`,
             }}
@@ -321,7 +321,7 @@ export function HQOwnersContent() {
                 </thead>
                 <tbody>
                   {/* Network avg row */}
-                  <tr style={{ background: `${brand.gold}08`, borderBottom: `1px solid ${brand.border}` }}>
+                  <tr style={{ background: `${withAlpha(brand.gold, '08')}`, borderBottom: `1px solid ${brand.border}` }}>
                     <td style={{ padding: '8px 14px', fontSize: 11, fontWeight: 700, color: brand.textMuted }}>Network Avg</td>
                     <td style={{ padding: '8px 14px', fontFamily: fonts.mono, color: brand.textMuted }}>${NETWORK_AVG.mrr.toLocaleString()}</td>
                     <td />

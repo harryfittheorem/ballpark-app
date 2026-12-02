@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, type ElementType } from 'react';
-import { brand, fonts } from '@/lib/ownerBrandTokens';
+import { brand, fonts, withAlpha } from '@/lib/ownerBrandTokens';
 import { Activity, AlertCircle, Users, TrendingUp, Clock } from 'lucide-react';
 
 type RoleFilter = 'All' | 'Owner' | 'GM' | 'Instructor';
@@ -86,7 +86,7 @@ export function HQEngagementContent() {
           { label: 'Inactive >30d', value: String(inactiveCount(30)), icon: Clock as ElementType, color: brand.danger },
         ] as { label: string; value: string; icon: ElementType; color: string }[]).map(k => (
           <div key={k.label} style={{ background: brand.surface, border: `1px solid ${brand.border}`, borderRadius: 10, padding: '14px 18px', display: 'flex', alignItems: 'center', gap: 12 }}>
-            <div style={{ width: 36, height: 36, borderRadius: 8, background: `${k.color}18`, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+            <div style={{ width: 36, height: 36, borderRadius: 8, background: `${withAlpha(k.color, '18')}`, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
               <k.icon size={16} color={k.color} />
             </div>
             <div>
@@ -175,7 +175,7 @@ export function HQEngagementContent() {
       </div>
 
       {/* Score explanation */}
-      <div style={{ marginTop: 16, padding: '10px 16px', background: `${brand.gold}08`, border: `1px solid ${brand.border}`, borderRadius: 8, fontSize: 12, color: brand.textMuted, lineHeight: 1.6 }}>
+      <div style={{ marginTop: 16, padding: '10px 16px', background: `${withAlpha(brand.gold, '08')}`, border: `1px solid ${brand.border}`, borderRadius: 8, fontSize: 12, color: brand.textMuted, lineHeight: 1.6 }}>
         <strong style={{ color: brand.gold }}>Engagement Score</strong> — Composite 0–100 based on: login frequency (30%), checklist completion (25%), Trainual progress (25%), avg session length (20%). Flags: 7d = warning, 14d = alert, 30d = inactive.
       </div>
     </div>

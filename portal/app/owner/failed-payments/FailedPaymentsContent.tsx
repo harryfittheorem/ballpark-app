@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { brand, fonts } from '@/lib/ownerBrandTokens';
+import { brand, fonts, withAlpha } from '@/lib/ownerBrandTokens';
 import { KPICard, OButton, PageHeader, SectionHeader, OCard } from '@/components/owner/ui';
 import { AlertCircle, Users, TrendingUp, CreditCard, Mail, Phone, MessageCircle, Send, ShoppingBag, RefreshCw, RotateCcw, PauseCircle, CheckCircle2 } from 'lucide-react';
 import type { FailedPayment } from '@/lib/supabase/ownerQueries';
@@ -109,8 +109,8 @@ function FailureCountChip({ count }: { count: number }) {
     <span style={{
       display: 'inline-flex', alignItems: 'center',
       fontSize: 10, fontWeight: 700,
-      background: `${color}22`, color,
-      border: `1px solid ${color}66`,
+      background: `${withAlpha(color, '22')}`, color,
+      border: `1px solid ${withAlpha(color, '66')}`,
       borderRadius: 4, padding: '2px 7px',
       textTransform: 'uppercase', letterSpacing: 0.5,
     }}>

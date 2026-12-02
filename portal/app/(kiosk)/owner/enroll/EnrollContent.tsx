@@ -4,7 +4,7 @@ import { GlassInlineLoading } from '@/components/glass/GlassLoader';
 import { useState, useRef, useCallback, useEffect } from 'react';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
-import { brand, fonts } from '@/lib/ownerBrandTokens';
+import { brand, fonts, withAlpha, resolveColor } from '@/lib/ownerBrandTokens';
 import { OButton } from '@/components/owner/ui';
 import {
   CheckCircle, ChevronLeft, ChevronRight, User, ClipboardList,
@@ -376,7 +376,7 @@ function Step2({
               style={{
                 padding: '16px 18px', borderRadius: 10, cursor: 'pointer',
                 border: `2px solid ${selected ? brand.gold : brand.border}`,
-                background: selected ? `${brand.gold}14` : brand.darker,
+                background: selected ? `${withAlpha(brand.gold, '14')}` : brand.darker,
                 transition: 'all 0.15s',
               }}
             >
@@ -501,7 +501,7 @@ function Step3({
         }}>
           <SignatureCanvas
             ref={sigCanvasRef}
-            penColor={brand.gold}
+            penColor={resolveColor(brand.gold)}
             canvasProps={{
               width: 700,
               height: 160,
@@ -665,7 +665,7 @@ function PaymentForm({
     <div>
       {selectedPlan && (
         <div style={{
-          background: `${brand.gold}14`, border: `1px solid ${brand.goldDeep}`,
+          background: `${withAlpha(brand.gold, '14')}`, border: `1px solid ${brand.goldDeep}`,
           borderRadius: 8, padding: '12px 16px', marginBottom: (isSplit || isDeferred) ? 8 : 20,
           display: 'flex', justifyContent: 'space-between', alignItems: 'center',
         }}>
@@ -971,7 +971,7 @@ function Step4({
 
         {/* Plan summary */}
         <div style={{
-          background: `${brand.gold}14`, border: `1px solid ${brand.goldDeep}`,
+          background: `${withAlpha(brand.gold, '14')}`, border: `1px solid ${brand.goldDeep}`,
           borderRadius: 8, padding: '12px 16px', marginBottom: 24,
           display: 'flex', justifyContent: 'space-between', alignItems: 'center',
         }}>
@@ -1034,7 +1034,7 @@ function Step4({
               </div>
               {deferDateInput && (
                 <div style={{
-                  marginTop: 12, padding: '10px 14px', background: `${brand.gold}14`,
+                  marginTop: 12, padding: '10px 14px', background: `${withAlpha(brand.gold, '14')}`,
                   borderRadius: 8, display: 'flex', justifyContent: 'space-between', alignItems: 'center',
                   border: `1px solid ${brand.goldDeep}`,
                 }}>
@@ -1273,7 +1273,7 @@ function ConfirmationScreen({
         <div style={{
           margin: '20px auto 20px',
           maxWidth: 400,
-          background: `${brand.gold}14`,
+          background: `${withAlpha(brand.gold, '14')}`,
           border: `1px solid ${brand.goldDeep}`,
           borderRadius: 10,
           padding: '16px 20px',

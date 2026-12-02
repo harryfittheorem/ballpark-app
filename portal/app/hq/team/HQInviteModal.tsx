@@ -3,7 +3,7 @@
 import { Spinner } from '@/components/training/ui';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { brand, fonts } from '@/lib/ownerBrandTokens';
+import { brand, fonts, withAlpha } from '@/lib/ownerBrandTokens';
 import { X, CheckCircle2, AlertTriangle } from 'lucide-react';
 import type { HQLocation } from '@/lib/supabase/hqQueries';
 
@@ -153,7 +153,7 @@ export function HQInviteModal({ onClose, locations }: Props) {
           <div style={{ padding: 28 }}>
             <div style={{
               padding: '14px 16px', borderRadius: 9,
-              background: brand.warningBg, border: `1px solid ${brand.warning}40`,
+              background: brand.warningBg, border: `1px solid ${withAlpha(brand.warning, '40')}`,
               display: 'flex', gap: 12, alignItems: 'flex-start', marginBottom: 22,
             }}>
               <AlertTriangle size={18} color={brand.warning} style={{ flexShrink: 0, marginTop: 1 }} />
@@ -242,7 +242,7 @@ export function HQInviteModal({ onClose, locations }: Props) {
             {isSuperAdmin && (
               <div style={{
                 padding: '10px 13px', borderRadius: 8, marginBottom: 14,
-                background: brand.goldDeep + '14', border: `1px solid ${brand.goldDeep}30`,
+                background: withAlpha(brand.goldDeep, '14'), border: `1px solid ${withAlpha(brand.goldDeep, '30')}`,
                 fontSize: 12, color: brand.goldDeep, lineHeight: 1.5,
               }}>
                 HQ Admin gives full access to all franchise locations and the entire Clubhouse by Infinite Hitting network.

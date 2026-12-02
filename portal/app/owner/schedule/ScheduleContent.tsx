@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import { brand, fonts } from '@/lib/ownerBrandTokens';
+import { brand, fonts, withAlpha } from '@/lib/ownerBrandTokens';
 import { KPICard, OButton, PageHeader, OCard, BarChart, DonutChart } from '@/components/owner/ui';
 import { Calendar, Activity, TrendingUp, Clock, Filter, Plus, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import type { OwnerScheduleData, ScheduleBooking } from '@/lib/supabase/ownerQueries';
@@ -425,7 +425,7 @@ export function ScheduleContent({ data, tenantId, basePath = '/owner/schedule' }
         )}
 
         {errorMsg && (
-          <div style={{ marginBottom: 12, padding: '10px 14px', background: `${brand.danger}18`, border: `1px solid ${brand.danger}`, borderRadius: 6, fontSize: 12, color: brand.danger }}>
+          <div style={{ marginBottom: 12, padding: '10px 14px', background: `${withAlpha(brand.danger, '18')}`, border: `1px solid ${brand.danger}`, borderRadius: 6, fontSize: 12, color: brand.danger }}>
             {errorMsg}
           </div>
         )}
@@ -502,7 +502,7 @@ export function ScheduleContent({ data, tenantId, basePath = '/owner/schedule' }
                       const slot = slotsForDayHourCage(filteredViewBookings, cage, hr);
                       const statusColor = slot[0] ? (STATUS_COLOR[slot[0].status] ?? brand.info) : null;
                       return (
-                        <div key={ci} style={{ background: statusColor ? `${statusColor}22` : brand.surface, borderRadius: 6, padding: 6, border: `1px solid ${statusColor ?? brand.border}`, minHeight: 42 }}>
+                        <div key={ci} style={{ background: statusColor ? `${withAlpha(statusColor, '22')}` : brand.surface, borderRadius: 6, padding: 6, border: `1px solid ${statusColor ?? brand.border}`, minHeight: 42 }}>
                           {slot.map((b, si) => (
                             <div
                               key={si}
@@ -541,7 +541,7 @@ export function ScheduleContent({ data, tenantId, basePath = '/owner/schedule' }
                         key={i}
                         onClick={() => { setCurrentDate(day); setViewMode('day'); }}
                         title="Click to open day view"
-                        style={{ textAlign: 'center', padding: '8px 4px', background: isDayToday ? `${brand.goldDeep}22` : brand.surfaceAlt, border: `1px solid ${isDayToday ? brand.goldDeep : 'transparent'}`, borderRadius: 6, cursor: 'pointer' }}
+                        style={{ textAlign: 'center', padding: '8px 4px', background: isDayToday ? `${withAlpha(brand.goldDeep, '22')}` : brand.surfaceAlt, border: `1px solid ${isDayToday ? brand.goldDeep : 'transparent'}`, borderRadius: 6, cursor: 'pointer' }}
                       >
                         <div style={{ fontSize: 10, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5 }}>{WEEK_DAY_LABELS[i]}</div>
                         <div style={{ fontSize: 15, fontWeight: 700, color: isDayToday ? brand.goldDeep : brand.text, marginTop: 2 }}>{day.getDate()}</div>
@@ -563,7 +563,7 @@ export function ScheduleContent({ data, tenantId, basePath = '/owner/schedule' }
                         <div
                           key={di}
                           onClick={() => slot.length > 0 && (() => { setCurrentDate(day); setViewMode('day'); })()}
-                          style={{ background: statusColor ? `${statusColor}22` : brand.surface, borderRadius: 6, padding: '4px 6px', border: `1px solid ${statusColor ?? brand.border}`, minHeight: 40, cursor: slot.length > 0 ? 'pointer' : 'default' }}
+                          style={{ background: statusColor ? `${withAlpha(statusColor, '22')}` : brand.surface, borderRadius: 6, padding: '4px 6px', border: `1px solid ${statusColor ?? brand.border}`, minHeight: 40, cursor: slot.length > 0 ? 'pointer' : 'default' }}
                         >
                           {slot.map((b, si) => (
                             <div key={si} style={{ fontSize: 9, fontWeight: 700, color: STATUS_COLOR[b.status] ?? brand.info, lineHeight: 1.4, padding: '1px 2px', userSelect: 'none' }}>
@@ -605,13 +605,13 @@ export function ScheduleContent({ data, tenantId, basePath = '/owner/schedule' }
                         onClick={() => { setCurrentDate(day); setViewMode('day'); }}
                         onMouseEnter={e => { (e.currentTarget as HTMLDivElement).style.filter = 'brightness(0.95)'; }}
                         onMouseLeave={e => { (e.currentTarget as HTMLDivElement).style.filter = 'none'; }}
-                        style={{ minHeight: 68, padding: '8px 10px', borderRadius: 6, cursor: 'pointer', background: isDayToday ? `${brand.goldDeep}18` : (isCurrentMonth ? brand.surface : brand.surfaceAlt), border: `1px solid ${isDayToday ? brand.goldDeep : brand.border}`, opacity: isCurrentMonth ? 1 : 0.45, transition: 'opacity 0.1s' }}
+                        style={{ minHeight: 68, padding: '8px 10px', borderRadius: 6, cursor: 'pointer', background: isDayToday ? `${withAlpha(brand.goldDeep, '18')}` : (isCurrentMonth ? brand.surface : brand.surfaceAlt), border: `1px solid ${isDayToday ? brand.goldDeep : brand.border}`, opacity: isCurrentMonth ? 1 : 0.45, transition: 'opacity 0.1s' }}
                       >
                         <div style={{ fontSize: 12, fontWeight: isDayToday ? 700 : 400, color: isDayToday ? brand.goldDeep : brand.text, marginBottom: 4 }}>
                           {day.getDate()}
                         </div>
                         {dayCount > 0 && (
-                          <span style={{ fontSize: 10, fontWeight: 700, color: brand.success, background: `${brand.success}22`, borderRadius: 4, padding: '2px 6px' }}>
+                          <span style={{ fontSize: 10, fontWeight: 700, color: brand.success, background: `${withAlpha(brand.success, '22')}`, borderRadius: 4, padding: '2px 6px' }}>
                             {dayCount}
                           </span>
                         )}
@@ -676,9 +676,9 @@ export function ScheduleContent({ data, tenantId, basePath = '/owner/schedule' }
                 key={cage}
                 type="button"
                 onClick={() => assignCage(popover.bookingId, cage)}
-                onMouseEnter={e => { (e.currentTarget as HTMLButtonElement).style.background = `${brand.goldDeep}18`; }}
-                onMouseLeave={e => { (e.currentTarget as HTMLButtonElement).style.background = isCurrent ? `${brand.goldDeep}22` : 'transparent'; }}
-                style={{ display: 'block', width: '100%', textAlign: 'left', padding: '7px 10px', border: 'none', borderRadius: 5, cursor: 'pointer', fontSize: 12, fontWeight: isCurrent ? 700 : 400, background: isCurrent ? `${brand.goldDeep}22` : 'transparent', color: cage === 'Unassigned' ? brand.warning : (isCurrent ? brand.goldDeep : brand.text), fontStyle: cage === 'Unassigned' ? 'italic' : 'normal' }}
+                onMouseEnter={e => { (e.currentTarget as HTMLButtonElement).style.background = `${withAlpha(brand.goldDeep, '18')}`; }}
+                onMouseLeave={e => { (e.currentTarget as HTMLButtonElement).style.background = isCurrent ? `${withAlpha(brand.goldDeep, '22')}` : 'transparent'; }}
+                style={{ display: 'block', width: '100%', textAlign: 'left', padding: '7px 10px', border: 'none', borderRadius: 5, cursor: 'pointer', fontSize: 12, fontWeight: isCurrent ? 700 : 400, background: isCurrent ? `${withAlpha(brand.goldDeep, '22')}` : 'transparent', color: cage === 'Unassigned' ? brand.warning : (isCurrent ? brand.goldDeep : brand.text), fontStyle: cage === 'Unassigned' ? 'italic' : 'normal' }}
               >
                 {isCurrent ? `✓ ${cage}` : cage}
               </button>
@@ -694,7 +694,7 @@ export function ScheduleContent({ data, tenantId, basePath = '/owner/schedule' }
               type="button"
               disabled={cancelling === popover.bookingId}
               onClick={() => void cancelBookingOverride(popover.bookingId)}
-              onMouseEnter={e => { (e.currentTarget as HTMLButtonElement).style.background = `${brand.danger}18`; }}
+              onMouseEnter={e => { (e.currentTarget as HTMLButtonElement).style.background = `${withAlpha(brand.danger, '18')}`; }}
               onMouseLeave={e => { (e.currentTarget as HTMLButtonElement).style.background = 'transparent'; }}
               style={{ display: 'block', width: '100%', textAlign: 'left', padding: '7px 10px', border: 'none', borderRadius: 5, cursor: cancelling === popover.bookingId ? 'not-allowed' : 'pointer', fontSize: 12, fontWeight: 700, background: 'transparent', color: brand.danger, opacity: cancelling === popover.bookingId ? 0.6 : 1 }}
             >

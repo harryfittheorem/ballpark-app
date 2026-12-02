@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef } from 'react';
 import type { ReactNode, CSSProperties } from 'react';
-import { brand, fonts } from '@/lib/ownerBrandTokens';
+import { brand, fonts, withAlpha } from '@/lib/ownerBrandTokens';
 import {
   ArrowUpRight,
   ArrowDownRight,
@@ -103,7 +103,7 @@ const chipColors: Record<ChipColor, { bg: string; text: string; border: string }
   warning: { bg: brand.warningBg, text: brand.warning, border: 'transparent' },
   danger: { bg: brand.dangerBg, text: brand.danger, border: 'transparent' },
   info: { bg: brand.infoBg, text: brand.info, border: 'transparent' },
-  gold: { bg: `${brand.gold}44`, text: brand.goldDeep, border: 'transparent' },
+  gold: { bg: `${withAlpha(brand.gold, '44')}`, text: brand.goldDeep, border: 'transparent' },
 };
 
 export function Chip({ children, color = 'default', size = 'md' }: { children: ReactNode; color?: ChipColor; size?: ChipSize }) {
@@ -332,7 +332,7 @@ export function MiniLineChart({ data, color = brand.goldDeep, height = 60, fill 
   const fillD = fill ? `${pathD} L100,100 L0,100 Z` : '';
   return (
     <svg viewBox="0 0 100 100" preserveAspectRatio="none" style={{ width: '100%', height }}>
-      {fill && <path d={fillD} fill={`${color}22`} />}
+      {fill && <path d={fillD} fill={`${withAlpha(color, '22')}`} />}
       <path d={pathD} fill="none" stroke={color} strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
     </svg>
   );

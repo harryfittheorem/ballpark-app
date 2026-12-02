@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { createBrowserClient } from '@supabase/ssr';
 import { useRouter } from 'next/navigation';
 import { Crown } from 'lucide-react';
-import { brand, fonts } from '@/lib/ownerBrandTokens';
+import { brand, fonts, withAlpha } from '@/lib/ownerBrandTokens';
 import { GlassPublicFrame } from '@/components/glass/GlassPublicFrame';
 
 interface Props {
@@ -98,7 +98,7 @@ export function ClaimContent({ email, token }: Props) {
         }}>
           <div style={{
             width: 40, height: 40, borderRadius: 10,
-            background: brand.goldDeep + '22',
+            background: withAlpha(brand.goldDeep, '22'),
             display: 'flex', alignItems: 'center', justifyContent: 'center',
           }}>
             <Crown size={20} color={brand.goldDeep} />

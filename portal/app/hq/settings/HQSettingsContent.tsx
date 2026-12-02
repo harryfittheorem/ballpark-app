@@ -3,7 +3,7 @@
 import { Spinner } from '@/components/training/ui';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { brand, fonts } from '@/lib/ownerBrandTokens';
+import { brand, fonts, withAlpha } from '@/lib/ownerBrandTokens';
 import { Settings, Globe, Percent, CheckCircle2, Save } from 'lucide-react';
 
 interface Tenant {
@@ -258,7 +258,7 @@ export function HQSettingsContent({ settings, tenants }: Props) {
                         style={{
                           display: 'flex', alignItems: 'center', gap: 4,
                           padding: '6px 14px', borderRadius: 7, border: 'none',
-                          background: brand.goldDeep + '22', color: brand.goldDeep,
+                          background: withAlpha(brand.goldDeep, '22'), color: brand.goldDeep,
                           fontSize: 12, fontWeight: 700,
                           cursor: royaltySaving === t.id ? 'not-allowed' : 'pointer',
                           opacity: royaltySaving === t.id ? 0.6 : 1,

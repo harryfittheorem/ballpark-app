@@ -1,7 +1,7 @@
 'use client';
 
 import { usePathname, useRouter } from 'next/navigation';
-import { brand, fonts } from '@/lib/ownerBrandTokens';
+import { brand, fonts, withAlpha } from '@/lib/ownerBrandTokens';
 import {
   LayoutDashboard, Users, Calendar, CreditCard, TrendingDown, TrendingUp,
   UserCog, Sparkles, AlertCircle, Clock, AlertTriangle, BarChart3,
@@ -135,7 +135,7 @@ export function Sidebar({ collapsed, onToggle, role }: SidebarProps) {
                     display: 'flex', alignItems: 'center', gap: 10,
                     padding: collapsed ? '10px 22px' : '9px 20px',
                     cursor: 'pointer',
-                    background: active ? `${brand.gold}15` : 'transparent',
+                    background: active ? `${withAlpha(brand.gold, '15')}` : 'transparent',
                     color: active ? brand.gold : brand.cream,
                     borderLeft: active ? `3px solid ${brand.gold}` : '3px solid transparent',
                     transition: 'all 0.15s',

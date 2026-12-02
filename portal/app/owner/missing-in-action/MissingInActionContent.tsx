@@ -2,7 +2,7 @@
 import { PlayerLink } from '@/components/owner/PlayerLink';
 
 import { useState } from 'react';
-import { brand, fonts } from '@/lib/ownerBrandTokens';
+import { brand, fonts, withAlpha } from '@/lib/ownerBrandTokens';
 import { KPICard, OButton, PageHeader, SectionHeader, OTable } from '@/components/owner/ui';
 import type { TableColumn } from '@/components/owner/ui';
 import { Clock, AlertCircle, AlertTriangle, DollarSign, Download, Send, Phone, Mail, MessageCircle, CheckCircle2 } from 'lucide-react';
@@ -172,7 +172,7 @@ export function MissingInActionContent({ groups: rawGroups }: Props) {
               }}
             >
               {t.label}
-              <div style={{ padding: '2px 8px', borderRadius: 10, background: tab === t.id ? brand.gold : `${t.color}22`, color: tab === t.id ? brand.dark : t.color, fontSize: 11, fontWeight: 800, fontFamily: fonts.display }}>
+              <div style={{ padding: '2px 8px', borderRadius: 10, background: tab === t.id ? brand.gold : `${withAlpha(t.color, '22')}`, color: tab === t.id ? brand.dark : t.color, fontSize: 11, fontWeight: 800, fontFamily: fonts.display }}>
                 {t.count}
               </div>
             </div>

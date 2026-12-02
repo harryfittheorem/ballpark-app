@@ -2,7 +2,7 @@
 import Link from 'next/link';
 
 import { useState, useEffect } from 'react';
-import { brand, fonts } from '@/lib/ownerBrandTokens';
+import { brand, fonts, withAlpha } from '@/lib/ownerBrandTokens';
 import { KPICard, OButton, PageHeader, OTable } from '@/components/owner/ui';
 import type { TableColumn } from '@/components/owner/ui';
 import { Battery, Mail, Phone, Loader2, Download, Users } from 'lucide-react';
@@ -175,7 +175,7 @@ export function LowBalancePacksContent({ packs: raw }: Props) {
 
       <div style={{ padding: 24 }}>
         {/* Definition banner */}
-        <div style={{ background: `${brand.warning}12`, border: `1px solid ${brand.warning}33`, borderRadius: 10, padding: '10px 16px', marginBottom: 20, fontSize: 12, color: brand.textMuted, lineHeight: 1.6 }}>
+        <div style={{ background: `${withAlpha(brand.warning, '12')}`, border: `1px solid ${withAlpha(brand.warning, '33')}`, borderRadius: 10, padding: '10px 16px', marginBottom: 20, fontSize: 12, color: brand.textMuted, lineHeight: 1.6 }}>
           <strong style={{ color: brand.text }}>Low Balance Packs</strong> — OTC session packs with 2 or fewer sessions remaining, regardless of expiry date.
           Use this list to proactively reach out before the member runs out.
           {' '}<em>Compare with <strong style={{ color: brand.text }}>Expiring Packs</strong>, which are filtered by calendar expiry date, not session count.</em>

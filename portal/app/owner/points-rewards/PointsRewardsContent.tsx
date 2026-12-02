@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, Fragment } from 'react';
-import { brand, fonts } from '@/lib/ownerBrandTokens';
+import { brand, fonts, withAlpha } from '@/lib/ownerBrandTokens';
 import { OButton, PageHeader, SectionHeader, OCard, OTable, Chip } from '@/components/owner/ui';
 import type { TableColumn } from '@/components/owner/ui';
 import { Plus, Sparkles, Edit2, X } from 'lucide-react';
@@ -118,7 +118,7 @@ function Toggle({ active, onToggle }: { active: boolean; onToggle: () => void })
 
 function ProductThumb({ imageUrl, name }: { imageUrl?: string | null; name: string }) {
   return (
-    <div style={{ width: 40, height: 40, borderRadius: 8, overflow: 'hidden', background: `${brand.gold}22`, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, border: `1px solid ${brand.border}` }}>
+    <div style={{ width: 40, height: 40, borderRadius: 8, overflow: 'hidden', background: `${withAlpha(brand.gold, '22')}`, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, border: `1px solid ${brand.border}` }}>
       {imageUrl ? (
         <img src={imageUrl} alt={name} style={{ width: 40, height: 40, objectFit: 'cover' }} />
       ) : (
@@ -322,7 +322,7 @@ export function PointsRewardsContent({ data }: Props) {
                   key={r.id}
                   style={{ padding: 16, display: 'flex', alignItems: 'center', gap: 14, borderBottom: i < rules.length - 1 ? `1px solid ${brand.border}` : 'none', opacity: r.active ? 1 : 0.55, transition: 'opacity 0.18s' }}
                 >
-                  <div style={{ width: 36, height: 36, borderRadius: 10, background: `${brand.gold}22`, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                  <div style={{ width: 36, height: 36, borderRadius: 10, background: `${withAlpha(brand.gold, '22')}`, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
                     <Sparkles size={16} color={brand.goldDeep} />
                   </div>
                   <div style={{ flex: 1, minWidth: 0 }}>

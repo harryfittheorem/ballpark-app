@@ -3,7 +3,7 @@
 import { Spinner } from '@/components/training/ui';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { brand, fonts } from '@/lib/ownerBrandTokens';
+import { brand, fonts, withAlpha } from '@/lib/ownerBrandTokens';
 import { Users, Plus, Shield, UserCog, Crown, Pencil, Mail, X } from 'lucide-react';
 import type { HQTeamMember, HQLocation, HQPendingInvite } from '@/lib/supabase/hqQueries';
 import { HQInviteModal } from './HQInviteModal';
@@ -16,7 +16,7 @@ interface Props {
 }
 
 const roleConfig: Record<string, { label: string; color: string; bg: string; icon: React.ElementType }> = {
-  super_admin: { label: 'HQ Admin',    color: brand.goldDeep, bg: brand.goldDeep + '18', icon: Crown },
+  super_admin: { label: 'HQ Admin',    color: brand.goldDeep, bg: withAlpha(brand.goldDeep, '18'), icon: Crown },
   owner:       { label: 'Owner',       color: brand.info,     bg: brand.infoBg,          icon: Shield },
   admin:       { label: 'Admin',       color: brand.warning,  bg: brand.warningBg,       icon: Shield },
   coach:       { label: 'Coach',       color: brand.success,  bg: brand.successBg,       icon: UserCog },
@@ -137,7 +137,7 @@ export function HQTeamContent({ team, locations, pendingInvites }: Props) {
             onClick={() => setFilter(tab.key)}
             style={{
               padding: '6px 14px', borderRadius: 20, border: `1px solid ${filter === tab.key ? brand.goldDeep : brand.border}`,
-              background: filter === tab.key ? brand.goldDeep + '18' : 'transparent',
+              background: filter === tab.key ? withAlpha(brand.goldDeep, '18') : 'transparent',
               color: filter === tab.key ? brand.goldDeep : brand.textMuted,
               fontSize: 12, fontWeight: 600, cursor: 'pointer',
             }}
@@ -185,7 +185,7 @@ export function HQTeamContent({ team, locations, pendingInvites }: Props) {
                     <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                       <div style={{
                         width: 34, height: 34, borderRadius: 8,
-                        background: brand.goldDeep + '22',
+                        background: withAlpha(brand.goldDeep, '22'),
                         display: 'flex', alignItems: 'center', justifyContent: 'center',
                         fontSize: 12, fontWeight: 700, color: brand.goldDeep, fontFamily: fonts.display,
                       }}>
@@ -243,7 +243,7 @@ export function HQTeamContent({ team, locations, pendingInvites }: Props) {
             Pending HQ Admin Invitations
             <span style={{
               marginLeft: 8, padding: '2px 9px', borderRadius: 12,
-              background: brand.goldDeep + '18', color: brand.goldDeep,
+              background: withAlpha(brand.goldDeep, '18'), color: brand.goldDeep,
               fontSize: 11, fontWeight: 700,
             }}>
               {pendingInvites.length}
@@ -276,7 +276,7 @@ export function HQTeamContent({ team, locations, pendingInvites }: Props) {
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                         <div style={{
                           width: 28, height: 28, borderRadius: 6,
-                          background: brand.goldDeep + '18',
+                          background: withAlpha(brand.goldDeep, '18'),
                           display: 'flex', alignItems: 'center', justifyContent: 'center',
                         }}>
                           <Mail size={12} color={brand.goldDeep} />
@@ -309,7 +309,7 @@ export function HQTeamContent({ team, locations, pendingInvites }: Props) {
                         style={{
                           display: 'flex', alignItems: 'center', gap: 5,
                           padding: '5px 10px', borderRadius: 6,
-                          border: `1px solid ${brand.danger}40`,
+                          border: `1px solid ${withAlpha(brand.danger, '40')}`,
                           background: brand.dangerBg,
                           color: brand.danger, fontSize: 11, fontWeight: 600,
                           cursor: revokingId === inv.id ? 'not-allowed' : 'pointer',

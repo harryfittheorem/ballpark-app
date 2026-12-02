@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
-import { brand, fonts } from '@/lib/ownerBrandTokens';
+import { brand, fonts, withAlpha } from '@/lib/ownerBrandTokens';
 import { PageHeader, SectionHeader, OCard, KPICard, Chip, OTable } from '@/components/owner/ui';
 import type { TableColumn } from '@/components/owner/ui';
 import { Activity, AlertTriangle, Users, TrendingUp } from 'lucide-react';
@@ -175,7 +175,7 @@ export function EngagementContent({ members }: { members: OwnerMember[] }) {
               }}
             >
               {b.label}
-              <span style={{ background: filter === b.key ? `${brand.dark}33` : brand.surfaceAlt, borderRadius: 10, padding: '1px 6px', fontSize: 10 }}>
+              <span style={{ background: filter === b.key ? `${withAlpha(brand.dark, '33')}` : brand.surfaceAlt, borderRadius: 10, padding: '1px 6px', fontSize: 10 }}>
                 {b.count}
               </span>
             </button>

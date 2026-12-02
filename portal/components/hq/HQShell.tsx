@@ -2,7 +2,7 @@
 
 import { useState, type ReactNode } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
-import { brand, fonts } from '@/lib/ownerBrandTokens';
+import { brand, fonts, withAlpha } from '@/lib/ownerBrandTokens';
 import {
   MapPin, Users, DollarSign,
   Settings, ChevronLeft, ChevronRight, Globe2, LogOut,
@@ -88,7 +88,7 @@ export function HQShell({ children, email }: HQShellProps) {
                   display: 'flex', alignItems: 'center', gap: 10,
                   padding: collapsed ? '10px 22px' : '9px 20px',
                   cursor: 'pointer',
-                  background: active ? `${brand.gold}18` : 'transparent',
+                  background: active ? `${withAlpha(brand.gold, '18')}` : 'transparent',
                   color: active ? brand.gold : brand.cream,
                   borderLeft: active ? `3px solid ${brand.gold}` : '3px solid transparent',
                   transition: 'all 0.15s',

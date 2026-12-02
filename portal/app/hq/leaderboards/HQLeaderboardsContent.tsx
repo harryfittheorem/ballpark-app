@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, type ElementType } from 'react';
-import { brand, fonts } from '@/lib/ownerBrandTokens';
+import { brand, fonts, withAlpha } from '@/lib/ownerBrandTokens';
 import { TrendingUp, Users, DollarSign, Star, CheckSquare, MessageSquare } from 'lucide-react';
 
 type Metric = 'mrr' | 'members' | 'newMembers' | 'closingRate' | 'retention' | 'checklist' | 'reviews';
@@ -89,7 +89,7 @@ export function HQLeaderboardsContent() {
           { label: 'Avg Closing Rate', value: `${networkAvg.closingRate}%`, icon: TrendingUp as ElementType },
         ] as { label: string; value: string; icon: ElementType }[]).map(k => (
           <div key={k.label} style={{ background: brand.surface, border: `1px solid ${brand.border}`, borderRadius: 10, padding: '14px 18px', display: 'flex', alignItems: 'center', gap: 12 }}>
-            <div style={{ width: 36, height: 36, borderRadius: 8, background: `${brand.gold}18`, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+            <div style={{ width: 36, height: 36, borderRadius: 8, background: `${withAlpha(brand.gold, '18')}`, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
               <k.icon size={16} color={brand.goldDeep} />
             </div>
             <div>
@@ -122,7 +122,7 @@ export function HQLeaderboardsContent() {
       {/* Leaderboard table */}
       <div style={{ background: brand.surface, borderRadius: 12, border: `1px solid ${brand.border}`, overflow: 'hidden' }}>
         {/* Network avg banner */}
-        <div style={{ padding: '10px 20px', background: `${brand.gold}10`, borderBottom: `1px solid ${brand.border}`, display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: brand.textMuted }}>
+        <div style={{ padding: '10px 20px', background: `${withAlpha(brand.gold, '10')}`, borderBottom: `1px solid ${brand.border}`, display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: brand.textMuted }}>
           <Star size={13} color={brand.goldDeep} />
           <span>Network average — <strong style={{ color: brand.gold }}>{metaObj.fmt(networkAvg[metric])}</strong></span>
         </div>
@@ -144,7 +144,7 @@ export function HQLeaderboardsContent() {
               const pct = avg > 0 ? Math.round((diff / avg) * 100) : 0;
               const isAbove = diff >= 0;
               return (
-                <tr key={loc.name} style={{ borderBottom: i < sorted.length - 1 ? `1px solid ${brand.border}` : 'none', background: loc.rank <= 3 ? `${brand.gold}06` : 'transparent' }}>
+                <tr key={loc.name} style={{ borderBottom: i < sorted.length - 1 ? `1px solid ${brand.border}` : 'none', background: loc.rank <= 3 ? `${withAlpha(brand.gold, '06')}` : 'transparent' }}>
                   <td style={{ padding: '12px 16px', fontWeight: 700, fontSize: 15, width: 60, textAlign: 'center' }}>{medal(loc.rank)}</td>
                   <td style={{ padding: '12px 16px', fontWeight: 600, color: brand.text }}>{loc.name}</td>
                   <td style={{ padding: '12px 16px', color: brand.textMuted, fontSize: 12 }}>{loc.region}</td>

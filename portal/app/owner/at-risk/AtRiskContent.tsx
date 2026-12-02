@@ -3,7 +3,7 @@ import { PlayerLink } from '@/components/owner/PlayerLink';
 
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { brand, fonts } from '@/lib/ownerBrandTokens';
+import { brand, fonts, withAlpha } from '@/lib/ownerBrandTokens';
 import { OButton, PageHeader, OCard, Chip } from '@/components/owner/ui';
 import { Send, Phone, Mail, Gift, Sparkles, CheckCircle2, Loader2, AlertCircle, Smartphone, Trophy } from 'lucide-react';
 import type { OwnerMember } from '@/lib/supabase/ownerQueries';
@@ -210,7 +210,7 @@ export function AtRiskContent({ members: rawMembers }: Props) {
 
       {/* Campaign result banner */}
       {campaign.status === 'done' && (
-        <div style={{ margin: '0 24px', padding: '12px 16px', background: campaign.notConfigured ? `${brand.warning}22` : campaign.failed > 0 ? `${brand.danger}22` : `${brand.success}22`, border: `1px solid ${campaign.notConfigured ? brand.warning : campaign.failed > 0 ? brand.danger : brand.success}44`, borderRadius: 8, display: 'flex', alignItems: 'center', gap: 10, marginBottom: 4 }}>
+        <div style={{ margin: '0 24px', padding: '12px 16px', background: campaign.notConfigured ? `${withAlpha(brand.warning, '22')}` : campaign.failed > 0 ? `${withAlpha(brand.danger, '22')}` : `${withAlpha(brand.success, '22')}`, border: `1px solid ${withAlpha(campaign.notConfigured ? brand.warning : campaign.failed > 0 ? brand.danger : brand.success, '44')}`, borderRadius: 8, display: 'flex', alignItems: 'center', gap: 10, marginBottom: 4 }}>
           {campaign.notConfigured
             ? <AlertCircle size={16} color={brand.warning} />
             : <CheckCircle2 size={16} color={campaign.failed > 0 ? brand.danger : brand.success} />}
@@ -303,7 +303,7 @@ export function AtRiskContent({ members: rawMembers }: Props) {
                         </div>
                       )}
 
-                      <div style={{ padding: 10, background: `${brand.gold}15`, borderRadius: 8, marginBottom: 12, border: `1px solid ${brand.goldDeep}33` }}>
+                      <div style={{ padding: 10, background: `${withAlpha(brand.gold, '15')}`, borderRadius: 8, marginBottom: 12, border: `1px solid ${withAlpha(brand.goldDeep, '33')}` }}>
                         <div style={{ fontSize: 10, color: brand.goldDeep, fontWeight: 700, letterSpacing: 1, marginBottom: 4, display: 'flex', alignItems: 'center', gap: 4 }}>
                           <Sparkles size={10} /> SUGGESTED ACTION
                         </div>

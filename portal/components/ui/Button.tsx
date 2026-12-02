@@ -1,67 +1,63 @@
 import Link from "next/link";
-import type { ComponentProps, ReactNode } from "react";
+import { forwardRef, type ComponentProps, type ReactNode } from "react";
+import { Spinner } from "./Loader";
 
-type Variant = "primary" | "secondary" | "ghost" | "danger";
-type Size = "sm" | "md" | "lg";
-
-const BASE =
-  "inline-flex items-center justify-center gap-2 rounded-xl font-medium tracking-wide transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-gold focus-visible:ring-offset-2 focus-visible:ring-offset-darkest disabled:cursor-not-allowed disabled:opacity-50";
-
-const VARIANTS: Record<Variant, string> = {
-  primary:
-    "bg-gold text-darkest hover:bg-gold-hover active:bg-gold-bright shadow-[0_1px_0_0_rgba(255,255,255,0.18)_inset,0_6px_18px_-8px_rgba(241,229,173,0.45)]",
-  secondary:
-    "bg-darker text-cream border border-border-gold-strong hover:border-gold hover:text-gold",
-  ghost:
-    "bg-transparent text-cream hover:text-gold hover:bg-darker/60",
-  danger:
-    "bg-danger/15 text-danger border border-danger/40 hover:bg-danger/25",
-};
-
-const SIZES: Record<Size, string> = {
-  sm: "px-3 py-1.5 text-xs",
-  md: "px-4 py-2 text-sm",
-  lg: "px-5 py-2.5 text-base",
-};
+export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
+export type ButtonSize = "sm" | "md" | "lg";
 
 export function buttonClasses({
   variant = "primary",
   size = "md",
+  block = false,
   className = "",
 }: {
-  variant?: Variant;
-  size?: Size;
+  variant?: ButtonVariant;
+  size?: ButtonSize;
+  block?: boolean;
   className?: string;
 } = {}) {
-  return `${BASE} ${VARIANTS[variant]} ${SIZES[size]} ${className}`.trim();
+  return ["ui-btn", `ui-btn--${variant}`, `ui-btn--${size}`, block ? "ui-btn--block" : "", className]
+    .filter(Boolean)
+    .join(" ");
 }
 
 type ButtonProps = ComponentProps<"button"> & {
-  variant?: Variant;
-  size?: Size;
+  variant?: ButtonVariant;
+  size?: ButtonSize;
+  /** Shows the shared spinner, disables the button and sets aria-busy. */
+  loading?: boolean;
+  /** Replaces the label while loading (defaults to the normal label). */
+  loadingLabel?: ReactNode;
+  /** Optional leading icon. */
+  icon?: ReactNode;
+  block?: boolean;
   children: ReactNode;
 };
 
-export function Button({
-  variant = "primary",
-  size = "md",
-  className = "",
-  children,
-  ...rest
-}: ButtonProps) {
+export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
+  { variant = "primary", size = "md", className = "", loading = false, loadingLabel, icon, block, disabled, children, ...rest },
+  ref,
+) {
   return (
     <button
       {...rest}
-      className={buttonClasses({ variant, size, className })}
+      ref={ref}
+      disabled={disabled || loading}
+      aria-busy={loading || undefined}
+      data-loading={loading || undefined}
+      className={buttonClasses({ variant, size, block, className })}
     >
-      {children}
+      {loading ? <Spinner size={size === "lg" ? 16 : 14} /> : icon}
+      {loading && loadingLabel ? loadingLabel : children}
     </button>
   );
-}
+});
 
 type LinkButtonProps = ComponentProps<typeof Link> & {
-  variant?: Variant;
-  size?: Size;
+  variant?: ButtonVariant;
+  size?: ButtonSize;
+  icon?: ReactNode;
+  block?: boolean;
   children: ReactNode;
 };
 
@@ -69,15 +65,44 @@ export function LinkButton({
   variant = "primary",
   size = "md",
   className = "",
+  icon,
+  block,
   children,
   ...rest
 }: LinkButtonProps) {
   return (
-    <Link
-      {...rest}
-      className={buttonClasses({ variant, size, className })}
-    >
+    <Link {...rest} className={buttonClasses({ variant, size, block, className })}>
+      {icon}
       {children}
     </Link>
   );
 }
+
+type IconButtonProps = Omit<ComponentProps<"button">, "children"> & {
+  /** Required accessible name; also shown as the native tooltip. */
+  label: string;
+  icon: ReactNode;
+  variant?: "ghost" | "secondary" | "primary";
+  size?: ButtonSize;
+  loading?: boolean;
+};
+
+export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(function IconButton(
+  { label, icon, variant = "ghost", size = "md", loading = false, className = "", disabled, type = "button", title, ...rest },
+  ref,
+) {
+  return (
+    <button
+      {...rest}
+      ref={ref}
+      type={type}
+      aria-label={label}
+      title={title ?? label}
+      disabled={disabled || loading}
+      aria-busy={loading || undefined}
+      className={["ui-iconbtn", `ui-iconbtn--${size}`, variant !== "ghost" ? `ui-iconbtn--${variant}` : "", className].filter(Boolean).join(" ")}
+    >
+      {loading ? <Spinner size={14} /> : icon}
+    </button>
+  );
+});

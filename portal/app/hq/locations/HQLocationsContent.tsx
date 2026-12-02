@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { brand, fonts } from '@/lib/ownerBrandTokens';
+import { brand, fonts, withAlpha } from '@/lib/ownerBrandTokens';
 import { MapPin, Plus, CheckCircle2, AlertCircle, Clock, XCircle, Pencil } from 'lucide-react';
 import type { HQLocation } from '@/lib/supabase/hqQueries';
 import { HQNewLocationModal } from './HQNewLocationModal';
@@ -97,7 +97,7 @@ export function HQLocationsContent({ locations }: Props) {
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                       <div style={{
                         width: 30, height: 30, borderRadius: 7,
-                        background: brand.goldDeep + '22',
+                        background: withAlpha(brand.goldDeep, '22'),
                         display: 'flex', alignItems: 'center', justifyContent: 'center',
                       }}>
                         <MapPin size={14} color={brand.goldDeep} />

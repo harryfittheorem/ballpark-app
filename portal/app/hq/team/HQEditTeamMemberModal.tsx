@@ -3,7 +3,7 @@
 import { Spinner } from '@/components/training/ui';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { brand, fonts } from '@/lib/ownerBrandTokens';
+import { brand, fonts, withAlpha } from '@/lib/ownerBrandTokens';
 import { X, CheckCircle2, AlertTriangle, Info } from 'lucide-react';
 import type { HQTeamMember } from '@/lib/supabase/hqQueries';
 
@@ -90,7 +90,7 @@ export function HQEditTeamMemberModal({ member, onClose }: Props) {
       {showDeactivateConfirm && !isDeactivated && (
         <div style={{
           padding: '14px 16px', borderRadius: 8,
-          background: brand.dangerBg, border: `1px solid ${brand.danger}40`,
+          background: brand.dangerBg, border: `1px solid ${withAlpha(brand.danger, '40')}`,
           marginBottom: 16,
         }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8 }}>
@@ -140,7 +140,7 @@ export function HQEditTeamMemberModal({ member, onClose }: Props) {
           style={{
             display: 'flex', alignItems: 'center', gap: 4,
             padding: '7px 14px', borderRadius: 7, fontSize: 12, fontWeight: 600,
-            border: `1px solid ${isDeactivated ? brand.success + '60' : brand.danger + '60'}`,
+            border: `1px solid ${isDeactivated ? withAlpha(brand.success, '60') : withAlpha(brand.danger, '60')}`,
             background: 'transparent',
             color: isDeactivated ? brand.success : brand.danger,
             cursor: loading ? 'not-allowed' : 'pointer',
@@ -187,7 +187,7 @@ export function HQEditTeamMemberModal({ member, onClose }: Props) {
               marginBottom: 20, display: 'flex', gap: 12, alignItems: 'center',
             }}>
               <div style={{
-                width: 38, height: 38, borderRadius: 8, background: brand.goldDeep + '22',
+                width: 38, height: 38, borderRadius: 8, background: withAlpha(brand.goldDeep, '22'),
                 display: 'flex', alignItems: 'center', justifyContent: 'center',
                 fontSize: 13, fontWeight: 700, color: brand.goldDeep, fontFamily: fonts.display,
                 flexShrink: 0,

@@ -1,6 +1,6 @@
 'use client';
 
-import { brand, fonts } from '@/lib/ownerBrandTokens';
+import { brand, fonts, withAlpha } from '@/lib/ownerBrandTokens';
 import { DollarSign, MapPin, TrendingUp, AlertCircle, CheckCircle2, Clock, XCircle, Download } from 'lucide-react';
 import type { HQNetworkKPIs, HQLocationRevenue, HQRecentTransaction } from '@/lib/supabase/hqQueries';
 import { exportCsv } from '@/lib/exportCsv';
@@ -53,7 +53,7 @@ function KPICard({ label, value, sub, icon: Icon, accent = brand.goldDeep }: KPI
         <span style={{ fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.8, textTransform: 'uppercase', fontFamily: fonts.display }}>
           {label}
         </span>
-        <div style={{ width: 32, height: 32, borderRadius: 8, background: accent + '18', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        <div style={{ width: 32, height: 32, borderRadius: 8, background: withAlpha(accent, '18'), display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
           <Icon size={16} color={accent} />
         </div>
       </div>
@@ -215,7 +215,7 @@ export function HQRevenueContent({ kpis, locationRevenue, recentTransactions }: 
       {kpis.locationsNotConnected > 0 && (
         <div style={{
           marginTop: 20, padding: '16px 20px', borderRadius: 12,
-          background: brand.warningBg, border: `1px solid ${brand.warning}30`,
+          background: brand.warningBg, border: `1px solid ${withAlpha(brand.warning, '30')}`,
           display: 'flex', alignItems: 'center', gap: 12,
         }}>
           <AlertCircle size={18} color={brand.warning} style={{ flexShrink: 0 }} />

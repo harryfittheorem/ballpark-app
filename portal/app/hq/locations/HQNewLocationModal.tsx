@@ -3,7 +3,7 @@
 import { Spinner } from '@/components/training/ui';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { brand, fonts } from '@/lib/ownerBrandTokens';
+import { brand, fonts, withAlpha } from '@/lib/ownerBrandTokens';
 import { X } from 'lucide-react';
 
 interface Props {
@@ -97,7 +97,7 @@ export function HQNewLocationModal({ onClose }: Props) {
                   style={{
                     padding: '7px 14px', borderRadius: 7, fontSize: 12, fontWeight: 600,
                     border: `1px solid ${form.isNewTenant === opt.value ? brand.goldDeep : brand.border}`,
-                    background: form.isNewTenant === opt.value ? brand.goldDeep + '18' : 'transparent',
+                    background: form.isNewTenant === opt.value ? withAlpha(brand.goldDeep, '18') : 'transparent',
                     color: form.isNewTenant === opt.value ? brand.goldDeep : brand.textMuted,
                     cursor: 'pointer',
                   }}

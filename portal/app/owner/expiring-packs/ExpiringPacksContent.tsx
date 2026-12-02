@@ -2,7 +2,7 @@
 import Link from 'next/link';
 
 import { useState, useEffect } from 'react';
-import { brand, fonts } from '@/lib/ownerBrandTokens';
+import { brand, fonts, withAlpha } from '@/lib/ownerBrandTokens';
 import { KPICard, OButton, PageHeader, SectionHeader, OTable, Chip } from '@/components/owner/ui';
 import type { TableColumn } from '@/components/owner/ui';
 import { Clock, AlertTriangle, CheckCircle2, Download, Mail, Phone, Loader2, AlertCircle } from 'lucide-react';
@@ -192,7 +192,7 @@ export function ExpiringPacksContent({ packs: raw }: Props) {
 
       <div style={{ padding: 24 }}>
         {/* Definition banner */}
-        <div style={{ background: `${brand.info}12`, border: `1px solid ${brand.info}33`, borderRadius: 10, padding: '10px 16px', marginBottom: 20, fontSize: 12, color: brand.textMuted, lineHeight: 1.6 }}>
+        <div style={{ background: `${withAlpha(brand.info, '12')}`, border: `1px solid ${withAlpha(brand.info, '33')}`, borderRadius: 10, padding: '10px 16px', marginBottom: 20, fontSize: 12, color: brand.textMuted, lineHeight: 1.6 }}>
           <strong style={{ color: brand.text }}>Expiring Packs</strong> — OTC (upfront cash) session packs with an expiry date approaching or passed.
           Trigger is the pack&apos;s calendar expiry date, regardless of sessions remaining.
           {' '}<em>Compare with <strong style={{ color: brand.text }}>Low Balance Packs</strong>, which are filtered by sessions remaining (≤ 2 sessions left), not by expiry date.</em>

@@ -190,8 +190,8 @@
 }
 
 /* Shared portal Cards (dark by default) must follow the light CRM surface so headings stay readable. */
-.clubhouse-crm.crm-integrated .bg-darker{background:#fff;border-color:var(--cx-line);color:var(--cx-ink)}
-.clubhouse-crm.crm-integrated .bg-darker :is(h2,h3,strong){color:var(--cx-ink)}
+.clubhouse-crm.crm-integrated :is(.bg-darker,.ui-card){background:#fff;border-color:var(--cx-line);color:var(--cx-ink);backdrop-filter:none}
+.clubhouse-crm.crm-integrated :is(.bg-darker,.ui-card) :is(h2,h3,strong){color:var(--cx-ink)}
 .clubhouse-crm.crm-integrated .crm-pill{background:var(--cx-mint);color:var(--cx-green)}
 .clubhouse-crm.crm-integrated .crm-pill.soft{background:#eef1ee;color:#3f4b45}
 .clubhouse-crm.crm-integrated .crm-pill.alert{background:#fbecd9;color:#8a4b12}

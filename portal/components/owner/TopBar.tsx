@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
-import { brand, fonts } from '@/lib/ownerBrandTokens';
+import { brand, fonts, withAlpha } from '@/lib/ownerBrandTokens';
 import {
   Search, Bell, ChevronDown, LogOut, User, X,
   AlertCircle, AlertTriangle, Calendar, CheckCircle2,
@@ -166,7 +166,7 @@ export function TopBar({ role, onRoleChange, userName = 'Owner', locationName = 
                   onMouseEnter={e => { (e.currentTarget as HTMLDivElement).style.background = brand.surfaceAlt; }}
                   onMouseLeave={e => { (e.currentTarget as HTMLDivElement).style.background = 'transparent'; }}
                 >
-                  <div style={{ width: 32, height: 32, borderRadius: 16, background: `${color}18`, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                  <div style={{ width: 32, height: 32, borderRadius: 16, background: `${withAlpha(color, '18')}`, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
                     <Icon size={14} color={color} />
                   </div>
                   <div style={{ flex: 1 }}>

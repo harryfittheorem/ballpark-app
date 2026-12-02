@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
-import { brand, fonts } from '@/lib/ownerBrandTokens';
+import { brand, fonts, withAlpha } from '@/lib/ownerBrandTokens';
 import { OButton, PageHeader, SectionHeader, OCard } from '@/components/owner/ui';
 import { Download, FileText, CreditCard, DollarSign } from 'lucide-react';
 import type { RevenueReportsData, RevenueTransaction } from '@/lib/supabase/ownerQueries';
@@ -41,8 +41,8 @@ function MomBadge({ pct }: { pct: number | null }) {
       fontWeight: 700,
       fontFamily: fonts.display,
       color: positive ? brand.success : brand.danger,
-      background: positive ? `${brand.success}18` : `${brand.danger}18`,
-      border: `1px solid ${positive ? brand.success : brand.danger}33`,
+      background: positive ? `${withAlpha(brand.success, '18')}` : `${withAlpha(brand.danger, '18')}`,
+      border: `1px solid ${withAlpha(positive ? brand.success : brand.danger, '33')}`,
       borderRadius: 5,
       padding: '2px 7px',
       letterSpacing: 0.2,
@@ -252,7 +252,7 @@ export function RevenueReportsContent({ data, transactions, startDate, endDate, 
                 <div style={{ fontSize: 10, color: brand.success, fontWeight: 800, letterSpacing: 1.5, fontFamily: fonts.display }}>EFT · RECURRING</div>
                 <div style={{ fontSize: 11, color: brand.textMuted, marginTop: 2 }}>Auto-pay membership revenue</div>
               </div>
-              <div style={{ width: 38, height: 38, borderRadius: 8, background: `${brand.success}22`, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <div style={{ width: 38, height: 38, borderRadius: 8, background: `${withAlpha(brand.success, '22')}`, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                 <CreditCard size={17} color={brand.success} />
               </div>
             </div>
@@ -275,7 +275,7 @@ export function RevenueReportsContent({ data, transactions, startDate, endDate, 
                 <div style={{ fontSize: 10, color: brand.warning, fontWeight: 800, letterSpacing: 1.5, fontFamily: fonts.display }}>OTC · UPFRONT CASH</div>
                 <div style={{ fontSize: 11, color: brand.textMuted, marginTop: 2 }}>New signups, packages, camps, drop-ins</div>
               </div>
-              <div style={{ width: 38, height: 38, borderRadius: 8, background: `${brand.warning}22`, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <div style={{ width: 38, height: 38, borderRadius: 8, background: `${withAlpha(brand.warning, '22')}`, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                 <DollarSign size={17} color={brand.warning} />
               </div>
             </div>
@@ -521,7 +521,7 @@ export function RevenueReportsContent({ data, transactions, startDate, endDate, 
                         borderRadius: 4,
                         fontSize: 11,
                         fontWeight: 700,
-                        background: `${STATUS_COLOR[t.status] ?? brand.border}22`,
+                        background: `${withAlpha(STATUS_COLOR[t.status] ?? brand.border, '22')}`,
                         color: STATUS_COLOR[t.status] ?? brand.textMuted,
                       }}>
                         {t.status}
