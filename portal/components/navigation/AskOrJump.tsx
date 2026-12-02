@@ -1,20 +1,22 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ArrowUpRight, CornerDownLeft, LayoutDashboard, LayoutGrid, Search, Sparkles, X } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, CornerDownLeft, History, LayoutDashboard, LayoutGrid, Search, Sparkles, X, Zap } from 'lucide-react';
+import { fuzzyScore, rankByQuery } from './commandSearch';
 import { playerHref } from '@/lib/playerLinks';
 
 export interface JumpDestination { label: string; href: string; section: string }
 export interface FeatureDestination extends JumpDestination { group?: string; staging?: boolean }
 type MemberHit = { label: string; href: string; section: string; detail: string; member: true };
-type PageHit = JumpDestination & { detail: string; member?: false };
+type PageHit = JumpDestination & { detail: string; member?: false; kind?: 'recent' | 'action' | 'page' };
 type Hit = MemberHit | PageHit;
 type FamilyRecipient = { familyId: string; parentName: string; kids: { kidId: string; kidName: string }[] };
 
 interface Guide { prompt: string; title: string; text: string; links: { label: string; note?: string }[] }
 
 /** Guided questions point to existing pages. They never invent figures or take actions. */
-function guidesFor(role: 'owner' | 'admin' | 'coach', paymentPausedCount: number): Guide[] {
+function guidesFor(role: 'owner' | 'admin' | 'coach' | 'hq', paymentPausedCount: number): Guide[] {
+  if (role === 'hq') return [];
   if (role === 'coach') return [
     { prompt: 'Where do I start today?', title: 'Start with your sessions and messages.', text: 'Your sessions and inbox show what needs a reply or check-in first.', links: [{ label: 'My Sessions' }, { label: 'Inbox' }] },
   ];
@@ -45,11 +47,15 @@ function guidesFor(role: 'owner' | 'admin' | 'coach', paymentPausedCount: number
   ];
 }
 
-export function AskOrJump({ open, onClose, role, destinations, features, paymentPausedCount, onNavigate }: {
+export function AskOrJump({ open, onClose, role, destinations, quickActions = [], recentHrefs = [], features, paymentPausedCount, onNavigate }: {
   open: boolean;
   onClose: () => void;
-  role: 'owner' | 'admin' | 'coach';
+  role: 'owner' | 'admin' | 'coach' | 'hq';
   destinations: JumpDestination[];
+  /** Shortcuts that open existing pages (e.g. "Open schedule"). */
+  quickActions?: JumpDestination[];
+  /** Recently opened pages, newest first; only those in `destinations` are shown. */
+  recentHrefs?: string[];
   /** Full feature catalogue (the former "All features" list). */
   features: FeatureDestination[];
   paymentPausedCount: number;
@@ -86,7 +92,14 @@ export function AskOrJump({ open, onClose, role, destinations, features, payment
   const term = query.trim().toLowerCase();
   const results: Hit[] = useMemo(() => {
     const pages: PageHit[] = destinations.map(item => ({ ...item, detail: item.section }));
+    const actions: PageHit[] = quickActions.map(item => ({ ...item, detail: `Quick action · ${item.section}`, kind: 'action' }));
     if (!term) {
+      const recent: PageHit[] = recentHrefs
+        .map(href => pages.find(page => page.href === href))
+        .filter((page): page is PageHit => !!page)
+        .slice(0, 4)
+        .map(page => ({ ...page, detail: `Recent · ${page.section}`, kind: 'recent' }));
+      if (recent.length || actions.length) return [...recent, ...actions.slice(0, 6)];
       const starters = ['Dashboard', 'Today', 'Member Directory', 'Session Schedule', 'Inbox', 'My Sessions'];
       const picks = starters.map(label => pages.find(page => page.label === label)).filter((page): page is PageHit => !!page);
       return (picks.length ? picks : pages).slice(0, 5);
@@ -99,12 +112,12 @@ export function AskOrJump({ open, onClose, role, destinations, features, payment
         if (href) memberHits.push({ label: kid.kidName, href, section: 'Members', detail: family.parentName ? `Parent · ${family.parentName}` : 'Player profile', member: true });
       }
     }
-    const pageHits = pages.filter(page => `${page.label} ${page.section} ${page.href.replaceAll('-', ' ')}`.toLowerCase().includes(term));
-    return [...memberHits.slice(0, 6), ...pageHits.slice(0, 8)];
-  }, [destinations, families, term]);
+    const pageHits = rankByQuery([...pages, ...actions], term, page => ({ label: page.label, extra: `${page.section} ${page.href.replaceAll('-', ' ').replaceAll('/', ' ')}` }));
+    return [...memberHits.slice(0, 6), ...pageHits.slice(0, 10)];
+  }, [destinations, quickActions, recentHrefs, families, term]);
 
   const featureHits = useMemo(() => features.filter(item =>
-    `${item.label} ${item.section} ${item.group ?? ''} ${item.href.replaceAll('-', ' ')}`.toLowerCase().includes(term)), [features, term]);
+    fuzzyScore(term, `${item.label} ${item.section} ${item.group ?? ''} ${item.href.replaceAll('-', ' ')}`) > 0), [features, term]);
   const featureSections = useMemo(() => {
     const map = new Map<string, FeatureDestination[]>();
     for (const item of featureHits) map.set(item.section, [...(map.get(item.section) ?? []), item]);
@@ -229,11 +242,16 @@ export function AskOrJump({ open, onClose, role, destinations, features, payment
             </article>
           )}
 
-          <div className="gx-command-label">{term ? 'Matching results' : 'Quick destinations'}{role === 'owner' && term && memberState === 'loading' ? ' · loading members…' : ''}</div>
+          <div className="gx-command-label">{term ? 'Matching results' : 'Jump to'}{role === 'owner' && term && memberState === 'loading' ? ' · loading members…' : ''}</div>
           <div role="listbox" id="gx-jump-results" aria-label="Results" className="gx-command-results">
-            {results.map((result, index) => (
+            {results.map((result, index) => {
+              const kind = result.member ? 'member' : result.kind ?? 'page';
+              const previous = index > 0 ? (results[index - 1].member ? 'member' : (results[index - 1] as PageHit).kind ?? 'page') : null;
+              const heading = !term && kind !== previous && (kind === 'recent' || kind === 'action') ? (kind === 'recent' ? 'Recent pages' : 'Quick actions') : null;
+              return (
+              <div key={`${result.section}:${result.label}:${result.href}`} role="presentation">
+              {heading && <p className="gx-feature-heading" role="presentation">{heading}</p>}
               <button
-                key={`${result.section}:${result.label}:${result.href}`}
                 id={`gx-jump-${index}`}
                 type="button"
                 role="option"
@@ -244,11 +262,15 @@ export function AskOrJump({ open, onClose, role, destinations, features, payment
               >
                 {result.member
                   ? <span className="gx-avatar" aria-hidden="true">{result.label.split(' ').map(part => part[0]).join('').slice(0, 2).toUpperCase()}</span>
+                  : kind === 'recent' ? <History size={16} aria-hidden="true" />
+                  : kind === 'action' ? <Zap size={16} aria-hidden="true" />
                   : <LayoutDashboard size={16} aria-hidden="true" />}
                 <span><strong>{result.label}</strong><small>{result.detail}</small></span>
                 <ArrowUpRight size={13} aria-hidden="true" />
               </button>
-            ))}
+              </div>
+              );
+            })}
           </div>
           {term && !results.length && (
             <div className="gx-empty"><Search size={20} aria-hidden="true" /><p>No pages{role === 'owner' ? ' or members' : ''} match “{query}”.</p></div>

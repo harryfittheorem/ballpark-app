@@ -833,3 +833,28 @@ test('client-side package navigation resets balances and sends overrides only to
     }
   }
 });
+
+test('command palette search ranks label matches first and tolerates scattered letters', () => {
+  const { fuzzyScore, rankByQuery } = load('components/navigation/commandSearch.ts');
+  assert.equal(fuzzyScore('zzq', 'Session Schedule'), 0);
+  assert.ok(fuzzyScore('sched', 'Session Schedule') > fuzzyScore('sched', 'Something scattered here'));
+  assert.ok(fuzzyScore('ssch', 'Session Schedule') > 0);
+  const ranked = rankByQuery([{ label: 'Coach Hours' }, { label: 'Session Schedule' }, { label: 'Schedule' }], 'schedule', item => ({ label: item.label }));
+  assert.deepEqual(ranked.map(item => item.label), ['Schedule', 'Session Schedule']);
+});
+
+test('HQ shell uses the shared glass frame and only HQ destinations', () => {
+  const { HQShell } = load('components/hq/HQShell.tsx', {
+    'next/navigation': { ...navigation, usePathname: () => '/hq/revenue' },
+    'next/link': link,
+  });
+  const html = renderToStaticMarkup(React.createElement(HQShell, { email: 'hq@example.test' }, 'HQ page'));
+  assert.match(html, /gx-shell/);
+  assert.match(html, /Ask or jump/);
+  assert.match(html, /Skip to main content/);
+  assert.equal((html.match(/aria-current="page"/g) ?? []).length, 1);
+  assert.match(html, /aria-current="page"[^>]*><i aria-hidden="true"><\/i><span>Revenue<\/span>/);
+  const routes = [...new Set([...html.matchAll(/href="([^"]+)"/g)].map(match => match[1]).filter(href => href.startsWith('/') && !href.startsWith('/#')))];
+  for (const href of routes) assert.match(href, /^\/(hq|admin\/marketing$)/);
+  assert.doesNotMatch(html, /href="\/owner/);
+});

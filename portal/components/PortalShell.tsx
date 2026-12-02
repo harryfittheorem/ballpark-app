@@ -1,22 +1,23 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
-import Link from 'next/link';
+import { useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import type { ReactNode } from 'react';
 import {
   LayoutDashboard, Users, Calendar, TrendingDown, TrendingUp, Sparkles,
-  MessageSquare, BookOpen, Menu, X, LogOut, ClipboardCheck, Search,
+  MessageSquare, BookOpen, LogOut, ClipboardCheck,
   Home, UserRound, Megaphone, BarChart3, ClipboardList, Settings, ShieldCheck, Network, Wrench, Rocket,
 } from 'lucide-react';
 import { signOut } from '@/app/login/actions';
 import { PortalFollowupNavigation } from './navigation/PortalSectionNavigation';
-import { useNavigationSearch, usePortalNavigate } from './navigation/useNavigationSearch';
+import { useNavigationSearch } from './navigation/useNavigationSearch';
 import { legacyPortalNavigation } from './navigation/legacyPortalNavigation';
 import { activeDestination, portalDestinations, portalSections } from './navigation/portalNavigation';
-import { GlassNavigation, type GlassItem, type GlassSector } from './navigation/GlassNavigation';
+import type { GlassItem, GlassSector } from './navigation/GlassNavigation';
 import { AskOrJump, type JumpDestination } from './navigation/AskOrJump';
-import { RouteProgress, startRouteProgress } from './glass/RouteProgress';
+import { GlassShellFrame, type Crumb } from './navigation/GlassShellFrame';
+import { UserMenu } from './navigation/UserMenu';
+import { ThemeToggle } from './theme/ThemeToggle';
 
 const SECTOR_ICONS: Record<string, React.ElementType> = {
   Home, Leads: UserRound, Members: Users, Marketing: Megaphone, Reports: BarChart3, Operations: ClipboardList, Settings,
@@ -131,79 +132,10 @@ export function PortalShell({
 }: PortalShellProps) {
   const pathname = usePathname();
   const navigationSearch = useNavigationSearch();
-  const portalNavigate = usePortalNavigate();
-  const [askOpen, setAskOpen] = useState(false);
-  const arrivalRef = useRef<HTMLDivElement>(null);
-  const [collapsed, setCollapsed] = useState(false);
-  const [mobileOpen, setMobileOpen] = useState(false);
-  const mobileTriggerRef = useRef<HTMLButtonElement>(null);
-  const mobileDialogRef = useRef<HTMLDivElement>(null);
-  const previousPathRef = useRef(pathname);
+  const navigateRef = useRef<((href: string) => void) | null>(null);
   const [ownerSubRole, setOwnerSubRole] = useState<'owner' | 'franchisor'>(
     pathname?.startsWith('/owner/franchisor') ? 'franchisor' : 'owner',
   );
-
-  useEffect(() => {
-    setMobileOpen(false);
-    const destination = `${pathname}${navigationSearch}`;
-    if (previousPathRef.current !== destination) {
-      previousPathRef.current = destination;
-      mobileTriggerRef.current?.focus();
-    }
-  }, [pathname, navigationSearch]);
-
-  useEffect(() => {
-    if (!mobileOpen) return;
-    setCollapsed(false);
-    const dialog = mobileDialogRef.current;
-    const getFocusable = () => Array.from(dialog?.querySelectorAll<HTMLElement>(
-      'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])',
-    ) ?? []).filter(element => element.getClientRects().length > 0);
-    getFocusable()?.[0]?.focus();
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        setMobileOpen(false);
-        mobileTriggerRef.current?.focus();
-      } else if (event.key === 'Tab') {
-        const items = Array.from(getFocusable() ?? []);
-        if (!items.length) return;
-        const first = items[0];
-        const last = items[items.length - 1];
-        if (event.shiftKey && document.activeElement === first) {
-          event.preventDefault();
-          last.focus();
-        } else if (!event.shiftKey && document.activeElement === last) {
-          event.preventDefault();
-          first.focus();
-        }
-      }
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, [mobileOpen]);
-
-  // Ctrl/Cmd+K opens Ask or jump from anywhere in the portal.
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
-        event.preventDefault();
-        setMobileOpen(false);
-        setAskOpen(open => !open);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
-
-  // Soft arrival when the page changes; the animation leaves no lasting transform.
-  useEffect(() => {
-    const element = arrivalRef.current;
-    if (!element) return;
-    element.classList.remove('is-arriving');
-    void element.offsetWidth;
-    element.classList.add('is-arriving');
-  }, [pathname]);
 
   // Keep each role's established sidebar intact when the rollout flag is off.
   const sections = role === 'coach' ? buildCoachNav(isStaff, staffAccessConfig)
@@ -215,7 +147,7 @@ export function PortalShell({
   const groupedNavigation = enableGroupedNavigation && role !== 'coach';
 
   const displayName = userName ?? email ?? (role === 'owner' ? 'Owner' : role === 'coach' ? 'Coach' : 'Admin');
-  const initial = displayName.charAt(0).toUpperCase();
+  const roleLabel = role === 'owner' ? (ownerSubRole === 'franchisor' ? 'Franchisor' : 'Owner') : role === 'coach' ? 'Coach' : 'Admin';
 
   // Gold Glass navigation: the same destinations as before, grouped into rail sectors.
   const groupedItems = groupedNavigation ? portalDestinations(role as 'owner' | 'admin') : [];
@@ -258,13 +190,12 @@ export function PortalShell({
     ? allItems.find(({ item }) => item.href === currentDestination.href && item.label === currentDestination.label)
     : undefined) ?? allItems.find(({ item }) => isItemActive(item));
 
-  const jumpDestinations: JumpDestination[] = sectors.flatMap(sector => sector.items.map(item => ({ label: item.label, href: item.href, section: sector.label })));
+  const breadcrumbs: Crumb[] = [{ label: roleLabel, href: homeHref }];
+  if (currentItem && currentItem.sector.label !== currentItem.item.label) breadcrumbs.push({ label: currentItem.sector.label });
+  if (currentItem) breadcrumbs.push({ label: currentItem.item.label });
 
-  const navigate = (href: string) => {
-    const next = new URL(href, window.location.origin);
-    if (next.pathname !== window.location.pathname || next.search !== window.location.search) startRouteProgress();
-    portalNavigate(href);
-  };
+  const jumpDestinations: JumpDestination[] = sectors.flatMap(sector => sector.items.map(item => ({ label: item.label, href: item.href, section: sector.label })));
+  const quickActions = portalQuickActions(role, ownerSubRole, jumpDestinations);
 
   const roleSwitcher = role === 'owner' ? (
     <div className="gx-role-switch" role="group" aria-label="Portal view">
@@ -275,7 +206,7 @@ export function PortalShell({
           aria-pressed={ownerSubRole === r}
           onClick={() => {
             setOwnerSubRole(r);
-            navigate(r === 'franchisor' ? '/owner/franchisor' : '/owner');
+            navigateRef.current?.(r === 'franchisor' ? '/owner/franchisor' : '/owner');
           }}
           className={ownerSubRole === r ? 'is-active' : ''}
         >
@@ -287,115 +218,72 @@ export function PortalShell({
     <div className="gx-role-badge">{role}</div>
   );
 
-  const navigationPanel = (mobile: boolean) => (
-    <GlassNavigation
+  return (
+    <GlassShellFrame
+      scope={role}
       sectors={sectors}
       currentSector={currentSector}
       isItemActive={isItemActive}
-      collapsed={mobile ? false : collapsed}
-      onToggleCollapsed={() => setCollapsed(value => !value)}
-      onExpand={() => setCollapsed(false)}
-      onNavigate={navigate}
-      onAsk={() => { setMobileOpen(false); setAskOpen(true); }}
       brandHref={homeHref}
-      header={roleSwitcher}
+      railHeader={roleSwitcher}
       footerLabel={locationName ? locationName.toUpperCase() : `${role.toUpperCase()} PORTAL`}
-    />
-  );
-
-  return (
-    <div className="gx-shell flex min-h-[100dvh] h-[100dvh] w-full overflow-hidden">
-      <RouteProgress />
-
-      {/* Desktop navigation */}
-      <div className="hidden md:flex h-full flex-col flex-shrink-0">
-        {navigationPanel(false)}
-      </div>
-
-      {/* Mobile navigation overlay */}
-      {mobileOpen && (
-        <div id="portal-mobile-navigation" ref={mobileDialogRef} className="gx-mobile-nav fixed inset-0 z-50 md:hidden" role="dialog" aria-modal="true" aria-label="Mobile navigation">
-          <div
-            className="absolute inset-0 bg-black/60 backdrop-blur-[2px]"
-            onClick={() => { setMobileOpen(false); mobileTriggerRef.current?.focus(); }}
-            aria-hidden="true"
-          />
-          <div className="relative flex h-full w-[min(92vw,320px)] flex-col">
-            <button type="button" onClick={() => { setMobileOpen(false); mobileTriggerRef.current?.focus(); }} aria-label="Close navigation" className="gx-iconbutton absolute right-4 top-5 z-10">
-              <X size={18} />
-            </button>
-            {navigationPanel(true)}
-          </div>
-        </div>
-      )}
-
-      {/* Main area */}
-      <div className="flex flex-1 flex-col overflow-hidden min-w-0">
-        <div className="portal-topbar gx-topbar flex flex-shrink-0 items-center justify-between gap-3 px-4">
-          <button
-            ref={mobileTriggerRef}
-            type="button"
-            onClick={() => setMobileOpen(true)}
-            aria-label="Open navigation"
-            aria-expanded={mobileOpen}
-            aria-controls="portal-mobile-navigation"
-            className="gx-iconbutton md:hidden"
-          >
-            <Menu size={19} />
-          </button>
-
-          <nav aria-label="Breadcrumb" className="gx-breadcrumb min-w-0 flex-1">
-            <ol>
-              <li><Link href={homeHref}>{role === 'owner' ? (ownerSubRole === 'franchisor' ? 'Franchisor' : 'Owner') : role === 'coach' ? 'Coach' : 'Admin'}</Link></li>
-              {currentItem && currentItem.sector.label !== currentItem.item.label && <li aria-hidden={false}><span>{currentItem.sector.label}</span></li>}
-              {currentItem && <li><b>{currentItem.item.label}</b></li>}
-            </ol>
-          </nav>
-
-          <button type="button" className="gx-topsearch" onClick={() => setAskOpen(true)} aria-haspopup="dialog" aria-label="Ask or jump (Ctrl or Command K)">
-            <Search size={14} aria-hidden="true" />
-            <span className="hidden sm:inline">Ask or jump</span>
-            <kbd className="hidden sm:inline">⌘ K</kbd>
-          </button>
-
-          <div className="flex items-center gap-3">
-            <div className="flex items-center gap-2">
-              <div className="gx-avatar hidden sm:grid" aria-hidden="true">{initial}</div>
-              <div className="hidden lg:block text-right leading-tight">
-                {locationName && <div className="text-[10px] text-text-light truncate max-w-[160px]">{locationName}</div>}
-                {email && <div className="text-[11px] text-text-light/80 truncate max-w-[160px]">{email}</div>}
-              </div>
-            </div>
+      breadcrumbs={breadcrumbs}
+      contextLabel={locationName}
+      navigateRef={navigateRef}
+      topbarEnd={<>
+        <span className="hidden sm:block"><ThemeToggle compact /></span>
+        <UserMenu
+          displayName={displayName}
+          email={email}
+          locationName={locationName}
+          roleLabel={roleLabel}
+          signOut={(
             <form action={signOut}>
-              <button type="submit" className="gx-signout">
+              <button type="submit" className="gx-signout w-full">
                 <LogOut size={12} />
-                <span className="hidden sm:inline">Sign out</span>
+                <span>Sign out</span>
               </button>
             </form>
-          </div>
-        </div>
-
-        {/* Page content */}
-        <main id="portal-main" tabIndex={-1} className="gx-main flex-1 overflow-y-auto min-h-0 scroll-smooth">
-          <a className="portal-skip-link" href="#portal-main">Skip to main content</a>
-          <div ref={arrivalRef} className="gx-arrival">
-            {groupedNavigation && <PortalFollowupNavigation role={role as 'owner' | 'admin'} />}
-            {children}
-          </div>
-        </main>
-      </div>
-
-      <AskOrJump
-        open={askOpen}
-        onClose={() => setAskOpen(false)}
-        role={role}
-        destinations={jumpDestinations}
-        features={groupedNavigation
-          ? groupedItems.map(item => ({ label: item.label, href: item.href, section: item.section, group: item.group, staging: item.staging }))
-          : jumpDestinations}
-        paymentPausedCount={paymentPausedCount}
-        onNavigate={navigate}
-      />
-    </div>
+          )}
+        />
+      </>}
+      beforeContent={groupedNavigation ? <PortalFollowupNavigation role={role as 'owner' | 'admin'} /> : undefined}
+      palette={({ open, onClose, onNavigate, recentHrefs }) => (
+        <AskOrJump
+          open={open}
+          onClose={onClose}
+          role={role}
+          destinations={jumpDestinations}
+          quickActions={quickActions}
+          recentHrefs={recentHrefs}
+          features={groupedNavigation
+            ? groupedItems.map(item => ({ label: item.label, href: item.href, section: item.section, group: item.group, staging: item.staging }))
+            : jumpDestinations}
+          paymentPausedCount={paymentPausedCount}
+          onNavigate={onNavigate}
+        />
+      )}
+    >
+      {children}
+    </GlassShellFrame>
   );
+}
+
+/**
+ * Palette shortcuts. Each one opens an existing page the role can already reach;
+ * nothing is created or changed from the palette.
+ */
+function portalQuickActions(role: 'coach' | 'admin' | 'owner', ownerSubRole: 'owner' | 'franchisor', destinations: JumpDestination[]): JumpDestination[] {
+  const find = (...labels: string[]) => destinations.find(item => labels.includes(item.label));
+  const actions: JumpDestination[] = [];
+  const add = (label: string, target: JumpDestination | undefined) => { if (target) actions.push({ label, href: target.href, section: target.section }); };
+  if (role === 'owner' && ownerSubRole === 'owner') actions.push({ label: 'New family enrollment', href: '/owner/enroll', section: 'Members' });
+  add('Open schedule', find('Session Schedule', 'Schedule'));
+  add('Check in an athlete', find('Check-In'));
+  add('Find a member', find('Member Directory', 'Members', 'Families'));
+  add('Review failed payments', find('Payment Follow-up', 'Failed Payments'));
+  add('Open coach inbox', find('Inbox'));
+  add('Open my sessions', find('My Sessions'));
+  add('Open the Training Playbook', find('Training Playbook'));
+  return actions;
 }

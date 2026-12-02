@@ -1,7 +1,8 @@
 'use client';
 
-import { useEffect, useState, type ElementType, type MouseEvent } from 'react';
+import { useEffect, useRef, useState, type ElementType, type MouseEvent } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { PanelLeftClose, PanelLeftOpen, Search, ChevronRight } from 'lucide-react';
 
 export interface GlassItem {
@@ -24,10 +25,12 @@ interface GlassNavigationProps {
   /** Sector that contains the current page, if any. */
   currentSector?: string;
   isItemActive: (item: GlassItem) => boolean;
+  /** Item the user just clicked, highlighted while its page loads. */
+  isItemPending?: (item: GlassItem) => boolean;
   collapsed: boolean;
   onToggleCollapsed: () => void;
   onExpand: () => void;
-  onNavigate: (href: string) => void;
+  onNavigate: (href: string, label?: string) => void;
   onAsk: () => void;
   brandHref: string;
   header?: React.ReactNode;
@@ -39,24 +42,33 @@ interface GlassNavigationProps {
  * section's pages. Navigation only; each destination keeps its own permissions.
  */
 export function GlassNavigation({
-  sectors, currentSector, isItemActive, collapsed, onToggleCollapsed, onExpand,
+  sectors, currentSector, isItemActive, isItemPending, collapsed, onToggleCollapsed, onExpand,
   onNavigate, onAsk, brandHref, header, footerLabel,
 }: GlassNavigationProps) {
   const [open, setOpen] = useState<string>(currentSector ?? sectors[0]?.key ?? '');
   useEffect(() => { if (currentSector) setOpen(currentSector); }, [currentSector]);
   const shown = sectors.find(sector => sector.key === open) ?? sectors[0];
   const singleSector = sectors.length === 1;
+  const router = useRouter();
+  const prefetched = useRef(new Set<string>());
 
-  const follow = (event: MouseEvent<HTMLAnchorElement>, href: string) => {
+  // Warm the next page on hover or keyboard focus so it opens faster.
+  const prefetch = (href: string) => {
+    if (prefetched.current.has(href)) return;
+    prefetched.current.add(href);
+    try { router.prefetch?.(href); } catch { /* prefetch is best-effort */ }
+  };
+
+  const follow = (event: MouseEvent<HTMLAnchorElement>, item: GlassItem) => {
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
-    onNavigate(href);
+    onNavigate(item.href, item.label);
   };
 
   const selectSector = (sector: GlassSector) => {
     setOpen(sector.key);
     if (collapsed) onExpand();
-    if (sector.items.length === 1 && !isItemActive(sector.items[0])) onNavigate(sector.items[0].href);
+    if (sector.items.length === 1 && !isItemActive(sector.items[0])) onNavigate(sector.items[0].href, sector.items[0].label);
   };
 
   return (
@@ -91,6 +103,7 @@ export function GlassNavigation({
                   aria-current={holdsCurrent ? 'location' : undefined}
                   title={`${sector.label} · ${sector.items.length} ${sector.items.length === 1 ? 'page' : 'pages'}`}
                   onClick={() => selectSector(sector)}
+                  onMouseEnter={() => { if (sector.items.length === 1) prefetch(sector.items[0].href); }}
                 >
                   <Icon size={18} strokeWidth={1.6} />
                   <span>{sector.label}</span>
@@ -112,15 +125,19 @@ export function GlassNavigation({
             <nav aria-label={singleSector ? 'Primary navigation' : `${sector.label} pages`}>
               {sector.items.map((item, index) => {
                 const active = isItemActive(item);
+                const pending = active && !!isItemPending?.(item);
                 const groupStart = item.group === 'Automations' && sector.items[index - 1]?.group !== 'Automations';
                 return (
                   <div key={`${item.label}:${item.href}`}>
                     {groupStart && <div className="gx-shelf-group">Automations</div>}
                     <Link
                       href={item.href}
-                      onClick={event => follow(event, item.href)}
+                      onClick={event => follow(event, item)}
+                      onMouseEnter={() => prefetch(item.href)}
+                      onFocus={() => prefetch(item.href)}
                       aria-current={active ? 'page' : undefined}
-                      className={`gx-destination portal-nav-link ${active ? 'is-active' : ''} ${item.group === 'Automations' ? 'is-nested' : ''}`}
+                      aria-busy={pending || undefined}
+                      className={`gx-destination portal-nav-link ${active ? 'is-active' : ''} ${pending ? 'is-pending' : ''} ${item.group === 'Automations' ? 'is-nested' : ''}`}
                     >
                       <i aria-hidden="true" />
                       <span>{item.label}</span>

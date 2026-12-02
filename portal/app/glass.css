@@ -147,6 +147,32 @@
 .gx-iconbutton { display: grid; place-items: center; width: 38px; height: 38px; border: 1px solid var(--gx-line); border-radius: 10px; color: var(--gx-gold); background: var(--gx-raised); }
 .gx-iconbutton:hover { border-color: var(--gx-edge); }
 
+.gx-context { align-items: center; gap: 7px; max-width: 220px; min-height: 30px; padding: 0 11px; border: 1px solid var(--gx-line); border-radius: 999px; font-size: 11px; letter-spacing: 0.4px; color: var(--gx-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gx-context i { width: 6px; height: 6px; flex-shrink: 0; border-radius: 50%; background: var(--gx-success); box-shadow: 0 0 8px rgba(168, 198, 127, 0.7); }
+
+/* Account menu */
+.gx-usermenu { position: relative; }
+.gx-usermenu-trigger { display: flex; align-items: center; gap: 9px; min-height: 40px; padding: 3px 8px 3px 4px; border: 1px solid transparent; border-radius: 999px; color: var(--gx-muted); transition: background var(--gx-fast) ease, border-color var(--gx-fast) ease; }
+.gx-usermenu-trigger:hover, .gx-usermenu-trigger[aria-expanded='true'] { background: var(--gx-raised); border-color: var(--gx-line); color: var(--gx-gold); }
+.gx-usermenu-trigger svg { transition: transform var(--gx-fast) ease; }
+.gx-usermenu-name { flex-direction: column; align-items: flex-start; line-height: 1.15; max-width: 170px; }
+.gx-usermenu-name b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 600; color: var(--gx-text); }
+.gx-usermenu-name small { font-size: 10px; letter-spacing: 0.8px; text-transform: uppercase; color: var(--gx-muted); }
+.gx-usermenu-panel { position: absolute; top: calc(100% + 10px); right: 0; z-index: 60; width: 260px; padding: 8px; border: 1px solid var(--gx-edge); border-radius: var(--gx-radius-md); background: linear-gradient(145deg, rgb(var(--ui-gold-deep-rgb) / 0.1), transparent 60%), var(--gx-solid); box-shadow: 0 24px 60px -24px rgb(var(--ui-shadow-rgb) / 0.8); animation: gx-pop var(--gx-base) var(--gx-ease); }
+.gx-usermenu-head { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px 10px; border-bottom: 1px solid var(--gx-line); }
+.gx-usermenu-head b { font-size: 13px; font-weight: 600; color: var(--gx-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gx-usermenu-head small { font-size: 11px; color: var(--gx-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gx-usermenu-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px; font-size: 12px; color: var(--gx-muted); }
+.gx-usermenu-foot { padding: 6px 2px 2px; border-top: 1px solid var(--gx-line); }
+.gx-usermenu-foot .gx-signout { justify-content: center; text-decoration: none; }
+
+/* Optimistic highlight while the clicked page loads */
+.gx-destination.is-pending i { animation: gx-pulse 900ms ease-in-out infinite; }
+
+/* Mobile drawer */
+.gx-mobile-backdrop { animation: gx-fade var(--gx-base) ease; }
+.gx-mobile-panel { animation: gx-drawer-in var(--gx-base) var(--gx-ease); }
+
 /* Page arrival — opacity/translate only; ends with no transform so sticky headers keep working. */
 .gx-arrival.is-arriving { animation: gx-arrive var(--gx-slow) var(--gx-ease); }
 
@@ -207,6 +233,8 @@
 @keyframes gx-progress-run { 0% { width: 0; } 30% { width: 45%; } 100% { width: 88%; } }
 @keyframes gx-scan { 0% { background-position: 100% 0; } 100% { background-position: -100% 0; } }
 @keyframes gx-spin { to { transform: rotate(360deg); } }
+@keyframes gx-drawer-in { from { transform: translateX(-100%); } to { transform: none; } }
+@keyframes gx-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
 
 @layer components {
 @media (max-width: 1100px) {
@@ -216,12 +244,13 @@
   .gx-topbar { padding-left: 12px; padding-right: 12px; }
   .gx-topbar::after { left: 12px; }
   .gx-breadcrumb li:not(:last-child) { display: none; }
+  .gx-breadcrumb li:last-child::before { content: none; }
   .gx-overlay { padding-top: 64px; }
   .gx-command-input input { font-size: 19px; }
   .gx-command-signal span:last-child, .gx-footer-note { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .gx-arrival.is-arriving, .gx-shelf, .gx-command, .gx-overlay, .gx-answer { animation: none; }
+  .gx-arrival.is-arriving, .gx-shelf, .gx-command, .gx-overlay, .gx-answer, .gx-usermenu-panel, .gx-mobile-backdrop, .gx-mobile-panel, .gx-destination.is-pending i { animation: none; }
   .gx-progress[data-state='running'] span { animation: none; width: 100%; opacity: 0.7; }
 }
 }
