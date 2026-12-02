@@ -5,11 +5,15 @@ import { previewReady, localSQL } from '@/lib/crm/local';
 import CRMWorkspace from '@/components/crm/CRMWorkspace';
 import CorporateWorkspace from '@/components/crm/CorporateWorkspace';
 export const dynamic='force-dynamic';
-export default async function StagingPage() {
+export default async function StagingPage({ searchParams }: { searchParams: Promise<{view?: string}> }) {
   if(!previewReady())notFound();
   const jar=await cookies();
   const ctx=await stagingContext(new Request('http://staging.invalid',{headers:{cookie:`${stagingCookie}=${jar.get(stagingCookie)?.value||''}`}}));
-  if(!ctx)redirect('/crm-staging/login');
+  if(!ctx){
+    const requested = (await searchParams).view;
+    const view = ['overview','inbox','contacts','pipeline','calendars','workflows','journeys','audiences','reports','recovery','rollout','settings'].includes(requested ?? '') ? requested : undefined;
+    redirect(`/crm-staging/login${view ? `?view=${encodeURIComponent(view)}` : ''}`);
+  }
   const location=ctx.locations[0];
   if(!location)return <main>No approved staging location. An existing staff capability and explicit location grant are required.</main>;
   const corporate=await localSQL(`SELECT crm_suite_corporate('${location.id}');`,ctx);

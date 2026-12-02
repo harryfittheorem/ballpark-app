@@ -14,3 +14,27 @@ Keep all original Contacts status tabs and everyday filters visible and unchange
 **Why:** The creator explicitly asked to keep the existing filters “as is” before approving the Contacts build.
 
 **How to apply:** New tagging or audience-building features must layer onto the original controls rather than hide or consolidate them.
+
+Organize the application so users can switch between managing existing members, managing and nurturing leads, marketing, and reporting without seeing every feature at once.
+
+**Why:** The creator asked for clear sections that expose all built features without overwhelming owners and managers.
+
+**How to apply:** Review navigation as a whole rather than adding each new feature as another permanent sidebar link. Specific navigation designs still require approval.
+
+For application navigation changes, keep all existing screens and their page layouts unchanged, and show every feature currently available.
+
+**Why:** The creator explicitly said, “Don't lose the existing screens. Don't change any of the screens or the layout. I do want to show them everything that we have right now.”
+
+**How to apply:** Change navigation organization only; preserve current destinations, controls and page bodies. Do not treat approval of the navigation preview as approval to redesign individual screens.
+
+Navigation work must link to existing pages or tabs only. Leave out destinations without a working existing page; do not create screens, sample data, demo pages or new designs. Owners should see every existing owner-accessible item in the grouped navigation. Keep coach, staff and admin access unchanged.
+
+**Why:** The creator reiterated “Navigation only, no new designs” and requested only destinations staff can already open today.
+
+**How to apply:** Verify destination routes, supported tabs and page-level authorization before listing them, omit staging-only placeholders from regular menus, and preserve existing role and staff-access filters without adding grants.
+
+Keep Dashboard and Today as separate, visible destinations under Home; do not consolidate them into a single Home destination or hide Today only in search.
+
+**Why:** The creator corrected the navigation: “They were separate earlier” and “I don't want to lose any of the screens we had existing. I don't see Today.”
+
+**How to apply:** Retain each original screen and its distinct active state when reorganizing navigation.

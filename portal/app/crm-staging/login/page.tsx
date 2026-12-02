@@ -9,7 +9,10 @@ export default function StagingLogin() {
       <p>Isolated synthetic records only. These accounts do not grant access to customer data or live messaging.</p>
       <form onSubmit={async e=>{e.preventDefault();setBusy(true);setError('');try{
         const r=await fetch('/api/crm/staging-auth',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,password})});
-        const b=await r.json();if(!r.ok)throw new Error(b.error||'Sign-in failed');window.location.assign('/crm-staging');
+        const b=await r.json();if(!r.ok)throw new Error(b.error||'Sign-in failed');
+        const requested=new URLSearchParams(window.location.search).get('view');
+        const view=['overview','inbox','contacts','pipeline','calendars','workflows','journeys','audiences','reports','recovery','rollout','settings'].includes(requested||'')?requested:null;
+        window.location.assign(`/crm-staging${view?`?view=${encodeURIComponent(view)}`:''}`);
       }catch(f){setError(f instanceof Error?f.message:'Sign-in failed');}finally{setBusy(false);}}}>
         <label style={{display:'block',marginTop:16}}>Staff email<input style={{display:'block',width:'100%',minHeight:44,color:'#FAF6E8',background:'#0F0E0E',border:'1px solid #666',padding:10}} type="email" required autoComplete="username" value={email} onChange={e=>setEmail(e.target.value)}/></label>
         <label style={{display:'block',marginTop:16}}>Password<input style={{display:'block',width:'100%',minHeight:44,color:'#FAF6E8',background:'#0F0E0E',border:'1px solid #666',padding:10}} type="password" required autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)}/></label>

@@ -6,8 +6,6 @@ export function contactsHandlers(resolve: (request: Request) => Promise<CRMConte
   const handle = async (request: Request, write: boolean) => {
     try {
       const ctx = await resolve(request);
-      // Graduation is staging-only. Production's existing Contacts is unchanged.
-      if (!ctx.preview) return Response.json({ error: "The new Contacts experience is staging-only." }, { status: 409 });
       if (write && !request.headers.get("content-type")?.includes("application/json")) return Response.json({ error: "JSON required" }, { status: 415 });
       if (write && Number(request.headers.get("content-length") || 0) > 16000) return Response.json({ error: "Payload too large" }, { status: 413 });
       const text = write ? await request.text() : "";
@@ -18,9 +16,26 @@ export function contactsHandlers(resolve: (request: Request) => Promise<CRMConte
       assertUUID(location);
       const command = body?.command;
       if (write && (!command || !["list_save", "list_delete", "contact_save", "contact_create", "tag_define", "tag_update", "filter_preview"].includes(command.kind))) return Response.json({ error: "Invalid Contacts action" }, { status: 400 });
-      const data = await localSQL(write
-        ? `SELECT crm_contacts_execute('${location}',${literal(command)});`
-        : `SELECT crm_contacts_snapshot('${location}');`, ctx) as ContactsSnapshot;
+      let data: ContactsSnapshot;
+      if (ctx.preview) {
+        data = await localSQL(write
+          ? `SELECT crm_contacts_execute('${location}',${literal(command)});`
+          : `SELECT crm_contacts_snapshot('${location}');`, ctx) as ContactsSnapshot;
+      } else {
+        // Preserve the signed-in caller's grants and RLS. Never use a service
+        // client or fall back to isolated data when a live release is missing.
+        if (!ctx.client) throw new Error("Staff sign-in required");
+        const result = await ctx.client.rpc(write ? "crm_contacts_execute" : "crm_contacts_snapshot",
+          write ? { p_location: location, p_command: command } : { p_location: location });
+        if (result.error) {
+          if (["PGRST202", "42883"].includes(result.error.code)) {
+            throw new Error("Contacts release setup is not available in this database. No staging data was substituted.");
+          }
+          throw new Error(result.error.message || "Contacts request failed.");
+        }
+        if (!result.data) throw new Error("Contacts service returned no snapshot.");
+        data = result.data as ContactsSnapshot;
+      }
       const cutoff = Date.parse(data.generated_at);
       // One evaluator is used by the API and the UI. Saved audiences are
       // recalculated from current authorized records, never cached member IDs.

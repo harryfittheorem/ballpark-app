@@ -36,8 +36,9 @@ const state = {
   slots: [],
   threads: [{ id: "test-thread", parent: "Synthetic parent", athlete: "Synthetic athlete", age: 10, phone: "+15005550101", stage: "New inquiry", revision: 1, consent: false, verified: false, hold: null, owner: null, events: [], nurture: { status: "paused" } }],
 };
-let snapshot, commands, rejectMoves;
+let snapshot, commands, rejectMoves, transportPreview;
 beforeEach(() => {
+  transportPreview = true;
   memory.clear(); commands = []; rejectMoves = false;
   snapshot = {
     capabilities: { manage: true, corporate: false, export: false },
@@ -47,7 +48,7 @@ beforeEach(() => {
   };
   globalThis.fetch = async (url, options = {}) => {
     assert.match(String(url), /^\/api\/crm\/suite\?/);
-    assert.match(String(url), /preview=1/);
+    assert.equal(new URL(url, "https://portal.example.test").searchParams.get("preview"), transportPreview ? "1" : null);
     assert.match(String(url), /location_id=test-location/);
     if (options.method === "POST") {
       const { command } = JSON.parse(options.body);
@@ -80,7 +81,7 @@ async function mount(experience) {
   let renderer;
   await perform(() => { renderer = create(React.createElement(Suite, {
     view: experience === "pipeline" ? "contacts" : "journeys", experience, state,
-    locationId: "test-location", actorId: "test-manager", preview: true,
+    locationId: "test-location", actorId: "test-manager", preview: transportPreview,
     onRefresh() {}, onOpenThread() {}, onOpenLocationWorkflow() {},
   })); });
   return renderer;
@@ -101,6 +102,33 @@ test("pipeline mounts without writes and persists only a user-requested stage ch
     await perform(() => select().props.onChange({ target: { value: "Evaluation booked" } }));
     assert.equal(select().props.value, "In follow-up", "Rejected move must not appear saved");
     assert.match(text(r.root), /Authoritative confirmed booking required/);
+  } finally { await perform(() => r.unmount()); }
+});
+test("approved pipeline uses live suite requests without changing stages on mount", async () => {
+  transportPreview = false;
+  const r = await mount("pipeline");
+  try {
+    assert.equal(commands.length, 0);
+    const select = () => r.root.findByProps({ "aria-label": "Move Synthetic parent to stage" });
+    await perform(() => select().props.onChange({ target: { value: "In follow-up" } }));
+    assert.deepEqual(commands.map(command => command.kind), ["move_stage"]);
+    assert.equal(select().props.value, "In follow-up");
+  } finally { await perform(() => r.unmount()); }
+});
+test("approved workflow editor uses live requests but creates only the explicitly saved draft", async () => {
+  transportPreview = false;
+  const r = await mount("workflows");
+  try {
+    assert.equal(commands.length, 0);
+    await perform(() => button(r.root, "Create workflow").props.onClick());
+    await perform(() => r.root.findByProps({ "aria-label": "Workflow name" }).props.onChange({ target: { value: "Live-interface draft test" } }));
+    await perform(() => r.root.findByProps({ "aria-label": "Add first action" }).props.onClick());
+    await perform(() => button(r.root, "Message draft").props.onClick());
+    await perform(() => r.root.findByProps({ "aria-label": "Step 1 wording" }).props.onChange({ target: { value: "Draft only" } }));
+    await perform(() => button(r.root, "Save draft").props.onClick());
+    assert.deepEqual(commands.map(command => command.kind), ["workflow_save"]);
+    assert.equal(snapshot.workflows[0].status, "draft");
+    assert.equal(state.workflow.enabled, false);
   } finally { await perform(() => r.unmount()); }
 });
 test("Lost transitions open the real audited editor without silently saving a made-up loss reason", async () => {

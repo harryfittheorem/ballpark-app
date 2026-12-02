@@ -16,6 +16,7 @@ import "./ghl-experience.css";
 import "./contacts-smart-lists.css";
 
 type Props = {
+  preview: boolean;
   locationId: string; locationName: string; refreshToken: string; busy: boolean; privateAccess: boolean;
   intake: ReactNode; detail: ReactNode; feedback: ReactNode;
   onOpenThread: (id: string) => void; onEditOpportunity: (id: string) => void;
@@ -47,7 +48,7 @@ export default function CRMContactsExperience(props: Props) {
   const [checked, setChecked] = useState<string[]>([]);
   const [bulkTag, setBulkTag] = useState("");
   const serial = useRef(0), writing = useRef(false);
-  const url = `/api/crm/contacts?preview=1&location_id=${encodeURIComponent(props.locationId)}`;
+  const url = `/api/crm/contacts?${props.preview ? "preview=1&" : ""}location_id=${encodeURIComponent(props.locationId)}`;
   const reload = useCallback(async () => {
     if (props.privateAccess) { setLoading(false); return; }
     const request = ++serial.current;
