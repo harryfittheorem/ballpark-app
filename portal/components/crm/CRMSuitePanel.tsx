@@ -1,5 +1,6 @@
 "use client";
 
+import { Loader, Skeleton } from "@/components/ui/Loader";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { takeSharedSuite } from "./suitePrefetch";
 import type { AudienceRow, SuiteOpportunity, SuiteRecord, SuiteReport, SuiteSnapshot, SuiteView, SuiteWorkflow, WorkflowStep } from "@/lib/crm/suite-types";
@@ -543,10 +544,10 @@ export default function CRMSuitePanel({ view, locationId, actorId, grantedLocati
     </div>;
   };
 
-  if (draftsScope !== scope) return <section className="suite-wrap" aria-label="Loading location-scoped drafts"><div className="suite-skeleton" /></section>;
-  if (snapshotScope !== scope && loading) return <section className="suite-wrap" aria-label="Loading CRM suite"><div className="suite-skeleton" /><div className="suite-skeleton" /></section>;
+  if (draftsScope !== scope) return <section className="suite-wrap" aria-label="Loading location-scoped drafts"><div className="suite-skeleton crm-legacy-only" /><Skeleton className="crm-approved-only" h={140} /></section>;
+  if (snapshotScope !== scope && loading) return <section className="suite-wrap" aria-label="Loading CRM suite"><div className="suite-skeleton crm-legacy-only" /><div className="suite-skeleton crm-legacy-only" /><div className="crm-approved-only"><Loader label="Loading CRM" /></div></section>;
   if (snapshotScope !== scope && error) return <section className="suite-wrap"><div className="suite-banner error" role="alert"><strong>{denied ? "This location is not available to your role." : "CRM suite unavailable."}</strong><p>{error}</p><button className="suite-btn" onClick={() => void reload()}>Retry</button></div></section>;
-  if (loading && !snapshot) return <section className="suite-wrap" aria-label="Loading CRM suite"><div className="suite-skeleton" /><div className="suite-skeleton" /></section>;
+  if (loading && !snapshot) return <section className="suite-wrap" aria-label="Loading CRM suite"><div className="suite-skeleton crm-legacy-only" /><div className="suite-skeleton crm-legacy-only" /><div className="crm-approved-only"><Loader label="Loading CRM" /></div></section>;
   if (error && !snapshot) return <section className="suite-wrap"><div className="suite-banner error" role="alert"><strong>{denied ? "This location is not available to your role." : "CRM suite unavailable."}</strong><p>{error}</p><button className="suite-btn" onClick={() => void reload()}>Retry</button></div></section>;
   if (!snapshot) return <section className="suite-wrap">{empty("No suite data", "The endpoint returned no snapshot.")}</section>;
 
@@ -612,7 +613,7 @@ export default function CRMSuitePanel({ view, locationId, actorId, grantedLocati
       {preview && <div className="suite-banner">Isolated rehearsal · no family contacted · no production records changed by preview actions.</div>}
       {fmtError}
       {notice && <div className="suite-banner success" role="status">{notice}</div>}
-      {loading && snapshot && <div className="suite-skeleton" aria-label="Refreshing data" />}
+      {loading && snapshot && <><div className="suite-skeleton crm-legacy-only" aria-label="Refreshing data" /><div className="crm-approved-only" aria-label="Refreshing data"><Skeleton h={6} /></div></>}
       {view === "contacts" && renderContacts()}
       {view === "journeys" && renderJourneys()}
       {view === "audiences" && renderAudiences()}

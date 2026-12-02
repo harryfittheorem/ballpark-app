@@ -1,5 +1,7 @@
 'use client';
 
+import { HQPageHeader } from '@/components/hq/HQPageHeader';
+import { Button } from '@/components/ui';
 import { brand, fonts, withAlpha } from '@/lib/ownerBrandTokens';
 import { DollarSign, MapPin, TrendingUp, AlertCircle, CheckCircle2, Clock, XCircle, Download } from 'lucide-react';
 import type { HQNetworkKPIs, HQLocationRevenue, HQRecentTransaction } from '@/lib/supabase/hqQueries';
@@ -88,30 +90,11 @@ export function HQRevenueContent({ kpis, locationRevenue, recentTransactions }: 
 
   return (
     <div style={{ padding: 28 }}>
-      <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 24 }}>
-        <div>
-          <h1 style={{ fontFamily: fonts.display, fontSize: 26, fontWeight: 800, color: brand.text, margin: 0, letterSpacing: 0.5 }}>
-            Network Revenue
-          </h1>
-          <p style={{ color: brand.textMuted, fontSize: 13, margin: '4px 0 0' }}>
-            Cross-location financial overview · 30-day window
-          </p>
-        </div>
-        <button
-          onClick={handleExportCsv}
-          style={{
-            display: 'flex', alignItems: 'center', gap: 6,
-            padding: '9px 18px', borderRadius: 8,
-            border: `1px solid ${brand.border}`,
-            background: 'transparent', color: brand.text,
-            fontWeight: 700, fontSize: 13, cursor: 'pointer',
-            fontFamily: fonts.display,
-          }}
-        >
-          <Download size={14} />
-          Export CSV
-        </button>
-      </div>
+      <HQPageHeader
+        title="Network Revenue"
+        subtitle="Cross-location financial overview · 30-day window"
+        actions={<Button variant="secondary" icon={<Download size={14} />} onClick={handleExportCsv}>Export CSV</Button>}
+      />
 
       {/* KPI Grid */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 16, marginBottom: 28 }}>

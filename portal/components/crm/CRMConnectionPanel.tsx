@@ -1,5 +1,6 @@
 "use client";
 
+import { Loader } from "@/components/ui/Loader";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { CRMConnections, CRMNumber } from "../../lib/crm/connection-types";
 import "./connection.css";
@@ -181,7 +182,8 @@ export default function CRMConnectionPanel({ locationId, preview, onChanged }: P
 
   if (loading && !data && !managerOnly) {
     return <section className="crm-connection-panel crm-card" aria-label="Location provider connection">
-      <div className="crm-loading crm-connection-loading" aria-label="Loading connection setup" />
+      <div className="crm-loading crm-connection-loading crm-legacy-only" aria-label="Loading connection setup" />
+      <div className="crm-approved-only" style={{ padding: 18 }}><Loader label="Loading connection setup" /></div>
     </section>;
   }
 

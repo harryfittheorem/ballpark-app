@@ -15,12 +15,12 @@
 /* Staging has the reviewed light theme even when suite.css loads last.
    Preserve the legacy production CRM's palette outside this exact scope. */
 .clubhouse-crm.crm-integrated .clubhouse-suite {
- --suite-bg:#f5f7f4;--suite-panel:#fff;--suite-raised:#edf4ef;--suite-line:#dfe7e1;
- --suite-gold:#206b55;--suite-cream:#252f2c;--suite-muted:#66756b;--suite-danger:#975842;
- color:#252f2c;
+ --suite-bg:var(--ui-canvas);--suite-panel:var(--ui-surface-1);--suite-raised:var(--ui-surface-2);--suite-line:var(--ui-border);
+ --suite-gold:var(--ui-accent);--suite-cream:var(--ui-text);--suite-muted:var(--ui-text-2);--suite-danger:var(--ui-danger-text);
+ color:var(--ui-text);
 }
-.clubhouse-crm.crm-integrated .clubhouse-suite :is(.suite-field input,.suite-field select,.suite-field textarea,.suite-search,.suite-btn) { background:#fff;color:#33443a;border-color:#dfe7e1;color-scheme:light; }
-.clubhouse-crm.crm-integrated .clubhouse-suite .suite-btn.primary { background:#206b55;color:white;border-color:#206b55; }
+.clubhouse-crm.crm-integrated .clubhouse-suite :is(.suite-field input,.suite-field select,.suite-field textarea,.suite-search,.suite-btn) { background:var(--ui-surface-1);color:var(--ui-text);border-color:var(--ui-border); }
+.clubhouse-crm.crm-integrated .clubhouse-suite .suite-btn.primary { background:var(--ui-accent);color:var(--ui-on-accent);border-color:var(--ui-accent); }
 .suite-wrap { display:grid; gap:15px; }
 .suite-head { display:flex; justify-content:space-between; align-items:flex-end; gap:16px; }
 .suite-head h2 { font:500 clamp(25px,2.4vw,34px)/1.08 var(--font-display),Oswald,sans-serif; letter-spacing:.025em; margin:4px 0 0; }
@@ -107,23 +107,65 @@
 }
 
 /* Light CRM: residual dark-theme colours above were unreadable on white (banners, statuses, records, tables). */
-.clubhouse-crm.crm-integrated .clubhouse-suite .suite-banner { border-color:#cfe0d5; background:#f1f7f3; color:#2c4a3c; }
-.clubhouse-crm.crm-integrated .clubhouse-suite .suite-banner.error { border-color:#e8b4a8; background:#fff2ed; color:#8a3325; }
-.clubhouse-crm.crm-integrated .clubhouse-suite .suite-banner.success { border-color:#bcd8c6; background:#eef7f1; color:#21593f; }
-.clubhouse-crm.crm-integrated .clubhouse-suite .suite-status { color:#1d5e4a; background:#e3f1e8; }
-.clubhouse-crm.crm-integrated .clubhouse-suite .suite-status.muted { color:#4d5a53; background:#eef1ee; }
-.clubhouse-crm.crm-integrated .clubhouse-suite .suite-status.alert { color:#8a4b12; background:#fbecd9; }
-.clubhouse-crm.crm-integrated .clubhouse-suite :is(.suite-table-wrap,.suite-column,.suite-opportunity,.suite-record,.suite-empty) { border-color:#dfe7e1; }
-.clubhouse-crm.crm-integrated .clubhouse-suite .suite-table th { background:#f3f6f3; color:#5c6b62; }
-.clubhouse-crm.crm-integrated .clubhouse-suite :is(.suite-table th,.suite-table td,.suite-step) { border-bottom-color:#e6ece7; }
-.clubhouse-crm.crm-integrated .clubhouse-suite :is(.suite-column,.suite-record) { background:#f6f9f6; color:#252f2c; }
-.clubhouse-crm.crm-integrated .clubhouse-suite .suite-record strong { color:#252f2c; }
-.clubhouse-crm.crm-integrated .clubhouse-suite .suite-record p { color:#4d5a53; }
-.clubhouse-crm.crm-integrated .clubhouse-suite .suite-opportunity { background:#fff; }
-.clubhouse-crm.crm-integrated .clubhouse-suite .suite-skeleton { background:linear-gradient(90deg,#eef2ee 25%,#f8faf8 42%,#eef2ee 64%); background-size:300% 100%; }
-.clubhouse-crm.crm-integrated .clubhouse-suite .suite-inline-code { color:#2f4a3e; }
-.clubhouse-crm.crm-integrated .clubhouse-suite .suite-divider { border-top-color:#e2e8e3; }
-.clubhouse-crm.crm-integrated .clubhouse-suite .suite-btn:disabled { opacity:1; background:#f1f3f1; color:#8b968f; border-color:#e2e7e3; }
+.clubhouse-crm.crm-integrated .clubhouse-suite .suite-banner { border-color:var(--ui-border); background:var(--ui-surface-2); color:var(--ui-accent); }
+.clubhouse-crm.crm-integrated .clubhouse-suite .suite-banner.error { border-color:var(--ui-danger); background:var(--ui-surface-2); color:var(--ui-danger-text); }
+.clubhouse-crm.crm-integrated .clubhouse-suite .suite-banner.success { border-color:var(--ui-line-gold-strong); background:var(--ui-surface-2); color:var(--ui-accent); }
+.clubhouse-crm.crm-integrated .clubhouse-suite .suite-status { color:var(--ui-accent); background:var(--ui-surface-2); }
+.clubhouse-crm.crm-integrated .clubhouse-suite .suite-status.muted { color:var(--ui-text-2); background:var(--ui-surface-2); }
+.clubhouse-crm.crm-integrated .clubhouse-suite .suite-status.alert { color:var(--ui-warning); background:var(--ui-surface-2); }
+.clubhouse-crm.crm-integrated .clubhouse-suite :is(.suite-table-wrap,.suite-column,.suite-opportunity,.suite-record,.suite-empty) { border-color:var(--ui-border); }
+.clubhouse-crm.crm-integrated .clubhouse-suite .suite-table th { background:var(--ui-surface-2); color:var(--ui-text-2); }
+.clubhouse-crm.crm-integrated .clubhouse-suite :is(.suite-table th,.suite-table td,.suite-step) { border-bottom-color:var(--ui-border); }
+.clubhouse-crm.crm-integrated .clubhouse-suite :is(.suite-column,.suite-record) { background:var(--ui-surface-2); color:var(--ui-text); }
+.clubhouse-crm.crm-integrated .clubhouse-suite .suite-record strong { color:var(--ui-text); }
+.clubhouse-crm.crm-integrated .clubhouse-suite .suite-record p { color:var(--ui-text-2); }
+.clubhouse-crm.crm-integrated .clubhouse-suite .suite-opportunity { background:var(--ui-surface-1); }
+.clubhouse-crm.crm-integrated .clubhouse-suite .suite-skeleton { background:linear-gradient(90deg,var(--ui-surface-2) 25%,var(--ui-surface-2) 42%,var(--ui-surface-2) 64%); background-size:300% 100%; }
+.clubhouse-crm.crm-integrated .clubhouse-suite .suite-inline-code { color:var(--ui-accent); }
+.clubhouse-crm.crm-integrated .clubhouse-suite .suite-divider { border-top-color:var(--ui-border); }
+.clubhouse-crm.crm-integrated .clubhouse-suite .suite-btn:disabled { opacity:1; background:var(--ui-surface-2); color:var(--ui-text-2); border-color:var(--ui-border); }
 .clubhouse-crm.crm-integrated .clubhouse-suite .suite-field input::placeholder,
 .clubhouse-crm.crm-integrated .clubhouse-suite .suite-field textarea::placeholder,
-.clubhouse-crm.crm-integrated .clubhouse-suite .suite-search::placeholder { color:#8b968f; }
+.clubhouse-crm.crm-integrated .clubhouse-suite .suite-search::placeholder { color:var(--ui-text-2); }
+
+
+/* Approved interface: the colours above follow the portal theme tokens.
+   Scoped to the integrated root so the legacy CRM palette is unchanged. */
+.clubhouse-crm.crm-integrated .clubhouse-suite {
+  --suite-bg: var(--ui-canvas);
+  --suite-panel: var(--ui-surface-1);
+  --suite-raised: var(--ui-surface-1);
+  --suite-line: rgb(var(--ui-gold-rgb) / 0.16);
+  --suite-gold: var(--ui-accent);
+  --suite-cream: var(--ui-text);
+  --suite-muted: var(--ui-text-2);
+  --suite-danger: var(--ui-danger-text);
+}
+.clubhouse-crm.crm-integrated .suite-field input,.clubhouse-crm.crm-integrated .suite-field select,.clubhouse-crm.crm-integrated .suite-field textarea,.clubhouse-crm.crm-integrated .suite-search { border:1px solid rgb(var(--ui-gold-rgb) / 0.2); background:var(--ui-canvas);
+}
+.clubhouse-crm.crm-integrated .suite-field-check input { accent-color:var(--ui-accent); }
+.clubhouse-crm.crm-integrated .suite-field input::placeholder,.clubhouse-crm.crm-integrated .suite-field textarea::placeholder,.clubhouse-crm.crm-integrated .suite-search::placeholder { color:var(--ui-text-3); }
+.clubhouse-crm.crm-integrated .suite-btn { background:var(--ui-surface-2); }
+.clubhouse-crm.crm-integrated .suite-btn:hover:not(:disabled) { border-color:rgb(var(--ui-gold-rgb) / 0.48); background:var(--ui-surface-2); }
+.clubhouse-crm.crm-integrated .suite-btn.primary { color:var(--ui-on-accent); }
+.clubhouse-crm.crm-integrated .suite-banner { border:1px solid rgb(var(--ui-gold-rgb) / 0.24); background:rgb(var(--ui-gold-rgb) / 0.055); color:var(--ui-accent); }
+.clubhouse-crm.crm-integrated .suite-banner.error { border-color:color-mix(in srgb, var(--ui-danger) 40%, transparent); color:var(--ui-danger-text); background:color-mix(in srgb, var(--ui-danger) 12%, transparent); }
+.clubhouse-crm.crm-integrated .suite-banner.success { border-color:color-mix(in srgb, var(--ui-success) 35%, transparent); color:var(--ui-success); }
+.clubhouse-crm.crm-integrated .suite-status { background:rgb(var(--ui-gold-rgb) / 0.1); }
+.clubhouse-crm.crm-integrated .suite-status.muted { color:var(--ui-text-2); background:rgb(var(--ui-gold-rgb) / 0.056); }
+.clubhouse-crm.crm-integrated .suite-status.alert { color:var(--ui-warning); background:color-mix(in srgb, var(--ui-warning) 13%, transparent); }
+.clubhouse-crm.crm-integrated .suite-table-wrap { border:1px solid rgb(var(--ui-gold-rgb) / 0.1); }
+.clubhouse-crm.crm-integrated .suite-table th { background:var(--ui-canvas); }
+.clubhouse-crm.crm-integrated .suite-table th,.clubhouse-crm.crm-integrated .suite-table td { border-bottom:1px solid rgb(var(--ui-gold-rgb) / 0.09); }
+.clubhouse-crm.crm-integrated .suite-column { background:rgb(var(--ui-canvas-rgb) / 0.35); border:1px solid rgb(var(--ui-gold-rgb) / 0.1); }
+.clubhouse-crm.crm-integrated .suite-opportunity { border:1px solid rgb(var(--ui-gold-rgb) / 0.12); background:var(--ui-surface-1); }
+.clubhouse-crm.crm-integrated .suite-step { border-bottom:1px solid rgb(var(--ui-gold-rgb) / 0.1); }
+.clubhouse-crm.crm-integrated .suite-record { background:rgb(var(--ui-canvas-rgb) / 0.34); border:1px solid rgb(var(--ui-gold-rgb) / 0.1); }
+.clubhouse-crm.crm-integrated .suite-empty { border:1px dashed rgb(var(--ui-gold-rgb) / 0.2); }
+.clubhouse-crm.crm-integrated .suite-skeleton { background:linear-gradient(90deg,var(--ui-surface-1) 25%,var(--ui-surface-1) 42%,var(--ui-surface-1) 64%); }
+.clubhouse-crm.crm-integrated .suite-inline-code { color:var(--ui-accent); }
+.clubhouse-crm.crm-integrated .suite-divider { border-top:1px solid rgb(var(--ui-gold-rgb) / 0.12); }
+/* Loading placeholders: the approved interface uses the shared portal loader
+   and skeletons; the legacy interface keeps its original shimmer blocks. */
+.clubhouse-crm:not(.crm-integrated) .crm-approved-only{display:none!important}
+.clubhouse-crm.crm-integrated .crm-legacy-only{display:none!important}

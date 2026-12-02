@@ -1,9 +1,9 @@
 'use client';
 
-import { Spinner } from '@/components/training/ui';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { brand, fonts, withAlpha } from '@/lib/ownerBrandTokens';
+import { Button, Card, Input, Table, Td, Th, Tr } from '@/components/ui';
+import { HQPageHeader } from '@/components/hq/HQPageHeader';
 import { Settings, Globe, Percent, CheckCircle2, Save } from 'lucide-react';
 
 interface Tenant {
@@ -23,40 +23,24 @@ interface Props {
   tenants: Tenant[];
 }
 
-const inputStyle: React.CSSProperties = {
-  width: '100%', padding: '9px 12px', borderRadius: 7,
-  border: `1px solid ${brand.border}`, background: brand.surfaceAlt,
-  fontSize: 13, color: brand.text, outline: 'none', boxSizing: 'border-box',
-};
-
-const labelStyle: React.CSSProperties = {
-  display: 'block', fontSize: 11, fontWeight: 700,
-  color: brand.textMuted, marginBottom: 4, textTransform: 'uppercase', letterSpacing: 0.8,
-};
-
 function SectionCard({ title, icon: Icon, children }: {
   title: string;
   icon: React.ElementType;
   children: React.ReactNode;
 }) {
   return (
-    <div style={{
-      background: brand.surface, borderRadius: 12, border: `1px solid ${brand.border}`,
-      marginBottom: 20, overflow: 'hidden',
-    }}>
-      <div style={{
-        padding: '16px 20px', borderBottom: `1px solid ${brand.border}`,
-        display: 'flex', alignItems: 'center', gap: 8,
-      }}>
-        <Icon size={16} color={brand.goldDeep} />
-        <span style={{ fontSize: 14, fontWeight: 700, color: brand.text, fontFamily: fonts.display }}>
-          {title}
-        </span>
+    <Card padding="none" className="mb-5 overflow-hidden">
+      <div className="flex items-center gap-2 border-b px-5 py-4" style={{ borderColor: 'var(--ui-line)' }}>
+        <Icon size={16} style={{ color: 'var(--ui-accent)' }} />
+        <h2 className="m-0 font-display text-sm" style={{ color: 'var(--ui-text)', fontWeight: 500 }}>{title}</h2>
       </div>
-      <div style={{ padding: 24 }}>{children}</div>
-    </div>
+      <div className="p-6">{children}</div>
+    </Card>
   );
 }
+
+const errorBoxClass = 'rounded-lg px-3.5 py-2.5 text-[13px]';
+const errorBoxStyle: React.CSSProperties = { background: 'var(--ui-danger-bg)', color: 'var(--ui-danger-text)' };
 
 export function HQSettingsContent({ settings, tenants }: Props) {
   const router = useRouter();
@@ -133,71 +117,40 @@ export function HQSettingsContent({ settings, tenants }: Props) {
 
   return (
     <div style={{ padding: 28, maxWidth: 780 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 8 }}>
-        <Settings size={22} color={brand.goldDeep} />
-        <h1 style={{ fontFamily: fonts.display, fontSize: 26, fontWeight: 800, color: brand.text, margin: 0, letterSpacing: 0.5 }}>
-          Settings
-        </h1>
-      </div>
-      <p style={{ color: brand.textMuted, fontSize: 14, marginBottom: 32 }}>
-        Global HQ configuration for the Clubhouse by Infinite Hitting network.
-      </p>
+      <HQPageHeader
+        title="Settings"
+        icon={<Settings size={22} />}
+        subtitle="Global HQ configuration for the Clubhouse by Infinite Hitting network."
+      />
 
       {/* Network Branding */}
       <SectionCard title="Network Branding" icon={Globe}>
-        <form onSubmit={saveBranding}>
-          <div style={{ marginBottom: 16 }}>
-            <label style={labelStyle}>Network Logo URL</label>
-            <input
-              style={inputStyle}
-              type="url"
-              placeholder="https://example.com/logo.png"
-              value={branding.networkLogoUrl}
-              onChange={e => setBranding(prev => ({ ...prev, networkLogoUrl: e.target.value }))}
-            />
-            <div style={{ fontSize: 11, color: brand.textMuted, marginTop: 4 }}>
-              Full URL to the network-wide logo image (PNG or SVG, recommended 200×60px).
-            </div>
-          </div>
+        <form onSubmit={saveBranding} className="grid gap-4">
+          <Input
+            id="hq-network-logo"
+            label="Network Logo URL"
+            type="url"
+            placeholder="https://example.com/logo.png"
+            helper="Full URL to the network-wide logo image (PNG or SVG, recommended 200×60px)."
+            value={branding.networkLogoUrl}
+            onChange={e => setBranding(prev => ({ ...prev, networkLogoUrl: e.target.value }))}
+          />
+          <Input
+            id="hq-network-favicon"
+            label="Network Favicon URL"
+            type="url"
+            placeholder="https://example.com/favicon.ico"
+            helper="Full URL to the favicon (ICO or PNG, 32×32px)."
+            value={branding.networkFaviconUrl}
+            onChange={e => setBranding(prev => ({ ...prev, networkFaviconUrl: e.target.value }))}
+          />
 
-          <div style={{ marginBottom: 20 }}>
-            <label style={labelStyle}>Network Favicon URL</label>
-            <input
-              style={inputStyle}
-              type="url"
-              placeholder="https://example.com/favicon.ico"
-              value={branding.networkFaviconUrl}
-              onChange={e => setBranding(prev => ({ ...prev, networkFaviconUrl: e.target.value }))}
-            />
-            <div style={{ fontSize: 11, color: brand.textMuted, marginTop: 4 }}>
-              Full URL to the favicon (ICO or PNG, 32×32px).
-            </div>
-          </div>
+          {brandingError && <div role="alert" className={errorBoxClass} style={errorBoxStyle}>{brandingError}</div>}
 
-          {brandingError && (
-            <div style={{ padding: '10px 14px', borderRadius: 8, background: brand.dangerBg, color: brand.danger, fontSize: 13, marginBottom: 16 }}>
-              {brandingError}
-            </div>
-          )}
-
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-            <button
-              type="submit"
-              disabled={brandingSaving}
-              style={{
-                display: 'flex', alignItems: 'center', gap: 6,
-                padding: '9px 20px', borderRadius: 8, border: 'none',
-                background: brand.gold, color: brand.darker,
-                fontSize: 13, fontWeight: 700,
-                cursor: brandingSaving ? 'not-allowed' : 'pointer',
-                opacity: brandingSaving ? 0.7 : 1,
-              }}
-            >
-              {brandingSaving ? <Spinner size={13} /> : <Save size={13} />}
-              Save Branding
-            </button>
+          <div className="flex items-center gap-3">
+            <Button type="submit" loading={brandingSaving} icon={<Save size={13} />}>Save Branding</Button>
             {brandingSaved && (
-              <span style={{ display: 'flex', alignItems: 'center', gap: 4, color: brand.success, fontSize: 13, fontWeight: 600 }}>
+              <span role="status" className="flex items-center gap-1 text-[13px] font-semibold" style={{ color: 'var(--ui-success)' }}>
                 <CheckCircle2 size={14} /> Saved
               </span>
             )}
@@ -207,36 +160,30 @@ export function HQSettingsContent({ settings, tenants }: Props) {
 
       {/* Royalty Rates */}
       <SectionCard title="Royalty Rates per Franchise" icon={Percent}>
-        <p style={{ fontSize: 13, color: brand.textMuted, margin: '0 0 20px' }}>
+        <p className="m-0 mb-5 text-[13px]" style={{ color: 'var(--ui-text-2)' }}>
           Set the royalty rate (%) applied to each franchise&apos;s transaction volume. Changes take effect on the next billing cycle.
         </p>
 
         {tenants.length === 0 ? (
-          <p style={{ color: brand.textMuted, fontSize: 13 }}>No franchises found.</p>
+          <p className="text-[13px]" style={{ color: 'var(--ui-text-2)' }}>No franchises found.</p>
         ) : (
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+          <Table caption="Royalty rates per franchise">
             <thead>
-              <tr style={{ borderBottom: `1px solid ${brand.border}` }}>
-                {['Franchise', 'Slug', 'Royalty Rate', ''].map(h => (
-                  <th key={h} style={{
-                    padding: '8px 12px', textAlign: 'left',
-                    fontSize: 11, fontWeight: 700, color: brand.textMuted,
-                    letterSpacing: 0.8, textTransform: 'uppercase', fontFamily: fonts.display,
-                  }}>
-                    {h}
-                  </th>
-                ))}
+              <tr>
+                {['Franchise', 'Slug', 'Royalty Rate'].map(h => <Th key={h}>{h}</Th>)}
+                <Th><span className="sr-only">Actions</span></Th>
               </tr>
             </thead>
             <tbody>
-              {tenants.map((t, i) => (
-                <tr key={t.id} style={{ borderBottom: i < tenants.length - 1 ? `1px solid ${brand.border}` : 'none' }}>
-                  <td style={{ padding: '10px 12px', fontWeight: 600, color: brand.text }}>{t.name}</td>
-                  <td style={{ padding: '10px 12px', color: brand.textMuted, fontSize: 12 }}>{t.slug}</td>
-                  <td style={{ padding: '10px 12px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              {tenants.map(t => (
+                <Tr key={t.id}>
+                  <Td className="font-semibold" style={{ color: 'var(--ui-text)' }}>{t.name}</Td>
+                  <Td className="text-xs" style={{ color: 'var(--ui-text-2)' }}>{t.slug}</Td>
+                  <Td>
+                    <div className="flex items-center gap-1.5">
                       <input
-                        style={{ ...inputStyle, width: 80, textAlign: 'right' }}
+                        className="ui-input w-20 text-right"
+                        aria-label={`Royalty rate for ${t.name}`}
                         type="number"
                         min="0"
                         max="100"
@@ -244,38 +191,26 @@ export function HQSettingsContent({ settings, tenants }: Props) {
                         value={royaltyRates[t.id] ?? '2.50'}
                         onChange={e => setRoyaltyRates(prev => ({ ...prev, [t.id]: e.target.value }))}
                       />
-                      <span style={{ fontSize: 13, color: brand.textMuted }}>%</span>
+                      <span className="text-[13px]" style={{ color: 'var(--ui-text-2)' }}>%</span>
                     </div>
                     {royaltyError[t.id] && (
-                      <div style={{ fontSize: 11, color: brand.danger, marginTop: 4 }}>{royaltyError[t.id]}</div>
+                      <div className="ui-error mt-1" role="alert">{royaltyError[t.id]}</div>
                     )}
-                  </td>
-                  <td style={{ padding: '10px 12px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <button
-                        onClick={() => saveRoyalty(t.id)}
-                        disabled={royaltySaving === t.id}
-                        style={{
-                          display: 'flex', alignItems: 'center', gap: 4,
-                          padding: '6px 14px', borderRadius: 7, border: 'none',
-                          background: withAlpha(brand.goldDeep, '22'), color: brand.goldDeep,
-                          fontSize: 12, fontWeight: 700,
-                          cursor: royaltySaving === t.id ? 'not-allowed' : 'pointer',
-                          opacity: royaltySaving === t.id ? 0.6 : 1,
-                        }}
-                      >
-                        {royaltySaving === t.id ? <Spinner size={11} /> : <Save size={11} />}
+                  </Td>
+                  <Td>
+                    <div className="flex items-center gap-2">
+                      <Button size="sm" variant="secondary" loading={royaltySaving === t.id} icon={<Save size={11} />} onClick={() => saveRoyalty(t.id)}>
                         Save
-                      </button>
+                      </Button>
                       {royaltySaved === t.id && (
-                        <CheckCircle2 size={14} color={brand.success} />
+                        <CheckCircle2 size={14} aria-label="Saved" style={{ color: 'var(--ui-success)' }} />
                       )}
                     </div>
-                  </td>
-                </tr>
+                  </Td>
+                </Tr>
               ))}
             </tbody>
-          </table>
+          </Table>
         )}
       </SectionCard>
     </div>

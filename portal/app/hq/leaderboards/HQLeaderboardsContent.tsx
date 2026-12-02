@@ -1,5 +1,6 @@
 'use client';
 
+import { HQPageHeader } from '@/components/hq/HQPageHeader';
 import { useState, type ElementType } from 'react';
 import { brand, fonts, withAlpha } from '@/lib/ownerBrandTokens';
 import { TrendingUp, Users, DollarSign, Star, CheckSquare, MessageSquare } from 'lucide-react';
@@ -71,14 +72,7 @@ export function HQLeaderboardsContent() {
   return (
     <div style={{ padding: 28, maxWidth: 1200 }}>
       {/* Header */}
-      <div style={{ marginBottom: 24 }}>
-        <h1 style={{ fontFamily: fonts.display, fontSize: 26, fontWeight: 800, color: brand.text, margin: '0 0 4px' }}>
-          Network Leaderboards
-        </h1>
-        <p style={{ color: brand.textMuted, fontSize: 13, margin: 0 }}>
-          {LOCATIONS.length} locations ranked by performance metric
-        </p>
-      </div>
+      <HQPageHeader title="Network Leaderboards" subtitle={`${LOCATIONS.length} locations ranked by performance metric`} />
 
       {/* KPI summary row */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 14, marginBottom: 28 }}>

@@ -31,11 +31,31 @@ function rootStyle(sheets, classes) {
   }
   function resolved(property, depth = 0) {
     assert.ok(depth < 10, 'No cyclic theme variables');
-    return winners.get(property)?.value.replace(/var\((--[\w-]+)\)/g, (_, name) => resolved(name, depth + 1));
+    // Portal --ui-* tokens are not declared on the CRM root; keep them as
+    // references so they can be checked against each theme below.
+    return winners.get(property)?.value.replace(/var\((--[\w-]+)\)/g, (ref, name) => winners.has(name) ? resolved(name, depth + 1) : ref);
   }
   return resolved;
 }
+// Portal theme tokens: the approved CRM resolves var(--ui-*) against the
+// dark (default) and light token blocks in app/theme.css.
+function themeTokens(selector) {
+  const root = postcss.parse(fs.readFileSync(path.join(__dirname, '../app/theme.css'), 'utf8'));
+  const tokens = {};
+  root.nodes.filter(n => n.type === 'rule' && n.selectors.includes(selector))
+    .forEach(rule => rule.walkDecls(d => { if (d.prop.startsWith('--')) tokens[d.prop] = d.value; }));
+  return tokens;
+}
+const THEMES = { dark: themeTokens('[data-theme="dark"]'), light: themeTokens('[data-theme="light"]') };
+function resolveTheme(value, tokens, depth = 0) {
+  assert.ok(depth < 10, 'No cyclic theme tokens');
+  return value.replace(/var\((--[\w-]+)\)/g, (_, name) => {
+    assert.ok(tokens[name], `Theme token ${name} exists`);
+    return resolveTheme(tokens[name], tokens, depth + 1);
+  }).trim();
+}
 function luminance(hex) {
+  assert.match(hex, /^#[0-9a-f]{6}$/i, `Opaque colour expected, got ${hex}`);
   const rgb = hex.slice(1).match(/../g).map(v => parseInt(v, 16) / 255)
     .map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4);
   return .2126 * rgb[0] + .7152 * rgb[1] + .0722 * rgb[2];
@@ -48,16 +68,21 @@ for (const [label, sheets] of [
   ['legacy stylesheet last', [css('experience.css'), css('crm.css')]],
   ['experience stylesheet last', [css('crm.css'), css('experience.css')]],
 ]) {
-  test(`staging theme stays light and readable with ${label}`, () => {
+  test(`approved theme follows portal tokens and stays readable with ${label}`, () => {
     const style = rootStyle(sheets, ['clubhouse-crm', 'crm-integrated']);
-    assert.equal(style('background'), '#f5f7f4');
-    assert.equal(style('color'), '#252f2c');
-    assert.equal(style('--crm-cream'), '#252f2c');
-    assert.equal(style('--crm-panel'), '#fff');
-    assert.equal(style('color-scheme'), 'light');
-    assert.ok(contrast(style('color'), '#ffffff') >= 4.5);
-    assert.ok(contrast(style('--cx-muted'), '#ffffff') >= 4.5);
-    assert.ok(contrast(style('--cx-ink'), '#edf5ef') >= 4.5);
+    assert.equal(style('background'), 'var(--ui-canvas)');
+    assert.equal(style('color'), 'var(--ui-text)');
+    assert.equal(style('--crm-cream'), 'var(--ui-text)');
+    assert.equal(style('--crm-panel'), 'var(--ui-surface-1)');
+    assert.equal(style('color-scheme'), undefined, 'Theme colour scheme is inherited from the portal');
+    for (const [theme, tokens] of Object.entries(THEMES)) {
+      const t = value => resolveTheme(value, tokens);
+      for (const surface of ['--ui-canvas', '--ui-surface-1', '--ui-surface-2']) {
+        assert.ok(contrast(t(style('color')), t(`var(${surface})`)) >= 4.5, `${theme}: text on ${surface}`);
+        assert.ok(contrast(t(style('--cx-muted')), t(`var(${surface})`)) >= 4.5, `${theme}: muted text on ${surface}`);
+      }
+      assert.ok(contrast(t(style('--cx-ink')), t(style('--crm-panel'))) >= 4.5, `${theme}: ink on panel`);
+    }
   });
 }
 test('the production legacy CRM retains its original dark theme', () => {
@@ -80,12 +105,15 @@ test('contact names and message bodies have their own explicit readable foregrou
       if (!required.has(selector)) continue;
       const color = rule.nodes.find(n => n.type === 'decl' && n.prop === 'color');
       if (color) {
-        assert.equal(color.value, '#252f2c');
+        assert.equal(color.value, 'var(--ui-text)');
         required.set(selector, true);
       }
     }
   });
   for (const [selector, explicit] of required) assert.ok(explicit, `Explicit name/body foreground required: ${selector}`);
-  assert.ok(contrast('#252f2c', '#ffffff') >= 7);
-  assert.ok(contrast('#252f2c', '#edf5ef') >= 7);
+  for (const [theme, tokens] of Object.entries(THEMES)) {
+    for (const surface of ['--ui-surface-1', '--ui-surface-2']) {
+      assert.ok(contrast(resolveTheme('var(--ui-text)', tokens), resolveTheme(`var(${surface})`, tokens)) >= 7, `${theme}: names on ${surface}`);
+    }
+  }
 });

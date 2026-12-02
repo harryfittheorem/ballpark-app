@@ -123,9 +123,9 @@ const deptColor = (dept: CallNote['dept']) => {
 };
 
 const statusBadge = (status: 'Open' | 'Done' | 'Overdue') => {
-  if (status === 'Done')    return { bg: '#dcfce7', color: '#166534', label: '✅ Done' };
-  if (status === 'Overdue') return { bg: '#fee2e2', color: '#991b1b', label: '⚠️ Overdue' };
-  return { bg: '#f1f5f9', color: '#475569', label: 'Open' };
+  if (status === 'Done')    return { bg: brand.successBg, color: brand.success, label: '✅ Done' };
+  if (status === 'Overdue') return { bg: brand.dangerBg, color: 'var(--ui-danger-text)', label: '⚠️ Overdue' };
+  return { bg: 'var(--ui-raised)', color: brand.textMuted, label: 'Open' };
 };
 
 export function HQOwnersContent() {
@@ -160,8 +160,8 @@ export function HQOwnersContent() {
             <div style={{ marginTop: 6, display: 'flex', alignItems: 'center', gap: 6 }}>
               <span style={{
                 fontSize: 10, fontWeight: 700, padding: '1px 7px', borderRadius: 10,
-                background: o.status === 'At Risk' ? '#fee2e2' : o.status === 'New' ? '#eff6ff' : '#dcfce7',
-                color: o.status === 'At Risk' ? '#991b1b' : o.status === 'New' ? '#1e40af' : '#166534',
+                background: o.status === 'At Risk' ? brand.dangerBg : o.status === 'New' ? brand.infoBg : brand.successBg,
+                color: o.status === 'At Risk' ? 'var(--ui-danger-text)' : o.status === 'New' ? brand.info : brand.success,
               }}>{o.status}</span>
               <span style={{ fontSize: 11, color: brand.textMuted }}>${(o.mrr / 1000).toFixed(0)}k MRR</span>
             </div>
@@ -186,8 +186,8 @@ export function HQOwnersContent() {
           </div>
           <span style={{
             fontSize: 12, fontWeight: 700, padding: '4px 12px', borderRadius: 12,
-            background: selected.status === 'At Risk' ? '#fee2e2' : '#dcfce7',
-            color: selected.status === 'At Risk' ? '#991b1b' : '#166534',
+            background: selected.status === 'At Risk' ? brand.dangerBg : brand.successBg,
+            color: selected.status === 'At Risk' ? 'var(--ui-danger-text)' : brand.success,
           }}>{selected.status}</span>
         </div>
 
@@ -261,7 +261,7 @@ export function HQOwnersContent() {
           >
             <div style={{ fontFamily: fonts.display, fontWeight: 700, fontSize: 14, color: brand.text, display: 'flex', alignItems: 'center', gap: 8 }}>
               <CheckSquare size={14} color={brand.goldDeep} /> Action Tracking
-              {selected.actions.some(a => a.status === 'Overdue') && <span style={{ fontSize: 10, fontWeight: 700, padding: '1px 7px', borderRadius: 10, background: '#fee2e2', color: '#991b1b' }}>Overdue</span>}
+              {selected.actions.some(a => a.status === 'Overdue') && <span style={{ fontSize: 10, fontWeight: 700, padding: '1px 7px', borderRadius: 10, background: brand.dangerBg, color: 'var(--ui-danger-text)' }}>Overdue</span>}
             </div>
             {expandActions ? <ChevronUp size={16} color={brand.textMuted} /> : <ChevronDown size={16} color={brand.textMuted} />}
           </button>

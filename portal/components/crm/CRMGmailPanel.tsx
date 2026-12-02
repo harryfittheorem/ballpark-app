@@ -1,5 +1,6 @@
 "use client";
 
+import { Loader } from "@/components/ui/Loader";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { GmailAttempt, GmailLink, GmailMessage, GmailStatus } from "../../lib/crm/gmail-types";
 import "./gmail.css";
@@ -276,7 +277,8 @@ export default function CRMGmailPanel({ locationId, preview }: Props) {
 
   if (loading && !data && !loadError && !managerOnly) {
     return <section className="crm-gmail-panel crm-card" aria-label="Loading Gmail rehearsal">
-      <div className="crm-gmail-skeleton"><i /><i /><i /></div>
+      <div className="crm-gmail-skeleton crm-legacy-only"><i /><i /><i /></div>
+      <div className="crm-gmail-body crm-approved-only"><Loader label="Loading Gmail" /></div>
     </section>;
   }
 
