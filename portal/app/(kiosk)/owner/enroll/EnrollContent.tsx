@@ -32,14 +32,13 @@ const SignatureCanvas = dynamic(
   { ssr: false },
 );
 
-// Dynamically import Stripe Elements (requires browser env)
-import { loadStripe } from '@stripe/stripe-js';
-import {
-  Elements,
-  PaymentElement,
-  useStripe,
-  useElements,
-} from '@stripe/react-stripe-js';
+// Stripe Elements and the payment form load only when the payment step opens.
+import type { Stripe } from '@stripe/stripe-js';
+import type { EnrollFormData } from './KioskStripePayment';
+const KioskStripePayment = dynamic(() => import('./KioskStripePayment').then(m => m.KioskStripePayment), {
+  ssr: false,
+  loading: () => <GlassInlineLoading label="Loading secure payment" />,
+});
 
 // ── Types ──────────────────────────────────────────────────────────────────
 
@@ -64,17 +63,7 @@ type Props = {
 
 type Step = 1 | 2 | 3 | 4 | 5; // 5 = confirmation
 
-type FormData = {
-  parentFirstName: string;
-  parentLastName: string;
-  parentEmail: string;
-  parentPhone: string;
-  kidFirstName: string;
-  kidLastName: string;
-  ageGroup: string;
-  planId: string;
-  locationId: string;
-};
+type FormData = EnrollFormData;
 
 // ── Styles ─────────────────────────────────────────────────────────────────
 
@@ -532,224 +521,6 @@ function Step3({
   );
 }
 
-// ── Step 4 inner: Stripe PaymentElement ───────────────────────────────────
-
-function PaymentForm({
-  form,
-  plans,
-  clientSecret,
-  intentType,
-  connectedAccountId,
-  enrollmentIds,
-  splitDepositCents,
-  splitDueDate,
-  deferredChargeDate,
-  deferredAmountCents,
-  onSuccess,
-  onBack,
-}: {
-  form: FormData;
-  plans: MembershipPlan[];
-  clientSecret: string;
-  intentType: 'setup' | 'payment';
-  connectedAccountId: string | null;
-  enrollmentIds: { familyId: string; kidId: string; membershipId: string } | null;
-  splitDepositCents: number | null;
-  splitDueDate: string | null;
-  deferredChargeDate: string | null;
-  deferredAmountCents: number | null;
-  onSuccess: (deferred?: { chargeDate: string; amountCents: number }) => void;
-  onBack: () => void;
-}) {
-  const stripe = useStripe();
-  const elements = useElements();
-  const [submitting, setSubmitting] = useState(false);
-  const [paymentError, setPaymentError] = useState<string | null>(null);
-
-  const selectedPlan = plans.find(p => p.id === form.planId);
-  const isSplit = splitDepositCents != null && splitDueDate != null;
-  const splitBalance = isSplit && selectedPlan ? selectedPlan.amount_cents - splitDepositCents! : null;
-  const isDeferred = deferredChargeDate != null && deferredAmountCents != null;
-
-  const handleConfirm = async () => {
-    if (!stripe || !elements || !enrollmentIds) return;
-    setSubmitting(true);
-    setPaymentError(null);
-
-    const { error: submitErr } = await elements.submit();
-    if (submitErr) {
-      setPaymentError(submitErr.message ?? 'Payment error');
-      setSubmitting(false);
-      return;
-    }
-
-    // Confirm the intent — EFT uses SetupIntent, OTC uses PaymentIntent
-    let stripeIntentId: string | undefined;
-
-    if (intentType === 'payment') {
-      const { error: confirmErr, paymentIntent } = await stripe.confirmPayment({
-        elements,
-        confirmParams: { return_url: window.location.href },
-        redirect: 'if_required',
-      });
-      if (confirmErr) {
-        setPaymentError(confirmErr.message ?? 'Payment failed');
-        setSubmitting(false);
-        return;
-      }
-      if (!paymentIntent?.id || paymentIntent.status !== 'succeeded') {
-        setPaymentError('Payment did not complete. Please try again.');
-        setSubmitting(false);
-        return;
-      }
-      stripeIntentId = paymentIntent.id;
-    } else {
-      const { error: confirmErr, setupIntent } = await stripe.confirmSetup({
-        elements,
-        confirmParams: { return_url: window.location.href },
-        redirect: 'if_required',
-      });
-      if (confirmErr) {
-        setPaymentError(confirmErr.message ?? 'Payment authorisation failed');
-        setSubmitting(false);
-        return;
-      }
-      if (!setupIntent?.id) {
-        setPaymentError('Payment authorisation incomplete. Please try again.');
-        setSubmitting(false);
-        return;
-      }
-      stripeIntentId = setupIntent.id;
-    }
-
-    // Attach payment method to family + activate membership
-    const attachRes = await fetch('/api/owner/enroll/attach-payment', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        family_id: enrollmentIds.familyId,
-        membership_id: enrollmentIds.membershipId,
-        stripe_intent_id: stripeIntentId,
-        intent_type: intentType,
-        plan_type: selectedPlan?.plan_type ?? 'eft',
-        connected_account_id: connectedAccountId,
-        ...(isSplit ? { split_deposit_cents: splitDepositCents, split_due_date: splitDueDate } : {}),
-        ...(isDeferred ? { deferred_charge_date: deferredChargeDate } : {}),
-      }),
-    });
-
-    const attachData = await attachRes.json().catch(() => ({})) as { ok?: boolean; activated?: boolean; error?: string };
-
-    if (!attachRes.ok) {
-      setPaymentError(attachData.error ?? 'Failed to activate membership. Please contact support.');
-      setSubmitting(false);
-      return;
-    }
-
-    if (!attachData.activated) {
-      setPaymentError('Membership activation did not complete. Please contact support.');
-      setSubmitting(false);
-      return;
-    }
-
-    onSuccess(
-      isDeferred && deferredChargeDate && deferredAmountCents
-        ? { chargeDate: deferredChargeDate, amountCents: deferredAmountCents }
-        : undefined
-    );
-  };
-
-  const chargeAmount = isSplit ? splitDepositCents! : (selectedPlan?.amount_cents ?? 0);
-
-  return (
-    <div>
-      {selectedPlan && (
-        <div style={{
-          background: `${withAlpha(brand.gold, '14')}`, border: `1px solid ${brand.goldDeep}`,
-          borderRadius: 8, padding: '12px 16px', marginBottom: (isSplit || isDeferred) ? 8 : 20,
-          display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-        }}>
-          <div>
-            <div style={{ fontSize: 13, fontWeight: 700, color: brand.gold }}>{selectedPlan.name}</div>
-            <div style={{ fontSize: 11, color: brand.textMuted, marginTop: 2 }}>
-              {isDeferred
-                ? 'Card saved now — charge on future date'
-                : isSplit
-                ? 'Split payment — deposit due today'
-                : selectedPlan.plan_type === 'eft'
-                ? 'Monthly EFT autopay'
-                : 'One-time payment'}
-            </div>
-          </div>
-          <div style={{ fontFamily: fonts.display, fontSize: 20, fontWeight: 700, color: brand.gold }}>
-            {isDeferred ? 'Card only' : `$${(chargeAmount / 100).toFixed(2)}`}
-          </div>
-        </div>
-      )}
-
-      {isDeferred && deferredAmountCents != null && deferredChargeDate && (
-        <div style={{
-          background: brand.surface, border: `1px solid ${brand.goldDeep}`,
-          borderRadius: 8, padding: '10px 16px', marginBottom: 20,
-          display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-        }}>
-          <div style={{ fontSize: 12, color: brand.textMuted }}>
-            Full charge on <strong style={{ color: brand.gold }}>{deferredChargeDate}</strong>
-          </div>
-          <div style={{ fontFamily: fonts.display, fontSize: 16, fontWeight: 700, color: brand.gold }}>
-            ${(deferredAmountCents / 100).toFixed(2)}
-          </div>
-        </div>
-      )}
-
-      {isSplit && splitBalance != null && splitDueDate && (
-        <div style={{
-          background: brand.surface, border: `1px solid ${brand.border}`,
-          borderRadius: 8, padding: '10px 16px', marginBottom: 20,
-          display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-        }}>
-          <div style={{ fontSize: 12, color: brand.textMuted }}>
-            Balance due <strong style={{ color: brand.text }}>{splitDueDate}</strong>
-          </div>
-          <div style={{ fontFamily: fonts.display, fontSize: 16, fontWeight: 700, color: brand.textMuted }}>
-            ${(splitBalance / 100).toFixed(2)}
-          </div>
-        </div>
-      )}
-
-      <div style={{ marginBottom: 20 }}>
-        <PaymentElement options={{ layout: 'tabs' }} />
-      </div>
-
-      {paymentError && (
-        <div style={{ padding: '10px 14px', background: brand.dangerBg, borderRadius: 8, color: brand.danger, fontSize: 13, marginBottom: 16 }}>
-          {paymentError}
-        </div>
-      )}
-
-      <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-        <OButton variant="secondary" icon={ChevronLeft} onClick={onBack} disabled={submitting}>Back</OButton>
-        <OButton
-          variant="gold"
-          icon={CreditCard}
-          onClick={handleConfirm}
-          disabled={!stripe || !elements || submitting || !enrollmentIds}
-        >
-          {submitting
-            ? 'Processing…'
-            : isDeferred
-            ? 'Save Card & Schedule Charge'
-            : selectedPlan?.plan_type === 'eft'
-            ? 'Authorize & Activate'
-            : isSplit
-            ? `Pay $${(chargeAmount / 100).toFixed(2)} Deposit`
-            : 'Pay & Activate'}
-        </OButton>
-      </div>
-    </div>
-  );
-}
-
 // ── Step 4: Payment ────────────────────────────────────────────────────────
 // OTC plans have a "configure" phase first (split toggle) before the Stripe form.
 // EFT plans skip straight to the Stripe form (intent created on mount).
@@ -784,7 +555,7 @@ function Step4({
 
   // ── Stripe state (loaded after config is confirmed) ───────────────────────
   const [phase, setPhase] = useState<'configure' | 'payment'>(isOtc ? 'configure' : 'payment');
-  const [stripePromise, setStripePromise] = useState<ReturnType<typeof loadStripe> | null>(null);
+  const [stripePromise, setStripePromise] = useState<Promise<Stripe | null> | null>(null);
   const [clientSecret, setClientSecret] = useState<string | null>(null);
   const [intentType, setIntentType] = useState<'setup' | 'payment'>('setup');
   const [connectedAccountId, setConnectedAccountId] = useState<string | null>(null);
@@ -871,7 +642,7 @@ function Step4({
       const stripeOpts = data.connected_account_id
         ? { stripeAccount: data.connected_account_id }
         : undefined;
-      setStripePromise(loadStripe(stripePublishableKey, stripeOpts));
+      setStripePromise(import('@stripe/stripe-js').then(m => m.loadStripe(stripePublishableKey, stripeOpts)));
       setPhase('payment');
       setLoading(false);
     } catch (e) {
@@ -1194,24 +965,19 @@ function Step4({
   return (
     <div>
       <h2 style={{ fontFamily: fonts.display, fontSize: 22, fontWeight: 700, color: brand.text, marginBottom: 16 }}>Payment</h2>
-      <Elements
+      <KioskStripePayment
         stripe={stripePromise}
-        options={{
-          clientSecret,
-          appearance: {
-            theme: 'night',
-            variables: {
-              colorPrimary: brand.gold,
-              colorBackground: brand.darker,
-              colorText: brand.text,
-              colorDanger: brand.danger,
-              borderRadius: '8px',
-              fontFamily: fonts.body,
-            },
+        appearance={{
+          theme: 'night',
+          variables: {
+            colorPrimary: brand.gold,
+            colorBackground: brand.darker,
+            colorText: brand.text,
+            colorDanger: brand.danger,
+            borderRadius: '8px',
+            fontFamily: fonts.body,
           },
         }}
-      >
-        <PaymentForm
           form={form}
           plans={plans}
           clientSecret={clientSecret}
@@ -1228,7 +994,6 @@ function Step4({
             else onBack();
           }}
         />
-      </Elements>
     </div>
   );
 }

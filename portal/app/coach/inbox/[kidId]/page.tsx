@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
-import { createClient } from "@/lib/supabase/server";
+import { getRequestAuth } from "@/lib/supabase/requestAuth";
 import { Card } from "@/components/ui/Card";
 import { InboxReplyForm } from "../InboxReplyForm";
 import { ThreadMessages, type ThreadMessage } from "./ThreadMessages";
@@ -47,11 +47,8 @@ export default async function CoachInboxThreadPage({
   params: Promise<{ kidId: string }>;
 }) {
   const { kidId } = await params;
-  const supabase = await createClient();
-
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // Shared with the layout for this request: one verified getUser() call.
+  const { client: supabase, user } = await getRequestAuth();
 
   // Fetch kid info for the header
   const { data: kid } = await supabase

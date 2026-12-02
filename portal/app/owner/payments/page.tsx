@@ -1,4 +1,5 @@
 import { Suspense } from 'react';
+import { TableSkeleton } from '@/components/ui/RouteSkeletons';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { getLocationsStripeStatus } from '@/lib/supabase/ownerQueries';
 import { PaymentsContent } from './PaymentsContent';
@@ -9,7 +10,7 @@ export default async function PaymentsPage() {
   const supabase = createServiceClient();
   const locations = await getLocationsStripeStatus(supabase, tenantId);
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<TableSkeleton label="Loading payments" />}>
       <PaymentsContent locations={locations} />
     </Suspense>
   );

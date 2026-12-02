@@ -14,6 +14,7 @@ import {
   toggleFeaturedTrainingVideo,
   deleteTrainingVideo,
 } from "./actions";
+import { FormSubmit } from "@/components/ui/FormSubmit";
 
 type Row = {
   id: string;
@@ -222,12 +223,11 @@ export default async function AdminTrainingVideosPage({
                       name="publish"
                       value={r.published_at ? "false" : "true"}
                     />
-                    <button
-                      type="submit"
+                    <FormSubmit
                       className="rounded-lg border border-border-gold bg-darkest px-3 py-1.5 text-xs text-cream hover:border-gold hover:text-gold"
                     >
                       {r.published_at ? "Unpublish" : "Publish"}
-                    </button>
+                    </FormSubmit>
                   </form>
                   <form action={toggleFeaturedTrainingVideo}>
                     <input type="hidden" name="id" value={r.id} />
@@ -236,21 +236,19 @@ export default async function AdminTrainingVideosPage({
                       name="featured"
                       value={r.featured ? "false" : "true"}
                     />
-                    <button
-                      type="submit"
+                    <FormSubmit
                       className="rounded-lg border border-border-gold bg-darkest px-3 py-1.5 text-xs text-cream hover:border-gold hover:text-gold"
                     >
                       {r.featured ? "Unfeature" : "Feature"}
-                    </button>
+                    </FormSubmit>
                   </form>
                   <form action={deleteTrainingVideo}>
                     <input type="hidden" name="id" value={r.id} />
-                    <button
-                      type="submit"
+                    <FormSubmit
                       className="rounded-lg border border-danger/40 bg-danger/15 px-3 py-1.5 text-xs text-danger hover:bg-danger/25"
                     >
                       Delete
-                    </button>
+                    </FormSubmit>
                   </form>
                 </div>
               </div>

@@ -1,57 +1,10 @@
 import Link from "next/link";
 import { forwardRef, type ComponentProps, type ReactNode } from "react";
 import { Spinner } from "./Loader";
+import { buttonClasses, type ButtonSize, type ButtonVariant } from "./buttonStyles";
 
-export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
-export type ButtonSize = "sm" | "md" | "lg";
-
-export function buttonClasses({
-  variant = "primary",
-  size = "md",
-  block = false,
-  className = "",
-}: {
-  variant?: ButtonVariant;
-  size?: ButtonSize;
-  block?: boolean;
-  className?: string;
-} = {}) {
-  return ["ui-btn", `ui-btn--${variant}`, `ui-btn--${size}`, block ? "ui-btn--block" : "", className]
-    .filter(Boolean)
-    .join(" ");
-}
-
-type ButtonProps = ComponentProps<"button"> & {
-  variant?: ButtonVariant;
-  size?: ButtonSize;
-  /** Shows the shared spinner, disables the button and sets aria-busy. */
-  loading?: boolean;
-  /** Replaces the label while loading (defaults to the normal label). */
-  loadingLabel?: ReactNode;
-  /** Optional leading icon. */
-  icon?: ReactNode;
-  block?: boolean;
-  children: ReactNode;
-};
-
-export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
-  { variant = "primary", size = "md", className = "", loading = false, loadingLabel, icon, block, disabled, children, ...rest },
-  ref,
-) {
-  return (
-    <button
-      {...rest}
-      ref={ref}
-      disabled={disabled || loading}
-      aria-busy={loading || undefined}
-      data-loading={loading || undefined}
-      className={buttonClasses({ variant, size, block, className })}
-    >
-      {loading ? <Spinner size={size === "lg" ? 16 : 14} /> : icon}
-      {loading && loadingLabel ? loadingLabel : children}
-    </button>
-  );
-});
+export { buttonClasses, type ButtonSize, type ButtonVariant } from "./buttonStyles";
+export { Button, type ButtonProps } from "./ButtonBase";
 
 type LinkButtonProps = ComponentProps<typeof Link> & {
   variant?: ButtonVariant;

@@ -104,7 +104,7 @@ const inputStyle: React.CSSProperties = {
 
 export function RevenueReportsContent({ data, transactions, startDate, endDate, defaultStart, defaultEnd }: Props) {
   const router = useRouter();
-  const [, startTransition] = useTransition();
+  const [isPending, startTransition] = useTransition();
   const { eftVsOtc, monthly, packages, programBreakdown, cohortRetention } = data;
   const [toast, setToast]       = useState<string | null>(null);
   const [toastError, setToastError] = useState(false);
@@ -454,7 +454,7 @@ export function RevenueReportsContent({ data, transactions, startDate, endDate, 
             <input type="date" value={start} onChange={e => setStart(e.target.value)} style={inputStyle} />
             <span style={{ fontSize: 12, color: brand.textMuted }}>to</span>
             <input type="date" value={end} onChange={e => setEnd(e.target.value)} style={inputStyle} />
-            <OButton variant="gold" size="sm" onClick={applyFilter}>Apply</OButton>
+            <OButton variant="gold" size="sm" onClick={applyFilter} loading={isPending}>{isPending ? 'Applying…' : 'Apply'}</OButton>
             <span style={{ fontSize: 11, color: brand.textMuted, marginLeft: 'auto' }}>
               {transactions.length} transaction{transactions.length !== 1 ? 's' : ''}
             </span>

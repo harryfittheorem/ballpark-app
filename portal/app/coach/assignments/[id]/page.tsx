@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { getRequestAuth } from "@/lib/supabase/requestAuth";
 import { MuxVideo } from "@/components/MuxVideo";
 import { Card, CardSectionLabel } from "@/components/ui/Card";
 import { Button, LinkButton } from "@/components/ui/Button";
@@ -100,7 +101,7 @@ export default async function AssignmentDetailPage({
   const { error: errParam } = await searchParams;
   const supabase = await createClient();
 
-  const [{ data, error }, { data: { user } }] = await Promise.all([
+  const [{ data, error }, { user }] = await Promise.all([
     supabase
       .from("assignments")
       .select(
@@ -108,7 +109,7 @@ export default async function AssignmentDetailPage({
       )
       .eq("id", id)
       .maybeSingle(),
-    supabase.auth.getUser(),
+    getRequestAuth(),
   ]);
 
   if (error) {

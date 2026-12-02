@@ -4,11 +4,11 @@ import {
   getOwnerKPIs,
   getMonthlyRevenue,
   getMembershipPackages,
-  getTenantName,
   getLocationStripeStatus,
 } from '@/lib/supabase/ownerQueries';
 import { DashboardContent } from './DashboardContent';
 import { requireOwnerContext } from '@/lib/ownerAccess';
+import { getRequestTenantName } from '@/lib/supabase/requestData';
 
 export default async function OwnerDashboardPage() {
   const { tenantId } = await requireOwnerContext();
@@ -19,7 +19,7 @@ export default async function OwnerDashboardPage() {
     getOwnerKPIs(supabase, tenantId),
     getMonthlyRevenue(supabase, tenantId),
     getMembershipPackages(supabase, tenantId),
-    getTenantName(supabase, tenantId),
+    getRequestTenantName(tenantId),
     getLocationStripeStatus(supabase, tenantId),
   ]);
 

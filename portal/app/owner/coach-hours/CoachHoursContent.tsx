@@ -46,7 +46,7 @@ const displayTime = (value: string) => {
 
 export function CoachHoursContent({ rows, startDate, endDate, defaultStart, defaultEnd }: Props) {
   const router = useRouter();
-  const [, startTransition] = useTransition();
+  const [isPending, startTransition] = useTransition();
   const [start, setStart] = useState(startDate);
   const [end, setEnd] = useState(endDate);
   const [toast, setToast] = useState<string | null>(null);
@@ -90,7 +90,7 @@ export function CoachHoursContent({ rows, startDate, endDate, defaultStart, defa
           <input aria-label="Start date" type="date" value={start} onChange={e => setStart(e.target.value)} style={inputStyle} />
           <span style={{ fontSize: 12, color: brand.textMuted }}>to</span>
           <input aria-label="End date" type="date" value={end} onChange={e => setEnd(e.target.value)} style={inputStyle} />
-          <OButton variant="gold" size="sm" onClick={applyFilter}>Apply</OButton>
+          <OButton variant="gold" size="sm" onClick={applyFilter} loading={isPending}>{isPending ? 'Applying…' : 'Apply'}</OButton>
         </div>
         {dateError && <div role="alert" style={{ marginTop: 8, fontSize: 12, color: brand.warning, fontWeight: 600 }}>{dateError}</div>}
       </OCard>

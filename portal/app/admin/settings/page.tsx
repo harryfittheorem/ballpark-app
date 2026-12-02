@@ -13,6 +13,7 @@ import { redirect } from "next/navigation";
 import { headers } from "next/headers";
 import { saveFacilityId, toggleCageRental } from "./actions";
 import { CopyBookingLink } from "./CopyBookingLink";
+import { FormSubmit } from "@/components/ui/FormSubmit";
 
 type Location = {
   id: string;
@@ -130,12 +131,11 @@ export default async function AdminSettingsPage({
               className="w-full rounded-md border border-border-gold bg-darker px-3 py-2 text-sm text-cream-light placeholder:text-text-muted focus:border-gold focus:outline-none"
             />
           </div>
-          <button
-            type="submit"
+          <FormSubmit
             className="rounded-md bg-gold px-5 py-2 text-sm font-semibold text-dark hover:bg-gold-deep focus:outline-none"
           >
             Save
-          </button>
+          </FormSubmit>
         </form>
       </Card>
 
@@ -162,8 +162,7 @@ export default async function AdminSettingsPage({
                     name="enabled"
                     value={loc.cage_rental_enabled ? "false" : "true"}
                   />
-                  <button
-                    type="submit"
+                  <FormSubmit
                     className={`relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
                       loc.cage_rental_enabled
                         ? "bg-gold"
@@ -178,7 +177,7 @@ export default async function AdminSettingsPage({
                         loc.cage_rental_enabled ? "translate-x-5" : "translate-x-0"
                       }`}
                     />
-                  </button>
+                  </FormSubmit>
                 </form>
               </div>
             ))}

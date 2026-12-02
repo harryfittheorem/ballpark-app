@@ -1,21 +1,15 @@
 import { redirect } from 'next/navigation';
-import { createClient } from '@/lib/supabase/server';
+import { getRequestAuth } from '@/lib/supabase/requestAuth';
 import { readAppRole, readTenantId } from '@/lib/auth';
 import { CoachSessionsBoard, type CoachSession } from './CoachSessionsBoard';
 
 export const dynamic = 'force-dynamic';
 
 export default async function CoachSessionsPage() {
-  const supabase = await createClient();
-
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // Shared with the layout for this request: one verified getUser() call.
+  const { client: supabase, user, session } = await getRequestAuth();
   if (!user) redirect('/login?reason=unauthenticated');
 
-  const {
-    data: { session },
-  } = await supabase.auth.getSession();
   const role = readAppRole(session);
   if (role !== 'coach') redirect('/login?reason=forbidden');
 

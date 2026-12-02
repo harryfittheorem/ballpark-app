@@ -20,6 +20,7 @@ import { createClient } from "@/lib/supabase/server";
 
 import { QRScanner } from "./QRScanner";
 import { fulfillByCode, fulfillById } from "./actions";
+import { FormSubmit } from "@/components/ui/FormSubmit";
 
 type PendingRow = {
   id: string;
@@ -124,12 +125,11 @@ export default async function RedemptionsPage({
               className="flex-1 min-w-[200px] rounded-md border border-border-gold bg-darkest px-4 py-3 font-mono text-lg uppercase tracking-[0.4em] text-gold outline-none focus:border-gold"
               autoComplete="off"
             />
-            <button
-              type="submit"
+            <FormSubmit
               className="rounded-md bg-gold px-6 py-3 font-display text-lg uppercase tracking-wide text-dark transition hover:opacity-90"
             >
               Fulfill
-            </button>
+            </FormSubmit>
           </form>
         </div>
       </Card>
@@ -167,12 +167,11 @@ export default async function RedemptionsPage({
                     </span>
                     <form action={fulfillById}>
                       <input type="hidden" name="code" value={row.redemption_code} />
-                      <button
-                        type="submit"
+                      <FormSubmit
                         className="rounded-md border border-border-gold bg-darker px-4 py-2 text-sm font-semibold uppercase tracking-wide text-gold transition hover:bg-gold hover:text-dark"
                       >
                         Mark fulfilled
-                      </button>
+                      </FormSubmit>
                     </form>
                   </div>
                 </Card>

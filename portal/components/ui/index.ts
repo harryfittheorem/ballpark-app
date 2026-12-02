@@ -6,6 +6,7 @@ export * from "./Input";
 export * from "./Loader";
 export * from "./Modal";
 export * from "./PasswordInput";
+export * from "./RouteSkeletons";
 export * from "./StatTile";
 export * from "./Switch";
 export * from "./Table";

@@ -39,3 +39,4 @@
 - [Training Playbook performance](training-performance.md) — keep overview payload slim, heavy data on-demand; in-module nav is client-side via History API.
 - [Training uploads](training-uploads.md) — storage caps objects at 50 MB; training videos go to Mux, documents to the private bucket.
 - [Web redesign direction](web-redesign-direction.md) — client chose Gold Glass + Ask or jump; web UI/navigation only, no functional changes.
+- [Portal speed rules](portal-speed-rules.md) — one verified auth per request, speculative reads must match, loading screens everywhere, measure on prod build.

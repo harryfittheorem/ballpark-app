@@ -14,6 +14,7 @@ import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Input, Select } from "@/components/ui/Input";
 import { createPromoCode, togglePromoCode } from "./actions";
+import { FormSubmit } from "@/components/ui/FormSubmit";
 
 type PromoRow = {
   id: string;
@@ -252,8 +253,7 @@ export default async function PromoCodesPage({
                     name="is_active"
                     value={row.is_active ? "false" : "true"}
                   />
-                  <button
-                    type="submit"
+                  <FormSubmit
                     className={
                       "rounded-lg border px-3 py-1.5 text-xs transition " +
                       (row.is_active
@@ -262,7 +262,7 @@ export default async function PromoCodesPage({
                     }
                   >
                     {row.is_active ? "Deactivate" : "Reactivate"}
-                  </button>
+                  </FormSubmit>
                 </form>
               </div>
             </Card>

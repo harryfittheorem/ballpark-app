@@ -14,6 +14,7 @@ import CRMPilotPanel from "./CRMPilotPanel";
 import CRMGmailPanel from "./CRMGmailPanel";
 import CRMSuitePanel from "./CRMSuitePanel";
 import CRMLeadCalendars from "./CRMLeadCalendars";
+import { shareSuite } from "./suitePrefetch";
 import type { SuiteView } from "@/lib/crm/suite-types";
 import { useNavigationSearch } from "@/components/navigation/useNavigationSearch";
 
@@ -155,7 +156,8 @@ export default function CRMWorkspace({ preview = false, interfaceVersion = "appr
     if(!actorId||!locationId)return;
     const q=new URLSearchParams({location_id:locationId,...(preview?{preview:"1"}:{})});
     let active=true;setCanManage(false);
-    void fetch(`/api/crm/suite?${q}`).then(r=>r.ok?r.json():null).then(p=>{if(active)setCanManage(p?.suite?.capabilities?.manage===true);}).catch(()=>{if(active)setCanManage(false);});
+    // Runs alongside /api/crm; the suite panel reuses this same response on its first load.
+    void shareSuite(`/api/crm/suite?${q}`).then(r=>{const p=r.ok?r.payload as {suite?:{capabilities?:{manage?:boolean}}}|null:null;if(active)setCanManage(p?.suite?.capabilities?.manage===true);}).catch(()=>{if(active)setCanManage(false);});
     return()=>{active=false;};
   },[actorId,locationId,preview]);
   useEffect(() => { setSelectedSlot(savedSelection); }, [selectedId, savedSelection]);

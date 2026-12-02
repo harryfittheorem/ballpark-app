@@ -1,4 +1,5 @@
 import { Suspense } from 'react';
+import { DashboardSkeleton } from '@/components/ui/RouteSkeletons';
 import { MarketingContent } from '@/app/owner/marketing/MarketingContent';
 
 export const metadata = { title: 'Marketing — Clubhouse' };
@@ -7,7 +8,7 @@ export const metadata = { title: 'Marketing — Clubhouse' };
 export default async function AdminMarketingPage({ searchParams }: { searchParams: Promise<{ preview?: string }> }) {
   const params = await searchParams;
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<DashboardSkeleton label="Loading marketing" />}>
       <MarketingContent preview={params.preview === '1'} />
     </Suspense>
   );

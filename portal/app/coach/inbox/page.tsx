@@ -1,4 +1,4 @@
-import { createClient } from "@/lib/supabase/server";
+import { getRequestAuth } from "@/lib/supabase/requestAuth";
 import { Card } from "@/components/ui/Card";
 import { InboxList, type ConversationRow } from "./InboxList";
 
@@ -27,11 +27,8 @@ function kidNameFromRow(row: RawRow): string {
 }
 
 export default async function CoachInboxPage() {
-  const supabase = await createClient();
-
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // Shared with the layout for this request: one verified getUser() call.
+  const { client: supabase, user } = await getRequestAuth();
 
   const { data, error } = await supabase
     .from("coach_messages")

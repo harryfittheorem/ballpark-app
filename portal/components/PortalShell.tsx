@@ -19,6 +19,12 @@ import { GlassShellFrame, type Crumb } from './navigation/GlassShellFrame';
 import { UserMenu } from './navigation/UserMenu';
 import { ThemeToggle } from './theme/ThemeToggle';
 
+import Link from 'next/link';
+import { RouteProgress, startRouteProgress } from './glass/RouteProgress';
+import { FormSubmit } from "@/components/ui/FormSubmit";
+
+'use client';
+
 const SECTOR_ICONS: Record<string, React.ElementType> = {
   Home, Leads: UserRound, Members: Users, Marketing: Megaphone, Reports: BarChart3, Operations: ClipboardList, Settings,
   Network, Analytics: TrendingUp, Revenue: BarChart3, Retention: ShieldCheck, Growth: Rocket, Config: Wrench,
@@ -239,10 +245,10 @@ export function PortalShell({
           roleLabel={roleLabel}
           signOut={(
             <form action={signOut}>
-              <button type="submit" className="gx-signout w-full">
+              <FormSubmit className="gx-signout w-full">
                 <LogOut size={12} />
                 <span>Sign out</span>
-              </button>
+              </FormSubmit>
             </form>
           )}
         />

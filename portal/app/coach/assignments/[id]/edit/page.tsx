@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { getRequestAuth } from "@/lib/supabase/requestAuth";
 import { EditAssignmentForm } from "./EditAssignmentForm";
 
 type DrillVideo =
@@ -48,7 +49,7 @@ export default async function EditAssignmentPage({
   const { error: errParam } = await searchParams;
   const supabase = await createClient();
 
-  const [{ data, error }, { data: { user } }] = await Promise.all([
+  const [{ data, error }, { user }] = await Promise.all([
     supabase
       .from("assignments")
       .select(
@@ -56,7 +57,7 @@ export default async function EditAssignmentPage({
       )
       .eq("id", id)
       .maybeSingle(),
-    supabase.auth.getUser(),
+    getRequestAuth(),
   ]);
 
   if (error) {

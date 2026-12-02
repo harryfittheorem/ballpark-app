@@ -65,7 +65,8 @@ function PresetDropdown({
     const fd = new FormData();
     fd.append('coachId', coachId);
     fd.append('preset', next);
-    startTransition(() => { updateCoachPreset(fd).catch(console.error); });
+    // Await inside the transition so the selector stays pending until the save finishes.
+    startTransition(async () => { await updateCoachPreset(fd).catch(console.error); });
   };
 
   if (disabled) return <span style={{ fontSize: 11, color: brand.textMuted }}>No coach account linked</span>;
@@ -75,6 +76,7 @@ function PresetDropdown({
       value={current}
       onChange={handleChange}
       disabled={pending}
+      aria-busy={pending || undefined}
       style={{
         padding: '4px 8px', borderRadius: 6, fontSize: 11, fontWeight: 700,
         fontFamily: fonts.display, border: `1px solid ${brand.border}`,

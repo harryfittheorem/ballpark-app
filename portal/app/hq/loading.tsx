@@ -1,5 +1,5 @@
-import { GlassPageLoading } from '@/components/glass/GlassLoader';
+import { DashboardSkeleton } from '@/components/ui/RouteSkeletons';
 
 export default function Loading() {
-  return <GlassPageLoading />;
+  return <DashboardSkeleton label="Loading HQ" />;
 }

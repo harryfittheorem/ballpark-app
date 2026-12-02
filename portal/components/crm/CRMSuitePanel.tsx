@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { takeSharedSuite } from "./suitePrefetch";
 import type { AudienceRow, SuiteOpportunity, SuiteRecord, SuiteReport, SuiteSnapshot, SuiteView, SuiteWorkflow, WorkflowStep } from "@/lib/crm/suite-types";
 import type { CRMState } from "@/lib/crm/types";
 import "./suite.css";
@@ -104,6 +105,7 @@ export default function CRMSuitePanel({ view, locationId, actorId, grantedLocati
   const [drillReport, setDrillReport] = useState<SuiteReport | null>(null);
   const [stagePreview, setStagePreview] = useState<StagePreview | null>(null);
   const pendingCommand = useRef<{ signature: string; key: string } | null>(null);
+  const firstLoad = useRef(true);
   const pendingScope = useRef(scope);
 
   const val = (key: string, fallback = "") => drafts[key] ?? fallback;
@@ -145,8 +147,20 @@ export default function CRMSuitePanel({ view, locationId, actorId, grantedLocati
   const reload = useCallback(async () => {
     setLoading(true); setError(""); setDenied(false);
     try {
-      const response = await fetch(queryUrl(), { credentials: "include", headers: { Accept: "application/json" } });
-      const payload = await response.json() as ApiPayload;
+      const url = queryUrl();
+      // First load reuses the request the workspace started in parallel with /api/crm.
+      const shared = firstLoad.current ? takeSharedSuite(url) : null;
+      firstLoad.current = false;
+      let response: { ok: boolean; status: number }, payload: ApiPayload;
+      if (shared) {
+        const result = await shared;
+        response = result;
+        payload = (result.payload ?? {}) as ApiPayload;
+      } else {
+        const live = await fetch(url, { credentials: "include", headers: { Accept: "application/json" } });
+        response = live;
+        payload = await live.json() as ApiPayload;
+      }
       if (!response.ok || payload.error || !payload.suite) throw Object.assign(new Error(payload.error || `Could not load the CRM suite (${response.status}).`), { status: response.status });
       setSnapshot(payload.suite);
       setSnapshotScope(scope);

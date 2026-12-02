@@ -7,11 +7,12 @@
  */
 
 import { redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
-import { readTenantId, getCoachCapabilities, isStaffPreset } from "@/lib/auth";
+import { getRequestAuth, getRequestCoachCapabilities } from "@/lib/supabase/requestAuth";
+import { readTenantId, isStaffPreset } from "@/lib/auth";
 import { Card } from "@/components/ui/Card";
 import { QRScanner } from "@/app/admin/redemptions/QRScanner";
 import { fulfillByCode, fulfillById } from "./actions";
+import { FormSubmit } from "@/components/ui/FormSubmit";
 
 export const dynamic = "force-dynamic";
 
@@ -39,19 +40,13 @@ export default async function CoachRedemptionsPage({
   searchParams?: Promise<{ ok?: string; error?: string }>;
 }) {
   const sp = (await searchParams) ?? {};
-  const supabase = await createClient();
-
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // Shared with the layout for this request: one verified getUser() call.
+  const { client: supabase, user, session } = await getRequestAuth();
   if (!user) redirect("/login?reason=unauthenticated");
 
-  const caps = await getCoachCapabilities(supabase, user.id);
+  const caps = await getRequestCoachCapabilities(user.id);
   if (!isStaffPreset(caps)) redirect("/coach");
 
-  const {
-    data: { session },
-  } = await supabase.auth.getSession();
   const tenantId = readTenantId(session) ?? "";
   if (!tenantId) redirect("/logout?reason=no-tenant");
 
@@ -122,12 +117,11 @@ export default async function CoachRedemptionsPage({
               className="flex-1 min-w-[200px] rounded-md border border-border-gold bg-darkest px-4 py-3 font-mono text-lg uppercase tracking-[0.4em] text-gold outline-none focus:border-gold"
               autoComplete="off"
             />
-            <button
-              type="submit"
+            <FormSubmit
               className="rounded-md bg-gold px-6 py-3 font-display text-lg uppercase tracking-wide text-dark transition hover:opacity-90"
             >
               Fulfill
-            </button>
+            </FormSubmit>
           </form>
         </div>
       </Card>
@@ -162,12 +156,11 @@ export default async function CoachRedemptionsPage({
                   </span>
                   <form action={fulfillById}>
                     <input type="hidden" name="code" value={row.redemption_code} />
-                    <button
-                      type="submit"
+                    <FormSubmit
                       className="rounded-md border border-border-gold bg-darker px-4 py-2 text-sm font-semibold uppercase tracking-wide text-gold transition hover:bg-gold hover:text-dark"
                     >
                       Mark fulfilled
-                    </button>
+                    </FormSubmit>
                   </form>
                 </div>
               </Card>

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { createClient } from "@/lib/supabase/server";
+import { getRequestAuth } from "@/lib/supabase/requestAuth";
 import { AssignmentForm } from "./AssignmentForm";
 import { Card } from "@/components/ui/Card";
 
@@ -20,11 +20,8 @@ export default async function NewAssignmentPage({
 }: {
   searchParams: Promise<{ error?: string }>;
 }) {
-  const supabase = await createClient();
-
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // Shared with the layout for this request: one verified getUser() call.
+  const { client: supabase, user } = await getRequestAuth();
 
   const [kidsRes, videosRes] = await Promise.all([
     supabase

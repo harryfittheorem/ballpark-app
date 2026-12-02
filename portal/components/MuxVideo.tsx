@@ -1,6 +1,17 @@
 "use client";
 
-import MuxPlayer from "@mux/mux-player-react";
+import dynamic from "next/dynamic";
+import { BallLoader } from "@/components/ui/Loader";
+
+// The Mux player is large; it downloads only when a video is actually on screen.
+const MuxPlayer = dynamic(() => import("@mux/mux-player-react"), {
+  ssr: false,
+  loading: () => (
+    <div className="grid place-items-center" style={{ aspectRatio: "16 / 9", width: "100%" }}>
+      <BallLoader size="inline" label="Loading video" />
+    </div>
+  ),
+});
 
 type CommonProps = {
   title?: string;

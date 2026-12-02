@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
+import { getRequestAuth } from "@/lib/supabase/requestAuth";
 import { readAppRole, type AppRole } from "@/lib/auth";
 import { PortalShell } from "@/components/PortalShell";
 import { navigationEnabledForRole } from "@/lib/navigationFlags";
@@ -9,16 +9,9 @@ export default async function AdminLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const supabase = await createClient();
-
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // Shared with the page for this request: one verified getUser() call.
+  const { user, session } = await getRequestAuth();
   if (!user) redirect("/login?reason=unauthenticated");
-
-  const {
-    data: { session },
-  } = await supabase.auth.getSession();
 
   // readAppRole decodes the JWT access token. In production the token may
   // predate the Custom Access Token Hook, so fall back to app_metadata

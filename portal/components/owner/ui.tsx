@@ -132,6 +132,7 @@ export function OButton({
   icon: Icon,
   onClick,
   disabled = false,
+  loading = false,
   style: extraStyle = {},
   type = 'button',
 }: {
@@ -139,14 +140,35 @@ export function OButton({
   variant?: OBtnVariant;
   size?: OBtnSize;
   icon?: React.ElementType;
-  onClick?: () => void;
+  /** May return a Promise; the button stays busy (and can't be clicked again) until it settles. */
+  onClick?: () => unknown;
   disabled?: boolean;
+  /** Shows the spinner and blocks clicks. */
+  loading?: boolean;
   style?: CSSProperties;
   type?: 'button' | 'submit' | 'reset';
 }) {
+  const [clickPending, setClickPending] = useState(false);
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  const busy = loading || clickPending || Icon === Loader2;
+  const spinner = <span className="gx-btn-spinner" aria-hidden="true"><span className="gx-spinner" style={{ width: size === 'sm' ? 12 : 14, height: size === 'sm' ? 12 : 14 }} /></span>;
   return (
-    <button type={type} onClick={onClick} disabled={disabled} className={`gx-btn gx-btn--${variant} gx-btn--${size}`} style={extraStyle}>
-      {Icon === Loader2 ? <span className="gx-btn-spinner" aria-hidden="true"><span className="gx-spinner" style={{ width: size === 'sm' ? 12 : 14, height: size === 'sm' ? 12 : 14 }} /></span> : Icon && <Icon size={size === 'sm' ? 13 : 15} strokeWidth={2} />}
+    <button
+      type={type}
+      onClick={() => {
+        const result = onClick?.();
+        if (result && typeof (result as Promise<unknown>).then === 'function') {
+          setClickPending(true);
+          void (result as Promise<unknown>).finally(() => { if (mounted.current) setClickPending(false); });
+        }
+      }}
+      disabled={disabled || loading || clickPending}
+      aria-busy={busy || undefined}
+      className={`gx-btn gx-btn--${variant} gx-btn--${size}`}
+      style={extraStyle}
+    >
+      {busy ? spinner : Icon && <Icon size={size === 'sm' ? 13 : 15} strokeWidth={2} />}
       {children}
     </button>
   );

@@ -16,6 +16,7 @@ import { Card, CardSectionLabel } from "@/components/ui/Card";
 import { createClient } from "@/lib/supabase/server";
 import { readAppRole, readTenantId } from "@/lib/auth";
 import { assignCoachToLocation, removeCoachFromLocation } from "./actions";
+import { FormSubmit } from "@/components/ui/FormSubmit";
 
 type Props = {
   params: Promise<{ id: string }>;
@@ -154,12 +155,11 @@ export default async function CoachLocationsPage({ params, searchParams }: Props
                   <form action={removeCoachFromLocation}>
                     <input type="hidden" name="coach_id" value={coachId} />
                     <input type="hidden" name="location_id" value={loc.id} />
-                    <button
-                      type="submit"
+                    <FormSubmit
                       className="rounded-md border border-border px-3 py-1.5 text-xs text-text-light transition hover:border-danger hover:text-danger"
                     >
                       Remove
-                    </button>
+                    </FormSubmit>
                   </form>
                 </li>
               );
@@ -193,12 +193,11 @@ export default async function CoachLocationsPage({ params, searchParams }: Props
                 ))}
               </select>
             </div>
-            <button
-              type="submit"
+            <FormSubmit
               className="rounded-md bg-gold px-4 py-2 text-sm font-semibold text-dark transition hover:bg-gold/80"
             >
               Assign
-            </button>
+            </FormSubmit>
           </form>
         </Card>
       )}

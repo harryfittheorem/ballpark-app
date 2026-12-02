@@ -1,14 +1,12 @@
 import { cache } from 'react';
 import { redirect } from 'next/navigation';
-import { createClient } from '@/lib/supabase/server';
+import { getRequestAuth } from '@/lib/supabase/requestAuth';
 import { readAppRole, readTenantId } from '@/lib/auth';
 
 /** Service-role readers must never infer an owner's tenant from environment config. */
 export const requireOwnerContext = cache(async () => {
-  const client = await createClient();
-  const { data: { user }, error } = await client.auth.getUser();
-  if (error || !user) redirect('/login?reason=unauthenticated');
-  const { data: { session } } = await client.auth.getSession();
+  const { client, user, session } = await getRequestAuth();
+  if (!user) redirect('/login?reason=unauthenticated');
   const role = readAppRole(session);
   const effectiveRole = role === 'parent' ? user.app_metadata?.app_role : role;
   if (effectiveRole !== 'owner') {

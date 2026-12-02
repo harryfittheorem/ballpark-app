@@ -14,6 +14,7 @@ import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Input, Select } from "@/components/ui/Input";
 import { createMembershipPlan, toggleMembershipPlan } from "./actions";
+import { FormSubmit } from "@/components/ui/FormSubmit";
 
 type PlanRow = {
   id: string;
@@ -277,8 +278,7 @@ function PlanCard({ row }: { row: PlanRow }) {
               name="is_active"
               value={row.is_active ? "false" : "true"}
             />
-            <button
-              type="submit"
+            <FormSubmit
               className={
                 "rounded-lg border px-3 py-1.5 text-xs transition " +
                 (row.is_active
@@ -287,7 +287,7 @@ function PlanCard({ row }: { row: PlanRow }) {
               }
             >
               {row.is_active ? "Hide" : "Show"}
-            </button>
+            </FormSubmit>
           </form>
         </div>
       </div>

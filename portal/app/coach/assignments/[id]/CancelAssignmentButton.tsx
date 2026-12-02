@@ -2,12 +2,12 @@
 
 import { useFormStatus } from "react-dom";
 import { cancelAssignment } from "./edit/actions";
+import { FormSubmit } from "@/components/ui/FormSubmit";
 
 function ConfirmingButton() {
   const { pending } = useFormStatus();
   return (
-    <button
-      type="submit"
+    <FormSubmit
       disabled={pending}
       onClick={(e) => {
         if (
@@ -21,7 +21,7 @@ function ConfirmingButton() {
       className="inline-flex shrink-0 items-center rounded-md border border-red-200 bg-white px-3 py-2 text-sm font-medium text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60"
     >
       {pending ? "Cancelling…" : "Cancel assignment"}
-    </button>
+    </FormSubmit>
   );
 }
 
