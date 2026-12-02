@@ -270,7 +270,7 @@ export default function CRMWorkspace({ preview = false, interfaceVersion = "appr
     if (preview) await withThread("select_slot", { slot_id: slot.id });
   };
 
-  if (loading && !state) return <div className={`clubhouse-crm${modern ? " crm-integrated" : ""}`}><div className="crm-shell"><div className="crm-loading" aria-label="Loading Clubhouse CRM" /></div></div>;
+  if (loading && !state) return <div className={`clubhouse-crm${modern ? " crm-integrated" : ""}`}><div className="crm-shell"><div className="gx-tp-loader" role="status" aria-label="Loading Clubhouse CRM"><span className="gx-tp-orbit" aria-hidden="true" /><svg className="gx-tp-ball" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="20" /><path d="M13 8.5c5 4.5 7.5 9.6 7.5 15.5S18 35 13 39.5" /><path d="M35 8.5c-5 4.5-7.5 9.6-7.5 15.5S30 35 35 39.5" /></svg><span className="gx-tp-label">Loading</span></div></div></div>;
   if (loadError && !state) return <div className="clubhouse-crm"><div className="crm-shell"><div className="crm-error" role="alert"><strong>Clubhouse could not connect.</strong><p>{loadError}</p><Button className="crm-btn gold" onClick={() => void reload()}>Retry connection</Button></div></div></div>;
 
   return <main className={`clubhouse-crm${modern ? " crm-integrated" : ""}`}>

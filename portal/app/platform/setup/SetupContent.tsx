@@ -1,9 +1,10 @@
 'use client';
 
+import { Spinner } from '@/components/training/ui';
 import { useState } from 'react';
 import { createBrowserClient } from '@supabase/ssr';
 import { useRouter } from 'next/navigation';
-import { Loader2, Shield } from 'lucide-react';
+import { Shield } from 'lucide-react';
 import { brand, fonts } from '@/lib/ownerBrandTokens';
 
 export function SetupContent() {
@@ -178,7 +179,7 @@ export function SetupContent() {
               display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
             }}
           >
-            {loading && <Loader2 size={15} style={{ animation: 'spin 1s linear infinite' }} />}
+            {loading && <Spinner size={15} />}
             {loading ? 'Creating Account…' : 'Create Super Admin Account'}
           </button>
         </form>

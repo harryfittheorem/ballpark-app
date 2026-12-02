@@ -105,3 +105,25 @@
   .suite-btn { transition:none; }
   .suite-btn:hover:not(:disabled) { transform:none; }
 }
+
+/* Light CRM: residual dark-theme colours above were unreadable on white (banners, statuses, records, tables). */
+.clubhouse-crm.crm-integrated .clubhouse-suite .suite-banner { border-color:#cfe0d5; background:#f1f7f3; color:#2c4a3c; }
+.clubhouse-crm.crm-integrated .clubhouse-suite .suite-banner.error { border-color:#e8b4a8; background:#fff2ed; color:#8a3325; }
+.clubhouse-crm.crm-integrated .clubhouse-suite .suite-banner.success { border-color:#bcd8c6; background:#eef7f1; color:#21593f; }
+.clubhouse-crm.crm-integrated .clubhouse-suite .suite-status { color:#1d5e4a; background:#e3f1e8; }
+.clubhouse-crm.crm-integrated .clubhouse-suite .suite-status.muted { color:#4d5a53; background:#eef1ee; }
+.clubhouse-crm.crm-integrated .clubhouse-suite .suite-status.alert { color:#8a4b12; background:#fbecd9; }
+.clubhouse-crm.crm-integrated .clubhouse-suite :is(.suite-table-wrap,.suite-column,.suite-opportunity,.suite-record,.suite-empty) { border-color:#dfe7e1; }
+.clubhouse-crm.crm-integrated .clubhouse-suite .suite-table th { background:#f3f6f3; color:#5c6b62; }
+.clubhouse-crm.crm-integrated .clubhouse-suite :is(.suite-table th,.suite-table td,.suite-step) { border-bottom-color:#e6ece7; }
+.clubhouse-crm.crm-integrated .clubhouse-suite :is(.suite-column,.suite-record) { background:#f6f9f6; color:#252f2c; }
+.clubhouse-crm.crm-integrated .clubhouse-suite .suite-record strong { color:#252f2c; }
+.clubhouse-crm.crm-integrated .clubhouse-suite .suite-record p { color:#4d5a53; }
+.clubhouse-crm.crm-integrated .clubhouse-suite .suite-opportunity { background:#fff; }
+.clubhouse-crm.crm-integrated .clubhouse-suite .suite-skeleton { background:linear-gradient(90deg,#eef2ee 25%,#f8faf8 42%,#eef2ee 64%); background-size:300% 100%; }
+.clubhouse-crm.crm-integrated .clubhouse-suite .suite-inline-code { color:#2f4a3e; }
+.clubhouse-crm.crm-integrated .clubhouse-suite .suite-divider { border-top-color:#e2e8e3; }
+.clubhouse-crm.crm-integrated .clubhouse-suite .suite-btn:disabled { opacity:1; background:#f1f3f1; color:#8b968f; border-color:#e2e7e3; }
+.clubhouse-crm.crm-integrated .clubhouse-suite .suite-field input::placeholder,
+.clubhouse-crm.crm-integrated .clubhouse-suite .suite-field textarea::placeholder,
+.clubhouse-crm.crm-integrated .clubhouse-suite .suite-search::placeholder { color:#8b968f; }

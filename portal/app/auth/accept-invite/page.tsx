@@ -1,10 +1,11 @@
 'use client';
 
+import { BallLoader } from '@/components/training/ui';
+import { GlassPublicFrame } from '@/components/glass/GlassPublicFrame';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { createBrowserClient } from '@supabase/ssr';
 import { brand, fonts } from '@/lib/ownerBrandTokens';
-import { Loader2 } from 'lucide-react';
 
 export default function AcceptInvitePage() {
   const router = useRouter();
@@ -57,44 +58,22 @@ export default function AcceptInvitePage() {
 
   if (error) {
     return (
-      <div style={{
-        minHeight: '100vh', background: brand.darkest,
-        display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24,
-      }}>
-        <div style={{
-          background: brand.surface, borderRadius: 16, padding: 40,
-          maxWidth: 440, width: '100%', textAlign: 'center',
-          border: `1px solid ${brand.border}`,
-        }}>
+      <GlassPublicFrame>
+        <div className="gx-panel" style={{ maxWidth: 440, padding: 40, textAlign: 'center' }}>
           <p style={{ fontFamily: fonts.body, color: brand.danger, fontSize: 14, margin: '0 0 20px' }}>
             {error}
           </p>
-          <a
-            href="/login"
-            style={{
-              display: 'inline-block', padding: '10px 24px', borderRadius: 8,
-              background: brand.gold, color: brand.darker,
-              fontWeight: 700, fontSize: 13, textDecoration: 'none',
-              fontFamily: fonts.display,
-            }}
-          >
+          <a href="/login" className="gx-panel-cta">
             Go to Login
           </a>
         </div>
-      </div>
+      </GlassPublicFrame>
     );
   }
 
   return (
-    <div style={{
-      minHeight: '100vh', background: brand.darkest,
-      display: 'flex', flexDirection: 'column',
-      alignItems: 'center', justifyContent: 'center', gap: 16,
-    }}>
-      <Loader2 size={32} color={brand.gold} style={{ animation: 'spin 1s linear infinite' }} />
-      <p style={{ fontFamily: fonts.display, fontSize: 16, color: brand.text, margin: 0 }}>
-        Setting up your account…
-      </p>
-    </div>
+    <GlassPublicFrame>
+      <BallLoader label="Setting up your account" />
+    </GlassPublicFrame>
   );
 }

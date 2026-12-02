@@ -1,0 +1,126 @@
+.aurora-app{--deck-radius:24px;--optic:rgba(241,229,173,.28);--glass:color-mix(in srgb,var(--panel) 92%,transparent);--arrival:cubic-bezier(.16,1,.3,1)}
+.aurora-app[data-theme=light]{--optic:rgba(112,88,29,.35);--glass:rgba(250,246,232,.96)}
+.aurora-app .au-workspace{position:relative}
+.aurora-app .au-topbar{height:76px;padding:0 32px;border:0;gap:24px}
+.aurora-app .au-brand{padding:0;gap:10px}
+.aurora-app .au-brand strong{font-size:19px}
+.aurora-app .au-brand-mark{width:35px;height:35px;position:relative;border-color:var(--gold)}
+.aurora-app .au-brand-mark:after{content:"";position:absolute;inset:-5px;border:1px solid var(--line);border-radius:50%;border-right-color:var(--gold)}
+.aurora-app .au-topbar .au-breadcrumb{margin-right:auto}
+.aurora-app .au-search-trigger{border-radius:30px;min-width:220px;justify-content:flex-start;padding:9px 14px;color:var(--gold)!important;background:linear-gradient(120deg,var(--wash),transparent);border-color:var(--optic)}
+.aurora-app .au-search-trigger kbd{margin-left:auto}
+.aurora-app .au-icon-btn{border-radius:50%}
+.aurora-app .au-deck{margin:0 28px;position:relative;z-index:4;flex-shrink:0}
+.aurora-app .au-deck-core{display:flex;align-items:center;padding:8px 12px 8px 20px;gap:24px;border:1px solid var(--optic);border-radius:var(--deck-radius);background:linear-gradient(130deg,var(--wash),transparent 45%),var(--glass);backdrop-filter:blur(24px);box-shadow:inset 0 1px 0 var(--line),0 15px 38px -24px rgba(11,9,7,.8);position:relative}
+.aurora-app .au-deck-core:before{content:"";position:absolute;top:-1px;height:1px;left:15%;width:38%;background:linear-gradient(90deg,transparent,var(--gold),transparent);pointer-events:none}
+.aurora-app .au-deck-origin{display:flex;align-items:center;gap:12px;min-width:157px;border-right:1px solid var(--line);padding-right:22px}
+.aurora-app .au-deck-origin strong{display:block;font-size:11px;font-weight:500}
+.aurora-app .au-deck-origin small{display:block;color:var(--muted);font-size:9px;margin-top:3px}
+.aurora-app .au-signal{height:34px;width:34px;border-radius:50%;border:1px solid var(--line);display:grid;place-items:center;position:relative;color:var(--gold)}
+.aurora-app .au-signal:before{content:"";position:absolute;inset:4px;border:1px dashed var(--deep);border-radius:50%}
+.aurora-app .au-signal i{width:5px;height:5px;background:var(--success);border-radius:50%}
+.aurora-app .au-sectors{display:grid;grid-template-columns:repeat(7,minmax(66px,1fr));gap:5px;flex:1}
+.aurora-app .au-sector{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;border:1px solid transparent;border-radius:16px;min-height:66px;background:transparent;color:var(--muted);font-size:10px;transition:transform 220ms var(--arrival),opacity 220ms}
+.aurora-app .au-sector:hover{background:var(--wash);color:var(--text);transform:translateY(-3px)}
+.aurora-app .au-sector svg{stroke-width:1.5}
+.aurora-app .au-sector.active{background:linear-gradient(145deg,color-mix(in srgb,var(--gold) 16%,var(--panel)),var(--panel));border-color:var(--optic);color:var(--gold);box-shadow:inset 0 1px 0 var(--optic),0 7px 15px -9px rgba(11,9,7,.7)}
+.aurora-app .au-sector.active:after{content:"";position:absolute;width:18px;height:2px;background:var(--gold);border-radius:2px;bottom:-9px}
+.aurora-app .au-sector-index{position:absolute;right:8px;top:5px;font-size:7px;font-variant-numeric:tabular-nums;opacity:.7}
+.aurora-app .au-deck-toggle{border:1px solid var(--line);border-radius:50%;background:var(--wash);width:30px;height:30px;display:grid;place-items:center;color:var(--muted);flex-shrink:0}
+.aurora-app .au-destination-shelf{display:flex;align-items:center;gap:5px;padding:12px 14px 9px;overflow-x:auto;scrollbar-width:thin;min-height:49px;margin:0 14px;border:1px solid var(--line);border-top:0;border-radius:0 0 16px 16px;background:var(--glass)}
+.aurora-app .au-destination-shelf button{background:transparent;white-space:nowrap;border:1px solid transparent;color:var(--muted);border-radius:6px;padding:5px 10px;font-size:10px;display:flex;align-items:center;gap:6px}
+.aurora-app .au-destination-shelf button:hover{background:var(--wash);color:var(--text)}
+.aurora-app .au-destination-shelf button.active{color:var(--gold);background:var(--wash);border-color:var(--line)}
+.aurora-app .au-shelf-caption{color:var(--muted);font-size:8px;letter-spacing:.12em;text-transform:uppercase;white-space:nowrap;padding:0 13px 0 1px;border-right:1px solid var(--line);margin-right:6px}
+.aurora-app .au-deck.compact .au-sector{min-height:40px;flex-direction:row;gap:7px}
+.aurora-app .au-deck.compact .au-sector-index{display:none}
+.aurora-app .au-deck.compact .au-deck-origin .au-signal{height:26px;width:26px}
+.aurora-app .au-ambient-line{display:flex;align-items:center;gap:9px;color:var(--muted);font-size:9px;padding:13px 4px 0}
+.aurora-app .au-ambient-line>span:last-child{margin-left:auto}
+.aurora-app .au-live-dot{width:5px;height:5px;border-radius:50%;background:var(--success);display:inline-block;box-shadow:0 0 0 3px color-mix(in srgb,var(--success) 9%,transparent);animation:au-breathe 3.2s ease-in-out infinite}
+.aurora-app .au-content{padding:26px 32px 40px}
+.aurora-app .au-panel{border-radius:18px}
+.aurora-app .au-heading{margin-bottom:22px}
+.aurora-app h1{font-size:38px}
+.aurora-app .au-kpis{gap:10px}
+.aurora-app .au-kpi{min-height:121px;padding:16px 18px}
+.aurora-app .au-kpi:after{content:"";height:3px;position:absolute;left:18px;right:18px;bottom:10px;background:repeating-linear-gradient(90deg,var(--deep) 0 3px,transparent 3px 7px);opacity:.32;clip-path:polygon(0 0,78% 0,78% 100%,0 100%)}
+.aurora-app .au-kpi.featured{grid-column:span 1}
+.aurora-app .au-kpi-value{font-size:34px}
+.aurora-app .au-kpi-label{font-size:11px}
+.aurora-app .au-kpi-foot{margin-bottom:9px}
+.aurora-app .au-dashboard-grid{grid-template-columns:1.65fr 1fr;gap:16px}
+.aurora-app .au-bar-group{border:0;background:none;padding:0;cursor:crosshair}
+.aurora-app .au-bar-group:hover .au-bar,.aurora-app .au-bar-group:focus-visible .au-bar{opacity:1;transform:scaleX(1.12)}
+.aurora-app .au-bar{transition:transform 180ms ease,opacity 180ms ease}
+.aurora-app .au-chart{height:227px;gap:17px}
+.aurora-app .au-chart-tooltip{font-size:10px;color:var(--gold);font-variant-numeric:tabular-nums;min-height:15px}
+.aurora-app .au-attention-summary{border-radius:12px}
+.aurora-app .au-attention-row{padding:14px 18px}
+.aurora-app .au-attention-row:hover .au-avatar{transform:scale(1.08)}
+.aurora-app .au-avatar{transition:transform 200ms ease}
+.aurora-app .au-table td{padding-top:15px;padding-bottom:15px}
+.aurora-app .au-table tbody tr:hover{box-shadow:inset 2px 0 var(--gold)}
+.aurora-app .au-detail-header>.au-avatar{border-radius:22px;box-shadow:inset 0 1px 0 var(--optic),0 0 0 6px var(--wash)}
+.aurora-app .au-directory-summary{border:1px solid var(--line);padding:17px 20px;border-radius:15px;background:var(--wash)}
+.aurora-app .au-financial{margin-top:26px}
+.aurora-app .au-section-heading{display:flex;align-items:center;justify-content:space-between;margin-bottom:13px;gap:15px}
+.aurora-app .au-section-heading p{color:var(--muted);font-size:11px;margin-top:3px}
+.aurora-app .au-financial-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.aurora-app .au-finance-card{position:relative;padding:23px 25px;overflow:hidden}
+.aurora-app .au-finance-card:before{content:"";width:160px;height:160px;position:absolute;right:-60px;top:-80px;border:1px solid var(--optic);border-radius:50%;box-shadow:0 0 0 17px var(--wash),0 0 0 44px var(--wash);pointer-events:none}
+.aurora-app .au-finance-title{display:flex;justify-content:space-between;align-items:center;font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--gold)}
+.aurora-app .au-finance-value{font:400 46px/1.2 Oswald;margin:12px 0 4px;letter-spacing:-.02em}
+.aurora-app .au-finance-note{font-size:10px;color:var(--muted);margin-bottom:21px}
+.aurora-app .au-finance-ledger{padding:14px 16px;background:var(--wash);border:1px solid var(--line);border-radius:12px;display:grid;gap:11px}
+.aurora-app .au-finance-ledger>div{display:flex;justify-content:space-between;gap:16px;font-size:11px;color:var(--muted)}
+.aurora-app .au-finance-ledger strong{font-weight:500;color:var(--text);font-variant-numeric:tabular-nums}
+.aurora-app .au-finance-ledger>div:last-child{border-top:1px solid var(--line);padding-top:12px;color:var(--text)}
+.aurora-app .au-finance-ledger>div:last-child strong{color:var(--gold)}
+.aurora-app .au-programs{margin-top:26px}
+.aurora-app .au-program-surface{padding:24px;display:grid;grid-template-columns:1.65fr 1fr;gap:30px;position:relative}
+.aurora-app .au-program-landscape{display:flex;gap:9px;align-items:flex-end;min-height:230px;padding:20px 0 0;position:relative;border-bottom:1px solid var(--line)}
+.aurora-app .au-program-landscape:before{content:"";position:absolute;inset:20px 0 0;background:repeating-linear-gradient(0deg,transparent 0 48px,var(--line) 48px 49px);pointer-events:none;opacity:.6}
+.aurora-app .au-program-tower{position:relative;flex:1;min-width:0;display:flex;flex-direction:column;align-items:stretch;justify-content:flex-end;height:230px;background:transparent;border:0;padding:0 5px;color:var(--muted);text-align:left}
+.aurora-app .au-program-beam{display:block;background:linear-gradient(110deg,color-mix(in srgb,var(--program-color) 50%,var(--panel)),color-mix(in srgb,var(--program-color) 12%,var(--panel)));border:1px solid color-mix(in srgb,var(--program-color) 65%,transparent);border-top:3px solid var(--program-color);border-radius:7px 7px 0 0;position:relative;transition:transform 220ms var(--arrival),opacity 220ms;opacity:.58;transform-origin:bottom}
+.aurora-app .au-program-beam:before{content:"";position:absolute;top:-10px;left:6px;right:-5px;height:8px;border:1px solid var(--program-color);transform:skewX(-36deg);background:var(--wash);border-radius:2px;opacity:.5}
+.aurora-app .au-program-tower.active .au-program-beam{opacity:1;transform:translateY(-7px)}
+.aurora-app .au-program-tower>strong{font:400 22px Oswald;color:var(--program-color);margin-bottom:14px}
+.aurora-app[data-theme=light] .au-program-tower>strong{color:var(--gold)}
+.aurora-app .au-program-tower>small{font-size:9px;margin:10px 0 13px;white-space:nowrap}
+.aurora-app .au-program-detail{align-self:center;padding:20px;background:var(--wash);border:1px solid var(--line);border-radius:15px;min-height:245px}
+.aurora-app .au-program-detail h3{font-size:24px;margin:7px 0}
+.aurora-app .au-program-revenue{font:400 38px Oswald;color:var(--gold)}
+.aurora-app .au-program-detail dl{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:15px 0 0}
+.aurora-app .au-program-detail dt{color:var(--muted);font-size:10px}
+.aurora-app .au-program-detail dd{margin:3px 0 0;font-size:13px}
+.aurora-app .au-program-total{display:flex;align-items:center;gap:12px;color:var(--muted);font-size:10px}
+.aurora-app .au-program-total strong{font:400 23px Oswald;color:var(--gold)}
+.aurora-app .au-program-footnote{color:var(--muted);font-size:10px;margin-top:12px}
+.aurora-app .au-overlay{padding-top:100px;background:rgba(9,8,7,.66);backdrop-filter:blur(9px)}
+.aurora-app .au-palette{width:690px;border-radius:26px;box-shadow:0 40px 110px rgba(10,8,5,.55);max-height:calc(100dvh - 125px);overflow:auto}
+.aurora-app .au-command-mast{display:flex;align-items:center;gap:11px;padding:20px 24px 12px}
+.aurora-app .au-command-mast strong{font:400 23px Oswald}
+.aurora-app .au-command-mast small{display:block;color:var(--muted);font-size:10px}
+.aurora-app .au-command-mast>span:last-child{margin-left:auto}
+.aurora-app .au-intelligence-mark{display:grid;place-items:center;width:39px;height:39px;border-radius:13px;border:1px solid var(--optic);background:var(--wash);color:var(--gold)}
+.aurora-app .au-command-input{margin:0 22px 0;padding:13px;border:1px solid var(--optic);border-radius:12px;background:var(--base)}
+.aurora-app .au-command-input input{font-size:14px}
+.aurora-app .au-command-input input::placeholder{color:var(--muted)}
+.aurora-app .au-command-chips{display:flex;flex-wrap:wrap;gap:7px;padding:12px 23px 3px}
+.aurora-app .au-command-chips button{background:var(--wash);border:1px solid var(--line);border-radius:20px;padding:6px 11px;font-size:10px;color:var(--muted)}
+.aurora-app .au-command-chips button:hover{color:var(--gold);border-color:var(--deep)}
+.aurora-app .au-command-input:focus-within{outline:2px solid var(--gold);outline-offset:3px}
+.aurora-app .au-command-input input:focus-visible{outline:none}
+.aurora-app .au-command-results{max-height:390px}
+.aurora-app .au-command-item{padding:10px 13px}
+.aurora-app .au-assistant-answer{margin:14px 22px 7px;padding:16px;border:1px solid var(--line);background:var(--wash);border-radius:14px;font-size:12px;line-height:1.7}
+.aurora-app .au-assistant-answer p{margin:7px 0 12px;color:var(--muted)}
+.aurora-app .au-assistant-answer small{font-size:9px;color:var(--muted);display:block;margin-top:12px}
+.aurora-app .au-modal{width:480px}
+@keyframes au-breathe{50%{opacity:.45;transform:scale(.85)}}
+@media(prefers-contrast:more){.aurora-app{--line:var(--deep);--optic:var(--gold);--glass:var(--panel)}.aurora-app .au-deck-core{backdrop-filter:none}.aurora-app .au-sector-index{opacity:1}}
+@media(min-width:1440px){.aurora-app .au-content{padding-left:5%;padding-right:5%}.aurora-app .au-deck{margin-left:5%;margin-right:5%}}
+@media(max-width:1050px){.aurora-app .au-deck-origin{display:none}.aurora-app .au-deck-core{gap:10px;padding-left:10px}.aurora-app .au-topbar{padding:0 24px}.aurora-app .au-topbar .au-breadcrumb{display:none}.aurora-app .au-top-actions{margin-left:auto}.aurora-app .au-content{padding:24px}.aurora-app .au-chart{gap:10px}}
+@media(max-width:767px){.aurora-app .au-topbar{height:65px;padding:0 16px;gap:12px}.aurora-app .au-brand strong{font-size:16px}.aurora-app .au-brand small{font-size:6px}.aurora-app .au-search-trigger{min-width:0;padding:9px}.aurora-app .au-deck{margin:0 12px}.aurora-app .au-deck-core{border-radius:18px;padding:7px;gap:6px}.aurora-app .au-sectors{display:flex;overflow-x:auto;scrollbar-width:thin;padding:2px}.aurora-app .au-sector{min-width:65px;min-height:57px}.aurora-app .au-sector-index{display:none}.aurora-app .au-destination-shelf{margin:0 6px}.aurora-app .au-shelf-caption{display:none}.aurora-app .au-ambient-line{font-size:8px}.aurora-app .au-ambient-line>span:last-child{display:none}.aurora-app .au-content{padding:22px 16px}.aurora-app .au-kpis,.aurora-app .au-financial-grid,.aurora-app .au-program-surface,.aurora-app .au-dashboard-grid{grid-template-columns:1fr}.aurora-app .au-heading{gap:13px}.aurora-app .au-program-surface{gap:18px;padding:18px}.aurora-app .au-program-landscape{gap:3px}.aurora-app .au-program-tower{padding:0 3px}.aurora-app .au-program-tower>strong{font-size:18px}.aurora-app .au-program-tower>small{font-size:8px}.aurora-app .au-finance-card{padding:20px}.aurora-app .au-section-heading{align-items:flex-start}.aurora-app .au-overlay{padding:55px 10px 20px}.aurora-app .au-palette{max-height:calc(100dvh - 75px)}.aurora-app .au-command-mast{padding:17px}.aurora-app .au-command-input{margin:0 12px}.aurora-app .au-command-chips{padding:12px}.aurora-app .au-command-footer>span:last-child{display:none}.aurora-app .au-directory-summary>span:last-child{display:none}.aurora-app .au-program-total{flex-direction:column;gap:0;align-items:flex-end}}
+@media(prefers-reduced-motion:reduce){.aurora-app .au-live-dot{animation:none}.aurora-app .au-sector:hover,.aurora-app .au-program-tower.active .au-program-beam{transform:none}}

@@ -1,5 +1,6 @@
 'use client';
 
+import { GlassInlineLoading } from '@/components/glass/GlassLoader';
 import { useState, useRef, useCallback, useEffect } from 'react';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
@@ -347,7 +348,7 @@ function Step2({
       <p style={{ fontSize: 13, color: brand.textMuted, marginBottom: 24 }}>Select the membership plan for {form.kidFirstName || 'this athlete'}.</p>
 
       {loading && (
-        <div style={{ color: brand.textMuted, fontSize: 13, padding: '20px 0', textAlign: 'center' }}>Loading plans…</div>
+        <div style={{ padding: '20px 0', textAlign: 'center' }}><GlassInlineLoading label="Loading plans…" /></div>
       )}
       {error && (
         <div style={{ color: brand.danger, fontSize: 13, padding: '12px 16px', background: brand.dangerBg, borderRadius: 8, marginBottom: 16 }}>

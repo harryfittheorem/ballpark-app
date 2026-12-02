@@ -93,7 +93,7 @@ export function RetentionReportContent({ data, mode = data.scope === 'network' ?
 
   return <div>
     {showHeader && <PageHeader title={title} subtitle="Evidence-led lifecycle reporting · complete local calendar months only" />}
-    <main style={{ padding: '22px clamp(14px, 3vw, 30px) 42px', display: 'grid', gap: 18, maxWidth: 1500, margin: '0 auto' }}>
+    <main style={{ padding: '22px clamp(14px, 3vw, 30px) 42px', display: 'grid', gap: 18 }}>
       <section aria-labelledby="report-controls" style={{ ...panel, padding: 16 }}>
         <div style={{ display: 'flex', gap: 9, alignItems: 'center', marginBottom: 14, color: brand.gold, fontFamily: fonts.display, fontWeight: 700, fontSize: 12, letterSpacing: 1, textTransform: 'uppercase' }}><Filter size={15}/><h2 id="report-controls" style={{ margin: 0, font: 'inherit' }}>Report controls</h2></div>
         <div className="retention-controls">

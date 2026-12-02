@@ -1,7 +1,9 @@
 'use client';
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { CheckCircle2, KeyRound, LoaderCircle } from 'lucide-react';
+import { CheckCircle2, KeyRound } from 'lucide-react';
+import { GlassPublicFrame } from '@/components/glass/GlassPublicFrame';
+import { Spinner } from '@/components/training/ui';
 
 import { brand, fonts } from '@/lib/ownerBrandTokens';
 
@@ -71,7 +73,7 @@ export default function EnrollmentPasswordPage() {
     boxSizing: 'border-box',
     padding: '0 14px',
     color: brand.text,
-    background: brand.surfaceAlt,
+    background: 'rgba(15,14,14,0.7)',
     border: `1px solid ${brand.borderStrong}`,
     borderRadius: 9,
     fontFamily: fonts.body,
@@ -90,31 +92,14 @@ export default function EnrollmentPasswordPage() {
   };
 
   return (
-    <main style={{
-      minHeight: '100dvh',
-      boxSizing: 'border-box',
-      display: 'grid',
-      placeItems: 'center',
-      padding: '28px 18px',
-      background: brand.darkest,
-      color: brand.text,
-      fontFamily: fonts.body,
-    }}>
-      <section style={{
-        width: '100%',
-        maxWidth: 460,
-        overflow: 'hidden',
-        border: `1px solid ${brand.border}`,
-        borderRadius: 16,
-        background: brand.surface,
-        boxShadow: '0 24px 72px rgba(0,0,0,0.28)',
-      }}>
+    <GlassPublicFrame>
+      <section className="gx-panel" style={{ maxWidth: 460, padding: 0, overflow: 'hidden' }}>
         <header style={{
           display: 'flex',
           alignItems: 'center',
           gap: 14,
           padding: '26px 28px',
-          borderBottom: `1px solid ${brand.border}`,
+          borderBottom: '1px solid var(--gx-line)',
         }}>
           <div style={{
             width: 44,
@@ -131,7 +116,7 @@ export default function EnrollmentPasswordPage() {
             <p style={{ margin: '0 0 3px', color: brand.goldDeep, fontSize: 10, fontWeight: 700, letterSpacing: 1.4, textTransform: 'uppercase' }}>
               Clubhouse family account
             </p>
-            <h1 style={{ margin: 0, color: brand.text, fontFamily: fonts.display, fontSize: 26, lineHeight: 1.15 }}>
+            <h1 style={{ margin: 0, color: brand.gold, fontFamily: fonts.display, fontSize: 26, lineHeight: 1.15 }}>
               {saved ? 'Password saved' : 'Set your password'}
             </h1>
           </div>
@@ -154,7 +139,7 @@ export default function EnrollmentPasswordPage() {
 
             {!tokenReady ? (
               <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 10, padding: 14, color: brand.textMuted, background: brand.surfaceAlt, borderRadius: 9, fontSize: 13 }}>
-                <LoaderCircle size={16} /> Checking your secure link…
+                <Spinner size={16} /> Checking your secure link…
               </div>
             ) : !tokenHash ? (
               <div role="alert" style={{ padding: '12px 14px', borderRadius: 9, color: brand.warning, background: brand.warningBg, fontSize: 13, lineHeight: 1.55 }}>
@@ -222,7 +207,7 @@ export default function EnrollmentPasswordPage() {
                   gap: 9,
                   border: 0,
                   borderRadius: 9,
-                  background: submitting ? brand.goldDeep : brand.gold,
+                  background: submitting ? brand.goldDeep : 'linear-gradient(135deg, #f1e5ad, #e8d89a)',
                   color: brand.darker,
                   fontFamily: fonts.display,
                   fontSize: 17,
@@ -231,16 +216,13 @@ export default function EnrollmentPasswordPage() {
                   cursor: submitting ? 'wait' : 'pointer',
                 }}
               >
-                {submitting ? <LoaderCircle size={16} /> : null}
+                {submitting ? <span className="gx-btn-spinner"><span className="gx-spinner" style={{ width: 16, height: 16, borderColor: 'rgba(43,36,22,.22)', borderTopColor: '#2b2416' }} /></span> : null}
                 {submitting ? 'Saving password…' : 'Save password'}
               </button>
             ) : null}
           </form>
         )}
       </section>
-      <p style={{ margin: '18px 0 0', color: brand.textMuted, fontSize: 11, textAlign: 'center' }}>
-        Clubhouse by Infinite Hitting
-      </p>
-    </main>
+    </GlassPublicFrame>
   );
 }

@@ -6,6 +6,7 @@ import { brand, fonts } from '@/lib/ownerBrandTokens';
 import {
   ArrowUpRight,
   ArrowDownRight,
+  Loader2,
   ChevronUp,
   ChevronDown,
 } from 'lucide-react';
@@ -24,14 +25,6 @@ interface KPICardProps {
   icon?: React.ElementType;
   color?: KPIColor;
 }
-
-const kpiColors: Record<KPIColor, { bg: string; border: string; iconBg: string; iconColor: string }> = {
-  default: { bg: brand.surface, border: brand.border, iconBg: `${brand.goldDeep}22`, iconColor: brand.goldDeep },
-  gold: { bg: `${brand.gold}15`, border: brand.goldDeep, iconBg: brand.gold, iconColor: brand.dark },
-  danger: { bg: brand.dangerBg, border: brand.danger, iconBg: `${brand.danger}22`, iconColor: brand.danger },
-  success: { bg: brand.successBg, border: brand.success, iconBg: `${brand.success}22`, iconColor: brand.success },
-  warning: { bg: brand.warningBg, border: brand.warning, iconBg: `${brand.warning}22`, iconColor: brand.warning },
-};
 
 const metricDescriptions: Record<string, string> = {
   'MRR': 'Monthly recurring revenue. Reporting period: current calendar month as of today. When Stripe is connected, this comes live from active Stripe subscriptions (EFT members only). When not connected, it is calculated from the most recent billing events in the database. Not a bank payout, cash balance, or guarantee of future collections.',
@@ -65,33 +58,28 @@ const metricDescriptions: Record<string, string> = {
 };
 
 export function KPICard({ label, value, unit, delta, deltaLabel, deltaInvert = false, icon: Icon, color = 'default' }: KPICardProps) {
-  const c = kpiColors[color];
   const rawPositive = (delta ?? 0) >= 0;
   const isGood = deltaInvert ? !rawPositive : rawPositive;
   const isPositive = rawPositive;
   return (
-    <div style={{ background: c.bg, border: `1px solid ${c.border}`, borderRadius: 12, padding: 18, display: 'flex', flexDirection: 'column', gap: 10 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-        <div style={{ fontSize: 11, color: brand.textMuted, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase', fontFamily: fonts.display }}>{label}</div>
-        {Icon && (
-          <div style={{ width: 32, height: 32, borderRadius: 8, background: c.iconBg, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-            <Icon size={16} color={c.iconColor} strokeWidth={2.5} />
-          </div>
-        )}
+    <div className={`gx-kpi gx-kpi--${color}`}>
+      <div className="gx-kpi-label">
+        <span>{label}</span>
+        {Icon && <Icon size={15} strokeWidth={1.8} aria-hidden="true" />}
       </div>
-      <div style={{ display: 'flex', alignItems: 'baseline', gap: 4 }}>
-        <div style={{ fontSize: 28, fontWeight: 700, fontFamily: fonts.display, color: brand.text, letterSpacing: -0.5, lineHeight: 1 }}>{value}</div>
-        {unit && <div style={{ fontSize: 13, color: brand.textMuted, fontWeight: 600 }}>{unit}</div>}
+      <div className="gx-kpi-value">
+        <span className="gx-number">{value}</span>
+        {unit && <small>{unit}</small>}
       </div>
       {delta !== undefined && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11, fontWeight: 700, color: isGood ? brand.success : brand.danger }}>
+        <div className={`gx-kpi-foot ${isGood ? 'gx-positive' : 'gx-negative'}`}>
           {isPositive ? <ArrowUpRight size={12} /> : <ArrowDownRight size={12} />}
           {isPositive ? '+' : ''}{delta}%
-          <span style={{ color: brand.textMuted, fontWeight: 500, marginLeft: 4 }}>{deltaLabel || 'vs last month'}</span>
+          <span>{deltaLabel || 'vs last month'}</span>
         </div>
       )}
       {deltaLabel && delta === undefined && (
-        <div style={{ fontSize: 11, color: brand.textMuted, fontWeight: 600 }}>{deltaLabel}</div>
+        <div className="gx-kpi-foot"><span>{deltaLabel}</span></div>
       )}
       <details className="portal-kpi-explanation">
         <summary aria-label={`About ${label}`} title={`About ${label}`}>About this metric</summary>
@@ -137,18 +125,6 @@ export function Chip({ children, color = 'default', size = 'md' }: { children: R
 type OBtnVariant = 'primary' | 'gold' | 'secondary' | 'ghost';
 type OBtnSize = 'sm' | 'md';
 
-const btnVariants: Record<OBtnVariant, { bg: string; color: string; border: string }> = {
-  primary: { bg: brand.dark, color: brand.gold, border: brand.dark },
-  gold: { bg: brand.gold, color: brand.dark, border: brand.gold },
-  secondary: { bg: brand.darker, color: brand.cream, border: brand.borderStrong },
-  ghost: { bg: 'transparent', color: brand.textMuted, border: 'transparent' },
-};
-
-const btnSizes: Record<OBtnSize, { padding: string; fontSize: number }> = {
-  sm: { padding: '6px 12px', fontSize: 11 },
-  md: { padding: '9px 16px', fontSize: 13 },
-};
-
 export function OButton({
   children,
   variant = 'primary',
@@ -168,20 +144,9 @@ export function OButton({
   style?: CSSProperties;
   type?: 'button' | 'submit' | 'reset';
 }) {
-  const v = btnVariants[variant];
-  const s = btnSizes[size];
   return (
-    <button type={type} onClick={onClick} disabled={disabled} style={{
-      display: 'inline-flex', alignItems: 'center', gap: 6,
-      padding: s.padding, fontSize: s.fontSize,
-      background: v.bg, color: v.color,
-      border: `1px solid ${v.border}`, borderRadius: 8,
-      fontWeight: 700, cursor: disabled ? 'not-allowed' : 'pointer',
-      fontFamily: fonts.display, letterSpacing: 0.5, textTransform: 'uppercase',
-      opacity: disabled ? 0.6 : 1,
-      ...extraStyle,
-    }}>
-      {Icon && <Icon size={s.fontSize + 2} strokeWidth={2.5} />}
+    <button type={type} onClick={onClick} disabled={disabled} className={`gx-btn gx-btn--${variant} gx-btn--${size}`} style={extraStyle}>
+      {Icon === Loader2 ? <span className="gx-btn-spinner" aria-hidden="true"><span className="gx-spinner" style={{ width: size === 'sm' ? 12 : 14, height: size === 'sm' ? 12 : 14 }} /></span> : Icon && <Icon size={size === 'sm' ? 13 : 15} strokeWidth={2} />}
       {children}
     </button>
   );
@@ -210,14 +175,12 @@ export function PageHeader({ title, subtitle, actions, breadcrumb }: {
     };
   }, []);
   return (
-    <div ref={headerRef} className="portal-page-header" style={{ padding: '24px 32px 20px', borderBottom: `1px solid ${brand.border}`, background: brand.surface }}>
-      {breadcrumb && (
-        <div style={{ fontSize: 11, color: brand.textMuted, marginBottom: 6, fontWeight: 600, letterSpacing: 0.5 }}>{breadcrumb}</div>
-      )}
+    <div ref={headerRef} className="portal-page-header gx-pagehead">
+      {breadcrumb && <div className="gx-pagehead-eyebrow">{breadcrumb}</div>}
       <div className="portal-page-header-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 16 }}>
         <div>
-          <h1 style={{ fontSize: 28, fontWeight: 700, fontFamily: fonts.display, letterSpacing: -0.5, color: brand.text, margin: 0 }}>{title}</h1>
-          {subtitle && <div style={{ fontSize: 13, color: brand.textMuted, marginTop: 4 }}>{subtitle}</div>}
+          <h1 className="gx-pagehead-title">{title}</h1>
+          {subtitle && <div className="gx-pagehead-subtitle">{subtitle}</div>}
         </div>
         {actions && <div className="portal-page-header-actions" style={{ display: 'flex', gap: 8, flexShrink: 0 }}>{actions}</div>}
       </div>
@@ -229,10 +192,10 @@ export function PageHeader({ title, subtitle, actions, breadcrumb }: {
 
 export function SectionHeader({ title, subtitle, action }: { title: string; subtitle?: string; action?: ReactNode }) {
   return (
-    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: 8, marginBottom: 14 }}>
+    <div className="gx-section-head">
       <div>
-        <div style={{ fontSize: 14, fontWeight: 700, fontFamily: fonts.display, letterSpacing: 0.5, color: brand.text, textTransform: 'uppercase' }}>{title}</div>
-        {subtitle && <div style={{ fontSize: 11, color: brand.textMuted, marginTop: 2 }}>{subtitle}</div>}
+        <div className="gx-section-title">{title}</div>
+        {subtitle && <div className="gx-section-subtitle">{subtitle}</div>}
       </div>
       {action}
     </div>
@@ -243,7 +206,7 @@ export function SectionHeader({ title, subtitle, action }: { title: string; subt
 
 export function OCard({ children, padding = 20, style = {} }: { children: ReactNode; padding?: number; style?: CSSProperties }) {
   return (
-    <div style={{ background: brand.surface, border: `1px solid ${brand.border}`, borderRadius: 12, padding, color: brand.text, ...style }}>
+    <div className="gx-card" style={{ padding, ...style }}>
       {children}
     </div>
   );
@@ -377,19 +340,19 @@ export function MiniLineChart({ data, color = brand.goldDeep, height = 60, fill 
 
 // ── BarChart ───────────────────────────────────────────────────────────────
 
-export function BarChart({ data, color = brand.goldDeep, height = 160 }: {
+export function BarChart({ data, color, height = 160 }: {
   data: Array<{ label: string; value: number; highlight?: boolean }>;
   color?: string;
   height?: number;
 }) {
-  const max = Math.max(...data.map(d => d.value));
+  const max = Math.max(...data.map(d => d.value), 1);
   return (
-    <div style={{ display: 'flex', alignItems: 'flex-end', gap: 6, height, paddingBottom: 20, position: 'relative' }}>
+    <div className="gx-barchart" style={{ height }}>
       {data.map((d, i) => (
-        <div key={i} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', height: '100%', justifyContent: 'flex-end', gap: 4 }}>
-          <div style={{ fontSize: 9, color: brand.textMuted, fontWeight: 700 }}>{d.value}</div>
-          <div style={{ width: '100%', height: `${(d.value / max) * 100}%`, background: d.highlight ? brand.gold : color, borderRadius: '4px 4px 0 0', minHeight: 2 }} />
-          <div style={{ fontSize: 9, color: brand.textMuted, fontWeight: 600, position: 'absolute', bottom: 0, transform: 'translateY(14px)' }}>{d.label}</div>
+        <div key={i} className="gx-barchart-col">
+          <div className="gx-barchart-value">{d.value}</div>
+          <div className={`gx-bar ${d.highlight ? 'is-highlight' : ''}`} style={{ height: `${(d.value / max) * 100}%`, ...(color ? { background: color } : {}) }} />
+          <div className="gx-barchart-label">{d.label}</div>
         </div>
       ))}
     </div>
@@ -405,7 +368,7 @@ export function DonutChart({ data, size = 140 }: { data: Array<{ value: number; 
   const circumference = 2 * Math.PI * radius;
   return (
     <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
-      <circle cx={size / 2} cy={size / 2} r={radius} fill="none" stroke={brand.border} strokeWidth={10} />
+      <circle cx={size / 2} cy={size / 2} r={radius} fill="none" stroke="rgba(241,229,173,0.1)" strokeWidth={10} />
       {data.map((d, i) => {
         const pct = d.value / total;
         const strokeDasharray = `${pct * circumference} ${circumference}`;

@@ -18,7 +18,7 @@ export function EvaluationsContent({ members }: Props) {
         subtitle={`${sorted.length} active member${sorted.length !== 1 ? 's' : ''} with no re-evaluation in 30+ days`}
       />
 
-      <div style={{ padding: '0 clamp(14px, 3vw, 30px) 32px', maxWidth: 1500, margin: '0 auto' }}>
+      <div style={{ padding: '0 clamp(14px, 3vw, 30px) 32px' }}>
         {sorted.length === 0 ? (
           <OCard style={{ padding: 32, textAlign: 'center' }}>
             <ClipboardCheck size={40} color={brand.goldDeep} style={{ marginBottom: 12, opacity: 0.7 }} />

@@ -509,7 +509,7 @@ export async function getOwnerMembers(supabase: SupabaseClient, tenantId: string
       if (!reviewLeft) parts.push('No Google review left');
       if (appInactive) parts.push(`App not opened in ${daysSinceAppOpen} day${daysSinceAppOpen !== 1 ? 's' : ''}`);
       if (parts.length > 0) {
-        riskReason = parts.join(' · ') + (risk === 'high' ? '. Call within 48 hours.' : '. Send an engagement message.');
+        riskReason = (parts.length ? parts.join(' · ') + '. ' : '') + (risk === 'high' ? 'Call within 48 hours.' : 'Send an engagement message.');
       }
     }
 
@@ -1858,7 +1858,7 @@ export async function getMemberDetail(
       const parts: string[] = [];
       if (days < 9999) parts.push(`No session in ${days} day${days !== 1 ? 's' : ''}`);
       if (isDetailPaused) parts.push('Account is paused');
-      return parts.join(' · ') + (risk === 'high' ? '. Call within 48 hours.' : '. Send an engagement message.');
+      return (parts.length ? parts.join(' · ') + '. ' : '') + (risk === 'high' ? 'Call within 48 hours.' : 'Send an engagement message.');
     })(),
     bookingCount,
     hittraxSessionCount,

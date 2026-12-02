@@ -2,17 +2,26 @@
 
 import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname } from 'next/navigation';
 import type { ReactNode } from 'react';
 import {
   LayoutDashboard, Users, Calendar, TrendingDown, TrendingUp, Sparkles,
-  MessageSquare, BookOpen, ChevronLeft, ChevronRight,
-  Menu, X, LogOut, ClipboardCheck,
+  MessageSquare, BookOpen, Menu, X, LogOut, ClipboardCheck, Search,
+  Home, UserRound, Megaphone, BarChart3, ClipboardList, Settings, ShieldCheck, Network, Wrench, Rocket,
 } from 'lucide-react';
 import { signOut } from '@/app/login/actions';
-import { PortalSectionNavigation, PortalFeatureSearch, PortalFollowupNavigation } from './navigation/PortalSectionNavigation';
-import { useNavigationSearch } from './navigation/useNavigationSearch';
+import { PortalFollowupNavigation } from './navigation/PortalSectionNavigation';
+import { useNavigationSearch, usePortalNavigate } from './navigation/useNavigationSearch';
 import { legacyPortalNavigation } from './navigation/legacyPortalNavigation';
+import { activeDestination, portalDestinations, portalSections } from './navigation/portalNavigation';
+import { GlassNavigation, type GlassItem, type GlassSector } from './navigation/GlassNavigation';
+import { AskOrJump, type JumpDestination } from './navigation/AskOrJump';
+import { RouteProgress, startRouteProgress } from './glass/RouteProgress';
+
+const SECTOR_ICONS: Record<string, React.ElementType> = {
+  Home, Leads: UserRound, Members: Users, Marketing: Megaphone, Reports: BarChart3, Operations: ClipboardList, Settings,
+  Network, Analytics: TrendingUp, Revenue: BarChart3, Retention: ShieldCheck, Growth: Rocket, Config: Wrench,
+};
 
 interface NavItem {
   label: string;
@@ -122,7 +131,9 @@ export function PortalShell({
 }: PortalShellProps) {
   const pathname = usePathname();
   const navigationSearch = useNavigationSearch();
-  const router = useRouter();
+  const portalNavigate = usePortalNavigate();
+  const [askOpen, setAskOpen] = useState(false);
+  const arrivalRef = useRef<HTMLDivElement>(null);
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const mobileTriggerRef = useRef<HTMLButtonElement>(null);
@@ -172,6 +183,28 @@ export function PortalShell({
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [mobileOpen]);
 
+  // Ctrl/Cmd+K opens Ask or jump from anywhere in the portal.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setMobileOpen(false);
+        setAskOpen(open => !open);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  // Soft arrival when the page changes; the animation leaves no lasting transform.
+  useEffect(() => {
+    const element = arrivalRef.current;
+    if (!element) return;
+    element.classList.remove('is-arriving');
+    void element.offsetWidth;
+    element.classList.add('is-arriving');
+  }, [pathname]);
+
   // Keep each role's established sidebar intact when the rollout flag is off.
   const sections = role === 'coach' ? buildCoachNav(isStaff, staffAccessConfig)
     : role === 'owner' && ownerSubRole === 'franchisor' ? FRANCHISOR_NAV
@@ -184,161 +217,121 @@ export function PortalShell({
   const displayName = userName ?? email ?? (role === 'owner' ? 'Owner' : role === 'coach' ? 'Coach' : 'Admin');
   const initial = displayName.charAt(0).toUpperCase();
 
-  const SidebarContent = (
-    <div
-      className={[
-        'flex h-full flex-col bg-darker border-r border-border-gold transition-[width] duration-200 overflow-hidden',
-        collapsed ? 'w-[68px]' : 'w-[250px]',
-      ].join(' ')}
-    >
-      {/* Logo */}
-      <div
-        className={[
-          'flex items-center border-b border-border-gold flex-shrink-0',
-          collapsed ? 'justify-center px-3 py-4' : 'gap-2.5 px-4 py-5',
-        ].join(' ')}
-      >
-        <Link href={homeHref} aria-label="Clubhouse by Infinite Hitting home" className="flex items-center gap-2.5 group">
-          <span className="inline-block h-2.5 w-2.5 flex-shrink-0 rounded-full bg-gold shadow-[0_0_12px_rgba(241,229,173,0.7)] transition-transform group-hover:scale-110" />
-          {!collapsed && (
-            <span className="font-display text-xl font-semibold uppercase tracking-[0.18em] text-cream-light whitespace-nowrap">
-              <span className="block text-[15px] leading-tight tracking-[0.12em]">Clubhouse</span>
-              <span className="block text-[9px] leading-tight tracking-[0.14em] text-gold">BY INFINITE HITTING</span>
-            </span>
-          )}
-        </Link>
-      </div>
+  // Gold Glass navigation: the same destinations as before, grouped into rail sectors.
+  const groupedItems = groupedNavigation ? portalDestinations(role as 'owner' | 'admin') : [];
+  const currentDestination = groupedNavigation ? activeDestination(groupedItems, pathname ?? '', navigationSearch) : undefined;
+  const sectors: GlassSector[] = groupedNavigation
+    ? portalSections.map(section => {
+      const pages = groupedItems.filter(item => item.section === section);
+      const shown = role === 'owner' ? pages : pages.filter(item => !item.group || item.group === item.label || item.group === 'Automations');
+      return {
+        key: section,
+        label: section,
+        icon: SECTOR_ICONS[section],
+        items: shown.map(item => ({
+          label: item.label, href: item.href, group: item.group, staging: item.staging,
+          badge: item.label === 'Payment Follow-up' ? paymentPausedCount : undefined,
+        })),
+      };
+    }).filter(sector => sector.items.length > 0)
+    : sections.map((section, index) => ({
+      key: `${section.label ?? 'Workspace'}-${index}`,
+      label: section.label ?? (role === 'coach' ? 'Coaching' : 'Workspace'),
+      icon: SECTOR_ICONS[section.label ?? ''] ?? section.items[0]?.icon ?? LayoutDashboard,
+      items: section.items.map(item => ({ label: item.label, href: item.href, badge: item.badge })),
+    }));
 
-      {/* Role badge + owner role switcher */}
-      {!collapsed && (
-        <div className="px-3 pt-3 pb-2 flex-shrink-0 space-y-2">
-          <span className="inline-flex rounded-full border border-border-gold-strong bg-darkest px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.18em] text-gold">
-            {role === 'owner' ? ownerSubRole : role}
-          </span>
-          {role === 'owner' && (
-            <div className="flex gap-1 rounded-lg border border-border-gold bg-darkest p-1">
-              {(['owner', 'franchisor'] as const).map((r) => (
-                <button
-                  key={r}
-                  type="button"
-                  onClick={() => {
-                    setOwnerSubRole(r);
-                    router.push(r === 'franchisor' ? '/owner/franchisor' : '/owner');
-                  }}
-                  className={[
-                    'flex-1 rounded-md px-2 py-1.5 text-[10px] font-bold uppercase tracking-[0.1em] transition-all',
-                    ownerSubRole === r
-                      ? 'bg-darker text-gold'
-                      : 'text-text-light hover:text-cream-light',
-                  ].join(' ')}
-                >
-                  {r === 'owner' ? 'Owner' : 'Franchisor'}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
+  const isItemActive = (item: GlassItem) => {
+    if (groupedNavigation) {
+      if (!currentDestination) return false;
+      if (currentDestination.href === item.href && currentDestination.label === item.label) return true;
+      return !!item.group && item.group === currentDestination.group && item.group !== 'Automations';
+    }
+    return isActive(pathname ?? '', item.href);
+  };
+  const currentSector = groupedNavigation
+    ? currentDestination?.section
+    : sectors.find(sector => sector.items.some(item => isActive(pathname ?? '', item.href)))?.key;
+  const allItems = sectors.flatMap(sector => sector.items.map(item => ({ item, sector })));
+  // Breadcrumb: prefer the exact page over a sibling in the same sidebar group.
+  const currentItem = (groupedNavigation && currentDestination
+    ? allItems.find(({ item }) => item.href === currentDestination.href && item.label === currentDestination.label)
+    : undefined) ?? allItems.find(({ item }) => isItemActive(item));
 
-      {/* Nav */}
-      {groupedNavigation ? <PortalSectionNavigation role={role as 'owner' | 'admin'} collapsed={collapsed} onExpand={() => setCollapsed(false)} paymentPausedCount={paymentPausedCount} /> : <nav aria-label="Primary navigation" className="flex-1 overflow-y-auto overflow-x-hidden py-2 min-h-0">
-        {sections.map((section, si) => (
-          <div key={si} className="mb-4">
-            {section.label && !collapsed && (
-              <div className="px-5 pb-1.5 text-[9px] font-bold uppercase tracking-[0.15em] text-text-light">
-                {section.label}
-              </div>
-            )}
-            {section.items.map((item) => {
-              const active = isActive(pathname ?? '', item.href);
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  aria-label={item.label}
-                  aria-current={active ? 'page' : undefined}
-                  title={collapsed ? item.label : undefined}
-                  className={[
-                    'portal-nav-link flex items-center gap-2.5 border-l-[3px] py-2.5 transition-all',
-                    collapsed ? 'justify-center px-[22px]' : 'px-5',
-                    active
-                      ? 'border-gold bg-gold/10 text-gold'
-                      : 'border-transparent text-text-light hover:bg-darkest/60 hover:text-cream-light',
-                  ].join(' ')}
-                >
-                  <item.icon size={16} strokeWidth={2.2} className="flex-shrink-0" />
-                  {!collapsed && (
-                    <>
-                      <span
-                        className={[
-                          'text-[13px] whitespace-nowrap flex-1',
-                          active ? 'font-bold' : 'font-medium',
-                        ].join(' ')}
-                      >
-                        {item.label}
-                      </span>
-                      {item.badge !== undefined && item.badge > 0 && (
-                        <span className="ml-auto inline-flex items-center justify-center min-w-[18px] h-[18px] rounded-full text-[9px] font-bold text-white px-1" style={{ background: '#e74c3c' }}>
-                          {item.badge > 99 ? '99+' : item.badge}
-                        </span>
-                      )}
-                    </>
-                  )}
-                </Link>
-              );
-            })}
-          </div>
-        ))}
-      </nav>}
+  const jumpDestinations: JumpDestination[] = sectors.flatMap(sector => sector.items.map(item => ({ label: item.label, href: item.href, section: sector.label })));
 
-      {/* Collapse toggle (desktop only) */}
-      <button
-        type="button"
-        aria-label={collapsed ? 'Expand navigation' : 'Collapse navigation'}
-        onClick={() => setCollapsed((c) => !c)}
-        className="hidden md:flex items-center justify-center gap-1.5 border-t border-border-gold px-3 py-3 text-[11px] text-text-light hover:text-cream-light transition-colors flex-shrink-0"
-      >
-        {collapsed ? (
-          <ChevronRight size={14} />
-        ) : (
-          <>
-            <ChevronLeft size={14} />
-            <span>Collapse</span>
-          </>
-        )}
-      </button>
+  const navigate = (href: string) => {
+    const next = new URL(href, window.location.origin);
+    if (next.pathname !== window.location.pathname || next.search !== window.location.search) startRouteProgress();
+    portalNavigate(href);
+  };
+
+  const roleSwitcher = role === 'owner' ? (
+    <div className="gx-role-switch" role="group" aria-label="Portal view">
+      {(['owner', 'franchisor'] as const).map((r) => (
+        <button
+          key={r}
+          type="button"
+          aria-pressed={ownerSubRole === r}
+          onClick={() => {
+            setOwnerSubRole(r);
+            navigate(r === 'franchisor' ? '/owner/franchisor' : '/owner');
+          }}
+          className={ownerSubRole === r ? 'is-active' : ''}
+        >
+          {r === 'owner' ? 'Owner' : 'Franchisor'}
+        </button>
+      ))}
     </div>
+  ) : (
+    <div className="gx-role-badge">{role}</div>
+  );
+
+  const navigationPanel = (mobile: boolean) => (
+    <GlassNavigation
+      sectors={sectors}
+      currentSector={currentSector}
+      isItemActive={isItemActive}
+      collapsed={mobile ? false : collapsed}
+      onToggleCollapsed={() => setCollapsed(value => !value)}
+      onExpand={() => setCollapsed(false)}
+      onNavigate={navigate}
+      onAsk={() => { setMobileOpen(false); setAskOpen(true); }}
+      brandHref={homeHref}
+      header={roleSwitcher}
+      footerLabel={locationName ? locationName.toUpperCase() : `${role.toUpperCase()} PORTAL`}
+    />
   );
 
   return (
-    <div className="flex min-h-[100dvh] h-[100dvh] w-full overflow-hidden bg-darkest">
-      {/* Desktop sidebar */}
+    <div className="gx-shell flex min-h-[100dvh] h-[100dvh] w-full overflow-hidden">
+      <RouteProgress />
+
+      {/* Desktop navigation */}
       <div className="hidden md:flex h-full flex-col flex-shrink-0">
-        {SidebarContent}
+        {navigationPanel(false)}
       </div>
 
-      {/* Mobile sidebar overlay */}
+      {/* Mobile navigation overlay */}
       {mobileOpen && (
-        <div id="portal-mobile-navigation" ref={mobileDialogRef} className="fixed inset-0 z-50 md:hidden" role="dialog" aria-modal="true" aria-label="Mobile navigation">
+        <div id="portal-mobile-navigation" ref={mobileDialogRef} className="gx-mobile-nav fixed inset-0 z-50 md:hidden" role="dialog" aria-modal="true" aria-label="Mobile navigation">
           <div
-            className="absolute inset-0 bg-black/60"
+            className="absolute inset-0 bg-black/60 backdrop-blur-[2px]"
             onClick={() => { setMobileOpen(false); mobileTriggerRef.current?.focus(); }}
             aria-hidden="true"
           />
-          <div className="relative flex h-full w-[min(86vw,280px)] flex-col">
-            <button type="button" onClick={() => { setMobileOpen(false); mobileTriggerRef.current?.focus(); }} aria-label="Close navigation" className="absolute right-2 top-2 z-10 flex h-11 w-11 items-center justify-center rounded-lg text-text-light hover:bg-darkest hover:text-cream-light">
-              <X size={20} />
+          <div className="relative flex h-full w-[min(92vw,320px)] flex-col">
+            <button type="button" onClick={() => { setMobileOpen(false); mobileTriggerRef.current?.focus(); }} aria-label="Close navigation" className="gx-iconbutton absolute right-4 top-5 z-10">
+              <X size={18} />
             </button>
-            {SidebarContent}
+            {navigationPanel(true)}
           </div>
         </div>
       )}
 
       {/* Main area */}
       <div className="flex flex-1 flex-col overflow-hidden min-w-0">
-        {/* Top bar */}
-        <div className="portal-topbar flex flex-shrink-0 items-center justify-between gap-3 border-b border-border-gold bg-darker px-4">
-          {/* Hamburger (mobile only) */}
+        <div className="portal-topbar gx-topbar flex flex-shrink-0 items-center justify-between gap-3 px-4">
           <button
             ref={mobileTriggerRef}
             type="button"
@@ -346,38 +339,35 @@ export function PortalShell({
             aria-label="Open navigation"
             aria-expanded={mobileOpen}
             aria-controls="portal-mobile-navigation"
-            className="md:hidden flex h-11 w-11 items-center justify-center rounded-lg text-text-light hover:text-cream-light transition-colors"
+            className="gx-iconbutton md:hidden"
           >
-            <Menu size={20} />
+            <Menu size={19} />
           </button>
 
-          <div className="flex-1" />
-          {groupedNavigation && <PortalFeatureSearch role={role as 'owner' | 'admin'} />}
+          <nav aria-label="Breadcrumb" className="gx-breadcrumb min-w-0 flex-1">
+            <ol>
+              <li><Link href={homeHref}>{role === 'owner' ? (ownerSubRole === 'franchisor' ? 'Franchisor' : 'Owner') : role === 'coach' ? 'Coach' : 'Admin'}</Link></li>
+              {currentItem && currentItem.sector.label !== currentItem.item.label && <li aria-hidden={false}><span>{currentItem.sector.label}</span></li>}
+              {currentItem && <li><b>{currentItem.item.label}</b></li>}
+            </ol>
+          </nav>
 
-          {/* User info + avatar + sign out */}
+          <button type="button" className="gx-topsearch" onClick={() => setAskOpen(true)} aria-haspopup="dialog" aria-label="Ask or jump (Ctrl or Command K)">
+            <Search size={14} aria-hidden="true" />
+            <span className="hidden sm:inline">Ask or jump</span>
+            <kbd className="hidden sm:inline">⌘ K</kbd>
+          </button>
+
           <div className="flex items-center gap-3">
             <div className="flex items-center gap-2">
-              <div className="hidden sm:flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-gold/20 border border-border-gold text-sm font-bold text-gold font-display">
-                {initial}
-              </div>
-              <div className="hidden sm:block text-right leading-tight">
-                {locationName && (
-                  <div className="text-[10px] text-text-light truncate max-w-[160px]">
-                    {locationName}
-                  </div>
-                )}
-                {email && (
-                  <div className="text-[11px] text-text-light/80 truncate max-w-[160px]">
-                    {email}
-                  </div>
-                )}
+              <div className="gx-avatar hidden sm:grid" aria-hidden="true">{initial}</div>
+              <div className="hidden lg:block text-right leading-tight">
+                {locationName && <div className="text-[10px] text-text-light truncate max-w-[160px]">{locationName}</div>}
+                {email && <div className="text-[11px] text-text-light/80 truncate max-w-[160px]">{email}</div>}
               </div>
             </div>
             <form action={signOut}>
-              <button
-                type="submit"
-                className="flex items-center gap-1.5 rounded-lg border border-border-gold bg-darkest px-3 py-1.5 text-xs font-medium text-cream transition-colors hover:border-gold hover:text-gold"
-              >
+              <button type="submit" className="gx-signout">
                 <LogOut size={12} />
                 <span className="hidden sm:inline">Sign out</span>
               </button>
@@ -386,12 +376,26 @@ export function PortalShell({
         </div>
 
         {/* Page content */}
-        <main id="portal-main" tabIndex={-1} className="flex-1 overflow-y-auto min-h-0 scroll-smooth">
+        <main id="portal-main" tabIndex={-1} className="gx-main flex-1 overflow-y-auto min-h-0 scroll-smooth">
           <a className="portal-skip-link" href="#portal-main">Skip to main content</a>
-          {groupedNavigation && <PortalFollowupNavigation role={role as 'owner' | 'admin'} />}
-          {children}
+          <div ref={arrivalRef} className="gx-arrival">
+            {groupedNavigation && <PortalFollowupNavigation role={role as 'owner' | 'admin'} />}
+            {children}
+          </div>
         </main>
       </div>
+
+      <AskOrJump
+        open={askOpen}
+        onClose={() => setAskOpen(false)}
+        role={role}
+        destinations={jumpDestinations}
+        features={groupedNavigation
+          ? groupedItems.map(item => ({ label: item.label, href: item.href, section: item.section, group: item.group, staging: item.staging }))
+          : jumpDestinations}
+        paymentPausedCount={paymentPausedCount}
+        onNavigate={navigate}
+      />
     </div>
   );
 }

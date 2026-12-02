@@ -1,9 +1,10 @@
 'use client';
 
+import { Spinner } from '@/components/training/ui';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { brand, fonts } from '@/lib/ownerBrandTokens';
-import { X, Loader2, CheckCircle2, AlertTriangle, Info } from 'lucide-react';
+import { X, CheckCircle2, AlertTriangle, Info } from 'lucide-react';
 import type { HQTeamMember } from '@/lib/supabase/hqQueries';
 
 interface Props {
@@ -113,7 +114,7 @@ export function HQEditTeamMemberModal({ member, onClose }: Props) {
                 fontSize: 11, fontWeight: 700, cursor: loading ? 'not-allowed' : 'pointer',
               }}
             >
-              {loading && <Loader2 size={11} />}
+              {loading && <Spinner size={11} />}
               Confirm Deactivate
             </button>
             <button
@@ -145,7 +146,7 @@ export function HQEditTeamMemberModal({ member, onClose }: Props) {
             cursor: loading ? 'not-allowed' : 'pointer',
           }}
         >
-          {loading && <Loader2 size={11} />}
+          {loading && <Spinner size={11} />}
           {isDeactivated ? 'Reactivate' : 'Deactivate'}
         </button>
       )}
@@ -273,7 +274,7 @@ export function HQEditTeamMemberModal({ member, onClose }: Props) {
                         opacity: loading ? 0.7 : 1,
                       }}
                     >
-                      {loading && <Loader2 size={13} />}
+                      {loading && <Spinner size={13} />}
                       Save Role
                     </button>
                   </div>

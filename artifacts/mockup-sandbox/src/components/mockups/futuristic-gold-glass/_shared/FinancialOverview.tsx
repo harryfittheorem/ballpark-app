@@ -1,0 +1,31 @@
+import { useState } from 'react';
+import { ArrowRight, ArrowUpRight, CreditCard, ScanLine } from 'lucide-react';
+import { money } from './data';
+
+const snapshot = [
+  { name: 'Unlimited Monthly', short: 'Unlimited', type: 'EFT', price: 280, active: 147, mrr: 41160, share: 51, ltv: 3368 },
+  { name: 'Team Training', short: 'Team', type: 'EFT', price: 450, active: 12, mrr: 5400, share: 7, ltv: 5480 },
+  { name: 'Cage Rental', short: 'Cage rental', type: 'EFT', price: 120, active: 31, mrr: 3720, share: 5, ltv: 1440 },
+  { name: '8-Pack OTC', short: '8-Pack', type: 'OTC', price: 320, active: 42, mrr: 13440, share: 17, ltv: 968 },
+  { name: '4-Pack OTC', short: '4-Pack', type: 'OTC', price: 180, active: 38, mrr: 6840, share: 9, ltv: 548 },
+];
+type Props = { onNavigate: (screen: string) => void };
+export function FinancialOverview({ onNavigate }: Props) {
+  const [scenario, setScenario] = useState<'baseline' | 'net' | 'signups'>('baseline');
+  const forecast = scenario === 'baseline' ? 71971 : scenario === 'net' ? 69430 : 72520;
+  return <section className="gg-fin-section" aria-labelledby="gg-fin-heading"><div className="gg-section-heading"><div><p className="gg-eyebrow">02 / THE BUSINESS BEHIND THE TRAINING</p><h2 id="gg-fin-heading">Financial Overview</h2><p>What came in. What comes next. Know the difference.</p></div><button className="gg-btn" onClick={() => onNavigate('Memberships & Billing')}>Open billing<ArrowUpRight size={12} /></button></div>
+    <div className="gg-fin-grid">
+      <article className="gg-glass gg-fin-card"><div className="gg-fin-label"><CreditCard size={15} />THIS MONTH / COLLECTED</div><div className="gg-fin-value">$75,800</div><p className="gg-meta">Net collected MTD · actual payments, not a forecast</p><div className="gg-fin-ledger"><div><span>Auto-pay rate</span><strong className="gg-positive">94.7%</strong></div><div><span>Past due</span><button className="gg-danger" onClick={() => onNavigate('Payment Follow-up')}>$1,240 <ArrowUpRight size={10} style={{ display: 'inline' }} /></button></div><div><span>Failed payments</span><strong className="gg-danger">3</strong></div><div><span>Package MRR</span><strong>$70,560</strong></div></div></article>
+      <article className="gg-glass gg-fin-card"><div className="gg-fin-label"><ArrowUpRight size={16} />NEXT MONTH / {scenario === 'baseline' ? 'BASELINE' : scenario === 'net' ? 'CONSERVATIVE NET' : 'SIGNUPS ONLY'}</div><div className="gg-fin-value" aria-live="polite">{money(forecast)}</div><p className="gg-meta">{scenario === 'baseline' ? 'Opening package MRR × 1.02, rounded' : scenario === 'net' ? 'Opening package MRR less at-risk exposure' : 'Opening package MRR + expected new signups only'}</p><div className="gg-fin-switch" role="group" aria-label="Forecast scenario">{[['baseline', '+2% baseline'], ['net', 'At-risk adjusted'], ['signups', 'New signups']].map(([value, label]) => <button key={value} aria-pressed={scenario === value} onClick={() => setScenario(value as typeof scenario)}>{label}</button>)}</div><div className="gg-fin-ledger"><div><span>Opening package MRR</span><strong>$70,560</strong></div><div><span>Signups · 7 × $280</span><strong className="gg-positive">+$1,960</strong></div><div><span>At-risk exposure</span><strong className="gg-danger">−$1,130</strong></div><div><span>Net · opening less exposure</span><strong>$69,430</strong></div></div></article>
+    </div><p className="gg-fin-footnote">Independent demo scenarios, not additive. The baseline uses +2%; conservative net excludes at-risk MRR; signups-only adds expected signups. Package MRR ($70,560) is distinct from the headline revenue KPI ($80,400). Projections are not guarantees.</p>
+  </section>;
+}
+export function RevenueByProgram({ onNavigate }: Props) {
+  const [selected, setSelected] = useState(0);
+  const program = snapshot[selected];
+  return <section className="gg-fin-section" aria-labelledby="gg-program-heading"><div className="gg-section-heading"><div><p className="gg-eyebrow">03 / REVENUE ARCHITECTURE</p><h2 id="gg-program-heading">Revenue by Program</h2><p>Five programs. A different perspective on every dollar.</p></div><div className="gg-program-total"><span>PACKAGE MRR</span><strong>$70,560</strong></div></div>
+    <div className="gg-glass gg-program-surface"><div><div className="gg-program-landscape" role="group" aria-label="Select a program to inspect its economics">{snapshot.map((item, index) => <button key={item.name} className="gg-program-beam" aria-pressed={selected === index} aria-label={`${item.name}: ${money(item.mrr)}, ${item.share}% revenue share. Inspect program.`} onMouseEnter={() => setSelected(index)} onFocus={() => setSelected(index)} onClick={() => setSelected(index)}><strong>{money(item.mrr)}</strong><i aria-hidden="true" style={{ height: 27 + item.mrr / 41160 * 120 }} /><small>{item.short}<br />{item.share}%</small></button>)}</div><p className="gg-fin-footnote" style={{ padding: '0 20px 16px' }}><ScanLine size={11} style={{ display: 'inline', marginRight: 6 }} />Hover, focus or tap to inspect. Height encodes MRR.</p></div>
+      <div className="gg-program-detail" aria-live="polite" aria-atomic="true"><p className="gg-eyebrow">0{selected + 1} / PROGRAM SIGNAL · {program.type}</p><h3>{program.name}</h3><div className="gg-number" style={{ color: 'var(--gold)', marginTop: 0 }}>{money(program.mrr)}<span className="gg-meta"> / MRR</span></div><div className="gg-fin-ledger"><div><span>Price / {program.type === 'EFT' ? 'month' : 'pack'}</span><strong>{money(program.price)}</strong></div><div><span>Active packages</span><strong>{program.active}</strong></div><div><span>Revenue share</span><strong>{program.share}%</strong></div><div><span>Lifetime value</span><strong>{money(program.ltv)}</strong></div></div></div></div>
+    <p className="gg-fin-footnote">MRR = price × active packages. Source revenue shares total 89%, preserving the supplied revenue mix rather than normalizing it. OTC values are supplied monthly-equivalent demo contributions, not recurring EFT commitments.</p><button className="gg-link" onClick={() => onNavigate('Revenue Reports')}>Explore the full revenue report<ArrowRight size={12} /></button>
+  </section>;
+}

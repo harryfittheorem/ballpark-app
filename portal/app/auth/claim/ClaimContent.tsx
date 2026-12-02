@@ -1,10 +1,12 @@
 'use client';
 
+import { Spinner } from '@/components/training/ui';
 import { useState } from 'react';
 import { createBrowserClient } from '@supabase/ssr';
 import { useRouter } from 'next/navigation';
-import { Loader2, Crown } from 'lucide-react';
+import { Crown } from 'lucide-react';
 import { brand, fonts } from '@/lib/ownerBrandTokens';
+import { GlassPublicFrame } from '@/components/glass/GlassPublicFrame';
 
 interface Props {
   email: string;
@@ -86,19 +88,12 @@ export function ClaimContent({ email, token }: Props) {
   };
 
   return (
-    <div style={{
-      minHeight: '100vh', background: brand.darkest,
-      display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24,
-    }}>
-      <div style={{
-        background: brand.surface, borderRadius: 16, width: '100%', maxWidth: 440,
-        boxShadow: '0 20px 60px rgba(0,0,0,0.2)',
-        border: `1px solid ${brand.border}`,
-      }}>
+    <GlassPublicFrame>
+      <div className="gx-panel" style={{ maxWidth: 440, padding: 0 }}>
         {/* Header */}
         <div style={{
           padding: '28px 32px 24px',
-          borderBottom: `1px solid ${brand.border}`,
+          borderBottom: '1px solid var(--gx-line)',
           display: 'flex', alignItems: 'center', gap: 12,
         }}>
           <div style={{
@@ -111,7 +106,7 @@ export function ClaimContent({ email, token }: Props) {
           <div>
             <h1 style={{
               margin: 0, fontSize: 20, fontWeight: 800,
-              fontFamily: fonts.display, color: brand.text,
+              fontFamily: fonts.display, color: brand.gold,
             }}>
               Accept Invitation
             </h1>
@@ -183,11 +178,11 @@ export function ClaimContent({ email, token }: Props) {
               display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
             }}
           >
-            {loading && <Loader2 size={15} style={{ animation: 'spin 1s linear infinite' }} />}
+            {loading && <Spinner size={15} />}
             {loading ? 'Activating Account…' : 'Activate My Account'}
           </button>
         </form>
       </div>
-    </div>
+    </GlassPublicFrame>
   );
 }

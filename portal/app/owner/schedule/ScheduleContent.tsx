@@ -10,6 +10,7 @@ import { NewBookingForm } from './NewBookingForm';
 import { CapacitySettings } from './CapacitySettings';
 import { CapacityOverrides } from './CapacityOverrides';
 import { ResourceSettings } from './ResourceSettings';
+import { GlassInlineLoading } from '@/components/glass/GlassLoader';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -462,7 +463,7 @@ export function ScheduleContent({ data, tenantId, basePath = '/owner/schedule' }
           <OButton variant="secondary" size="sm" icon={ChevronRight} onClick={() => navigateDate(1)}>Next</OButton>
           <OButton variant={isToday ? 'gold' : 'ghost'} size="sm" onClick={() => setCurrentDate(new Date())}>Today</OButton>
           <div style={{ flex: 1 }} />
-          {loading && <span style={{ fontSize: 11, color: brand.textMuted, fontStyle: 'italic' }}>Loading…</span>}
+          {loading && <GlassInlineLoading />}
           <div style={{ display: 'flex', gap: 6 }}>
             {viewBtn('day',   'Day')}
             {viewBtn('week',  'Week')}
@@ -501,7 +502,7 @@ export function ScheduleContent({ data, tenantId, basePath = '/owner/schedule' }
                       const slot = slotsForDayHourCage(filteredViewBookings, cage, hr);
                       const statusColor = slot[0] ? (STATUS_COLOR[slot[0].status] ?? brand.info) : null;
                       return (
-                        <div key={ci} style={{ background: statusColor ? `${statusColor}22` : brand.creamLight, borderRadius: 6, padding: 6, border: `1px solid ${statusColor ?? brand.border}`, minHeight: 42 }}>
+                        <div key={ci} style={{ background: statusColor ? `${statusColor}22` : brand.surface, borderRadius: 6, padding: 6, border: `1px solid ${statusColor ?? brand.border}`, minHeight: 42 }}>
                           {slot.map((b, si) => (
                             <div
                               key={si}
@@ -562,7 +563,7 @@ export function ScheduleContent({ data, tenantId, basePath = '/owner/schedule' }
                         <div
                           key={di}
                           onClick={() => slot.length > 0 && (() => { setCurrentDate(day); setViewMode('day'); })()}
-                          style={{ background: statusColor ? `${statusColor}22` : brand.creamLight, borderRadius: 6, padding: '4px 6px', border: `1px solid ${statusColor ?? brand.border}`, minHeight: 40, cursor: slot.length > 0 ? 'pointer' : 'default' }}
+                          style={{ background: statusColor ? `${statusColor}22` : brand.surface, borderRadius: 6, padding: '4px 6px', border: `1px solid ${statusColor ?? brand.border}`, minHeight: 40, cursor: slot.length > 0 ? 'pointer' : 'default' }}
                         >
                           {slot.map((b, si) => (
                             <div key={si} style={{ fontSize: 9, fontWeight: 700, color: STATUS_COLOR[b.status] ?? brand.info, lineHeight: 1.4, padding: '1px 2px', userSelect: 'none' }}>
@@ -604,7 +605,7 @@ export function ScheduleContent({ data, tenantId, basePath = '/owner/schedule' }
                         onClick={() => { setCurrentDate(day); setViewMode('day'); }}
                         onMouseEnter={e => { (e.currentTarget as HTMLDivElement).style.filter = 'brightness(0.95)'; }}
                         onMouseLeave={e => { (e.currentTarget as HTMLDivElement).style.filter = 'none'; }}
-                        style={{ minHeight: 68, padding: '8px 10px', borderRadius: 6, cursor: 'pointer', background: isDayToday ? `${brand.goldDeep}18` : (isCurrentMonth ? brand.creamLight : brand.surfaceAlt), border: `1px solid ${isDayToday ? brand.goldDeep : brand.border}`, opacity: isCurrentMonth ? 1 : 0.45, transition: 'opacity 0.1s' }}
+                        style={{ minHeight: 68, padding: '8px 10px', borderRadius: 6, cursor: 'pointer', background: isDayToday ? `${brand.goldDeep}18` : (isCurrentMonth ? brand.surface : brand.surfaceAlt), border: `1px solid ${isDayToday ? brand.goldDeep : brand.border}`, opacity: isCurrentMonth ? 1 : 0.45, transition: 'opacity 0.1s' }}
                       >
                         <div style={{ fontSize: 12, fontWeight: isDayToday ? 700 : 400, color: isDayToday ? brand.goldDeep : brand.text, marginBottom: 4 }}>
                           {day.getDate()}

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Chip, KPICard, OCard, SectionHeader } from '@/components/owner/ui';
+import { GlassInlineLoading } from '@/components/glass/GlassLoader';
 import { brand, fonts } from '@/lib/ownerBrandTokens';
 import {
   adRangeOutsideDaily,
@@ -545,7 +546,7 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
 
       {'error' in resolved && <div style={{ fontSize: 13, color: brand.textMuted, marginBottom: 12 }}>{resolved.error}</div>}
 
-      {loading && !report && <div style={{ fontSize: 13, color: brand.textMuted }}>Loading ads…</div>}
+      {loading && !report && <GlassInlineLoading label="Loading ads…" />}
 
       {report && (
         <>
@@ -826,7 +827,7 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
               <h2 style={{ margin: 0, fontFamily: fonts.display, fontSize: 22 }}>{previewAd.name}</h2>
               <button type="button" onClick={closePreview} style={{ ...controlStyle, cursor: 'pointer' }}>Close</button>
             </div>
-            {previewLoading && <div style={{ fontSize: 13, color: brand.textMuted }}>Loading preview…</div>}
+            {previewLoading && <GlassInlineLoading label="Loading preview…" />}
             {previewError && <div style={{ fontSize: 13, color: brand.text }}>{previewError}</div>}
             {!previewLoading && !previewError && previewSrc && (
               <iframe className="mkt-preview-frame" src={previewSrc} title={`${previewAd.name} preview`} />
@@ -906,7 +907,7 @@ function TopAds({ ads, from, to, currency, sort, onSort, error, onRetry, onPrevi
           <button type="button" onClick={onRetry} style={{ ...controlStyle, marginTop: 10, cursor: 'pointer' }}>Retry</button>
         </OCard>
       )}
-      {!ads && !error && <div style={{ fontSize: 13, color: brand.textMuted, marginBottom: 16 }}>Loading top ads…</div>}
+      {!ads && !error && <div style={{ marginBottom: 16 }}><GlassInlineLoading label="Loading top ads…" /></div>}
       {ads && cards.length === 0 && !error && (
         <div style={{ fontSize: 13, color: brand.textMuted, marginBottom: 16 }}>
           {sort === 'cpl' ? 'No ads with leads in this range.' : 'No ads in this range.'}

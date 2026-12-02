@@ -2,11 +2,9 @@
 
 import React from 'react';
 import { useRouter } from 'next/navigation';
-import { PlayerLink } from '@/components/owner/PlayerLink';
-import { brand, fonts } from '@/lib/ownerBrandTokens';
-import {
-  KPICard, OButton, PageHeader, SectionHeader, OCard, BarChart, DonutChart, Chip,
-} from '@/components/owner/ui';
+import { brand } from '@/lib/ownerBrandTokens';
+import { KPICard, OButton, PageHeader } from '@/components/owner/ui';
+import { AttentionPanel, FinancialOverview, GlanceRow, LifecycleLink, RevenueByProgram, RevenueHistory } from './DashboardWidgets';
 import {
   DollarSign, Users, TrendingUp, AlertTriangle, AlertCircle,
   Download, Plus, Calendar, CheckCircle2, XCircle, CreditCard, X, Clock, Battery,
@@ -88,20 +86,14 @@ export function DashboardContent({ kpis: rawKpis, members: rawMembers, revenueMo
   const atRisk    = members.filter(m => m.status === 'active' && (m.churnRisk === 'high' || m.churnRisk === 'medium'));
   const atRiskMrr = atRisk.reduce((s, m) => s + m.mrr, 0);
   const totalMrr  = kpis.mrr;
-  const packageColors = [brand.goldDeep, brand.gold, brand.info, brand.success, brand.warning, brand.textMuted];
-
-  const chartMax  = Math.max(...revenueMonthly.map(m => m.total), 1);
-  const chartData = revenueMonthly.map(m => ({ label: m.month, value: Math.round((m.total / chartMax) * 100), highlight: false }));
-  if (chartData.length > 0) chartData[chartData.length - 1].highlight = true;
-
-  const now    = new Date();
-  const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  const facilityMonth = new Intl.DateTimeFormat('en', { month: 'long' }).format(new Date()).toUpperCase();
 
   return (
     <>
     <div>
       <PageHeader
         title="Dashboard"
+        breadcrumb={`FACILITY OVERVIEW / ${facilityMonth}`}
         subtitle={`${tenantName} · ${kpis.activeMembers} active members`}
         actions={
           <>
@@ -163,8 +155,8 @@ export function DashboardContent({ kpis: rawKpis, members: rawMembers, revenueMo
         </div>
       )}
 
-      <div style={{ padding: 24 }}>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 16, marginBottom: 24 }}>
+      <div className="gx-dashboard">
+        <div className="gx-kpis">
           <KPICard label="MRR"             value={`$${totalMrr.toLocaleString()}`}       icon={DollarSign}    color="gold"
             deltaLabel={new Intl.DateTimeFormat('en', { month: 'long', year: 'numeric' }).format(new Date())} />
           <KPICard label="Active Members"  value={kpis.activeMembers}                     icon={Users} />
@@ -175,204 +167,30 @@ export function DashboardContent({ kpis: rawKpis, members: rawMembers, revenueMo
           <KPICard label="Failed Payments" value={kpis.failedPaymentsCount}               icon={AlertCircle}   color="danger" />
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 20 }}>
-          {/* ── Left column ── */}
-          <div>
-            <SectionHeader title="Revenue — History" action={<OButton variant="ghost" size="sm">Compare</OButton>} />
-            <OCard>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 16 }}>
-                <div>
-                  <div style={{ fontSize: 32, fontWeight: 700, fontFamily: fonts.display, letterSpacing: -0.5 }}>${totalMrr.toLocaleString()}</div>
-                  <div style={{ fontSize: 11, color: brand.success, fontWeight: 700, marginTop: 2 }}>Active monthly recurring revenue</div>
-                </div>
-                <div style={{ fontSize: 11, color: brand.textMuted }}>{months[now.getMonth()]} {now.getFullYear()}</div>
-              </div>
-              <BarChart data={chartData} height={180} />
-            </OCard>
+        <div className="gx-dashboard-grid">
+          <RevenueHistory revenueMonthly={revenueMonthly} totalMrr={totalMrr} />
+          <AttentionPanel atRisk={atRisk} atRiskMrr={atRiskMrr} />
+        </div>
 
-            <div style={{ marginTop: 24 }}>
-              <SectionHeader
-                title="Financial Overview"
-                subtitle="Month-to-date collected and auto-pay health"
-                action={<OButton variant="ghost" size="sm" onClick={() => router.push('/owner/billing')}>Full Breakdown →</OButton>}
-              />
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-                {/* Collected card */}
-                <OCard style={{ background: `linear-gradient(135deg, ${brand.successBg} 0%, ${brand.white} 100%)`, borderColor: brand.success }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 14 }}>
-                    <div>
-                      <div style={{ fontSize: 10, color: brand.success, fontWeight: 800, letterSpacing: 1.5, fontFamily: fonts.display }}>THIS MONTH · COLLECTED</div>
-                      <div style={{ fontSize: 32, fontWeight: 700, fontFamily: fonts.display, marginTop: 6, letterSpacing: -0.5, color: brand.darker }}>${kpis.collectedMtd.toLocaleString()}</div>
-                      <div style={{ fontSize: 11, color: brand.textMuted, marginTop: 2 }}>Net collected so far</div>
-                    </div>
-                    <Chip color="success">{months[now.getMonth()].toUpperCase()}</Chip>
-                  </div>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: 12, background: brand.surface, borderRadius: 8 }}>
-                    {([
-                      { label: 'Auto-pay rate',   value: `${kpis.autoPayRate}%`,               color: brand.success },
-                      { label: 'Past due',         value: `$${kpis.pastDue.toLocaleString()}`,   color: kpis.pastDue > 0 ? brand.danger : undefined },
-                      { label: 'Failed payments',  value: String(kpis.failedPaymentsCount),      color: kpis.failedPaymentsCount > 0 ? brand.danger : undefined },
-                    ] as Array<{ label: string; value: string; color?: string }>).map((row, i) => (
-                      <div key={i} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12 }}>
-                        <span style={{ color: brand.textMuted }}>{row.label}</span>
-                        <span style={{ fontWeight: 700, fontFamily: fonts.mono, color: row.color }}>{row.value}</span>
-                      </div>
-                    ))}
-                    <div style={{ borderTop: `1px solid ${brand.border}`, paddingTop: 8, display: 'flex', justifyContent: 'space-between', fontSize: 13 }}>
-                      <span style={{ fontWeight: 700 }}>MRR</span>
-                      <span style={{ fontWeight: 800, fontFamily: fonts.mono, color: brand.success }}>${totalMrr.toLocaleString()}</span>
-                    </div>
-                  </div>
-                </OCard>
+        <FinancialOverview kpis={kpis} totalMrr={totalMrr} atRiskMrr={atRiskMrr} />
+        <RevenueByProgram packages={packages} totalMrr={totalMrr} />
 
-                {/* Forecast card */}
-                <OCard style={{ background: `linear-gradient(135deg, ${brand.infoBg} 0%, ${brand.white} 100%)`, borderColor: brand.info }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 14 }}>
-                    <div>
-                      <div style={{ fontSize: 10, color: brand.info, fontWeight: 800, letterSpacing: 1.5, fontFamily: fonts.display }}>NEXT MONTH · FORECAST</div>
-                      <div style={{ fontSize: 32, fontWeight: 700, fontFamily: fonts.display, marginTop: 6, letterSpacing: -0.5, color: brand.darker }}>${Math.round(totalMrr * 1.02).toLocaleString()}</div>
-                      <div style={{ fontSize: 11, color: brand.textMuted, marginTop: 2 }}>Based on current MRR</div>
-                    </div>
-                    <Chip color="info">FORECAST</Chip>
-                  </div>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: 12, background: brand.surface, borderRadius: 8 }}>
-                    {([
-                      { label: 'Opening MRR',            value: `$${totalMrr.toLocaleString()}`,                    color: undefined },
-                      { label: 'Expected new signups',    value: `+$${(kpis.newSignupsMtd * 280).toLocaleString()}`, color: brand.success },
-                      { label: 'At-risk churn exposure',  value: `-$${Math.round(atRiskMrr).toLocaleString()}`,      color: brand.danger },
-                    ] as Array<{ label: string; value: string; color?: string }>).map((row, i) => (
-                      <div key={i} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12 }}>
-                        <span style={{ color: brand.textMuted }}>{row.label}</span>
-                        <span style={{ fontWeight: 700, fontFamily: fonts.mono, color: row.color }}>{row.value}</span>
-                      </div>
-                    ))}
-                    <div style={{ borderTop: `1px solid ${brand.border}`, paddingTop: 8, display: 'flex', justifyContent: 'space-between', fontSize: 13 }}>
-                      <span style={{ fontWeight: 700 }}>Net projected</span>
-                      <span style={{ fontWeight: 800, fontFamily: fonts.mono, color: brand.info }}>${Math.max(0, Math.round(totalMrr - atRiskMrr)).toLocaleString()}</span>
-                    </div>
-                  </div>
-                </OCard>
-              </div>
+        <div className="gx-dashboard-grid gx-dashboard-grid--even">
+          <section className="gx-card gx-panel" aria-labelledby="gx-glance-heading">
+            <div className="gx-panelhead"><div><p className="gx-eyebrow">Today at a Glance</p><h2 id="gx-glance-heading">The day, so far.</h2></div></div>
+            <GlanceRow icon={Calendar} label="Sessions Today" value={String(kpis.sessionsToday)} badge={`${kpis.utilizationPct}% util`} ok />
+            <GlanceRow icon={CheckCircle2} label="Paid Today" value={`$${kpis.paidToday.toLocaleString()}`} badge={`${kpis.paidTodayCount} txns`} ok />
+            <GlanceRow icon={Users} label="New Signups MTD" value={String(kpis.newSignupsMtd)} badge={`${kpis.newSignupsDelta >= 0 ? '+' : ''}${kpis.newSignupsDelta} vs last mo`} ok={kpis.newSignupsDelta >= 0} />
+            <GlanceRow icon={XCircle} label="Churned MTD" value={String(kpis.churnedMtd)} badge={kpis.churnedMrrImpact > 0 ? `-$${kpis.churnedMrrImpact.toLocaleString()} MRR` : 'No churn'} ok={kpis.churnedMrrImpact === 0} />
+          </section>
+          <section aria-labelledby="gx-lifecycle-heading">
+            <div className="gx-section-heading gx-section-heading--compact"><div><p className="gx-eyebrow">Pack Lifecycle</p><h2 id="gx-lifecycle-heading">OTC membership health</h2></div></div>
+            <div className="gx-lifecycle-list">
+              <LifecycleLink icon={XCircle} label="Cancellations" sub="Recent cancellations & lost MRR" href="/owner/cancellations" tone="danger" />
+              <LifecycleLink icon={Clock} label="Expiring Packs" sub="Packs expiring in the next 60 days" href="/owner/expiring-packs" tone="warning" />
+              <LifecycleLink icon={Battery} label="Low Balance Packs" sub="Packs running low — renewal opps" href="/owner/low-balance-packs" tone="gold" />
             </div>
-
-            {/* Revenue by program */}
-            <div style={{ marginTop: 24 }}>
-              <SectionHeader
-                title="Revenue by Program"
-                action={<OButton variant="ghost" size="sm" onClick={() => router.push('/owner/revenue-reports')}>Full Report →</OButton>}
-              />
-              <OCard>
-                <div style={{ display: 'flex', gap: 32, alignItems: 'center' }}>
-                  <div style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                    <DonutChart
-                      data={packages.map((p, i) => ({ value: Math.max(p.mrr, 1), color: packageColors[i % packageColors.length] }))}
-                      size={160}
-                    />
-                    <div style={{ position: 'absolute', textAlign: 'center' }}>
-                      <div style={{ fontSize: 9, color: brand.textMuted, letterSpacing: 1, fontWeight: 700 }}>TOTAL</div>
-                      <div style={{ fontSize: 18, fontWeight: 700, fontFamily: fonts.display }}>${totalMrr.toLocaleString()}</div>
-                    </div>
-                  </div>
-                  <div style={{ flex: 1 }}>
-                    {packages.map((p, i) => (
-                      <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '6px 0', borderBottom: i < packages.length - 1 ? `1px solid ${brand.border}` : 'none' }}>
-                        <div style={{ width: 10, height: 10, borderRadius: 2, background: packageColors[i % packageColors.length] }} />
-                        <div style={{ flex: 1, fontSize: 12, fontWeight: 500 }}>{p.name}</div>
-                        <div style={{ fontSize: 12, fontWeight: 700, fontFamily: fonts.display }}>${p.mrr.toLocaleString()}</div>
-                        <div style={{ fontSize: 11, color: brand.textMuted, width: 48, textAlign: 'right' }}>{p.pctRevenue}%</div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </OCard>
-            </div>
-          </div>
-
-          {/* ── Right column ── */}
-          <div>
-            <div onClick={() => router.push('/owner/at-risk')} style={{ cursor: 'pointer', marginBottom: 20 }}>
-              <SectionHeader title="At-Risk Members" action={<div style={{ fontSize: 11, color: brand.goldDeep, fontWeight: 700 }}>View All →</div>} />
-              <OCard style={{ background: `linear-gradient(135deg, ${brand.dangerBg} 0%, ${brand.warningBg} 100%)`, borderColor: brand.warning }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 12 }}>
-                  <div style={{ width: 44, height: 44, borderRadius: 22, background: brand.danger, color: brand.white, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                    <AlertTriangle size={22} strokeWidth={2} />
-                  </div>
-                  <div>
-                    <div style={{ fontSize: 22, fontWeight: 700, fontFamily: fonts.display }}>{atRisk.length} member{atRisk.length !== 1 ? 's' : ''} at risk</div>
-                    <div style={{ fontSize: 11, color: brand.textMuted, marginTop: 2 }}>${atRiskMrr.toLocaleString()} monthly revenue at risk</div>
-                  </div>
-                </div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                  {atRisk.filter(m => m.churnRisk === 'high').slice(0, 3).map(m => (
-                    <div key={m.id} style={{ padding: 8, background: brand.surface, borderRadius: 8, display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <div style={{ width: 28, height: 28, borderRadius: 14, background: brand.dark, color: brand.gold, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, fontWeight: 700 }}>{m.name.charAt(0)}</div>
-                      <div style={{ flex: 1, fontSize: 12, fontWeight: 700 }}><PlayerLink name={m.name} reference={{ kidId: m.kidId, membershipId: m.id }} /></div>
-                      <div style={{ fontSize: 10, color: brand.danger, fontWeight: 700 }}>{m.lastSession}</div>
-                    </div>
-                  ))}
-                </div>
-              </OCard>
-            </div>
-
-            <SectionHeader title="Today at a Glance" />
-            <OCard>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-                {[
-                  { Icon: Calendar,    label: 'Sessions Today',  value: String(kpis.sessionsToday),                    badge: `${kpis.utilizationPct}% util`,  ok: true  },
-                  { Icon: CheckCircle2,label: 'Paid Today',      value: `$${kpis.paidToday.toLocaleString()}`,         badge: `${kpis.paidTodayCount} txns`,   ok: true  },
-                  { Icon: Users,       label: 'New Signups MTD', value: String(kpis.newSignupsMtd),                    badge: `${kpis.newSignupsDelta >= 0 ? '+' : ''}${kpis.newSignupsDelta} vs last mo`, ok: kpis.newSignupsDelta >= 0 },
-                  { Icon: XCircle,     label: 'Churned MTD',     value: String(kpis.churnedMtd),                       badge: kpis.churnedMrrImpact > 0 ? `-$${kpis.churnedMrrImpact.toLocaleString()} MRR` : 'No churn', ok: kpis.churnedMrrImpact === 0 },
-                ].map(({ Icon, label, value, badge, ok }, i) => (
-                  <div key={i} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                      <div style={{ width: 36, height: 36, borderRadius: 8, background: `${brand.goldDeep}18`, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                        <Icon size={16} color={brand.goldDeep} />
-                      </div>
-                      <div>
-                        <div style={{ fontSize: 12, color: brand.textMuted, fontWeight: 600 }}>{label}</div>
-                        <div style={{ fontSize: 18, fontWeight: 700, fontFamily: fonts.display }}>{value}</div>
-                      </div>
-                    </div>
-                    <div style={{ padding: '3px 8px', borderRadius: 12, background: ok ? brand.successBg : brand.dangerBg, color: ok ? brand.success : brand.danger, fontSize: 10, fontWeight: 700 }}>{badge}</div>
-                  </div>
-                ))}
-              </div>
-            </OCard>
-
-            {/* ── Pack lifecycle quick links ── */}
-            <div style={{ marginTop: 24 }}>
-              <SectionHeader title="Pack Lifecycle" subtitle="OTC membership health" />
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                {[
-                  { Icon: XCircle,  label: 'Cancellations',     sub: 'Recent cancellations & lost MRR',       href: '/owner/cancellations',     color: brand.danger },
-                  { Icon: Clock,    label: 'Expiring Packs',    sub: 'Packs expiring in the next 60 days',     href: '/owner/expiring-packs',    color: brand.warning },
-                  { Icon: Battery,  label: 'Low Balance Packs', sub: 'Packs running low — renewal opps',       href: '/owner/low-balance-packs', color: brand.goldDeep },
-                ].map(({ Icon, label, sub, href, color }) => (
-                  <div
-                    key={href}
-                    onClick={() => router.push(href)}
-                    style={{
-                      display: 'flex', alignItems: 'center', gap: 12,
-                      padding: 12, background: brand.surfaceAlt,
-                      borderRadius: 10, border: `1px solid ${brand.border}`,
-                      cursor: 'pointer', transition: 'border-color 0.15s',
-                    }}
-                    onMouseEnter={e => (e.currentTarget.style.borderColor = brand.borderStrong)}
-                    onMouseLeave={e => (e.currentTarget.style.borderColor = brand.border)}
-                  >
-                    <div style={{ width: 34, height: 34, borderRadius: 8, background: `${color}20`, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                      <Icon size={16} color={color} />
-                    </div>
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontSize: 13, fontWeight: 700, color: brand.text }}>{label}</div>
-                      <div style={{ fontSize: 11, color: brand.textMuted, marginTop: 1 }}>{sub}</div>
-                    </div>
-                    <div style={{ fontSize: 11, color: brand.goldDeep, fontWeight: 700 }}>→</div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
+          </section>
         </div>
       </div>
     </div>

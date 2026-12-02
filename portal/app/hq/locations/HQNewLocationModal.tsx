@@ -1,9 +1,10 @@
 'use client';
 
+import { Spinner } from '@/components/training/ui';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { brand, fonts } from '@/lib/ownerBrandTokens';
-import { X, Loader2 } from 'lucide-react';
+import { X } from 'lucide-react';
 
 interface Props {
   onClose: () => void;
@@ -182,7 +183,7 @@ export function HQNewLocationModal({ onClose }: Props) {
                 opacity: loading ? 0.7 : 1,
               }}
             >
-              {loading && <Loader2 size={13} className="animate-spin" />}
+              {loading && <Spinner size={13} />}
               Create Location
             </button>
           </div>

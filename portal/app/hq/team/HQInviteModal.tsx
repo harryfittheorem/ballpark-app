@@ -1,9 +1,10 @@
 'use client';
 
+import { Spinner } from '@/components/training/ui';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { brand, fonts } from '@/lib/ownerBrandTokens';
-import { X, Loader2, CheckCircle2, AlertTriangle } from 'lucide-react';
+import { X, CheckCircle2, AlertTriangle } from 'lucide-react';
 import type { HQLocation } from '@/lib/supabase/hqQueries';
 
 interface Props {
@@ -196,7 +197,7 @@ export function HQInviteModal({ onClose, locations }: Props) {
                   opacity: loading ? 0.7 : 1,
                 }}
               >
-                {loading && <Loader2 size={13} />}
+                {loading && <Spinner size={13} />}
                 Yes, Send Invite
               </button>
             </div>
@@ -311,7 +312,7 @@ export function HQInviteModal({ onClose, locations }: Props) {
                   opacity: loading ? 0.7 : 1,
                 }}
               >
-                {loading && <Loader2 size={13} />}
+                {loading && <Spinner size={13} />}
                 {isSuperAdmin ? 'Continue →' : 'Send Invite'}
               </button>
             </div>

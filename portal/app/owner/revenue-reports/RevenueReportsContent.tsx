@@ -246,7 +246,7 @@ export function RevenueReportsContent({ data, transactions, startDate, endDate, 
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1.15fr', gap: 16, marginBottom: 24 }}>
 
           {/* EFT */}
-          <OCard style={{ background: `linear-gradient(135deg, ${brand.successBg} 0%, ${brand.white} 100%)`, borderColor: brand.success }}>
+          <OCard style={{ background: `linear-gradient(135deg, ${brand.successBg} 0%, rgba(28,27,26,0.6) 100%)`, borderColor: brand.success }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 10 }}>
               <div>
                 <div style={{ fontSize: 10, color: brand.success, fontWeight: 800, letterSpacing: 1.5, fontFamily: fonts.display }}>EFT · RECURRING</div>
@@ -256,7 +256,7 @@ export function RevenueReportsContent({ data, transactions, startDate, endDate, 
                 <CreditCard size={17} color={brand.success} />
               </div>
             </div>
-            <div style={{ fontSize: 34, fontWeight: 700, fontFamily: fonts.display, letterSpacing: -0.5, lineHeight: 1, color: brand.darker }}>
+            <div style={{ fontSize: 34, fontWeight: 700, fontFamily: fonts.display, letterSpacing: -0.5, lineHeight: 1, color: brand.gold }}>
               ${(eftTotal / 1000).toFixed(1)}K
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8 }}>
@@ -269,7 +269,7 @@ export function RevenueReportsContent({ data, transactions, startDate, endDate, 
           </OCard>
 
           {/* OTC */}
-          <OCard style={{ background: `linear-gradient(135deg, ${brand.warningBg} 0%, ${brand.white} 100%)`, borderColor: brand.warning }}>
+          <OCard style={{ background: `linear-gradient(135deg, ${brand.warningBg} 0%, rgba(28,27,26,0.6) 100%)`, borderColor: brand.warning }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 10 }}>
               <div>
                 <div style={{ fontSize: 10, color: brand.warning, fontWeight: 800, letterSpacing: 1.5, fontFamily: fonts.display }}>OTC · UPFRONT CASH</div>
@@ -279,7 +279,7 @@ export function RevenueReportsContent({ data, transactions, startDate, endDate, 
                 <DollarSign size={17} color={brand.warning} />
               </div>
             </div>
-            <div style={{ fontSize: 34, fontWeight: 700, fontFamily: fonts.display, letterSpacing: -0.5, lineHeight: 1, color: brand.darker }}>
+            <div style={{ fontSize: 34, fontWeight: 700, fontFamily: fonts.display, letterSpacing: -0.5, lineHeight: 1, color: brand.gold }}>
               ${(otcTotal / 1000).toFixed(1)}K
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8 }}>

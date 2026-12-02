@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { GlassPublicFrame } from "@/components/glass/GlassPublicFrame";
 
 export const metadata: Metadata = {
   title: "Support — Ballpark",
@@ -7,39 +8,39 @@ export const metadata: Metadata = {
 
 export default function SupportPage() {
   return (
-    <main className="min-h-screen bg-white text-gray-900">
-      <div className="mx-auto max-w-2xl px-6 py-12">
-        <h1 className="mb-4 text-3xl font-bold tracking-tight text-gray-900">
+    <GlassPublicFrame variant="doc">
+      <div className="gx-panel gx-doc text-cream/80">
+        <h1 className="mb-4 text-3xl font-bold tracking-tight text-gold">
           Support
         </h1>
-        <p className="mb-8 text-lg text-gray-600">
+        <p className="mb-8 text-lg text-text-light">
           Need help with the Ballpark app? We&apos;re here for you.
         </p>
 
         <section className="mb-8">
-          <h2 className="mb-3 text-xl font-semibold text-gray-900">
+          <h2 className="mb-3 text-xl font-semibold text-gold">
             Contact us
           </h2>
-          <p className="text-gray-700 leading-relaxed">
+          <p className="text-cream/80 leading-relaxed">
             For account questions, technical issues, data requests, or general
             inquiries, email us at:
           </p>
           <a
             href="mailto:support@fittheorem.com"
-            className="mt-3 inline-block text-blue-600 underline text-lg font-medium"
+            className="mt-3 inline-block text-gold underline text-lg font-medium"
           >
             support@fittheorem.com
           </a>
-          <p className="mt-4 text-gray-700 leading-relaxed">
+          <p className="mt-4 text-cream/80 leading-relaxed">
             We typically respond within one business day.
           </p>
         </section>
 
         <section className="mb-8">
-          <h2 className="mb-3 text-xl font-semibold text-gray-900">
+          <h2 className="mb-3 text-xl font-semibold text-gold">
             Facility support
           </h2>
-          <p className="text-gray-700 leading-relaxed">
+          <p className="text-cream/80 leading-relaxed">
             For questions about your bookings, memberships, or in-person
             sessions, contact your facility directly. Your facility&apos;s
             contact information is available at the front desk.
@@ -47,15 +48,15 @@ export default function SupportPage() {
         </section>
 
         <section className="mb-8">
-          <h2 className="mb-3 text-xl font-semibold text-gray-900">
+          <h2 className="mb-3 text-xl font-semibold text-gold">
             Common topics
           </h2>
-          <ul className="list-disc pl-5 space-y-2 text-gray-700 leading-relaxed">
+          <ul className="list-disc pl-5 space-y-2 text-cream/80 leading-relaxed">
             <li>
               <strong>Account deletion</strong> — email{" "}
               <a
                 href="mailto:privacy@fittheorem.com"
-                className="text-blue-600 underline"
+                className="text-gold underline"
               >
                 privacy@fittheorem.com
               </a>{" "}
@@ -76,13 +77,13 @@ export default function SupportPage() {
             </li>
             <li>
               <strong>Privacy questions</strong> — see our{" "}
-              <a href="/privacy" className="text-blue-600 underline">
+              <a href="/privacy" className="text-gold underline">
                 Privacy Policy
               </a>{" "}
               or email{" "}
               <a
                 href="mailto:privacy@fittheorem.com"
-                className="text-blue-600 underline"
+                className="text-gold underline"
               >
                 privacy@fittheorem.com
               </a>
@@ -91,15 +92,15 @@ export default function SupportPage() {
           </ul>
         </section>
 
-        <div className="mt-10 border-t pt-6 text-sm text-gray-500">
+        <div className="mt-10 border-t pt-6 text-sm text-text-light">
           <p>
             Ballpark is operated by Fit Theorem &middot;{" "}
-            <a href="/privacy" className="text-blue-600 underline">
+            <a href="/privacy" className="text-gold underline">
               Privacy Policy
             </a>
           </p>
         </div>
       </div>
-    </main>
+    </GlassPublicFrame>
   );
 }

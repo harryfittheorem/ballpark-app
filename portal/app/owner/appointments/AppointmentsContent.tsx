@@ -35,7 +35,7 @@ export function AppointmentsContent({ appointments }: Props) {
         subtitle="Prospect sessions and consultations booked through the CRM"
       />
 
-      <div style={{ padding: '0 clamp(14px, 3vw, 30px) 32px', maxWidth: 1500, margin: '0 auto' }}>
+      <div style={{ padding: '0 clamp(14px, 3vw, 30px) 32px' }}>
         {appointments.length === 0 ? (
           <OCard style={{ padding: 32, textAlign: 'center' }}>
             <CalendarClock size={40} color={brand.goldDeep} style={{ marginBottom: 12, opacity: 0.7 }} />

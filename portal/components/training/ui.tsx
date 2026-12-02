@@ -26,7 +26,7 @@ export function BallLoader({ label = 'Loading training' }: { label?: string }) {
 function Bone({ w = '100%', h = 12, className = '' }: { w?: string | number; h?: number; className?: string }) {
   return <span className={`${styles.bone} ${className}`} style={{ width: w, height: h }}/>;
 }
-export function Loading({ variant = 'overview' }: { variant?: 'overview' | 'course' | 'panel' }) {
+export function Loading({ variant = 'overview', label = 'Loading your playbook' }: { variant?: 'overview' | 'course' | 'panel'; label?: string }) {
   if (variant === 'panel') return <div className={`${styles.panel} ${styles.loadingPanel}`}><BallLoader/></div>;
   if (variant === 'course') return <div className={styles.stack} aria-busy="true">
     <Bone w={110} h={12}/>
@@ -39,7 +39,7 @@ export function Loading({ variant = 'overview' }: { variant?: 'overview' | 'cour
   </div>;
   return <div className={styles.stack} aria-busy="true">
     <div className={styles.skeletonTabs}>{[96, 70, 112].map(w => <Bone key={w} w={w} h={14}/>)}</div>
-    <div className={`${styles.panel} ${styles.loadingPanel}`}><BallLoader label="Loading your playbook"/></div>
+    <div className={`${styles.panel} ${styles.loadingPanel}`}><BallLoader label={label}/></div>
     {[0, 1].map(i => <div key={i} className={`${styles.panel} ${styles.spread}`}><div className={`${styles.stack} flex-1`}><Bone w={140} h={10}/><Bone w="45%" h={20}/><Bone w="70%"/></div><Bone w={120} h={38}/></div>)}
   </div>;
 }

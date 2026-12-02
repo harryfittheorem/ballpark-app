@@ -5,6 +5,7 @@ import { brand, fonts } from '@/lib/ownerBrandTokens';
 import { OCard, PageHeader, OButton, SectionHeader } from '@/components/owner/ui';
 import { createClient } from '@/lib/supabase/client';
 import { Bell, MapPin, UserPlus } from 'lucide-react';
+import { GlassInlineLoading } from '@/components/glass/GlassLoader';
 
 // Nav sections that can be toggled per preset.
 const CONFIGURABLE_SECTIONS = [
@@ -84,7 +85,7 @@ function StaffAccessPanel() {
         </div>
 
         {loading ? (
-          <div style={{ fontSize: 12, color: brand.textMuted }}>Loading…</div>
+          <GlassInlineLoading />
         ) : (
           <div style={{ overflowX: 'auto' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
@@ -196,7 +197,7 @@ function NotificationSettingsPanel() {
         <div style={{ fontSize: 12, color: brand.textMuted, marginBottom: 20 }}>
           Configure which alerts and digests are active for this location. Alert delivery happens via the Today checklist and GM email notifications.
         </div>
-        {loading ? <div style={{ fontSize: 12, color: brand.textMuted }}>Loading…</div> : (
+        {loading ? <GlassInlineLoading /> : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
             {ALERT_DEFINITIONS.map((alert, i) => (
               <div key={alert.key} style={{
@@ -298,7 +299,7 @@ function LocationSettingsPanel() {
         <div style={{ fontSize: 12, color: brand.textMuted, marginBottom: 20 }}>
           Displayed in the app, receipts, and email footers. Address changes take effect immediately.
         </div>
-        {loading ? <div style={{ fontSize: 12, color: brand.textMuted }}>Loading…</div> : loc ? (
+        {loading ? <GlassInlineLoading /> : loc ? (
           <>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, marginBottom: 16 }}>
               <div>
@@ -598,7 +599,7 @@ export function SettingsContent() {
             </div>
 
             {loading ? (
-              <div style={{ fontSize: 12, color: brand.textMuted }}>Loading…</div>
+              <GlassInlineLoading />
             ) : (
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 20 }}>
                 <FieldGroup

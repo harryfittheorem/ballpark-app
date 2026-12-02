@@ -20,3 +20,5 @@ Also give critical inbox text (contact names, selected-contact headings and
 message bodies) explicit scoped foregrounds. Root-only cascade tests passed
 while the creator still reported invisible names; descendant readability needs
 its own checks rather than being inferred from theme-variable tests.
+
+Shared portal `Card` (dark `bg-darker`) is reused inside the light CRM; it needs an explicit light override under `.crm-integrated`, otherwise CRM sections render as dark boxes with dark (invisible) headings.

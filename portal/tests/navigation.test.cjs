@@ -181,7 +181,7 @@ test('Home exposes separate Dashboard and Today screens with independent active 
       assert.match(html, />Dashboard<\//);
       assert.match(html, />Today<\//);
       const activeLabel = pathname === '/owner' ? 'Dashboard' : 'Today';
-      assert.match(html, new RegExp(`aria-current="page"[^>]*><span class="flex-1">${activeLabel}</span>`));
+      assert.match(html, new RegExp(`aria-current="page"[^>]*><i aria-hidden="true"></i><span>${activeLabel}</span>`));
     }
     assert.match(html, /aria-label="Home"/);
     assert.match(html, /aria-label="Members"/);
@@ -221,17 +221,17 @@ test('flag-off restores established owner and admin sidebars while flag-on remai
       '@/app/login/actions': { signOut() {} },
     });
     const original = renderToStaticMarkup(React.createElement(PortalShell, { role, paymentPausedCount: 7 }, 'Existing page'));
-    assert.doesNotMatch(original, /All features|aria-label="Leads"/);
+    assert.doesNotMatch(original, /aria-label="Leads"/);
     for (const label of ['Marketing', 'Staff CRM', 'Schedule', 'Training Playbook', 'Settings']) assert.match(original, new RegExp(`>${label}<`));
     if (role === 'owner') {
       for (const label of ['Dashboard', 'Today', 'Members', 'Failed Payments', 'Low Balance Packs', 'Billing']) assert.match(original, new RegExp(`>${label}<`));
-      assert.match(original, /href="\/owner\/failed-payments"[^]*?7<\/span>/);
+      assert.match(original, /href="\/owner\/failed-payments"[^]*?>7<\/em>/);
     } else {
       assert.doesNotMatch(original, /href="\/owner/);
       assert.match(original, /href="\/admin\/training-videos"/);
     }
     const grouped = renderToStaticMarkup(React.createElement(PortalShell, { role, enableGroupedNavigation: true }, 'Existing page'));
-    assert.match(grouped, /All features/);
+    assert.match(grouped, /Ask or jump/);
     assert.match(grouped, /aria-label="Marketing"/);
     assert.doesNotMatch(grouped, />Staff CRM</);
     assert.equal((grouped.match(/aria-current="page"/g) ?? []).length, 1);
@@ -409,7 +409,7 @@ test('coaches and staff retain their existing permission-filtered menus even wit
     const expected = ['/coach/inbox', '/coach/sessions', '/coach/assignments', ...scenario.operations].sort();
     assert.deepEqual(routes(normal), expected);
     assert.deepEqual(routes(flagged), expected);
-    assert.doesNotMatch(flagged, /All features|href="\/(?:owner|admin)/);
+    assert.doesNotMatch(flagged, /href="\/(?:owner|admin)/);
   }
 });
 
@@ -430,7 +430,7 @@ test('owners can expand all seven sections and see every existing owner destinat
     const html = renderToStaticMarkup(React.createElement(PortalShell, { role: 'owner', enableGroupedNavigation: true }, 'Existing page'));
     const dom = new JSDOM(html);
     try {
-      const labels = [...dom.window.document.querySelectorAll('nav[aria-label="Primary navigation"] button')].map(button => button.textContent.trim());
+      const labels = [...dom.window.document.querySelectorAll('nav[aria-label="Primary navigation"] button span, .gx-shelf a span')].map(element => element.textContent.trim());
       for (const name of portalSections) assert.ok(labels.includes(name), `Missing section: ${name}`);
       for (const page of pages) assert.ok(labels.includes(page.label), `Hidden owner item: ${section} / ${page.label}`);
     } finally { dom.window.close(); }
@@ -518,10 +518,9 @@ test('coach navigation stays unchanged and manager navigation does not pretend t
   });
   const coach = renderToStaticMarkup(React.createElement(PortalShell, { role: 'coach', isStaff: true }, 'Content'));
   for (const href of ['/coach/inbox', '/coach/sessions', '/coach/assignments', '/coach/schedule', '/coach/check-in', '/coach/families', '/coach/redemptions', '/training']) assert.match(coach, new RegExp(`href="${href}"`));
-  assert.doesNotMatch(coach, /All features/);
   const admin = renderToStaticMarkup(React.createElement(PortalShell, { role: 'admin', enableGroupedNavigation: true }, 'Content'));
   assert.doesNotMatch(admin, /Franchisor|href="\/owner/);
-  assert.match(admin, /All features/);
+  assert.match(admin, /Ask or jump/);
 });
 
 test('staging shortcut preserves an allowlisted view through sign-in without accepting arbitrary return URLs', async () => {

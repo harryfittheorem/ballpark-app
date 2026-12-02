@@ -1,9 +1,10 @@
 'use client';
 
+import { Spinner } from '@/components/training/ui';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { brand, fonts } from '@/lib/ownerBrandTokens';
-import { Users, Plus, Shield, UserCog, Crown, Pencil, Mail, X, Loader2 } from 'lucide-react';
+import { Users, Plus, Shield, UserCog, Crown, Pencil, Mail, X } from 'lucide-react';
 import type { HQTeamMember, HQLocation, HQPendingInvite } from '@/lib/supabase/hqQueries';
 import { HQInviteModal } from './HQInviteModal';
 import { HQEditTeamMemberModal } from './HQEditTeamMemberModal';
@@ -316,7 +317,7 @@ export function HQTeamContent({ team, locations, pendingInvites }: Props) {
                         }}
                       >
                         {revokingId === inv.id
-                          ? <Loader2 size={10} />
+                          ? <Spinner size={10} />
                           : <X size={10} />
                         }
                         Revoke

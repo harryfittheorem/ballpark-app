@@ -1,5 +1,6 @@
 'use client';
 
+import { GlassInlineLoading } from '@/components/glass/GlassLoader';
 import { useEffect, useState } from 'react';
 import { OButton } from '@/components/owner/ui';
 import { brand } from '@/lib/ownerBrandTokens';
@@ -88,7 +89,7 @@ export function CapacityOverrides({ onClose, onChanged }: { onClose: () => void;
       It does not change normal limits or other recurring dates, and cannot bypass cage conflicts.</p>
     {error && <p role="alert" style={{ color: '#f87171', marginBottom: 12 }}>{error}</p>}
     {message && <p role="status" style={{ color: brand.textMuted, marginBottom: 12 }}>{message}</p>}
-    {!options ? <p>{error ? 'Settings unavailable.' : 'Loading locations…'}</p> : <>
+    {!options ? (error ? <p>Settings unavailable.</p> : <GlassInlineLoading label="Loading locations…" />) : <>
       <label>Location<select required disabled={busy || !!editing} style={field} value={location}
         onChange={e => { setWindows(null); setLocation(e.target.value); reset(); setError(''); setMessage(''); }}>
         <option value="">Select location</option>
@@ -108,7 +109,7 @@ export function CapacityOverrides({ onClose, onChanged }: { onClose: () => void;
         <OButton type="submit" variant="gold" disabled={busy || !location}>{busy ? 'Saving…' : editing ? 'Update window' : 'Save window'}</OButton>
         {editing && <OButton disabled={busy} onClick={reset}>Cancel edit</OButton>}
       </form> : <p>Only owners and assigned location admins can change these windows.</p>}
-      {loading && <p role="status">Loading capacity windows…</p>}
+      {loading && <GlassInlineLoading label="Loading capacity windows…" />}
       {windows && <>
         <h3 style={{ marginTop: 20 }}>Upcoming active windows (first 100)</h3>
         {windows.overrides.length === 0 && <p>No upcoming overrides at this location.</p>}

@@ -1,9 +1,10 @@
 'use client';
 
+import { Spinner } from '@/components/training/ui';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { brand, fonts } from '@/lib/ownerBrandTokens';
-import { Settings, Globe, Percent, Loader2, CheckCircle2, Save } from 'lucide-react';
+import { Settings, Globe, Percent, CheckCircle2, Save } from 'lucide-react';
 
 interface Tenant {
   id: string;
@@ -192,7 +193,7 @@ export function HQSettingsContent({ settings, tenants }: Props) {
                 opacity: brandingSaving ? 0.7 : 1,
               }}
             >
-              {brandingSaving ? <Loader2 size={13} /> : <Save size={13} />}
+              {brandingSaving ? <Spinner size={13} /> : <Save size={13} />}
               Save Branding
             </button>
             {brandingSaved && (
@@ -263,7 +264,7 @@ export function HQSettingsContent({ settings, tenants }: Props) {
                           opacity: royaltySaving === t.id ? 0.6 : 1,
                         }}
                       >
-                        {royaltySaving === t.id ? <Loader2 size={11} /> : <Save size={11} />}
+                        {royaltySaving === t.id ? <Spinner size={11} /> : <Save size={11} />}
                         Save
                       </button>
                       {royaltySaved === t.id && (
