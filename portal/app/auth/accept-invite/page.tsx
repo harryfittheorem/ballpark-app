@@ -1,11 +1,11 @@
 'use client';
 
-import { BallLoader } from '@/components/training/ui';
-import { GlassPublicFrame } from '@/components/glass/GlassPublicFrame';
+import { BallLoader } from '@/components/ui/Loader';
+import { LinkButton } from '@/components/ui/Button';
+import { GlassAlert, GlassPublicFrame } from '@/components/glass/GlassPublicFrame';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { createBrowserClient } from '@supabase/ssr';
-import { brand, fonts } from '@/lib/ownerBrandTokens';
 
 export default function AcceptInvitePage() {
   const router = useRouter();
@@ -59,13 +59,13 @@ export default function AcceptInvitePage() {
   if (error) {
     return (
       <GlassPublicFrame>
-        <div className="gx-panel" style={{ maxWidth: 440, padding: 40, textAlign: 'center' }}>
-          <p style={{ fontFamily: fonts.body, color: brand.danger, fontSize: 14, margin: '0 0 20px' }}>
-            {error}
-          </p>
-          <a href="/login" className="gx-panel-cta">
-            Go to Login
-          </a>
+        <div className="gx-panel gx-auth">
+          <div className="gx-auth-center">
+            <GlassAlert tone="danger">{error}</GlassAlert>
+            <LinkButton href="/login" size="lg">
+              Go to Login
+            </LinkButton>
+          </div>
         </div>
       </GlassPublicFrame>
     );
@@ -73,7 +73,11 @@ export default function AcceptInvitePage() {
 
   return (
     <GlassPublicFrame>
-      <BallLoader label="Setting up your account" />
+      <div className="gx-panel gx-auth">
+        <div className="gx-auth-center">
+          <BallLoader label="Setting up your account" />
+        </div>
+      </div>
     </GlassPublicFrame>
   );
 }

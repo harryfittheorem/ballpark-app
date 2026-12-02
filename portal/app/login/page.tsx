@@ -22,6 +22,7 @@ export default async function LoginPage({
   return (
     <GlassPublicFrame
       showBrand
+      hero
       footer={
         <>
           Parents — open the Clubhouse by Infinite Hitting mobile app instead.{" "}
@@ -29,7 +30,7 @@ export default async function LoginPage({
         </>
       }
     >
-      <GlassPanel>
+      <GlassPanel className="gx-panel--signin">
         <p className="gx-panel-lede">
           This portal is for coaches and admins.{" "}
           <br />

@@ -2,10 +2,10 @@
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { CheckCircle2, KeyRound } from 'lucide-react';
-import { GlassPublicFrame } from '@/components/glass/GlassPublicFrame';
-import { Spinner } from '@/components/training/ui';
-
-import { brand, fonts } from '@/lib/ownerBrandTokens';
+import { GlassAlert, GlassAuthHeader, GlassPublicFrame } from '@/components/glass/GlassPublicFrame';
+import { Button } from '@/components/ui/Button';
+import { BallLoader } from '@/components/ui/Loader';
+import { PasswordInput } from '@/components/ui/PasswordInput';
 
 export default function EnrollmentPasswordPage() {
   const [tokenHash, setTokenHash] = useState('');
@@ -67,158 +67,79 @@ export default function EnrollmentPasswordPage() {
     }
   }
 
-  const inputStyle: React.CSSProperties = {
-    width: '100%',
-    height: 48,
-    boxSizing: 'border-box',
-    padding: '0 14px',
-    color: brand.text,
-    background: 'rgba(15,14,14,0.7)',
-    border: `1px solid ${brand.borderStrong}`,
-    borderRadius: 9,
-    fontFamily: fonts.body,
-    fontSize: 15,
-    outlineColor: brand.goldDeep,
-  };
-  const labelStyle: React.CSSProperties = {
-    display: 'block',
-    color: brand.textMuted,
-    fontFamily: fonts.body,
-    fontSize: 11,
-    fontWeight: 700,
-    letterSpacing: 0.8,
-    marginBottom: 7,
-    textTransform: 'uppercase',
-  };
-
   return (
     <GlassPublicFrame>
-      <section className="gx-panel" style={{ maxWidth: 460, padding: 0, overflow: 'hidden' }}>
-        <header style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 14,
-          padding: '26px 28px',
-          borderBottom: '1px solid var(--gx-line)',
-        }}>
-          <div style={{
-            width: 44,
-            height: 44,
-            display: 'grid',
-            placeItems: 'center',
-            borderRadius: 12,
-            color: brand.gold,
-            background: 'rgba(241,229,173,0.10)',
-          }}>
-            {saved ? <CheckCircle2 size={22} /> : <KeyRound size={22} />}
-          </div>
-          <div>
-            <p style={{ margin: '0 0 3px', color: brand.goldDeep, fontSize: 10, fontWeight: 700, letterSpacing: 1.4, textTransform: 'uppercase' }}>
-              Clubhouse family account
-            </p>
-            <h1 style={{ margin: 0, color: brand.gold, fontFamily: fonts.display, fontSize: 26, lineHeight: 1.15 }}>
-              {saved ? 'Password saved' : 'Set your password'}
-            </h1>
-          </div>
-        </header>
+      <section className="gx-panel gx-auth">
+        <GlassAuthHeader
+          icon={saved ? <CheckCircle2 size={22} /> : <KeyRound size={22} />}
+          eyebrow="Clubhouse family account"
+          title={saved ? 'Password saved' : 'Set your password'}
+        />
 
         {saved ? (
-          <div style={{ padding: '28px' }}>
-            <p style={{ margin: '0 0 18px', color: brand.text, fontSize: 15, lineHeight: 1.65 }}>
+          <div className="gx-auth-body">
+            <p className="gx-auth-text gx-auth-text--strong">
               Your password is saved. Sign in to the Clubhouse mobile app with the parent email address used for enrollment and this password.
             </p>
-            <p style={{ margin: 0, color: brand.textMuted, fontSize: 13, lineHeight: 1.6 }}>
+            <p className="gx-auth-text" style={{ fontSize: 13 }}>
               You can close this page and continue in the app.
             </p>
           </div>
         ) : (
-          <form onSubmit={handleSubmit} style={{ padding: '26px 28px 30px' }}>
-            <p style={{ margin: '0 0 22px', color: brand.textMuted, fontSize: 14, lineHeight: 1.6 }}>
+          <form onSubmit={handleSubmit} className="gx-auth-body" aria-busy={submitting || undefined}>
+            <p className="gx-auth-text">
               Create a password for the parent account. You will use it to sign in to Clubhouse on your phone.
             </p>
 
             {!tokenReady ? (
-              <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 10, padding: 14, color: brand.textMuted, background: brand.surfaceAlt, borderRadius: 9, fontSize: 13 }}>
-                <Spinner size={16} /> Checking your secure link…
-              </div>
+              <GlassAlert tone="status" role="status">
+                <BallLoader size="inline" label="Checking your secure link…" />
+              </GlassAlert>
             ) : !tokenHash ? (
-              <div role="alert" style={{ padding: '12px 14px', borderRadius: 9, color: brand.warning, background: brand.warningBg, fontSize: 13, lineHeight: 1.55 }}>
+              <GlassAlert tone="warning">
                 This password link is missing or has expired. Ask the front desk to send a new enrollment link.
-              </div>
+              </GlassAlert>
             ) : (
               <>
-                <div style={{ marginBottom: 18 }}>
-                  <label htmlFor="enrollment-password" style={labelStyle}>New password</label>
-                  <input
-                    id="enrollment-password"
-                    type="password"
-                    autoComplete="new-password"
-                    required
-                    minLength={8}
-                    maxLength={128}
-                    value={password}
-                    onChange={event => setPassword(event.target.value)}
-                    style={inputStyle}
-                  />
-                  <p style={{ margin: '7px 0 0', color: brand.textMuted, fontSize: 11 }}>Use 8–128 characters.</p>
-                </div>
-
-                <div style={{ marginBottom: 20 }}>
-                  <label htmlFor="enrollment-password-confirm" style={labelStyle}>Confirm password</label>
-                  <input
-                    id="enrollment-password-confirm"
-                    type="password"
-                    autoComplete="new-password"
-                    required
-                    minLength={8}
-                    maxLength={128}
-                    value={confirmation}
-                    onChange={event => setConfirmation(event.target.value)}
-                    style={inputStyle}
-                  />
-                </div>
+                <PasswordInput
+                  id="enrollment-password"
+                  label="New password"
+                  autoComplete="new-password"
+                  required
+                  minLength={8}
+                  maxLength={128}
+                  value={password}
+                  onChange={event => setPassword(event.target.value)}
+                  helper="Use 8–128 characters."
+                  disabled={submitting}
+                />
+                <PasswordInput
+                  id="enrollment-password-confirm"
+                  label="Confirm password"
+                  autoComplete="new-password"
+                  required
+                  minLength={8}
+                  maxLength={128}
+                  value={confirmation}
+                  onChange={event => setConfirmation(event.target.value)}
+                  disabled={submitting}
+                />
               </>
             )}
 
-            {error ? (
-              <div role="alert" style={{
-                marginBottom: 18,
-                padding: '11px 14px',
-                borderRadius: 9,
-                color: brand.danger,
-                background: brand.dangerBg,
-                fontSize: 13,
-                lineHeight: 1.5,
-              }}>
-                {error}
-              </div>
-            ) : null}
+            {error ? <GlassAlert tone="danger">{error}</GlassAlert> : null}
 
             {tokenReady && tokenHash ? (
-              <button
+              <Button
                 type="submit"
-                disabled={submitting || !password || !confirmation}
-                style={{
-                  width: '100%',
-                  minHeight: 50,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: 9,
-                  border: 0,
-                  borderRadius: 9,
-                  background: submitting ? brand.goldDeep : 'linear-gradient(135deg, #f1e5ad, #e8d89a)',
-                  color: brand.darker,
-                  fontFamily: fonts.display,
-                  fontSize: 17,
-                  fontWeight: 700,
-                  letterSpacing: 0.5,
-                  cursor: submitting ? 'wait' : 'pointer',
-                }}
+                size="lg"
+                block
+                loading={submitting}
+                loadingLabel="Saving password…"
+                disabled={!password || !confirmation}
               >
-                {submitting ? <span className="gx-btn-spinner"><span className="gx-spinner" style={{ width: 16, height: 16, borderColor: 'rgba(43,36,22,.22)', borderTopColor: '#2b2416' }} /></span> : null}
-                {submitting ? 'Saving password…' : 'Save password'}
-              </button>
+                Save password
+              </Button>
             ) : null}
           </form>
         )}

@@ -1,8 +1,10 @@
 "use client";
 
 import { useState } from "react";
+import { createPortal } from "react-dom";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/Button";
+import { BallLoader } from "@/components/ui/Loader";
 import { Input } from "@/components/ui/Input";
 import { PasswordInput } from "@/components/ui/PasswordInput";
 
@@ -35,6 +37,7 @@ function getRoleDestination(accessToken: string, userMeta: Record<string, unknow
 export function LoginForm({ initialError }: { initialError?: string }) {
   const [error, setError] = useState<string | null>(initialError ?? null);
   const [loading, setLoading] = useState(false);
+  const [entering, setEntering] = useState(false);
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -70,6 +73,8 @@ export function LoginForm({ initialError }: { initialError?: string }) {
       return;
     }
 
+    // Visual hand-off while the portal loads; navigation is unchanged.
+    setEntering(true);
     // Full page navigate so the browser sends the newly-set cookies with the
     // next request — avoids the Next.js server-action cookie timing issue.
     window.location.href = destination;
@@ -106,10 +111,18 @@ export function LoginForm({ initialError }: { initialError?: string }) {
         disabled={loading}
       />
       {!isParentError && (
-        <Button type="submit" size="lg" className="w-full" disabled={loading}>
-          {loading ? "Signing in…" : "Sign in"}
+        <Button type="submit" size="lg" block loading={loading} loadingLabel="Signing in…">
+          Sign in
         </Button>
       )}
+      {entering && typeof document !== "undefined"
+        ? createPortal(
+            <div className="gx-signin-veil">
+              <BallLoader label="Signing in" />
+            </div>,
+            document.body,
+          )
+        : null}
     </form>
   );
 }

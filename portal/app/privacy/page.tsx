@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { GlassPublicFrame } from "@/components/glass/GlassPublicFrame";
+import { PublicThemeScope } from "@/components/glass/PublicThemeScope";
 
 export const metadata: Metadata = {
   title: "Privacy Policy — Ballpark",
@@ -8,6 +9,7 @@ export const metadata: Metadata = {
 
 export default function PrivacyPage() {
   return (
+    <PublicThemeScope>
     <GlassPublicFrame variant="doc">
       <div className="gx-panel gx-doc text-cream/80">
         <h1 className="mb-2 text-3xl font-bold tracking-tight text-gold">
@@ -333,6 +335,7 @@ export default function PrivacyPage() {
         </div>
       </div>
     </GlassPublicFrame>
+    </PublicThemeScope>
   );
 }
 

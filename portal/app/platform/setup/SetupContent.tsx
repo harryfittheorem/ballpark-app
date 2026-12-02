@@ -1,11 +1,12 @@
 'use client';
 
-import { Spinner } from '@/components/training/ui';
 import { useState } from 'react';
 import { createBrowserClient } from '@supabase/ssr';
 import { useRouter } from 'next/navigation';
 import { Shield } from 'lucide-react';
-import { brand, fonts, withAlpha } from '@/lib/ownerBrandTokens';
+import { Button } from '@/components/ui/Button';
+import { Input } from '@/components/ui/Input';
+import { GlassAlert, GlassAuthHeader, GlassPublicFrame } from '@/components/glass/GlassPublicFrame';
 
 export function SetupContent() {
   const router = useRouter();
@@ -63,127 +64,74 @@ export function SetupContent() {
     }
   }
 
-  const inputStyle: React.CSSProperties = {
-    width: '100%', padding: '10px 13px', borderRadius: 8,
-    border: `1px solid ${brand.border}`, background: brand.surface,
-    fontSize: 14, color: brand.text, outline: 'none', boxSizing: 'border-box',
-  };
-  const labelStyle: React.CSSProperties = {
-    display: 'block', fontSize: 11, fontWeight: 700,
-    color: brand.textMuted, marginBottom: 5,
-    textTransform: 'uppercase', letterSpacing: 0.8,
-  };
-
   return (
-    <div style={{
-      minHeight: '100vh', background: brand.darkest,
-      display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24,
-    }}>
-      <div style={{
-        background: brand.surface, borderRadius: 16, width: '100%', maxWidth: 440,
-        boxShadow: '0 20px 60px rgba(0,0,0,0.2)',
-        border: `1px solid ${brand.border}`,
-      }}>
-        {/* Header */}
-        <div style={{
-          padding: '28px 32px 24px',
-          borderBottom: `1px solid ${brand.border}`,
-          display: 'flex', alignItems: 'center', gap: 12,
-        }}>
-          <div style={{
-            width: 40, height: 40, borderRadius: 10,
-            background: withAlpha(brand.goldDeep, '22'),
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-          }}>
-            <Shield size={20} color={brand.goldDeep} />
-          </div>
-          <div>
-            <h1 style={{
-              margin: 0, fontSize: 20, fontWeight: 800,
-              fontFamily: fonts.display, color: brand.text,
-            }}>
-              Platform Setup
-            </h1>
-            <p style={{ margin: 0, fontSize: 12, color: brand.textMuted }}>
-              Create the first super admin account
-            </p>
-          </div>
-        </div>
+    <GlassPublicFrame>
+      <div className="gx-panel gx-auth">
+        <GlassAuthHeader
+          icon={<Shield size={20} />}
+          title="Platform Setup"
+          subtitle="Create the first super admin account"
+        />
 
-        {/* Info banner */}
-        <div style={{
-          margin: '20px 32px 0',
-          padding: '10px 14px', borderRadius: 8,
-          background: withAlpha(brand.goldDeep, '14'),
-          border: `1px solid ${withAlpha(brand.goldDeep, '30')}`,
-          fontSize: 12, color: brand.goldDeep, lineHeight: 1.5,
-        }}>
-          This page is available only once, before the platform is initialized.
-          It permanently disables itself after you create this account.
-        </div>
+        <form onSubmit={handleSubmit} className="gx-auth-body" aria-busy={loading || undefined}>
+          <GlassAlert tone="info" role="status">
+            This page is available only once, before the platform is initialized.
+            It permanently disables itself after you create this account.
+          </GlassAlert>
 
-        <form onSubmit={handleSubmit} style={{ padding: '20px 32px 32px' }}>
-          {error && (
-            <div style={{
-              padding: '10px 14px', borderRadius: 8,
-              background: brand.dangerBg, color: brand.danger,
-              fontSize: 13, marginBottom: 20, lineHeight: 1.5,
-            }}>
-              {error}
-            </div>
-          )}
+          {error && <GlassAlert tone="danger">{error}</GlassAlert>}
 
-          <div style={{ marginBottom: 16 }}>
-            <label style={labelStyle}>Full Name *</label>
-            <input
-              style={inputStyle} required autoFocus
-              value={form.name} onChange={(e) => set('name', e.target.value)}
-              placeholder="Alex Smith"
-            />
-          </div>
+          <Input
+            id="setup-name"
+            label="Full Name *"
+            required
+            autoFocus
+            value={form.name}
+            onChange={(e) => set('name', e.target.value)}
+            placeholder="Alex Smith"
+            disabled={loading}
+          />
 
-          <div style={{ marginBottom: 16 }}>
-            <label style={labelStyle}>Email *</label>
-            <input
-              style={inputStyle} type="email" required
-              value={form.email} onChange={(e) => set('email', e.target.value)}
-              placeholder="admin@ballparkapp.com"
-            />
-          </div>
+          <Input
+            id="setup-email"
+            label="Email *"
+            type="email"
+            required
+            value={form.email}
+            onChange={(e) => set('email', e.target.value)}
+            placeholder="admin@ballparkapp.com"
+            disabled={loading}
+          />
 
-          <div style={{ marginBottom: 16 }}>
-            <label style={labelStyle}>Password *</label>
-            <input
-              style={inputStyle} type="password" required minLength={8}
-              value={form.password} onChange={(e) => set('password', e.target.value)}
-              placeholder="At least 8 characters"
-            />
-          </div>
+          <Input
+            id="setup-password"
+            label="Password *"
+            type="password"
+            required
+            minLength={8}
+            value={form.password}
+            onChange={(e) => set('password', e.target.value)}
+            placeholder="At least 8 characters"
+            disabled={loading}
+          />
 
-          <div style={{ marginBottom: 22 }}>
-            <label style={labelStyle}>Confirm Password *</label>
-            <input
-              style={inputStyle} type="password" required minLength={8}
-              value={form.confirm} onChange={(e) => set('confirm', e.target.value)}
-              placeholder="Repeat password"
-            />
-          </div>
+          <Input
+            id="setup-confirm"
+            label="Confirm Password *"
+            type="password"
+            required
+            minLength={8}
+            value={form.confirm}
+            onChange={(e) => set('confirm', e.target.value)}
+            placeholder="Repeat password"
+            disabled={loading}
+          />
 
-          <button
-            type="submit" disabled={loading}
-            style={{
-              width: '100%', padding: '11px 0', borderRadius: 9, border: 'none',
-              background: loading ? brand.border : brand.gold,
-              color: brand.darker, fontWeight: 700, fontSize: 14,
-              fontFamily: fonts.display, cursor: loading ? 'not-allowed' : 'pointer',
-              display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
-            }}
-          >
-            {loading && <Spinner size={15} />}
-            {loading ? 'Creating Account…' : 'Create Super Admin Account'}
-          </button>
+          <Button type="submit" size="lg" block loading={loading} loadingLabel="Creating Account…">
+            Create Super Admin Account
+          </Button>
         </form>
       </div>
-    </div>
+    </GlassPublicFrame>
   );
 }

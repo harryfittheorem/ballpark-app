@@ -1,6 +1,5 @@
-import Link from 'next/link';
 import { AlertTriangle } from 'lucide-react';
-import { brand, fonts } from '@/lib/ownerBrandTokens';
+import { LinkButton } from '@/components/ui/Button';
 import { GlassPublicFrame } from '@/components/glass/GlassPublicFrame';
 
 interface Props {
@@ -11,29 +10,21 @@ interface Props {
 export function ClaimError({ message, loginLink = false }: Props) {
   return (
     <GlassPublicFrame>
-      <div className="gx-panel" style={{ maxWidth: 420, padding: '40px 36px', textAlign: 'center' }}>
-        <div style={{
-          width: 52, height: 52, borderRadius: 12,
-          background: brand.dangerBg,
-          display: 'flex', alignItems: 'center', justifyContent: 'center',
-          margin: '0 auto 20px',
-        }}>
-          <AlertTriangle size={24} color={brand.danger} />
+      <div className="gx-panel gx-auth">
+        <div className="gx-auth-center">
+          <span className="gx-auth-icon gx-auth-icon--danger" aria-hidden="true">
+            <AlertTriangle size={24} />
+          </span>
+          <div>
+            <h2 className="gx-auth-title">Invitation Invalid</h2>
+            <p className="gx-auth-text" style={{ marginTop: 10 }}>{message}</p>
+          </div>
+          {loginLink && (
+            <LinkButton href="/login" size="lg">
+              Go to Login
+            </LinkButton>
+          )}
         </div>
-        <h2 style={{
-          fontFamily: fonts.display, fontSize: 20, fontWeight: 800,
-          color: brand.gold, margin: '0 0 10px',
-        }}>
-          Invitation Invalid
-        </h2>
-        <p style={{ color: brand.textMuted, fontSize: 14, lineHeight: 1.6, margin: '0 0 28px' }}>
-          {message}
-        </p>
-        {loginLink && (
-          <Link href="/login" className="gx-panel-cta">
-            Go to Login
-          </Link>
-        )}
       </div>
     </GlassPublicFrame>
   );
