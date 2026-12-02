@@ -1,4 +1,5 @@
 import { schedulingActor } from '@/lib/scheduling';
+import { StaffPage, StaffPageHeader } from '@/components/staff/StaffUI';
 import { CheckInBoard } from './CheckInBoard';
 import { fetchCheckInRoster, fetchCheckInWaitlistCounts } from './actions';
 
@@ -13,12 +14,13 @@ export default async function CheckInPage() {
     fetchCheckInWaitlistCounts(start.toISOString(), end.toISOString()),
   ]);
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="font-display text-4xl font-semibold uppercase tracking-wide text-cream-light">Check-In</h1>
-        <p className="mt-1 text-sm text-text-light">Today’s roster · Manual attendance · Scheduled and actual instructors tracked separately</p>
-      </div>
+    <StaffPage>
+      <StaffPageHeader
+        eyebrow="Today’s roster"
+        title="Check-In"
+        description="Today’s roster · Manual attendance · Scheduled and actual instructors tracked separately"
+      />
       <CheckInBoard initialBookings={bookings} waitlistCounts={waitlistCounts} tenantId={tenantId} />
-    </div>
+    </StaffPage>
   );
 }

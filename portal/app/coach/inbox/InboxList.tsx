@@ -14,7 +14,11 @@
 import { useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { ChevronRight, Inbox, Video } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { Card } from "@/components/ui/Card";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { Initials } from "@/components/staff/StaffUI";
 
 export type ConversationRow = {
   kidId: string;
@@ -85,83 +89,60 @@ export function InboxList({ conversations, coachUserId }: Props) {
 
   if (conversations.length === 0) {
     return (
-      <p className="text-sm text-text-light">
-        No messages yet. Use the Clubhouse by Infinite Hitting mobile app to record a video for a
+      <EmptyState icon={<Inbox size={20} />} title="No messages yet.">
+        Use the Clubhouse by Infinite Hitting mobile app to record a video for a
         family — it will show up here.
-      </p>
+      </EmptyState>
     );
   }
 
   return (
-    <ul className="divide-y divide-border-gold">
-      {conversations.map((conv) => {
-        const preview = conv.lastHasVideo
-          ? "📹 Video message"
-          : conv.lastMessageText?.trim() || "(empty message)";
+    <Card padding="none" className="overflow-hidden">
+      <ul className="st-list">
+        {conversations.map((conv) => {
+          const preview = conv.lastHasVideo
+            ? "Video message"
+            : conv.lastMessageText?.trim() || "(empty message)";
 
-        const initials = conv.kidName
-          .split(" ")
-          .map((w) => w[0])
-          .slice(0, 2)
-          .join("")
-          .toUpperCase();
-
-        return (
-          <li key={conv.kidId}>
-            <Link
-              href={`/coach/inbox/${conv.kidId}`}
-              className="flex items-center gap-4 px-5 py-4 transition-colors hover:bg-darkest/40"
-            >
-              {/* Avatar */}
-              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-darker border border-border-gold">
-                <span className="font-display text-base font-semibold text-gold">
-                  {initials || "?"}
-                </span>
-              </div>
-
-              {/* Content */}
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center justify-between gap-2">
-                  <span
-                    className={`truncate text-sm font-semibold uppercase tracking-wide ${conv.hasUnread ? "text-cream-light" : "text-text-light"}`}
-                  >
-                    {conv.kidName}
-                  </span>
-                  <div className="flex shrink-0 items-center gap-2">
-                    {conv.hasUnread && (
-                      <span className="h-2 w-2 rounded-full bg-gold" />
-                    )}
-                    <span className="text-xs text-text-light">
-                      {relativeTime(conv.lastCreatedAt)}
-                    </span>
-                  </div>
-                </div>
-                <p
-                  className={`mt-0.5 truncate text-sm ${conv.hasUnread ? "font-medium text-cream-light" : "text-text-light"}`}
-                >
-                  {conv.lastIsInbound ? "" : "You: "}
-                  {preview}
-                </p>
-              </div>
-
-              {/* Chevron */}
-              <svg
-                className="h-4 w-4 shrink-0 text-text-light/40"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
+          return (
+            <li key={conv.kidId}>
+              <Link
+                href={`/coach/inbox/${conv.kidId}`}
+                className="st-row items-center"
               >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M9 5l7 7-7 7"
-                />
-              </svg>
-            </Link>
-          </li>
-        );
-      })}
-    </ul>
+                <Initials name={conv.kidName} />
+
+                <div className="st-row-main">
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      className={`truncate text-sm font-semibold uppercase tracking-wide ${conv.hasUnread ? "text-cream-light" : "text-fg-2"}`}
+                    >
+                      {conv.kidName}
+                    </span>
+                    <div className="flex shrink-0 items-center gap-2">
+                      {conv.hasUnread && (
+                        <span className="st-unread-dot" aria-label="Unread" />
+                      )}
+                      <span className="text-xs text-fg-3">
+                        {relativeTime(conv.lastCreatedAt)}
+                      </span>
+                    </div>
+                  </div>
+                  <p
+                    className={`m-0 mt-0.5 flex items-center gap-1.5 truncate text-sm ${conv.hasUnread ? "font-medium text-cream-light" : "text-fg-2"}`}
+                  >
+                    {conv.lastIsInbound ? "" : <span className="text-fg-3">You:</span>}
+                    {conv.lastHasVideo ? <Video size={14} className="shrink-0 text-gold" aria-hidden="true" /> : null}
+                    <span className="truncate">{preview}</span>
+                  </p>
+                </div>
+
+                <ChevronRight size={16} className="st-row-chevron" aria-hidden="true" />
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </Card>
   );
 }

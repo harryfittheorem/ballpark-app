@@ -3,6 +3,7 @@
 import { useActionState, useState } from "react";
 import { useFormStatus } from "react-dom";
 import { Send } from "lucide-react";
+import { Spinner } from "@/components/ui/Loader";
 import {
   reviewAssignment,
   type ReviewFormState,
@@ -16,9 +17,11 @@ function SubmitButton({ disabled }: { disabled: boolean }) {
     <button
       type="submit"
       disabled={disabled || pending}
-      className="inline-flex items-center gap-1.5 rounded-lg border border-gold bg-gold/10 px-4 py-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-gold transition-colors hover:bg-gold/20 disabled:cursor-not-allowed disabled:opacity-50"
+      aria-busy={pending || undefined}
+      data-loading={pending || undefined}
+      className="ui-btn ui-btn--primary ui-btn--md"
     >
-      <Send size={11} />
+      {pending ? <Spinner size={14} /> : <Send size={14} aria-hidden="true" />}
       {pending ? "Saving…" : "Submit review"}
     </button>
   );
@@ -32,14 +35,12 @@ export function ReviewForm({ assignmentId }: { assignmentId: string }) {
   const canSubmit = rating >= 1 && rating <= 5 && feedback.trim().length >= 10;
 
   return (
-    <form action={formAction} className="space-y-4">
+    <form action={formAction} className="grid gap-5">
       <input type="hidden" name="assignment_id" value={assignmentId} />
       <input type="hidden" name="rating" value={rating} />
 
       <div className="space-y-2">
-        <label className="block text-[11px] font-semibold uppercase tracking-[0.16em] text-gold-deep">
-          Rating
-        </label>
+        <span className="ui-label">Rating</span>
         <div className="flex items-center gap-1" role="radiogroup" aria-label="Rating">
           {[1, 2, 3, 4, 5].map((n) => {
             const active = n <= rating;
@@ -50,27 +51,25 @@ export function ReviewForm({ assignmentId }: { assignmentId: string }) {
                 role="radio"
                 aria-checked={rating === n}
                 onClick={() => setRating(n)}
-                className={`flex h-10 w-10 items-center justify-center rounded-md border text-2xl leading-none transition-colors ${
+                aria-label={`${n} star${n === 1 ? "" : "s"}`}
+                className={`flex h-11 w-11 items-center justify-center rounded-xl border text-2xl leading-none transition-[transform,colors] active:scale-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--ui-focus)] ${
                   active
-                    ? "border-gold bg-gold/10 text-gold"
-                    : "border-border-gold-strong bg-surface text-text-light/40 hover:border-gold/60"
+                    ? "border-gold bg-gold/10 text-gold shadow-[0_0_14px_rgb(var(--ui-gold-rgb)/0.25)]"
+                    : "border-[color:var(--ui-line-gold-strong)] bg-[color:var(--ui-raised)] text-fg-4 hover:border-gold/60 hover:text-gold"
                 }`}
               >
                 {active ? "★" : "☆"}
               </button>
             );
           })}
-          <span className="ml-3 text-sm text-text-light">
+          <span className="ml-3 text-sm text-fg-2">
             {rating > 0 ? `${rating} / 5` : "Select a rating"}
           </span>
         </div>
       </div>
 
       <div className="space-y-1.5">
-        <label
-          htmlFor="feedback"
-          className="block text-[11px] font-semibold uppercase tracking-[0.16em] text-gold-deep"
-        >
+        <label htmlFor="feedback" className="ui-label">
           Feedback
         </label>
         <textarea
@@ -82,22 +81,23 @@ export function ReviewForm({ assignmentId }: { assignmentId: string }) {
           value={feedback}
           onChange={(e) => setFeedback(e.target.value)}
           placeholder="What did they do well? What should they work on next?"
-          className="w-full resize-none rounded-lg border border-gold/30 bg-darkest px-3.5 py-2.5 text-sm text-cream-light placeholder:text-text-light/50 focus:border-gold focus:outline-none focus:ring-2 focus:ring-gold/40"
-          style={{ color: "#fdfbf2" }}
+          className="ui-input resize-none"
           required
         />
-        <p className="text-xs text-text-light">
+        <p className={`m-0 text-xs ${feedback.length > 0 && feedback.trim().length < 10 ? "text-danger" : "text-fg-3"}`}>
           {feedback.trim().length} characters (min 10)
         </p>
       </div>
 
       {state.error ? (
-        <div className="rounded-md border border-danger/40 bg-danger-bg p-3 text-sm text-danger">
+        <div className="st-notice st-notice--danger" role="alert">
           {state.error}
         </div>
       ) : null}
 
-      <SubmitButton disabled={!canSubmit} />
+      <div className="st-form-foot">
+        <SubmitButton disabled={!canSubmit} />
+      </div>
     </form>
   );
 }

@@ -15,6 +15,8 @@
  * The form's createTrainingVideo action accepts either route.
  */
 
+import { Input } from "@/components/ui/Input";
+import { Spinner } from "@/components/ui/Loader";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 const MAX_BYTES = 500 * 1024 * 1024;
@@ -222,50 +224,52 @@ export function TrainingVideoUploadField({
       : "";
 
   return (
-    <div className="space-y-3">
+    <div className="grid gap-3">
       <input type="hidden" name="video_id" value={videoId} />
 
-      <label className="block text-[11px] font-semibold uppercase tracking-[0.16em] text-gold-deep">
+      <label htmlFor="training-video-file" className="ui-label">
         Upload video
       </label>
       {status.kind === "idle" || status.kind === "error" ? (
         <input
+          id="training-video-file"
           ref={fileInputRef}
           type="file"
           accept="video/*"
           onChange={onFile}
-          className="block w-full cursor-pointer rounded-xl border border-border-gold bg-darkest text-sm text-cream file:mr-4 file:cursor-pointer file:border-0 file:bg-gold file:px-4 file:py-2.5 file:text-sm file:font-semibold file:text-darkest hover:file:bg-gold-hover"
+          className="st-field cursor-pointer p-1.5 file:mr-4 file:cursor-pointer file:rounded-lg file:border-0 file:bg-gold file:px-4 file:py-2 file:text-sm file:font-semibold file:text-darkest hover:file:bg-gold-hover"
         />
       ) : null}
 
       {status.kind === "minting" ? (
-        <div className="rounded-xl border border-border-gold bg-darkest/60 px-4 py-3 text-sm text-text-light">
-          Preparing upload…
+        <div className="st-notice st-notice--info" role="status">
+          <Spinner size={14} />
+          <div>Preparing upload…</div>
         </div>
       ) : null}
 
       {status.kind === "uploading" ? (
-        <div className="space-y-2 rounded-xl border border-border-gold bg-darkest/60 px-4 py-3">
+        <div className="st-notice st-notice--info grid gap-2" role="status">
           <div className="flex items-center justify-between text-xs">
             <span className="font-medium text-cream-light">Uploading…</span>
-            <span className="text-text-light">{status.progress}%</span>
+            <span className="tabular-nums text-fg-2">{status.progress}%</span>
           </div>
           <div
-            className="h-2 overflow-hidden rounded-full bg-darkest"
+            className="h-2 overflow-hidden rounded-full bg-[color:var(--ui-raised-strong)]"
             role="progressbar"
             aria-valuenow={status.progress}
             aria-valuemin={0}
             aria-valuemax={100}
           >
             <div
-              className="h-full bg-gold transition-[width] duration-150"
+              className="h-full rounded-full bg-gold transition-[width] duration-150"
               style={{ width: `${status.progress}%` }}
             />
           </div>
           <button
             type="button"
             onClick={cancel}
-            className="text-xs text-text-light underline-offset-2 hover:text-gold hover:underline"
+            className="ui-btn ui-btn--ghost ui-btn--sm w-fit"
           >
             Cancel
           </button>
@@ -273,47 +277,44 @@ export function TrainingVideoUploadField({
       ) : null}
 
       {status.kind === "processing" ? (
-        <div className="rounded-xl border border-border-gold bg-darkest/60 px-4 py-3 text-sm text-text-light">
-          Mux is processing the asset… This usually takes under a minute.
-          The playback id will fill in below automatically when it&rsquo;s ready.
+        <div className="st-notice st-notice--info" role="status">
+          <Spinner size={14} />
+          <div>
+            Mux is processing the asset… This usually takes under a minute.
+            The playback id will fill in below automatically when it&rsquo;s ready.
+          </div>
         </div>
       ) : null}
 
       {status.kind === "done" ? (
-        <div className="rounded-xl border border-success/40 bg-success-bg px-4 py-3 text-sm text-success">
-          <p className="font-semibold">Asset ready</p>
-          <p className="mt-0.5 text-xs">
-            {status.fileName} · playback id captured below.
-          </p>
+        <div className="st-notice st-notice--success" role="status">
+          <div>
+            <p className="m-0 font-semibold">Asset ready</p>
+            <p className="m-0 mt-0.5 text-xs">
+              {status.fileName} · playback id captured below.
+            </p>
+          </div>
         </div>
       ) : null}
 
       {status.kind === "error" ? (
-        <div className="rounded-xl border border-danger/40 bg-danger-bg px-4 py-3 text-sm text-danger">
+        <div className="st-notice st-notice--danger" role="alert">
           {status.message}
         </div>
       ) : null}
 
-      <div className="space-y-1.5 pt-1">
-        <label
-          htmlFor="mux_playback_id"
-          className="block text-[11px] font-semibold uppercase tracking-[0.16em] text-gold-deep"
-        >
-          Mux playback id
-        </label>
-        <input
+      <div className="pt-1">
+        <Input
           id="mux_playback_id"
           name="mux_playback_id"
           type="text"
+          label="Mux playback id"
           value={playbackId}
           onChange={(e) => setPlaybackId(e.target.value)}
           placeholder="DS00Spx1CV902MCtPj5WknGlR102V5HFkDe"
-          className="block w-full rounded-xl border border-border-gold bg-darkest/80 px-3.5 py-2.5 font-mono text-xs text-cream-light shadow-inner focus:border-gold focus:outline-none focus:ring-2 focus:ring-gold/40"
+          className="font-mono text-xs"
+          helper="Auto-filled once Mux finishes processing your upload, or paste an existing playback id to reuse a known asset."
         />
-        <p className="text-xs text-text-light">
-          Auto-filled once Mux finishes processing your upload, or paste an
-          existing playback id to reuse a known asset.
-        </p>
       </div>
     </div>
   );

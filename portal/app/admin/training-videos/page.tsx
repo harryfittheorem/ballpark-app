@@ -7,14 +7,17 @@
  */
 import Link from "next/link";
 import { Card, CardSectionLabel } from "@/components/ui/Card";
-import { LinkButton } from "@/components/ui/Button";
+import { Film, Pencil, Plus } from "lucide-react";
+import { Badge } from "@/components/ui/Badge";
+import { Button, LinkButton } from "@/components/ui/Button";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { Notice, StaffPage, StaffPageHeader, StaffSection } from "@/components/staff/StaffUI";
 import { createClient } from "@/lib/supabase/server";
 import {
   togglePublishTrainingVideo,
   toggleFeaturedTrainingVideo,
   deleteTrainingVideo,
 } from "./actions";
-import { FormSubmit } from "@/components/ui/FormSubmit";
 
 type Row = {
   id: string;
@@ -81,188 +84,127 @@ export default async function AdminTrainingVideosPage({
   const rows = (data ?? []) as Row[];
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-end justify-between gap-4">
-        <div>
-          <h1 className="font-display text-4xl font-semibold uppercase tracking-wide text-cream-light">
-            Training videos
-          </h1>
-          <p className="mt-1 text-sm text-text-light">
-            HQ-curated catalog. Parents and coaches see published rows in
-            the Train tab.
-          </p>
-        </div>
-        <LinkButton href="/admin/training-videos/new">+ New video</LinkButton>
-      </div>
+    <StaffPage>
+      <StaffPageHeader
+        back={{ href: "/admin", label: "Back to admin" }}
+        eyebrow="Train tab"
+        title="Training videos"
+        description="HQ-curated catalog. Parents and coaches see published rows in the Train tab."
+        actions={<LinkButton href="/admin/training-videos/new" icon={<Plus size={15} aria-hidden="true" />}>New video</LinkButton>}
+      />
 
       {/* Filters */}
-      <div className="space-y-3">
+      <div className="grid gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-[11px] font-semibold uppercase tracking-[0.16em] text-gold-deep">
-            Category
-          </span>
-          {(["all", ...CATEGORIES] as const).map((c) => {
-            const active = activeCategory === c;
-            return (
+          <span className="st-eyebrow m-0 w-20">Category</span>
+          <div className="st-chips">
+            {(["all", ...CATEGORIES] as const).map((c) => (
               <Link
                 key={c}
                 href={buildHref({ category: c, status: activeStatus })}
-                className={
-                  "rounded-full border px-3 py-1 text-xs capitalize " +
-                  (active
-                    ? "border-gold bg-gold/15 text-gold"
-                    : "border-border-gold bg-darkest text-cream hover:border-gold hover:text-gold")
-                }
+                aria-current={activeCategory === c ? "page" : undefined}
+                className="st-chip capitalize"
               >
                 {c}
               </Link>
-            );
-          })}
+            ))}
+          </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-[11px] font-semibold uppercase tracking-[0.16em] text-gold-deep">
-            Status
-          </span>
-          {STATUSES.map((s) => {
-            const active = activeStatus === s;
-            return (
+          <span className="st-eyebrow m-0 w-20">Status</span>
+          <div className="st-chips">
+            {STATUSES.map((s) => (
               <Link
                 key={s}
                 href={buildHref({ category: activeCategory, status: s })}
-                className={
-                  "rounded-full border px-3 py-1 text-xs capitalize " +
-                  (active
-                    ? "border-gold bg-gold/15 text-gold"
-                    : "border-border-gold bg-darkest text-cream hover:border-gold hover:text-gold")
-                }
+                aria-current={activeStatus === s ? "page" : undefined}
+                className="st-chip capitalize"
               >
                 {s}
               </Link>
-            );
-          })}
+            ))}
+          </div>
         </div>
       </div>
 
-      {sp.error ? (
-        <Card padding="md" className="border-danger/40 bg-danger-bg">
-          <p className="text-sm text-danger">{sp.error}</p>
-        </Card>
-      ) : null}
-
-      {error ? (
-        <Card padding="md" className="border-danger/40 bg-danger-bg">
-          <p className="text-sm text-danger">
-            Failed to load videos: {error.message}
-          </p>
-        </Card>
-      ) : null}
+      {sp.error ? <Notice tone="danger">{sp.error}</Notice> : null}
+      {error ? <Notice tone="danger">Failed to load videos: {error.message}</Notice> : null}
 
       {rows.length === 0 ? (
-        <Card accent padding="lg" className="text-center">
-          <p className="text-sm text-cream-light">
-            No training videos match this filter.
-          </p>
-          <p className="mt-2 text-xs text-text-light">
-            {activeCategory === "all" && activeStatus === "all"
-              ? "Click + New video to add the first one."
-              : "Clear filters above or add a new video."}
-          </p>
-        </Card>
+        <EmptyState icon={<Film size={20} />} title="No training videos match this filter.">
+          {activeCategory === "all" && activeStatus === "all"
+            ? "Click + New video to add the first one."
+            : "Clear filters above or add a new video."}
+        </EmptyState>
       ) : (
-        <div className="space-y-3">
-          {rows.map((r) => (
-            <Card key={r.id} padding="md">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <CardSectionLabel>
-                      {r.category} · {r.level}
-                    </CardSectionLabel>
-                    {r.published_at ? (
-                      <span className="rounded-full bg-success/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-success">
-                        Published
-                      </span>
-                    ) : (
-                      <span className="rounded-full bg-darkest px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-text-light">
-                        Draft
-                      </span>
-                    )}
-                    {r.featured ? (
-                      <span className="rounded-full bg-gold/20 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-gold">
-                        Featured
-                      </span>
-                    ) : null}
+        <StaffSection title="Catalog" count={rows.length}>
+          <Card padding="none" className="overflow-hidden">
+            <ul className="st-list">
+              {rows.map((r) => (
+                <li key={r.id} className="st-row is-hoverable flex-col gap-3 md:flex-row md:items-center">
+                  <div className="flex min-w-0 flex-1 items-start gap-4">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={`https://image.mux.com/${r.mux_playback_id}/thumbnail.jpg?width=240&time=2`}
+                      alt=""
+                      loading="lazy"
+                      className="st-thumb"
+                    />
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <CardSectionLabel>
+                          {r.category} · {r.level}
+                        </CardSectionLabel>
+                        {r.published_at ? (
+                          <Badge tone="success" pill dot>Published</Badge>
+                        ) : (
+                          <Badge tone="neutral" pill>Draft</Badge>
+                        )}
+                        {r.featured ? <Badge tone="accent" pill>Featured</Badge> : null}
+                      </div>
+                      <h3 className="st-row-title mt-1 text-base">{r.title}</h3>
+                      <p className="st-row-meta">
+                        {fmtDuration(r.duration_sec)}
+                        {r.coach_name ? ` · ${r.coach_name}` : ""}
+                        {` · ${r.view_count.toLocaleString()} views`}
+                      </p>
+                      <p className="m-0 mt-1 truncate font-mono text-[10px] text-fg-3" title={r.mux_playback_id}>
+                        {r.mux_playback_id}
+                      </p>
+                    </div>
                   </div>
-                  <h3 className="mt-1 font-display text-lg text-cream-light">
-                    {r.title}
-                  </h3>
-                  <p className="mt-0.5 text-xs text-text-light">
-                    {fmtDuration(r.duration_sec)}
-                    {r.coach_name ? ` · ${r.coach_name}` : ""}
-                    {` · ${r.view_count.toLocaleString()} views`}
-                  </p>
-                  <p
-                    className="mt-1 truncate font-mono text-[10px] text-text-light"
-                    title={r.mux_playback_id}
-                  >
-                    {r.mux_playback_id}
-                  </p>
-                </div>
 
-                <div className="flex flex-wrap items-center gap-2">
-                  <Link
-                    href={`/admin/training-videos/${r.id}/edit`}
-                    className="rounded-lg border border-border-gold bg-darkest px-3 py-1.5 text-xs text-cream hover:border-gold hover:text-gold"
-                  >
-                    Edit
-                  </Link>
-                  <form action={togglePublishTrainingVideo}>
-                    <input type="hidden" name="id" value={r.id} />
-                    <input
-                      type="hidden"
-                      name="publish"
-                      value={r.published_at ? "false" : "true"}
-                    />
-                    <FormSubmit
-                      className="rounded-lg border border-border-gold bg-darkest px-3 py-1.5 text-xs text-cream hover:border-gold hover:text-gold"
-                    >
-                      {r.published_at ? "Unpublish" : "Publish"}
-                    </FormSubmit>
-                  </form>
-                  <form action={toggleFeaturedTrainingVideo}>
-                    <input type="hidden" name="id" value={r.id} />
-                    <input
-                      type="hidden"
-                      name="featured"
-                      value={r.featured ? "false" : "true"}
-                    />
-                    <FormSubmit
-                      className="rounded-lg border border-border-gold bg-darkest px-3 py-1.5 text-xs text-cream hover:border-gold hover:text-gold"
-                    >
-                      {r.featured ? "Unfeature" : "Feature"}
-                    </FormSubmit>
-                  </form>
-                  <form action={deleteTrainingVideo}>
-                    <input type="hidden" name="id" value={r.id} />
-                    <FormSubmit
-                      className="rounded-lg border border-danger/40 bg-danger/15 px-3 py-1.5 text-xs text-danger hover:bg-danger/25"
-                    >
-                      Delete
-                    </FormSubmit>
-                  </form>
-                </div>
-              </div>
-            </Card>
-          ))}
-        </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <LinkButton href={`/admin/training-videos/${r.id}/edit`} variant="secondary" size="sm" icon={<Pencil size={13} aria-hidden="true" />}>
+                      Edit
+                    </LinkButton>
+                    <form action={togglePublishTrainingVideo}>
+                      <input type="hidden" name="id" value={r.id} />
+                      <input type="hidden" name="publish" value={r.published_at ? "false" : "true"} />
+                      <Button type="submit" variant="secondary" size="sm">
+                        {r.published_at ? "Unpublish" : "Publish"}
+                      </Button>
+                    </form>
+                    <form action={toggleFeaturedTrainingVideo}>
+                      <input type="hidden" name="id" value={r.id} />
+                      <input type="hidden" name="featured" value={r.featured ? "false" : "true"} />
+                      <Button type="submit" variant="ghost" size="sm">
+                        {r.featured ? "Unfeature" : "Feature"}
+                      </Button>
+                    </form>
+                    <form action={deleteTrainingVideo}>
+                      <input type="hidden" name="id" value={r.id} />
+                      <Button type="submit" variant="danger" size="sm">
+                        Delete
+                      </Button>
+                    </form>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </Card>
+        </StaffSection>
       )}
-
-      <Link
-        href="/admin"
-        className="inline-block text-sm text-text-light hover:text-gold"
-      >
-        ← Back to admin
-      </Link>
-    </div>
+    </StaffPage>
   );
 }

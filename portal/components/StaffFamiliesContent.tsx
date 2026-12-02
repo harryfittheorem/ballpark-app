@@ -1,7 +1,11 @@
 'use client';
 
 import { useState } from 'react';
-import { Search, Phone, Mail, User, Clock } from 'lucide-react';
+import { Search, Phone, Mail, User, Users, Clock } from 'lucide-react';
+import { Badge } from '@/components/ui/Badge';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { Table, Td, Th } from '@/components/ui/Table';
+import { Initials, StaffPage, StaffPageHeader } from '@/components/staff/StaffUI';
 import type { StaffFamilyContact } from '@/lib/supabase/ownerQueries';
 
 const RTF = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
@@ -41,148 +45,113 @@ export function StaffFamiliesContent({ families }: Props) {
     : families;
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="font-display text-4xl font-semibold uppercase tracking-wide text-cream-light">
-          Families
-        </h1>
-        <p className="mt-1 text-sm text-text-light">
-          {families.length} famil{families.length !== 1 ? 'ies' : 'y'} · Contact directory
-        </p>
-      </div>
+    <StaffPage>
+      <StaffPageHeader
+        eyebrow="Contact directory"
+        title="Families"
+        description={`${families.length} famil${families.length !== 1 ? 'ies' : 'y'} · Contact directory`}
+      />
 
       {/* Search */}
-      <div className="relative">
+      <div className="relative w-full max-w-sm">
         <Search
-          size={14}
-          className="absolute left-3 top-1/2 -translate-y-1/2 text-text-light"
+          size={15}
+          aria-hidden="true"
+          className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-fg-3"
         />
+        <label htmlFor="families-search" className="sr-only">Search families</label>
         <input
+          id="families-search"
           type="search"
           placeholder="Search by name, email, or phone…"
           value={search}
           onChange={e => setSearch(e.target.value)}
-          className="w-full max-w-sm rounded-lg border border-border-gold bg-darker pl-8 pr-4 py-2 text-sm text-cream-light placeholder:text-text-light outline-none focus:border-gold"
+          className="st-field pl-10"
         />
       </div>
 
-      {/* Table */}
       {filtered.length === 0 ? (
-        <div className="rounded-xl border border-border-gold bg-darker px-6 py-12 text-center">
-          <p className="text-sm text-text-light">
-            {search ? 'No families match your search.' : 'No families found.'}
-          </p>
-        </div>
+        <EmptyState icon={<Users size={20} />} title={search ? 'No families match your search.' : 'No families found.'}>
+          {search ? 'Try a different name, email or phone number.' : 'Families appear here once they sign up.'}
+        </EmptyState>
       ) : (
-        <div className="overflow-x-auto rounded-xl border border-border-gold">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-border-gold bg-darker">
-                <th className="px-4 py-3 text-left text-[11px] font-bold uppercase tracking-[0.12em] text-text-light">
-                  Parent
-                </th>
-                <th className="px-4 py-3 text-left text-[11px] font-bold uppercase tracking-[0.12em] text-text-light">
-                  Contact
-                </th>
-                <th className="px-4 py-3 text-left text-[11px] font-bold uppercase tracking-[0.12em] text-text-light">
-                  Athletes
-                </th>
-                <th className="px-4 py-3 text-left text-[11px] font-bold uppercase tracking-[0.12em] text-text-light">
-                  Last Session
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.map((f, i) => (
-                <tr
-                  key={f.familyId}
-                  className={[
-                    'border-b border-border-gold last:border-0',
-                    i % 2 === 0 ? 'bg-darkest' : 'bg-darker',
-                  ].join(' ')}
-                >
-                  {/* Parent name */}
-                  <td className="px-4 py-3">
-                    <div className="flex items-center gap-2.5">
-                      <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-gold/10 border border-border-gold font-display text-xs font-bold text-gold">
-                        {f.parentFirstName.charAt(0)}{f.parentLastName.charAt(0)}
-                      </div>
-                      <div>
-                        <div className="font-semibold text-cream-light">
-                          {f.parentFirstName} {f.parentLastName}
-                        </div>
-                      </div>
-                    </div>
-                  </td>
+        <Table caption="Families">
+          <thead>
+            <tr>
+              <Th>Parent</Th>
+              <Th>Contact</Th>
+              <Th>Athletes</Th>
+              <Th>Last Session</Th>
+            </tr>
+          </thead>
+          <tbody>
+            {filtered.map(f => (
+              <tr key={f.familyId}>
+                <Td>
+                  <div className="flex items-center gap-3">
+                    <Initials name={`${f.parentFirstName} ${f.parentLastName}`} />
+                    <span className="font-semibold text-cream-light">
+                      {f.parentFirstName} {f.parentLastName}
+                    </span>
+                  </div>
+                </Td>
 
-                  {/* Contact info */}
-                  <td className="px-4 py-3">
-                    <div className="space-y-1">
-                      <div className="flex items-center gap-1.5 text-xs text-text-light">
-                        <Mail size={11} className="flex-shrink-0 text-text-light" />
-                        <a
-                          href={`mailto:${f.parentEmail}`}
-                          className="hover:text-gold transition-colors truncate max-w-[200px]"
-                        >
-                          {f.parentEmail}
+                <Td>
+                  <div className="grid gap-1">
+                    <div className="flex items-center gap-1.5 text-xs text-fg-2">
+                      <Mail size={12} className="flex-shrink-0 text-fg-3" aria-hidden="true" />
+                      <a
+                        href={`mailto:${f.parentEmail}`}
+                        className="max-w-[220px] truncate transition-colors hover:text-gold"
+                      >
+                        {f.parentEmail}
+                      </a>
+                    </div>
+                    {f.parentPhone ? (
+                      <div className="flex items-center gap-1.5 text-xs text-fg-2">
+                        <Phone size={12} className="flex-shrink-0 text-fg-3" aria-hidden="true" />
+                        <a href={`tel:${f.parentPhone}`} className="transition-colors hover:text-gold">
+                          {f.parentPhone}
                         </a>
                       </div>
-                      {f.parentPhone ? (
-                        <div className="flex items-center gap-1.5 text-xs text-text-light">
-                          <Phone size={11} className="flex-shrink-0 text-text-light" />
-                          <a
-                            href={`tel:${f.parentPhone}`}
-                            className="hover:text-gold transition-colors"
-                          >
-                            {f.parentPhone}
-                          </a>
-                        </div>
-                      ) : (
-                        <div className="flex items-center gap-1.5 text-xs text-text-light/40">
-                          <Phone size={11} />
-                          <span>No phone on file</span>
-                        </div>
-                      )}
-                    </div>
-                  </td>
+                    ) : (
+                      <div className="flex items-center gap-1.5 text-xs text-fg-4">
+                        <Phone size={12} aria-hidden="true" />
+                        <span>No phone on file</span>
+                      </div>
+                    )}
+                  </div>
+                </Td>
 
-                  {/* Athletes */}
-                  <td className="px-4 py-3">
-                    <div className="space-y-1">
-                      {f.kids.length === 0 ? (
-                        <div className="flex items-center gap-1.5 text-xs text-text-light/40">
-                          <User size={11} />
-                          <span>No athletes</span>
-                        </div>
-                      ) : (
-                        f.kids.map(k => (
-                          <div key={k.id} className="flex items-center gap-1.5 text-xs text-cream-light">
-                            <User size={11} className="flex-shrink-0 text-text-light" />
-                            <span>
-                              {k.firstName} {k.lastName}
-                              {k.ageGroup && (
-                                <span className="ml-1 text-text-light">({k.ageGroup})</span>
-                              )}
-                            </span>
-                          </div>
-                        ))
-                      )}
+                <Td>
+                  {f.kids.length === 0 ? (
+                    <span className="inline-flex items-center gap-1.5 text-xs text-fg-4">
+                      <User size={12} aria-hidden="true" />
+                      No athletes
+                    </span>
+                  ) : (
+                    <div className="flex flex-wrap gap-1.5">
+                      {f.kids.map(k => (
+                        <Badge key={k.id} tone="neutral" pill>
+                          {k.firstName} {k.lastName}
+                          {k.ageGroup && <span className="text-fg-3">({k.ageGroup})</span>}
+                        </Badge>
+                      ))}
                     </div>
-                  </td>
+                  )}
+                </Td>
 
-                  {/* Last session */}
-                  <td className="px-4 py-3">
-                    <div className="flex items-center gap-1.5 text-xs text-text-light">
-                      <Clock size={11} className="flex-shrink-0" />
-                      <span>{relativeTime(f.lastSessionDate)}</span>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+                <Td>
+                  <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-xs text-fg-2">
+                    <Clock size={12} className="flex-shrink-0 text-fg-3" aria-hidden="true" />
+                    {relativeTime(f.lastSessionDate)}
+                  </span>
+                </Td>
+              </tr>
+            ))}
+          </tbody>
+        </Table>
       )}
-    </div>
+    </StaffPage>
   );
 }

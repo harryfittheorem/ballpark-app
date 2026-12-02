@@ -6,7 +6,11 @@
  * - Public booking link
  * - Per-location cage rental toggle
  */
-import { Card, CardSectionLabel } from "@/components/ui/Card";
+import { Activity, Link2, MapPin } from "lucide-react";
+import { Card, CardHeader } from "@/components/ui/Card";
+import { Button } from "@/components/ui/Button";
+import { Input } from "@/components/ui/Input";
+import { Notice, StaffPage, StaffPageHeader } from "@/components/staff/StaffUI";
 import { createClient } from "@/lib/supabase/server";
 import { readAppRole, readTenantId } from "@/lib/auth";
 import { redirect } from "next/navigation";
@@ -70,91 +74,72 @@ export default async function AdminSettingsPage({
   const saved = sp.saved === "1";
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="font-display text-4xl font-semibold uppercase tracking-wide text-cream-light">
-          Tenant Settings
-        </h1>
-        {tenantName && (
-          <p className="mt-1 text-sm text-text-light">{tenantName}</p>
-        )}
-      </div>
+    <StaffPage>
+      <StaffPageHeader eyebrow="Configuration" title="Tenant Settings" description={tenantName ?? undefined} />
 
-      {saved && (
-        <div className="rounded-md border border-success bg-success-bg px-4 py-3 text-sm text-success">
-          Settings saved successfully.
-        </div>
-      )}
-      {errorMsg && (
-        <div className="rounded-md border border-danger bg-danger-bg px-4 py-3 text-sm text-danger">
-          {errorMsg}
-        </div>
-      )}
+      {saved && <Notice tone="success">Settings saved successfully.</Notice>}
+      {errorMsg && <Notice tone="danger">{errorMsg}</Notice>}
 
       {bookingUrl && (
         <Card padding="lg" accent>
-          <CardSectionLabel>Public Booking Link</CardSectionLabel>
-          <p className="mb-4 mt-2 text-sm text-text-light">
-            Share this URL so prospective members can browse availability and
-            book sessions online — no login required.
-          </p>
-          <CopyBookingLink url={bookingUrl} />
+          <CardHeader
+            title={<span className="inline-flex items-center gap-2"><Link2 size={17} className="text-gold" aria-hidden="true" />Public Booking Link</span>}
+            subtitle="Share this URL so prospective members can browse availability and book sessions online — no login required."
+          />
+          <div className="mt-4">
+            <CopyBookingLink url={bookingUrl} />
+          </div>
         </Card>
       )}
 
       <Card padding="lg" accent>
-        <CardSectionLabel>HitTrax Integration</CardSectionLabel>
-        <p className="mb-4 text-sm text-text-light">
-          The Facility ID scopes data pulls to this franchise location. It is
-          passed as the <code className="text-gold">FacilityID</code> query
-          parameter in every HitTrax polling request. Leave blank to poll
-          without a facility filter.
-        </p>
+        <CardHeader
+          title={<span className="inline-flex items-center gap-2"><Activity size={17} className="text-gold" aria-hidden="true" />HitTrax Integration</span>}
+          subtitle={
+            <>
+              The Facility ID scopes data pulls to this franchise location. It is
+              passed as the <code className="text-gold">FacilityID</code> query
+              parameter in every HitTrax polling request. Leave blank to poll
+              without a facility filter.
+            </>
+          }
+        />
 
         <form
           action={saveFacilityId}
-          className="flex flex-col gap-4 sm:flex-row sm:items-end"
+          className="mt-5 flex flex-col gap-4 sm:flex-row sm:items-end"
         >
           <div className="flex-1">
-            <label
-              htmlFor="hittrax_facility_id"
-              className="mb-1 block text-xs font-semibold uppercase tracking-wider text-text-light"
-            >
-              HitTrax Facility ID
-            </label>
-            <input
+            <Input
               id="hittrax_facility_id"
               name="hittrax_facility_id"
               type="text"
+              label="HitTrax Facility ID"
               defaultValue={facilityId ?? ""}
               placeholder="e.g. 6514"
-              className="w-full rounded-md border border-border-gold bg-darker px-3 py-2 text-sm text-cream-light placeholder:text-text-muted focus:border-gold focus:outline-none"
             />
           </div>
-          <FormSubmit
-            className="rounded-md bg-gold px-5 py-2 text-sm font-semibold text-dark hover:bg-gold-deep focus:outline-none"
-          >
+          <Button type="submit" loadingLabel="Saving…">
             Save
-          </FormSubmit>
+          </Button>
         </form>
       </Card>
 
       {locations.length > 0 && (
         <Card padding="lg" accent>
-          <CardSectionLabel>Location Settings</CardSectionLabel>
-          <p className="mb-4 mt-2 text-sm text-text-light">
-            Enable cage rentals per location. When enabled, members see a
-            &ldquo;Cage Rentals&rdquo; tab alongside Hitting Lessons in the app.
-          </p>
-          <div className="space-y-3">
+          <CardHeader
+            title={<span className="inline-flex items-center gap-2"><MapPin size={17} className="text-gold" aria-hidden="true" />Location Settings</span>}
+            subtitle={<>Enable cage rentals per location. When enabled, members see a &ldquo;Cage Rentals&rdquo; tab alongside Hitting Lessons in the app.</>}
+          />
+          <div className="mt-5 grid gap-2.5">
             {locations.map((loc) => (
-              <div
-                key={loc.id}
-                className="flex items-center justify-between rounded-md border border-border bg-darker px-4 py-3"
-              >
-                <span className="text-sm font-medium text-cream-light">
-                  {loc.name}
-                </span>
+              <div key={loc.id} className="st-setting-row">
+                <div className="min-w-0">
+                  <p className="m-0 text-sm font-medium text-cream-light">{loc.name}</p>
+                  <p className="m-0 text-xs text-fg-3">
+                    Cage rentals {loc.cage_rental_enabled ? "on" : "off"}
+                  </p>
+                </div>
                 <form action={toggleCageRental}>
                   <input type="hidden" name="location_id" value={loc.id} />
                   <input
@@ -163,20 +148,12 @@ export default async function AdminSettingsPage({
                     value={loc.cage_rental_enabled ? "false" : "true"}
                   />
                   <FormSubmit
-                    className={`relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                      loc.cage_rental_enabled
-                        ? "bg-gold"
-                        : "bg-border"
-                    }`}
+                    className="ui-switch"
                     role="switch"
                     aria-checked={loc.cage_rental_enabled}
                     aria-label={`Cage rentals for ${loc.name}`}
                   >
-                    <span
-                      className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-dark shadow ring-0 transition duration-200 ease-in-out ${
-                        loc.cage_rental_enabled ? "translate-x-5" : "translate-x-0"
-                      }`}
-                    />
+                    {null}
                   </FormSubmit>
                 </form>
               </div>
@@ -184,6 +161,6 @@ export default async function AdminSettingsPage({
           </div>
         </Card>
       )}
-    </div>
+    </StaffPage>
   );
 }

@@ -1,10 +1,13 @@
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getRequestAuth } from "@/lib/supabase/requestAuth";
 import { MuxVideo } from "@/components/MuxVideo";
 import { Card, CardSectionLabel } from "@/components/ui/Card";
+import { Hourglass, Pencil } from "lucide-react";
+import { Badge, type BadgeTone } from "@/components/ui/Badge";
 import { Button, LinkButton } from "@/components/ui/Button";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { BackLink, Notice, StaffPage, StaffPageHeader } from "@/components/staff/StaffUI";
 import { ReviewForm } from "./ReviewForm";
 import { CancelAssignmentButton } from "./CancelAssignmentButton";
 
@@ -58,10 +61,10 @@ const STATUS_LABEL: Record<Status, string> = {
   reviewed: "Completed",
 };
 
-const STATUS_PILL: Record<Status, string> = {
-  pending: "bg-warning-bg text-warning border-warning/40",
-  submitted: "bg-info-bg text-info border-info/40",
-  reviewed: "bg-success-bg text-success border-success/40",
+const STATUS_TONE: Record<Status, BadgeTone> = {
+  pending: "warning",
+  submitted: "info",
+  reviewed: "success",
 };
 
 function fmtDate(iso: string | null): string {
@@ -114,11 +117,10 @@ export default async function AssignmentDetailPage({
 
   if (error) {
     return (
-      <Card className="border-danger/40 bg-danger-bg">
-        <p className="text-sm text-danger">
-          Failed to load assignment: {error.message}
-        </p>
-      </Card>
+      <StaffPage>
+        <BackLink href="/coach/assignments">Back to assignments</BackLink>
+        <Notice tone="danger">Failed to load assignment: {error.message}</Notice>
+      </StaffPage>
     );
   }
   if (!data) notFound();
@@ -143,29 +145,17 @@ export default async function AssignmentDetailPage({
     row.status === "pending" && !!user && row.coach_user_id === user.id;
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-start justify-between gap-4">
-        <div className="min-w-0">
-          <Link
-            href="/coach/assignments"
-            className="text-sm text-text-light transition-colors hover:text-gold"
-          >
-            ← Back to assignments
-          </Link>
-          <h1 className="mt-3 flex flex-wrap items-center gap-3 font-display text-3xl font-semibold uppercase tracking-wide text-cream-light">
-            {row.title}
-            <span
-              className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.16em] ${STATUS_PILL[row.status]}`}
-            >
-              {STATUS_LABEL[row.status]}
+    <StaffPage>
+      <StaffPageHeader
+        back={{ href: "/coach/assignments", label: "Back to assignments" }}
+        eyebrow="Assignment"
+        title={row.title}
+        description={
+          <>
+            <span className="mb-2 flex flex-wrap items-center gap-2">
+              <Badge tone={STATUS_TONE[row.status]} pill dot>{STATUS_LABEL[row.status]}</Badge>
+              {row.status === "submitted" ? <Badge tone="warning" pill>Needs review</Badge> : null}
             </span>
-            {row.status === "submitted" ? (
-              <span className="inline-flex items-center rounded-full border border-warning/40 bg-warning-bg px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-warning">
-                Needs review
-              </span>
-            ) : null}
-          </h1>
-          <p className="mt-2 text-sm text-text-light">
             For{" "}
             <span className="text-cream-light">
               {kid ? `${kid.first_name} ${kid.last_name}` : "Unknown kid"}
@@ -173,36 +163,34 @@ export default async function AssignmentDetailPage({
             • assigned by{" "}
             <span className="text-cream-light">{coachName ?? "you"}</span> •
             created {fmtDate(row.created_at)}
-          </p>
-        </div>
-        {canEdit ? (
-          <div className="flex shrink-0 items-center gap-2">
-            <CancelAssignmentButton assignmentId={row.id} />
-            <LinkButton href={`/coach/assignments/${row.id}/edit`} size="md">
+          </>
+        }
+        actions={
+          canEdit ? (
+            <>
+              <CancelAssignmentButton assignmentId={row.id} />
+              <LinkButton href={`/coach/assignments/${row.id}/edit`} size="md" icon={<Pencil size={14} aria-hidden="true" />}>
+                Edit
+              </LinkButton>
+            </>
+          ) : (
+            <Button
+              type="button"
+              disabled
+              variant="secondary"
+              title={
+                row.status !== "pending"
+                  ? "The family has already marked this drill submitted."
+                  : "Only the assigning coach can edit this drill."
+              }
+            >
               Edit
-            </LinkButton>
-          </div>
-        ) : (
-          <Button
-            type="button"
-            disabled
-            variant="secondary"
-            title={
-              row.status !== "pending"
-                ? "The family has already marked this drill submitted."
-                : "Only the assigning coach can edit this drill."
-            }
-          >
-            Edit
-          </Button>
-        )}
-      </div>
+            </Button>
+          )
+        }
+      />
 
-      {errParam ? (
-        <Card padding="sm" className="border-danger/40 bg-danger-bg">
-          <p className="text-sm text-danger">{errParam}</p>
-        </Card>
-      ) : null}
+      {errParam ? <Notice tone="danger">{errParam}</Notice> : null}
 
       <Card accent padding="lg" className="space-y-4">
         <CardSectionLabel>Drill</CardSectionLabel>
@@ -212,7 +200,7 @@ export default async function AssignmentDetailPage({
               {row.description}
             </p>
           ) : (
-            <p className="text-sm text-text-light/70">—</p>
+            <p className="text-sm text-fg-3">—</p>
           )}
         </Field>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
@@ -243,24 +231,21 @@ export default async function AssignmentDetailPage({
               title={row.title}
             />
           ) : drillVideo ? (
-            <p className="text-sm text-text-light">
+            <p className="text-sm text-fg-2">
               Video attached but not ready yet (status:{" "}
               {drillVideo.status ?? "unknown"}).
             </p>
           ) : (
-            <p className="text-sm text-text-light/70">No video attached</p>
+            <p className="text-sm text-fg-3">No video attached</p>
           )}
         </Field>
       </Card>
 
       {row.status === "pending" ? (
-        <Card padding="lg" className="space-y-2 border-dashed">
-          <CardSectionLabel>Waiting on the family</CardSectionLabel>
-          <p className="text-sm text-text-light">
-            This drill hasn&apos;t been submitted yet. You&apos;ll be able to
-            review it once {kid ? kid.first_name : "the kid"} marks it done.
-          </p>
-        </Card>
+        <EmptyState icon={<Hourglass size={20} />} title="Waiting on the family">
+          This drill hasn&apos;t been submitted yet. You&apos;ll be able to
+          review it once {kid ? kid.first_name : "the kid"} marks it done.
+        </EmptyState>
       ) : (
         <Card padding="lg" className="space-y-4">
           <CardSectionLabel>Submission</CardSectionLabel>
@@ -277,7 +262,7 @@ export default async function AssignmentDetailPage({
                   title={`${row.title} — submission`}
                 />
               ) : (
-                <p className="text-sm text-text-light">
+                <p className="text-sm text-fg-2">
                   The family marked this drill done without attaching a video.
                 </p>
               )}
@@ -290,7 +275,7 @@ export default async function AssignmentDetailPage({
         <Card accent padding="lg" className="space-y-4">
           <div>
             <CardSectionLabel>Leave a review</CardSectionLabel>
-            <p className="mt-1 text-sm text-text-light">
+            <p className="mt-1 text-sm text-fg-2">
               Rate the drill 1–5 stars and write a short note for the family.
             </p>
           </div>
@@ -313,13 +298,13 @@ export default async function AssignmentDetailPage({
                     className={
                       row.rating != null && n <= row.rating
                         ? "text-gold"
-                        : "text-text-light/40"
+                        : "text-fg-4"
                     }
                   >
                     {row.rating != null && n <= row.rating ? "★" : "☆"}
                   </span>
                 ))}
-                <span className="ml-2 text-sm text-text-light">
+                <span className="ml-2 text-sm text-fg-2">
                   {row.rating != null ? `${row.rating} / 5` : "—"}
                 </span>
               </div>
@@ -331,13 +316,13 @@ export default async function AssignmentDetailPage({
                 {row.feedback}
               </p>
             ) : (
-              <p className="text-sm text-text-light/70">—</p>
+              <p className="text-sm text-fg-3">—</p>
             )}
           </Field>
         </Card>
       ) : null}
 
-      <Card padding="lg" className="space-y-4">
+      <Card padding="lg" className="space-y-4 opacity-90">
         <CardSectionLabel>Identifiers</CardSectionLabel>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <Field label="Assignment id">
@@ -373,7 +358,7 @@ export default async function AssignmentDetailPage({
           </Field>
         </div>
       </Card>
-    </div>
+    </StaffPage>
   );
 }
 
@@ -385,8 +370,8 @@ function Field({
   children: React.ReactNode;
 }) {
   return (
-    <div className="space-y-1">
-      <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-gold-deep">
+    <div className="grid gap-1.5">
+      <p className="m-0 text-[10px] font-bold uppercase tracking-[0.16em] text-gold-deep">
         {label}
       </p>
       {children}

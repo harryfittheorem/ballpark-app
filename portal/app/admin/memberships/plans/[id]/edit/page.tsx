@@ -11,8 +11,10 @@ import { notFound, redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { readAppRole, readTenantId } from "@/lib/auth";
 import { Card } from "@/components/ui/Card";
+import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import { Input, Select } from "@/components/ui/Input";
+import { Input, Select, TextArea } from "@/components/ui/Input";
+import { Notice, StaffPage, StaffPageHeader } from "@/components/staff/StaffUI";
 import { updateMembershipPlan } from "../../actions";
 
 type PlanRow = {
@@ -61,32 +63,27 @@ export default async function EditMembershipPlanPage({
   const amountDollars = (row.amount_cents / 100).toFixed(2);
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="font-display text-4xl font-semibold uppercase tracking-wide text-cream-light">
-          Edit Plan
-        </h1>
-        <p className="mt-1 text-sm text-text-light">
-          Update the name, type, price, description, display order, or weekly
-          session allowance. Active/inactive status is toggled from the{" "}
-          <Link
-            href="/admin/memberships/plans"
-            className="text-gold hover:underline"
-          >
-            plans list
-          </Link>
-          .
-        </p>
-      </div>
+    <StaffPage>
+      <StaffPageHeader
+        back={{ href: "/admin/memberships/plans", label: "Back to plans" }}
+        eyebrow={row.name}
+        title="Edit Plan"
+        description={
+          <>
+            Update the name, type, price, description, display order, or weekly
+            session allowance. Active/inactive status is toggled from the{" "}
+            <Link href="/admin/memberships/plans" className="text-gold underline-offset-4 hover:underline">
+              plans list
+            </Link>
+            .
+          </>
+        }
+      />
 
-      {sp.error && (
-        <Card padding="md" className="border-danger/40 bg-danger/5">
-          <p className="text-sm text-danger">{sp.error}</p>
-        </Card>
-      )}
+      {sp.error && <Notice tone="danger">{sp.error}</Notice>}
 
       <Card accent padding="lg">
-        <form action={updateMembershipPlan} className="space-y-4">
+        <form action={updateMembershipPlan} className="grid gap-4">
           <input type="hidden" name="id" value={row.id} />
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Input
@@ -140,54 +137,32 @@ export default async function EditMembershipPlanPage({
               helper="Blank = unlimited. Only applies to EFT — ignored for OTC."
             />
           </div>
-          <div>
-            <label
-              htmlFor="description"
-              className="mb-1.5 flex items-center justify-between text-[11px] font-semibold uppercase tracking-[0.16em] text-gold-deep"
-            >
-              <span>Description</span>
-              <span className="text-[10px] font-normal normal-case tracking-normal text-text-light">
-                optional
-              </span>
-            </label>
-            <textarea
-              id="description"
-              name="description"
-              rows={2}
-              defaultValue={row.description ?? ""}
-              placeholder="Two private lessons per month plus unlimited cage access."
-              className="block w-full rounded-xl border border-border-gold bg-darkest/80 px-3.5 py-2.5 text-sm text-cream-light placeholder:text-text-light/60 shadow-inner transition-colors focus:border-gold focus:outline-none focus:ring-2 focus:ring-gold/40"
-            />
-          </div>
-          <div className="flex items-center justify-between gap-4">
+          <TextArea
+            id="description"
+            name="description"
+            rows={2}
+            label="Description"
+            optional
+            defaultValue={row.description ?? ""}
+            placeholder="Two private lessons per month plus unlimited cage access."
+          />
+          <div className="st-form-foot justify-between">
             <div className="flex items-center gap-2">
-              <span
-                className={
-                  "rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider " +
-                  (row.is_active
-                    ? "bg-success/15 text-success"
-                    : "bg-darkest text-text-light")
-                }
-              >
-                {row.is_active ? "Active" : "Inactive"}
-              </span>
-              <span className="text-xs text-text-light">
+              {row.is_active ? (
+                <Badge tone="success" pill dot>Active</Badge>
+              ) : (
+                <Badge tone="neutral" pill>Inactive</Badge>
+              )}
+              <span className="text-xs text-fg-3">
                 Toggle visibility from the plans list.
               </span>
             </div>
-            <Button type="submit" variant="primary">
+            <Button type="submit" variant="primary" loadingLabel="Saving…">
               Save Changes
             </Button>
           </div>
         </form>
       </Card>
-
-      <Link
-        href="/admin/memberships/plans"
-        className="inline-block text-sm text-text-light hover:text-gold"
-      >
-        ← Back to plans
-      </Link>
-    </div>
+    </StaffPage>
   );
 }

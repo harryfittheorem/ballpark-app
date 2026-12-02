@@ -25,8 +25,8 @@ function SubmitButton({ disabled, label }: { disabled: boolean; label: string })
   const { pending } = useFormStatus();
   const isDisabled = disabled || pending;
   return (
-    <Button type="submit" disabled={isDisabled}>
-      {pending ? "Saving…" : label}
+    <Button type="submit" disabled={isDisabled} loading={pending} loadingLabel="Saving…">
+      {label}
     </Button>
   );
 }
@@ -43,7 +43,7 @@ export function TrainingVideoForm({
 
   return (
     <Card accent padding="lg">
-      <form action={action} className="space-y-5">
+      <form action={action} className="grid gap-5">
         {mode === "edit" && defaults.id ? (
           <input type="hidden" name="id" value={defaults.id} />
         ) : null}
@@ -127,36 +127,34 @@ export function TrainingVideoForm({
         />
 
         {mode === "create" ? (
-          <div className="flex flex-wrap items-center gap-4 border-t border-border-gold pt-4">
-            <label className="inline-flex items-center gap-2 text-sm text-cream-light">
+          <div className="flex flex-wrap items-center gap-6 border-t border-[color:var(--ui-line)] pt-4">
+            <label className="st-check">
               <input
                 type="checkbox"
                 name="featured"
                 defaultChecked={defaults.featured ?? false}
-                className="h-4 w-4 accent-gold"
               />
               Featured
             </label>
-            <label className="inline-flex items-center gap-2 text-sm text-cream-light">
+            <label className="st-check">
               <input
                 type="checkbox"
                 name="publish_now"
                 defaultChecked={defaults.publishNow ?? true}
-                className="h-4 w-4 accent-gold"
               />
               Publish immediately
             </label>
           </div>
         ) : (
-          <p className="border-t border-border-gold pt-4 text-xs text-text-light">
+          <p className="m-0 border-t border-[color:var(--ui-line)] pt-4 text-xs text-fg-3">
             Use the Publish / Feature buttons in the catalog list to change
             status — this form only edits metadata.
           </p>
         )}
 
-        <div className="flex items-center justify-end gap-3 border-t border-border-gold pt-5">
+        <div className="st-form-foot">
           {uploadBusy ? (
-            <span className="text-xs text-text-light">
+            <span className="text-xs text-fg-3" role="status">
               Waiting for upload + Mux to finish…
             </span>
           ) : null}

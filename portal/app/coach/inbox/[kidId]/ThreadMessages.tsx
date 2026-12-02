@@ -1,6 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
+import { MessageCircle, PlayCircle } from "lucide-react";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { Spinner } from "@/components/ui/Loader";
 import { createClient } from "@/lib/supabase/client";
 
 export type ThreadMessage = {
@@ -48,7 +51,8 @@ interface Props {
 
 export function ThreadMessages({ initialMessages, kidId, coachUserId }: Props) {
   const [messages, setMessages] = useState<ThreadMessage[]>(initialMessages);
-  const bottomRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const hasScrolledRef = useRef(false);
 
   // Sync state when the server re-renders with updated initialMessages after
   // revalidatePath. useState only uses the prop on mount, so without this
@@ -59,9 +63,13 @@ export function ThreadMessages({ initialMessages, kidId, coachUserId }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lastInitialId, initialMessages.length]);
 
-  // Scroll to bottom on mount and when messages grow.
+  // Scroll to the newest message: jump on first paint, glide smoothly after.
+  // Scrolls only the chat pane so the page itself never jumps.
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+    const el = scrollRef.current;
+    if (!el) return;
+    el.scrollTo({ top: el.scrollHeight, behavior: hasScrolledRef.current ? "smooth" : "auto" });
+    hasScrolledRef.current = true;
   }, [messages.length]);
 
   // Supabase Realtime: append new messages without a page reload.
@@ -125,96 +133,74 @@ export function ThreadMessages({ initialMessages, kidId, coachUserId }: Props) {
 
   if (messages.length === 0) {
     return (
-      <p className="text-sm text-text-light">
-        No messages yet in this thread.
-      </p>
+      <div ref={scrollRef} className="st-chat-scroll justify-center">
+        <EmptyState plain icon={<MessageCircle size={20} />} title="No messages yet in this thread.">
+          Send the first message below.
+        </EmptyState>
+      </div>
     );
   }
 
+  let lastDay = "";
+
   return (
-    <div className="flex flex-col gap-3 p-5">
+    <div ref={scrollRef} className="st-chat-scroll" role="log" aria-live="polite" aria-label="Conversation">
       {messages.map((msg) => {
         const isSelf = msg.sender_user_id === coachUserId;
         const video = msg.video;
         const created = new Date(msg.created_at);
-        const timeStr = Number.isNaN(created.getTime())
-          ? ""
-          : relativeTime(msg.created_at);
+        const valid = !Number.isNaN(created.getTime());
+        const timeStr = valid ? relativeTime(msg.created_at) : "";
+        const dayKey = valid ? created.toDateString() : "";
+        const showDay = dayKey !== "" && dayKey !== lastDay;
+        if (showDay) lastDay = dayKey;
 
         return (
-          <div
-            key={msg.id}
-            className={`flex flex-col gap-1 ${isSelf ? "items-end" : "items-start"}`}
-          >
-            {/* Sender label + time */}
-            <div
-              className={`flex items-center gap-2 ${isSelf ? "flex-row-reverse" : ""}`}
-            >
-              <span
-                className={`rounded px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest ${
-                  isSelf
-                    ? "bg-gold text-dark"
-                    : "bg-gold/20 text-gold"
-                }`}
-              >
-                {isSelf ? "You" : (msg.sender_display ?? "Family")}
+          <Fragment key={msg.id}>
+            {showDay ? (
+              <span className="st-day">
+                {created.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}
               </span>
-              {timeStr && (
-                <span className="text-[11px] text-text-light/60">
-                  {timeStr}
-                </span>
-              )}
-            </div>
+            ) : null}
+            <div className={`st-msg ${isSelf ? "st-msg--mine" : "st-msg--theirs"}`}>
+              {!isSelf ? (
+                <p className="st-msg-sender">{msg.sender_display ?? "Family"}</p>
+              ) : null}
 
-            {/* Bubble */}
-            {video?.mux_playback_id ? (
-              <div
-                className={`overflow-hidden rounded-2xl border ${isSelf ? "border-gold" : "border-border-gold"}`}
-                style={{ width: 240 }}
-              >
-                <div className="relative aspect-video bg-darkest">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={`https://image.mux.com/${video.mux_playback_id}/thumbnail.jpg?width=480`}
-                    alt="Video thumbnail"
-                    className="h-full w-full object-cover"
-                  />
-                  <div className="absolute inset-0 flex items-center justify-center bg-black/30">
-                    <span className="text-4xl">▶</span>
+              {video?.mux_playback_id ? (
+                <div className="st-bubble st-bubble--media" style={{ width: 248 }}>
+                  <div className="relative aspect-video overflow-hidden rounded-[14px] bg-black">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={`https://image.mux.com/${video.mux_playback_id}/thumbnail.jpg?width=480`}
+                      alt="Video thumbnail"
+                      className="h-full w-full object-cover"
+                    />
+                    <div className="absolute inset-0 flex items-center justify-center bg-black/30">
+                      <PlayCircle size={40} className="text-white drop-shadow" aria-hidden="true" />
+                    </div>
                   </div>
+                  <p className="m-0 px-2.5 py-1.5 text-xs opacity-80">Video message</p>
                 </div>
-                <p className="px-3 py-2 text-xs text-text-light">
-                  Video message
-                </p>
-              </div>
-            ) : video ? (
-              <div
-                className={`flex items-center gap-2 rounded-2xl border px-4 py-3 ${isSelf ? "border-gold bg-gold/10" : "border-border-gold bg-dark"}`}
-                style={{ maxWidth: 280 }}
-              >
-                <span className="text-xl">🎬</span>
-                <span className="text-sm text-text-light">
-                  Processing video…
+              ) : video ? (
+                <div className="st-bubble inline-flex items-center gap-2">
+                  <Spinner size={14} />
+                  <span>Processing video…</span>
+                </div>
+              ) : (
+                <div className="st-bubble">{msg.message_text ?? ""}</div>
+              )}
+
+              {timeStr ? (
+                <span className="st-msg-meta">
+                  {isSelf ? "You · " : ""}
+                  <time dateTime={msg.created_at} title={created.toLocaleString()}>{timeStr}</time>
                 </span>
-              </div>
-            ) : (
-              <div
-                className={`rounded-2xl border px-4 py-3 text-sm leading-relaxed ${
-                  isSelf
-                    ? "border-gold bg-gold text-dark font-medium"
-                    : "border-border-gold bg-dark text-cream-light"
-                }`}
-                style={{ maxWidth: 320 }}
-              >
-                {msg.message_text ?? ""}
-              </div>
-            )}
-          </div>
+              ) : null}
+            </div>
+          </Fragment>
         );
       })}
-
-      {/* Invisible anchor used to scroll the thread to the bottom. */}
-      <div ref={bottomRef} />
     </div>
   );
 }

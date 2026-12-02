@@ -14,7 +14,12 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
+import { MessageSquare, MessagesSquare, PlayCircle } from "lucide-react";
+
+import { Badge } from "@/components/ui/Badge";
 import { Card } from "@/components/ui/Card";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { Notice, StaffPage, StaffPageHeader } from "@/components/staff/StaffUI";
 import { readAppRole, readTenantId } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/serviceClient";
@@ -130,60 +135,45 @@ export default async function AdminMessagesPage({
   const rows = (msgData ?? []) as unknown as MsgRow[];
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="font-display text-4xl font-semibold uppercase tracking-wide text-cream-light">
-          Messages
-        </h1>
-        <p className="mt-1 text-sm text-text-light">
-          All coach↔family messages for this location — read-only view, newest first.
-        </p>
-      </div>
+    <StaffPage>
+      <StaffPageHeader
+        back={{ href: "/admin", label: "Back to admin" }}
+        eyebrow="Read-only"
+        title="Messages"
+        description="All coach↔family messages for this location — read-only view, newest first."
+      />
 
       {/* Direction filter */}
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="text-[11px] font-semibold uppercase tracking-[0.16em] text-gold-deep">
-          Direction
-        </span>
-        {DIRECTIONS.map((d) => {
-          const active = activeDir === d;
-          return (
+      <div className="flex flex-wrap items-center gap-3">
+        <span className="st-eyebrow m-0">Direction</span>
+        <nav className="st-chips" aria-label="Filter by direction">
+          {DIRECTIONS.map((d) => (
             <Link
               key={d}
               href={buildHref(d)}
-              className={
-                "rounded-full border px-3 py-1 text-xs " +
-                (active
-                  ? "border-gold bg-gold/15 text-gold"
-                  : "border-border-gold bg-darkest text-cream hover:border-gold hover:text-gold")
-              }
+              aria-current={activeDir === d ? "page" : undefined}
+              className="st-chip"
             >
               {DIRECTION_LABELS[d]}
             </Link>
-          );
-        })}
-        <span className="ml-auto text-xs text-text-light">
+          ))}
+        </nav>
+        <span className="ml-auto text-xs text-fg-3">
           {rows.length === 200 ? "Showing latest 200" : `${rows.length} message${rows.length !== 1 ? "s" : ""}`}
         </span>
       </div>
 
       {msgError ? (
-        <Card padding="md" className="border-danger/40 bg-danger/5">
-          <p className="text-sm text-danger">
-            Failed to load messages: {msgError.message}
-          </p>
-        </Card>
+        <Notice tone="danger">Failed to load messages: {msgError.message}</Notice>
       ) : rows.length === 0 ? (
-        <Card padding="lg" className="border-dashed text-center">
-          <p className="text-sm text-text-light">
-            {activeDir === "all"
-              ? "No messages yet."
-              : `No ${DIRECTION_LABELS[activeDir].toLowerCase()} messages yet.`}
-          </p>
-        </Card>
+        <EmptyState icon={<MessagesSquare size={20} />} title={activeDir === "all"
+          ? "No messages yet."
+          : `No ${DIRECTION_LABELS[activeDir].toLowerCase()} messages yet.`}>
+          Messages between coaches and families will appear here.
+        </EmptyState>
       ) : (
         <Card padding="none" className="overflow-hidden">
-          <ul className="divide-y divide-border-gold">
+          <ul className="st-list">
             {rows.map((row) => {
               const isParentToCoach = !!row.recipient_coach_user_id;
 
@@ -210,80 +200,67 @@ export default async function AdminMessagesPage({
               const preview = row.message_text?.trim() || (playbackId ? null : "(no text)");
 
               return (
-                <li
-                  key={row.id}
-                  className="flex items-start gap-4 px-6 py-4 transition-colors hover:bg-darkest/40"
-                >
+                <li key={row.id} className="st-row is-hoverable">
                   {/* Mux thumbnail */}
                   {playbackId ? (
                     <a
                       href={`https://stream.mux.com/${playbackId}.m3u8`}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="shrink-0"
+                      className="relative shrink-0"
                       title="Open video stream"
                     >
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
                         src={muxThumb(playbackId)}
                         alt="Video thumbnail"
-                        width={80}
-                        height={45}
-                        className="rounded border border-border-gold object-cover opacity-80 hover:opacity-100"
-                        style={{ width: 80, height: 45 }}
+                        width={88}
+                        height={50}
+                        className="st-thumb transition-opacity hover:opacity-90"
                       />
+                      <PlayCircle size={18} className="absolute inset-0 m-auto text-white drop-shadow" aria-hidden="true" />
                     </a>
                   ) : (
-                    <div className="h-[45px] w-[80px] shrink-0 rounded border border-border-gold bg-darkest" />
+                    <span className="st-thumb grid place-items-center text-gold-deep" aria-hidden="true">
+                      <MessageSquare size={16} />
+                    </span>
                   )}
 
                   {/* Main info */}
-                  <div className="min-w-0 flex-1">
+                  <div className="st-row-main">
                     <div className="flex flex-wrap items-center gap-2">
-                      {/* Direction badge */}
-                      <span
-                        className={
-                          "inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.14em] " +
-                          (isParentToCoach
-                            ? "border border-gold bg-gold/10 text-gold"
-                            : "border border-border-gold bg-darkest text-text-light")
-                        }
-                      >
+                      <Badge tone={isParentToCoach ? "accent" : "neutral"} pill>
                         {isParentToCoach ? "Parent → Coach" : "Coach → Family"}
-                      </span>
+                      </Badge>
                       <span className="text-sm font-semibold text-cream-light">
                         {senderName}
-                        <span className="font-normal text-text-light"> → </span>
+                        <span className="font-normal text-fg-3"> → </span>
                         {recipientName}
                       </span>
                       {!isParentToCoach && kidName !== recipientName && (
-                        <span className="text-xs text-text-light">
+                        <span className="text-xs text-fg-3">
                           about {kidName}
                         </span>
                       )}
                       {row.label ? (
-                        <span className="inline-flex items-center rounded-full border border-border-gold bg-darkest px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-gold-deep">
-                          {row.label.replace(/_/g, " ")}
-                        </span>
+                        <Badge tone="info" pill>{row.label.replace(/_/g, " ")}</Badge>
                       ) : null}
                     </div>
                     {preview ? (
-                      <p className="mt-1 truncate text-sm text-text-light">
+                      <p className="m-0 mt-1.5 truncate text-sm text-fg-2">
                         {preview}
                       </p>
                     ) : null}
                   </div>
 
                   {/* Meta: time + viewed */}
-                  <div className="flex shrink-0 flex-col items-end gap-1">
-                    <span className="text-xs text-text-light">
-                      {relativeTime(row.created_at)}
-                    </span>
+                  <div className="st-row-aside">
+                    <span>{relativeTime(row.created_at)}</span>
                     {row.viewed_at ? (
-                      <span className="text-[11px] text-text-light/70">Viewed</span>
+                      <span className="text-[11px] text-fg-4">Viewed</span>
                     ) : (
-                      <span className="inline-flex items-center gap-1 text-[11px] font-medium text-gold">
-                        <span className="h-1.5 w-1.5 rounded-full bg-gold" />
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-gold">
+                        <span className="st-unread-dot" aria-hidden="true" />
                         Unread
                       </span>
                     )}
@@ -294,13 +271,6 @@ export default async function AdminMessagesPage({
           </ul>
         </Card>
       )}
-
-      <Link
-        href="/admin"
-        className="inline-block text-sm text-text-light hover:text-gold"
-      >
-        ← Back to admin
-      </Link>
-    </div>
+    </StaffPage>
   );
 }

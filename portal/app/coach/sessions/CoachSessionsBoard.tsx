@@ -1,8 +1,12 @@
 'use client';
 
 import { useState } from 'react';
-import { ChevronDown, ChevronUp, UserCircle, ClipboardList } from 'lucide-react';
+import { CalendarX, ChevronDown, ClipboardList } from 'lucide-react';
+import { Badge, type BadgeTone } from '@/components/ui/Badge';
 import { Card } from '@/components/ui/Card';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { StatTile } from '@/components/ui/StatTile';
+import { Initials } from '@/components/staff/StaffUI';
 
 export type CoachSession = {
   id: string;
@@ -24,20 +28,17 @@ type GroupedSession = {
   bookings: CoachSession[];
 };
 
+const STATUS: Record<string, { label: string; tone: BadgeTone }> = {
+  confirmed: { label: 'Not Yet', tone: 'accent' },
+  pending: { label: 'Pending', tone: 'warning' },
+  completed: { label: 'Arrived', tone: 'success' },
+  no_show: { label: 'No Show', tone: 'danger' },
+  cancelled: { label: 'Cancelled', tone: 'neutral' },
+};
+
 function statusChip(status: string) {
-  const map: Record<string, { label: string; cls: string }> = {
-    confirmed:  { label: 'Not Yet',   cls: 'border-border-gold text-gold bg-gold/10' },
-    pending:    { label: 'Pending',   cls: 'border-yellow-600 text-yellow-400 bg-yellow-900/20' },
-    completed:  { label: 'Arrived',  cls: 'border-emerald-600 text-emerald-400 bg-emerald-900/20' },
-    no_show:    { label: 'No Show',  cls: 'border-red-700 text-red-400 bg-red-900/20' },
-    cancelled:  { label: 'Cancelled', cls: 'border-gray-600 text-gray-400 bg-gray-900/20' },
-  };
-  const s = map[status] ?? { label: status, cls: 'border-border-gold text-text-light' };
-  return (
-    <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide ${s.cls}`}>
-      {s.label}
-    </span>
-  );
+  const s = STATUS[status] ?? { label: status, tone: 'neutral' as BadgeTone };
+  return <Badge tone={s.tone} pill dot>{s.label}</Badge>;
 }
 
 function kidName(b: CoachSession): string {
@@ -80,95 +81,89 @@ export function CoachSessionsBoard({ sessions }: { sessions: CoachSession[] }) {
 
   if (groups.length === 0) {
     return (
-      <Card padding="lg" className="border-dashed">
-        <p className="text-center text-sm text-text-light">
-          No sessions scheduled for you today.
-        </p>
-      </Card>
+      <EmptyState icon={<CalendarX size={20} />} title="No sessions scheduled for you today.">
+        New bookings with you will show up here.
+      </EmptyState>
     );
   }
 
+  const totalArrived = sessions.filter((b) => b.status === 'completed').length;
+  const totalPending = sessions.reduce((n, b) => n + b.pending_assignments, 0);
+
   return (
-    <div className="space-y-4">
-      {groups.map(({ slot, bookings }) => {
-        const isOpen = expanded.has(slot);
-        const arrivedCount = bookings.filter((b) => b.status === 'completed').length;
+    <div className="grid gap-5">
+      <div className="st-checkin-stats">
+        <StatTile label="Time slots" value={groups.length} />
+        <StatTile label="Athletes" value={sessions.length} />
+        <StatTile label="Arrived" value={totalArrived} />
+        <StatTile label="Pending drills" value={totalPending} />
+      </div>
 
-        return (
-          <Card key={slot} padding="none" accent>
-            {/* Session header — click to expand */}
-            <button
-              type="button"
-              onClick={() => toggle(slot)}
-              className="flex w-full items-center justify-between gap-4 px-6 py-4 text-left"
-            >
-              <div>
-                <p className="font-display text-lg font-semibold uppercase tracking-wide text-cream-light">
-                  {slotLabel(slot)}
-                </p>
-                <p className="mt-0.5 text-xs text-text-light">
-                  {bookings[0]?.session_type_name ?? 'Session'} ·{' '}
-                  {bookings.length} athlete{bookings.length !== 1 ? 's' : ''} ·{' '}
-                  {arrivedCount} arrived
-                  {bookings[0]?.cage_number ? ` · Cage ${bookings[0].cage_number}` : ''}
-                </p>
-              </div>
-              {isOpen ? (
-                <ChevronUp size={18} className="flex-shrink-0 text-text-light" />
-              ) : (
-                <ChevronDown size={18} className="flex-shrink-0 text-text-light" />
-              )}
-            </button>
+      <div className="grid gap-3">
+        {groups.map(({ slot, bookings }) => {
+          const isOpen = expanded.has(slot);
+          const arrivedCount = bookings.filter((b) => b.status === 'completed').length;
+          const panelId = `slot-${slot.replace(/[^0-9]/g, '')}`;
 
-            {/* Roster */}
-            {isOpen && (
-              <div className="border-t border-border-gold divide-y divide-border-gold/40">
-                {bookings.map((b) => (
-                  <div
-                    key={b.id}
-                    className="flex flex-wrap items-center gap-4 px-6 py-4"
-                  >
-                    {/* Avatar */}
-                    <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full border border-border-gold bg-darkest text-gold">
-                      <UserCircle size={24} strokeWidth={1.5} />
-                    </div>
+          return (
+            <Card key={slot} padding="none" accent className="overflow-hidden">
+              {/* Session header — click to expand */}
+              <button
+                type="button"
+                onClick={() => toggle(slot)}
+                aria-expanded={isOpen}
+                aria-controls={panelId}
+                className="flex w-full items-center justify-between gap-4 px-5 py-4 text-left transition-colors hover:bg-[color:var(--ui-raised)] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[color:var(--ui-focus)]"
+              >
+                <div className="flex min-w-0 items-center gap-4">
+                  <span className="st-slot-time">{slotLabel(slot)}</span>
+                  <p className="m-0 text-xs text-fg-2">
+                    {bookings[0]?.session_type_name ?? 'Session'} ·{' '}
+                    {bookings.length} athlete{bookings.length !== 1 ? 's' : ''} ·{' '}
+                    {arrivedCount} arrived
+                    {bookings[0]?.cage_number ? ` · Cage ${bookings[0].cage_number}` : ''}
+                  </p>
+                </div>
+                <ChevronDown
+                  size={18}
+                  aria-hidden="true"
+                  className={`flex-shrink-0 text-fg-3 transition-transform ${isOpen ? 'rotate-180' : ''}`}
+                />
+              </button>
 
-                    {/* Kid info */}
-                    <div className="flex-1 min-w-[140px]">
-                      <p className="font-display text-base font-semibold text-cream-light">
-                        {kidName(b)}
-                      </p>
-                      {b.kid_age_group && (
-                        <p className="mt-0.5 text-xs text-text-light">
-                          {b.kid_age_group}
-                        </p>
-                      )}
-                      {b.last_session_notes && (
-                        <p className="mt-1 text-xs text-text-light/70 italic line-clamp-2">
-                          Last session: {b.last_session_notes}
-                        </p>
-                      )}
-                    </div>
+              {/* Roster */}
+              {isOpen && (
+                <ul id={panelId} className="st-list border-t border-[color:var(--ui-line)]">
+                  {bookings.map((b) => (
+                    <li key={b.id} className="st-row flex-wrap items-center">
+                      <Initials name={kidName(b)} />
 
-                    {/* Pending assignments */}
-                    {b.pending_assignments > 0 && (
-                      <div className="flex items-center gap-1.5 rounded-full border border-yellow-700 bg-yellow-900/20 px-2.5 py-1 text-[11px] font-semibold text-yellow-400">
-                        <ClipboardList size={11} />
-                        {b.pending_assignments} pending drill{b.pending_assignments !== 1 ? 's' : ''}
+                      <div className="st-row-main min-w-[140px]">
+                        <p className="st-row-title text-base">{kidName(b)}</p>
+                        {b.kid_age_group && <p className="st-row-meta">{b.kid_age_group}</p>}
+                        {b.last_session_notes && (
+                          <p className="m-0 mt-1 line-clamp-2 text-xs italic text-fg-3">
+                            Last session: {b.last_session_notes}
+                          </p>
+                        )}
                       </div>
-                    )}
 
-                    {/* Check-in status */}
-                    <div className="flex-shrink-0">
-                      {statusChip(b.status)}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </Card>
-        );
-      })}
+                      {b.pending_assignments > 0 && (
+                        <Badge tone="warning" pill>
+                          <ClipboardList size={11} aria-hidden="true" />
+                          {b.pending_assignments} pending drill{b.pending_assignments !== 1 ? 's' : ''}
+                        </Badge>
+                      )}
+
+                      <div className="flex-shrink-0">{statusChip(b.status)}</div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Card>
+          );
+        })}
+      </div>
     </div>
   );
 }
