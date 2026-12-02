@@ -2,26 +2,22 @@
 
 import { X } from 'lucide-react';
 import { brand, fonts } from '@/lib/ownerBrandTokens';
+import { OOverlay } from '@/components/owner/ui';
 import type { OwnerCoach } from '@/lib/supabase/ownerQueries';
 
 type Props = { coach: OwnerCoach; tenantId: string; onClose: () => void };
 
 export function CoachMessagePanel({ coach, onClose }: Props) {
   return (
-    <>
-      <button
-        aria-label="Close messaging notice"
-        onClick={onClose}
-        style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)', border: 0, zIndex: 999 }}
-      />
+    <OOverlay variant="drawer" zIndex={999} onClick={event => { if (event.target === event.currentTarget) onClose(); }}>
       <section
         role="dialog"
         aria-modal="true"
         aria-labelledby="messaging-policy-title"
         style={{
-          position: 'fixed', top: 0, right: 0, bottom: 0, width: 'min(440px, 100%)',
+          width: 'min(440px, 100%)', height: '100%',
           background: brand.surface, boxShadow: '-4px 0 24px rgba(0,0,0,0.18)',
-          zIndex: 1000, display: 'flex', flexDirection: 'column',
+          display: 'flex', flexDirection: 'column', borderLeft: `1px solid ${brand.border}`,
         }}
       >
         <header style={{
@@ -38,6 +34,6 @@ export function CoachMessagePanel({ coach, onClose }: Props) {
           Instructor-to-player messaging is unavailable. Adult messaging awaits approval. This panel does not send messages or upload videos.
         </div>
       </section>
-    </>
+    </OOverlay>
   );
 }

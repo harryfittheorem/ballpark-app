@@ -64,8 +64,8 @@ function PerformanceTable({ rows }: { rows: FranchisorLocationRow[] }) {
   });
 
   return (
-    <div style={{ overflowX: 'auto', border: `1px solid ${brand.border}`, borderRadius: 9 }}>
-      <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 640 }}>
+    <div className="portal-table-scroll gx-table-wrap">
+      <table className="gx-table" style={{ width: '100%', borderCollapse: 'collapse', minWidth: 640 }}>
         <thead>
           <tr>
             <th style={{ ...thStyle('mrr'), width: 32, paddingRight: 0 }}>#</th>
@@ -185,7 +185,7 @@ function LeaderboardSection({ rows }: { rows: FranchisorLocationRow[] }) {
                     </div>
                   </div>
                   <div style={{ marginTop: 6, height: 4, background: brand.border, borderRadius: 2, overflow: 'hidden' }}>
-                    <div style={{ height: '100%', width: `${barPct}%`, background: i === 0 ? brand.goldDeep : brand.info, borderRadius: 2, transition: 'width 0.3s' }} />
+                    <div className="gx-grow-x" style={{ height: '100%', width: `${barPct}%`, background: i === 0 ? brand.goldDeep : brand.info, borderRadius: 2, transition: 'width 0.3s' }} />
                   </div>
                 </div>
               </div>

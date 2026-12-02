@@ -95,7 +95,7 @@ export function EngagementContent({ members }: { members: OwnerMember[] }) {
       render: (row) => (
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <div style={{ width: 60, height: 6, background: brand.border, borderRadius: 3, overflow: 'hidden' }}>
-            <div style={{ width: `${row.engagement}%`, height: '100%', borderRadius: 3, background: row.engagement >= 70 ? brand.success : row.engagement >= 50 ? brand.warning : brand.danger }} />
+            <div className="gx-grow-x" style={{ width: `${row.engagement}%`, height: '100%', borderRadius: 3, background: row.engagement >= 70 ? brand.success : row.engagement >= 50 ? brand.warning : brand.danger }} />
           </div>
           <span style={{ fontFamily: fonts.mono, fontSize: 11 }}>{row.engagement}</span>
         </div>

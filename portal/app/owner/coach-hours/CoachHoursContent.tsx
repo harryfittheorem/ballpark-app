@@ -3,7 +3,7 @@
 import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { brand, fonts } from '@/lib/ownerBrandTokens';
-import { OButton, PageHeader, SectionHeader, OCard } from '@/components/owner/ui';
+import { OButton, PageHeader, SectionHeader, OCard, FlashToast, OOverlay } from '@/components/owner/ui';
 import { Download, Clock, AlertCircle, X, Star } from 'lucide-react';
 import type { CoachHoursRow } from '@/lib/supabase/ownerQueries';
 import { exportCsv } from '@/lib/exportCsv';
@@ -98,7 +98,8 @@ export function CoachHoursContent({ rows, startDate, endDate, defaultStart, defa
       {safeRows.length > 0 && <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 16, marginBottom: 24 }}><SummaryCard label="Total Coaches" value={String(safeRows.length)} /><SummaryCard label="Sessions Done" value={String(totalCompleted)} /><SummaryCard label="Total Hours" value={`${totalHours.toFixed(2)} hrs`} /></div>}
       <SectionHeader title="Hours by Coach" />
       {safeRows.length === 0 ? <OCard><div style={{ textAlign: 'center', padding: '40px 0', color: brand.textMuted }}><Clock size={32} color={brand.border} style={{ marginBottom: 12 }} /><div style={{ fontSize: 15, fontWeight: 700, marginBottom: 6 }}>{rows === null ? 'Report unavailable' : 'No sessions in this period'}</div><div style={{ fontSize: 12 }}>{rows === null ? 'Coach-hour details are not available right now.' : 'Try a different date range where bookings exist.'}</div></div></OCard> : <div style={{ background: brand.surface, border: `1px solid ${brand.border}`, borderRadius: 12, overflowX: 'auto' }}>
-        <table style={{ width: '100%', minWidth: 920, borderCollapse: 'collapse' }}>
+        <div className="portal-table-scroll gx-table-wrap gx-table-wrap--bare">
+        <table className="gx-table" style={{ width: '100%', minWidth: 920, borderCollapse: 'collapse' }}>
           <thead><tr style={{ background: brand.surfaceAlt, borderBottom: `1px solid ${brand.border}` }}>{[
             ['Coach', 'left'], ['Sessions Done', 'right'], ['No-Shows / Cancelled', 'right'], ['Hours', 'right'], ['Avg rating', 'right'], ['Hire date', 'left'], ['First anniversary', 'left'],
           ].map(([label, align]) => <th key={label} style={{ padding: '12px 14px', textAlign: align as 'left' | 'right', fontSize: 10, fontWeight: 800, color: brand.textMuted, letterSpacing: 1, textTransform: 'uppercase', fontFamily: fonts.display, whiteSpace: 'nowrap' }}>{label}</th>)}</tr></thead>
@@ -111,13 +112,14 @@ export function CoachHoursContent({ rows, startDate, endDate, defaultStart, defa
             <td style={{ ...cellStyle, whiteSpace: 'nowrap' }}>{displayDate(row.original_hire_date)}</td><td style={{ ...cellStyle, whiteSpace: 'nowrap' }}>{displayDate(row.first_anniversary)}</td>
           </tr>)}</tbody>
         </table>
+        </div>
       </div>}
 
       {safeRows.length > 0 && (
         <>
           <SectionHeader title="Sessions by Coach & Age Group" />
-          <div style={{ background: brand.surface, border: `1px solid ${brand.border}`, borderRadius: 12, overflowX: 'auto', marginBottom: 24 }}>
-            <table style={{ width: '100%', minWidth: 760, borderCollapse: 'collapse' }}>
+          <div className="portal-table-scroll gx-table-wrap" style={{ marginBottom: 24  }}>
+            <table className="gx-table" style={{ width: '100%', minWidth: 760, borderCollapse: 'collapse' }}>
               <thead>
                 <tr style={{ background: brand.surfaceAlt, borderBottom: `1px solid ${brand.border}` }}>
                   {(['Coach', '8U', '10U', '12U', '14U', 'HS', 'College'] as const).map(h => (
@@ -150,7 +152,7 @@ export function CoachHoursContent({ rows, startDate, endDate, defaultStart, defa
         </>
       )}
     </div>
-    {drill && <div role="dialog" aria-modal="true" aria-labelledby="drill-title" onClick={() => setDrill(null)} style={overlayStyle}>
+    <OOverlay open={!!drill} zIndex={400} role="dialog" aria-modal="true" aria-labelledby="drill-title" onClick={() => setDrill(null)}>{drill ? (<>
       <div onClick={e => e.stopPropagation()} style={dialogStyle}>
         <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 16, borderBottom: `1px solid ${brand.border}`, padding: '18px 20px' }}>
           <div><div id="drill-title" style={{ fontSize: 17, fontFamily: fonts.display, fontWeight: 800, color: brand.text }}>{statusLabel[drill.status]} sessions · {drill.row.coach_name}</div><div style={{ color: brand.textMuted, fontSize: 12, marginTop: 4 }}>{shownLessons.length} matching session{shownLessons.length !== 1 ? 's' : ''} in the selected range</div></div>
@@ -164,15 +166,14 @@ export function CoachHoursContent({ rows, startDate, endDate, defaultStart, defa
           </div>) : <div style={{ textAlign: 'center', color: brand.textMuted, padding: 28 }}>No session details for this status in the selected period.</div>}
         </div>
       </div>
-    </div>}
-    {toast && <div role="status" style={{ position: 'fixed', bottom: 24, right: 24, zIndex: 500, background: brand.dark, color: brand.gold, padding: '12px 20px', borderRadius: 8, boxShadow: '0 4px 16px rgba(0,0,0,0.24)', fontSize: 13, fontWeight: 600 }}>{toast}</div>}
+    </>) : null}</OOverlay>
+    <FlashToast message={toast} />
   </div>;
 }
 
 const inputStyle: React.CSSProperties = { padding: '6px 10px', borderRadius: 6, border: `1px solid ${brand.border}`, background: brand.surface, fontSize: 13, color: brand.text, fontFamily: fonts.mono };
 const cellStyle: React.CSSProperties = { padding: '14px 14px', fontSize: 13, fontWeight: 600, color: brand.text };
 const countButton: React.CSSProperties = { border: 0, background: 'transparent', color: brand.goldDeep, fontFamily: fonts.mono, fontWeight: 800, fontSize: 13, cursor: 'pointer', padding: 5, minWidth: 34, textDecoration: 'underline', textUnderlineOffset: 3 };
-const overlayStyle: React.CSSProperties = { position: 'fixed', inset: 0, zIndex: 400, background: 'rgba(20,18,14,.55)', display: 'flex', justifyContent: 'center', alignItems: 'center', padding: 20 };
 const dialogStyle: React.CSSProperties = { width: 'min(760px, 100%)', background: brand.surface, border: `1px solid ${brand.border}`, borderRadius: 12, boxShadow: '0 18px 56px rgba(0,0,0,.25)', overflow: 'hidden' };
 const closeButton: React.CSSProperties = { width: 36, height: 36, borderRadius: 8, border: `1px solid ${brand.border}`, background: brand.surfaceAlt, color: brand.text, display: 'grid', placeItems: 'center', cursor: 'pointer' };
 function SummaryCard({ label, value }: { label: string; value: string }) { return <div style={{ background: brand.surface, border: `1px solid ${brand.border}`, borderRadius: 12, padding: 18 }}><div style={{ fontSize: 11, color: brand.textMuted, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase', fontFamily: fonts.display, marginBottom: 8 }}>{label}</div><div style={{ fontSize: 28, fontWeight: 700, fontFamily: fonts.display, color: brand.text }}>{value}</div></div>; }

@@ -2,7 +2,7 @@
 
 import { useState, Fragment } from 'react';
 import { brand, fonts, withAlpha } from '@/lib/ownerBrandTokens';
-import { OButton, PageHeader, SectionHeader, OCard, OTable, Chip } from '@/components/owner/ui';
+import { OButton, PageHeader, SectionHeader, OCard, OTable, Chip, OOverlay } from '@/components/owner/ui';
 import type { TableColumn } from '@/components/owner/ui';
 import { Plus, Sparkles, Edit2, X } from 'lucide-react';
 import type { PointsRewardsData, PointsProduct } from '@/lib/supabase/ownerQueries';
@@ -80,9 +80,8 @@ const labelStyle: React.CSSProperties = {
 
 function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
   return (
-    <div
+    <OOverlay zIndex={200}
       onClick={onClose}
-      style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)', zIndex: 200, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
     >
       <div
         onClick={e => e.stopPropagation()}
@@ -96,7 +95,7 @@ function Modal({ title, onClose, children }: { title: string; onClose: () => voi
         </div>
         {children}
       </div>
-    </div>
+    </OOverlay>
   );
 }
 

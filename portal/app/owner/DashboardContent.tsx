@@ -2,12 +2,11 @@
 
 import React from 'react';
 import { useRouter } from 'next/navigation';
-import { brand } from '@/lib/ownerBrandTokens';
-import { KPICard, OButton, PageHeader } from '@/components/owner/ui';
+import { FlashToast, KPICard, Notice, OButton, PageHeader } from '@/components/owner/ui';
 import { AttentionPanel, FinancialOverview, GlanceRow, LifecycleLink, RevenueByProgram, RevenueHistory } from './DashboardWidgets';
 import {
   DollarSign, Users, TrendingUp, AlertTriangle, AlertCircle,
-  Download, Plus, Calendar, CheckCircle2, XCircle, CreditCard, X, Clock, Battery,
+  Download, Plus, Calendar, CheckCircle2, XCircle, CreditCard, Clock, Battery,
 } from 'lucide-react';
 import { exportCsv } from '@/lib/exportCsv';
 import type { OwnerKPIs, OwnerMember, RevenueMonth, MembershipPackage } from '@/lib/supabase/ownerQueries';
@@ -114,44 +113,13 @@ export function DashboardContent({ kpis: rawKpis, members: rawMembers, revenueMo
       />
 
       {stripeConnected === false && !stripeBannerDismissed && (
-        <div style={{
-          margin: '0 24px',
-          padding: '12px 16px',
-          borderRadius: 8,
-          background: brand.warningBg,
-          border: `1px solid ${brand.warning}`,
-          display: 'flex',
-          alignItems: 'center',
-          gap: 12,
-        }}>
-          <CreditCard size={16} color={brand.warning} style={{ flexShrink: 0 }} />
-          <div style={{ flex: 1, fontSize: 13, color: brand.text }}>
-            <strong>Card payments are not yet enabled.</strong>
-            {' '}Connect a Stripe account to allow parents to pay by card.
-          </div>
-          <OButton
-            variant="secondary"
-            size="sm"
-            onClick={() => router.push('/owner/payments')}
-          >
-            Set Up Payments →
-          </OButton>
-          <button
-            onClick={() => setStripeBannerDismissed(true)}
-            aria-label="Dismiss"
-            style={{
-              background: 'none',
-              border: 'none',
-              cursor: 'pointer',
-              padding: 4,
-              display: 'flex',
-              alignItems: 'center',
-              color: brand.textMuted,
-              flexShrink: 0,
-            }}
-          >
-            <X size={16} />
-          </button>
+        <div style={{ margin: '0 24px' }}>
+          <Notice tone="warning" title="Card payments are not yet enabled." onDismiss={() => setStripeBannerDismissed(true)} style={{ alignItems: 'center', marginBottom: 0 }}>
+            <span style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', justifyContent: 'space-between' }}>
+              <span>Connect a Stripe account to allow parents to pay by card.</span>
+              <OButton variant="secondary" size="sm" icon={CreditCard} onClick={() => router.push('/owner/payments')}>Set Up Payments →</OButton>
+            </span>
+          </Notice>
         </div>
       )}
 
@@ -194,12 +162,7 @@ export function DashboardContent({ kpis: rawKpis, members: rawMembers, revenueMo
         </div>
       </div>
     </div>
-    {/* Toast */}
-    {toast && (
-      <div style={{ position: 'fixed', bottom: 24, right: 24, zIndex: 500, background: brand.dark, color: brand.gold, padding: '12px 20px', borderRadius: 8, boxShadow: '0 4px 16px rgba(0,0,0,0.24)', fontSize: 13, fontWeight: 600, maxWidth: 380 }}>
-        {toast}
-      </div>
-    )}
+    <FlashToast message={toast} tone="success" onDismiss={() => setToast(null)} />
     </>
   );
 }

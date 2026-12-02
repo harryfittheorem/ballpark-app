@@ -134,8 +134,8 @@ export function PortfolioSection({
           </label>
         )}
       />
-      <div className="mkt-table-scroll" style={{ background: brand.surface, border: `1px solid ${brand.border}`, borderRadius: 12 }}>
-        <table className="mkt-entity-table">
+      <div className="mkt-table-scroll gx-table-wrap">
+        <table className="mkt-entity-table gx-table">
           <thead>
             <tr style={{ background: brand.surfaceAlt, color: brand.textMuted, fontFamily: fonts.display }}>
               {SORTS.map((column) => (

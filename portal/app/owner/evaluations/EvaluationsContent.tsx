@@ -27,7 +27,8 @@ export function EvaluationsContent({ members }: Props) {
           </OCard>
         ) : (
           <OCard>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+            <div className="portal-table-scroll gx-table-wrap gx-table-wrap--bare">
+            <table className="gx-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
               <thead>
                 <tr style={{ borderBottom: `2px solid ${brand.border}` }}>
                   {['Athlete', 'Parent', 'Program', 'Status', 'Days Since Re-Eval', 'Last Re-Eval'].map(h => (
@@ -69,6 +70,7 @@ export function EvaluationsContent({ members }: Props) {
                 ))}
               </tbody>
             </table>
+            </div>
           </OCard>
         )}
       </div>

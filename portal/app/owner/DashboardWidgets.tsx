@@ -4,6 +4,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { AlertTriangle, ArrowRight, ArrowUpRight, ChevronRight, CreditCard, ScanLine } from 'lucide-react';
 import { PlayerLink } from '@/components/owner/PlayerLink';
+import { CountUp } from '@/components/owner/ui';
 import type { OwnerKPIs, OwnerMember, RevenueMonth, MembershipPackage } from '@/lib/supabase/ownerQueries';
 
 const money = (value: number) => `$${Math.round(value).toLocaleString()}`;
@@ -31,7 +32,7 @@ export function RevenueHistory({ revenueMonthly, totalMrr }: { revenueMonthly: R
       </div>
       <div className="gx-revenue-summary">
         <div>
-          <span className="gx-number gx-number--lg">{money(totalMrr)}</span>
+          <span className="gx-number gx-number--lg"><CountUp value={money(totalMrr)} /></span>
           <p className="gx-meta">Active monthly recurring revenue · {monthName}</p>
         </div>
         <div className="gx-legend"><span><i className="gx-dot" />Recurring (EFT)</span><span><i className="gx-dot is-pale" />One-time</span></div>
@@ -43,8 +44,8 @@ export function RevenueHistory({ revenueMonthly, totalMrr }: { revenueMonthly: R
           <div className="gx-chart-axis" aria-hidden="true">{ticks.map((t, i) => <span key={i}>{t}</span>)}</div>
           {revenueMonthly.map((m, i) => (
             <div key={`${m.month}-${i}`} className={`gx-bargroup ${i === revenueMonthly.length - 1 ? 'is-latest' : ''}`} title={`${m.month}: Recurring ${money(m.eft)} · One-time ${money(m.otc)}`}>
-              <div className="gx-gbar" style={{ height: `${(m.eft / max) * 100}%` }} />
-              <div className="gx-gbar is-otc" style={{ height: `${(m.otc / max) * 100}%` }} />
+              <div className="gx-gbar" style={{ height: `${(m.eft / max) * 100}%`, animationDelay: `${i * 40}ms` }} />
+              <div className="gx-gbar is-otc" style={{ height: `${(m.otc / max) * 100}%`, animationDelay: `${i * 40 + 20}ms` }} />
               <small>{m.month}</small>
             </div>
           ))}
@@ -117,7 +118,7 @@ export function FinancialOverview({ kpis, totalMrr, atRiskMrr }: { kpis: OwnerKP
       <div className="gx-fin-grid">
         <article className="gx-card gx-fin-card">
           <div className="gx-fin-label"><CreditCard size={15} aria-hidden="true" />THIS MONTH / COLLECTED · {month}</div>
-          <div className="gx-fin-value">{money(kpis.collectedMtd)}</div>
+          <div className="gx-fin-value"><CountUp value={money(kpis.collectedMtd)} /></div>
           <p className="gx-meta">Net collected so far · actual payments, not a forecast</p>
           <div className="gx-fin-ledger">
             <div><span>Auto-pay rate</span><strong className="gx-positive">{kpis.autoPayRate}%</strong></div>
@@ -213,7 +214,7 @@ export function GlanceRow({ icon: Icon, label, value, badge, ok }: { icon: React
   return (
     <div className="gx-glance-row">
       <span className="gx-glance-icon"><Icon size={16} aria-hidden="true" /></span>
-      <div><small>{label}</small><strong>{value}</strong></div>
+      <div><small>{label}</small><strong><CountUp value={value} /></strong></div>
       <span className={`gx-pill ${ok ? 'is-ok' : 'is-high'}`}>{badge}</span>
     </div>
   );

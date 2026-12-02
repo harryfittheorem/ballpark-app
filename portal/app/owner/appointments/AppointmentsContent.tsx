@@ -52,7 +52,8 @@ export function AppointmentsContent({ appointments }: Props) {
                   Upcoming ({upcoming.length})
                 </div>
                 <OCard style={{ marginBottom: 24 }}>
-                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+                  <div className="portal-table-scroll gx-table-wrap gx-table-wrap--bare">
+                  <table className="gx-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
                     <thead>
                       <tr style={{ borderBottom: `2px solid ${brand.border}` }}>
                         {['Prospect / Athlete', 'Date & Time', 'Type', 'Location', 'Status', 'Notes'].map(h => (
@@ -79,6 +80,7 @@ export function AppointmentsContent({ appointments }: Props) {
                       ))}
                     </tbody>
                   </table>
+                  </div>
                 </OCard>
               </>
             )}
@@ -89,7 +91,8 @@ export function AppointmentsContent({ appointments }: Props) {
                   Past ({past.length})
                 </div>
                 <OCard>
-                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+                  <div className="portal-table-scroll gx-table-wrap gx-table-wrap--bare">
+                  <table className="gx-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
                     <thead>
                       <tr style={{ borderBottom: `2px solid ${brand.border}` }}>
                         {['Prospect / Athlete', 'Date', 'Type', 'Location', 'Status'].map(h => (
@@ -113,6 +116,7 @@ export function AppointmentsContent({ appointments }: Props) {
                       ))}
                     </tbody>
                   </table>
+                  </div>
                 </OCard>
               </>
             )}

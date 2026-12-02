@@ -3,7 +3,7 @@ import Link from 'next/link';
 
 import { useState, useEffect } from 'react';
 import { brand, fonts, withAlpha } from '@/lib/ownerBrandTokens';
-import { KPICard, OButton, PageHeader, OTable } from '@/components/owner/ui';
+import { KPICard, OButton, PageHeader, OTable, FlashToast } from '@/components/owner/ui';
 import type { TableColumn } from '@/components/owner/ui';
 import { Battery, Mail, Phone, Loader2, Download, Users } from 'lucide-react';
 import type { LowBalancePack } from '@/lib/supabase/ownerQueries';
@@ -17,7 +17,7 @@ function SessionPill({ remaining, total }: { remaining: number; total: number })
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
       <div style={{ width: 72, height: 7, background: brand.border, borderRadius: 4, overflow: 'hidden' }}>
-        <div style={{ width: `${pct}%`, height: '100%', background: color, borderRadius: 4, minWidth: 2 }} />
+        <div className="gx-grow-x" style={{ width: `${pct}%`, height: '100%', background: color, borderRadius: 4, minWidth: 2 }} />
       </div>
       <span style={{ fontFamily: fonts.mono, fontSize: 12, fontWeight: 700, color }}>
         {remaining} / {total}
@@ -230,11 +230,7 @@ export function LowBalancePacksContent({ packs: raw }: Props) {
         )}
       </div>
 
-      {toast && (
-        <div style={{ position: 'fixed', bottom: 24, right: 24, zIndex: 500, background: brand.dark, color: brand.gold, padding: '12px 20px', borderRadius: 8, boxShadow: '0 4px 16px rgba(0,0,0,0.24)', fontSize: 13, fontWeight: 600, maxWidth: 400 }}>
-          {toast}
-        </div>
-      )}
+      <FlashToast message={toast} />
     </div>
   );
 }

@@ -4,6 +4,7 @@
 @import "./glass-dashboard.css";
 @import "./glass-public.css";
 @import "./ui-kit.css";
+@import "./glass-owner.css";
 
 /* Colours resolve through app/theme.css so every utility follows the active theme. */
 @theme inline {
@@ -308,9 +309,10 @@ main[id="portal-main"] { scroll-padding-top: calc(var(--portal-page-header-heigh
   flex-wrap: wrap;
   gap: 8px 16px;
   padding: 12px 20px;
-  background: var(--color-darker);
-  color: var(--color-cream);
-  border-bottom: 1px solid var(--color-border-gold);
+  background: var(--gx-surface);
+  color: var(--gx-text);
+  border-bottom: 1px solid var(--gx-line);
+  backdrop-filter: blur(var(--gx-blur));
 }
 .owner-profile-nav {
   position: sticky;
@@ -321,22 +323,24 @@ main[id="portal-main"] { scroll-padding-top: calc(var(--portal-page-header-heigh
   display: inline-flex;
   align-items: center;
   min-height: 44px;
-  text-decoration: underline;
+  color: var(--gx-gold);
+  text-decoration: none;
   text-underline-offset: 4px;
 }
+.owner-profile-nav a:hover, .owner-payment-tools a:hover { text-decoration: underline; }
 .owner-history-section {
   margin: 24px;
   padding: 20px;
-  background: var(--color-darker);
-  border: 1px solid var(--color-border-gold);
-  border-radius: 12px;
-  color: var(--color-cream);
+  background: linear-gradient(130deg, rgb(var(--ui-gold-rgb) / 0.05), transparent 60%), var(--gx-surface);
+  border: 1px solid var(--gx-line);
+  border-radius: var(--gx-radius-md);
+  color: var(--gx-text);
 }
-.owner-history-section h2 { font-size: 22px; font-weight: 700; }
+.owner-history-section h2 { font-family: var(--font-display); font-size: 22px; font-weight: 450; letter-spacing: 0.3px; }
 .owner-history-section p { margin-block: 12px; }
-.owner-history-section li { padding-block: 10px; }
+.owner-history-section li { padding: 10px 8px; }
 .owner-history-section td, .owner-history-section th { padding: 12px; white-space: nowrap; }
-.owner-history-section a { text-decoration: underline; text-underline-offset: 3px; }
+.owner-history-section a { color: var(--gx-gold); text-decoration: underline; text-underline-offset: 3px; }
 #player-details, #payment-history, #package-history { scroll-margin-top: 150px; }
 .portal-page-header { position: sticky; top: 0; z-index: 20; }
 #player-details .portal-page-header { position: static; }

@@ -729,8 +729,8 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
                   />
                 ) : undefined}
               />
-              <div className="mkt-table-scroll" style={{ background: brand.surface, border: `1px solid ${brand.border}`, borderRadius: 12 }}>
-                <table className="mkt-entity-table">
+              <div className="mkt-table-scroll gx-table-wrap">
+                <table className="mkt-entity-table gx-table">
                   <thead>
                     <tr style={{ background: brand.surfaceAlt, color: brand.textMuted, fontFamily: fonts.display }}>
                       {['Name', 'Spend', 'Leads', 'Meta CPL', 'Link CTR', 'CPC', 'Impressions', ...(SHOW_REACH_FREQUENCY ? ['Reach', 'Frequency'] : []), ''].map((label) => (

@@ -4,7 +4,7 @@ import { PlayerLink } from '@/components/owner/PlayerLink';
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { brand, fonts, withAlpha } from '@/lib/ownerBrandTokens';
-import { OButton, PageHeader, OCard, Chip } from '@/components/owner/ui';
+import { OButton, PageHeader, OCard, Chip, FlashToast, OOverlay } from '@/components/owner/ui';
 import { Send, Phone, Mail, Gift, Sparkles, CheckCircle2, Loader2, AlertCircle, Smartphone, Trophy } from 'lucide-react';
 import type { OwnerMember } from '@/lib/supabase/ownerQueries';
 
@@ -289,7 +289,7 @@ export function AtRiskContent({ members: rawMembers }: Props) {
                           </div>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                             <div style={{ flex: 1, height: 6, background: brand.border, borderRadius: 3, overflow: 'hidden' }}>
-                              <div style={{ width: `${m.engagementScore}%`, height: '100%', borderRadius: 3, background: m.engagementScore >= 70 ? brand.success : m.engagementScore >= 50 ? brand.warning : brand.danger }} />
+                              <div className="gx-grow-x" style={{ width: `${m.engagementScore}%`, height: '100%', borderRadius: 3, background: m.engagementScore >= 70 ? brand.success : m.engagementScore >= 50 ? brand.warning : brand.danger }} />
                             </div>
                             <span style={{ fontSize: 11, fontWeight: 700, color: m.engagementScore >= 70 ? brand.success : m.engagementScore >= 50 ? brand.warning : brand.danger, minWidth: 32 }}>{m.engagementScore}/100</span>
                           </div>
@@ -345,9 +345,8 @@ export function AtRiskContent({ members: rawMembers }: Props) {
       </div>
 
       {/* Game Stats Modal (W21) */}
-      {gameStatsModal && (
-        <div style={{ position: 'fixed', inset: 0, zIndex: 600, background: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24 }}
-          onClick={e => { if (e.target === e.currentTarget) setGameStatsModal(null); }}>
+      <OOverlay open={!!gameStatsModal} zIndex={600}
+          onClick={e => { if (e.target === e.currentTarget) setGameStatsModal(null); }}>{gameStatsModal ? (<>
           <div style={{ background: brand.surface, border: `1px solid ${brand.border}`, borderRadius: 14, padding: 24, width: '100%', maxWidth: 520, boxShadow: '0 20px 60px rgba(0,0,0,0.4)' }}>
             <div style={{ fontSize: 15, fontWeight: 800, fontFamily: fonts.display, color: brand.text, marginBottom: 4, display: 'flex', alignItems: 'center', gap: 8 }}>
               <Trophy size={16} color={brand.goldDeep} /> Log Game Stats
@@ -422,15 +421,9 @@ export function AtRiskContent({ members: rawMembers }: Props) {
               </OButton>
             </div>
           </div>
-        </div>
-      )}
+        </>) : null}</OOverlay>
 
-      {/* Toast */}
-      {toast && (
-        <div style={{ position: 'fixed', bottom: 24, right: 24, zIndex: 500, background: brand.dark, color: brand.gold, padding: '12px 20px', borderRadius: 8, boxShadow: '0 4px 16px rgba(0,0,0,0.24)', fontSize: 13, fontWeight: 600, maxWidth: 420 }}>
-          {toast}
-        </div>
-      )}
+      <FlashToast message={toast} />
     </div>
   );
 }

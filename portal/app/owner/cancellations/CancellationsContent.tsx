@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { brand, fonts } from '@/lib/ownerBrandTokens';
-import { KPICard, OButton, PageHeader, OTable, Chip } from '@/components/owner/ui';
+import { KPICard, OButton, PageHeader, OTable, Chip, FlashToast } from '@/components/owner/ui';
 import type { TableColumn } from '@/components/owner/ui';
 import { XCircle, DollarSign, Package, Download, Phone, Mail, MessageSquare } from 'lucide-react';
 import type { CancelledMembership, CancellationReason } from '@/lib/supabase/ownerQueries';
@@ -267,11 +267,7 @@ export function CancellationsContent({ memberships: raw, activePreset, sinceIso 
         )}
       </div>
 
-      {toast && (
-        <div style={{ position: 'fixed', bottom: 24, right: 24, zIndex: 500, background: brand.dark, color: brand.gold, padding: '12px 20px', borderRadius: 8, boxShadow: '0 4px 16px rgba(0,0,0,0.24)', fontSize: 13, fontWeight: 600, maxWidth: 380 }}>
-          {toast}
-        </div>
-      )}
+      <FlashToast message={toast} />
     </div>
   );
 }

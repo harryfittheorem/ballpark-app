@@ -37,8 +37,8 @@ function Metric({ title, value, sub, accent }: { title: string; value: string; s
 }
 
 function DataTable({ caption, headers, rows, empty }: { caption: string; headers: string[]; rows: ReactNode[][]; empty: string; }) {
-  return <div role="region" aria-label={`${caption}. Scroll horizontally to view all columns.`} tabIndex={0} style={{ overflowX: 'auto', border: `1px solid ${brand.border}`, borderRadius: 9 }}>
-    <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 520, fontSize: 12 }}>
+  return <div role="region" aria-label={`${caption}. Scroll horizontally to view all columns.`} tabIndex={0} className="portal-table-scroll gx-table-wrap">
+    <table className="gx-table" style={{ width: '100%', borderCollapse: 'collapse', minWidth: 520, fontSize: 12 }}>
       <caption style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0, 0, 0, 0)' }}>{caption}</caption>
       <thead><tr>{headers.map((h, i) => <th key={h} scope="col" style={{ textAlign: i ? 'right' : 'left', padding: '11px 13px', background: brand.surfaceAlt, color: brand.textMuted, borderBottom: `1px solid ${brand.border}`, fontFamily: fonts.display, letterSpacing: 0.8, fontSize: 10, whiteSpace: 'nowrap' }}>{h}</th>)}</tr></thead>
       {rows.length ? <tbody>{rows.map((row, i) => <tr key={i} style={{ borderBottom: i === rows.length - 1 ? 0 : `1px solid ${brand.border}` }}>{row.map((cell, j) => <td key={j} style={{ textAlign: j ? 'right' : 'left', padding: '11px 13px', color: brand.text, fontFamily: j ? fonts.mono : fonts.body, whiteSpace: 'nowrap' }}>{cell}</td>)}</tr>)}</tbody> : <tbody><tr><td colSpan={headers.length} style={{ padding: 22, textAlign: 'center', color: brand.textMuted }}>{empty}</td></tr></tbody>}

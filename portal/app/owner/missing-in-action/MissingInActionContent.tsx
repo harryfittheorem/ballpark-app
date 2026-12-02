@@ -88,7 +88,7 @@ const columns: TableColumn<OwnerMember & Record<string, unknown>>[] = [
       return (
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <div style={{ width: 50, height: 5, background: brand.border, borderRadius: 3, overflow: 'hidden' }}>
-            <div style={{ width: `${score}%`, height: '100%', background: score >= 60 ? brand.warning : brand.danger }} />
+            <div className="gx-grow-x" style={{ width: `${score}%`, height: '100%', background: score >= 60 ? brand.warning : brand.danger }} />
           </div>
           <div style={{ fontSize: 11, fontWeight: 700, fontFamily: fonts.mono }}>{score}</div>
         </div>

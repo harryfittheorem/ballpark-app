@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { brand, fonts, withAlpha } from '@/lib/ownerBrandTokens';
-import { KPICard, OButton, PageHeader, OCard, BarChart, DonutChart } from '@/components/owner/ui';
+import { KPICard, OButton, PageHeader, OCard, BarChart, DonutChart, FlashToast, OOverlay } from '@/components/owner/ui';
 import { Calendar, Activity, TrendingUp, Clock, Filter, Plus, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import type { OwnerScheduleData, ScheduleBooking } from '@/lib/supabase/ownerQueries';
 import { fetchScheduleRange, assignCageAction, getSchedulingOptions } from './actions';
@@ -705,31 +705,24 @@ export function ScheduleContent({ data, tenantId, basePath = '/owner/schedule' }
       )}
 
       {/* ── New Booking modal ────────────────────────────────────────────── */}
-      {showResources && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)', zIndex: 200, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+      <OOverlay open={!!showResources} zIndex={200}>{showResources ? (<>
           <div role="dialog" aria-modal="true" aria-label="Location cages" style={{ background: brand.surface, borderRadius: 12, width: 'min(640px,95vw)', maxHeight: '90vh', overflowY: 'auto', border: `1px solid ${brand.border}` }}>
             <ResourceSettings onClose={() => setShowResources(false)} onChanged={() => setRevision(n => n + 1)} />
           </div>
-        </div>
-      )}
-      {showCapacityOverrides && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)', zIndex: 200, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        </>) : null}</OOverlay>
+      <OOverlay open={!!showCapacityOverrides} zIndex={200}>{showCapacityOverrides ? (<>
           <div role="dialog" aria-modal="true" aria-label="Dated capacity override" style={{ background: brand.surface, borderRadius: 12, width: 'min(640px,95vw)', maxHeight: '90vh', overflowY: 'auto', border: `1px solid ${brand.border}` }}>
             <CapacityOverrides onClose={() => setShowCapacityOverrides(false)} onChanged={() => setRevision(n => n + 1)} />
           </div>
-        </div>
-      )}
-      {showCapacity && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)', zIndex: 200, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        </>) : null}</OOverlay>
+      <OOverlay open={!!showCapacity} zIndex={200}>{showCapacity ? (<>
           <div role="dialog" aria-modal="true" aria-label="Location capacity" style={{ background: brand.surface, borderRadius: 12, width: 'min(520px,95vw)', maxHeight: '90vh', overflowY: 'auto', border: `1px solid ${brand.border}` }}>
             <CapacitySettings onClose={() => setShowCapacity(false)} onSaved={() => {
               setShowCapacity(false); setRevision(n => n + 1); setToast('Location capacity saved.');
             }} />
           </div>
-        </div>
-      )}
-      {showNewBooking && (
-        <div onClick={() => setShowNewBooking(false)} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)', zIndex: 200, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px' }}>
+        </>) : null}</OOverlay>
+      <OOverlay open={!!showNewBooking} zIndex={200} onClick={() => setShowNewBooking(false)}>{showNewBooking ? (<>
           <div onClick={e => e.stopPropagation()} style={{ width: 'min(480px,100%)', background: brand.surface, borderRadius: 12, border: `1px solid ${brand.border}`, boxShadow: '0 16px 48px rgba(0,0,0,0.2)', maxHeight: '90vh', display: 'flex', flexDirection: 'column' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '18px 24px', borderBottom: `1px solid ${brand.border}`, flexShrink: 0 }}>
               <div style={{ fontSize: 16, fontWeight: 700, fontFamily: fonts.display }}>New Booking</div>
@@ -742,15 +735,9 @@ export function ScheduleContent({ data, tenantId, basePath = '/owner/schedule' }
               }} />
             </div>
           </div>
-        </div>
-      )}
+        </>) : null}</OOverlay>
 
-      {/* ── Toast ────────────────────────────────────────────────────────── */}
-      {toast && (
-        <div style={{ position: 'fixed', bottom: 24, right: 24, zIndex: 500, background: brand.dark, color: brand.gold, padding: '12px 20px', borderRadius: 8, boxShadow: '0 4px 16px rgba(0,0,0,0.24)', fontSize: 13, fontWeight: 600, maxWidth: 380 }}>
-          {toast}
-        </div>
-      )}
+      <FlashToast message={toast} />
     </div>
   );
 }

@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { brand, fonts } from '@/lib/ownerBrandTokens';
-import { KPICard, OButton, PageHeader, SectionHeader, OCard, OTable, DonutChart, Chip } from '@/components/owner/ui';
+import { KPICard, OButton, PageHeader, SectionHeader, OCard, OTable, DonutChart, Chip, FlashToast } from '@/components/owner/ui';
 import type { TableColumn } from '@/components/owner/ui';
 import { DollarSign, CheckCircle2, Activity, AlertCircle, Download, FileText, TrendingUp } from 'lucide-react';
 import type { BillingData, RecentTransaction, MembershipPackage } from '@/lib/supabase/ownerQueries';
@@ -155,7 +155,7 @@ export function BillingContent({ data }: Props) {
                     </div>
                   </div>
                   <div style={{ height: 4, background: brand.border, borderRadius: 2, overflow: 'hidden' }}>
-                    <div style={{ width: `${p.pctRevenue}%`, height: '100%', background: brand.goldDeep }} />
+                    <div className="gx-grow-x" style={{ width: `${p.pctRevenue}%`, height: '100%', background: brand.goldDeep }} />
                   </div>
                 </div>
               ))}
@@ -265,12 +265,7 @@ export function BillingContent({ data }: Props) {
         </section>
       </div>
 
-      {/* Toast */}
-      {toast && (
-        <div style={{ position: 'fixed', bottom: 24, right: 24, zIndex: 500, background: brand.dark, color: brand.gold, padding: '12px 20px', borderRadius: 8, boxShadow: '0 4px 16px rgba(0,0,0,0.24)', fontSize: 13, fontWeight: 600, maxWidth: 380 }}>
-          {toast}
-        </div>
-      )}
+      <FlashToast message={toast} />
     </div>
   );
 }

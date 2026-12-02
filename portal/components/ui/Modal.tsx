@@ -1,7 +1,7 @@
 'use client';
 
 import { X } from "lucide-react";
-import { useEffect, useId, useRef, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { IconButton } from "./Button";
 
@@ -27,6 +27,15 @@ function Dialog({ open, onClose, title, description, footer, size = "md", dismis
   const panel = useRef<HTMLDivElement>(null);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
+  // Keep the dialog mounted briefly after closing so it can animate out.
+  const [mounted, setMounted] = useState(open);
+  useEffect(() => {
+    if (open) { setMounted(true); return; }
+    const reduced = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    if (reduced) { setMounted(false); return; }
+    const timer = window.setTimeout(() => setMounted(false), 180);
+    return () => window.clearTimeout(timer);
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -52,9 +61,9 @@ function Dialog({ open, onClose, title, description, footer, size = "md", dismis
     };
   }, [open, dismissible]);
 
-  if (!open || typeof document === "undefined") return null;
+  if ((!open && !mounted) || typeof document === "undefined") return null;
   return createPortal(
-    <div data-theme={theme} className={`ui-overlay ${variant === "drawer" ? "ui-overlay--drawer" : ""}`} onMouseDown={event => { if (event.target === event.currentTarget && dismissible) onClose(); }}>
+    <div data-theme={theme} data-state={open ? "open" : "closing"} aria-hidden={open ? undefined : true} className={`ui-overlay ${variant === "drawer" ? "ui-overlay--drawer" : ""}`} onMouseDown={event => { if (open && event.target === event.currentTarget && dismissible) onClose(); }}>
       <div
         ref={panel}
         role="dialog"

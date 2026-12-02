@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { brand, fonts } from '@/lib/ownerBrandTokens';
-import { OCard, PageHeader, OButton, SectionHeader } from '@/components/owner/ui';
+import { OCard, PageHeader, OButton, SectionHeader, FlashToast } from '@/components/owner/ui';
 import { createClient } from '@/lib/supabase/client';
 import { Bell, MapPin, UserPlus } from 'lucide-react';
 import { GlassInlineLoading } from '@/components/glass/GlassLoader';
@@ -87,8 +87,8 @@ function StaffAccessPanel() {
         {loading ? (
           <GlassInlineLoading />
         ) : (
-          <div style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
+          <div className="portal-table-scroll gx-table-wrap gx-table-wrap--bare">
+            <table className="gx-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
               <thead>
                 <tr style={{ borderBottom: `2px solid ${brand.border}` }}>
                   <th style={{ textAlign: 'left', padding: '8px 12px', color: brand.textMuted, fontWeight: 700, letterSpacing: 0.6, fontSize: 10, textTransform: 'uppercase' }}>Section</th>
@@ -672,28 +672,7 @@ export function SettingsContent() {
         <StaffInvitePanel />
       </div>
 
-      {/* Toast */}
-      {toast && (
-        <div
-          style={{
-            position: 'fixed',
-            bottom: 24,
-            right: 24,
-            zIndex: 500,
-            background: toast.kind === 'success' ? brand.dark : brand.dangerBg,
-            color: toast.kind === 'success' ? brand.gold : brand.danger,
-            padding: '12px 20px',
-            borderRadius: 8,
-            boxShadow: '0 4px 16px rgba(0,0,0,0.24)',
-            fontSize: 13,
-            fontWeight: 600,
-            border: `1px solid ${toast.kind === 'success' ? brand.border : brand.danger}`,
-            maxWidth: 380,
-          }}
-        >
-          {toast.msg}
-        </div>
-      )}
+      <FlashToast message={toast?.msg ?? null} tone={toast?.kind === 'success' ? 'success' : toast ? 'danger' : undefined} />
     </div>
   );
 }

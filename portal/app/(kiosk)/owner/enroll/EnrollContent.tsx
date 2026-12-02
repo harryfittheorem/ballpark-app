@@ -5,7 +5,7 @@ import { useState, useRef, useCallback, useEffect } from 'react';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { brand, fonts, withAlpha, resolveColor } from '@/lib/ownerBrandTokens';
-import { OButton } from '@/components/owner/ui';
+import { Notice, OButton } from '@/components/owner/ui';
 import {
   CheckCircle, ChevronLeft, ChevronRight, User, ClipboardList,
   FileText, CreditCard, RotateCcw, UserPlus,
@@ -104,7 +104,7 @@ function StepBar({ current }: { current: Step }) {
         return (
           <div key={s.n} style={{ display: 'flex', alignItems: 'center', flex: 1 }}>
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, flex: 1 }}>
-              <div style={{
+              <div className={`gx-kiosk-dot ${active ? 'is-active' : ''}`} style={{
                 width: 40, height: 40, borderRadius: 20,
                 background: done ? brand.success : active ? brand.gold : brand.darker,
                 border: `2px solid ${done ? brand.success : active ? brand.gold : brand.border}`,
@@ -1186,55 +1186,28 @@ export function EnrollContent({ waiver, stripePublishableKey, locations }: Props
   };
 
   return (
-    <div style={{
-      minHeight: '100vh', background: brand.darkest,
-      display: 'flex', flexDirection: 'column',
-    }}>
+    <div className="gx-kiosk">
       {/* Top bar */}
-      <div style={{
-        display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-        padding: '16px 32px', borderBottom: `1px solid ${brand.border}`,
-        background: brand.darker,
-      }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          <button
-            onClick={() => router.push('/owner/members')}
-            style={{ background: 'none', border: 'none', color: brand.textMuted, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, padding: 0 }}
-          >
-            <ChevronLeft size={16} /> Members
-          </button>
-        </div>
-        <div style={{ fontFamily: fonts.display, fontSize: 16, fontWeight: 700, color: brand.gold, letterSpacing: 1 }}>
-          ENROLL NEW MEMBER
-        </div>
+      <div className="gx-kiosk-bar">
+        <button type="button" className="gx-kiosk-back" onClick={() => router.push('/owner/members')}>
+          <ChevronLeft size={16} /> Members
+        </button>
+        <div className="gx-kiosk-title">ENROLL NEW MEMBER</div>
         <div style={{ width: 80 }} />
       </div>
 
       {/* Content */}
-      <div style={{ flex: 1, display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '40px 24px' }}>
-        <div style={{
-          width: '100%', maxWidth: 760,
-          background: brand.surface,
-          border: `1px solid ${brand.border}`,
-          borderRadius: 14,
-          padding: '36px 40px',
-          boxShadow: '0 8px 32px rgba(0,0,0,0.3)',
-        }}>
+      <div className="gx-kiosk-body">
+        <div className="gx-kiosk-card">
           {/* Step bar — only show during steps 1-4 */}
           {step < 5 && <StepBar current={step} />}
 
           {/* Submit error from step 3 (enrollment API) */}
           {submitError && step === 4 && (
-            <div style={{
-              padding: '12px 16px', background: brand.dangerBg, borderRadius: 8,
-              color: brand.danger, fontSize: 13, marginBottom: 20,
-              display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-            }}>
-              <span>{submitError}</span>
-              <button onClick={() => setSubmitError(null)} style={{ background: 'none', border: 'none', color: brand.danger, cursor: 'pointer', fontSize: 16, padding: 0, marginLeft: 12 }}>×</button>
-            </div>
+            <Notice tone="danger" onDismiss={() => setSubmitError(null)}>{submitError}</Notice>
           )}
 
+          <div key={step} className="gx-kiosk-step">
           {step === 1 && (
             <Step1 form={form} setForm={setForm} onNext={handleStep1Next} locations={locations} />
           )}
@@ -1246,10 +1219,7 @@ export function EnrollContent({ waiver, stripePublishableKey, locations }: Props
           {step === 3 && (
             <>
               {submitError && (
-                <div style={{ padding: '12px 16px', background: brand.dangerBg, borderRadius: 8, color: brand.danger, fontSize: 13, marginBottom: 20 }}>
-                  {submitError}
-                  <button onClick={() => setSubmitError(null)} style={{ background: 'none', border: 'none', color: brand.danger, cursor: 'pointer', fontSize: 16, padding: 0, marginLeft: 12 }}>×</button>
-                </div>
+                <Notice tone="danger" onDismiss={() => setSubmitError(null)}>{submitError}</Notice>
               )}
               <Step3
                 waiver={waiver}
@@ -1258,7 +1228,8 @@ export function EnrollContent({ waiver, stripePublishableKey, locations }: Props
                 onBack={() => setStep(2)}
               />
               {submitting && (
-                <div style={{ textAlign: 'center', color: brand.textMuted, fontSize: 13, marginTop: 16 }}>
+                <div role="status" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, color: brand.textMuted, fontSize: 13, marginTop: 16 }}>
+                  <span className="gx-spinner" style={{ width: 14, height: 14 }} aria-hidden="true" />
                   Creating account and uploading signature…
                 </div>
               )}
@@ -1286,6 +1257,7 @@ export function EnrollContent({ waiver, stripePublishableKey, locations }: Props
               onViewMember={handleViewMember}
             />
           )}
+          </div>
         </div>
       </div>
     </div>

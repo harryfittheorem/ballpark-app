@@ -2,14 +2,68 @@
 
 import { useState, useEffect, useRef } from 'react';
 import type { ReactNode, CSSProperties } from 'react';
-import { brand, fonts, withAlpha } from '@/lib/ownerBrandTokens';
+import { brand, withAlpha } from '@/lib/ownerBrandTokens';
 import {
   ArrowUpRight,
   ArrowDownRight,
   Loader2,
   ChevronUp,
   ChevronDown,
+  AlertTriangle,
+  CheckCircle2,
+  Info,
+  X,
+  XCircle,
 } from 'lucide-react';
+
+// ── CountUp ────────────────────────────────────────────────────────────────
+
+/** Splits "$12.4K" into a prefix, a number and a suffix so only the number animates. */
+function splitNumeric(value: string | number): { prefix: string; target: number; decimals: number; suffix: string; grouped: boolean } | null {
+  const text = String(value);
+  const match = /^([^0-9-]*)(-?[0-9][0-9,]*(?:\.[0-9]+)?)(.*)$/.exec(text);
+  if (!match) return null;
+  const raw = match[2];
+  const target = Number(raw.replace(/,/g, ''));
+  if (!Number.isFinite(target)) return null;
+  return { prefix: match[1], target, decimals: raw.includes('.') ? raw.split('.')[1].length : 0, suffix: match[3], grouped: raw.includes(',') };
+}
+
+function prefersReducedMotion() {
+  return typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+/**
+ * Animates the numeric part of a value from zero when it first appears and
+ * whenever it changes. The server render (and reduced motion) shows the
+ * final value immediately, so the figure is never wrong or missing.
+ */
+export function CountUp({ value, duration = 900 }: { value: string | number; duration?: number }) {
+  const [shown, setShown] = useState<string>(String(value));
+  useEffect(() => {
+    const parts = splitNumeric(value);
+    if (!parts || prefersReducedMotion() || typeof requestAnimationFrame !== 'function') { setShown(String(value)); return; }
+    const format = (n: number) => {
+      const fixed = n.toFixed(parts.decimals);
+      const body = parts.grouped
+        ? Number(fixed).toLocaleString('en-US', { minimumFractionDigits: parts.decimals, maximumFractionDigits: parts.decimals })
+        : fixed;
+      return `${parts.prefix}${body}${parts.suffix}`;
+    };
+    let frame = 0;
+    const started = performance.now();
+    const tick = (now: number) => {
+      const t = Math.min(1, (now - started) / duration);
+      const eased = 1 - Math.pow(1 - t, 3);
+      setShown(t >= 1 ? String(value) : format(parts.target * eased));
+      if (t < 1) frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [value, duration]);
+  return <>{shown}</>;
+}
 
 // ── KPICard ────────────────────────────────────────────────────────────────
 
@@ -68,11 +122,11 @@ export function KPICard({ label, value, unit, delta, deltaLabel, deltaInvert = f
         {Icon && <Icon size={15} strokeWidth={1.8} aria-hidden="true" />}
       </div>
       <div className="gx-kpi-value">
-        <span className="gx-number">{value}</span>
+        <span className="gx-number"><CountUp value={value} /></span>
         {unit && <small>{unit}</small>}
       </div>
       {delta !== undefined && (
-        <div className={`gx-kpi-foot ${isGood ? 'gx-positive' : 'gx-negative'}`}>
+        <div className={`gx-kpi-foot gx-trend ${isGood ? 'gx-positive' : 'gx-negative'}`}>
           {isPositive ? <ArrowUpRight size={12} /> : <ArrowDownRight size={12} />}
           {isPositive ? '+' : ''}{delta}%
           <span>{deltaLabel || 'vs last month'}</span>
@@ -97,27 +151,8 @@ export function KPICard({ label, value, unit, delta, deltaLabel, deltaInvert = f
 type ChipColor = 'default' | 'success' | 'warning' | 'danger' | 'info' | 'gold';
 type ChipSize = 'md' | 'sm';
 
-const chipColors: Record<ChipColor, { bg: string; text: string; border: string }> = {
-  default: { bg: brand.surfaceAlt, text: brand.textMuted, border: brand.border },
-  success: { bg: brand.successBg, text: brand.success, border: 'transparent' },
-  warning: { bg: brand.warningBg, text: brand.warning, border: 'transparent' },
-  danger: { bg: brand.dangerBg, text: brand.danger, border: 'transparent' },
-  info: { bg: brand.infoBg, text: brand.info, border: 'transparent' },
-  gold: { bg: `${withAlpha(brand.gold, '44')}`, text: brand.goldDeep, border: 'transparent' },
-};
-
 export function Chip({ children, color = 'default', size = 'md' }: { children: ReactNode; color?: ChipColor; size?: ChipSize }) {
-  const c = chipColors[color];
-  return (
-    <span style={{
-      display: 'inline-flex', alignItems: 'center', gap: 4,
-      padding: size === 'sm' ? '2px 7px' : '3px 10px',
-      background: c.bg, color: c.text,
-      borderRadius: 20, fontSize: size === 'sm' ? 10 : 11, fontWeight: 700,
-      border: `1px solid ${c.border}`, letterSpacing: 0.3,
-      textTransform: 'uppercase', fontFamily: fonts.display,
-    }}>{children}</span>
-  );
+  return <span className={`gx-chip gx-chip--${color} gx-chip--${size}`}>{children}</span>;
 }
 
 // ── OButton ────────────────────────────────────────────────────────────────
@@ -248,10 +283,17 @@ export function OTable<T extends Record<string, unknown>>({
   columns,
   rows,
   onRowClick,
+  emptyTitle = 'Nothing to show yet',
+  emptyMessage,
+  ariaLabel = 'Data table. Scroll horizontally to view all columns.',
 }: {
   columns: TableColumn<T>[];
   rows: T[];
   onRowClick?: (row: T) => void;
+  /** Heading shown in the designed empty state when there are no rows. */
+  emptyTitle?: string;
+  emptyMessage?: ReactNode;
+  ariaLabel?: string;
 }) {
   const [sortKey, setSortKey] = useState<string | null>(null);
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
@@ -279,43 +321,47 @@ export function OTable<T extends Record<string, unknown>>({
     : rows;
 
   return (
-    <div className="portal-table-scroll" role="region" aria-label="Data table. Scroll horizontally to view all columns." tabIndex={0} style={{ background: brand.surface, border: `1px solid ${brand.border}`, borderRadius: 12 }}>
-      <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+    <div className="portal-table-scroll gx-table-wrap" role="region" aria-label={ariaLabel} tabIndex={0}>
+      <table className="gx-table">
         <thead>
-          <tr style={{ background: brand.surfaceAlt, borderBottom: `1px solid ${brand.border}` }}>
-            {columns.map((col, i) => (
-              <th
-                key={i}
-                aria-sort={col.sortable && sortKey === String(col.key) ? (sortDir === 'asc' ? 'ascending' : 'descending') : undefined}
-                style={{
-                  padding: '12px 16px',
-                  textAlign: col.align || 'left',
-                  fontSize: 10, fontWeight: 800, color: sortKey === String(col.key) ? brand.goldDeep : brand.textMuted,
-                  letterSpacing: 1, textTransform: 'uppercase', fontFamily: fonts.display, whiteSpace: 'nowrap',
-                  userSelect: 'none',
-                }}
-              >
-                {col.sortable ? (
-                  <button type="button" className="portal-sort-button" onClick={() => handleSort(String(col.key))}
-                    aria-label={`Sort by ${col.label}${sortKey === String(col.key) ? `, currently ${sortDir === 'asc' ? 'ascending' : 'descending'}` : ''}`}
-                    style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '0 4px', border: 0, background: 'transparent', color: 'inherit', font: 'inherit', textTransform: 'inherit', letterSpacing: 'inherit', cursor: 'pointer' }}>
-                    {col.label}
-                    <span style={{ opacity: sortKey === String(col.key) ? 1 : 0.3, display: 'inline-flex' }}>
-                      {sortKey === String(col.key) && sortDir === 'desc'
-                        ? <ChevronDown size={10} />
-                        : <ChevronUp size={10} />
-                      }
-                    </span>
-                  </button>
-                ) : col.label}
-              </th>
-            ))}
+          <tr>
+            {columns.map((col, i) => {
+              const active = col.sortable && sortKey === String(col.key);
+              return (
+                <th
+                  key={i}
+                  aria-sort={active ? (sortDir === 'asc' ? 'ascending' : 'descending') : undefined}
+                  className={`${col.align === 'right' ? 'is-right' : col.align === 'center' ? 'is-center' : ''} ${active ? 'is-sorted' : ''}`.trim() || undefined}
+                >
+                  {col.sortable ? (
+                    <button type="button" className="portal-sort-button gx-sort" onClick={() => handleSort(String(col.key))}
+                      aria-label={`Sort by ${col.label}${active ? `, currently ${sortDir === 'asc' ? 'ascending' : 'descending'}` : ''}`}>
+                      {col.label}
+                      <span className="gx-sort-icon" aria-hidden="true">
+                        {active && sortDir === 'desc' ? <ChevronDown size={11} /> : <ChevronUp size={11} />}
+                      </span>
+                    </button>
+                  ) : col.label}
+                </th>
+              );
+            })}
           </tr>
         </thead>
-        <tbody>
-          {sorted.map((row, i) => (
+        {/* Re-keyed on sort so rows fade into their new order. */}
+        <tbody key={`${sortKey ?? 'none'}-${sortDir}`} className={sortKey ? 'gx-sorted-body' : undefined}>
+          {sorted.length === 0 ? (
+            <tr className="gx-table-empty-row">
+              <td colSpan={columns.length}>
+                <div className="gx-table-empty">
+                  <strong>{emptyTitle}</strong>
+                  {emptyMessage ? <span>{emptyMessage}</span> : null}
+                </div>
+              </td>
+            </tr>
+          ) : sorted.map((row, i) => (
             <tr
               key={i}
+              className={onRowClick ? 'is-clickable' : undefined}
               onClick={() => onRowClick?.(row)}
               tabIndex={onRowClick ? 0 : undefined}
               aria-label={onRowClick ? `Open row ${i + 1}` : undefined}
@@ -325,12 +371,9 @@ export function OTable<T extends Record<string, unknown>>({
                   onRowClick(row);
                 }
               } : undefined}
-              style={{ borderBottom: i < sorted.length - 1 ? `1px solid ${brand.border}` : 'none', cursor: onRowClick ? 'pointer' : 'default' }}
-              onMouseEnter={(e) => { if (onRowClick) (e.currentTarget as HTMLTableRowElement).style.background = brand.surfaceAlt; }}
-              onMouseLeave={(e) => { if (onRowClick) (e.currentTarget as HTMLTableRowElement).style.background = 'transparent'; }}
             >
               {columns.map((col, j) => (
-                <td key={j} style={{ padding: '14px 16px', fontSize: 13, color: brand.text, textAlign: col.align || 'left', verticalAlign: 'middle' }}>
+                <td key={j} className={col.align === 'right' ? 'is-right' : col.align === 'center' ? 'is-center' : undefined}>
                   {col.render ? col.render(row) : String(row[col.key as keyof T] ?? '')}
                 </td>
               ))}
@@ -373,7 +416,8 @@ export function BarChart({ data, color, height = 160 }: {
       {data.map((d, i) => (
         <div key={i} className="gx-barchart-col">
           <div className="gx-barchart-value">{d.value}</div>
-          <div className={`gx-bar ${d.highlight ? 'is-highlight' : ''}`} style={{ height: `${(d.value / max) * 100}%`, ...(color ? { background: color } : {}) }} />
+          <div className={`gx-bar ${d.highlight ? 'is-highlight' : ''}`} title={`${d.label}: ${d.value}`}
+            style={{ height: `${(d.value / max) * 100}%`, animationDelay: `${Math.min(i, 16) * 35}ms`, ...(color ? { background: color } : {}) }} />
           <div className="gx-barchart-label">{d.label}</div>
         </div>
       ))}
@@ -389,20 +433,142 @@ export function DonutChart({ data, size = 140 }: { data: Array<{ value: number; 
   const radius = size / 2 - 10;
   const circumference = 2 * Math.PI * radius;
   return (
-    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
-      <circle cx={size / 2} cy={size / 2} r={radius} fill="none" stroke="rgba(241,229,173,0.1)" strokeWidth={10} />
+    <svg className="gx-donut" width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
+      <circle cx={size / 2} cy={size / 2} r={radius} fill="none" stroke="var(--gx-line)" strokeWidth={10} />
       {data.map((d, i) => {
-        const pct = d.value / total;
+        const pct = total > 0 ? d.value / total : 0;
         const strokeDasharray = `${pct * circumference} ${circumference}`;
         const strokeDashoffset = -cumulative * circumference;
         cumulative += pct;
         return (
           <circle key={i} cx={size / 2} cy={size / 2} r={radius} fill="none"
-            stroke={d.color} strokeWidth={10}
+            stroke={d.color} strokeWidth={10} className="gx-donut-arc" style={{ animationDelay: `${i * 90}ms` }}
             strokeDasharray={strokeDasharray} strokeDashoffset={strokeDashoffset}
             transform={`rotate(-90 ${size / 2} ${size / 2})`} />
         );
       })}
     </svg>
+  );
+}
+
+// ── Notice (inline status banner) ──────────────────────────────────────────
+
+type NoticeTone = 'info' | 'success' | 'warning' | 'danger';
+const NOTICE_ICONS = { info: Info, success: CheckCircle2, warning: AlertTriangle, danger: XCircle } as const;
+
+/** Inline banner for page-level errors and results. Replaces ad-hoc coloured boxes. */
+export function Notice({ tone = 'info', title, children, onDismiss, style }: {
+  tone?: NoticeTone;
+  title?: ReactNode;
+  children?: ReactNode;
+  onDismiss?: () => void;
+  style?: CSSProperties;
+}) {
+  const Icon = NOTICE_ICONS[tone];
+  return (
+    <div className={`gx-notice gx-notice--${tone}`} role={tone === 'danger' ? 'alert' : 'status'} style={style}>
+      <Icon size={16} aria-hidden="true" />
+      <div className="gx-notice-body">
+        {title ? <strong>{title}</strong> : null}
+        {children ? <div>{children}</div> : null}
+      </div>
+      {onDismiss ? (
+        <button type="button" className="gx-notice-close" aria-label="Dismiss" onClick={onDismiss}><X size={14} /></button>
+      ) : null}
+    </div>
+  );
+}
+
+// ── FlashToast ─────────────────────────────────────────────────────────────
+
+/**
+ * Floating toast for a page's existing single message state. Pass the
+ * message (or null) and the page keeps its own timing; the toast slides in
+ * and fades out using the shared toast styling.
+ */
+export function FlashToast({ message, tone, onDismiss }: {
+  message: ReactNode | null | undefined;
+  tone?: NoticeTone;
+  onDismiss?: () => void;
+}) {
+  const [shown, setShown] = useState<ReactNode | null>(message ?? null);
+  const [leaving, setLeaving] = useState(false);
+  useEffect(() => {
+    if (message) { setShown(message); setLeaving(false); return; }
+    if (!shown) return;
+    setLeaving(true);
+    const timer = setTimeout(() => { setShown(null); setLeaving(false); }, 200);
+    return () => clearTimeout(timer);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [message]);
+  if (!shown) return null;
+  const text = typeof shown === 'string' ? shown : '';
+  const resolved: NoticeTone = tone ?? (/fail|error|could not|couldn|unable|not sent|denied|invalid/i.test(text) ? 'danger'
+    : /not configured|no email|no phone|skipped|warning/i.test(text) ? 'warning'
+    : /sent|saved|copied|exported|logged|cancelled|created|updated|added|removed|deleted|success|✓|done|complete/i.test(text) ? 'success' : 'info');
+  const Icon = NOTICE_ICONS[resolved];
+  return (
+    <div className="ui-toast-region gx-flash-region" aria-live="polite">
+      <div className={`ui-toast ui-toast--${resolved} ${leaving ? 'is-leaving' : ''}`} role={resolved === 'danger' ? 'alert' : 'status'}>
+        <Icon size={17} aria-hidden="true" />
+        <div className="ui-toast-body"><strong>{shown}</strong></div>
+        {onDismiss ? (
+          <button type="button" className="ui-iconbtn ui-iconbtn--sm" style={{ width: 24, height: 24, marginTop: -2 }} aria-label="Dismiss" onClick={onDismiss}>
+            <X size={14} />
+          </button>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+// ── Avatar ─────────────────────────────────────────────────────────────────
+
+export function Avatar({ name, size = 40 }: { name: string; size?: number }) {
+  return (
+    <span className="gx-avatar" style={{ width: size, height: size, fontSize: Math.round(size * 0.38) }} aria-hidden="true">
+      {(name || '?').trim().charAt(0).toUpperCase()}
+    </span>
+  );
+}
+
+// ── OOverlay ───────────────────────────────────────────────────────────────
+
+/**
+ * Backdrop for the owner pages' own dialogs. It fades and pops the dialog in,
+ * and when `open` turns false it keeps the last content on screen for a
+ * moment so it can animate out instead of vanishing.
+ */
+export function OOverlay({ open = true, children, zIndex = 200, variant = 'modal', onClick, ...rest }: {
+  open?: boolean;
+  children: ReactNode;
+  zIndex?: number;
+  variant?: 'modal' | 'drawer';
+  onClick?: React.MouseEventHandler<HTMLDivElement>;
+  role?: string;
+  'aria-modal'?: boolean | 'true' | 'false';
+  'aria-label'?: string;
+  'aria-labelledby'?: string;
+}) {
+  const [mounted, setMounted] = useState(open);
+  const lastChildren = useRef<ReactNode>(children);
+  if (open) lastChildren.current = children;
+  useEffect(() => {
+    if (open) { setMounted(true); return; }
+    if (prefersReducedMotion()) { setMounted(false); return; }
+    const timer = setTimeout(() => setMounted(false), 180);
+    return () => clearTimeout(timer);
+  }, [open]);
+  if (!open && !mounted) return null;
+  return (
+    <div
+      {...rest}
+      className={`gx-overlay gx-overlay--${variant}`}
+      data-state={open ? 'open' : 'closing'}
+      onClick={open ? onClick : undefined}
+      style={{ zIndex }}
+    >
+      {open ? children : lastChildren.current}
+    </div>
   );
 }

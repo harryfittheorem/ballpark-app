@@ -1,7 +1,7 @@
 'use client';
 
 import { brand, fonts, withAlpha } from '@/lib/ownerBrandTokens';
-import { OButton, PageHeader, SectionHeader, OCard, Chip, MiniLineChart, OTable } from '@/components/owner/ui';
+import { OButton, PageHeader, SectionHeader, OCard, Chip, MiniLineChart, OTable, OOverlay } from '@/components/owner/ui';
 import {
   Calendar, MessageCircle, Edit2, Activity, Clock,
   CheckCircle, XCircle, CreditCard, Star, Zap, TrendingUp,
@@ -53,9 +53,8 @@ function ModalShell({ title, onClose, children }: { title: string; onClose: () =
     return () => { document.removeEventListener('keydown', onKey); previous?.focus(); };
   }, [onClose]);
   return (
-    <div
+    <OOverlay zIndex={200}
       onClick={onClose}
-      style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)', zIndex: 200, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
     >
       <div
         ref={dialogRef} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}
@@ -70,7 +69,7 @@ function ModalShell({ title, onClose, children }: { title: string; onClose: () =
         </div>
         <div style={{ padding: 24 }}>{children}</div>
       </div>
-    </div>
+    </OOverlay>
   );
 }
 
@@ -1494,11 +1493,9 @@ function GameStatsSection({ kidId }: { kidId: string }) {
         />
       )}
 
-      {modalOpen && (
-        <div
-          style={{ position: 'fixed', inset: 0, zIndex: 600, background: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24 }}
+      <OOverlay open={!!modalOpen} zIndex={600}
           onClick={e => { if (e.target === e.currentTarget) setModalOpen(false); }}
-        >
+        >{modalOpen ? (<>
           <div style={{ background: brand.surface, border: `1px solid ${brand.border}`, borderRadius: 14, padding: 24, width: '100%', maxWidth: 480 }}>
             <div style={{ fontSize: 15, fontWeight: 800, fontFamily: fonts.display, marginBottom: 16, color: brand.text }}>Log Game Stats</div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 16 }}>
@@ -1555,8 +1552,7 @@ function GameStatsSection({ kidId }: { kidId: string }) {
               </OButton>
             </div>
           </div>
-        </div>
-      )}
+        </>) : null}</OOverlay>
     </div>
   );
 }
@@ -1589,11 +1585,9 @@ function PauseMembershipButton({ membershipId, onPaused }: { membershipId: strin
   return (
     <>
       <OButton variant="secondary" size="sm" onClick={() => setOpen(true)}>Pause Membership</OButton>
-      {open && (
-        <div
-          style={{ position: 'fixed', inset: 0, zIndex: 600, background: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24 }}
+      <OOverlay open={!!open} zIndex={600}
           onClick={e => { if (e.target === e.currentTarget) setOpen(false); }}
-        >
+        >{open ? (<>
           <div style={{ background: brand.surface, border: `1px solid ${brand.border}`, borderRadius: 14, padding: 24, width: '100%', maxWidth: 400 }}>
             <div style={{ fontSize: 15, fontWeight: 800, fontFamily: fonts.display, marginBottom: 16, color: brand.text }}>Pause Membership</div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginBottom: 20 }}>
@@ -1628,8 +1622,7 @@ function PauseMembershipButton({ membershipId, onPaused }: { membershipId: strin
               </OButton>
             </div>
           </div>
-        </div>
-      )}
+        </>) : null}</OOverlay>
     </>
   );
 }

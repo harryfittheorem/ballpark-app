@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useTransition } from 'react';
 import { brand, fonts } from '@/lib/ownerBrandTokens';
-import { KPICard, OButton, PageHeader, SectionHeader, OCard, OTable, BarChart } from '@/components/owner/ui';
+import { KPICard, OButton, PageHeader, SectionHeader, OCard, OTable, BarChart, FlashToast, OOverlay } from '@/components/owner/ui';
 import type { TableColumn } from '@/components/owner/ui';
 import { UserCog, Activity, Download, Plus, Star, X, Shield, GraduationCap, TrendingUp } from 'lucide-react';
 import type { OwnerCoach } from '@/lib/supabase/ownerQueries';
@@ -198,7 +198,7 @@ export function CoachesContent({ coaches: rawCoaches }: Props) {
         return (
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <div style={{ width: 80, height: 6, background: brand.border, borderRadius: 3, overflow: 'hidden' }}>
-              <div style={{ width: `${v}%`, height: '100%', background: v >= 80 ? brand.success : v >= 70 ? brand.warning : brand.danger }} />
+              <div className="gx-grow-x" style={{ width: `${v}%`, height: '100%', background: v >= 80 ? brand.success : v >= 70 ? brand.warning : brand.danger }} />
             </div>
             <span style={{ fontSize: 11, fontWeight: 700, fontFamily: fonts.mono }}>{v}%</span>
           </div>
@@ -236,7 +236,7 @@ export function CoachesContent({ coaches: rawCoaches }: Props) {
         return (
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }} title={`${pct}% of this coach's students from the past 90 days still have an active or paused membership.`}>
             <div style={{ width: 60, height: 6, background: brand.border, borderRadius: 3, overflow: 'hidden' }}>
-              <div style={{ width: `${pct}%`, height: '100%', background: color }} />
+              <div className="gx-grow-x" style={{ width: `${pct}%`, height: '100%', background: color }} />
             </div>
             <span style={{ fontFamily: fonts.mono, fontSize: 11, fontWeight: 700, color }}>{pct}%</span>
           </div>
@@ -328,7 +328,7 @@ export function CoachesContent({ coaches: rawCoaches }: Props) {
                         {row.ageGroup}
                       </div>
                       <div style={{ flex: 1, height: 10, background: brand.border, borderRadius: 5, overflow: 'hidden' }}>
-                        <div style={{ width: `${row.pct}%`, height: '100%', background: retentionColor(row.pct), borderRadius: 5, transition: 'width 0.4s ease' }} />
+                        <div className="gx-grow-x" style={{ width: `${row.pct}%`, height: '100%', background: retentionColor(row.pct), borderRadius: 5, transition: 'width 0.4s ease' }} />
                       </div>
                       <div style={{ width: 80, fontSize: 11, fontFamily: fonts.mono, fontWeight: 700, color: retentionColor(row.pct), flexShrink: 0 }}>
                         {row.pct}% <span style={{ color: brand.textMuted, fontWeight: 400 }}>({row.retained}/{row.total})</span>
@@ -342,8 +342,7 @@ export function CoachesContent({ coaches: rawCoaches }: Props) {
         )}
       </div>
 
-      {showHireModal && (
-        <div role="dialog" aria-modal="true" aria-labelledby="add-coach-title" style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)', zIndex: 200, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
+      <OOverlay open={!!showHireModal} zIndex={200} role="dialog" aria-modal="true" aria-labelledby="add-coach-title">{showHireModal ? (<>
           <div style={{ width: 'min(460px, 100%)', background: brand.surface, borderRadius: 12, border: `1px solid ${brand.border}`, boxShadow: '0 16px 48px rgba(0,0,0,0.2)', overflow: 'hidden' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '18px 24px', borderBottom: `1px solid ${brand.border}` }}>
               <div id="add-coach-title" style={{ fontSize: 16, fontWeight: 700, fontFamily: fonts.display }}>Add Coach</div>
@@ -355,14 +354,9 @@ export function CoachesContent({ coaches: rawCoaches }: Props) {
               <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 20 }}><OButton variant="secondary" onClick={() => setShowHireModal(false)}>Close</OButton></div>
             </div>
           </div>
-        </div>
-      )}
+        </>) : null}</OOverlay>
 
-      {toast && (
-        <div style={{ position: 'fixed', bottom: 24, right: 24, zIndex: 500, background: brand.dark, color: brand.gold, padding: '12px 20px', borderRadius: 8, boxShadow: '0 4px 16px rgba(0,0,0,0.24)', fontSize: 13, fontWeight: 600, maxWidth: 380 }}>
-          {toast}
-        </div>
-      )}
+      <FlashToast message={toast} />
     </div>
   );
 }

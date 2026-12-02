@@ -133,7 +133,8 @@ export function RetentionContent({ data, ltvData, networkData, pauseAnalytics }:
                 No pause activity in the last 90 days.
               </div>
             ) : (
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+              <div className="portal-table-scroll gx-table-wrap gx-table-wrap--bare">
+              <table className="gx-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
                 <thead>
                   <tr style={{ borderBottom: `1px solid ${brand.border}` }}>
                     {['Month', 'New Pauses', 'Reactivated', 'Converted to Cancel', 'Avg Duration'].map(h => (
@@ -153,6 +154,7 @@ export function RetentionContent({ data, ltvData, networkData, pauseAnalytics }:
                   ))}
                 </tbody>
               </table>
+              </div>
             )}
           </OCard>
         </div>
