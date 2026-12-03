@@ -45,6 +45,9 @@ export const signInSchema = z.object({
 export type SignInFormValues = z.input<typeof signInSchema>;
 export type SignInFormOutput = z.output<typeof signInSchema>;
 
+export const SPORT_TYPES = ['Baseball', 'Fastpitch Softball', 'Slowpitch Softball'] as const;
+export type SportType = (typeof SPORT_TYPES)[number];
+
 export const addKidSchema = z.object({
   firstName: trimmed.pipe(z.string().min(1, 'First name is required')),
   lastName: trimmed.pipe(z.string().min(1, 'Last name is required')),
@@ -61,6 +64,21 @@ export const addKidSchema = z.object({
   // expressing it via `refine` here would require threading runtime state
   // into the schema — the screen-level guard keeps that simple).
   locationId: z.string().uuid('Pick a home location').nullable(),
+  birthday: z
+    .string()
+    .transform((v) => v.trim())
+    .refine(
+      (v) => {
+        if (!v) return true;
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+        const d = new Date(`${v}T12:00:00`);
+        return !Number.isNaN(d.getTime());
+      },
+      { message: 'Enter date as YYYY-MM-DD (e.g. 2015-04-22)' },
+    )
+    .transform((v) => (v.length ? v : null))
+    .nullable(),
+  sportType: z.enum(SPORT_TYPES).nullable(),
 });
 
 export type AddKidFormValues = z.input<typeof addKidSchema>;

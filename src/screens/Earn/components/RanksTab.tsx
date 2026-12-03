@@ -16,7 +16,7 @@ import {
   useLessonCountLeaderboard,
   usePointsLeaderboard,
 } from '@/hooks/useLeaderboard';
-import type { HitTraxMetric, LeaderboardScope, AgeGroupFilter } from '@/api/leaderboard';
+import type { HitTraxMetric, LeaderboardScope, AgeGroupFilter, SportFilter } from '@/api/leaderboard';
 import { colors, fontFamilies, fontSizes, radius, spacing, tracking } from '@/theme';
 
 // ---------------------------------------------------------------------------
@@ -27,6 +27,14 @@ type BoardView = 'points' | 'performance' | 'lessons';
 
 // 'all' = no filter (all kids), 'unranked' = kids with no age_group set.
 type AgeGroupChip = AgeGroup | 'all' | 'unranked';
+
+type SportChip = 'all' | 'baseball' | 'softball';
+
+const SPORT_CHIP_OPTIONS: { key: SportChip; label: string }[] = [
+  { key: 'all',      label: 'All'      },
+  { key: 'baseball', label: 'Baseball' },
+  { key: 'softball', label: 'Softball' },
+];
 
 // ---------------------------------------------------------------------------
 // Shared sub-components
@@ -96,8 +104,8 @@ function Toggle<T extends string>({
 // Points sub-view (existing)
 // ---------------------------------------------------------------------------
 
-function PointsView({ ownKidIds }: { ownKidIds: string[] }) {
-  const { data, isPending, isError, error } = usePointsLeaderboard();
+function PointsView({ ownKidIds, sportType }: { ownKidIds: string[]; sportType: SportFilter }) {
+  const { data, isPending, isError, error } = usePointsLeaderboard(sportType);
   const ownSet = new Set(ownKidIds);
 
   if (isPending) return <LoadingState />;
@@ -159,9 +167,11 @@ const AGE_GROUP_FILTER_OPTIONS: { key: AgeGroupChip; label: string }[] = [
 function PerformanceView({
   ownKidIds,
   locationId,
+  sportType,
 }: {
   ownKidIds: string[];
   locationId: string | null;
+  sportType: SportFilter;
 }) {
   const [metric, setMetric]    = useState<HitTraxMetric>('exit_velocity_mph');
   const [scope, setScope]      = useState<LeaderboardScope>('national');
@@ -177,6 +187,7 @@ function PerformanceView({
     scope,
     locationId: effectiveLocationId,
     ageGroup:   ageGroupFilter,
+    sportType,
   });
 
   const currentMetaUnit = METRIC_OPTIONS.find((m) => m.key === metric)?.unit ?? '';
@@ -376,16 +387,20 @@ const VIEW_OPTIONS: { key: BoardView; label: string }[] = [
 
 export default function RanksTab({ ownKidIds }: { ownKidIds: string[] }) {
   const [view, setView] = useState<BoardView>('points');
+  const [sport, setSport] = useState<SportChip>('all');
   const { family } = useFamily();
 
   // Use the family's primary location for clubhouse scope.
   const locationId = family?.primary_location_id ?? null;
 
   const handleViewChange = useCallback((v: BoardView) => setView(v), []);
+  const handleSportChange = useCallback((s: SportChip) => setSport(s), []);
+
+  const sportFilter: SportFilter = sport === 'all' ? null : sport;
 
   return (
     <View style={styles.root}>
-      {/* Top-level segmented control */}
+      {/* Top-level segmented control (Points / Performance / Lessons) */}
       <View style={styles.segmentedBar}>
         {VIEW_OPTIONS.map((opt) => {
           const active = opt.key === view;
@@ -405,11 +420,37 @@ export default function RanksTab({ ownKidIds }: { ownKidIds: string[] }) {
         })}
       </View>
 
+      {/* Sport filter chips — only shown for Points and Performance views */}
+      {view !== 'lessons' ? (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.sportChipRow}
+        >
+          {SPORT_CHIP_OPTIONS.map((opt) => {
+            const active = opt.key === sport;
+            return (
+              <TouchableOpacity
+                key={opt.key}
+                onPress={() => handleSportChange(opt.key)}
+                style={[styles.chip, active && styles.chipActive]}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: active }}
+              >
+                <Text style={[styles.chipLabel, active && styles.chipLabelActive]}>
+                  {opt.label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
+      ) : null}
+
       {/* Body */}
       <View style={styles.body}>
-        {view === 'points' && <PointsView ownKidIds={ownKidIds} />}
+        {view === 'points' && <PointsView ownKidIds={ownKidIds} sportType={sportFilter} />}
         {view === 'performance' && (
-          <PerformanceView ownKidIds={ownKidIds} locationId={locationId} />
+          <PerformanceView ownKidIds={ownKidIds} locationId={locationId} sportType={sportFilter} />
         )}
         {view === 'lessons' && (
           <LessonsView ownKidIds={ownKidIds} locationId={locationId} />
@@ -481,7 +522,14 @@ const styles = StyleSheet.create({
   },
   toggleLabelActive: { color: colors.gold },
 
-  // Age-group chips
+  // Sport chips (top-level, above board body)
+  sportChipRow: {
+    paddingHorizontal: spacing['3xl'],
+    paddingBottom: spacing.lg,
+    gap: spacing.sm,
+  },
+
+  // Age-group chips (inside PerformanceView)
   chipRow: {
     paddingHorizontal: spacing['3xl'],
     paddingBottom: spacing.lg,

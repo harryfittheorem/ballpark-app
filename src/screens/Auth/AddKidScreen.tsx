@@ -21,8 +21,10 @@ import { useSelectedKidStore } from '@/store/selectedKid';
 import type { HomeStackScreenProps, MeStackScreenProps } from '@/navigation/types';
 import {
   addKidSchema,
+  SPORT_TYPES,
   type AddKidFormOutput,
   type AddKidFormValues,
+  type SportType,
 } from '@/screens/Auth/schemas';
 import { useTenantLocations } from '@/screens/Book/hooks/useTenantLocations';
 import { colors, fontFamilies, fontSizes, spacing } from '@/theme';
@@ -31,6 +33,11 @@ import { errorMessage } from '@/utils/error';
 const AGE_GROUP_OPTIONS: ReadonlyArray<PickerOption<AgeGroup>> = AGE_GROUPS.map((g) => ({
   value: g,
   label: g,
+}));
+
+const SPORT_TYPE_OPTIONS: ReadonlyArray<PickerOption<SportType>> = SPORT_TYPES.map((s) => ({
+  value: s,
+  label: s,
 }));
 
 type HomeRoute = HomeStackScreenProps<'AddKid'>['route'];
@@ -73,6 +80,8 @@ export default function AddKidScreen() {
       ageGroup: null,
       position: '',
       locationId: null,
+      birthday: '',
+      sportType: null,
     },
   });
 
@@ -103,6 +112,8 @@ export default function AddKidScreen() {
         age_group: values.ageGroup,
         primary_position: values.position,
         primary_location_id: values.locationId,
+        birthday: values.birthday ?? null,
+        sport_type: values.sportType ?? null,
       });
 
       // Always switch to the newly added kid.
@@ -187,6 +198,40 @@ export default function AddKidScreen() {
               <PickerField<AgeGroup>
                 label="Age group (optional)"
                 options={AGE_GROUP_OPTIONS}
+                value={field.value}
+                onChange={field.onChange}
+                onBlur={field.onBlur}
+                allowClear
+                disabled={busy}
+                error={fieldState.error?.message}
+              />
+            )}
+          />
+
+          <Controller
+            control={control}
+            name="birthday"
+            render={({ field, fieldState }) => (
+              <Input
+                label="Birthday (optional)"
+                value={field.value ?? ''}
+                onChangeText={field.onChange}
+                onBlur={field.onBlur}
+                placeholder="YYYY-MM-DD"
+                keyboardType="numbers-and-punctuation"
+                maxLength={10}
+                error={fieldState.error?.message}
+              />
+            )}
+          />
+
+          <Controller
+            control={control}
+            name="sportType"
+            render={({ field, fieldState }) => (
+              <PickerField<SportType>
+                label="Sport (optional)"
+                options={SPORT_TYPE_OPTIONS}
                 value={field.value}
                 onChange={field.onChange}
                 onBlur={field.onBlur}
