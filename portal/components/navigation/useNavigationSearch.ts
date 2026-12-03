@@ -7,7 +7,7 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 export function useNavigationSearch() {
   const pathname = usePathname();
   const nextSearch = useSearchParams().toString();
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(nextSearch ? `?${nextSearch}` : '');
   useEffect(() => {
     const sync = () => setSearch(window.location.search);
     sync();

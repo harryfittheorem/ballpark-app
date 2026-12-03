@@ -126,10 +126,12 @@ export function MarketingContent({ preview = false }: { preview?: boolean }) {
       <div style={{ padding: '0 24px 24px' }}>
         <ReportRangePicker rangeId={range.rangeId} from={range.from} to={range.to} onChange={range.setRange} />
         {/* Tab strip */}
-        <div style={{ display: 'flex', gap: 8, marginBottom: 24 }}>
+        <div role="tablist" aria-label="Marketing tools" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 24 }}>
           {tabs.map(t => (
             <button
               key={t.key}
+              role="tab"
+              aria-selected={tab === t.key}
               onClick={() => setTab(t.key)}
               style={{
                 display: 'flex', alignItems: 'center', gap: 7,

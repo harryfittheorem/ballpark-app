@@ -15,10 +15,10 @@ export default async function OwnerDashboardPage() {
   const supabase = createServiceClient();
 
   const [members, kpis, revenueMonthly, packages, tenantName, locationStripe] = await Promise.all([
-    getOwnerMembers(supabase, tenantId),
-    getOwnerKPIs(supabase, tenantId),
-    getMonthlyRevenue(supabase, tenantId),
-    getMembershipPackages(supabase, tenantId),
+    getOwnerMembers(supabase, tenantId, true),
+    getOwnerKPIs(supabase, tenantId, true),
+    getMonthlyRevenue(supabase, tenantId, true),
+    getMembershipPackages(supabase, tenantId, true),
     getRequestTenantName(tenantId),
     getLocationStripeStatus(supabase, tenantId),
   ]);

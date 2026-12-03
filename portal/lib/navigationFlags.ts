@@ -3,7 +3,7 @@ export function groupedNavigationEnabled(value = process.env.PORTAL_GROUPED_NAVI
   return value === 'true';
 }
 
-/** Owner-only navigation rollout; all other roles retain their existing flag behavior and page permissions. */
+/** Facility roles share one navigation map; this does not change page permissions. */
 export function navigationEnabledForRole(role: string): boolean {
-  return role === 'owner' || groupedNavigationEnabled();
+  return ['owner', 'admin', 'super_admin'].includes(role) || groupedNavigationEnabled();
 }

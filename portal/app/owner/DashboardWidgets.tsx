@@ -91,27 +91,18 @@ export function AttentionPanel({ atRisk, atRiskMrr }: { atRisk: OwnerMember[]; a
   );
 }
 
-type Scenario = 'baseline' | 'net' | 'signups';
-
-/** Gold Glass financial overview: collected this month and next-month forecast, same figures as before. */
-export function FinancialOverview({ kpis, totalMrr, atRiskMrr }: { kpis: OwnerKPIs; totalMrr: number; atRiskMrr: number }) {
-  const [scenario, setScenario] = useState<Scenario>('baseline');
-  const signups = kpis.newSignupsMtd * 280;
-  const forecasts: Record<Scenario, { value: number; label: string; note: string }> = {
-    baseline: { value: Math.round(totalMrr * 1.02), label: 'Baseline', note: 'Based on current MRR (+2%)' },
-    net: { value: Math.max(0, Math.round(totalMrr - atRiskMrr)), label: 'At-risk adjusted', note: 'Current MRR less at-risk churn exposure' },
-    signups: { value: Math.round(totalMrr + signups), label: 'New signups', note: 'Current MRR plus expected new signups' },
-  };
-  const current = forecasts[scenario];
+/** Gold Glass payment overview: recorded collections and payment events only. */
+export function FinancialOverview({ kpis }: { kpis: OwnerKPIs }) {
   const month = new Intl.DateTimeFormat('en', { month: 'long' }).format(new Date()).toUpperCase();
+  const hasPaymentActivity = kpis.collectedMtd > 0 || kpis.pastDue > 0;
 
   return (
     <section className="gx-fin-section" aria-labelledby="gx-fin-heading">
       <div className="gx-section-heading">
         <div>
-          <p className="gx-eyebrow">Financial Overview</p>
-          <h2 id="gx-fin-heading">What came in. What comes next.</h2>
-          <p className="gx-meta">Month-to-date collected and auto-pay health</p>
+          <p className="gx-eyebrow">Payment Alerts</p>
+          <h2 id="gx-fin-heading">Collections &amp; payment health.</h2>
+          <p className="gx-meta">Recorded payment activity · {month}</p>
         </div>
         <Link href="/owner/billing" className="gx-btn gx-btn--secondary gx-btn--sm">Full breakdown<ArrowUpRight size={12} /></Link>
       </div>
@@ -119,34 +110,27 @@ export function FinancialOverview({ kpis, totalMrr, atRiskMrr }: { kpis: OwnerKP
         <article className="gx-card gx-fin-card">
           <div className="gx-fin-label"><CreditCard size={15} aria-hidden="true" />THIS MONTH / COLLECTED · {month}</div>
           <div className="gx-fin-value"><CountUp value={money(kpis.collectedMtd)} /></div>
-          <p className="gx-meta">Net collected so far · actual payments, not a forecast</p>
+          <p className="gx-meta">Paid payment events recorded month to date.</p>
           <div className="gx-fin-ledger">
-            <div><span>Auto-pay rate</span><strong className="gx-positive">{kpis.autoPayRate}%</strong></div>
-            <div><span>Past due</span>{kpis.pastDue > 0
+            <div><span>Failed payment value · MTD</span>{kpis.pastDue > 0
               ? <Link href="/owner/failed-payments" className="gx-negative">{money(kpis.pastDue)} <ArrowUpRight size={10} style={{ display: 'inline' }} /></Link>
               : <strong>{money(kpis.pastDue)}</strong>}</div>
-            <div><span>Failed payments</span><strong className={kpis.failedPaymentsCount > 0 ? 'gx-negative' : ''}>{kpis.failedPaymentsCount}</strong></div>
-            <div className="is-total"><span>MRR</span><strong className="gx-positive">{money(totalMrr)}</strong></div>
+            <div className="is-total"><span>Payment activity</span><strong>{hasPaymentActivity ? 'Recorded' : 'None recorded'}</strong></div>
           </div>
         </article>
         <article className="gx-card gx-fin-card">
-          <div className="gx-fin-label"><ArrowUpRight size={16} aria-hidden="true" />NEXT MONTH / {current.label.toUpperCase()}</div>
-          <div className="gx-fin-value" aria-live="polite">{money(current.value)}</div>
-          <p className="gx-meta">{current.note}</p>
-          <div className="gx-fin-switch" role="group" aria-label="Forecast scenario">
-            {(Object.keys(forecasts) as Scenario[]).map(key => (
-              <button key={key} type="button" aria-pressed={scenario === key} onClick={() => setScenario(key)}>{forecasts[key].label}</button>
-            ))}
-          </div>
+          <div className="gx-fin-label"><AlertTriangle size={15} aria-hidden="true" />PAYMENT FOLLOW-UP</div>
+          <div className="gx-fin-value">{kpis.failedPaymentsCount.toLocaleString()}</div>
+          <p className="gx-meta">Failed payment events recorded in the last 30 days.</p>
           <div className="gx-fin-ledger">
-            <div><span>Opening MRR</span><strong>{money(totalMrr)}</strong></div>
-            <div><span>Expected new signups</span><strong className="gx-positive">+{money(signups)}</strong></div>
-            <div><span>At-risk churn exposure</span><strong className="gx-negative">−{money(atRiskMrr)}</strong></div>
-            <div className="is-total"><span>Net projected</span><strong>{money(Math.max(0, totalMrr - atRiskMrr))}</strong></div>
+            <div><span>Failed events · 30d</span><strong className={kpis.failedPaymentsCount > 0 ? 'gx-negative' : 'gx-positive'}>{kpis.failedPaymentsCount}</strong></div>
+            <div><span>Failed payment value · MTD</span><strong className={kpis.pastDue > 0 ? 'gx-negative' : ''}>{money(kpis.pastDue)}</strong></div>
+            <div className="is-total"><span>Next step</span>{kpis.failedPaymentsCount > 0
+              ? <Link href="/owner/failed-payments" className="gx-negative">Review failed payments <ArrowUpRight size={10} style={{ display: 'inline' }} /></Link>
+              : <strong>No recent failures recorded</strong>}</div>
           </div>
         </article>
       </div>
-      <p className="gx-fin-footnote">Forecast scenarios are alternatives, not additive. Projections are not guarantees.</p>
     </section>
   );
 }

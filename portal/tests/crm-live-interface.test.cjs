@@ -71,11 +71,11 @@ function workspace() {
   }).default;
 }
 async function perform(fn) { await act(async () => { await fn(); await new Promise(resolve => setTimeout(resolve, 0)); }); }
-async function mount(view, preview = false) {
+async function mount(view, preview = false, portal = false) {
   query = `?view=${view}`;
   const Workspace = workspace();
   let renderer;
-  await perform(() => { renderer = create(React.createElement(Workspace, { preview, initialLocation: location, initialActor: 'operator' })); });
+  await perform(() => { renderer = create(React.createElement(Workspace, { preview, portal, initialLocation: location, initialActor: 'operator' })); });
   return renderer;
 }
 
@@ -122,6 +122,19 @@ test('regular channel settings use live mode rather than silently enabling a sta
   try { assert.equal(renderer.root.findByType(Panel).props.preview, false); }
   finally { await perform(() => renderer.unmount()); }
 });
+
+for (const view of ['overview', 'inbox', 'contacts', 'pipeline', 'workflows', 'calendars', 'journeys', 'audiences', 'reports', 'recovery', 'rollout', 'settings', 'conversation-tools']) {
+  test(`portal ${view} removes duplicate navigation and branding but retains facility context`, async () => {
+    const renderer = await mount(view, false, true);
+    try {
+      assert.equal(renderer.root.findAll(node => node.type === 'nav' && node.props['aria-label'] === 'CRM sections').length, 0);
+      assert.equal(renderer.root.findAll(node => node.props.className === 'crm-brand').length, 0);
+      assert.equal(renderer.root.findAll(node => node.props['aria-label'] === 'CRM facility and channel status').length, 1);
+      assert.ok(requests.every(({ url }) => !url.includes('preview=1')));
+      if (view === 'reports') assert.equal(renderer.root.findByType(Suite).props.portal, true);
+    } finally { await perform(() => renderer.unmount()); }
+  });
+}
 
 function contactsAPI({ error = null, locations = [{ id: location }], authenticated = true } = {}) {
   const calls = [];

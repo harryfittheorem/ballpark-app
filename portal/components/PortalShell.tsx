@@ -6,7 +6,7 @@ import type { ReactNode } from 'react';
 import {
   LayoutDashboard, Users, Calendar, TrendingDown, TrendingUp, Sparkles,
   MessageSquare, BookOpen, LogOut, ClipboardCheck,
-  Home, UserRound, Megaphone, BarChart3, ClipboardList, Settings, ShieldCheck, Network, Wrench, Rocket,
+  Home, UserRound, BarChart3, ClipboardList, Settings, ShieldCheck, Network, Wrench, Rocket,
 } from 'lucide-react';
 import { signOut } from '@/app/login/actions';
 import { PortalFollowupNavigation } from './navigation/PortalSectionNavigation';
@@ -24,7 +24,7 @@ import { RouteProgress, startRouteProgress } from './glass/RouteProgress';
 import { FormSubmit } from "@/components/ui/FormSubmit";
 
 const SECTOR_ICONS: Record<string, React.ElementType> = {
-  Home, Leads: UserRound, Members: Users, Marketing: Megaphone, Reports: BarChart3, Operations: ClipboardList, Settings,
+  Home, Leads: UserRound, Members: Users, Reports: BarChart3, Operations: ClipboardList, 'Training Playbook': BookOpen, Settings,
   Network, Analytics: TrendingUp, Revenue: BarChart3, Retention: ShieldCheck, Growth: Rocket, Config: Wrench,
 };
 
@@ -148,7 +148,7 @@ export function PortalShell({
 
   const homeHref =
     role === 'coach' ? '/coach/inbox' : role === 'admin' ? '/admin' : '/owner';
-  const groupedNavigation = enableGroupedNavigation && role !== 'coach';
+  const groupedNavigation = enableGroupedNavigation && role !== 'coach' && ownerSubRole !== 'franchisor';
 
   const displayName = userName ?? email ?? (role === 'owner' ? 'Owner' : role === 'coach' ? 'Coach' : 'Admin');
   const roleLabel = role === 'owner' ? (ownerSubRole === 'franchisor' ? 'Franchisor' : 'Owner') : role === 'coach' ? 'Coach' : 'Admin';
@@ -158,7 +158,7 @@ export function PortalShell({
   const currentDestination = groupedNavigation ? activeDestination(groupedItems, pathname ?? '', navigationSearch) : undefined;
   const sectors: GlassSector[] = groupedNavigation
     ? portalSections.map(section => {
-      const pages = groupedItems.filter(item => item.section === section);
+      const pages = groupedItems.filter(item => item.section === section && !item.secondary);
       const shown = role === 'owner' ? pages : pages.filter(item => !item.group || item.group === item.label || item.group === 'Automations');
       return {
         key: section,
@@ -166,7 +166,7 @@ export function PortalShell({
         icon: SECTOR_ICONS[section],
         items: shown.map(item => ({
           label: item.label, href: item.href, group: item.group, staging: item.staging,
-          badge: item.label === 'Payment Follow-up' ? paymentPausedCount : undefined,
+          badge: item.label === 'Follow-up' ? paymentPausedCount : undefined,
         })),
       };
     }).filter(sector => sector.items.length > 0)
@@ -197,8 +197,11 @@ export function PortalShell({
   const breadcrumbs: Crumb[] = [{ label: roleLabel, href: homeHref }];
   if (currentItem && currentItem.sector.label !== currentItem.item.label) breadcrumbs.push({ label: currentItem.sector.label });
   if (currentItem) breadcrumbs.push({ label: currentItem.item.label });
+  if (currentDestination?.secondary && currentDestination.label !== currentItem?.item.label) breadcrumbs.push({ label: currentDestination.label });
 
-  const jumpDestinations: JumpDestination[] = sectors.flatMap(sector => sector.items.map(item => ({ label: item.label, href: item.href, section: sector.label })));
+  const jumpDestinations: JumpDestination[] = groupedNavigation
+    ? groupedItems.map(item => ({ label: item.label, href: item.href, section: item.section }))
+    : sectors.flatMap(sector => sector.items.map(item => ({ label: item.label, href: item.href, section: sector.label })));
   const quickActions = portalQuickActions(role, ownerSubRole, jumpDestinations);
 
   const roleSwitcher = role === 'owner' ? (
@@ -285,7 +288,7 @@ function portalQuickActions(role: 'coach' | 'admin' | 'owner', ownerSubRole: 'ow
   add('Open schedule', find('Session Schedule', 'Schedule'));
   add('Check in an athlete', find('Check-In'));
   add('Find a member', find('Member Directory', 'Members', 'Families'));
-  add('Review failed payments', find('Payment Follow-up', 'Failed Payments'));
+   add('Review failed payments', find('Failed payments', 'Failed Payments'));
   add('Open coach inbox', find('Inbox'));
   add('Open my sessions', find('My Sessions'));
   add('Open the Training Playbook', find('Training Playbook'));

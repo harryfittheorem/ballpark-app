@@ -25,6 +25,14 @@
 .crm-integrated .cx-more-tools>div button{width:100%;min-height:40px;align-items:flex-start;text-align:left;padding:9px;font-size:12px}
 .crm-integrated .crm-nav button[aria-current=page]{background:var(--cx-mint);color:var(--cx-green);box-shadow:none;font-weight:700}
 .crm-experience-content{min-width:0;padding:15px 28px 30px;grid-column:2}
+/* The portal supplies the brand, primary navigation and mobile drawer. */
+.crm-integrated.crm-portal .crm-shell{display:block}
+.crm-integrated.crm-portal .suite-kicker{display:none}
+.crm-integrated.crm-portal .crm-portal-context{padding:10px 20px;border-bottom:1px solid var(--cx-line);background:var(--ui-surface-1)}
+.crm-integrated.crm-portal .crm-top-controls{display:flex;align-items:center;justify-content:flex-end;gap:12px;flex-wrap:wrap;max-width:none}
+.crm-integrated.crm-portal .crm-experience-content{padding:16px 20px 28px}
+.crm-integrated.crm-portal .suite-head h1{font-size:28px;line-height:1.2;font-weight:700;color:var(--cx-ink)}
+@media(max-width:760px){.crm-integrated.crm-portal .crm-experience-content{padding:12px 10px 24px}.crm-integrated.crm-portal .crm-portal-context{padding:10px}.crm-integrated.crm-portal .crm-top-controls{justify-content:flex-start}}
 .cx-stage-badge{font-size:10px;color:var(--ui-warning);margin-bottom:14px}
 .cx-workspace{max-width:1600px;margin:auto}
 /* Critical foregrounds are local to the themed inbox, not inherited from a

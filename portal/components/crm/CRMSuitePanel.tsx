@@ -13,7 +13,7 @@ import CRMWorkflowExperience from "./CRMWorkflowExperience";
 import CRMContactsExperience from "./CRMContactsExperience";
 
 type GrantedLocation = { id: string; name: string };
-type Props = { view: SuiteView; locationId: string; actorId: string; grantedLocations?: GrantedLocation[]; preview: boolean; state: CRMState; onOpenThread: (id: string) => void; onRefresh: () => void; experience?: "pipeline" | "workflows" | "contacts"; onOpenLocationWorkflow?: () => void };
+type Props = { view: SuiteView; locationId: string; actorId: string; grantedLocations?: GrantedLocation[]; preview: boolean; state: CRMState; onOpenThread: (id: string) => void; onRefresh: () => void; experience?: "pipeline" | "workflows" | "contacts"; onOpenLocationWorkflow?: () => void; portal?: boolean };
 type ApiSuite = SuiteSnapshot & { affected_records?: unknown; mapping?: unknown; preview?: boolean; preview_reason?: string };
 type ApiPayload = { suite?: ApiSuite; error?: string };
 type Drafts = Record<string, string>;
@@ -83,7 +83,7 @@ const stepsFrom = (value: string, fallback: WorkflowStep[]) => {
 };
 const newStep = (type: WorkflowStep["type"]): WorkflowStep => ({ id: crypto.randomUUID(), type, ...(type === "wait" || type === "reply_or_timeout" ? { minutes: 30 } : {}), ...(type === "draft" || type === "sms" || type === "task" || type === "reply_or_timeout" ? { text: "" } : {}) });
 
-export default function CRMSuitePanel({ view, locationId, actorId, grantedLocations = [], preview, state, onOpenThread, onRefresh, experience, onOpenLocationWorkflow }: Props) {
+export default function CRMSuitePanel({ view, locationId, actorId, grantedLocations = [], preview, state, onOpenThread, onRefresh, experience, onOpenLocationWorkflow, portal = false }: Props) {
   const scope = `${actorId}:${locationId}:${state.location.id}:${preview ? "preview" : "live"}`;
   const [drafts, setDrafts] = useState<Drafts>({});
   const draftsRef = useRef(drafts);
@@ -609,7 +609,7 @@ export default function CRMSuitePanel({ view, locationId, actorId, grantedLocati
 
   return <section className="clubhouse-suite" aria-label={`${title} workspace`}>
     <div className="suite-wrap">
-      <header className="suite-head"><div><span className="suite-kicker">Infinite Hitting · {state.location.name}</span><h2>{title}</h2><p>{subtitle}</p></div><div className="suite-actions"><span className="suite-status muted">{preview ? "Isolated preview" : "Location workspace"}</span><button className="suite-btn" disabled={loading || busy} onClick={() => void reload()}>Refresh</button></div></header>
+      <header className="suite-head"><div>{!portal && <span className="suite-kicker">Infinite Hitting · {state.location.name}</span>}{portal ? <h1>{view === "reports" ? "Lead Conversion" : title}</h1> : <h2>{title}</h2>}<p>{subtitle}</p></div><div className="suite-actions"><span className="suite-status muted">{preview ? "Isolated preview" : "Location workspace"}</span><button className="suite-btn" disabled={loading || busy} onClick={() => void reload()}>Refresh</button></div></header>
       {preview && <div className="suite-banner">Isolated rehearsal · no family contacted · no production records changed by preview actions.</div>}
       {fmtError}
       {notice && <div className="suite-banner success" role="status">{notice}</div>}
