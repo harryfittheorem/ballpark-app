@@ -30,7 +30,10 @@ const HQ_SECTORS: GlassSector[] = [
     key: 'Settings',
     label: 'Settings',
     icon: Settings,
-    items: [{ label: 'Settings', href: '/hq/settings' }],
+    items: [
+      { label: 'Settings', href: '/hq/settings' },
+      { label: 'Ad accounts', href: '/hq/settings/ad-accounts' },
+    ],
   },
 ];
 

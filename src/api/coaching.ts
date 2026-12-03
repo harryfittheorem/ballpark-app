@@ -26,7 +26,7 @@ export type PrivateLessonNote = {
   recorded_by: string; body: string; created_at: string;
 };
 export type GameInput = {
-  played_on: string; at_bats: number; singles: number; doubles: number;
+  game_date: string; at_bats: number; singles: number; doubles: number;
   triples: number; home_runs: number; strikeouts: number; walks: number;
   rbis: number; notes: string;
 };
@@ -89,9 +89,12 @@ async function checklistRequest<T>(body?: Record<string, unknown>): Promise<T> {
     headers: { Authorization: `Bearer ${session.access_token}`, 'Content-Type': 'application/json' },
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.error ?? 'Could not load or save checklists. Please retry.');
-  return data;
+  const text = await response.text();
+  let data: Record<string, unknown>;
+  try { data = JSON.parse(text) as Record<string, unknown>; }
+  catch { throw new Error(`Server error (HTTP ${response.status}). Set EXPO_PUBLIC_PORTAL_URL to your portal URL.`); }
+  if (!response.ok) throw new Error((data.error as string | undefined) ?? 'Could not load or save checklists. Please retry.');
+  return data as T;
 }
 export const getPhoneChecklists = () => checklistRequest<PhoneChecklist[]>();
 export const completePhoneChecklist = (assignmentId: string, lessonId: string, checked: number[]) =>

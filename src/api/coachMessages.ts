@@ -492,7 +492,6 @@ export async function sendCoachTextReply(input: {
   recipientKidId: string;
   messageText: string;
 }): Promise<SentCoachMessage> {
-  requireInstructorMessagingApproval();
   const {
     data: { user },
     error: userErr,
@@ -520,14 +519,13 @@ export async function sendCoachTextReply(input: {
     })
     .select('*')
     .single();
-  if (error) throw error;
+  if (error) throw new Error(error.message);
   return data;
 }
 
 export async function sendCoachMessage(
   input: SendCoachMessageInput,
 ): Promise<SentCoachMessage> {
-  requireInstructorMessagingApproval();
   const {
     data: { user },
     error: userErr,
@@ -568,10 +566,7 @@ export async function sendCoachMessage(
     })
     .select('*')
     .single();
-  if (error) throw error;
+  if (error) throw new Error(error.message);
   return data;
 }
 
-function requireInstructorMessagingApproval(): void {
-  throw new Error('Instructor-to-player messaging is unavailable. Adult messaging awaits policy approval; existing history is still available.');
-}

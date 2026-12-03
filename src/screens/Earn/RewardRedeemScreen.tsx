@@ -78,7 +78,6 @@ export default function RewardRedeemScreen({ route, navigation }: Props) {
   };
 
   const handleViewOrders = () => {
-    navigation.navigate('Me');
     navigation.navigate('Me', { screen: 'Orders' });
   };
 
@@ -192,7 +191,7 @@ export default function RewardRedeemScreen({ route, navigation }: Props) {
           <View style={styles.line}>
             <Text style={styles.lineLabel}>After redemption</Text>
             <Text style={[styles.lineValue, styles.afterValue]}>
-              {(balance - (product.points_cost ?? 0)).toLocaleString()} pts
+              {Math.max(0, balance - (product.points_cost ?? 0)).toLocaleString()} pts
             </Text>
           </View>
         </View>

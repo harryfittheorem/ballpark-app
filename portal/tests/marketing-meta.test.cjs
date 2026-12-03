@@ -916,10 +916,21 @@ test('marketing roles allow owners, tenant admins, and super admins only', async
   assert.equal(locationGroups(adminRows), null);
 
   const shell = fs.readFileSync(path.resolve(__dirname, '../components/PortalShell.tsx'), 'utf8');
-  const adminNav = shell.slice(shell.indexOf('const ADMIN_NAV'), shell.indexOf('const OWNER_NAV'));
-  const coachNav = shell.slice(shell.indexOf('const COACH_BASE_NAV'), shell.indexOf('const ADMIN_NAV'));
-  assert.match(adminNav, /href: '\/admin\/marketing'/);
+  const coachNav = shell.slice(shell.indexOf('const COACH_BASE_NAV'), shell.indexOf('function buildCoachNav'));
   assert.equal(coachNav.includes('marketing'), false);
+  const legacy = fs.readFileSync(path.resolve(__dirname, '../components/navigation/legacyPortalNavigation.ts'), 'utf8');
+  const grouped = fs.readFileSync(path.resolve(__dirname, '../components/navigation/portalNavigation.ts'), 'utf8');
+  assert.match(legacy, /href: '\/admin\/marketing'/);
+  assert.match(grouped, /page\('Settings', 'Ad account', '\/settings\/ad-account'\)/);
+  const { portalDestinations } = require('../components/navigation/portalNavigation.ts');
+  for (const role of ['owner', 'admin']) {
+    const marketing = portalDestinations(role).filter(item => item.label === 'Marketing');
+    assert.equal(marketing.length, 1);
+    assert.equal(marketing[0].section, 'Reports');
+    assert.equal(marketing[0].href, `/${role}/marketing`);
+  }
+  const marketingContent = fs.readFileSync(path.resolve(__dirname, '../app/owner/marketing/MarketingContent.tsx'), 'utf8');
+  assert.match(marketingContent, /useState<Tab>\('ads'\)/);
   const hq = fs.readFileSync(path.resolve(__dirname, '../components/hq/HQShell.tsx'), 'utf8');
   assert.match(hq, /href: '\/admin\/marketing'/);
   const page = fs.readFileSync(path.resolve(__dirname, '../app/admin/marketing/page.tsx'), 'utf8');

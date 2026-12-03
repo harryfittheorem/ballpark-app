@@ -22,8 +22,6 @@ import {
   BookCheck,
   Activity,
   UserPlus,
-  Shield,
-  HelpCircle,
 } from 'lucide-react-native';
 import { useMemo } from 'react';
 import {
@@ -35,7 +33,6 @@ import {
   View,
 } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
-import * as WebBrowser from 'expo-web-browser';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { deleteAccount } from '@/api/account';
@@ -321,10 +318,10 @@ export default function ProfileScreen({ navigation }: Props) {
                 style={[styles.badge, isEarned ? styles.badgeEarned : styles.badgeLocked]}
                 onPress={() =>
                   Alert.alert(
-                    a.name,
+                    isEarned ? a.name : 'Achievement locked',
                     isEarned
                       ? `${a.description}\n\n+${a.points_bonus} pts`
-                      : `Locked — ${a.description}`,
+                      : `${a.name}: ${a.description}`,
                   )
                 }
               >
@@ -374,6 +371,11 @@ export default function ProfileScreen({ navigation }: Props) {
           onPress={() => navigation.navigate('Orders')}
         />
         <Row
+          icon={Gift}
+          label="My rewards"
+          onPress={() => navigation.navigate('Earn', { screen: 'EarnHome', params: { initialSubTab: 'rewards' } })}
+        />
+        <Row
           icon={Star}
           label="Membership"
           subtitle="Plan details"
@@ -421,25 +423,6 @@ export default function ProfileScreen({ navigation }: Props) {
           }
           onPress={() => navigation.navigate('ConnectHitTrax')}
         />
-        <Row
-          icon={Shield}
-          label="Privacy Policy"
-          onPress={() =>
-            WebBrowser.openBrowserAsync(
-              `${process.env.EXPO_PUBLIC_PORTAL_URL ?? 'https://ballpark-app.replit.app'}/privacy`,
-            )
-          }
-        />
-        <Row
-          icon={HelpCircle}
-          label="Support"
-          onPress={() =>
-            WebBrowser.openBrowserAsync(
-              `${process.env.EXPO_PUBLIC_PORTAL_URL ?? 'https://ballpark-app.replit.app'}/support`,
-            )
-          }
-        />
-
         <TouchableOpacity onPress={handleSignOut} style={styles.signOutBtn}>
           <LogOut size={16} color={colors.gold} />
           <Text style={styles.signOutText}>Sign out</Text>

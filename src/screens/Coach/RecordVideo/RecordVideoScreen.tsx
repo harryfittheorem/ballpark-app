@@ -215,26 +215,11 @@ export default function RecordVideoScreen() {
     setState({ kind: 'idle' });
   }, []);
 
-  if (purpose !== 'drill_assignment') {
-    return (
-      <SafeAreaView style={styles.safe} edges={['bottom']}>
-        <View style={styles.container}>
-          <View style={styles.errorBox}>
-            <Text style={styles.errorTitle}>Instructor messaging unavailable</Text>
-            <Text style={styles.errorMessage}>
-              Instructor-to-player messaging is unavailable. Adult messaging awaits approval. You can still record training videos for drill assignments.
-            </Text>
-          </View>
-        </View>
-      </SafeAreaView>
-    );
-  }
-
   return (
     <SafeAreaView style={styles.safe} edges={['bottom']}>
       <View style={styles.container}>
         {state.kind === 'idle' ? (
-          <IdleView onPick={handlePick} isDrill />
+          <IdleView onPick={handlePick} isDrill={purpose === 'drill_assignment'} />
         ) : state.kind === 'preview' ? (
           <VideoPreview
             asset={state.asset}
@@ -284,7 +269,7 @@ function IdleView({ onPick, isDrill }: { onPick: (source: PickerSource) => void;
       <Text style={styles.subheading}>
         {isDrill
           ? 'Record a training clip or select one from your library for this drill assignment.'
-          : 'Instructor-to-player messaging is unavailable. Adult messaging awaits approval.'}
+          : 'Record a video or choose one from your library to send to this family.'}
       </Text>
 
       <TouchableOpacity

@@ -16,6 +16,7 @@ import { z } from 'zod';
 import { Button, Input, PickerField, type PickerOption } from '@/components/ui';
 import { AGE_GROUPS, type AgeGroup } from '@/constants/kid';
 import { useFamily, useEditKid } from '@/hooks/useFamily';
+import { SPORT_TYPES, type SportType } from '@/screens/Auth/schemas';
 import type { MeStackScreenProps } from '@/navigation/types';
 import { colors, fontFamilies, fontSizes, spacing } from '@/theme';
 import { errorMessage } from '@/utils/error';
@@ -26,6 +27,19 @@ const editKidSchema = z.object({
   ageGroup: z.string().nullable().optional(),
   position: z.string().optional(),
   jerseyNumber: z.string().optional(),
+  birthday: z
+    .string()
+    .optional()
+    .refine(
+      (v) => {
+        if (!v || !v.trim()) return true;
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(v.trim())) return false;
+        const d = new Date(`${v.trim()}T12:00:00`);
+        return !Number.isNaN(d.getTime());
+      },
+      { message: 'Enter date as YYYY-MM-DD (e.g. 2015-04-22)' },
+    ),
+  sportType: z.enum(SPORT_TYPES).nullable().optional(),
 });
 
 type FormValues = z.infer<typeof editKidSchema>;
@@ -33,6 +47,11 @@ type FormValues = z.infer<typeof editKidSchema>;
 const AGE_GROUP_OPTIONS: ReadonlyArray<PickerOption<AgeGroup>> = AGE_GROUPS.map((g) => ({
   value: g,
   label: g,
+}));
+
+const SPORT_TYPE_OPTIONS: ReadonlyArray<PickerOption<SportType>> = SPORT_TYPES.map((s) => ({
+  value: s,
+  label: s,
 }));
 
 type Props = MeStackScreenProps<'EditKid'>;
@@ -54,6 +73,8 @@ export default function EditKidScreen({ route, navigation }: Props) {
       ageGroup: null,
       position: '',
       jerseyNumber: '',
+      birthday: '',
+      sportType: null,
     },
   });
 
@@ -65,6 +86,8 @@ export default function EditKidScreen({ route, navigation }: Props) {
         ageGroup: kid.age_group ?? null,
         position: kid.primary_position ?? '',
         jerseyNumber: kid.jersey_number != null ? String(kid.jersey_number) : '',
+        birthday: kid.birthday ?? '',
+        sportType: (kid.sport_type as SportType | null) ?? null,
       });
     }
   }, [kid, reset]);
@@ -84,6 +107,8 @@ export default function EditKidScreen({ route, navigation }: Props) {
         age_group: values.ageGroup ?? null,
         primary_position: values.position ?? null,
         jersey_number: Number.isNaN(jerseyNum) ? null : jerseyNum,
+        birthday: values.birthday?.trim() || null,
+        sport_type: values.sportType ?? null,
       });
       navigation.goBack();
     } catch (err) {
@@ -149,6 +174,40 @@ export default function EditKidScreen({ route, navigation }: Props) {
                 label="Age group (optional)"
                 options={AGE_GROUP_OPTIONS}
                 value={field.value as AgeGroup | null}
+                onChange={field.onChange}
+                onBlur={field.onBlur}
+                allowClear
+                disabled={submitting}
+                error={fieldState.error?.message}
+              />
+            )}
+          />
+
+          <Controller
+            control={control}
+            name="birthday"
+            render={({ field, fieldState }) => (
+              <Input
+                label="Birthday (optional)"
+                value={field.value ?? ''}
+                onChangeText={field.onChange}
+                onBlur={field.onBlur}
+                placeholder="YYYY-MM-DD"
+                keyboardType="numbers-and-punctuation"
+                maxLength={10}
+                error={fieldState.error?.message}
+              />
+            )}
+          />
+
+          <Controller
+            control={control}
+            name="sportType"
+            render={({ field, fieldState }) => (
+              <PickerField<SportType>
+                label="Sport (optional)"
+                options={SPORT_TYPE_OPTIONS}
+                value={field.value ?? null}
                 onChange={field.onChange}
                 onBlur={field.onBlur}
                 allowClear

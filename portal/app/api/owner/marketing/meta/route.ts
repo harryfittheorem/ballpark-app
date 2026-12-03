@@ -6,7 +6,6 @@ import {
   listAuthorizedLocations,
   listNetworkLocations,
   listTenantLocations,
-  parseAdAccountMap,
   reportingMode,
   type AuthorizedLocation,
 } from '@/lib/marketing/accounts';
@@ -15,6 +14,7 @@ import { coverageWindow, parseIsoDate, windowIncludesOpenDay, yesterdayInTimeZon
 import { FIXTURE_TIMEZONE, fixtureResponse } from '@/lib/marketing/meta/fixtures';
 import { MetaGraphError, graphApiVersion } from '@/lib/marketing/meta/graphClient';
 import { fetchAccountNode, fetchAccountSeries, fetchChildEntities } from '@/lib/marketing/meta/insights';
+import { loadReportingAdAccountMap } from '@/lib/marketing/adAccountLinkStore';
 import { readResponseCache, responseCacheKey, writeResponseCache } from '@/lib/marketing/meta/responseCache';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
@@ -137,7 +137,7 @@ export async function GET(request: Request) {
     }));
   }
 
-  const parsedMap = parseAdAccountMap(process.env.META_AD_ACCOUNT_MAP);
+  const parsedMap = await loadReportingAdAccountMap();
   const accountId = location ? accountForLocation(location.id, parsedMap.map) : null;
   if (parsedMap.error || !location || !accountId) {
     const zone = location?.timezone ?? 'UTC';

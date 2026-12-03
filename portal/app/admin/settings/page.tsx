@@ -16,6 +16,7 @@ import { readAppRole, readTenantId } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import { headers } from "next/headers";
 import { saveFacilityId, toggleCageRental } from "./actions";
+import { LocationAdAccountPanel } from "@/components/marketing/AdAccountSettings";
 import { CopyBookingLink } from "./CopyBookingLink";
 import { FormSubmit } from "@/components/ui/FormSubmit";
 
@@ -161,6 +162,12 @@ export default async function AdminSettingsPage({
           </div>
         </Card>
       )}
+      <Card padding="lg" accent>
+        <CardHeader title="Ad account" />
+        <div className="mt-4">
+          <LocationAdAccountPanel />
+        </div>
+      </Card>
     </StaffPage>
   );
 }
