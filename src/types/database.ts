@@ -3444,6 +3444,48 @@ export type Database = {
           },
         ]
       }
+      marketing_ad_account_links: {
+        Row: {
+          ad_account_id: string
+          ad_account_name: string | null
+          allow_shared: boolean
+          created_at: string
+          id: string
+          linked_by: string | null
+          location_id: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          ad_account_id: string
+          ad_account_name?: string | null
+          allow_shared?: boolean
+          created_at?: string
+          id?: string
+          linked_by?: string | null
+          location_id: string
+          updated_at?: string
+        }
+        Update: {
+          ad_account_id?: string
+          ad_account_name?: string | null
+          allow_shared?: boolean
+          created_at?: string
+          id?: string
+          linked_by?: string | null
+          location_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "marketing_ad_account_links_location_id_fkey"
+            columns: ["location_id"]
+            isOneToOne: true
+            referencedRelation: "locations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       membership_admin_events: {
         Row: {
           created_at: string
@@ -7078,6 +7120,10 @@ export type Database = {
           isOneToOne: true
           isSetofReturn: false
         }
+      }
+      marketing_ad_account_can_manage: {
+        Args: { p_location: string }
+        Returns: boolean
       }
       owns_coaching_athlete: { Args: { p_kid: string }; Returns: boolean }
       pause_membership: {
