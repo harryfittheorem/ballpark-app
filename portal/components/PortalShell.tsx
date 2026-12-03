@@ -23,8 +23,6 @@ import Link from 'next/link';
 import { RouteProgress, startRouteProgress } from './glass/RouteProgress';
 import { FormSubmit } from "@/components/ui/FormSubmit";
 
-'use client';
-
 const SECTOR_ICONS: Record<string, React.ElementType> = {
   Home, Leads: UserRound, Members: Users, Marketing: Megaphone, Reports: BarChart3, Operations: ClipboardList, Settings,
   Network, Analytics: TrendingUp, Revenue: BarChart3, Retention: ShieldCheck, Growth: Rocket, Config: Wrench,
