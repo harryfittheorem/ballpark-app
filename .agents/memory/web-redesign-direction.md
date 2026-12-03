@@ -13,3 +13,9 @@ Themes: dark (default, exact original hex values) and light, chosen by `data-the
 **One loader everywhere:** the client wants only the Training Playbook baseball loader/spinner across the portal ("dont use different loaders... use it everywhere. Be consistent in design"). It now lives in the shared UI kit loader (global classes), and Training imports it from there; don't invent new loader visuals. The navigation test harness can't load CSS modules, so components it imports (e.g. owner UI primitives) must not import training/ui directly. Dashboard widgets must match the mockup closely; the client noticed when they didn't.
 
 **One shell frame:** portal roles and HQ share a single glass frame (rail, drawer, top bar, palette hotkey, progress, optimistic active state). Extend that frame rather than giving an area its own shell. **Why:** the task asked HQ to match the portal shell exactly; forks drift.
+
+**Facility Home excludes network oversight:** Network Overview must not appear under facility Home; franchise/network oversight belongs in a separate workspace.
+
+**Why:** the user explicitly requested its exclusion from Home during the navigation review.
+
+**How to apply:** preserve authorized franchise access separately rather than deleting network features or changing permissions.
