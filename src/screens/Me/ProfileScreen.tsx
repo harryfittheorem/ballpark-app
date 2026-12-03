@@ -321,10 +321,10 @@ export default function ProfileScreen({ navigation }: Props) {
                 style={[styles.badge, isEarned ? styles.badgeEarned : styles.badgeLocked]}
                 onPress={() =>
                   Alert.alert(
-                    a.name,
+                    isEarned ? a.name : 'Achievement locked',
                     isEarned
                       ? `${a.description}\n\n+${a.points_bonus} pts`
-                      : `Locked — ${a.description}`,
+                      : `${a.name}: ${a.description}`,
                   )
                 }
               >
@@ -372,6 +372,11 @@ export default function ProfileScreen({ navigation }: Props) {
           icon={Gift}
           label="Orders"
           onPress={() => navigation.navigate('Orders')}
+        />
+        <Row
+          icon={Gift}
+          label="My rewards"
+          onPress={() => navigation.navigate('Earn', { screen: 'EarnHome', params: { initialSubTab: 'rewards' } })}
         />
         <Row
           icon={Star}
@@ -426,7 +431,7 @@ export default function ProfileScreen({ navigation }: Props) {
           label="Privacy Policy"
           onPress={() =>
             WebBrowser.openBrowserAsync(
-              `${process.env.EXPO_PUBLIC_PORTAL_URL ?? 'https://ballpark-app.replit.app'}/privacy`,
+              `${process.env.EXPO_PUBLIC_PORTAL_URL ?? 'https://ih.fittcoaching.ai'}/privacy`,
             )
           }
         />
@@ -435,7 +440,7 @@ export default function ProfileScreen({ navigation }: Props) {
           label="Support"
           onPress={() =>
             WebBrowser.openBrowserAsync(
-              `${process.env.EXPO_PUBLIC_PORTAL_URL ?? 'https://ballpark-app.replit.app'}/support`,
+              `${process.env.EXPO_PUBLIC_PORTAL_URL ?? 'https://ih.fittcoaching.ai'}/support`,
             )
           }
         />

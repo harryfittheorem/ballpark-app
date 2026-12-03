@@ -26,7 +26,7 @@ export type PrivateLessonNote = {
   recorded_by: string; body: string; created_at: string;
 };
 export type GameInput = {
-  played_on: string; at_bats: number; singles: number; doubles: number;
+  game_date: string; at_bats: number; singles: number; doubles: number;
   triples: number; home_runs: number; strikeouts: number; walks: number;
   rbis: number; notes: string;
 };

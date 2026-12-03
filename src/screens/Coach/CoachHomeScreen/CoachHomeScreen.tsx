@@ -177,11 +177,10 @@ export default function CoachHomeScreen() {
           )}
           <View style={[styles.section, styles.cards]}>
             <CoachActionCard
-              title="Video messaging unavailable"
-              subtitle="Instructor-to-player messaging is unavailable. Adult messaging awaits approval."
+              title="Send video to family"
+              subtitle="Record a video or choose from your library to send."
               icon={Video}
               onPress={() => navigation.navigate('RecordVideo')}
-              disabled
             />
             <CoachActionCard
               title="My Videos"

@@ -63,7 +63,7 @@ function OrderRow({ order }: { order: OrderWithProduct }) {
           order.status === 'fulfilled' && styles.badgeFulfilled,
           isFailed && styles.badgeFailed,
         ]}>
-          <Text style={[styles.badgeText, isFailed && styles.badgeTextFailed]}>
+          <Text style={[styles.badgeText, order.status === 'fulfilled' && styles.badgeTextFulfilled, isFailed && styles.badgeTextFailed]}>
             {statusLabel}
           </Text>
         </View>
@@ -212,6 +212,9 @@ const styles = StyleSheet.create({
   badgeFailed: {
     backgroundColor: colors.dangerBg,
     borderColor: colors.danger,
+  },
+  badgeTextFulfilled: {
+    color: colors.success,
   },
   badgeTextFailed: {
     color: colors.danger,

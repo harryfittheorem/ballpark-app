@@ -22,7 +22,7 @@ const validDate = (value: string) => {
   return !Number.isNaN(date.getTime()) &&
     `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}` === value;
 };
-const fields: Array<{ key: keyof Omit<GameInput, 'played_on' | 'notes'>; label: string }> = [
+const fields: Array<{ key: keyof Omit<GameInput, 'game_date' | 'notes'>; label: string }> = [
   { key: 'at_bats', label: 'At-bats' }, { key: 'singles', label: 'Singles' }, { key: 'doubles', label: 'Doubles' },
   { key: 'triples', label: 'Triples' }, { key: 'home_runs', label: 'Home runs' }, { key: 'strikeouts', label: 'Strikeouts' },
   { key: 'walks', label: 'Walks' }, { key: 'rbis', label: 'RBIs' },
@@ -63,7 +63,7 @@ export default function FamilyCoachingScreen() {
     if (fields.some(({ key }) => !Number.isInteger(values[key]) || values[key] < 0)) return setGameError('Use whole numbers of zero or greater for every stat.');
     const hitCount = values.singles + values.doubles + values.triples + values.home_runs;
     if (hitCount > values.at_bats) return setGameError('Total hits cannot exceed at-bats.');
-    const input: GameInput = { played_on: playedOn, ...values, notes: notes.trim() } as GameInput;
+    const input: GameInput = { game_date: playedOn, ...values, notes: notes.trim() } as GameInput;
     const signature = JSON.stringify([kid.id, input]);
     const requestId = requestRef.current?.signature === signature ? requestRef.current.id : coachingRequestId();
     requestRef.current = { signature, id: requestId };
@@ -113,7 +113,7 @@ export default function FamilyCoachingScreen() {
       <Text style={styles.label}>NOTES</Text><TextInput value={notes} onChangeText={setNotes} editable={!savingGame} maxLength={3000} placeholder="Optional context from the game" placeholderTextColor={colors.textMuted} multiline style={[styles.input, styles.multiline]} accessibilityLabel="Game notes" />
       {!!gameError && <Text accessibilityRole="alert" style={styles.error}>{gameError}</Text>}{!!gameStatus && <Text accessibilityLiveRegion="polite" style={styles.success}>{gameStatus}</Text>}
       <Pressable onPress={() => void submitGame()} disabled={savingGame} style={[styles.primary, savingGame && styles.disabled]} accessibilityRole="button"><Text style={styles.primaryText}>{savingGame ? 'Saving…' : 'Save game stats'}</Text></Pressable>
-      <Text style={styles.section}>Game history</Text>{query.data?.games.length ? query.data.games.map(g => <View key={g.id} style={styles.panel}><View style={styles.row}><Text style={styles.panelTitle}>{g.played_on}</Text><Text style={styles.selfBadge}>SELF-REPORTED</Text></View><Text style={styles.gameLine}>{g.hits} H · {g.at_bats} AB · {g.doubles} 2B · {g.triples} 3B · {g.home_runs} HR</Text><Text style={styles.helper}>K {g.strikeouts} · BB {g.walks} · RBI {g.rbis}</Text>{g.notes ? <Text style={styles.helper}>{g.notes}</Text> : null}</View>) : <Text style={styles.helper}>No games entered yet.</Text>}
+      <Text style={styles.section}>Game history</Text>{query.data?.games.length ? query.data.games.map(g => <View key={g.id} style={styles.panel}><View style={styles.row}><Text style={styles.panelTitle}>{g.game_date}</Text><Text style={styles.selfBadge}>SELF-REPORTED</Text></View><Text style={styles.gameLine}>{g.hits} H · {g.at_bats} AB · {g.doubles} 2B · {g.triples} 3B · {g.home_runs} HR</Text><Text style={styles.helper}>K {g.strikeouts} · BB {g.walks} · RBI {g.rbis}</Text>{g.notes ? <Text style={styles.helper}>{g.notes}</Text> : null}</View>) : <Text style={styles.helper}>No games entered yet.</Text>}
       <Text style={styles.section}>Rate a lesson</Text><Text style={styles.helper}>Ratings and comments are visible to authorized staff. Reporting includes rating averages from numeric scores only; comments are not included. A submitted rating cannot be changed.</Text>
       {(query.data?.lessons ?? []).map(lesson => <LessonCard key={lesson.id} lesson={lesson} draft={drafts[lesson.id]} onChange={patch => setDrafts(prev => {
         const current = prev[lesson.id] ?? { score: 0, comment: '', saving: false, error: '' };
