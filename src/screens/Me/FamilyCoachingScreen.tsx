@@ -87,8 +87,8 @@ export default function FamilyCoachingScreen() {
     setDrafts(prev => ({ ...prev, [lesson.id]: { ...draft, error: '', saving: true } }));
     try {
       await rateLesson(lesson.id, draft.score, draft.comment.trim());
-      setDrafts(prev => ({ ...prev, [lesson.id]: { ...draft, saving: false, error: '' } }));
       await query.refetch();
+      setDrafts(prev => ({ ...prev, [lesson.id]: { ...draft, saving: false, error: '' } }));
     } catch (e) {
       setDrafts(prev => ({ ...prev, [lesson.id]: { ...draft, saving: false, error: `Could not submit rating. Server response: ${errorMessage(e)} Refresh to check whether it was received; ratings cannot be changed.` } }));
       await query.refetch();
