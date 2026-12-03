@@ -6,6 +6,7 @@ import {
   Alert,
   KeyboardAvoidingView,
   Platform,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -15,6 +16,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { signOut } from '@/api/auth';
 import { Button, Input, PickerField, type PickerOption } from '@/components/ui';
+import { ArrowLeft } from 'lucide-react-native';
 import { AGE_GROUPS, type AgeGroup } from '@/constants/kid';
 import { useFamily, useAddKid } from '@/hooks/useFamily';
 import { useSelectedKidStore } from '@/store/selectedKid';
@@ -153,6 +155,12 @@ export default function AddKidScreen() {
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+          {fromMe ? (
+            <Pressable style={styles.backBtn} onPress={() => navigation.goBack()} hitSlop={12}>
+              <ArrowLeft size={20} color={colors.textOnDark} />
+              <Text style={styles.backText}>Back</Text>
+            </Pressable>
+          ) : null}
           <Text style={styles.title}>{fromMe ? 'Add another athlete' : 'Add your kid'}</Text>
           <Text style={styles.subtitle}>
             {fromMe
@@ -308,6 +316,18 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.darkest },
   flex: { flex: 1 },
   container: { padding: spacing['4xl'], paddingBottom: spacing['6xl'] },
+  backBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    marginBottom: spacing['2xl'],
+    alignSelf: 'flex-start',
+  },
+  backText: {
+    color: colors.textOnDark,
+    fontFamily: fontFamilies.interMedium,
+    fontSize: fontSizes.md,
+  },
   title: {
     color: colors.textOnDark,
     fontFamily: fontFamilies.oswaldBold,
