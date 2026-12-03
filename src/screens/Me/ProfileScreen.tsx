@@ -22,8 +22,6 @@ import {
   BookCheck,
   Activity,
   UserPlus,
-  Shield,
-  HelpCircle,
 } from 'lucide-react-native';
 import { useMemo } from 'react';
 import {
@@ -35,7 +33,6 @@ import {
   View,
 } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
-import * as WebBrowser from 'expo-web-browser';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { deleteAccount } from '@/api/account';
@@ -426,25 +423,6 @@ export default function ProfileScreen({ navigation }: Props) {
           }
           onPress={() => navigation.navigate('ConnectHitTrax')}
         />
-        <Row
-          icon={Shield}
-          label="Privacy Policy"
-          onPress={() =>
-            WebBrowser.openBrowserAsync(
-              `${process.env.EXPO_PUBLIC_PORTAL_URL ?? 'https://ih.fittcoaching.ai'}/privacy`,
-            )
-          }
-        />
-        <Row
-          icon={HelpCircle}
-          label="Support"
-          onPress={() =>
-            WebBrowser.openBrowserAsync(
-              `${process.env.EXPO_PUBLIC_PORTAL_URL ?? 'https://ih.fittcoaching.ai'}/support`,
-            )
-          }
-        />
-
         <TouchableOpacity onPress={handleSignOut} style={styles.signOutBtn}>
           <LogOut size={16} color={colors.gold} />
           <Text style={styles.signOutText}>Sign out</Text>

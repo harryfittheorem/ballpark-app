@@ -200,7 +200,7 @@ serve(async (req) => {
       headers: muxHeaders,
       body: JSON.stringify({
         cors_origin: "*",
-        new_asset_settings: { playback_policy: ["public"] },
+        new_asset_settings: { playback_policy: [{ policy: "public" }] },
       }),
       signal: controller.signal,
     });
