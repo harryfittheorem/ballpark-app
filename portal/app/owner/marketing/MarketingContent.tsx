@@ -1,12 +1,14 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { usePathname } from 'next/navigation';
 import { brand, fonts } from '@/lib/ownerBrandTokens';
 import { PageHeader, SectionHeader, OCard, Chip } from '@/components/owner/ui';
 import { Megaphone, Calendar, ExternalLink, BookOpen } from 'lucide-react';
 import { AdsTab } from './AdsTab';
 import { ReportRangePicker } from './ReportRangePicker';
 import { useReportRange } from './useReportRange';
+import { useNavigationSearch, usePortalNavigate } from '@/components/navigation/useNavigationSearch';
 
 type Tab = 'calendar' | 'ads' | 'resources';
 
@@ -93,8 +95,23 @@ function ResourcesTab() {
 }
 
 export function MarketingContent({ preview = false }: { preview?: boolean }) {
-  const [tab, setTab] = useState<Tab>('calendar');
+  const [tab, setTabState] = useState<Tab>('ads');
+  const navigationSearch = useNavigationSearch();
+  const navigate = usePortalNavigate();
+  const pathname = usePathname();
+  useEffect(() => {
+    const value = new URLSearchParams(navigationSearch).get('tab');
+    setTabState(value === 'calendar' || value === 'resources' ? value : 'ads');
+  }, [navigationSearch]);
+  const setTab = (value: Tab) => {
+    setTabState(value);
+    const params = new URLSearchParams(window.location.search);
+    params.set('tab', value);
+    params.delete('nav_section');
+    navigate(`${pathname}?${params}`);
+  };
   const range = useReportRange();
+  const hq = usePathname().startsWith('/admin');
 
   const tabs: Array<{ key: Tab; label: string; icon: React.ReactNode }> = [
     { key: 'calendar', label: 'Calendar', icon: <Calendar size={13} /> },
@@ -130,7 +147,7 @@ export function MarketingContent({ preview = false }: { preview?: boolean }) {
         </div>
 
         {tab === 'calendar' && <CalendarTab />}
-        {tab === 'ads' && <AdsTab preview={preview} rangeId={range.rangeId} customFrom={range.from} customTo={range.to} />}
+        {tab === 'ads' && <AdsTab preview={preview} rangeId={range.rangeId} customFrom={range.from} customTo={range.to} hq={hq} />}
         {tab === 'resources' && <ResourcesTab />}
       </div>
     </div>

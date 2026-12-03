@@ -36,7 +36,7 @@ export function CampRoster({ eventId, locationId, checkInHref }: { eventId: stri
     {error && <p role="alert" style={{ color: '#b91c1c' }}>{error}</p>}
     {!rows && !error && <p role="status">Loading roster…</p>}
     {rows?.length === 0 && <p>No enrolled athletes. Paid camp sales are disabled; there is no manual purchase bypass here.</p>}
-    {rows?.map(row => <div key={row.id} style={{ borderBottom: '1px solid #ddd', padding: '10px 0' }}>
+    {rows?.map(row => <div key={row.id} style={{ borderBottom: '1px solid #3A3836', padding: '10px 0' }}>
       <strong>Day/window {row.day} · {row.name}</strong>
       <p>{new Date(row.startsAt).toLocaleString()} – {new Date(row.endsAt).toLocaleString()}</p>
       <p>{row.attendedAt ? `Checked in: ${new Date(row.attendedAt).toLocaleString()}` : row.status === 'no_show' ? 'No-show recorded' : 'Attendance not recorded'}</p>

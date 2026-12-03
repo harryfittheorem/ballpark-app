@@ -119,8 +119,12 @@ async function resolveInvoiceToPay(
     stripeAccountId,
   );
   if (!subOk) {
-    const msg = (subData.error as { message?: string } | undefined)?.message ?? 'Stripe error';
-    throw new Error(`Failed to look up subscription ${subId}: ${msg}`);
+    const stripeErr = subData.error as { message?: string; code?: string } | undefined;
+    if (stripeErr?.code === 'resource_missing' || stripeErr?.message?.includes('No such subscription')) {
+      throw new Error(`Subscription not found in Stripe. This member may need to re-enroll to create a new billing subscription.`);
+    }
+    const msg = stripeErr?.message ?? 'Stripe error';
+    throw new Error(`Failed to look up subscription: ${msg}`);
   }
   const customerId = subData.customer as string | undefined;
   if (!customerId) {

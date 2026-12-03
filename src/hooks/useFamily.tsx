@@ -149,6 +149,8 @@ type EditKidInput = {
   age_group?: string | null;
   primary_position?: string | null;
   jersey_number?: number | null;
+  birthday?: string | null;
+  sport_type?: string | null;
 };
 
 export function useEditKid() {

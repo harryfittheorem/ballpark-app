@@ -51,6 +51,10 @@ localPort = 5099
 externalPort = 8099
 
 [[ports]]
+localPort = 5100
+externalPort = 6000
+
+[[ports]]
 localPort = 8080
 externalPort = 8080
 
@@ -99,11 +103,18 @@ RESEND_FROM_EMAIL = "noreply@email.fittcoaching.ai"
 PORTAL_TENANT_ID = "00000000-0000-0000-0000-000000000001"
 
 [userenv.production]
-NEXT_PUBLIC_PORTAL_URL = "https://ballpark-app.replit.app"
+NEXT_PUBLIC_PORTAL_URL = "https://ih.fittcoaching.ai"
 EXPO_PUBLIC_PORTAL_URL = "https://ih.fittcoaching.ai"
 
 [userenv.development]
 EXPO_PUBLIC_PORTAL_URL = "https://4799229d-16d5-4596-8bee-aa8967d74d38-00-jk387h4icuwo-ej9sks4f.riker.replit.dev"
+CRM_GOOGLE_CLIENT_ID = "72203888911-c3qu5nndp4r7e4boek15mmvggedug4an.apps.googleusercontent.com"
+CRM_GOOGLE_PROJECT_NUMBER = "72203888911"
+CRM_MODEL_NAME = "claude-sonnet-5-5"
+CRM_MODEL_PROVIDER = "anthropic"
+CRM_MODEL_STAGING_ENABLED = "verification-blocked"
+CRM_META_STAGING_ENABLED = "metadata-only"
+CRM_META_APP_ID = "1028193016939074"
 
 [postMerge]
 path = "scripts/post-merge.sh"
@@ -161,7 +172,7 @@ outputType = "webview"
 
 [[workflows.workflow.tasks]]
 task = "shell.exec"
-args = "cd portal && npm run dev -- -p 5000"
+args = "cd portal && CRM_REHEARSAL_PROFILE=staging npm run dev -- -p 5000"
 waitForPort = 5000
 
 [[workflows.workflow]]
@@ -202,9 +213,9 @@ isValidation = true
 name = "CRM isolated rehearsal"
 author = "agent"
 
-[[workflows.workflow.tasks]]
-task = "shell.exec"
-args = "python scripts/crm-preview.py && python scripts/crm-worker.py"
-
 [workflows.workflow.metadata]
 outputType = "console"
+
+[[workflows.workflow.tasks]]
+task = "shell.exec"
+args = "CRM_REHEARSAL_PROFILE=staging python scripts/crm-preview.py && CRM_REHEARSAL_PROFILE=staging python scripts/crm-worker.py"

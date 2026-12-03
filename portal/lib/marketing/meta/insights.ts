@@ -281,7 +281,7 @@ function insightQuery(level: string, from: string, to: string, extra: Record<str
     fields: INSIGHT_FIELDS,
     time_range: JSON.stringify({ since: from, until: to }),
     action_attribution_windows: JSON.stringify([...ATTRIBUTION_WINDOWS]),
-    limit: '100',
+    limit: '500',
     ...extra,
   };
 }
@@ -294,7 +294,7 @@ async function readInsights(accountId: string, params: Record<string, string>, o
 /** The ad account node is one object, not a paged insights `data` array. */
 export async function fetchAccountNode(accountId: string, options?: GraphClientOptions): Promise<AccountProfile> {
   const url = buildGraphUrl(accountId, { fields: 'timezone_name,currency,name' });
-  const response = await metaGraphFetch(url, { method: 'GET' }, options);
+  const response = await metaGraphFetch(url, { method: 'GET' }, { ...options, call: 'insights' });
   const body = await response.json() as { timezone_name?: string; currency?: string; name?: string; error?: { code?: number } };
   if (body.error) {
     throw new MetaGraphError('Meta ad account could not be read', {
@@ -365,6 +365,7 @@ export async function fetchAccountSeries(
   options?: GraphClientOptions,
 ): Promise<AccountSeries> {
   const [dailyPage, aggregatePage, campaignPage] = await Promise.all([
+    // About 400 account-days over 13 months. The shared limit of 500 returns them in one page; further pages are still followed.
     readInsights(accountId, insightQuery('account', from, to, { time_increment: '1' }), options),
     readInsights(accountId, insightQuery('account', from, to), options),
     readInsights(accountId, insightQuery('campaign', from, to, { time_increment: '1' }), options),
@@ -399,6 +400,89 @@ export async function fetchAccountSeries(
     currency: report.currency,
     incomplete: report.incomplete || campaignPage.incomplete,
   };
+}
+
+export interface AdDailyRow {
+  date: string;
+  id: string;
+  name: string;
+  spend_minor: number | null;
+  impressions: number | null;
+  inline_link_clicks: number | null;
+  leads: number | null;
+}
+
+/**
+ * Ad insights stay small: no reach, no frequency, no entity fields beyond the ad.
+ * Lead actions are selected in extractLeads. An action_type filter on the request
+ * would drop ads that spent and recorded zero leads, so it is not sent.
+ */
+const AD_INSIGHT_FIELDS = [
+  'ad_id',
+  'ad_name',
+  'spend',
+  'impressions',
+  'inline_link_clicks',
+  'actions',
+  'account_currency',
+  'date_start',
+  'date_stop',
+].join(',');
+
+function adInsightQuery(from: string, to: string, daily: boolean): Record<string, string> {
+  const params: Record<string, string> = {
+    level: 'ad',
+    fields: AD_INSIGHT_FIELDS,
+    time_range: JSON.stringify({ since: from, until: to }),
+    action_attribution_windows: JSON.stringify([...ATTRIBUTION_WINDOWS]),
+    limit: '500',
+  };
+  if (daily) params.time_increment = '1';
+  return params;
+}
+
+function toAdRows(rows: RawInsight[], requireDate: boolean): { rows: AdDailyRow[]; currency: string | null } {
+  const parsed = rows.map((row) => parseInsightRow(row, 'ad'));
+  return {
+    currency: unifyCurrency(parsed.map((row) => row.currency)),
+    rows: parsed.flatMap((row) => {
+      if (!row.entity_id) return [];
+      if (requireDate && !row.date) return [];
+      return [{
+        date: row.date ?? '',
+        id: row.entity_id,
+        name: row.entity_name?.trim() || 'Untitled',
+        spend_minor: row.spend_minor,
+        impressions: row.impressions,
+        inline_link_clicks: row.inline_link_clicks,
+        leads: row.leads,
+      }];
+    }),
+  };
+}
+
+/** Daily ad rows for the last 90 days. Pages of 500 until the cursor is gone. */
+export async function fetchAdDaily(
+  accountId: string,
+  from: string,
+  to: string,
+  options?: GraphClientOptions,
+): Promise<{ rows: AdDailyRow[]; incomplete: boolean; currency: string | null }> {
+  const page = await readInsights(accountId, adInsightQuery(from, to, true), { call: 'insights', ...options });
+  const shaped = toAdRows(page.rows, true);
+  return { rows: shaped.rows, incomplete: page.incomplete, currency: shaped.currency };
+}
+
+/** One total per ad for an exact range. No time_increment, so the row count is the ad count. */
+export async function fetchAdAggregate(
+  accountId: string,
+  from: string,
+  to: string,
+  options?: GraphClientOptions,
+): Promise<{ rows: AdDailyRow[]; incomplete: boolean; currency: string | null }> {
+  const page = await readInsights(accountId, adInsightQuery(from, to, false), { call: 'insights', ...options });
+  const shaped = toAdRows(page.rows, false);
+  return { rows: shaped.rows, incomplete: page.incomplete, currency: shaped.currency };
 }
 
 export async function fetchChildEntities(

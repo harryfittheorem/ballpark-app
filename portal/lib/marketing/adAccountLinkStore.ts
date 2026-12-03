@@ -2,6 +2,7 @@ import 'server-only';
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { readAppRole, readTenantId } from '@/lib/auth';
+import { marketingRole } from '@/lib/marketing/access';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { parseAdAccountMap, type AdAccountMap } from './accounts';
@@ -63,10 +64,8 @@ export async function requireMarketingActor(): Promise<
   const { data: { user } } = await userClient.auth.getUser();
   const { data: { session } } = await userClient.auth.getSession();
   if (!user || !session) return { ok: false, status: 401, error: 'Sign in required' };
-  const role = readAppRole(session);
-  if (role !== 'owner' && role !== 'admin' && role !== 'super_admin') {
-    return { ok: false, status: 403, error: 'Location access required' };
-  }
+  const role = marketingRole(readAppRole(session), user.app_metadata?.app_role);
+  if (!role) return { ok: false, status: 403, error: 'Location access required' };
   let service: SupabaseClient;
   try {
     service = createServiceClient();

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { OButton } from '@/components/owner/ui';
+import { brand } from '@/lib/ownerBrandTokens';
 import { getSchedulingOptions } from './actions';
 import { fetchCapacityOverrides, saveCapacityOverride, removeCapacityOverride } from './capacityOverrideActions';
 
@@ -79,21 +80,21 @@ export function CapacityOverrides({ onClose, onChanged }: { onClose: () => void;
   };
 
   const normal = options?.capacities.find(c => c.location_id === location);
-  const field = { display: 'block', width: '100%', padding: 9, marginTop: 5, marginBottom: 14, border: '1px solid #bbb', borderRadius: 6 };
-  return <div style={{ padding: 24 }}>
-    <h2 style={{ fontSize: 20, marginBottom: 12 }}>Dated capacity override</h2>
-    <p style={{ fontSize: 13, marginBottom: 16 }}>Change the lesson or rental limit for one dated window at one location.
+  const field = { display: 'block', width: '100%', padding: 9, marginTop: 5, marginBottom: 14, border: `1px solid ${brand.border}`, borderRadius: 6, background: brand.surfaceAlt, color: brand.text };
+  return <div style={{ padding: 24, color: brand.text }}>
+    <h2 style={{ fontSize: 20, marginBottom: 12, color: brand.text }}>Dated capacity override</h2>
+    <p style={{ fontSize: 13, marginBottom: 16, color: brand.textMuted }}>Change the lesson or rental limit for one dated window at one location.
       This affects all bookings of that category in the window, not just one athlete.
       It does not change normal limits or other recurring dates, and cannot bypass cage conflicts.</p>
-    {error && <p role="alert" style={{ color: '#b91c1c', marginBottom: 12 }}>{error}</p>}
-    {message && <p role="status" style={{ marginBottom: 12 }}>{message}</p>}
+    {error && <p role="alert" style={{ color: '#f87171', marginBottom: 12 }}>{error}</p>}
+    {message && <p role="status" style={{ color: brand.textMuted, marginBottom: 12 }}>{message}</p>}
     {!options ? <p>{error ? 'Settings unavailable.' : 'Loading locations…'}</p> : <>
       <label>Location<select required disabled={busy || !!editing} style={field} value={location}
         onChange={e => { setWindows(null); setLocation(e.target.value); reset(); setError(''); setMessage(''); }}>
         <option value="">Select location</option>
         {options.locations.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
       </select></label>
-      <p style={{ fontSize: 13, marginBottom: 14 }}>Normal lesson limit: {normal?.lesson_capacity ?? 'not configured'} · Normal rental limit: {normal?.rental_capacity ?? 'not configured'}</p>
+      <p style={{ fontSize: 13, marginBottom: 14, color: brand.textMuted }}>Normal lesson limit: {normal?.lesson_capacity ?? 'not configured'} · Normal rental limit: {normal?.rental_capacity ?? 'not configured'}</p>
       {options.canConfigureOverrides ? <form onSubmit={save}>
         <label>Category<select style={field} value={category} disabled={busy || !!editing}
           onChange={e => setCategory(e.target.value as 'lesson' | 'rental')}>
@@ -103,7 +104,7 @@ export function CapacityOverrides({ onClose, onChanged }: { onClose: () => void;
         <label>Window end (device timezone)<input required type="datetime-local" style={field} disabled={busy || !!editing} value={end} onChange={e => setEnd(e.target.value)} /></label>
         <label>Simultaneous bookings<input required type="number" min="1" max="2147483647" step="1" style={field} disabled={busy} value={capacity} onChange={e => setCapacity(e.target.value)} /></label>
         <label>Reason<textarea required maxLength={2000} style={field} disabled={busy} value={reason} onChange={e => setReason(e.target.value)} /></label>
-        <p style={{ fontSize: 12, marginBottom: 12 }}>Overlapping overrides are rejected. Reducing or removing a limit below existing reservations is rejected without changing any bookings.</p>
+        <p style={{ fontSize: 12, marginBottom: 12, color: brand.textMuted }}>Overlapping overrides are rejected. Reducing or removing a limit below existing reservations is rejected without changing any bookings.</p>
         <OButton type="submit" variant="gold" disabled={busy || !location}>{busy ? 'Saving…' : editing ? 'Update window' : 'Save window'}</OButton>
         {editing && <OButton disabled={busy} onClick={reset}>Cancel edit</OButton>}
       </form> : <p>Only owners and assigned location admins can change these windows.</p>}
@@ -111,7 +112,7 @@ export function CapacityOverrides({ onClose, onChanged }: { onClose: () => void;
       {windows && <>
         <h3 style={{ marginTop: 20 }}>Upcoming active windows (first 100)</h3>
         {windows.overrides.length === 0 && <p>No upcoming overrides at this location.</p>}
-        {windows.overrides.map(row => <div key={row.id} style={{ borderBottom: '1px solid #ddd', padding: '12px 0' }}>
+        {windows.overrides.map(row => <div key={row.id} style={{ borderBottom: `1px solid ${brand.border}`, padding: '12px 0' }}>
           <p>{row.category === 'rental' ? 'Rentals' : 'Lessons'} · {new Date(row.starts_at).toLocaleString()} – {new Date(row.ends_at).toLocaleString()} · Limit {row.capacity}</p>
           <p>{row.reason}</p>
           {options.canConfigureOverrides && <>

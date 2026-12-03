@@ -3,7 +3,7 @@ import type { CRMCommand } from './types';
 import { localExecute, localSnapshot, localSQL } from './local';
 import { controlledInquiryModel, runAssistant } from './engine';
 
-export type CRMContext = { preview: boolean; userId: string; role: string; tenantId: string; locations: { id: string; name: string }[]; client?: SupabaseClient };
+export type CRMContext = { preview: boolean; staging?: boolean; userId: string; role: string; tenantId: string; locations: { id: string; name: string }[]; client?: SupabaseClient };
 export function makeCRMHandlers(resolve: (req: Request) => Promise<CRMContext>) {
   async function handle(req: Request, write: boolean) {
     let authorized: CRMContext | undefined;
@@ -32,8 +32,18 @@ export function makeCRMHandlers(resolve: (req: Request) => Promise<CRMContext>) 
         } else if (command?.kind === 'assist') {
           const current = await localSnapshot(location, ctx);
           if (!command.thread_id) throw new Error('Conversation required');
-          state = await runAssistant(current, command.thread_id, command.key, controlledInquiryModel,
-            c => localExecute(location, c, ctx));
+          const { configuredStagingModel } = await import('./model');
+          const { suiteRPC } = await import('./suite');
+          const preserve = current.threads.find(t => t.id === command.thread_id)?.sms_draft;
+          // A real model is opt-in and only receives the isolated synthetic DB.
+          const model = ctx.staging ? configuredStagingModel : controlledInquiryModel;
+          state = await runAssistant(current, command.thread_id, command.key, model, async c => {
+            if (c.kind === 'save_sms' && preserve) {
+              await suiteRPC(ctx, location, { kind:'assistant_suggest', key:c.key, thread_id:c.thread_id, text:c.text });
+              return localSnapshot(location,ctx);
+            }
+            return localExecute(location,c,ctx);
+          });
         } else if (command?.kind === 'reevaluate') {
           const { assertUUID } = await import('./local');
           await localSQL(`SELECT crm_reevaluate('${location}',${command.task_id ? `'${assertUUID(command.task_id)}'` : 'NULL'});`,ctx);
@@ -53,7 +63,7 @@ export function makeCRMHandlers(resolve: (req: Request) => Promise<CRMContext>) 
         if (error) throw new Error(error.message.includes('does not exist') || error.code === 'PGRST202' ? 'CRM migration is not applied. Use the isolated rehearsal; no shared database changes were made.' : error.message);
         state = data;
       }
-      return Response.json({ state, locations: ctx.locations, location_id: location }, { headers: { 'Cache-Control': 'no-store' } });
+      return Response.json({ state, locations: ctx.locations, location_id: location, actor_id: ctx.userId }, { headers: { 'Cache-Control': 'no-store' } });
     } catch (error) {
       // psql stderr may include SQL. Return only the PostgreSQL message.
       const message = error instanceof Error ? error.message : 'CRM request failed';

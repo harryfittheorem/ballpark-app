@@ -20,6 +20,8 @@ const allowedOrigins = [
 const isDev = process.env.NODE_ENV !== 'production';
 
 const nextConfig: NextConfig = {
+  // OAuth authorization codes/state must never appear in development request logs.
+  logging: { incomingRequests: { ignore: [/\/api\/crm\/gmail\/callback(?:\?|$)/] } },
   eslint: { ignoreDuringBuilds: true },
   typescript: { ignoreBuildErrors: false },
   // Post-merge builds must not replace files used by the running dev server.

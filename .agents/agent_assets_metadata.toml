@@ -340,3 +340,115 @@ mtime_ms = 1795297678261
 storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/db114817-2220-4851-824d-85223ace5a9c/161afffb-fc7d-460b-8b26-cf4e2fbb19b4"
 storage_version_token = "1795297679218002"
 content_type = "text/html"
+
+[[outputs]]
+id = "M6otQbVgR3VVB0j146IhS"
+uri = "file://generated-artifacts/frisco-pilot-verification.html"
+type = "html"
+title = "Frisco pilot — updated access and sender findings"
+description = "Verified the nominated login, identified its missing Frisco grant, and recorded Twilio lookup authorization failure and sender setup instructions."
+logical_id = "2ded568b-0430-4493-b571-02f0c98b97c5"
+content_hash = "sha256:8d60c0c69476bd43a63aca881471f47961ba05f7a0dc99b77eaabf3502550fba"
+size = 8372
+mtime_ms = 1795657378526
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/2ded568b-0430-4493-b571-02f0c98b97c5/8f571647-ffa2-4c15-aaaa-36c662b58d1c"
+storage_version_token = "1795657400207285"
+content_type = "text/html"
+
+[[outputs]]
+id = "EipJ1BqIsHFr0lgJfmDmh"
+uri = "file://docs/crm-design/overnight-implementation.md"
+type = "text"
+title = "Updated CRM staging handoff"
+description = "Includes the merged portal’s passing typecheck, lint and production build, remaining regression failures and real-provider acceptance checklist."
+logical_id = "d5c6612a-b0ce-41bd-939c-450a9199c9e8"
+content_hash = "sha256:32111e231850c8b95f9d2d07befd4e51459d144da2901666391d6503fcd6cd13"
+size = 24527
+mtime_ms = 1795666082002
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/d5c6612a-b0ce-41bd-939c-450a9199c9e8/d9760d13-c785-4234-bae8-17a875c24505"
+storage_version_token = "1795666098585653"
+content_type = "text/markdown"
+
+[[outputs]]
+id = "N3NxcM52DUSPuQOaypcpH"
+uri = "file://generated-artifacts/crm-rollout/manager-1440-journeys.png"
+type = "image"
+title = "CRM desktop staging evidence"
+description = "Authenticated 1440×900 synthetic manager workspace; no provider activation."
+logical_id = "b77e2e63-294d-46f6-bff0-b31f062f4d9b"
+content_hash = "sha256:21275928ab9be373cd51cff2a56109b73ae0e79c576253d20e1826e55bf29537"
+size = 268018
+mtime_ms = 1795664210695
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/b77e2e63-294d-46f6-bff0-b31f062f4d9b/b18f81b9-9ea7-4d80-b7d2-0b3bcef391a0"
+storage_version_token = "1795666099452029"
+content_type = "image/png"
+
+[[outputs]]
+id = "Ke78kQRTGEgytzz1lxbdj"
+uri = "file://generated-artifacts/crm-rollout/narrow-390-context-fixed.png"
+type = "image"
+title = "CRM mobile staging evidence"
+description = "Authenticated 390×844 synthetic context with verified keyboard focus and 44px controls."
+logical_id = "5f494e23-1b07-4310-b01e-20056f1ef91b"
+content_hash = "sha256:d30d19228a48dec2c09fb5e4a41e698ef7716bc9c1569c52d83ac63b682bdb6d"
+size = 89945
+mtime_ms = 1795664557312
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/5f494e23-1b07-4310-b01e-20056f1ef91b/7faf7e09-36d9-48a1-98db-93e0d16c3790"
+storage_version_token = "1795666100143817"
+content_type = "image/png"
+
+[[outputs]]
+id = "o_JuN5BfAr-I88wHHIoOe"
+uri = "file://generated-artifacts/crm-release/lead-calendars-release-review.html"
+type = "html"
+title = "Lead calendars and CRM release review"
+description = "Calendar implementation, acceptance matrix, 135 automated test results, browser evidence, fixes and remaining provider release blockers. No merge or publishing performed."
+logical_id = "7ec48cac-9f13-4fec-93b0-fd6b2c6274d6"
+content_hash = "sha256:cd8a00678f98026f42c860cad23225ddd9079fe90c7a8d566e9166368c228742"
+size = 23961
+mtime_ms = 1795984830646
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/7ec48cac-9f13-4fec-93b0-fd6b2c6274d6/0061ade5-aa4d-4a13-b76c-675e7183361e"
+storage_version_token = "1795984831395068"
+content_type = "text/html"
+
+[[outputs]]
+id = "OFs6cpLDH7iK3Ih45DRKS"
+uri = "file://generated-artifacts/crm-release/staff-only-provider-test-scope.html"
+type = "html"
+title = "Staff-only provider test scope"
+description = "Three separately approved phases, exact safety boundaries, accepted checks that need no repeat, and the corrected CRM release report."
+logical_id = "11f21e80-88ca-4a96-af1b-edc1bd492d4b"
+content_hash = "sha256:3b0e3839b17b933eacbd0d3ed3651c52d5cadc2f10876ca6176614443e51a4fb"
+size = 34987
+mtime_ms = 1795985295227
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/11f21e80-88ca-4a96-af1b-edc1bd492d4b/9c0c1d5c-acef-42df-b5f9-f82ee8f2fcab"
+storage_version_token = "1795985295841875"
+content_type = "text/html"
+
+[[outputs]]
+id = "FXl9_t-AwfuL2ml8TyOpA"
+uri = "file://generated-artifacts/crm-release/provider-preflight-review.html"
+type = "html"
+title = "Read-only provider preflight results"
+description = "Current staging setup, active-pilot stopping guard, held-message counts, distinct saved channel policies and remaining acceptance gaps. No provider requests or settings changes were made."
+logical_id = "56c98bff-d237-4860-846f-5fbe22f6a537"
+content_hash = "sha256:2c4d91e7ed830c46a61f9f8de92eb486b28147a6c2c305f4b9a3ff2b84521568"
+size = 42744
+mtime_ms = 1795985972664
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/56c98bff-d237-4860-846f-5fbe22f6a537/0f649483-af94-4e5c-80e3-6720c795abe0"
+storage_version_token = "1795985973405894"
+content_type = "text/html"
+
+[[outputs]]
+id = "Cn7sk925yD2ZM2gfHXKEO"
+uri = "file://generated-artifacts/crm-release/provider-preflight-final.html"
+type = "html"
+title = "Completed read-only preflight — final findings"
+description = "Two read-only Twilio checks passed; callback compatibility, Gmail refresh and Meta access remain unresolved. Existing pilot, routes, grants and messages were preserved."
+logical_id = "e740c06c-dc5d-4cb1-aed7-a70857a23836"
+content_hash = "sha256:74a212bfde7ddc0a231be2d7ef28565c231c4f2f796ac4fb96013217354775f4"
+size = 43909
+mtime_ms = 1795986118653
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/e740c06c-dc5d-4cb1-aed7-a70857a23836/931ed3d9-de86-4f18-a917-44737e154d36"
+storage_version_token = "1795986118973568"
+content_type = "text/html"

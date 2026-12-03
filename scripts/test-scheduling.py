@@ -16,6 +16,7 @@ from scheduling_resource_tests import run_resource_tests
 from scheduling_friend_rental_tests import run_friend_rental_tests
 from scheduling_camp_tests import run_camp_tests
 from scheduling_waitlist_tests import run_waitlist_tests
+from scheduling_lead_calendar_tests import run_lead_calendar_tests
 
 ROOT = Path(__file__).resolve().parents[1]
 TENANT = '10000000-0000-0000-0000-000000000001'
@@ -355,6 +356,7 @@ def main():
             run_friend_rental_tests(sql, TENANT, LOCATION, KID)
             run_camp_tests(sql, create, TENANT, LOCATION, KID, USER)
             run_waitlist_tests(sql, create, TENANT, LOCATION, KID)
+            run_lead_calendar_tests(sql, TENANT, LOCATION, KID, COACH)
             print('PASS: migrations, persisted roster, scope, capacity race, manual configuration permissions/audit/reduction, walk-in permissions/roster/replay/race/resources/credit rollback, replay race, resources, credits, actual instructor, correction audit, undo, recurring isolation/replay/race/atomic rollback')
         finally:
             subprocess.run(['pg_ctl', '-D', str(cluster), '-m', 'immediate', 'stop'], check=True, stdout=subprocess.DEVNULL)

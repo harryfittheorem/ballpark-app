@@ -17,6 +17,9 @@ export async function middleware(request: NextRequest) {
   if (path.startsWith("/book")) {
     return NextResponse.next();
   }
+  if (path === "/api/crm/lead-booking") {
+    return NextResponse.next();
+  }
 
   // /platform/setup is the one-time bootstrap page — intentionally accessible
   // without authentication. The page itself (and its API route) enforce the

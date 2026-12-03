@@ -1,4 +1,4 @@
+import { Suspense } from 'react';
 import TrainingApp from '@/components/training/TrainingApp';
-export default async function TrainingCoursePage({params}:{params:Promise<{id:string}>}) {
-  return <TrainingApp courseId={(await params).id} />;
-}
+import TrainingLoading from '../../loading';
+export default function TrainingCoursePage() {return <Suspense fallback={<TrainingLoading/>}><TrainingApp /></Suspense>;}

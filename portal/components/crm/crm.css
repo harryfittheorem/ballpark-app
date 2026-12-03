@@ -125,6 +125,7 @@
 .crm-loading { min-height:180px; border-radius:14px; background:linear-gradient(90deg,#22211f 25%,#2b2925 40%,#22211f 60%); background-size:300% 100%; animation:crm-shimmer 1.5s ease infinite; }
 @keyframes crm-shimmer { to { background-position:-150% 0; } }
 .crm-mobile-back { display:none; }
+.crm-context input,.crm-context select { min-height:44px; }
 .crm-context-toggle,.crm-context-back { display:none; }
 @media(max-width:1050px) {
  .crm-context-toggle,.crm-context-back { display:inline-flex;align-items:center; }

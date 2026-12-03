@@ -6,8 +6,8 @@ export const dynamic = 'force-dynamic';
 
 export default async function CheckInPage() {
   const { tenantId } = await schedulingActor();
-  const start = new Date(); start.setHours(0, 0, 0, 0);
-  const end = new Date(start); end.setDate(end.getDate() + 1);
+  const start = new Date(); start.setUTCHours(0, 0, 0, 0);
+  const end = new Date(); end.setUTCDate(end.getUTCDate() + 1); end.setUTCHours(12, 0, 0, 0);
   const [bookings, waitlistCounts] = await Promise.all([
     fetchCheckInRoster(start.toISOString(), end.toISOString()),
     fetchCheckInWaitlistCounts(start.toISOString(), end.toISOString()),

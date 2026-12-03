@@ -61,8 +61,12 @@ function churnRisk(daysSinceLastSession: number): 'low' | 'medium' | 'high' {
   return 'low';
 }
 
-function engagementScore(daysSinceLastSession: number): number {
-  return Math.max(0, Math.min(100, 100 - daysSinceLastSession * 4));
+function engagementScore(daysSinceLastSession: number, daysSinceAppOpen: number | null, daysSinceReeval: number): number {
+  const recency   = Math.max(0, 40 - daysSinceLastSession * 2.5);
+  const frequency = daysSinceLastSession < 7 ? 30 : daysSinceLastSession < 14 ? 20 : daysSinceLastSession < 30 ? 10 : 0;
+  const app       = daysSinceAppOpen === null ? 10 : daysSinceAppOpen < 7 ? 20 : daysSinceAppOpen < 14 ? 15 : daysSinceAppOpen < 30 ? 5 : 0;
+  const reeval    = daysSinceReeval <= 30 ? 10 : daysSinceReeval <= 60 ? 5 : 0;
+  return Math.round(Math.min(100, recency + frequency + app + reeval));
 }
 
 function nextChargeLabel(anchorDay: number | null, status: string): string {
@@ -116,6 +120,9 @@ export type OwnerMember = {
   cancelRequestedAt?: string | null;
   cancelEffectiveAt?: string | null;
   competitionLevel?: 'Rec' | 'Travel' | 'Both' | null;
+  noReeval?: boolean;
+  daysSinceReeval?: number | null;
+  lastReevalDate?: string | null;
 };
 
 export type OwnerCoach = {
@@ -376,7 +383,7 @@ export async function getOwnerMembers(supabase: SupabaseClient, tenantId: string
       cancel_requested_at,
       cancel_effective_at,
       kids!inner(first_name, last_name, age_group, competition_level),
-      families!inner(parent_first_name, parent_last_name, parent_email, parent_phone, card_last4, card_brand, card_exp_month, card_exp_year)
+      families!inner(parent_first_name, parent_last_name, parent_email, parent_phone, card_last4, card_brand, card_exp_month, card_exp_year, last_active_at)
     `)
     .eq('tenant_id', tenantId)
     .order('started_at', { ascending: false });
@@ -389,7 +396,7 @@ export async function getOwnerMembers(supabase: SupabaseClient, tenantId: string
   const kidIds = [...new Set(rows.map(r => r.kid_id))];
   const membershipIds = rows.map(r => r.id);
 
-  const [{ data: bookings }, { data: payments }, { data: recentFailed }, { data: recentMeasurements }] = await Promise.all([
+  const [{ data: bookings }, { data: payments }, { data: recentFailed }, { data: recentMeasurements }, { data: reviewData }] = await Promise.all([
     supabase
       .from('bookings')
       .select('kid_id, scheduled_start')
@@ -416,6 +423,11 @@ export async function getOwnerMembers(supabase: SupabaseClient, tenantId: string
       .eq('tenant_id', tenantId)
       .in('kid_id', kidIds)
       .order('recorded_on', { ascending: false }),
+    supabase
+      .from('kid_review_tracking')
+      .select('kid_id, review_left')
+      .eq('tenant_id', tenantId)
+      .in('kid_id', kidIds),
   ]);
 
   const lastBookingByKid: Record<string, string> = {};
@@ -442,6 +454,11 @@ export async function getOwnerMembers(supabase: SupabaseClient, tenantId: string
     if (!lastReevalByKid[m.kid_id]) lastReevalByKid[m.kid_id] = m.recorded_on;
   }
 
+  const reviewLeftByKid: Record<string, boolean> = {};
+  for (const rv of (reviewData ?? []) as { kid_id: string; review_left: boolean }[]) {
+    reviewLeftByKid[rv.kid_id] = rv.review_left;
+  }
+
   return rows.map(r => {
     const kid = r.kids as unknown as { first_name: string; last_name: string | null; age_group: string | null; competition_level: string | null };
     const fam = r.families as unknown as {
@@ -453,6 +470,7 @@ export async function getOwnerMembers(supabase: SupabaseClient, tenantId: string
       card_brand: string | null;
       card_exp_month: number | null;
       card_exp_year: number | null;
+      last_active_at: string | null;
     };
     const lastTs = lastBookingByKid[r.kid_id] ?? null;
     const days = daysSince(lastTs);
@@ -461,12 +479,17 @@ export async function getOwnerMembers(supabase: SupabaseClient, tenantId: string
     const lastReevalDate = lastReevalByKid[r.kid_id] ?? null;
     const daysSinceReeval = daysSince(lastReevalDate);
     const noReeval = daysSinceReeval > 30;
+    const reviewLeft = reviewLeftByKid[r.kid_id] ?? false;
+    const daysSinceAppOpen = daysSince(fam.last_active_at);
+    const appInactive = fam.last_active_at !== null && daysSinceAppOpen > 14;
 
     const sessionRisk = churnRisk(days);
-    // Escalate to high if: payment failed, account is paused, or no re-eval in 30+ days
+    // Escalate to high if: payment failed or paused; medium if no re-eval in 30d, no Google review, or app inactive 14d
     const risk: 'low' | 'medium' | 'high' =
       (hasFailedPayment || isPaused) && sessionRisk !== 'high' ? 'high'
       : (noReeval && sessionRisk === 'low') ? 'medium'
+      : (!reviewLeft && sessionRisk === 'low') ? 'medium'
+      : (appInactive && sessionRisk === 'low') ? 'medium'
       : sessionRisk;
 
     const planType = r.plan_type as 'eft' | 'otc';
@@ -483,6 +506,8 @@ export async function getOwnerMembers(supabase: SupabaseClient, tenantId: string
       }
       if (isPaused) parts.push('Account is paused');
       if (noReeval) parts.push(`No re-evaluation in ${daysSinceReeval} days`);
+      if (!reviewLeft) parts.push('No Google review left');
+      if (appInactive) parts.push(`App not opened in ${daysSinceAppOpen} day${daysSinceAppOpen !== 1 ? 's' : ''}`);
       if (parts.length > 0) {
         riskReason = parts.join(' · ') + (risk === 'high' ? '. Call within 48 hours.' : '. Send an engagement message.');
       }
@@ -499,7 +524,7 @@ export async function getOwnerMembers(supabase: SupabaseClient, tenantId: string
       program: r.plan_name,
       planType,
       status: memberStatus,
-      engagementScore: engagementScore(days),
+      engagementScore: engagementScore(days, daysSinceAppOpen > 9998 ? null : daysSinceAppOpen, daysSinceReeval),
       churnRisk: risk,
       lastSession: relativeTime(lastTs),
       nextCharge: nextChargeLabel(r.billing_anchor_day, r.status),
@@ -519,6 +544,9 @@ export async function getOwnerMembers(supabase: SupabaseClient, tenantId: string
       competitionLevel: (kid.competition_level as 'Rec' | 'Travel' | 'Both' | null) ?? null,
       cancelRequestedAt: (r as unknown as { cancel_requested_at?: string | null }).cancel_requested_at ?? null,
       cancelEffectiveAt: (r as unknown as { cancel_effective_at?: string | null }).cancel_effective_at ?? null,
+      noReeval,
+      daysSinceReeval: daysSinceReeval < 9999 ? daysSinceReeval : null,
+      lastReevalDate,
     };
   });
 }
@@ -741,20 +769,18 @@ export async function getFailedPayments(supabase: SupabaseClient, tenantId: stri
   const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 
   // ── Membership payment failures (recurring billing) ───────────────────────
+  // Service client bypasses RLS; tenant_id on payment_events is sufficient isolation.
   const { data: membershipFailures, error: membershipError } = await supabase
     .from('payment_events')
     .select(`
       id, amount_cents, error_code, created_at,
       membership_id,
-      memberships!inner(plan_name, status, payment_failure_count, payment_paused_reason, kid_id, family_id,
-        kids!inner(first_name, last_name, families!inner(tenant_id)),
+      memberships!inner(plan_name, status, kid_id, family_id,
+        kids!inner(first_name, last_name),
         families!inner(parent_first_name, parent_last_name)
       )
     `)
     .eq('tenant_id', tenantId)
-    .eq('memberships.tenant_id', tenantId)
-    .eq('memberships.kids.families.tenant_id', tenantId)
-    .eq('memberships.families.tenant_id', tenantId)
     .eq('status', 'failed')
     .order('created_at', { ascending: false });
 
@@ -800,18 +826,18 @@ export async function getFailedPayments(supabase: SupabaseClient, tenantId: stri
     .select(`
       id, amount_paid_cents, created_at, failure_reason,
       kid_id,
-      kids!inner(first_name, last_name, families!inner(tenant_id)),
+      kids!inner(first_name, last_name),
       families!inner(parent_first_name, parent_last_name),
       products!inner(name)
     `)
     .eq('tenant_id', tenantId)
-    .eq('kids.families.tenant_id', tenantId)
-    .eq('families.tenant_id', tenantId)
     .eq('payment_method', 'card')
     .eq('status', 'payment_failed')
     .order('created_at', { ascending: false });
 
-  if (membershipError || ordersError) throw new Error('Unable to load failed payment history. Please retry.');
+  if (membershipError) throw new Error('Unable to load failed payment history. Please retry.');
+  // ordersError is non-fatal — store orders table may not have payment_method/products columns yet
+  if (ordersError) console.warn('[getFailedPayments] orders query skipped:', ordersError.message);
   const orderRows: FailedPayment[] = (orderFailures ?? []).map((row) => {
     const kid = row.kids as unknown as { first_name: string; last_name: string | null };
     const fam = row.families as unknown as { parent_first_name: string; parent_last_name: string | null };
@@ -1194,6 +1220,7 @@ export type HittraxLeaderboardEntry = {
   kidId: string;
   name: string;
   ageGroup: string;
+  sport: string;
   bestEv: number | null;
   maxDistance: number | null;
 };
@@ -1254,13 +1281,13 @@ export async function getPointsRewardsData(supabase: SupabaseClient, tenantId: s
   // HitTrax leaderboard: best ev + max distance per kid, ordered by ev.
   const { data: hittraxSessions } = await supabase
     .from('sessions')
-    .select('kid_id, best_exit_velocity_mph, max_distance_ft, kids(first_name, last_name, age_group)')
+    .select('kid_id, best_exit_velocity_mph, max_distance_ft, kids(first_name, last_name, age_group, sport_type)')
     .eq('tenant_id', tenantId)
     .not('best_exit_velocity_mph', 'is', null)
     .order('best_exit_velocity_mph', { ascending: false });
 
-  type HittraxRow = { kid_id: string; best_exit_velocity_mph: number | null; max_distance_ft: number | null; kids: { first_name: string; last_name: string | null; age_group: string | null } | null };
-  const evByKid: Record<string, { bestEv: number; maxDist: number; name: string; ageGroup: string }> = {};
+  type HittraxRow = { kid_id: string; best_exit_velocity_mph: number | null; max_distance_ft: number | null; kids: { first_name: string; last_name: string | null; age_group: string | null; sport_type: string | null } | null };
+  const evByKid: Record<string, { bestEv: number; maxDist: number; name: string; ageGroup: string; sport: string }> = {};
   for (const row of (hittraxSessions ?? []) as unknown as HittraxRow[]) {
     if (!row.kid_id || row.best_exit_velocity_mph == null) continue;
     const existing = evByKid[row.kid_id];
@@ -1269,16 +1296,17 @@ export async function getPointsRewardsData(supabase: SupabaseClient, tenantId: s
     const kid = row.kids;
     const name = kid ? [kid.first_name, kid.last_name].filter(Boolean).join(' ') : 'Unknown';
     const ageGroup = kid?.age_group ?? 'Unknown';
+    const sport = kid?.sport_type === 'softball' ? 'Softball' : 'Baseball';
     if (!existing || ev > existing.bestEv) {
-      evByKid[row.kid_id] = { bestEv: ev, maxDist: Math.max(existing?.maxDist ?? 0, dist), name, ageGroup };
+      evByKid[row.kid_id] = { bestEv: ev, maxDist: Math.max(existing?.maxDist ?? 0, dist), name, ageGroup, sport };
     } else if (dist > existing.maxDist) {
       evByKid[row.kid_id].maxDist = dist;
     }
   }
   const hittraxLeaderboard: HittraxLeaderboardEntry[] = Object.entries(evByKid)
     .sort(([, a], [, b]) => b.bestEv - a.bestEv)
-    .map(([kidId, { bestEv, maxDist, name, ageGroup }]) => ({
-      kidId, name, ageGroup,
+    .map(([kidId, { bestEv, maxDist, name, ageGroup, sport }]) => ({
+      kidId, name, ageGroup, sport,
       bestEv,
       maxDistance: maxDist || null,
     }));
@@ -1519,6 +1547,7 @@ export type MemberDetail = OwnerMember & {
     recordedOn: string;
     averageEv: number | null;
     peakEv: number | null;
+    avgDistanceFt: number | null;
     unit: string;
     source: string;
   }>;
@@ -1657,7 +1686,7 @@ export async function getMemberDetail(
       .limit(20),
     supabase
       .from('coaching_measurements')
-      .select('id, recorded_on, average_ev, peak_ev, unit, source')
+      .select('id, recorded_on, average_ev, peak_ev, distance_ft, unit, source')
       .eq('kid_id', kid.id)
       .is('replaces_id', null)
       .order('recorded_on', { ascending: false })
@@ -1677,12 +1706,13 @@ export async function getMemberDetail(
     createdAt: e.created_at,
   }));
 
-  type MeasurementRow = { id: string; recorded_on: string; average_ev: number | null; peak_ev: number | null; unit: string; source: string };
+  type MeasurementRow = { id: string; recorded_on: string; average_ev: number | null; peak_ev: number | null; distance_ft: number | null; unit: string; source: string };
   const measurements = ((measurementsRes.data ?? []) as MeasurementRow[]).map(m => ({
     id: m.id,
     recordedOn: m.recorded_on,
     averageEv: m.average_ev ?? null,
     peakEv: m.peak_ev ?? null,
+    avgDistanceFt: m.distance_ft ?? null,
     unit: m.unit ?? 'mph',
     source: m.source ?? 'manual',
   }));
@@ -1816,7 +1846,7 @@ export async function getMemberDetail(
     program: mem.plan_name,
     planType,
     status: memberStatus,
-    engagementScore: engagementScore(days),
+    engagementScore: engagementScore(days, null, 9999),
     churnRisk: risk,
     lastSession: relativeTime(lastBookingTs),
     nextCharge: nextChargeLabel(mem.billing_anchor_day, mem.status),
@@ -1922,10 +1952,11 @@ export type LTVData = {
   avgTenureMonths: number | null;
   ltv: number | null;
   cancelledMemberCount: number;
+  ltvSource: 'actual' | 'formula';
 };
 
 export async function getLTVData(supabase: SupabaseClient, tenantId: string): Promise<LTVData> {
-  const [activeRes, cancelledRes] = await Promise.all([
+  const [activeRes, cancelledRes, paymentsRes] = await Promise.all([
     supabase
       .from('memberships')
       .select('amount_cents')
@@ -1933,15 +1964,21 @@ export async function getLTVData(supabase: SupabaseClient, tenantId: string): Pr
       .eq('status', 'active'),
     supabase
       .from('memberships')
-      .select('started_at, cancel_effective_at')
+      .select('id, started_at, cancel_effective_at')
       .eq('tenant_id', tenantId)
       .eq('status', 'cancelled')
       .not('cancel_effective_at', 'is', null)
       .not('started_at', 'is', null),
+    supabase
+      .from('payment_events')
+      .select('membership_id, amount_cents')
+      .eq('tenant_id', tenantId)
+      .eq('status', 'paid'),
   ]);
 
   const activeRows = (activeRes.data ?? []) as Array<{ amount_cents: number }>;
-  const cancelledRows = (cancelledRes.data ?? []) as Array<{ started_at: string; cancel_effective_at: string }>;
+  const cancelledRows = (cancelledRes.data ?? []) as Array<{ id: string; started_at: string; cancel_effective_at: string }>;
+  const paymentRows = (paymentsRes.data ?? []) as Array<{ membership_id: string; amount_cents: number }>;
 
   const activeMemberCount = activeRows.length;
   const avgMrrCents = activeMemberCount > 0
@@ -1959,11 +1996,27 @@ export async function getLTVData(supabase: SupabaseClient, tenantId: string): Pr
     ? Math.round((tenures.reduce((a, b) => a + b, 0) / tenures.length) * 10) / 10
     : null;
 
-  const ltv = avgTenureMonths != null && avgMrrCents > 0
+  // Try to compute LTV from actual collected payment sums on cancelled memberships
+  const cancelledIds = new Set(cancelledRows.map(r => r.id));
+  const lifetimeByCancelledMembership: Record<string, number> = {};
+  for (const p of paymentRows) {
+    if (p.membership_id && cancelledIds.has(p.membership_id)) {
+      lifetimeByCancelledMembership[p.membership_id] = (lifetimeByCancelledMembership[p.membership_id] ?? 0) + p.amount_cents;
+    }
+  }
+  const actualLifetimes = Object.values(lifetimeByCancelledMembership);
+  const actualLtv = actualLifetimes.length > 0
+    ? Math.round(actualLifetimes.reduce((s, v) => s + v, 0) / actualLifetimes.length / 100)
+    : null;
+
+  const formulaLtv = avgTenureMonths != null && avgMrrCents > 0
     ? Math.round((avgTenureMonths * avgMrrCents) / 100)
     : null;
 
-  return { activeMemberCount, avgMrrCents, avgTenureMonths, ltv, cancelledMemberCount: cancelledRows.length };
+  const ltv = actualLtv ?? formulaLtv;
+  const ltvSource: 'actual' | 'formula' = actualLtv != null ? 'actual' : 'formula';
+
+  return { activeMemberCount, avgMrrCents, avgTenureMonths, ltv, cancelledMemberCount: cancelledRows.length, ltvSource };
 }
 
 // ─── Coach Hours ─────────────────────────────────────────────────────────────
@@ -2578,4 +2631,97 @@ export async function getLowBalancePacks(
       lastSessionLabel: relativeTime(lastTs),
     };
   });
+}
+
+// ── Pause Analytics ─────────────────────────────────────────────────────────
+
+export type PauseAnalyticsRow = {
+  month: string;
+  newPauses: number;
+  reactivated: number;
+  convertedToCancel: number;
+  avgDurationDays: number | null;
+};
+
+export type PauseAnalytics = {
+  kpis: {
+    currentlyPaused: number;
+    pauseToCancelRate: number | null;
+    avgPauseDurationDays: number | null;
+    reactivationRate: number | null;
+  };
+  rows: PauseAnalyticsRow[];
+};
+
+export async function getPauseAnalytics(
+  supabase: SupabaseClient,
+  tenantId: string,
+): Promise<PauseAnalytics> {
+  const ninetyDaysAgo = new Date(Date.now() - 90 * 86_400_000).toISOString();
+
+  const { data: rows } = await (supabase as unknown as import('@supabase/supabase-js').SupabaseClient)
+    .from('memberships')
+    .select('status, paused_at, cancelled_at, pause_start, pause_end')
+    .eq('tenant_id', tenantId)
+    .or(`paused_at.gte.${ninetyDaysAgo},cancelled_at.gte.${ninetyDaysAgo},status.eq.paused`);
+
+  type Row = { status: string; paused_at: string | null; cancelled_at: string | null; pause_start: string | null; pause_end: string | null };
+  const all = (rows ?? []) as Row[];
+
+  const currentlyPaused = all.filter(r => r.status === 'paused').length;
+
+  // group pauses by calendar month
+  const monthMap = new Map<string, { pauses: number; cancels: number; durations: number[] }>();
+  const getOrCreate = (m: string) => {
+    if (!monthMap.has(m)) monthMap.set(m, { pauses: 0, cancels: 0, durations: [] });
+    return monthMap.get(m)!;
+  };
+
+  for (const r of all) {
+    if (r.paused_at && r.paused_at >= ninetyDaysAgo) {
+      const month = r.paused_at.slice(0, 7); // 'YYYY-MM'
+      const bucket = getOrCreate(month);
+      bucket.pauses += 1;
+      if (r.pause_start && r.pause_end) {
+        const days = Math.round((new Date(r.pause_end).getTime() - new Date(r.pause_start).getTime()) / 86_400_000);
+        if (days > 0) bucket.durations.push(days);
+      }
+    }
+    if (r.cancelled_at && r.cancelled_at >= ninetyDaysAgo && r.paused_at) {
+      const month = r.cancelled_at.slice(0, 7);
+      getOrCreate(month).cancels += 1;
+    }
+  }
+
+  const sortedMonths = [...monthMap.keys()].sort();
+  const analyticsRows: PauseAnalyticsRow[] = sortedMonths.map(m => {
+    const b = monthMap.get(m)!;
+    const avgDuration = b.durations.length > 0
+      ? Math.round(b.durations.reduce((s, d) => s + d, 0) / b.durations.length)
+      : null;
+    return {
+      month: new Date(m + '-01').toLocaleDateString('en-US', { month: 'short', year: 'numeric' }),
+      newPauses: b.pauses,
+      reactivated: Math.max(0, b.pauses - b.cancels),
+      convertedToCancel: b.cancels,
+      avgDurationDays: avgDuration,
+    };
+  });
+
+  const totalPauses = analyticsRows.reduce((s, r) => s + r.newPauses, 0);
+  const totalCancels = analyticsRows.reduce((s, r) => s + r.convertedToCancel, 0);
+  const allDurations = [...monthMap.values()].flatMap(b => b.durations);
+  const avgPauseDuration = allDurations.length > 0
+    ? Math.round(allDurations.reduce((s, d) => s + d, 0) / allDurations.length)
+    : null;
+
+  return {
+    kpis: {
+      currentlyPaused,
+      pauseToCancelRate: totalPauses > 0 ? Math.round((totalCancels / totalPauses) * 100) : null,
+      avgPauseDurationDays: avgPauseDuration,
+      reactivationRate: totalPauses > 0 ? Math.round(((totalPauses - totalCancels) / totalPauses) * 100) : null,
+    },
+    rows: analyticsRows,
+  };
 }

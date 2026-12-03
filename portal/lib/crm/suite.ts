@@ -1,0 +1,44 @@
+import type { CRMContext } from './http';
+import type { SuiteCommand, SuiteSnapshot } from './suite-types';
+import { assertUUID, literal, localSQL } from './local';
+
+export async function suiteRPC(ctx: CRMContext, location: string, command?: SuiteCommand, filter: Record<string, string> = {}) {
+  const rpc = command ? 'crm_suite_execute' : 'crm_suite_snapshot';
+  if (ctx.preview) {
+    return await localSQL(`SELECT ${rpc}('${assertUUID(location)}',${literal(command || filter)});`, ctx) as SuiteSnapshot;
+  }
+  if (!ctx.client) throw new Error('Authenticated staff client required');
+  const { data, error } = await ctx.client.rpc(rpc, { p_location: location, [command ? 'p_command' : 'p_filter']: command || filter });
+  if (error) throw new Error(error.code === 'PGRST202' ? 'CRM expansion migration is not applied to this target. Use the isolated staging release.' : error.message);
+  return data as SuiteSnapshot;
+}
+export function suiteHandlers(resolve: (request: Request) => Promise<CRMContext>) {
+  async function handle(request: Request, write: boolean) {
+    try {
+      if (write && !request.headers.get('content-type')?.includes('application/json')) return Response.json({ error: 'JSON action required' }, { status: 415 });
+      if (write && Number(request.headers.get('content-length') || 0) > 600000) return Response.json({ error: 'Payload too large' }, { status: 413 });
+      const ctx = await resolve(request), url = new URL(request.url);
+      const text = write ? await request.text() : '';
+      if (text.length > 600000) return Response.json({ error: 'Payload too large' }, { status: 413 });
+      const body = write ? JSON.parse(text) : null;
+      const location = body?.location_id || url.searchParams.get('location_id') || ctx.locations[0]?.id;
+      if (!ctx.locations.some(l => l.id === location)) return Response.json({ code: 'permission_denied', error: 'Location not authorized. Ask the administrator to verify this account’s explicit location grant; opening the portal shell is not that grant.' }, { status: 403 });
+      const command = body?.command as SuiteCommand | undefined;
+      if (write && (!command || typeof command.kind !== 'string' || typeof command.key !== 'string')) return Response.json({ error: 'A typed action and stable key are required' }, { status: 400 });
+      const filter = Object.fromEntries(['date_from','date_to','source'].map(key => [key, url.searchParams.get(key) || '']));
+      for (const key of ['date_from','date_to']) if (filter[key] && !/^\d{4}-\d{2}-\d{2}$/.test(filter[key])) throw new Error('Use facility calendar dates YYYY-MM-DD');
+      if (filter.date_from && filter.date_to && filter.date_from > filter.date_to) throw new Error('Start date must not follow end date');
+      const suite = await suiteRPC(ctx, location, command, filter);
+      if (url.searchParams.get('export') === '1') {
+        if (!suite.capabilities.export) return Response.json({ error: 'Separate export permission required' }, { status: 403 });
+        return Response.json({ generated_at: suite.generated_at, timezone: suite.timezone, reports: suite.reports }, { headers: { 'Content-Disposition': 'attachment; filename="crm-cohort-report.json"', 'Cache-Control': 'no-store' } });
+      }
+      return Response.json({ suite, actor_id: ctx.userId }, { headers: { 'Cache-Control': 'no-store' } });
+    } catch (failure) {
+      const raw = failure instanceof Error ? failure.message : 'CRM request failed';
+      const message = raw.includes('ERROR:') ? raw.split('ERROR:')[1].split('\n')[0].trim() : raw;
+      return Response.json({ error: message.slice(0, 320) }, { status: /sign-in|permission|authorized|denied/i.test(message) ? 403 : 409, headers: { 'Cache-Control': 'no-store' } });
+    }
+  }
+  return { GET: (r: Request) => handle(r, false), POST: (r: Request) => handle(r, true) };
+}

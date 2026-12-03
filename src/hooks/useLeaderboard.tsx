@@ -8,6 +8,7 @@ import {
   type HitTraxMetric,
   type LessonCountLeaderboardEntry,
   type LeaderboardScope,
+  type SportFilter,
 } from '@/api/leaderboard';
 import { listLeaderboard, type LeaderboardEntry } from '@/api/earn';
 
@@ -15,10 +16,10 @@ import { listLeaderboard, type LeaderboardEntry } from '@/api/earn';
 // Points leaderboard (existing)
 // ---------------------------------------------------------------------------
 
-export function usePointsLeaderboard() {
+export function usePointsLeaderboard(sportType?: SportFilter) {
   return useQuery<LeaderboardEntry[]>({
-    queryKey: ['leaderboard', 'points'],
-    queryFn: listLeaderboard,
+    queryKey: ['leaderboard', 'points', sportType ?? null],
+    queryFn: () => listLeaderboard(sportType),
     staleTime: 60 * 1000,
   });
 }
@@ -40,15 +41,17 @@ export function useHitTraxLeaderboard(opts: {
   scope: LeaderboardScope;
   locationId: string | null;
   ageGroup: AgeGroupFilter;
+  sportType?: SportFilter;
 }) {
   return useQuery<HitTraxLeaderboardEntry[]>({
-    queryKey: ['leaderboard', 'hittrax', opts.metric, opts.scope, opts.locationId, opts.ageGroup],
+    queryKey: ['leaderboard', 'hittrax', opts.metric, opts.scope, opts.locationId, opts.ageGroup, opts.sportType ?? null],
     queryFn: () =>
       getHitTraxLeaderboard({
         metric:     opts.metric,
         scope:      opts.scope,
         locationId: opts.locationId,
         ageGroup:   opts.ageGroup,
+        sportType:  opts.sportType,
       }),
     staleTime: 60 * 1000,
   });

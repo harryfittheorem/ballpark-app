@@ -5,6 +5,10 @@ import path from 'node:path';
 import type { CRMCommand, CRMState } from './types';
 const exec = promisify(execFile);
 export const root = path.resolve(process.cwd(), process.cwd().endsWith('/portal') ? '..' : '.');
+const profile = process.env.CRM_REHEARSAL_PROFILE || 'preview';
+if (!/^[a-z][a-z0-9-]{0,32}$/.test(profile)) throw new Error('Invalid isolated rehearsal profile');
+export const rehearsalBase = path.join(root, `generated-artifacts/crm-${profile}`);
+export const rehearsalSocket = profile === 'preview' ? '/tmp/clubhouse-crm-pg' : `/tmp/crm-${profile}-pg`;
 export const fixtureTenant = '10000000-0000-0000-0000-000000000001';
 export const fixtureLocation = '20000000-0000-0000-0000-000000000001';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -13,7 +17,9 @@ export function assertUUID(value: string) {
   return value;
 }
 export function previewReady() {
-  return process.env.NODE_ENV !== 'production' && existsSync(path.join(root, 'generated-artifacts/crm-preview/ready'));
+  return process.env.NODE_ENV !== 'production' && existsSync(path.join(rehearsalBase, 'ready')) &&
+    (profile==='preview'||existsSync(path.join(rehearsalBase,'suite-ready'))) &&
+    existsSync(path.join(rehearsalSocket,'.s.PGSQL.15439'));
 }
 // Hex encoding avoids SQL interpolation of user-controlled text. All actual
 // authority is still checked by the same SECURITY DEFINER functions and RLS.
@@ -25,7 +31,7 @@ export async function localSQL(query: string, actor?: { userId: string; role: st
   const claims = actor ? { sub: assertUUID(actor.userId), tenant_id: actor.tenantId || fixtureTenant, app_role: actor.role, role: 'authenticated' } : {};
   const prefix = actor ? `SET request.jwt.claims=${JSON.stringify(JSON.stringify(claims)).replace(/^"|"$/g, "'").replace(/\\"/g, '"')}; SET ROLE authenticated;` : '';
   // No TCP listener, environment database URL or provider credential involved.
-  const { stdout } = await exec('psql', ['-XqAt', '-h', '/tmp/clubhouse-crm-pg', '-p', '15439', '-U', 'postgres', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1', '-c', prefix + query], { maxBuffer: 4 * 1024 * 1024, timeout: 15000 });
+  const { stdout } = await exec('psql', ['-XqAt', '-h', rehearsalSocket, '-p', '15439', '-U', 'postgres', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1', '-c', prefix + query], { maxBuffer: 4 * 1024 * 1024, timeout: 15000 });
   const lines = stdout.trim().split('\n').filter(Boolean);
   const last = lines[lines.length - 1];
   if (last === 't') return true;

@@ -1,10 +1,11 @@
-export type CRMView = 'overview' | 'inbox' | 'pipeline' | 'workflows';
+export type CRMView = 'overview' | 'inbox' | 'pipeline' | 'workflows' | 'contacts' | 'journeys' | 'audiences' | 'reports' | 'recovery' | 'rollout' | 'settings' | 'conversation-tools' | 'calendars';
 export type CRMEvent = { id: string; kind: string; author: string; body: string; status: string; at: string; simulated: boolean };
 export type CRMThread = {
   id: string; parent: string; athlete: string; age: number; phone: string;
   family_id?: string; kid_id?: string; stage: string; revision: number;
   hold: string | null; consent: boolean; verified: boolean; owner: string | null;
   voice_consent?: boolean; recipient_timezone?: string;
+  contact_reviewed?: boolean; contact_kind?: 'lead' | 'staff_test';
   sms_draft: string; note_draft: string; selection: string | null;
   booking: { id: string; starts_at: string; status: string } | null;
   callback: { id: string; reason: string; question: string; due: string; status: string; owner: string } | null;
@@ -26,5 +27,6 @@ export type CRMCommand = {
   channel?: 'sms' | 'voice';
   task_id?: string;
   parent_name?: string; athlete_name?: string; athlete_age?: number;
+  contact_name?: string; staff_test?: boolean; message_id?: string; scheduled_at?: string;
 };
 export const PREVIEW_LOCATION = '20000000-0000-0000-0000-000000000001';

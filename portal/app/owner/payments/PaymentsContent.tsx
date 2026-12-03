@@ -448,55 +448,6 @@ export function PaymentsContent({ locations }: Props) {
           );
         })}
 
-        {/* How it works */}
-        <div style={{ marginTop: 32 }}>
-          <SectionHeader title="How It Works" />
-          <OCard>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-              {[
-                {
-                  step: '1',
-                  title: 'Click "Connect Stripe Account"',
-                  body: 'A new tab opens with Stripe’s secure onboarding. Stripe handles identity verification directly — Clubhouse by Infinite Hitting never sees your banking details.',
-                },
-                {
-                  step: '2',
-                  title: 'Stripe verifies your details',
-                  body: 'After completing onboarding, Stripe verifies your information (typically within minutes). The status on this page updates automatically via webhook.',
-                },
-                {
-                  step: '3',
-                  title: 'Card payments go live',
-                  body: 'When Stripe confirms card payments are enabled, parents can pay through Clubhouse by Infinite Hitting. Review actual transactions and payouts in the connected merchant account.',
-                },
-              ].map((item, i, arr) => (
-                <div
-                  key={i}
-                  style={{
-                    display: 'flex', gap: 14,
-                    paddingBottom: i < arr.length - 1 ? 20 : 0,
-                    borderBottom: i < arr.length - 1 ? `1px solid ${brand.border}` : 'none',
-                  }}
-                >
-                  <div style={{
-                    width: 28, height: 28, borderRadius: 14,
-                    background: brand.goldDeep, color: brand.dark,
-                    display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    fontSize: 12, fontWeight: 800, flexShrink: 0, marginTop: 2,
-                    fontFamily: fonts.display,
-                  }}>
-                    {item.step}
-                  </div>
-                  <div>
-                    <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 4 }}>{item.title}</div>
-                    <div style={{ fontSize: 12, color: brand.textMuted, lineHeight: 1.6 }}>{item.body}</div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </OCard>
-        </div>
-
         <div style={{ marginTop: 20 }}>
           <OCard style={{ background: brand.surfaceAlt }}>
             <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>

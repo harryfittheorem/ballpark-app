@@ -2,9 +2,11 @@ import { useBottomTabBarHeight } from '@react-navigation/bottom-tabs';
 import { useFocusEffect, useIsFocused, useNavigation } from '@react-navigation/native';
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useMemo, useState } from 'react';
-import { ActivityIndicator, RefreshControl, ScrollView, View } from 'react-native';
+import { ActivityIndicator, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { useQuery } from '@tanstack/react-query';
+import { getFamilyCoachingRecords } from '@/api/coaching';
 import { useAssignments } from '@/hooks/useAssignments';
 import { useAuth } from '@/hooks/useAuth';
 import { useLeaderboard } from '@/hooks/useLeaderboard';
@@ -18,7 +20,7 @@ import { personalBestsKeys, useLatestPersonalBest } from '@/hooks/useSwings';
 import { upcomingSessionKey, useUpcomingSession } from '@/hooks/useUpcomingSession';
 import { useSelectedKid } from '@/hooks/useSelectedKid';
 import type { HomeStackScreenProps } from '@/navigation/types';
-import { colors, spacing } from '@/theme';
+import { colors, fontFamilies, fontSizes, radius, spacing } from '@/theme';
 import { formatRelativeTime } from '@/utils/time';
 
 import KidSwitcherSheet from '@/components/ui/KidSwitcherSheet';
@@ -70,6 +72,13 @@ export default function HomeScreen() {
   const { data: latestPr } = useLatestPersonalBest(kid?.id);
   const { data: products } = useProducts();
   const { data: leaderboard } = useLeaderboard();
+  const { data: coachingRecords } = useQuery({
+    queryKey: ['family-coaching-records', user?.id, kid?.id],
+    queryFn: () => getFamilyCoachingRecords(kid!.id),
+    enabled: !!user?.id && !!kid?.id,
+    staleTime: 45_000,
+  });
+  const unratedLessons = coachingRecords?.lessons.filter(l => !l.rating) ?? [];
 
   const nextReward = useMemo(() => {
     if (!products || !kid) return null;
@@ -205,6 +214,25 @@ export default function HomeScreen() {
               />
             </View>
             <View style={styles.section}>{renderCoachVideo()}</View>
+            {unratedLessons.length > 0 ? (
+              <View style={styles.section}>
+                <Pressable
+                  onPress={() => navigation.navigate('Me', { screen: 'FamilyCoaching' })}
+                  style={({ pressed }) => [ratingCardStyles.card, pressed && ratingCardStyles.pressed]}
+                >
+                  <View style={ratingCardStyles.iconWrap}>
+                    <Text style={ratingCardStyles.star}>★</Text>
+                  </View>
+                  <View style={ratingCardStyles.body}>
+                    <Text style={ratingCardStyles.eyebrow}>RATE YOUR LESSON</Text>
+                    <Text style={ratingCardStyles.title} numberOfLines={1}>
+                      {unratedLessons[0].type_name} with {unratedLessons[0].instructor}
+                    </Text>
+                    <Text style={ratingCardStyles.subtitle}>Tap to leave a rating</Text>
+                  </View>
+                </Pressable>
+              </View>
+            ) : null}
             <View style={styles.section}>
               <UpcomingSessionCard
                 date={upcoming?.scheduledStart}
@@ -267,3 +295,51 @@ export default function HomeScreen() {
     </SafeAreaView>
   );
 }
+
+import { StyleSheet } from 'react-native';
+const ratingCardStyles = StyleSheet.create({
+  card: {
+    flexDirection: 'row',
+    gap: spacing.lg,
+    padding: spacing.xl,
+    borderRadius: radius['3xl'],
+    backgroundColor: colors.darker,
+    borderWidth: 1,
+    borderColor: colors.borderGold,
+    alignItems: 'center',
+  },
+  pressed: { opacity: 0.85 },
+  iconWrap: {
+    width: 44,
+    height: 44,
+    borderRadius: radius.lg,
+    backgroundColor: colors.dark,
+    borderWidth: 1,
+    borderColor: colors.gold,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  star: {
+    fontSize: 22,
+    color: colors.gold,
+  },
+  body: { flex: 1 },
+  eyebrow: {
+    fontFamily: fontFamilies.oswaldBold,
+    fontSize: fontSizes.xs,
+    color: colors.gold,
+    letterSpacing: 1.2,
+  },
+  title: {
+    fontFamily: fontFamilies.interBold,
+    fontSize: fontSizes.md,
+    color: colors.textOnDark,
+    marginTop: spacing.xs,
+  },
+  subtitle: {
+    fontFamily: fontFamilies.interRegular,
+    fontSize: fontSizes.sm,
+    color: colors.textMuted,
+    marginTop: spacing.xs,
+  },
+});

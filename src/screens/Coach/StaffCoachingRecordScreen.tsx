@@ -89,7 +89,7 @@ export default function StaffCoachingRecordScreen({ route }: Props) {
       <View style={styles.gamesHeading}><Text style={styles.section}>Family-reported game history</Text><Pressable onPress={() => void query.refetch()} disabled={query.isFetching} accessibilityRole="button" accessibilityLabel="Refresh family game history" style={styles.refresh}><Text style={styles.retryText}>{query.isFetching ? 'Refreshing…' : 'Refresh'}</Text></Pressable></View>
       <Text style={styles.provenance}>SELF-REPORTED · NOT MEASURED · family-entered game statistics, separate from instructor measurements and private notes</Text>
       {query.isPending ? <View style={styles.skeletonStack}><View style={styles.skeleton} /><View style={styles.skeleton} /></View> : query.isError ? <Pressable onPress={() => void query.refetch()} disabled={query.isFetching} style={styles.retry}><Text style={styles.retryText}>Game history unavailable · Retry</Text></Pressable> : games.length ? games.map(game => <View key={game.id} style={styles.history}>
-        <View style={styles.gameHeader}><Text style={styles.recordTitle}>{game.played_on}</Text><Text style={styles.selfReported}>SELF-REPORTED</Text></View>
+        <View style={styles.gameHeader}><Text style={styles.recordTitle}>{game.game_date}</Text><Text style={styles.selfReported}>SELF-REPORTED</Text></View>
         <View style={styles.gameStats}>{[
           ['AB', game.at_bats], ['HITS', game.hits], ['1B', game.singles], ['2B', game.doubles],
           ['3B', game.triples], ['HR', game.home_runs], ['K', game.strikeouts], ['BB', game.walks], ['RBI', game.rbis],

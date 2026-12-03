@@ -45,6 +45,8 @@ export async function runAssistant(state: CRMState, threadId: string, turnKey: s
     if (!reply || typeof reply !== 'object') return handoff('Invalid model output');
     if (reply.type === 'reply') {
       if (typeof reply.text !== 'string' || !reply.text.trim() || /\[[\s\S]*?\]|\{\{[\s\S]*?\}\}/.test(reply.text)) return handoff('Invalid assistant draft');
+      if (/\$\s*\d|\b(discount|guaranteed|free offer)\b/i.test(reply.text)) return handoff('Price or offer requires an approved staff answer');
+      if (/\b(booked|confirmed|reserved)\b/i.test(reply.text) && thread().booking?.status !== 'confirmed') return handoff('Booking claim lacks authoritative evidence');
       // Free-form output is a draft, never evidence of a committed booking.
       await action('save_sms', { text: reply.text }, `draft:${iteration}`);
       return current;

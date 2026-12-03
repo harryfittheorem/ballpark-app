@@ -76,13 +76,22 @@ export async function listPointsLedger(kidId: string): Promise<PointsLedgerEntry
  * `kids_select_tenant` returns every kid in the caller's tenant) and ranks
  * by points_balance desc. v0.5+ may move this to a nightly snapshot table.
  */
-export async function listLeaderboard(): Promise<LeaderboardEntry[]> {
-  const { data, error } = await supabase
+import type { SportFilter } from '@/api/leaderboard';
+export type { SportFilter };
+
+export async function listLeaderboard(sportType?: SportFilter): Promise<LeaderboardEntry[]> {
+  let query = supabase
     .from('kids')
     .select('id, first_name, last_name, points_balance')
     .order('points_balance', { ascending: false })
     .order('first_name', { ascending: true })
     .limit(50);
+  if (sportType === 'baseball') {
+    query = query.eq('sport_type', 'Baseball');
+  } else if (sportType === 'softball') {
+    query = query.in('sport_type', ['Fastpitch Softball', 'Slowpitch Softball']);
+  }
+  const { data, error } = await query;
   if (error) throw error;
   let rank = 0;
   let prevPoints: number | null = null;

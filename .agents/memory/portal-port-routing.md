@@ -20,3 +20,10 @@ Replit routes all public traffic (REPLIT_DEV_DOMAIN) to the configured webview p
 - Expo Go physical device routing still works: REPLIT_DEV_DOMAIN → portal (5000) → expo-platform header → portal rewrites to Metro (localhost:8080)
 - `portal/next.config.ts` already has the beforeFiles rewrites for expo-platform → localhost:8080
 - `portal/middleware.ts` already short-circuits auth for expo-platform requests
+
+## Canonical callback origins
+Next.js can report an HTTPS loopback request URL even in a proxied preview. Do not register that loopback origin as a provider callback.
+
+**Why:** The staging walkthrough returned `https://localhost:5000` as the CRM callback. A provider cannot reach the application's loopback address.
+
+**How to apply:** In development, use the public development domain for loopback/internally proxied requests. Keep production callback origins tied to the verified published origin; never infer production URLs from development domains.

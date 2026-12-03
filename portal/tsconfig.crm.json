@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "incremental": false },
+  "include": [
+    "next-env.d.ts", "lib/crm/**/*.ts", "components/crm/**/*.tsx",
+    "app/api/crm/**/*.ts", "app/crm-staging/**/*.tsx", "app/crm-staging/**/*.ts",
+    "app/staff/crm/**/*.tsx", "app/inquire/**/*.tsx"
+  ],
+  "exclude": ["node_modules", ".next", ".next-build"]
+}

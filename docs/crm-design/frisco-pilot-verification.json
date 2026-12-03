@@ -1,0 +1,126 @@
+{
+  "recorded_at": "2026-11-26T01:37:35Z",
+  "revision": "e53c0c679ce4248407c4bde128e61324e7cc21b2",
+  "status": "blocked",
+  "target": {
+    "environment": "shared development, not production",
+    "supabase_project": "exjcwvvglthnxerzpukw",
+    "scope_binding": "generated-artifacts/crm-pilot/approved-scope.json",
+    "identifier_handling": "Canonical UUIDs bound privately from the existing ignored approval file; no identity, phone or credential values retained here."
+  },
+  "current_identity": {
+    "account_exists": true,
+    "email_confirmed": true,
+    "frisco_grants": 1,
+    "other_location_grants": 0,
+    "canonical_hook_role": "super_admin",
+    "canonical_hook_tenant_present": false,
+    "grant_tenant_matches_location": true,
+    "granted_accounts_by_canonical_role": {
+      "super_admin": 1
+    },
+    "crm_can_access_with_hook_derived_claims": false,
+    "crm_pilot_operator_allowed": false,
+    "front_desk_login_verified": false,
+    "evidence_boundary": "Read-only metadata and SQL authorization probe; no real browser sign-in."
+  },
+  "frisco_configuration": {
+    "location_exists": true,
+    "active": true,
+    "crm_binding_rows": 1,
+    "binding_tenant_matches_location": true,
+    "connection": "missing",
+    "sender_present": false,
+    "account_sid_present": false,
+    "credential_reference_present": false,
+    "callback_present": false,
+    "dispatch_policy_present": false,
+    "pilot_config_rows": 0,
+    "approved_phone_allowlist_configured": false,
+    "callback_handset_configured": false,
+    "provider_attempts": 0,
+    "finished_attempts": 0,
+    "uncertain_attempts": 0
+  },
+  "workspace_configuration_existence_only": {
+    "CRM_PROVIDER_REHEARSAL_ENABLED": false,
+    "CRM_WORKER_BASE_URL": false,
+    "CRM_PILOT_LOCATION_ID": false,
+    "CRM_WORKER_SECRET": false,
+    "bound_location_credential_reference": null
+  },
+  "twilio": {
+    "connection_attached": true,
+    "method": "GET",
+    "path": "/2010-04-01/Accounts.json?PageSize=10",
+    "status": 401,
+    "error_code": 70004,
+    "automatic_reconnect_available": false,
+    "frisco_account_ownership_verified": false,
+    "message_and_call_permissions_verified": false,
+    "send_or_call_requests_made": 0,
+    "successful_provider_steps": 0
+  },
+  "local_rehearsal": {
+    "initial_status": "failed; PostgreSQL socket missing",
+    "diagnosis": "pg_ctl trusted a stale PID file whose PID had been reused by libuv-worker.",
+    "repair": "Removed only stale postmaster.pid after verifying the recorded PID was not PostgreSQL, no PostgreSQL process owned the exact data directory, no socket existed, and marker bytes had not changed.",
+    "database_reset": false,
+    "records_deleted": false,
+    "managed_workflow_final_state": "running",
+    "recent_heartbeat": true,
+    "heartbeat_at": "2026-11-26T01:37:27.710398Z",
+    "paused": true,
+    "provider_verified": false
+  },
+  "checks": [
+    {"name": "Existing approval location grant", "result": "passed", "level": "read-only current database metadata"},
+    {"name": "Fresh canonical identity eligible for pilot", "result": "failed", "level": "read-only current database authorization"},
+    {"name": "Designated front-desk login", "result": "blocked", "reason": "No designated front-desk pilot configuration or eligible Frisco-granted staff account established."},
+    {"name": "Current CRM context code contracts", "command": "node --test portal/tests/crm-context.test.cjs", "result": "passed", "tests": 3, "failed": 0, "level": "mocked local identity/database I/O"},
+    {"name": "Unauthenticated owner CRM route", "result": "passed", "level": "public browser screenshot", "observed": "Sign-in required; no CRM data exposed. Not an authenticated staff check."},
+    {"name": "Private rehearsal recovery", "result": "passed", "level": "simulated/local runtime only"},
+    {"name": "Inbound SMS", "result": "not run", "requires": "Approved staging binding and physical staff-originated SMS; real Twilio inbound evidence."},
+    {"name": "Delivered reply", "result": "not run", "requires": "Authorized operator review and real delivered callback/provider status."},
+    {"name": "Staff call", "result": "not run", "requires": "Distinct approved handsets, operator answers, separate real call-leg evidence."},
+    {"name": "Missed-call callback", "result": "not run", "requires": "Operator leaves recipient leg unanswered; verify exactly one callback task."},
+    {"name": "Booking", "result": "not run", "requires": "Approved test inquiry, native availability/resources and designated staff login."},
+    {"name": "Cancellation of queued follow-up", "result": "not run", "requires": "Verified test booking cancels its pending sales step without sending it; reminders remain separate."},
+    {"name": "STOP", "result": "not run", "requires": "Staff-originated STOP through Twilio; persisted suppression and blocked/cancelled queued outbound work."}
+  ],
+  "separate_portal_validation_issue": {
+    "source": "Existing portal-types workflow output and inspected source; command not rerun",
+    "command": "npm --prefix portal run typecheck",
+    "observed": "53 diagnostics beginning with invalid quote delimiters in portal/components/owner/ui.tsx:39.",
+    "fixed": false,
+    "boundary": "Not evidence of an authenticated CRM runtime failure; public sign-in inspection does not compile or accept protected owner pages."
+  },
+  "reproduction": {
+    "cli_command": ["npx", "--no-install", "supabase", "db", "query", "--linked", "--output", "json", "--", "<read-only SQL with privately bound approval UUIDs>"],
+    "guard": "Verify supabase/.temp/project-ref equals exjcwvvglthnxerzpukw. Use BEGIN READ ONLY and COMMIT. Do not execute fixture/reset/provisioning scripts.",
+    "role_probe_template": "WITH h AS (SELECT custom_access_token_hook(jsonb_build_object('user_id',:operator,'claims','{}'::jsonb))->'claims' c) SELECT c->>'app_role' AS canonical_role, c ? 'tenant_id' AS tenant_present FROM h;",
+    "authorization_probe_template": "WITH claims AS MATERIALIZED (SELECT custom_access_token_hook(jsonb_build_object('user_id',:operator,'claims',jsonb_build_object('sub',:operator)))->'claims' c), probe AS MATERIALIZED (SELECT set_config('request.jwt.claims',c::text,true) configured FROM claims) SELECT crm_can_access((SELECT tenant_id FROM locations WHERE id=:location),:location),crm_pilot_operator_allowed(:operator,(SELECT tenant_id FROM locations WHERE id=:location),:location) FROM probe;",
+    "configuration_probe_template": "SELECT connection,sender IS NOT NULL AS sender_present,account_sid IS NOT NULL AS account_present,credential_ref IS NOT NULL AS credential_reference_present,webhook_url LIKE 'https://%' AS callback_present,dispatch_policy IS NOT NULL AS policy_present FROM crm_locations WHERE location_id=:location;",
+    "pilot_probe_template": "SELECT count(*) AS configured FROM crm_pilot_config WHERE location_id=:location;",
+    "attempt_probe_template": "SELECT count(*) AS attempts,count(*) FILTER(WHERE phase='finished') AS finished,count(*) FILTER(WHERE phase='attempting') AS uncertain FROM crm_pilot_attempts WHERE location_id=:location;",
+    "local_heartbeat_template": "SELECT json_build_object('pilot_configs',count(*),'paused',bool_and(paused),'active',bool_or(active),'last_worker_at',max(last_worker_at),'recent_heartbeat',COALESCE(max(last_worker_at)>now()-interval '90 seconds',false)) FROM crm_pilot_config;"
+  },
+  "safety": {
+    "shared_database_writes": false,
+    "account_or_grant_changes": false,
+    "authentication_sessions_created": false,
+    "provider_configuration_changes": false,
+    "outreach_or_charges": false,
+    "new_bookings": false,
+    "fixture_reset": false,
+    "original_screenshots_or_customer_data_copied": false,
+    "product_source_changed": false
+  },
+  "unresolved": [
+    "Designated existing front-desk account and its approved role/location authority.",
+    "Current authenticated same-session CRM versus pilot request evidence if the full inbox truly loads while readiness denies access.",
+    "Actual approved Frisco staging account/sender/test-phone/callback/policy record and correct staging target.",
+    "Working secure location credential and protected provider worker; existing Twilio read request rejected.",
+    "Available operator with the approved handsets for inbound SMS, answering/declining calls and STOP."
+  ]
+}

@@ -245,6 +245,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         // onAuthStateChange will update the session once the network responds.
         if (!result.timedOut) {
           setSession(result.data.session);
+          // Update last_active_at so the portal at-risk scoring knows the app was opened.
+          if (result.data.session?.user) {
+            void supabase.from('families')
+              .update({ last_active_at: new Date().toISOString() })
+              .eq('parent_user_id', result.data.session.user.id);
+          }
         }
       });
     };

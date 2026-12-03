@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { trainingContext } from '@/lib/training/server';
 import { TrainingError, requireValue, uuid } from '@/lib/training/validation';
-import { courseDetail, createCourse, overview, updateCourse } from '@/lib/training/courses';
+import { courseDetail, createCourse, listBatches, overview, searchIndex, setTrainingOrder, updateCourse } from '@/lib/training/courses';
 import { assignTraining, deletePath, learningAction, savePath } from '@/lib/training/learning';
 import { reportsCsv, trainingReports } from '@/lib/training/reports';
 import { migrationAction, stageMigration } from '@/lib/training/migration';
-import { assetUrl, confirmAsset, createAsset } from '@/lib/training/assets';
+import { assetUrl, confirmAsset, createAsset, createVideoUpload } from '@/lib/training/assets';
 import { applyRules, listRules, saveRule } from '@/lib/training/rules';
 
 export const dynamic='force-dynamic';
@@ -36,6 +36,8 @@ async function handler(req:NextRequest,{params}:Params) {
       if(!resource)result=await overview(ctx);
       else if(resource==='courses' && id)result=await courseDetail(ctx,id,req.nextUrl.searchParams.get('assignmentId'));
       else if(resource==='assets' && id)result=await assetUrl(ctx,id);
+      else if(resource==='search' && !id)result=await searchIndex(ctx);
+      else if(resource==='migrations' && !id)result=await listBatches(ctx);
       else if(resource==='rules' && !id)result=await listRules(ctx);
       else if(resource==='reports' && !id) {
         const report=await trainingReports(ctx);
@@ -49,12 +51,14 @@ async function handler(req:NextRequest,{params}:Params) {
       else if(resource==='paths' && !id)result=await savePath(ctx,body);
       else if(resource==='rules' && !id)result=body.action==='apply' ? await applyRules(ctx,true) : await saveRule(ctx,body);
       else if(resource==='migrations')result=id ? await migrationAction(ctx,id,body) : await stageMigration(ctx,body);
+      else if(resource==='videos' && !id)result=await createVideoUpload(ctx,body,req.headers.get('origin') ?? '*');
       else if(resource==='assets') {
         if(id)requireValue(body.action==='confirm','Unknown file action');
         result=id ? await confirmAsset(ctx,id) : await createAsset(ctx,body);
       } else throw new TrainingError('Not found',404);
     } else if(req.method==='PATCH') {
       if(resource==='courses' && id)result=await updateCourse(ctx,id,body);
+      else if(resource==='order' && !id)result=await setTrainingOrder(ctx,body);
       else if(resource==='paths' && id)result=await savePath(ctx,body,id);
       else if(resource==='rules' && id)result=await saveRule(ctx,body,id);
       else throw new TrainingError('Not found',404);

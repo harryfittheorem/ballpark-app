@@ -20,6 +20,7 @@ const sb: SupabaseClient = supabase as unknown as SupabaseClient;
 export type HitTraxMetric = 'exit_velocity_mph' | 'distance_ft';
 export type LeaderboardScope = 'national' | 'clubhouse';
 export type AgeGroupFilter = string | null;  // '8U' | '10U' | '12U' | '14U' | 'HS' | 'College' | null
+export type SportFilter = 'baseball' | 'softball' | null;
 
 export type HitTraxLeaderboardEntry = {
   kidId: string;
@@ -54,14 +55,16 @@ export async function getHitTraxLeaderboard(opts: {
   scope?: LeaderboardScope;
   locationId?: string | null;
   ageGroup?: AgeGroupFilter;
+  sportType?: SportFilter;
 }): Promise<HitTraxLeaderboardEntry[]> {
-  const { metric, scope = 'national', locationId = null, ageGroup = null } = opts;
+  const { metric, scope = 'national', locationId = null, ageGroup = null, sportType = null } = opts;
 
   const { data, error } = await sb.rpc('get_hittrax_leaderboard', {
     p_metric:      metric,
     p_scope:       scope,
     p_location_id: locationId,
     p_age_group:   ageGroup,
+    p_sport_type:  sportType,
   });
 
   if (error) throw error;

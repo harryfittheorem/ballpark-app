@@ -101,7 +101,7 @@ export default function MessagesBody() {
       return;
     }
     const picked = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ImagePicker.MediaTypeOptions.Videos,
+      mediaTypes: ['videos'],
       allowsEditing: false,
       quality: 1,
     });
@@ -141,6 +141,7 @@ export default function MessagesBody() {
       idemKeyRef.current = null;
       showToast('Video sent — your coach will see it once it finishes processing.');
     } catch (err) {
+      idemKeyRef.current = null;
       showToast(errorMessage(err));
     } finally {
       setUploading(false);
@@ -149,8 +150,10 @@ export default function MessagesBody() {
   }, [uploading, kid, family, coachUserId, sendMutation, showToast]);
 
   // Navigate within the Work stack so pressing X returns here, not Home.
-  const onPlayCoachVideo = (messageId: string) =>
-    navigation.navigate('VideoPlayback', { messageId });
+  const onPlayCoachVideo = useCallback(
+    (messageId: string) => navigation.navigate('VideoPlayback', { messageId }),
+    [navigation],
+  );
 
   const onSend = () => {
     const text = draft.trim();
@@ -346,8 +349,8 @@ function Bubble({
       >
         {message.video ? (
           <Pressable
-            onPress={ready && !isSelf ? () => onPlayCoachVideo(message.id) : undefined}
-            disabled={!ready || isSelf}
+            onPress={ready ? () => onPlayCoachVideo(message.id) : undefined}
+            disabled={!ready}
             style={styles.videoBubble}
           >
             {ready ? (

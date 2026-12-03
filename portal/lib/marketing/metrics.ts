@@ -368,6 +368,32 @@ export function coverageWindow(
   return { from, to };
 }
 
+/** Daily ad insights cover this many days back from today, which includes last_90. */
+export const AD_DAILY_DAYS = 90;
+
+export const AD_RANGE_NOTE = 'loaded for this range';
+
+/**
+ * Today plus the previous 90 days. last_90 ends yesterday, so the extra day
+ * keeps that preset inside the slice and still includes today.
+ */
+export function adDailyCoverage(timeZone: string, now = new Date()): { from: string; to: string } | { error: string } {
+  const today = formatDateInTimeZone(now, timeZone);
+  if (!today) return { error: 'Could not resolve the account date' };
+  return { from: addIsoDays(today, -AD_DAILY_DAYS), to: today };
+}
+
+/** True when the selected dates stick out of the loaded daily ad window. */
+export function adRangeOutsideDaily(coverage: { from: string; to: string } | null, from: string, to: string): boolean {
+  if (!coverage || !from || !to) return false;
+  return from < coverage.from || to > coverage.to;
+}
+
+/** The 90-day ad series is fetched once. Preset changes inside it do not refetch. */
+export function needsAdDailyFetch(loaded: { from: string; to: string } | null, refresh: boolean): boolean {
+  return refresh || !loaded;
+}
+
 export function needsSeriesFetch(
   loaded: { from: string; to: string } | null,
   request: { rangeId: string; from: string | null; to: string | null; refresh: boolean },

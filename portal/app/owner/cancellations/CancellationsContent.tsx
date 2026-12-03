@@ -33,10 +33,6 @@ function ExitReasonCell({ membership }: { membership: CancelledMembership }) {
     await save(newReason, newReason === 'Competitor' ? competitor : '');
   }
 
-  async function handleCompetitorBlur() {
-    if (reason === 'Competitor') await save(reason, competitor);
-  }
-
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
       <select
@@ -54,21 +50,22 @@ function ExitReasonCell({ membership }: { membership: CancelledMembership }) {
         {CANCELLATION_REASONS.map(r => <option key={r} value={r}>{r}</option>)}
       </select>
       {reason === 'Competitor' && (
-        <input
-          type="text"
-          placeholder="Competitor name…"
+        <select
           value={competitor}
-          maxLength={120}
-          onChange={e => setCompetitor(e.target.value)}
-          onBlur={() => void handleCompetitorBlur()}
+          onChange={e => { const v = e.target.value; setCompetitor(v); void save(reason, v); }}
           disabled={saving}
           style={{
-            padding: '4px 8px', borderRadius: 5, fontSize: 11,
+            padding: '4px 8px', borderRadius: 5, fontSize: 11, fontWeight: 600,
             border: `1px solid ${brand.border}`, background: brand.surface,
-            color: brand.text, outline: 'none',
+            color: competitor ? brand.text : brand.textMuted, cursor: 'pointer',
             opacity: saving ? 0.6 : 1,
           }}
-        />
+        >
+          <option value="">— Select competitor</option>
+          {['BaseballU', 'ProSwing', 'D-Bat', 'Triple Crown', 'Raw Athletics', 'Local Club Team', 'Other'].map(c => (
+            <option key={c} value={c}>{c}</option>
+          ))}
+        </select>
       )}
     </div>
   );

@@ -607,6 +607,7 @@ export type Database = {
           id: string
           is_guest: boolean
           kid_id: string | null
+          lead_appointment_id: string | null
           location_id: string
           notes: string | null
           scheduled_end: string
@@ -632,6 +633,7 @@ export type Database = {
           id?: string
           is_guest?: boolean
           kid_id?: string | null
+          lead_appointment_id?: string | null
           location_id: string
           notes?: string | null
           scheduled_end: string
@@ -657,6 +659,7 @@ export type Database = {
           id?: string
           is_guest?: boolean
           kid_id?: string | null
+          lead_appointment_id?: string | null
           location_id?: string
           notes?: string | null
           scheduled_end?: string
@@ -687,6 +690,13 @@ export type Database = {
             columns: ["kid_id"]
             isOneToOne: false
             referencedRelation: "kids"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "bookings_lead_appointment_id_fkey"
+            columns: ["lead_appointment_id"]
+            isOneToOne: false
+            referencedRelation: "crm_lead_appointments"
             referencedColumns: ["id"]
           },
           {
@@ -1574,6 +1584,134 @@ export type Database = {
           },
         ]
       }
+      crm_channel_connections: {
+        Row: {
+          encrypted_credential: string
+          info: Json
+          location_id: string
+          revision: number
+          tenant_id: string
+          updated_at: string
+        }
+        Insert: {
+          encrypted_credential: string
+          info: Json
+          location_id: string
+          revision?: number
+          tenant_id: string
+          updated_at?: string
+        }
+        Update: {
+          encrypted_credential?: string
+          info?: Json
+          location_id?: string
+          revision?: number
+          tenant_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "crm_channel_connections_location_id_fkey"
+            columns: ["location_id"]
+            isOneToOne: true
+            referencedRelation: "crm_locations"
+            referencedColumns: ["location_id"]
+          },
+          {
+            foreignKeyName: "crm_channel_connections_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      crm_contact_lists: {
+        Row: {
+          filters: Json
+          id: string
+          location_id: string
+          name: string
+          scope: string
+          tenant_id: string
+          updated_at: string
+          user_id: string
+          version: number
+        }
+        Insert: {
+          filters: Json
+          id: string
+          location_id: string
+          name: string
+          scope?: string
+          tenant_id: string
+          updated_at?: string
+          user_id: string
+          version?: number
+        }
+        Update: {
+          filters?: Json
+          id?: string
+          location_id?: string
+          name?: string
+          scope?: string
+          tenant_id?: string
+          updated_at?: string
+          user_id?: string
+          version?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "crm_contact_lists_location_id_fkey"
+            columns: ["location_id"]
+            isOneToOne: false
+            referencedRelation: "crm_locations"
+            referencedColumns: ["location_id"]
+          },
+          {
+            foreignKeyName: "crm_contact_lists_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      crm_contact_profiles: {
+        Row: {
+          contact_id: string
+          data: Json
+          location_id: string
+          updated_at: string
+          updated_by: string | null
+          version: number
+        }
+        Insert: {
+          contact_id: string
+          data?: Json
+          location_id: string
+          updated_at?: string
+          updated_by?: string | null
+          version?: number
+        }
+        Update: {
+          contact_id?: string
+          data?: Json
+          location_id?: string
+          updated_at?: string
+          updated_by?: string | null
+          version?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "crm_contact_profiles_location_id_fkey"
+            columns: ["location_id"]
+            isOneToOne: false
+            referencedRelation: "crm_locations"
+            referencedColumns: ["location_id"]
+          },
+        ]
+      }
       crm_evaluation_openings: {
         Row: {
           cage_number: string
@@ -1662,6 +1800,236 @@ export type Database = {
           },
         ]
       }
+      crm_google_mailboxes: {
+        Row: {
+          busy_until: string | null
+          encrypted_grant: string | null
+          epoch: string
+          info: Json
+          lease_id: string | null
+          location_id: string
+          revision: number
+          tenant_id: string
+          updated_at: string
+        }
+        Insert: {
+          busy_until?: string | null
+          encrypted_grant?: string | null
+          epoch?: string
+          info?: Json
+          lease_id?: string | null
+          location_id: string
+          revision?: number
+          tenant_id: string
+          updated_at?: string
+        }
+        Update: {
+          busy_until?: string | null
+          encrypted_grant?: string | null
+          epoch?: string
+          info?: Json
+          lease_id?: string | null
+          location_id?: string
+          revision?: number
+          tenant_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "crm_google_mailboxes_location_id_fkey"
+            columns: ["location_id"]
+            isOneToOne: true
+            referencedRelation: "crm_locations"
+            referencedColumns: ["location_id"]
+          },
+          {
+            foreignKeyName: "crm_google_mailboxes_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      crm_google_oauth_states: {
+        Row: {
+          actor_id: string
+          encrypted_verifier: string
+          expires_at: string
+          id: string
+          location_id: string
+          redirect_uri: string
+          revision: number
+          session_hash: string
+          tenant_id: string
+        }
+        Insert: {
+          actor_id: string
+          encrypted_verifier: string
+          expires_at?: string
+          id: string
+          location_id: string
+          redirect_uri: string
+          revision: number
+          session_hash: string
+          tenant_id: string
+        }
+        Update: {
+          actor_id?: string
+          encrypted_verifier?: string
+          expires_at?: string
+          id?: string
+          location_id?: string
+          redirect_uri?: string
+          revision?: number
+          session_hash?: string
+          tenant_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "crm_google_oauth_states_location_id_fkey"
+            columns: ["location_id"]
+            isOneToOne: false
+            referencedRelation: "crm_google_mailboxes"
+            referencedColumns: ["location_id"]
+          },
+          {
+            foreignKeyName: "crm_google_oauth_states_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      crm_google_send_attempts: {
+        Row: {
+          actor_id: string
+          created_at: string
+          epoch: string
+          id: string
+          location_id: string
+          message_id: string
+          payload_hash: string
+          provider_id: string | null
+          rfc_message_id: string
+          status: string
+          tenant_id: string
+        }
+        Insert: {
+          actor_id: string
+          created_at?: string
+          epoch: string
+          id: string
+          location_id: string
+          message_id: string
+          payload_hash: string
+          provider_id?: string | null
+          rfc_message_id: string
+          status: string
+          tenant_id: string
+        }
+        Update: {
+          actor_id?: string
+          created_at?: string
+          epoch?: string
+          id?: string
+          location_id?: string
+          message_id?: string
+          payload_hash?: string
+          provider_id?: string | null
+          rfc_message_id?: string
+          status?: string
+          tenant_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "crm_google_send_attempts_location_id_fkey"
+            columns: ["location_id"]
+            isOneToOne: false
+            referencedRelation: "crm_google_mailboxes"
+            referencedColumns: ["location_id"]
+          },
+          {
+            foreignKeyName: "crm_google_send_attempts_message_id_fkey"
+            columns: ["message_id"]
+            isOneToOne: false
+            referencedRelation: "crm_suite_records"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "crm_google_send_attempts_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      crm_ingress_events: {
+        Row: {
+          event_id: string
+          history: Json
+          location_id: string | null
+          payload: Json
+          provider: string
+          reason: string | null
+          received_at: string
+          source_id: string | null
+          status: string
+          thread_id: string | null
+          updated_at: string
+        }
+        Insert: {
+          event_id: string
+          history?: Json
+          location_id?: string | null
+          payload: Json
+          provider: string
+          reason?: string | null
+          received_at?: string
+          source_id?: string | null
+          status?: string
+          thread_id?: string | null
+          updated_at?: string
+        }
+        Update: {
+          event_id?: string
+          history?: Json
+          location_id?: string | null
+          payload?: Json
+          provider?: string
+          reason?: string | null
+          received_at?: string
+          source_id?: string | null
+          status?: string
+          thread_id?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "crm_ingress_events_location_id_fkey"
+            columns: ["location_id"]
+            isOneToOne: false
+            referencedRelation: "crm_locations"
+            referencedColumns: ["location_id"]
+          },
+          {
+            foreignKeyName: "crm_ingress_events_source_id_fkey"
+            columns: ["source_id"]
+            isOneToOne: false
+            referencedRelation: "crm_suite_records"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "crm_ingress_events_thread_id_fkey"
+            columns: ["thread_id"]
+            isOneToOne: false
+            referencedRelation: "crm_threads"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       crm_internal_tasks: {
         Row: {
           completed_at: string | null
@@ -1702,6 +2070,145 @@ export type Database = {
             columns: ["kid_id"]
             isOneToOne: false
             referencedRelation: "kids"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      crm_lead_appointments: {
+        Row: {
+          after_minutes: number
+          before_minutes: number
+          booking_id: string
+          calendar_id: string
+          calendar_snapshot: Json
+          id: string
+          payload: Json
+          request_key: string
+          thread_id: string
+          token_hash: string
+        }
+        Insert: {
+          after_minutes: number
+          before_minutes: number
+          booking_id: string
+          calendar_id: string
+          calendar_snapshot: Json
+          id: string
+          payload: Json
+          request_key: string
+          thread_id: string
+          token_hash: string
+        }
+        Update: {
+          after_minutes?: number
+          before_minutes?: number
+          booking_id?: string
+          calendar_id?: string
+          calendar_snapshot?: Json
+          id?: string
+          payload?: Json
+          request_key?: string
+          thread_id?: string
+          token_hash?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "crm_lead_appointments_booking_id_fkey"
+            columns: ["booking_id"]
+            isOneToOne: true
+            referencedRelation: "booking_instructor_attribution"
+            referencedColumns: ["booking_id"]
+          },
+          {
+            foreignKeyName: "crm_lead_appointments_booking_id_fkey"
+            columns: ["booking_id"]
+            isOneToOne: true
+            referencedRelation: "bookings"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "crm_lead_appointments_calendar_id_fkey"
+            columns: ["calendar_id"]
+            isOneToOne: false
+            referencedRelation: "crm_lead_calendars"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "crm_lead_appointments_thread_id_fkey"
+            columns: ["thread_id"]
+            isOneToOne: false
+            referencedRelation: "crm_threads"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      crm_lead_calendars: {
+        Row: {
+          data: Json
+          id: string
+          location_id: string
+          slug: string
+          tenant_id: string
+          updated_at: string
+        }
+        Insert: {
+          data: Json
+          id?: string
+          location_id: string
+          slug: string
+          tenant_id: string
+          updated_at?: string
+        }
+        Update: {
+          data?: Json
+          id?: string
+          location_id?: string
+          slug?: string
+          tenant_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "crm_lead_calendars_location_id_fkey"
+            columns: ["location_id"]
+            isOneToOne: false
+            referencedRelation: "crm_locations"
+            referencedColumns: ["location_id"]
+          },
+          {
+            foreignKeyName: "crm_lead_calendars_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      crm_lead_receipts: {
+        Row: {
+          appointment_id: string
+          key: string
+          payload: Json
+          result: Json
+        }
+        Insert: {
+          appointment_id: string
+          key: string
+          payload: Json
+          result: Json
+        }
+        Update: {
+          appointment_id?: string
+          key?: string
+          payload?: Json
+          result?: Json
+        }
+        Relationships: [
+          {
+            foreignKeyName: "crm_lead_receipts_appointment_id_fkey"
+            columns: ["appointment_id"]
+            isOneToOne: false
+            referencedRelation: "crm_lead_appointments"
             referencedColumns: ["id"]
           },
         ]
@@ -1763,6 +2270,45 @@ export type Database = {
           },
         ]
       }
+      crm_operators: {
+        Row: {
+          access_role: string
+          can_export: boolean
+          location_id: string
+          tenant_id: string
+          user_id: string
+        }
+        Insert: {
+          access_role: string
+          can_export?: boolean
+          location_id: string
+          tenant_id: string
+          user_id: string
+        }
+        Update: {
+          access_role?: string
+          can_export?: boolean
+          location_id?: string
+          tenant_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "crm_operators_location_id_fkey"
+            columns: ["location_id"]
+            isOneToOne: false
+            referencedRelation: "crm_locations"
+            referencedColumns: ["location_id"]
+          },
+          {
+            foreignKeyName: "crm_operators_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       crm_outbox: {
         Row: {
           attempted_at: string | null
@@ -1776,6 +2322,7 @@ export type Database = {
           purpose: string
           reason: string | null
           revision: number
+          scheduled_at: string | null
           status: string
           tenant_id: string
           thread_id: string
@@ -1792,6 +2339,7 @@ export type Database = {
           purpose?: string
           reason?: string | null
           revision: number
+          scheduled_at?: string | null
           status?: string
           tenant_id: string
           thread_id: string
@@ -1808,6 +2356,7 @@ export type Database = {
           purpose?: string
           reason?: string | null
           revision?: number
+          scheduled_at?: string | null
           status?: string
           tenant_id?: string
           thread_id?: string
@@ -2009,8 +2558,57 @@ export type Database = {
           },
         ]
       }
+      crm_suite_records: {
+        Row: {
+          created_at: string
+          data: Json
+          external_key: string | null
+          id: string
+          kind: string
+          location_id: string
+          tenant_id: string
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          data: Json
+          external_key?: string | null
+          id?: string
+          kind: string
+          location_id: string
+          tenant_id: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          data?: Json
+          external_key?: string | null
+          id?: string
+          kind?: string
+          location_id?: string
+          tenant_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "crm_suite_records_location_id_fkey"
+            columns: ["location_id"]
+            isOneToOne: false
+            referencedRelation: "crm_locations"
+            referencedColumns: ["location_id"]
+          },
+          {
+            foreignKeyName: "crm_suite_records_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       crm_threads: {
         Row: {
+          created_at: string | null
           data: Json
           family_id: string | null
           id: string
@@ -2020,6 +2618,7 @@ export type Database = {
           tenant_id: string
         }
         Insert: {
+          created_at?: string | null
           data: Json
           family_id?: string | null
           id?: string
@@ -2029,6 +2628,7 @@ export type Database = {
           tenant_id: string
         }
         Update: {
+          created_at?: string | null
           data?: Json
           family_id?: string | null
           id?: string
@@ -2117,11 +2717,12 @@ export type Database = {
           card_last4: string | null
           created_at: string
           id: string
+          last_active_at: string | null
           parent_email: string
           parent_first_name: string
           parent_last_name: string
           parent_phone: string | null
-          parent_user_id: string
+          parent_user_id: string | null
           primary_location_id: string | null
           role: string
           stripe_connected_customer_id: string | null
@@ -2136,11 +2737,12 @@ export type Database = {
           card_last4?: string | null
           created_at?: string
           id?: string
+          last_active_at?: string | null
           parent_email: string
           parent_first_name: string
           parent_last_name: string
           parent_phone?: string | null
-          parent_user_id: string
+          parent_user_id?: string | null
           primary_location_id?: string | null
           role?: string
           stripe_connected_customer_id?: string | null
@@ -2155,11 +2757,12 @@ export type Database = {
           card_last4?: string | null
           created_at?: string
           id?: string
+          last_active_at?: string | null
           parent_email?: string
           parent_first_name?: string
           parent_last_name?: string
           parent_phone?: string | null
-          parent_user_id?: string
+          parent_user_id?: string | null
           primary_location_id?: string | null
           role?: string
           stripe_connected_customer_id?: string | null
@@ -2425,6 +3028,108 @@ export type Database = {
           },
         ]
       }
+      kid_referral_tracking: {
+        Row: {
+          id: string
+          kid_id: string
+          referral_asked: boolean
+          referral_asked_at: string | null
+          referral_given: boolean
+          referral_given_at: string | null
+          tenant_id: string
+          updated_at: string
+          updated_by: string | null
+        }
+        Insert: {
+          id?: string
+          kid_id: string
+          referral_asked?: boolean
+          referral_asked_at?: string | null
+          referral_given?: boolean
+          referral_given_at?: string | null
+          tenant_id: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          id?: string
+          kid_id?: string
+          referral_asked?: boolean
+          referral_asked_at?: string | null
+          referral_given?: boolean
+          referral_given_at?: string | null
+          tenant_id?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "kid_referral_tracking_kid_id_fkey"
+            columns: ["kid_id"]
+            isOneToOne: false
+            referencedRelation: "kids"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "kid_referral_tracking_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      kid_review_tracking: {
+        Row: {
+          id: string
+          kid_id: string
+          review_asked: boolean
+          review_asked_at: string | null
+          review_left: boolean
+          review_left_at: string | null
+          tenant_id: string
+          updated_at: string
+          updated_by: string | null
+        }
+        Insert: {
+          id?: string
+          kid_id: string
+          review_asked?: boolean
+          review_asked_at?: string | null
+          review_left?: boolean
+          review_left_at?: string | null
+          tenant_id: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          id?: string
+          kid_id?: string
+          review_asked?: boolean
+          review_asked_at?: string | null
+          review_left?: boolean
+          review_left_at?: string | null
+          tenant_id?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "kid_review_tracking_kid_id_fkey"
+            columns: ["kid_id"]
+            isOneToOne: false
+            referencedRelation: "kids"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "kid_review_tracking_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       kid_swing_favorites: {
         Row: {
           created_at: string
@@ -2478,6 +3183,8 @@ export type Database = {
         Row: {
           age_group: string | null
           avatar_url: string | null
+          birthday: string | null
+          competition_level: string | null
           created_at: string
           current_streak_days: number
           date_of_birth: string | null
@@ -2488,11 +3195,14 @@ export type Database = {
           last_name: string | null
           points_balance: number
           primary_position: string | null
+          sport_type: string | null
           updated_at: string
         }
         Insert: {
           age_group?: string | null
           avatar_url?: string | null
+          birthday?: string | null
+          competition_level?: string | null
           created_at?: string
           current_streak_days?: number
           date_of_birth?: string | null
@@ -2503,11 +3213,14 @@ export type Database = {
           last_name?: string | null
           points_balance?: number
           primary_position?: string | null
+          sport_type?: string | null
           updated_at?: string
         }
         Update: {
           age_group?: string | null
           avatar_url?: string | null
+          birthday?: string | null
+          competition_level?: string | null
           created_at?: string
           current_streak_days?: number
           date_of_birth?: string | null
@@ -2518,6 +3231,7 @@ export type Database = {
           last_name?: string | null
           points_balance?: number
           primary_position?: string | null
+          sport_type?: string | null
           updated_at?: string
         }
         Relationships: [
@@ -2875,9 +3589,13 @@ export type Database = {
           cancel_at: string | null
           cancel_effective_at: string | null
           cancel_requested_at: string | null
+          cancellation_reason: string | null
           cancelled_at: string | null
+          competitor_name: string | null
           contract_url: string | null
           created_at: string
+          exit_interview_requested: boolean
+          exit_interview_requested_at: string | null
           expires_at: string | null
           family_id: string
           id: string
@@ -2902,6 +3620,9 @@ export type Database = {
           stripe_subscription_id: string | null
           tenant_id: string
           updated_at: string
+          waiver_authorized: boolean
+          waiver_authorized_at: string | null
+          waiver_authorized_by: string | null
           weekly_period_start: string | null
           weekly_sessions_used: number
         }
@@ -2911,9 +3632,13 @@ export type Database = {
           cancel_at?: string | null
           cancel_effective_at?: string | null
           cancel_requested_at?: string | null
+          cancellation_reason?: string | null
           cancelled_at?: string | null
+          competitor_name?: string | null
           contract_url?: string | null
           created_at?: string
+          exit_interview_requested?: boolean
+          exit_interview_requested_at?: string | null
           expires_at?: string | null
           family_id: string
           id?: string
@@ -2938,6 +3663,9 @@ export type Database = {
           stripe_subscription_id?: string | null
           tenant_id: string
           updated_at?: string
+          waiver_authorized?: boolean
+          waiver_authorized_at?: string | null
+          waiver_authorized_by?: string | null
           weekly_period_start?: string | null
           weekly_sessions_used?: number
         }
@@ -2947,9 +3675,13 @@ export type Database = {
           cancel_at?: string | null
           cancel_effective_at?: string | null
           cancel_requested_at?: string | null
+          cancellation_reason?: string | null
           cancelled_at?: string | null
+          competitor_name?: string | null
           contract_url?: string | null
           created_at?: string
+          exit_interview_requested?: boolean
+          exit_interview_requested_at?: string | null
           expires_at?: string | null
           family_id?: string
           id?: string
@@ -2974,6 +3706,9 @@ export type Database = {
           stripe_subscription_id?: string | null
           tenant_id?: string
           updated_at?: string
+          waiver_authorized?: boolean
+          waiver_authorized_at?: string | null
+          waiver_authorized_by?: string | null
           weekly_period_start?: string | null
           weekly_sessions_used?: number
         }
@@ -3136,6 +3871,62 @@ export type Database = {
           },
         ]
       }
+      owner_notifications: {
+        Row: {
+          body: string
+          created_at: string
+          cta_href: string | null
+          cta_label: string | null
+          dismissed: boolean
+          dismissed_at: string | null
+          dismissed_by: string | null
+          expires_at: string | null
+          id: string
+          kind: string
+          severity: string
+          tenant_id: string
+          title: string
+        }
+        Insert: {
+          body: string
+          created_at?: string
+          cta_href?: string | null
+          cta_label?: string | null
+          dismissed?: boolean
+          dismissed_at?: string | null
+          dismissed_by?: string | null
+          expires_at?: string | null
+          id?: string
+          kind: string
+          severity?: string
+          tenant_id: string
+          title: string
+        }
+        Update: {
+          body?: string
+          created_at?: string
+          cta_href?: string | null
+          cta_label?: string | null
+          dismissed?: boolean
+          dismissed_at?: string | null
+          dismissed_by?: string | null
+          expires_at?: string | null
+          id?: string
+          kind?: string
+          severity?: string
+          tenant_id?: string
+          title?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "owner_notifications_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       payment_events: {
         Row: {
           amount_cents: number
@@ -3149,6 +3940,8 @@ export type Database = {
           stripe_invoice_id: string | null
           stripe_payment_intent_id: string | null
           tenant_id: string
+          waived_at: string | null
+          waived_by: string | null
         }
         Insert: {
           amount_cents: number
@@ -3162,6 +3955,8 @@ export type Database = {
           stripe_invoice_id?: string | null
           stripe_payment_intent_id?: string | null
           tenant_id: string
+          waived_at?: string | null
+          waived_by?: string | null
         }
         Update: {
           amount_cents?: number
@@ -3175,6 +3970,8 @@ export type Database = {
           stripe_invoice_id?: string | null
           stripe_payment_intent_id?: string | null
           tenant_id?: string
+          waived_at?: string | null
+          waived_by?: string | null
         }
         Relationships: [
           {
@@ -4093,61 +4890,58 @@ export type Database = {
       }
       self_reported_games: {
         Row: {
-          at_bats: number
+          at_bats: number | null
+          avg_exit_velo: number | null
           created_at: string
-          doubles: number
+          game_date: string
           hits: number | null
-          home_runs: number
+          home_runs: number | null
           id: string
           kid_id: string
-          notes: string
-          played_on: string
-          rbis: number
-          recorded_by: string
-          singles: number
+          notes: string | null
+          opponent: string | null
+          peak_exit_velo: number | null
+          rbi: number | null
+          reported_by: string | null
+          result: string | null
           source: string
-          strikeouts: number
           tenant_id: string
-          triples: number
-          walks: number
         }
         Insert: {
-          at_bats: number
+          at_bats?: number | null
+          avg_exit_velo?: number | null
           created_at?: string
-          doubles: number
+          game_date: string
           hits?: number | null
-          home_runs: number
+          home_runs?: number | null
           id?: string
           kid_id: string
-          notes?: string
-          played_on: string
-          rbis: number
-          recorded_by: string
-          singles: number
+          notes?: string | null
+          opponent?: string | null
+          peak_exit_velo?: number | null
+          rbi?: number | null
+          reported_by?: string | null
+          result?: string | null
           source?: string
-          strikeouts: number
           tenant_id: string
-          triples: number
-          walks: number
         }
         Update: {
-          at_bats?: number
+          at_bats?: number | null
+          avg_exit_velo?: number | null
           created_at?: string
-          doubles?: number
+          game_date?: string
           hits?: number | null
-          home_runs?: number
+          home_runs?: number | null
           id?: string
           kid_id?: string
-          notes?: string
-          played_on?: string
-          rbis?: number
-          recorded_by?: string
-          singles?: number
+          notes?: string | null
+          opponent?: string | null
+          peak_exit_velo?: number | null
+          rbi?: number | null
+          reported_by?: string | null
+          result?: string | null
           source?: string
-          strikeouts?: number
           tenant_id?: string
-          triples?: number
-          walks?: number
         }
         Relationships: [
           {
@@ -4515,6 +5309,7 @@ export type Database = {
           created_at: string
           id: string
           membership_cancel_notice_days: number
+          notification_config: Json
           tenant_id: string
           updated_at: string
         }
@@ -4525,6 +5320,7 @@ export type Database = {
           created_at?: string
           id?: string
           membership_cancel_notice_days?: number
+          notification_config?: Json
           tenant_id: string
           updated_at?: string
         }
@@ -4535,6 +5331,7 @@ export type Database = {
           created_at?: string
           id?: string
           membership_cancel_notice_days?: number
+          notification_config?: Json
           tenant_id?: string
           updated_at?: string
         }
@@ -4593,6 +5390,7 @@ export type Database = {
           name: string
           royalty_config: Json
           slug: string
+          staff_access_config: Json | null
           stripe_account_id: string | null
           updated_at: string
         }
@@ -4605,6 +5403,7 @@ export type Database = {
           name: string
           royalty_config?: Json
           slug: string
+          staff_access_config?: Json | null
           stripe_account_id?: string | null
           updated_at?: string
         }
@@ -4617,6 +5416,7 @@ export type Database = {
           name?: string
           royalty_config?: Json
           slug?: string
+          staff_access_config?: Json | null
           stripe_account_id?: string | null
           updated_at?: string
         }
@@ -4629,7 +5429,11 @@ export type Database = {
           filename: string
           id: string
           mime: string
+          mux_asset_id: string | null
+          mux_playback_id: string | null
+          mux_upload_id: string | null
           path: string
+          provider: string
           size: number
           status: string
           tenant_id: string
@@ -4641,7 +5445,11 @@ export type Database = {
           filename: string
           id?: string
           mime: string
+          mux_asset_id?: string | null
+          mux_playback_id?: string | null
+          mux_upload_id?: string | null
           path: string
+          provider?: string
           size: number
           status?: string
           tenant_id: string
@@ -4653,7 +5461,11 @@ export type Database = {
           filename?: string
           id?: string
           mime?: string
+          mux_asset_id?: string | null
+          mux_playback_id?: string | null
+          mux_upload_id?: string | null
           path?: string
+          provider?: string
           size?: number
           status?: string
           tenant_id?: string
@@ -4827,6 +5639,7 @@ export type Database = {
           editors: string[]
           id: string
           import_batch_id: string | null
+          position: number | null
           published_version: number | null
           source_id: string | null
           tenant_id: string
@@ -4840,6 +5653,7 @@ export type Database = {
           editors?: string[]
           id?: string
           import_batch_id?: string | null
+          position?: number | null
           published_version?: number | null
           source_id?: string | null
           tenant_id: string
@@ -4853,6 +5667,7 @@ export type Database = {
           editors?: string[]
           id?: string
           import_batch_id?: string | null
+          position?: number | null
           published_version?: number | null
           source_id?: string | null
           tenant_id?: string
@@ -5589,10 +6404,77 @@ export type Database = {
         }
         Returns: Json
       }
+      crm_authorized_locations: { Args: never; Returns: Json }
+      crm_calendar_hosts: {
+        Args: { p_calendar: string; p_exclude?: string; p_start: string }
+        Returns: string[]
+      }
+      crm_calendar_outcome: {
+        Args: { p_id: string; p_location: string; p_status: string }
+        Returns: Json
+      }
+      crm_calendar_outcome_reservation: {
+        Args: { p_id: string; p_location: string; p_status: string }
+        Returns: Json
+      }
+      crm_calendar_public: {
+        Args: { p_date: string; p_slug: string }
+        Returns: Json
+      }
+      crm_calendar_reschedule: {
+        Args: {
+          p_id: string
+          p_key: string
+          p_location: string
+          p_start: string
+        }
+        Returns: Json
+      }
+      crm_calendar_save: {
+        Args: { p_data: Json; p_location: string }
+        Returns: Json
+      }
+      crm_calendar_snapshot: { Args: { p_location: string }; Returns: Json }
       crm_can_access: {
         Args: { p_location: string; p_tenant: string }
         Returns: boolean
       }
+      crm_connection_operators: { Args: { p_location: string }; Returns: Json }
+      crm_connection_setup: {
+        Args: { p_binding: Json; p_config: Json; p_location: string }
+        Returns: Json
+      }
+      crm_connection_setup_version: { Args: never; Returns: number }
+      crm_contact_attempt_count: {
+        Args: {
+          p_email?: string
+          p_location: string
+          p_phone: string
+          p_thread: string
+        }
+        Returns: number
+      }
+      crm_contact_experience_version: { Args: never; Returns: number }
+      crm_contacts_execute: {
+        Args: { p_command: Json; p_location: string }
+        Returns: Json
+      }
+      crm_contacts_execute_base: {
+        Args: { p_command: Json; p_location: string }
+        Returns: Json
+      }
+      crm_contacts_smart_lists_version: { Args: never; Returns: number }
+      crm_contacts_snapshot: { Args: { p_location: string }; Returns: Json }
+      crm_contacts_snapshot_base: {
+        Args: { p_location: string }
+        Returns: Json
+      }
+      crm_contacts_tag_target: {
+        Args: { c: Json; p_kid?: string; p_location: string; p_scope: string }
+        Returns: string
+      }
+      crm_contacts_timestamp: { Args: { value: string }; Returns: string }
+      crm_contacts_validate_filters: { Args: { f: Json }; Returns: undefined }
       crm_event: {
         Args: {
           p_author: string
@@ -5607,10 +6489,46 @@ export type Database = {
         Args: { p_command: Json; p_location: string }
         Returns: Json
       }
+      crm_execute_before_experience: {
+        Args: { p_command: Json; p_location: string }
+        Returns: Json
+      }
       crm_execute_core: {
         Args: { p_command: Json; p_location: string }
         Returns: Json
       }
+      crm_execute_inquiry: {
+        Args: { p_command: Json; p_location: string }
+        Returns: Json
+      }
+      crm_google_reply_reason: {
+        Args: {
+          p_email: string
+          p_location: string
+          p_policy: Json
+          p_thread: string
+        }
+        Returns: string
+      }
+      crm_ingress: {
+        Args: {
+          p_event_id: string
+          p_payload: Json
+          p_provider: string
+          p_source: string
+        }
+        Returns: Json
+      }
+      crm_lead_execute: {
+        Args: { p_cmd: Json; p_hash: string; p_slug: string }
+        Returns: Json
+      }
+      crm_lead_execute_reservation: {
+        Args: { p_cmd: Json; p_hash: string; p_slug: string }
+        Returns: Json
+      }
+      crm_lead_summary: { Args: { p_id: string }; Returns: Json }
+      crm_message_status: { Args: { p_location: string }; Returns: Json }
       crm_pilot_begin: { Args: { p_attempt: string }; Returns: Json }
       crm_pilot_finish: {
         Args: { p_attempt: string; p_result: Json }
@@ -5646,7 +6564,12 @@ export type Database = {
         Returns: Json
       }
       crm_pilot_status: { Args: { p_location: string }; Returns: Json }
+      crm_pilot_status_inquiry: { Args: { p_location: string }; Returns: Json }
       crm_provider_event: {
+        Args: { p_account: string; p_destination: string; p_event: Json }
+        Returns: Json
+      }
+      crm_provider_event_inquiry: {
         Args: { p_account: string; p_destination: string; p_event: Json }
         Returns: Json
       }
@@ -5654,7 +6577,72 @@ export type Database = {
         Args: { p_complete?: string; p_location: string }
         Returns: Json
       }
+      crm_reply_identity_allowed: { Args: { d: Json }; Returns: boolean }
       crm_snapshot: { Args: { p_location: string }; Returns: Json }
+      crm_suite_advance: { Args: { p_location: string }; Returns: undefined }
+      crm_suite_command: {
+        Args: { p_command: Json; p_location: string }
+        Returns: Json
+      }
+      crm_suite_corporate: { Args: { p_location: string }; Returns: boolean }
+      crm_suite_emit: {
+        Args: {
+          p_event: string
+          p_key: string
+          p_location: string
+          p_thread: string
+        }
+        Returns: undefined
+      }
+      crm_suite_enroll: {
+        Args: {
+          p_event: string
+          p_location: string
+          p_thread: string
+          p_workflow: string
+        }
+        Returns: string
+      }
+      crm_suite_entity: {
+        Args: { p_id: string; p_location: string; p_type: string }
+        Returns: string
+      }
+      crm_suite_execute: {
+        Args: { p_command: Json; p_location: string }
+        Returns: Json
+      }
+      crm_suite_import_details: {
+        Args: {
+          p_batch: string
+          p_location: string
+          p_raw: Json
+          p_thread: string
+        }
+        Returns: undefined
+      }
+      crm_suite_intake: {
+        Args: { p_data: Json; p_location: string }
+        Returns: string
+      }
+      crm_suite_manager: { Args: { p_location: string }; Returns: boolean }
+      crm_suite_record: {
+        Args: {
+          p_data: Json
+          p_key: string
+          p_kind: string
+          p_location: string
+        }
+        Returns: string
+      }
+      crm_suite_reports: {
+        Args: { p_filter?: Json; p_location: string }
+        Returns: Json
+      }
+      crm_suite_snapshot: {
+        Args: { p_filter?: Json; p_location: string }
+        Returns: Json
+      }
+      crm_suite_validate: { Args: { p_steps: Json }; Returns: undefined }
       custom_access_token_hook: { Args: { event: Json }; Returns: Json }
       deduct_session_credit: { Args: { p_booking_id: string }; Returns: number }
       deduct_session_credits: {
@@ -5793,6 +6781,18 @@ export type Database = {
       }
       get_staff_coaching_records: { Args: { p_booking: string }; Returns: Json }
       is_scheduling_resource_free: {
+        Args: {
+          p_cage: string
+          p_end: string
+          p_exclude_booking?: string
+          p_exclude_camp_day?: string
+          p_location: string
+          p_start: string
+          p_tenant: string
+        }
+        Returns: boolean
+      }
+      is_scheduling_resource_free_without_lead_buffers: {
         Args: {
           p_cage: string
           p_end: string

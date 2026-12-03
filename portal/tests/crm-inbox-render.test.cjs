@@ -1,0 +1,60 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const ts = require('typescript');
+require.extensions['.tsx'] = (m, f) => m._compile(ts.transpileModule(fs.readFileSync(f, 'utf8'), {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
+}).outputText, f);
+const React = require('react');
+const { renderToStaticMarkup } = require('react-dom/server');
+const Inbox = require('../components/crm/CRMInboxExperience.tsx').default;
+const contact = {
+  id: 'test-thread', parent: 'Staff tester', athlete: 'Athlete not yet verified', phone: '+15005550101',
+  age: 0, revision: 1, stage: 'New inquiry', verified: false, consent: true, contact_reviewed: true,
+  contact_kind: 'staff_test', recipient_timezone: 'America/Chicago', hold: null, owner: null,
+  booking: null, events: [], nurture: { status: 'paused' },
+};
+function render(thread = contact, preview = true) {
+  return renderToStaticMarkup(React.createElement(Inbox, {
+    state: { location: { id: 'test-location', name: 'Test facility', timezone: 'America/Chicago', sender: '+15005550006', connection: 'rehearsal', simulated: false }, threads: [thread] },
+    actorId: 'test-actor', selectedId: thread.id, canManage: true, preview, busy: false,
+    smsDraft: 'Synthetic rendering check', noteDraft: '', onDraft() {}, onSelect() {},
+    async onCommand() { throw new Error('Rendering must never send a command'); },
+    async onRefresh() {}, onSettings() {}, onTools() {}, onContacts() {},
+  }));
+}
+test('actual graduated inbox renders a reviewed staff contact without guardian forms', () => {
+  const html = render();
+  assert.match(html, /Staff-test contact/);
+  assert.match(html, /no guardian forms/);
+  assert.doesNotMatch(html, /Queue SMS|Athlete not yet verified/);
+  assert.match(html, /class="cx-primary"><svg[^]*?Send<\/button>/);
+  assert.doesNotMatch(html, /class="cx-primary" disabled=""[^]*?Send<\/button>/);
+  assert.match(html, /Open booking &amp; call tools/);
+});
+test('STOP disables send but retains private-note and email tabs', () => {
+  const html = render({ ...contact, hold: 'STOP' });
+  assert.match(html, /opted out of SMS/);
+  assert.match(html, /class="cx-primary" disabled=""/);
+  assert.match(html, /Internal note/);
+  assert.match(html, /EMAIL/);
+});
+test('approved live inbox retains STOP protection and the reviewed conversation layout', () => {
+  const html = render({ ...contact, hold: 'STOP' }, false);
+  assert.match(html, /opted out of SMS/);
+  assert.match(html, /class="cx-primary" disabled=""/);
+  assert.match(html, /Internal note/);
+  assert.doesNotMatch(html, /Queue SMS/);
+});
+test('unreviewed contacts have an explicit contact-only review path, not pretend family verification', () => {
+  const html = render({ ...contact, parent: 'Guardian verification required', contact_reviewed: false, contact_kind: undefined, recipient_timezone: undefined });
+  assert.match(html, /New contact/);
+  assert.match(html, /Review contact name and timezone/);
+  assert.doesNotMatch(html, /Guardian verification required/);
+});
+test('an older queued event without current outbox evidence never implies it is still sending', () => {
+  const html = render({ ...contact, events: [{ id: 'older-event', kind: 'parent SMS', author: 'staff',
+    body: 'Older synthetic reply', at: '2026-11-28T12:00:00Z', status: 'queued', simulated: false }] });
+  assert.match(html, /Status unavailable/);
+  assert.match(html, /Inspect delivery evidence/);
+});

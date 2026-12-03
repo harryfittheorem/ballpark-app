@@ -1,7 +1,7 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import Link from 'next/link';
+import { TrainingLink as Link } from './nav';
 import { Button } from '@/components/ui/Button';
 import { emptyCourse, type MigrationManifest, type TrainingAsset, type TrainingOverview } from '@/lib/training/types';
 import { request, useAction } from './api';

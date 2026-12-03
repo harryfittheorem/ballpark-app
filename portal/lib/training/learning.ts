@@ -1,4 +1,5 @@
-import { assignmentById, audienceAllows, audit, courseById, dbError, manager, mutate, people, revision, type TrainingContext } from './server';
+import { audienceAllows, audit, courseById, dbError, manager, mutate, people, revision, type TrainingContext } from './server';
+import type { CourseContent } from './types';
 import { gradeQuiz, requireValue, text, uuid } from './validation';
 
 export async function assignTraining(ctx:TrainingContext,body:Record<string,unknown>) {
@@ -30,8 +31,13 @@ export async function assignTraining(ctx:TrainingContext,body:Record<string,unkn
 export async function learningAction(ctx:TrainingContext,action:string,body:Record<string,unknown>) {
   const id=uuid(body.assignmentId);
   if(action==='signoff') manager(ctx);
-  const assignment=await assignmentById(ctx,id,action==='signoff');
-  const r=await revision(ctx,assignment.course_id,assignment.version);
+  // Load the enrollment and its pinned revision in a single round trip.
+  const {data:assignment,error}=await ctx.db.from('training_assignments').select('id,user_id,course_id,version,training_revisions(content)').eq('tenant_id',ctx.tenantId).eq('id',id).maybeSingle();
+  dbError(error);
+  requireValue(assignment && (assignment.user_id===ctx.userId || action==='signoff' && ctx.canManage),'Assignment not found',404);
+  const pinned=assignment.training_revisions as unknown as {content:CourseContent}|{content:CourseContent}[]|null;
+  const r=Array.isArray(pinned) ? pinned[0] : pinned;
+  requireValue(r,'Published version not found',404);
   if(action==='attempts') {
     const score=gradeQuiz(r.content.questions,body.answers);
     const passed=score>=r.content.passingScore;
