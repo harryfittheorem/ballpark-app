@@ -425,6 +425,7 @@ export default function RanksTab({ ownKidIds }: { ownKidIds: string[] }) {
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
+          style={styles.sportChipScrollView}
           contentContainerStyle={styles.sportChipRow}
         >
           {SPORT_CHIP_OPTIONS.map((opt) => {
@@ -523,10 +524,15 @@ const styles = StyleSheet.create({
   toggleLabelActive: { color: colors.gold },
 
   // Sport chips (top-level, above board body)
+  sportChipScrollView: {
+    flexGrow: 0,
+    flexShrink: 0,
+  },
   sportChipRow: {
     paddingHorizontal: spacing['3xl'],
     paddingBottom: spacing.lg,
     gap: spacing.sm,
+    alignItems: 'center',
   },
 
   // Age-group chips (inside PerformanceView)
