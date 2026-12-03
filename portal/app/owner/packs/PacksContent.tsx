@@ -164,7 +164,7 @@ export function PacksContent({ packs, sessionTypes }: Props) {
           <OCard style={{ padding: 32, textAlign: 'center' }}>
             <Package size={40} color={brand.goldDeep} style={{ marginBottom: 12, opacity: 0.7 }} />
             <div style={{ fontSize: 15, fontWeight: 700, color: brand.text, marginBottom: 6 }}>No active packs</div>
-            <div style={{ fontSize: 13, color: brand.textMuted }}>Use "Assign Pack" to create a session pack for a member.</div>
+            <div style={{ fontSize: 13, color: brand.textMuted }}>Use &quot;Assign Pack&quot; to create a session pack for a member.</div>
           </OCard>
         ) : packs.length > 0 ? (
           <OCard>

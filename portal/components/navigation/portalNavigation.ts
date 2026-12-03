@@ -66,6 +66,7 @@ export function portalDestinations(role: 'owner' | 'admin'): PortalDestination[]
     crm('Settings', 'Tags & audiences', 'audiences', 'Automations'),
     crm('Settings', 'Recovery', 'recovery'),
     crm('Settings', 'Rollout', 'rollout'),
+    page('Settings', 'Ad account', '/settings/ad-account'),
     page('Settings', 'General', '/settings'),
   ];
 }

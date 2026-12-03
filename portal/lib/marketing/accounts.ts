@@ -1,6 +1,8 @@
 /**
  * Location → ad account binding for Phase 1.
- * META_AD_ACCOUNT_MAP is JSON { "<location uuid>": "act_…" }. No table and no writes.
+ * Reporting prefers marketing_ad_account_links and falls back to
+ * META_AD_ACCOUNT_MAP, JSON { "<location uuid>": "act_…" }, when a location
+ * has no row (or the table is not installed yet).
  * Owners with personal staff_locations rows are limited to those locations.
  * Owners with none are tenant-wide, which matches locations_owner_select.
  */
