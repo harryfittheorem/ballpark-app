@@ -52,7 +52,11 @@ export function hasStaffEnrollmentRole(accessToken?: string): boolean {
 
 /** Enrollment itself still requires both the signed role and tenant scope. */
 export function canEnrollStaff(accessToken?: string): boolean {
-  return hasStaffEnrollmentRole(accessToken) && !!enrollmentClaims(accessToken)?.tenant_id;
+  const claims = enrollmentClaims(accessToken);
+  if (!claims) return false;
+  // super_admin has global access — tenant_id may still be absent in stale sessions
+  if (claims.app_role === 'super_admin') return true;
+  return hasStaffEnrollmentRole(accessToken) && !!claims.tenant_id;
 }
 
 /** Refresh saved claims without signing out or collecting the staff password. */
