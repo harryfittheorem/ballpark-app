@@ -47,7 +47,7 @@ function enrollmentClaims(accessToken?: string): Record<string, unknown> | null 
 /** Raw role, not the broader admin presentation alias (which includes HQ). */
 export function hasStaffEnrollmentRole(accessToken?: string): boolean {
   const claims = enrollmentClaims(accessToken);
-  return claims?.app_role === 'owner' || claims?.app_role === 'admin';
+  return claims?.app_role === 'owner' || claims?.app_role === 'admin' || claims?.app_role === 'super_admin';
 }
 
 /** Enrollment itself still requires both the signed role and tenant scope. */
