@@ -4980,6 +4980,7 @@ export type Database = {
           at_bats: number | null
           avg_exit_velo: number | null
           created_at: string
+          doubles: number
           game_date: string
           hits: number | null
           home_runs: number | null
@@ -4989,16 +4990,23 @@ export type Database = {
           opponent: string | null
           peak_exit_velo: number | null
           rbi: number | null
+          rbis: number
+          recorded_by: string | null
           reported_by: string | null
           result: string | null
+          singles: number
           source: string
+          strikeouts: number
           tenant_id: string
+          triples: number
+          walks: number
         }
         ComputedFields: never
         Insert: {
           at_bats?: number | null
           avg_exit_velo?: number | null
           created_at?: string
+          doubles?: number
           game_date: string
           hits?: number | null
           home_runs?: number | null
@@ -5008,15 +5016,22 @@ export type Database = {
           opponent?: string | null
           peak_exit_velo?: number | null
           rbi?: number | null
+          rbis?: number
+          recorded_by?: string | null
           reported_by?: string | null
           result?: string | null
+          singles?: number
           source?: string
+          strikeouts?: number
           tenant_id: string
+          triples?: number
+          walks?: number
         }
         Update: {
           at_bats?: number | null
           avg_exit_velo?: number | null
           created_at?: string
+          doubles?: number
           game_date?: string
           hits?: number | null
           home_runs?: number | null
@@ -5026,10 +5041,16 @@ export type Database = {
           opponent?: string | null
           peak_exit_velo?: number | null
           rbi?: number | null
+          rbis?: number
+          recorded_by?: string | null
           reported_by?: string | null
           result?: string | null
+          singles?: number
           source?: string
+          strikeouts?: number
           tenant_id?: string
+          triples?: number
+          walks?: number
         }
         Relationships: [
           {
@@ -6841,22 +6862,40 @@ export type Database = {
         }[]
       }
       get_family_coaching_records: { Args: { p_kid: string }; Returns: Json }
-      get_hittrax_leaderboard: {
-        Args: {
-          p_age_group?: string
-          p_location_id?: string
-          p_metric: string
-          p_scope?: string
-        }
-        Returns: {
-          age_group: string
-          first_name: string
-          kid_id: string
-          last_name: string
-          rank: number
-          value: number
-        }[]
-      }
+      get_hittrax_leaderboard:
+        | {
+            Args: {
+              p_age_group?: string
+              p_location_id?: string
+              p_metric: string
+              p_scope?: string
+            }
+            Returns: {
+              age_group: string
+              first_name: string
+              kid_id: string
+              last_name: string
+              rank: number
+              value: number
+            }[]
+          }
+        | {
+            Args: {
+              p_age_group?: string
+              p_location_id?: string
+              p_metric: string
+              p_scope?: string
+              p_sport_type?: string
+            }
+            Returns: {
+              age_group: string
+              first_name: string
+              kid_id: string
+              last_name: string
+              rank: number
+              value: number
+            }[]
+          }
       get_kid_weekly_rank_delta: { Args: { p_kid_id: string }; Returns: number }
       get_lesson_count_leaderboard: {
         Args: { p_location_id?: string }
