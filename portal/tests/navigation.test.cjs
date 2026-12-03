@@ -166,22 +166,375 @@ test('foreign membership selection cannot open another player through a valid pr
   await assert.rejects(page({ params: Promise.resolve({ id: kidId }), searchParams: Promise.resolve({ membership: locationId }) }), /not-found/);
 });
 
-test('Dashboard, Today and Members expose independent active navigation states', () => {
+test('Home exposes separate Dashboard and Today screens with independent active states', () => {
   for (const pathname of ['/owner', '/owner/dashboard', '/owner/members', `/owner/players/${kidId}`]) {
     const { PortalShell } = load('components/PortalShell.tsx', {
       'next/navigation': { ...navigation, usePathname: () => pathname },
       'next/link': link,
       '@/app/login/actions': { signOut: () => {} },
     });
-    const html = renderToStaticMarkup(React.createElement(PortalShell, { role: 'owner' }, 'Content'));
+    const html = renderToStaticMarkup(React.createElement(PortalShell, { role: 'owner', enableGroupedNavigation: true }, 'Content'));
     assert.match(html, /Clubhouse/);
     assert.match(html, /by Infinite Hitting/i);
     assert.match(html, /href="\/owner"/);
-    assert.match(html, /href="\/owner\/dashboard"/);
-    assert.match(html, /href="\/owner\/members"/);
+    if (pathname === '/owner' || pathname === '/owner/dashboard') {
+      assert.match(html, />Dashboard<\//);
+      assert.match(html, />Today<\//);
+      const activeLabel = pathname === '/owner' ? 'Dashboard' : 'Today';
+      assert.match(html, new RegExp(`aria-current="page"[^>]*><span class="flex-1">${activeLabel}</span>`));
+    }
+    assert.match(html, /aria-label="Home"/);
+    assert.match(html, /aria-label="Members"/);
+    if (pathname.includes('/members') || pathname.includes('/players')) assert.match(html, /Member Directory/);
     assert.equal((html.match(/aria-current="page"/g) ?? []).length, 1);
     assert.match(html, /Skip to main content/);
   }
+});
+
+test('grouped sidebar rollout enables owners while retaining the existing non-owner flag behavior', () => {
+  const filename = path.join(root, 'lib/navigationFlags.ts');
+  const source = ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS },
+  }).outputText;
+  const isolated = { exports: {}, process: { env: {} } };
+  vm.runInNewContext(source, isolated, { filename });
+  const enabled = isolated.exports.groupedNavigationEnabled;
+  assert.equal(enabled(), false);
+  for (const value of ['', 'false', '0', '1', 'TRUE', ' true ']) assert.equal(enabled(value), false);
+  assert.equal(enabled('true'), true);
+  assert.equal(isolated.exports.navigationEnabledForRole('owner'), true);
+  for (const role of ['admin', 'coach', 'super_admin']) assert.equal(isolated.exports.navigationEnabledForRole(role), false);
+  isolated.process.env.PORTAL_GROUPED_NAVIGATION_ENABLED = 'true';
+  assert.equal(enabled(), true);
+  assert.equal(isolated.exports.navigationEnabledForRole('admin'), true);
+  for (const layout of ['owner', 'admin', 'training']) {
+    const code = fs.readFileSync(path.join(root, `app/${layout}/layout.tsx`), 'utf8');
+    assert.match(code, /enableGroupedNavigation=\{navigationEnabledForRole\((?:'owner'|role|ctx\.role)\)\}/);
+  }
+});
+
+test('flag-off restores established owner and admin sidebars while flag-on remains available', () => {
+  for (const role of ['owner', 'admin']) {
+    const { PortalShell } = load('components/PortalShell.tsx', {
+      'next/navigation': { ...navigation, usePathname: () => `/${role}/marketing` },
+      'next/link': link,
+      '@/app/login/actions': { signOut() {} },
+    });
+    const original = renderToStaticMarkup(React.createElement(PortalShell, { role, paymentPausedCount: 7 }, 'Existing page'));
+    assert.doesNotMatch(original, /All features|aria-label="Leads"/);
+    for (const label of ['Marketing', 'Staff CRM', 'Schedule', 'Training Playbook', 'Settings']) assert.match(original, new RegExp(`>${label}<`));
+    if (role === 'owner') {
+      for (const label of ['Dashboard', 'Today', 'Members', 'Failed Payments', 'Low Balance Packs', 'Billing']) assert.match(original, new RegExp(`>${label}<`));
+      assert.match(original, /href="\/owner\/failed-payments"[^]*?7<\/span>/);
+    } else {
+      assert.doesNotMatch(original, /href="\/owner/);
+      assert.match(original, /href="\/admin\/training-videos"/);
+    }
+    const grouped = renderToStaticMarkup(React.createElement(PortalShell, { role, enableGroupedNavigation: true }, 'Existing page'));
+    assert.match(grouped, /All features/);
+    assert.match(grouped, /aria-label="Marketing"/);
+    assert.doesNotMatch(grouped, />Staff CRM</);
+    assert.equal((grouped.match(/aria-current="page"/g) ?? []).length, 1);
+  }
+});
+
+test('Marketing shortcuts select the real ads, campaign calendar and resources tabs for both roles', () => {
+  const { portalDestinations, activeDestination } = load('components/navigation/portalNavigation.ts');
+  for (const role of ['owner', 'admin']) {
+    const items = portalDestinations(role);
+    const marketing = items.filter(item => item.section === 'Marketing');
+    for (const [label, tab] of [['Overview', 'ads'], ['Ads Manager', 'ads'], ['Campaign Calendar', 'calendar'], ['Resources', 'resources']]) {
+      assert.equal(marketing.find(item => item.label === label).href, `/${role}/marketing?tab=${tab}`);
+    }
+    assert.equal(activeDestination(items, `/${role}/marketing`, '').label, 'Overview');
+    assert.equal(activeDestination(items, `/${role}/marketing`, '?tab=calendar').label, 'Campaign Calendar');
+    assert.equal(activeDestination(items, `/${role}/marketing`, '?tab=ads').section, 'Marketing');
+    assert.equal(activeDestination(items, `/${role}/marketing`, '?tab=ads&nav_section=Reports').section, 'Reports');
+  }
+});
+
+test('MarketingContent defaults to ads and keeps explicit tabs and URL history working for owners and admins', async () => {
+  const { JSDOM } = require('jsdom');
+  const dom = new JSDOM('<!doctype html><div id="marketing-root"></div>', { url: 'https://portal.example.test/owner/marketing' });
+  const prior = {};
+  for (const [key, value] of Object.entries({
+    window: dom.window, document: dom.window.document, navigator: dom.window.navigator,
+    HTMLElement: dom.window.HTMLElement, Event: dom.window.Event, IS_REACT_ACT_ENVIRONMENT: true,
+  })) {
+    prior[key] = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
+  }
+  const { createRoot } = require('react-dom/client');
+  const { act } = React;
+  let clientRoot;
+  try {
+    const { MarketingContent } = load('app/owner/marketing/MarketingContent.tsx', {
+      'next/navigation': {
+        ...navigation,
+        usePathname: () => dom.window.location.pathname,
+        useSearchParams: () => new URLSearchParams(dom.window.location.search),
+      },
+      './AdsTab': { AdsTab: props => React.createElement('div', { 'data-performance-hub': true, 'data-preview': String(props.preview), 'data-hq': String(props.hq) }, 'Existing Meta ads Performance Hub') },
+    });
+    clientRoot = createRoot(dom.window.document.getElementById('marketing-root'));
+    for (const role of ['owner', 'admin']) {
+      dom.window.history.replaceState(null, '', `/${role}/marketing`);
+      await act(async () => {
+        clientRoot.render(React.createElement(MarketingContent));
+        dom.window.dispatchEvent(new dom.window.Event('popstate'));
+      });
+      const hub = dom.window.document.querySelector('[data-performance-hub]');
+      assert.ok(hub, 'No URL tab must open the ads hub, not the calendar');
+      assert.equal(hub.getAttribute('data-preview'), 'false');
+      assert.equal(hub.getAttribute('data-hq'), String(role === 'admin'));
+      for (const [tab, expected] of [['calendar', 'Corporate Marketing Calendar'], ['resources', 'Marketing Resources'], ['ads', 'Existing Meta ads Performance Hub']]) {
+        await act(async () => {
+          dom.window.history.pushState(null, '', `/${role}/marketing?tab=${tab}`);
+          dom.window.dispatchEvent(new dom.window.Event('popstate'));
+        });
+        assert.match(dom.window.document.body.textContent, new RegExp(expected));
+      }
+      await act(async () => {
+        dom.window.history.replaceState(null, '', `/${role}/marketing?range=last_30&nav_section=Reports`);
+        dom.window.dispatchEvent(new dom.window.Event('popstate'));
+      });
+      const calendar = [...dom.window.document.querySelectorAll('button')].find(button => button.textContent.trim() === 'Calendar');
+      await act(async () => calendar.click());
+      assert.equal(dom.window.location.pathname, `/${role}/marketing`);
+      assert.equal(new URLSearchParams(dom.window.location.search).get('tab'), 'calendar');
+      assert.equal(new URLSearchParams(dom.window.location.search).get('range'), 'last_30');
+      assert.equal(new URLSearchParams(dom.window.location.search).has('nav_section'), false);
+    }
+  } finally {
+    if (clientRoot) await act(async () => clientRoot.unmount());
+    dom.window.close();
+    for (const [key, descriptor] of Object.entries(prior)) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+      else delete globalThis[key];
+    }
+  }
+});
+
+test('approved portal navigation retains original owner destinations and newer screens', () => {
+  const { portalDestinations } = load('components/navigation/portalNavigation.ts');
+  const items = portalDestinations('owner');
+  const paths = new Set(items.map(item => item.href.split('?')[0]));
+  assert.deepEqual(items.filter(item => item.section === 'Home').map(item => [item.label, item.href]), [['Dashboard', '/owner'], ['Today', '/owner/dashboard'], ['Network Overview', '/owner/franchisor']]);
+  for (const route of ['','/members','/billing','/failed-payments','/packs','/appointments','/evaluations','/schedule','/coaches','/revenue-reports','/coach-hours','/retention','/missing-in-action','/at-risk','/churn-analysis','/cancellations','/expiring-packs','/low-balance-packs','/marketing','/engagement','/points-rewards','/payments','/settings','/crm']) {
+    assert.ok(paths.has(`/owner${route}`), `missing owner route ${route}`);
+  }
+  for (const route of ['/training','/admin/check-in','/admin/memberships/plans','/admin/promo-codes']) assert.ok(paths.has(route));
+  for (const route of ['/admin/redemptions','/admin/waivers','/admin/messages','/admin/training-videos']) assert.equal(paths.has(route), false, `Do not link an owner to restricted admin tooling: ${route}`);
+  assert.deepEqual(items.filter(item => item.section === 'Leads').map(item => item.label), ['Overview','Conversations','Contacts','Pipeline']);
+  assert.deepEqual(items.filter(item => item.group === 'Automations').map(item => item.label), ['Workflows','Journey builder','Tags & audiences']);
+  assert.deepEqual(items.filter(item => item.section === 'Marketing').map(item => item.label), ['Overview','Ads Manager','Campaign Calendar','Resources']);
+});
+
+test('manager navigation does not grant owner-only destinations and retains existing admin tools', () => {
+  const { portalDestinations } = load('components/navigation/portalNavigation.ts');
+  const items = portalDestinations('admin');
+  assert.ok(items.every(item => !item.href.startsWith('/owner')));
+  const paths = new Set(items.map(item => item.href.split('?')[0]));
+  for (const route of ['/training','/admin','/admin/check-in','/admin/marketing','/admin/schedule','/admin/redemptions','/admin/training-videos','/admin/messages','/admin/crm','/admin/promo-codes','/admin/settings']) assert.ok(paths.has(route), route);
+});
+
+test('active sections follow CRM views, marketing tabs, legacy Home and player links', () => {
+  const { portalDestinations, activeDestination } = load('components/navigation/portalNavigation.ts');
+  const items = portalDestinations('owner');
+  for (const [pathname, query, section, label] of [
+    ['/owner', '', 'Home', 'Dashboard'],
+    ['/owner/dashboard', '', 'Home', 'Today'],
+    ['/owner/today', '', 'Home', 'Today'],
+    ['/owner/crm', '', 'Leads', 'Overview'],
+    ['/owner/crm', '?view=contacts', 'Leads', 'Contacts'],
+    ['/owner/crm', '?view=workflows', 'Settings', 'Workflows'],
+    ['/owner/crm', '?view=reports', 'Reports', 'Lead Conversion'],
+    ['/owner/marketing', '?tab=resources', 'Marketing', 'Resources'],
+    ['/owner/marketing', '?tab=ads', 'Marketing', 'Overview'],
+    ['/owner/marketing', '?tab=ads&nav_section=Reports', 'Reports', 'Marketing Performance'],
+    ['/owner/players/123', '', 'Members', 'Member Directory'],
+  ]) {
+    const current = activeDestination(items, pathname, query);
+    assert.equal(current?.section, section, `${pathname}${query}`);
+    assert.equal(current?.label, label);
+  }
+});
+
+test('follow-up groups keep the original screens and omit unavailable lead calendars', () => {
+  const { portalDestinations } = load('components/navigation/portalNavigation.ts');
+  const items = portalDestinations('owner');
+  assert.equal(items.filter(item => item.group === 'Payment Follow-up').length, 3);
+  assert.equal(items.filter(item => item.group === 'Retention Follow-up').length, 3);
+  assert.equal(items.some(item => item.label === 'Appointment Calendars'), false);
+  assert.equal(items.some(item => item.href.startsWith('/crm-staging') || item.staging), false);
+});
+
+test('every grouped menu destination is an existing page and a supported tab rather than a staging placeholder', () => {
+  const { portalDestinations } = load('components/navigation/portalNavigation.ts');
+  const workspace = fs.readFileSync(path.join(root, 'components/crm/CRMWorkspace.tsx'), 'utf8');
+  const existingCRMViews = new Set([...workspace.matchAll(/\{ id: "([^"]+)", label:/g)].map(match => match[1]));
+  for (const role of ['owner', 'admin']) {
+    for (const item of portalDestinations(role)) {
+      const url = new URL(item.href, 'https://portal.example.test');
+      assert.equal(url.origin, 'https://portal.example.test');
+      assert.ok(fs.existsSync(path.join(root, 'app', url.pathname, 'page.tsx')), `Missing page: ${item.href}`);
+      assert.equal(item.staging, undefined, `Staging item must be omitted: ${item.label}`);
+      assert.notEqual(url.pathname, '/crm-staging');
+      if (url.pathname.endsWith('/crm')) {
+        assert.ok(existingCRMViews.has(url.searchParams.get('view')), `Missing CRM tab: ${item.href}`);
+        assert.notEqual(url.searchParams.get('view'), 'calendars', 'Do not link to the calendar availability placeholder');
+      }
+      if (url.pathname.endsWith('/marketing')) assert.ok(['ads', 'calendar', 'resources'].includes(url.searchParams.get('tab')));
+    }
+  }
+});
+
+test('coaches and staff retain their existing permission-filtered menus even with the grouped rollout flag enabled', () => {
+  for (const scenario of [
+    { isStaff: false, config: null, operations: ['/training'] },
+    { isStaff: true, config: null, operations: ['/coach/schedule', '/coach/check-in', '/coach/families', '/coach/redemptions', '/training'] },
+    { isStaff: false, config: { instructor: [] }, operations: [] },
+    { isStaff: true, config: { staff: ['schedule', 'playbook'] }, operations: ['/coach/schedule', '/training'] },
+    { isStaff: true, config: { staff: ['unknown', 'families'] }, operations: ['/coach/families'] },
+  ]) {
+    const { PortalShell } = load('components/PortalShell.tsx', {
+      'next/navigation': { ...navigation, usePathname: () => '/coach/inbox' },
+      'next/link': link,
+      '@/app/login/actions': { signOut() {} },
+    });
+    const props = { role: 'coach', isStaff: scenario.isStaff, staffAccessConfig: scenario.config };
+    const normal = renderToStaticMarkup(React.createElement(PortalShell, props, 'Existing screen'));
+    const flagged = renderToStaticMarkup(React.createElement(PortalShell, { ...props, enableGroupedNavigation: true }, 'Existing screen'));
+    const routes = html => [...new Set([...html.matchAll(/href="([^"]+)"/g)].map(match => match[1]).filter(href => href.startsWith('/')))].sort();
+    const expected = ['/coach/inbox', '/coach/sessions', '/coach/assignments', ...scenario.operations].sort();
+    assert.deepEqual(routes(normal), expected);
+    assert.deepEqual(routes(flagged), expected);
+    assert.doesNotMatch(flagged, /All features|href="\/(?:owner|admin)/);
+  }
+});
+
+test('owners can expand all seven sections and see every existing owner destination, including follow-up links', () => {
+  const { JSDOM } = require('jsdom');
+  const { portalSections, portalDestinations } = load('components/navigation/portalNavigation.ts');
+  assert.deepEqual(portalSections, ['Home', 'Members', 'Leads', 'Marketing', 'Reports', 'Operations', 'Settings']);
+  const items = portalDestinations('owner');
+  for (const section of portalSections) {
+    const pages = items.filter(item => item.section === section);
+    assert.ok(pages.length > 0);
+    const pathname = pages[0].href.split('?')[0];
+    const { PortalShell } = load('components/PortalShell.tsx', {
+      'next/navigation': { ...navigation, usePathname: () => pathname },
+      'next/link': link,
+      '@/app/login/actions': { signOut() {} },
+    });
+    const html = renderToStaticMarkup(React.createElement(PortalShell, { role: 'owner', enableGroupedNavigation: true }, 'Existing page'));
+    const dom = new JSDOM(html);
+    try {
+      const labels = [...dom.window.document.querySelectorAll('nav[aria-label="Primary navigation"] button')].map(button => button.textContent.trim());
+      for (const name of portalSections) assert.ok(labels.includes(name), `Missing section: ${name}`);
+      for (const page of pages) assert.ok(labels.includes(page.label), `Hidden owner item: ${section} / ${page.label}`);
+    } finally { dom.window.close(); }
+  }
+  const { PortalShell } = load('components/PortalShell.tsx', {
+    'next/navigation': { ...navigation, usePathname: () => '/owner/franchisor' },
+    'next/link': link,
+    '@/app/login/actions': { signOut() {} },
+  });
+  const network = renderToStaticMarkup(React.createElement(PortalShell, { role: 'owner', enableGroupedNavigation: true }, 'Existing network page'));
+  for (const section of portalSections) assert.match(network, new RegExp(`aria-label="${section}"`));
+  assert.match(network, /Network Overview/);
+});
+
+test('section shortcuts, history and feature search use the actual navigation components', async () => {
+  const { JSDOM } = require('jsdom');
+  const dom = new JSDOM('<!doctype html><div id="navigation-root"></div>', { url: 'https://portal.example.test/owner/crm?view=inbox' });
+  const prior = {};
+  for (const [key, value] of Object.entries({
+    window: dom.window, document: dom.window.document, navigator: dom.window.navigator,
+    HTMLElement: dom.window.HTMLElement, Event: dom.window.Event, IS_REACT_ACT_ENVIRONMENT: true,
+  })) {
+    prior[key] = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
+  }
+  const { createRoot } = require('react-dom/client');
+  const { act } = React;
+  let clientRoot;
+  try {
+    const { PortalSectionNavigation, PortalFeatureSearch } = load('components/navigation/PortalSectionNavigation.tsx', {
+      'next/navigation': { ...navigation, usePathname: () => dom.window.location.pathname },
+    });
+    clientRoot = createRoot(dom.window.document.getElementById('navigation-root'));
+    await act(async () => clientRoot.render(React.createElement(React.Fragment, null,
+      React.createElement(PortalSectionNavigation, { role: 'owner', collapsed: false, onExpand() {} }),
+      React.createElement(PortalFeatureSearch, { role: 'owner' }),
+    )));
+    const button = text => [...dom.window.document.querySelectorAll('button')].find(element => element.textContent.trim() === text);
+    assert.equal(button('Conversations').getAttribute('aria-current'), 'page');
+    await act(async () => button('Contacts').click());
+    assert.equal(dom.window.location.search, '?view=contacts');
+    assert.equal(button('Contacts').getAttribute('aria-current'), 'page');
+    await act(async () => button('Settings').click());
+    await act(async () => button('Workflows').click());
+    assert.equal(dom.window.location.search, '?view=workflows');
+    assert.equal(button('Settings').getAttribute('aria-current'), 'location');
+    assert.equal(button('Workflows').getAttribute('aria-current'), 'page');
+    await act(async () => {
+      await new Promise(resolve => {
+        dom.window.addEventListener('popstate', resolve, { once: true });
+        dom.window.history.back();
+      });
+    });
+    assert.equal(dom.window.location.search, '?view=contacts');
+    assert.equal(button('Contacts').getAttribute('aria-current'), 'page');
+    await act(async () => button('Home').click());
+    assert.ok(button('Dashboard'));
+    assert.ok(button('Today'));
+    assert.equal(dom.window.location.search, '?view=contacts');
+    await act(async () => button('All features').click());
+    assert.ok(dom.window.document.querySelector('[role="dialog"]'));
+    assert.equal(dom.window.document.activeElement.getAttribute('aria-label'), 'Search features');
+    const catalogText = dom.window.document.querySelector('[role="dialog"]').textContent;
+    assert.match(catalogText, /Dashboard/);
+    assert.match(catalogText, /Today/);
+    assert.equal(dom.window.document.querySelectorAll('button[aria-haspopup="dialog"]').length, 1);
+    await act(async () => dom.window.document.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+    assert.equal(dom.window.document.querySelector('[role="dialog"]'), null);
+    assert.equal(dom.window.document.activeElement, button('All features'));
+  } finally {
+    if (clientRoot) await act(async () => clientRoot.unmount());
+    dom.window.close();
+    for (const [key, descriptor] of Object.entries(prior)) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+      else delete globalThis[key];
+    }
+  }
+});
+
+test('coach navigation stays unchanged and manager navigation does not pretend to be owner access', () => {
+  const { PortalShell } = load('components/PortalShell.tsx', {
+    'next/navigation': { ...navigation, usePathname: () => '/coach/inbox' },
+    'next/link': link,
+    '@/app/login/actions': { signOut() {} },
+  });
+  const coach = renderToStaticMarkup(React.createElement(PortalShell, { role: 'coach', isStaff: true }, 'Content'));
+  for (const href of ['/coach/inbox', '/coach/sessions', '/coach/assignments', '/coach/schedule', '/coach/check-in', '/coach/families', '/coach/redemptions', '/training']) assert.match(coach, new RegExp(`href="${href}"`));
+  assert.doesNotMatch(coach, /All features/);
+  const admin = renderToStaticMarkup(React.createElement(PortalShell, { role: 'admin', enableGroupedNavigation: true }, 'Content'));
+  assert.doesNotMatch(admin, /Franchisor|href="\/owner/);
+  assert.match(admin, /All features/);
+});
+
+test('staging shortcut preserves an allowlisted view through sign-in without accepting arbitrary return URLs', async () => {
+  const { default: StagingPage } = load('app/crm-staging/page.tsx', {
+    'next/headers': { cookies: async () => ({ get() { return undefined; } }) },
+    'next/navigation': navigation,
+    '@/lib/crm/staging': { stagingCookie: 'test', stagingContext: async () => null },
+    '@/lib/crm/local': { previewReady: () => true },
+    '@/components/crm/CRMWorkspace': { __esModule: true, default: () => null },
+    '@/components/crm/CorporateWorkspace': { __esModule: true, default: () => null },
+  });
+  await assert.rejects(StagingPage({ searchParams: Promise.resolve({ view: 'calendars' }) }), /redirect:\/crm-staging\/login\?view=calendars/);
+  await assert.rejects(StagingPage({ searchParams: Promise.resolve({ view: 'https://untrusted.example/' }) }), error => error.message === 'redirect:/crm-staging/login');
 });
 
 test('unlinked players have an explicit unavailable state rather than a name lookup', () => {

@@ -92,11 +92,15 @@ test("nested OR, tag any/all/none and text search evaluate current records", () 
   assert.equal(rules.matchesContactRules(unlinked, query, now), true, "A contact condition in an OR group does not require an athlete");
   assert.equal(rules.matchesContactRules(unlinked, { ...query, tagScope: "athlete", tagMode: "none", tagIds: ["one"] }, now), false);
 });
-let data, writes, fail;
+let data, writes, fail, transportPreview;
 beforeEach(() => {
+  transportPreview = true;
   data = { contacts: [contact({})], lists: [], generated_at: new Date(now).toISOString() }; writes = []; fail = false;
   globalThis.fetch = async (url, options = {}) => {
-    assert.match(url, /^\/api\/crm\/contacts\?preview=1&location_id=test-location$/);
+    const parsed = new URL(url, "https://portal.example.test");
+    assert.equal(parsed.pathname, "/api/crm/contacts");
+    assert.equal(parsed.searchParams.get("preview"), transportPreview ? "1" : null);
+    assert.equal(parsed.searchParams.get("location_id"), "test-location");
     if (options.method === "POST") {
       const body = JSON.parse(options.body); assert.equal(body.location_id, "test-location"); const c = body.command; writes.push(c);
       if (fail) return { ok: false, json: async () => ({ error: "Contact changed; refresh before saving" }) };
@@ -122,6 +126,7 @@ const button = (r, label) => { const b = r.root.findAllByType("button").find(b =
 async function perform(fn) { await act(async () => { await fn(); await new Promise(resolve => setTimeout(resolve, 0)); }); }
 async function mount(privateAccess = false) {
   let r; await perform(() => { r = create(React.createElement(Contacts, {
+    preview: transportPreview,
     locationId: "test-location", locationName: "Test facility", refreshToken: "one", busy: false, privateAccess,
     intake: React.createElement("p", null, "Existing intake"), detail: React.createElement("p", null, "Existing audited stage form"),
     feedback: null, onOpenThread() {}, onEditOpportunity() {},
@@ -212,6 +217,21 @@ test("corporate context never fetches private contacts", async () => {
   let requested = false; globalThis.fetch = async () => { requested = true; throw Error("Denied"); };
   const r = await mount(true); assert.equal(requested, false); assert.match(text(r.toJSON()), /Corporate context cannot inspect/);
   await perform(() => r.unmount());
+});
+test("live Contacts retains original filters and persists explicit Smart List edits without staging requests", async () => {
+  transportPreview = false;
+  const r = await mount();
+  try {
+    assert.equal(writes.length, 0);
+    await perform(() => r.root.findByProps({ "aria-label": "Filter contacts by plan" }).props.onChange({ target: { value: "Ten lessons" } }));
+    await perform(() => button(r, "Save current filters").props.onClick());
+    const dialog = r.root.findByProps({ "aria-label": "Save contact list" });
+    await perform(() => dialog.findByType("input").props.onChange({ target: { value: "Live-interface test list" } }));
+    await perform(() => dialog.findByType("form").props.onSubmit({ preventDefault() {} }));
+    assert.equal(writes.length, 1);
+    assert.equal(writes[0].kind, "list_save");
+    assert.equal(writes[0].filters.plan, "Ten lessons");
+  } finally { await perform(() => r.unmount()); }
 });
 test("contact-only creation needs no athlete and retains its retry identity", async () => {
   const r = await mount();

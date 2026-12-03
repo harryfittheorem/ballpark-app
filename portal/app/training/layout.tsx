@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { redirect } from 'next/navigation';
 import { PortalShell } from '@/components/PortalShell';
+import { navigationEnabledForRole } from '@/lib/navigationFlags';
 import { trainingContext } from '@/lib/training/server';
 import { TrainingError } from '@/lib/training/validation';
 import { TrainingCacheScope } from '@/components/training/TrainingCacheScope';
@@ -14,5 +15,5 @@ export default async function TrainingLayout({children}:{children:ReactNode}) {
     throw error;
   }
   const {data:tenant}=await ctx.db.from('tenants').select('name').eq('id',ctx.tenantId).single();
-  return <PortalShell role={ctx.role} email={ctx.email} locationName={tenant?.name ?? 'Training'} isStaff={ctx.isStaff}><TrainingCacheScope/>{children}</PortalShell>;
+  return <PortalShell role={ctx.role} email={ctx.email} locationName={tenant?.name ?? 'Training'} isStaff={ctx.isStaff} enableGroupedNavigation={navigationEnabledForRole(ctx.role)}><TrainingCacheScope/>{children}</PortalShell>;
 }
