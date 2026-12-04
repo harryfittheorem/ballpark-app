@@ -169,6 +169,106 @@ export type Database = {
           },
         ]
       }
+      assistant_interactions: {
+        Row: {
+          answer: string | null
+          created_at: string
+          id: string
+          outcome: string
+          question: string
+          rating: number | null
+          review_status: string
+          role: string
+          tenant_id: string | null
+          tools: string[]
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          answer?: string | null
+          created_at?: string
+          id?: string
+          outcome: string
+          question: string
+          rating?: number | null
+          review_status?: string
+          role: string
+          tenant_id?: string | null
+          tools?: string[]
+          user_id: string
+        }
+        Update: {
+          answer?: string | null
+          created_at?: string
+          id?: string
+          outcome?: string
+          question?: string
+          rating?: number | null
+          review_status?: string
+          role?: string
+          tenant_id?: string | null
+          tools?: string[]
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "assistant_interactions_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      assistant_knowledge: {
+        Row: {
+          active: boolean
+          answer: string
+          created_at: string
+          created_by: string
+          id: string
+          question: string
+          source_interaction_id: string | null
+          tenant_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          active?: boolean
+          answer: string
+          created_at?: string
+          created_by: string
+          id?: string
+          question: string
+          source_interaction_id?: string | null
+          tenant_id?: string | null
+        }
+        Update: {
+          active?: boolean
+          answer?: string
+          created_at?: string
+          created_by?: string
+          id?: string
+          question?: string
+          source_interaction_id?: string | null
+          tenant_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "assistant_knowledge_source_interaction_id_fkey"
+            columns: ["source_interaction_id"]
+            isOneToOne: false
+            referencedRelation: "assistant_interactions"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "assistant_knowledge_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       booking_creation_requests: {
         Row: {
           actor_id: string
