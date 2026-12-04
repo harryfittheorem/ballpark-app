@@ -44,6 +44,15 @@ export function parseCount(value: unknown): number | null {
   return Math.trunc(parsed);
 }
 
+/** Keeps the fractional part. Frequency above 3 must not be truncated down to 3. */
+export function parseRatio(value: unknown): number | null {
+  if (value === null || value === undefined || value === '') return null;
+  const text = String(value).trim();
+  if (!/^-?\d+(\.\d+)?$/.test(text)) return null;
+  const parsed = Number(text);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
 /**
  * Sum additive numbers. Any null poisons the sum (unknown is not zero).
  * An empty list is a verified zero for metrics Meta omits by leaving the row out,

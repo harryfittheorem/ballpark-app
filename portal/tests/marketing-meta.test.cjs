@@ -46,8 +46,13 @@ const {
   seriesRequestUrl,
   recentDeliveryWindow,
 } = require('../lib/marketing/portfolio.ts');
-const { pickDisplayImage, classifyFormat, isFlexible, adCopy, fetchAdCreatives, fetchAdImages } = require('../lib/marketing/meta/creatives.ts');
-const { resolvePreviewAccess, safePreviewSrc, fetchAdPreview, previewAllowed } = require('../lib/marketing/meta/preview.ts');
+const { pickDisplayImage, classifyFormat, isFlexible, variationCount, adCopy, fetchAdCreatives, fetchAdImages } = require('../lib/marketing/meta/creatives.ts');
+const { resolvePreviewAccess, safePreviewSrc, fetchAdPreview, previewAdFormat, previewAllowed } = require('../lib/marketing/meta/preview.ts');
+const { listVisibleAdAccounts } = require('../lib/marketing/meta/adAccounts.ts');
+const { fetchAudienceBreakdowns } = require('../lib/marketing/meta/insights.ts');
+const { toAudienceRow, audienceTotals } = require('../lib/marketing/audience.ts');
+const { cplStanding, isCreativeFatigue, isSparseDelivery, topAdsEmptyMessage, UTM_TEMPLATE } = require('../lib/marketing/adQuality.ts');
+const { audienceCsv } = require('../lib/marketing/csv.ts');
 const { PREVIEW_CACHE_TTL_MS } = require('../lib/marketing/meta/responseCache.ts');
 
 const TOKEN = 'super-secret-token-value';
@@ -645,6 +650,9 @@ test('display image follows hash, url, thumbnail, carousel, story, then asset fe
   };
   assert.equal(classifyFormat(flexible), 'video');
   assert.equal(isFlexible(flexible), true);
+  assert.equal(variationCount(flexible), 1);
+  assert.equal(variationCount({ asset_feed_spec: { images: [{ url: feed }, { url: feed }], bodies: [{ text: 'A' }, { text: 'B' }, { text: 'C' }, { text: 'D' }] } }), 4);
+  assert.equal(variationCount(carousel), 0);
   assert.equal(classifyFormat({ asset_feed_spec: { images: [{ url: feed }], bodies: [{ text: 'Still image feed' }] } }), 'image');
   assert.equal(isFlexible({ asset_feed_spec: { images: [{ url: feed }] } }), true);
   assert.equal(isFlexible(carousel), false);
@@ -1074,6 +1082,157 @@ function fakeClient(tables) {
     },
   };
 }
+
+test('a missing business_management permission skips businesses and is not a failure', async () => {
+  await withEnv(async () => {
+    process.env.META_SYSTEM_USER_TOKEN = TOKEN;
+    const logs = [];
+    const previous = { error: console.error, warn: console.warn, info: console.info };
+    console.error = (...parts) => logs.push(`error ${parts.join(' ')}`);
+    console.warn = (...parts) => logs.push(`warn ${parts.join(' ')}`);
+    console.info = (...parts) => logs.push(`info ${parts.join(' ')}`);
+    const paths = [];
+    try {
+      const accounts = await listVisibleAdAccounts({
+        ...fast,
+        refresh: true,
+        fetchImpl: async (url) => {
+          const value = String(url);
+          paths.push(new URL(value).pathname);
+          if (value.includes('/me/adaccounts')) {
+            return jsonResponse({ data: [{ id: 'act_7', name: 'Cage', account_status: 1 }] });
+          }
+          if (value.includes('/me/businesses')) {
+            return jsonResponse({ error: { code: 100, message: `(#100) business_management permission ${TOKEN}` } }, 400);
+          }
+          return jsonResponse({ data: [] });
+        },
+      });
+      assert.equal(accounts.length, 1);
+      assert.equal(accounts[0].id, 'act_7');
+      assert.equal(paths.some((path) => path.includes('owned_ad_accounts')), false);
+      const text = logs.join('\n');
+      assert.match(text, /skipped GET \/me\/businesses \(code 100\)/);
+      assert.equal(text.includes('error '), false);
+      assert.equal(text.includes(TOKEN), false);
+      assert.equal(text.includes('business_management permission'), false);
+    } finally {
+      console.error = previous.error;
+      console.warn = previous.warn;
+      console.info = previous.info;
+      delete process.env.META_SYSTEM_USER_TOKEN;
+    }
+  });
+});
+
+test('previews use the ad preview edge and a placement, never a video node', async () => {
+  assert.equal(previewAdFormat(null), 'MOBILE_FEED_STANDARD');
+  assert.equal(previewAdFormat('instagram_feed'), 'INSTAGRAM_STANDARD');
+  assert.equal(previewAdFormat('reels'), 'INSTAGRAM_REELS');
+  assert.equal(previewAdFormat('stories'), 'INSTAGRAM_STORY');
+  assert.equal(previewAdFormat('video'), null);
+  await withEnv(async () => {
+    process.env.META_SYSTEM_USER_TOKEN = TOKEN;
+    let previewUrl = '';
+    try {
+      await fetchAdPreview('23853000000000001', {
+        ...fast,
+        adFormat: 'INSTAGRAM_REELS',
+        fetchImpl: async (url) => {
+          previewUrl = String(url);
+          return jsonResponse({ data: [{ body: '<iframe src="https://www.facebook.com/ads/api/preview_iframe.php?d=reel"></iframe>' }] });
+        },
+      });
+    } finally {
+      delete process.env.META_SYSTEM_USER_TOKEN;
+    }
+    const parsed = new URL(previewUrl);
+    assert.equal(parsed.pathname.endsWith('/23853000000000001/previews'), true);
+    assert.equal(parsed.pathname.includes('/videos'), false);
+    assert.equal(parsed.searchParams.get('ad_format'), 'INSTAGRAM_REELS');
+  });
+});
+
+test('audience breakdowns do not request or sum reach', async () => {
+  const row = toAudienceRow({
+    label: 'Texas',
+    spend_minor: 100,
+    impressions: 10,
+    inline_link_clicks: 1,
+    leads: 1,
+    reach: 999,
+  });
+  assert.equal('reach' in row, false);
+  const totals = audienceTotals([
+    row,
+    toAudienceRow({ label: 'Oklahoma', spend_minor: 50, impressions: 5, inline_link_clicks: 0, leads: 0, reach: 400 }),
+  ]);
+  assert.deepEqual(Object.keys(totals).sort(), ['impressions', 'inline_link_clicks', 'leads', 'spend_minor']);
+  assert.equal(totals.impressions, 15);
+  assert.equal(JSON.stringify(totals).includes('reach'), false);
+  const csv = audienceCsv([{ id: 'region', title: 'Region', rows: [row] }], 'USD');
+  assert.equal(csv.includes('reach'), false);
+  assert.match(csv, /^breakdown,segment,/);
+
+  await withEnv(async () => {
+    process.env.META_SYSTEM_USER_TOKEN = TOKEN;
+    const breakdowns = [];
+    try {
+      const result = await fetchAudienceBreakdowns('act_42', '2026-11-19', '2026-11-25', {
+        ...fast,
+        fetchImpl: async (url) => {
+          const parsed = new URL(url);
+          breakdowns.push(parsed.searchParams.get('breakdowns'));
+          const fields = parsed.searchParams.get('fields') || '';
+          assert.equal(fields.includes('reach'), false);
+          assert.equal(parsed.searchParams.get('level'), 'account');
+          return jsonResponse({
+            data: [{
+              spend: '1.00',
+              impressions: '10',
+              inline_link_clicks: '1',
+              account_currency: 'USD',
+              age: '25-34',
+              gender: 'female',
+              region: 'Texas',
+              publisher_platform: 'instagram',
+              platform_position: 'feed',
+              impression_device: 'mobile',
+              reach: '999',
+              actions: [{ action_type: 'lead', value: '1' }],
+            }],
+          });
+        },
+      });
+      assert.deepEqual(breakdowns.sort(), ['age,gender', 'impression_device', 'publisher_platform,platform_position', 'region']);
+      const encoded = JSON.stringify(result);
+      assert.equal(encoded.includes('reach'), false);
+      assert.equal(encoded.includes('999'), false);
+      assert.equal(result.groups.length, 4);
+    } finally {
+      delete process.env.META_SYSTEM_USER_TOKEN;
+    }
+  });
+});
+
+test('ad status uses CPL against the location average and flags fatigue over 3', () => {
+  assert.equal(cplStanding(80, 1, 100), 'strong');
+  assert.equal(cplStanding(100, 1, 100), 'average');
+  assert.equal(cplStanding(120, 1, 100), 'weak');
+  assert.equal(cplStanding(null, 0, 100), 'no_leads');
+  assert.equal(cplStanding(50, null, 100), 'no_leads');
+  assert.equal(isCreativeFatigue(3), false);
+  assert.equal(isCreativeFatigue(3.01), true);
+  assert.equal(isCreativeFatigue(null), false);
+  assert.equal(isSparseDelivery({ spend_minor: 0, impressions: 0 }), false);
+  assert.equal(isSparseDelivery({ spend_minor: 100, impressions: 5000 }), true);
+  assert.equal(isSparseDelivery({ spend_minor: 20000, impressions: 5000 }), false);
+  assert.equal(topAdsEmptyMessage({ error: 'Meta ads could not be loaded', connected: false, configError: null, count: 0, cplSort: false }), null);
+  assert.equal(topAdsEmptyMessage({ error: null, connected: true, configError: null, count: 0, cplSort: false }), 'No ads in this range.');
+  assert.equal(topAdsEmptyMessage({ error: null, connected: false, configError: null, count: 0, cplSort: false }), null);
+  assert.match(UTM_TEMPLATE, /utm_source=meta/);
+  assert.match(UTM_TEMPLATE, /\{\{ad\.name\}\}/);
+});
 
 test('reach and frequency stay in the payload and off the marketing cards', () => {
   assert.equal(SHOW_REACH_FREQUENCY, false);

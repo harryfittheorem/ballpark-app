@@ -76,6 +76,8 @@ export interface AssetFeedSpec {
   images?: AssetImage[];
   videos?: AssetVideo[];
   bodies?: Array<{ text?: string }>;
+  titles?: Array<{ text?: string }>;
+  descriptions?: Array<{ text?: string }>;
   ad_formats?: string[];
 }
 
@@ -229,6 +231,20 @@ export function isFlexible(creative: AdCreativeFields | null | undefined): boole
   return feed(creative) !== null;
 }
 
+/** How many asset-feed variations the first asset stands in for. Zero when there is no feed. */
+export function variationCount(creative: AdCreativeFields | null | undefined): number {
+  const spec = feed(creative);
+  if (!spec) return 0;
+  const counts = [
+    spec.images?.length ?? 0,
+    spec.videos?.length ?? 0,
+    spec.bodies?.length ?? 0,
+    spec.titles?.length ?? 0,
+    spec.descriptions?.length ?? 0,
+  ];
+  return Math.max(...counts, 1);
+}
+
 /**
  * Primary asset: a video id or any asset-feed video, then a carousel story, otherwise an image.
  */
@@ -261,6 +277,7 @@ export function presentCreative(node: RawAdNode, adImages: Record<string, string
     status: text(node.effective_status),
     format: creative ? classifyFormat(creative) : null,
     flexible: creative ? isFlexible(creative) : false,
+    variations: creative && isFlexible(creative) ? variationCount(creative) : 0,
     copy: adCopy(creative),
     image_url: pickDisplayImage(creative, adImages),
     instagram_url: safeInstagramUrl(creative?.instagram_permalink_url),

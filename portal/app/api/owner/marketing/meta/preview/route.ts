@@ -1,10 +1,12 @@
 import { NextResponse } from 'next/server';
-import { accountForLocation, normalizeAdAccountId, parseAdAccountMap, reportingMode } from '@/lib/marketing/accounts';
-import { MarketingAuthError, requireMarketingOwner, selectAuthorizedLocation } from '@/lib/marketing/meta/access';
+import { accountForLocation, normalizeAdAccountId, reportingMode } from '@/lib/marketing/accounts';
+import { MarketingAuthError } from '@/lib/marketing/meta/access';
+import { requireMarketingReporting } from '@/lib/marketing/meta/reportingAccount';
 import { MetaGraphError } from '@/lib/marketing/meta/graphClient';
 import {
   fetchAdAccountId,
   fetchAdPreview,
+  previewAdFormat,
   resolvePreviewAccess,
   samplePreviewSrc,
 } from '@/lib/marketing/meta/preview';
@@ -22,10 +24,10 @@ function json(body: unknown, status = 200) {
 
 export async function GET(request: Request) {
   try {
-    const { locations } = await requireMarketingOwner();
     const url = new URL(request.url);
-    const selected = selectAuthorizedLocation(locations, url.searchParams.get('location'));
-    if ('error' in selected) return json({ error: selected.error }, 403);
+    const scope = await requireMarketingReporting(url.searchParams.get('location'));
+    const adFormat = previewAdFormat(url.searchParams.get('placement'));
+    if (!adFormat) return json({ error: 'Preview placement is not supported' }, 400);
     const adId = (url.searchParams.get('ad') ?? '').trim();
     const mode = reportingMode(url.searchParams.get('preview') === '1');
 
@@ -40,11 +42,10 @@ export async function GET(request: Request) {
       return json({ src: samplePreviewSrc(), note: SAMPLE_LABEL });
     }
 
-    const parsedMap = parseAdAccountMap(process.env.META_AD_ACCOUNT_MAP);
-    if (parsedMap.error) return json({ error: 'Ad account mapping is not configured correctly.' }, 500);
-    const scope = selected.location ? [selected.location] : locations;
-    const authorized = scope
-      .map((location) => accountForLocation(location.id, parsedMap.map))
+    if (scope.configError) return json({ error: 'Ad account mapping is not configured correctly.' }, 500);
+    const visible = scope.location ? [scope.location] : scope.locations;
+    const authorized = visible
+      .map((location) => accountForLocation(location.id, scope.map))
       .filter((accountId): accountId is string => Boolean(accountId));
 
     if (!/^\d+$/.test(adId)) return json({ error: 'Ad id is not a Meta object id' }, 400);
@@ -66,11 +67,11 @@ export async function GET(request: Request) {
     if (!access.ok) return json({ error: access.error }, access.status);
 
     const accountKey = normalizeAdAccountId(adAccountId ?? '') ?? 'account';
-    const key = responseCacheKey(accountKey, adId, '', 'preview');
+    const key = responseCacheKey(accountKey, adId, adFormat, 'preview');
     const cached = readResponseCache<{ src: string }>(key);
     if (cached) return json(cached);
 
-    const src = await fetchAdPreview(adId);
+    const src = await fetchAdPreview(adId, { adFormat });
     if (!src) return json({ src: null });
     const payload = { src };
     writeResponseCache(key, payload, Date.now(), PREVIEW_CACHE_TTL_MS);

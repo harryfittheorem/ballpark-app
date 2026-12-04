@@ -115,6 +115,8 @@ export interface AdDailyPoint {
   impressions: number | null;
   inline_link_clicks: number | null;
   leads: number | null;
+  /** Exact-range frequency only. Omitted on daily rows so it cannot be summed. */
+  frequency?: number | null;
 }
 
 /** Creative fields safe to send to the browser. Image URLs are not stored. */
@@ -126,6 +128,8 @@ export interface AdCreativeSummary {
   format: AdFormat | null;
   /** True when the creative carries an asset_feed_spec. */
   flexible: boolean;
+  /** Asset-feed variations. Zero when the creative is not flexible. */
+  variations: number;
   copy: string | null;
   image_url: string | null;
   instagram_url: string | null;
@@ -149,6 +153,45 @@ export interface MarketingAdsResponse {
   aggregate: AdDailyPoint[] | null;
   /** Set on an exact-range aggregate. The daily payload leaves this null. */
   range_note: string | null;
+  /**
+   * One frequency per ad for an exact-range aggregate.
+   * Null on the daily payload. Never a sum of daily frequency.
+   */
+  frequencies: Record<string, number | null> | null;
+  config_error: string | null;
+  note: string | null;
+}
+
+export type AudienceGroupId = 'age_gender' | 'region' | 'placement' | 'device';
+
+/** One breakdown row. Reach is not part of this contract. */
+export interface AudienceSegment {
+  label: string;
+  spend_minor: number | null;
+  impressions: number | null;
+  inline_link_clicks: number | null;
+  leads: number | null;
+  link_ctr: number | null;
+  cpc_minor: number | null;
+  cpl_minor: number | null;
+}
+
+export interface AudienceSegmentGroup {
+  id: AudienceGroupId;
+  title: string;
+  rows: AudienceSegment[];
+}
+
+export interface MarketingAudienceResponse {
+  mode: ReportingMode;
+  location_id: string | null;
+  connection: LocationConnection;
+  currency: string | null;
+  timezone: string | null;
+  coverage: { from: string; to: string };
+  fetched_at: string;
+  incomplete: boolean;
+  groups: AudienceSegmentGroup[];
   config_error: string | null;
   note: string | null;
 }

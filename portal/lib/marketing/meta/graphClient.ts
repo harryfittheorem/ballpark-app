@@ -37,7 +37,7 @@ export interface GraphPage<T> {
   error?: { message?: string; code?: number; error_subcode?: number; fbtrace_id?: string; type?: string; is_transient?: boolean };
 }
 
-export type MetaCallKind = 'insights' | 'creatives' | 'images' | 'preview';
+export type MetaCallKind = 'insights' | 'creatives' | 'images' | 'preview' | 'catalog';
 
 export interface GraphClientOptions {
   maxPages?: number;
@@ -49,6 +49,11 @@ export interface GraphClientOptions {
   backoffMs?: (attempt: number) => number;
   /** Names the failing call in the error. The token and request URL stay out of the message. */
   call?: MetaCallKind;
+  /**
+   * A code 100 on this call is a missing permission, not an outage.
+   * Logged as a skip, without the response body.
+   */
+  quietCode100?: boolean;
 }
 
 function callName(call: MetaCallKind | undefined): MetaCallKind {
@@ -194,6 +199,10 @@ export async function metaGraphFetch(url: string, init: { method?: string } = {}
         || json?.error?.is_transient === true
         || (fields.code !== null && RETRYABLE_META_CODES.has(fields.code)));
       lastError = new MetaGraphError(retryable ? TEMPORARY_ERROR_MESSAGE : fields.message, { status: response.status, code: fields.code, fbtraceId: fields.fbtraceId });
+      if (options.quietCode100 && fields.code === 100) {
+        console.info('[marketing] skipped GET /me/businesses (code 100)');
+        throw lastError;
+      }
       const diagnostics = requestDiagnostics(url, fields, attempt, maxAttempts);
       if (retryable && attempt < maxAttempts) {
         console.warn(`[MetaAPI] temporary failure (${fields.message}); retry ${attempt} of ${maxAttempts - 1} url=${redactSecrets(url)} diagnostics=${diagnostics}`);
@@ -246,6 +255,10 @@ export async function graphGetAll<T>(startUrl: string, options: GraphClientOptio
     if (body.error) {
       const code = typeof body.error.code === 'number' ? body.error.code : null;
       const fbtraceId = typeof body.error.fbtrace_id === 'string' ? body.error.fbtrace_id : null;
+      if (options.quietCode100 && code === 100) {
+        console.info('[marketing] skipped GET /me/businesses (code 100)');
+        throw new MetaGraphError('Meta businesses lookup skipped', { status: 200, code, fbtraceId });
+      }
       const name = callName(options.call);
       throw new MetaGraphError(
         code === null ? `Meta ${name} request failed` : `Meta ${name} request failed (code ${code}).`,

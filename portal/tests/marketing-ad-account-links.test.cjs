@@ -31,7 +31,9 @@ const {
   evaluateLinkWrite,
   isMissingAdAccountTable,
   resolveAdAccountMap,
+  scopeReportingMap,
 } = require('../lib/marketing/adAccountLinks.ts');
+const { accountForLocation } = require('../lib/marketing/accounts.ts');
 const { listVisibleAdAccounts } = require('../lib/marketing/meta/adAccounts.ts');
 
 const TENANT = '11111111-1111-4111-8111-111111111111';
@@ -264,6 +266,87 @@ test('a missing links table falls back to the env map and other read errors do n
   });
   assert.deepEqual(denied.map, {});
   assert.equal(denied.error, 'Could not read ad account links');
+});
+
+const LOC_C = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+
+test('reporting uses the database link when the env map is empty', () => {
+  const scoped = scopeReportingMap({
+    tableRows: [{ locationId: LOC_A, adAccountId: 'act_111' }],
+    tableError: null,
+    envMap: {},
+    authorizedLocationIds: [LOC_A],
+  });
+  assert.equal(scoped.error, null);
+  assert.equal(accountForLocation(LOC_A, scoped.map), 'act_111');
+});
+
+test('reporting uses the env map when the location has no table row', () => {
+  const scoped = scopeReportingMap({
+    tableRows: [],
+    tableError: null,
+    envMap: { [LOC_A]: 'act_222' },
+    authorizedLocationIds: [LOC_A],
+  });
+  assert.equal(scoped.error, null);
+  assert.equal(accountForLocation(LOC_A, scoped.map), 'act_222');
+
+  const missingTable = scopeReportingMap({
+    tableRows: null,
+    tableError: { code: '42P01', message: 'relation marketing_ad_account_links does not exist' },
+    envMap: { [LOC_A]: 'act_222' },
+    authorizedLocationIds: [LOC_A],
+  });
+  assert.equal(missingTable.error, null);
+  assert.equal(accountForLocation(LOC_A, missingTable.map), 'act_222');
+});
+
+test('an authorized location with no link and no env entry stays unlinked', () => {
+  const scoped = scopeReportingMap({
+    tableRows: [],
+    tableError: null,
+    envMap: {},
+    authorizedLocationIds: [LOC_A],
+  });
+  assert.equal(scoped.error, null);
+  assert.equal(accountForLocation(LOC_A, scoped.map), null);
+  assert.equal(Object.keys(scoped.map).length, 0);
+});
+
+test('one tenant never receives another tenant account', () => {
+  const scoped = scopeReportingMap({
+    tableRows: [
+      { locationId: LOC_A, adAccountId: 'act_111' },
+      { locationId: LOC_B, adAccountId: 'act_999' },
+    ],
+    tableError: null,
+    envMap: {
+      [LOC_A]: 'act_env_a',
+      [LOC_B]: 'act_env_b',
+      [LOC_C]: 'act_333',
+    },
+    authorizedLocationIds: [LOC_A, LOC_C],
+  });
+  assert.equal(scoped.error, null);
+  assert.equal(scoped.map[LOC_A], 'act_111');
+  assert.equal(scoped.map[LOC_C], 'act_333');
+  assert.equal(scoped.map[LOC_B], undefined);
+  assert.equal(Object.values(scoped.map).includes('act_999'), false);
+  assert.equal(Object.values(scoped.map).includes('act_env_b'), false);
+  assert.equal(accountForLocation(LOC_B, scoped.map), null);
+});
+
+test('the three meta routes share the scoped account lookup', () => {
+  for (const file of [
+    'app/api/owner/marketing/meta/route.ts',
+    'app/api/owner/marketing/meta/ads/route.ts',
+    'app/api/owner/marketing/meta/preview/route.ts',
+  ]) {
+    const source = fs.readFileSync(path.join(portalRoot, file), 'utf8');
+    assert.equal(source.includes('requireMarketingReporting'), true, file);
+    assert.equal(source.includes('META_AD_ACCOUNT_MAP'), false, file);
+    assert.equal(source.includes('parseAdAccountMap'), false, file);
+  }
 });
 
 test('the location help text tells owners how to share an account with FITT Coaching', () => {

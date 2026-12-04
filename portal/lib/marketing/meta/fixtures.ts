@@ -4,16 +4,19 @@
  * screenshots and the ratio tests stay stable.
  */
 import { AD_RANGE_NOTE, eachIsoDate, yesterdayInTimeZone, windowIncludesOpenDay } from '../metrics';
+import { audienceGroupTitle, toAudienceRow } from '../audience';
 import {
   ATTRIBUTION_LABEL,
   ATTRIBUTION_WINDOWS,
   SAMPLE_LABEL,
   type AdCreativeSummary,
   type AdDailyPoint,
+  type AudienceGroupId,
   type CampaignDailyPoint,
   type EntityLevel,
   type EntityRow,
   type MarketingAdsResponse,
+  type MarketingAudienceResponse,
   type MarketingLocation,
   type MarketingMetaResponse,
   type MetricBlock,
@@ -362,6 +365,13 @@ function sampleThumb(label: string, color: string): string {
   return `data:image/svg+xml,${encodeURIComponent(svg)}`;
 }
 
+const FIXTURE_AD_FREQUENCY: Record<string, number> = {
+  [FIXTURE_AD_IDS[0]]: 4.6,
+  [FIXTURE_AD_IDS[1]]: 1.4,
+  [FIXTURE_AD_IDS[2]]: 2.1,
+  [FIXTURE_AD_IDS[3]]: 3.4,
+};
+
 const FIXTURE_CREATIVES: AdCreativeSummary[] = [
   {
     id: FIXTURE_AD_IDS[0],
@@ -369,6 +379,7 @@ const FIXTURE_CREATIVES: AdCreativeSummary[] = [
     status: 'ACTIVE',
     format: 'video',
     flexible: false,
+    variations: 0,
     copy: 'Book a free hitting evaluation. See the cage before you sign up.',
     image_url: sampleThumb('Video', '#B8A268'),
     instagram_url: 'https://www.instagram.com/p/samplecage/',
@@ -379,6 +390,7 @@ const FIXTURE_CREATIVES: AdCreativeSummary[] = [
     status: 'ACTIVE',
     format: 'carousel',
     flexible: false,
+    variations: 0,
     copy: 'The cage, the coaches, and the plan — swipe through.',
     image_url: sampleThumb('Carousel', '#7ba8c4'),
     instagram_url: null,
@@ -389,6 +401,7 @@ const FIXTURE_CREATIVES: AdCreativeSummary[] = [
     status: 'PAUSED',
     format: 'image',
     flexible: false,
+    variations: 0,
     copy: 'Your evaluation spot is still open this week.',
     image_url: sampleThumb('Image', '#a8c67f'),
     instagram_url: null,
@@ -399,6 +412,7 @@ const FIXTURE_CREATIVES: AdCreativeSummary[] = [
     status: 'ACTIVE',
     format: 'image',
     flexible: true,
+    variations: 4,
     copy: 'Summer skills clinic for 10U to 14U players.',
     image_url: sampleThumb('Flexible', '#e8a747'),
     instagram_url: 'https://www.instagram.com/p/sampleclinic/',
@@ -458,6 +472,72 @@ export function fixtureAdsResponse(input: {
     daily: input.aggregate ? [] : daily,
     aggregate,
     range_note: input.aggregate ? AD_RANGE_NOTE : null,
+    frequencies: input.aggregate ? { ...FIXTURE_AD_FREQUENCY } : null,
+    config_error: null,
+    note: SAMPLE_LABEL,
+  };
+}
+
+const SAMPLE_AUDIENCE: Array<{ id: AudienceGroupId; rows: Array<[string, number, number, number, number]> }> = [
+  {
+    id: 'age_gender',
+    rows: [
+      ['25-34 · female', 4200, 3100, 40, 4],
+      ['35-44 · male', 2800, 2400, 22, 2],
+      ['18-24 · female', 1100, 900, 8, 0],
+    ],
+  },
+  {
+    id: 'region',
+    rows: [
+      ['Texas', 6400, 5100, 58, 5],
+      ['Oklahoma', 1700, 1300, 12, 1],
+    ],
+  },
+  {
+    id: 'placement',
+    rows: [
+      ['instagram · feed', 3600, 2800, 31, 3],
+      ['instagram · reels', 2900, 2400, 24, 2],
+      ['facebook · feed', 1600, 1200, 15, 1],
+    ],
+  },
+  {
+    id: 'device',
+    rows: [
+      ['mobile', 6900, 5400, 62, 5],
+      ['desktop', 1200, 1000, 8, 1],
+    ],
+  },
+];
+
+/** Sample audience splits. Reach is not on the rows, so it cannot be totaled. */
+export function fixtureAudienceResponse(input: {
+  locationId: string | null;
+  from: string;
+  to: string;
+  now?: Date;
+}): MarketingAudienceResponse {
+  return {
+    mode: 'sample',
+    location_id: input.locationId,
+    connection: 'sample',
+    currency: FIXTURE_CURRENCY,
+    timezone: FIXTURE_TIMEZONE,
+    coverage: { from: input.from, to: input.to },
+    fetched_at: (input.now ?? new Date()).toISOString(),
+    incomplete: false,
+    groups: SAMPLE_AUDIENCE.map((group) => ({
+      id: group.id,
+      title: audienceGroupTitle(group.id),
+      rows: group.rows.map(([label, spend, impressions, clicks, leads]) => toAudienceRow({
+        label,
+        spend_minor: spend,
+        impressions,
+        inline_link_clicks: clicks,
+        leads,
+      })),
+    })),
     config_error: null,
     note: SAMPLE_LABEL,
   };
