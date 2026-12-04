@@ -4,7 +4,7 @@ import { requireOwnerContext } from '@/lib/ownerAccess';
 
 export async function POST(req: NextRequest) {
   try {
-    const { user } = await requireOwnerContext();
+    const { user, tenantId } = await requireOwnerContext();
     const staffEmail = user.email;
     const { membershipId, field, value } = await req.json() as { membershipId: string; field: 'exit_interview_requested' | 'waiver_authorized'; value: boolean };
 
@@ -21,7 +21,7 @@ export async function POST(req: NextRequest) {
     }
 
     const supabase = createServiceClient();
-    const { error } = await supabase.from('memberships').update(patch).eq('id', membershipId);
+    const { error } = await supabase.from('memberships').update(patch).eq('id', membershipId).eq('tenant_id', tenantId);
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
     return NextResponse.json({ ok: true });
   } catch (err) {

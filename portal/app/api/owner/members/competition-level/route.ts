@@ -6,7 +6,7 @@ const LEVELS = ['Rec', 'Travel', 'Both'] as const;
 
 export async function POST(req: NextRequest) {
   try {
-    await requireOwnerContext();
+    const { tenantId } = await requireOwnerContext();
     const { kidId, level } = await req.json() as { kidId: string; level: string | null };
 
     if (!kidId) return NextResponse.json({ error: 'Missing kidId' }, { status: 400 });
@@ -15,6 +15,13 @@ export async function POST(req: NextRequest) {
     }
 
     const supabase = createServiceClient();
+    // kids has no tenant column; confirm the player's family belongs to this location first.
+    const { data: kid, error: kidError } = await supabase
+      .from('kids').select('id, families!inner(tenant_id)')
+      .eq('id', kidId).eq('families.tenant_id', tenantId).maybeSingle();
+    if (kidError) return NextResponse.json({ error: kidError.message }, { status: 500 });
+    if (!kid) return NextResponse.json({ error: 'Player not found' }, { status: 404 });
+
     const { error } = await supabase
       .from('kids')
       .update({ competition_level: level })

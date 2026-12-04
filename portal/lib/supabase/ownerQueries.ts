@@ -990,8 +990,8 @@ export async function getMembershipPackages(supabase: SupabaseClient, tenantId: 
 
 // ─── At-Risk Members ─────────────────────────────────────────────────────────
 
-export async function getAtRiskMembers(supabase: SupabaseClient, tenantId: string): Promise<OwnerMember[]> {
-  const members = await getOwnerMembers(supabase, tenantId);
+export async function getAtRiskMembers(supabase: SupabaseClient, tenantId: string, strict = false): Promise<OwnerMember[]> {
+  const members = await getOwnerMembers(supabase, tenantId, strict);
   return members.filter(m => m.churnRisk === 'high' || m.churnRisk === 'medium');
 }
 
@@ -1003,8 +1003,8 @@ export type MiaGroups = {
   thirtyDay: OwnerMember[];
 };
 
-export async function getMissingInAction(supabase: SupabaseClient, tenantId: string): Promise<MiaGroups> {
-  const members = await getOwnerMembers(supabase, tenantId);
+export async function getMissingInAction(supabase: SupabaseClient, tenantId: string, strict = false): Promise<MiaGroups> {
+  const members = await getOwnerMembers(supabase, tenantId, strict);
   const active = members.filter(m => m.status === 'active' || m.status === 'at-risk');
 
   const parse = (rel: string): number => {
@@ -2521,6 +2521,7 @@ export type ExpiringPack = {
 export async function getExpiringPacks(
   supabase: SupabaseClient,
   tenantId: string,
+  strict = false,
 ): Promise<ExpiringPack[]> {
   const now = new Date();
   const lookback  = new Date(now.getTime() - 30 * 86_400_000);
@@ -2541,6 +2542,7 @@ export async function getExpiringPacks(
     .lte('expires_at', lookahead.toISOString())
     .order('expires_at', { ascending: true });
 
+  if (error && strict) throw new Error("Pack follow-up could not be loaded.");
   if (error || !data) return [];
 
   return data.map(r => {
@@ -2585,6 +2587,7 @@ export type LowBalancePack = {
 export async function getLowBalancePacks(
   supabase: SupabaseClient,
   tenantId: string,
+  strict = false,
 ): Promise<LowBalancePack[]> {
   const { data, error } = await supabase
     .from('memberships')
@@ -2600,6 +2603,7 @@ export async function getLowBalancePacks(
     .not('sessions_total', 'is', null)
     .order('sessions_remaining', { ascending: true });
 
+  if (error && strict) throw new Error("Pack follow-up could not be loaded.");
   if (error || !data) return [];
 
   const lowBalance = data.filter(r => {

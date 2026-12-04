@@ -1,18 +1,23 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ArrowUpRight, CornerDownLeft, History, LayoutDashboard, LayoutGrid, Search, Sparkles, X, Zap } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, CornerDownLeft, History, LayoutDashboard, LayoutGrid, MessageCircleQuestion, Search, Sparkles, X, Zap } from 'lucide-react';
 import { fuzzyScore, rankByQuery } from './commandSearch';
 import { playerHref } from '@/lib/playerLinks';
+import { AssistantThread, type AskAnswer, type AskTurnState } from './AssistantThread';
 
 export interface JumpDestination { label: string; href: string; section: string }
 export interface FeatureDestination extends JumpDestination { group?: string; staging?: boolean }
 type MemberHit = { label: string; href: string; section: string; detail: string; member: true };
-type PageHit = JumpDestination & { detail: string; member?: false; kind?: 'recent' | 'action' | 'page' };
+type PageHit = JumpDestination & { detail: string; member?: false; kind?: 'recent' | 'action' | 'page' | 'ask' };
 type Hit = MemberHit | PageHit;
 type FamilyRecipient = { familyId: string; parentName: string; kids: { kidId: string; kidName: string }[] };
 
 interface Guide { prompt: string; title: string; text: string; links: { label: string; note?: string }[] }
+
+const ASK_HREF = '#ask';
+/** Questions and requests go to the assistant first; short terms stay page/member search first. */
+const QUESTION_LIKE = /\?\s*$|^(who|what|whats|what's|how|when|where|why|which|show|list|tell|give|can|could|should|do|does|did|is|are|was|were|any|cancel|email|send|pause|message|summari[sz]e|compare|explain|help)\b/i;
 
 /** Guided questions point to existing pages. They never invent figures or take actions. */
 function guidesFor(role: 'owner' | 'admin' | 'coach' | 'hq', paymentPausedCount: number): Guide[] {
@@ -47,6 +52,14 @@ function guidesFor(role: 'owner' | 'admin' | 'coach' | 'hq', paymentPausedCount:
   ];
 }
 
+/** Starter questions for the assistant, until the team approves its own. */
+function starterQuestions(role: 'owner' | 'admin' | 'coach' | 'hq'): string[] {
+  if (role === 'hq') return ['Which locations have the highest MRR?', 'Which locations are not connected to Stripe?'];
+  if (role === 'coach') return ['Who am I coaching today?'];
+  if (role === 'admin') return ['What’s on the schedule today?'];
+  return ['Who missed sessions recently?', 'Which payments have failed recently?'];
+}
+
 export function AskOrJump({ open, onClose, role, destinations, quickActions = [], recentHrefs = [], features, paymentPausedCount, onNavigate }: {
   open: boolean;
   onClose: () => void;
@@ -64,7 +77,9 @@ export function AskOrJump({ open, onClose, role, destinations, quickActions = []
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
   const [guide, setGuide] = useState<number | null>(null);
-  const [mode, setMode] = useState<'jump' | 'features'>('jump');
+  const [mode, setMode] = useState<'jump' | 'features' | 'ask'>('jump');
+  const [assistant, setAssistant] = useState<{ enabled: boolean; suggestions: string[] } | null>(null);
+  const [turns, setTurns] = useState<AskTurnState[]>([]);
   const [families, setFamilies] = useState<FamilyRecipient[] | null>(null);
   const [memberState, setMemberState] = useState<'idle' | 'loading' | 'error'>('idle');
   const dialog = useRef<HTMLDivElement>(null);
@@ -73,10 +88,19 @@ export function AskOrJump({ open, onClose, role, destinations, quickActions = []
 
   useEffect(() => {
     if (!open) return;
-    setQuery(''); setActive(0); setGuide(null); setMode('jump');
+    setQuery(''); setActive(0); setGuide(null); setMode(turns.length ? 'ask' : 'jump');
     const frame = requestAnimationFrame(() => input.current?.focus());
     return () => cancelAnimationFrame(frame);
-  }, [open]);
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Assistant availability and team-approved suggestions (role-scoped by the server).
+  useEffect(() => {
+    if (!open || assistant) return;
+    fetch('/api/assistant', { cache: 'no-store' })
+      .then(response => response.ok ? response.json() : null)
+      .then(data => setAssistant(data ? { enabled: !!data.enabled, suggestions: Array.isArray(data.suggestions) ? data.suggestions : [] } : { enabled: false, suggestions: [] }))
+      .catch(() => setAssistant({ enabled: false, suggestions: [] }));
+  }, [open, assistant]);
 
   // Member search uses the existing owner family directory (tenant-scoped by the server).
   useEffect(() => {
@@ -113,8 +137,11 @@ export function AskOrJump({ open, onClose, role, destinations, quickActions = []
       }
     }
     const pageHits = rankByQuery([...pages, ...actions], term, page => ({ label: page.label, extra: `${page.section} ${page.href.replaceAll('-', ' ').replaceAll('/', ' ')}` }));
-    return [...memberHits.slice(0, 6), ...pageHits.slice(0, 10)];
-  }, [destinations, quickActions, recentHrefs, families, term]);
+    const found = [...memberHits.slice(0, 6), ...pageHits.slice(0, 10)];
+    if (!assistant?.enabled) return found;
+    const ask: PageHit = { label: `Ask: “${query.trim()}”`, href: ASK_HREF, section: 'Assistant', detail: 'Answers from your live data · changes only after you confirm', kind: 'ask' };
+    return QUESTION_LIKE.test(term) || !found.length ? [ask, ...found] : [...found, ask];
+  }, [destinations, quickActions, recentHrefs, families, term, query, assistant]);
 
   const featureHits = useMemo(() => features.filter(item =>
     fuzzyScore(term, `${item.label} ${item.section} ${item.group ?? ''} ${item.href.replaceAll('-', ' ')}`) > 0), [features, term]);
@@ -123,14 +150,40 @@ export function AskOrJump({ open, onClose, role, destinations, quickActions = []
     for (const item of featureHits) map.set(item.section, [...(map.get(item.section) ?? []), item]);
     return Array.from(map.entries());
   }, [featureHits]);
-  const list: { href: string }[] = mode === 'features' ? featureHits : results;
+  const list: { href: string }[] = mode === 'features' ? featureHits : mode === 'ask' ? [] : results;
 
   useEffect(() => { setActive(0); }, [term, mode]);
   useEffect(() => { if (open) document.getElementById(`gx-jump-${active}`)?.scrollIntoView({ block: 'nearest' }); }, [active, open]);
 
   if (!open) return null;
   const go = (href: string) => { onClose(); onNavigate(href); };
-  const switchMode = (next: 'jump' | 'features') => { setMode(next); setGuide(null); input.current?.focus(); };
+  const switchMode = (next: 'jump' | 'features' | 'ask') => { setMode(next); setGuide(null); input.current?.focus(); };
+  const ask = (raw: string) => {
+    const question = raw.trim();
+    if (!question || turns.some(turn => turn.status === 'loading')) return;
+    const history = turns.filter(turn => turn.result).slice(-4).map(turn => ({
+      question: turn.question,
+      // Keep the questions the assistant asked, so the next answer can be matched to them.
+      answer: [
+        turn.result!.answer,
+        turn.result!.needs?.length ? `Asked for: ${turn.result!.needs.map(need => need.label).join('; ')}` : '',
+        turn.result!.proposals.length ? `Prepared for confirmation: ${turn.result!.proposals.map(p => p.title).join('; ')}` : '',
+      ].filter(Boolean).join('\n'),
+    }));
+    const index = turns.length;
+    setTurns(list => [...list.slice(-5), { question, status: 'loading' }]);
+    const at = Math.min(index, 5);
+    setQuery(''); setMode('ask'); setGuide(null); input.current?.focus();
+    const update = (next: AskTurnState) => setTurns(list => list.map((turn, i) => i === at && turn.question === question ? next : turn));
+    fetch('/api/assistant', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question, history }) })
+      .then(async response => {
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(typeof data.error === 'string' ? data.error : 'The assistant could not answer right now.');
+        update({ question, status: 'done', result: data as AskAnswer });
+      })
+      .catch(error => update({ question, status: 'error', error: error instanceof Error ? error.message : 'The assistant could not answer right now.' }));
+  };
+  const choose = (href: string) => { if (href === ASK_HREF) ask(query); else go(href); };
   const current = guide === null ? null : guides[guide];
 
   return (
@@ -151,7 +204,7 @@ export function AskOrJump({ open, onClose, role, destinations, quickActions = []
           }
         }}
       >
-        <div className="gx-command-signal"><i aria-hidden="true" /><span>Clubhouse · Ask or jump</span><span>Pages{role === 'owner' ? ' · members' : ''} · guided questions</span></div>
+        <div className="gx-command-signal"><i aria-hidden="true" /><span>Clubhouse · Ask or jump</span><span>Pages{role === 'owner' ? ' · members' : ''} · {assistant?.enabled ? 'assistant' : 'guided questions'}</span></div>
         <div className="gx-command-input">
           <Sparkles size={20} strokeWidth={1.4} aria-hidden="true" />
           <input
@@ -161,8 +214,8 @@ export function AskOrJump({ open, onClose, role, destinations, quickActions = []
             aria-expanded="true"
             aria-controls="gx-jump-results"
             aria-activedescendant={list.length ? `gx-jump-${active}` : undefined}
-            aria-label={mode === 'features' ? 'Search features' : role === 'owner' ? 'Search pages and members' : 'Search pages'}
-            placeholder={mode === 'features' ? 'Search features or sections' : role === 'owner' ? 'Ask a question, find a member, jump to a page' : 'Ask a question or jump to a page'}
+            aria-label={mode === 'features' ? 'Search features' : mode === 'ask' ? 'Ask a follow-up question' : role === 'owner' ? 'Search pages and members' : 'Search pages'}
+            placeholder={mode === 'features' ? 'Search features or sections' : mode === 'ask' ? 'Ask a follow-up…' : role === 'owner' ? 'Ask a question, find a member, jump to a page' : 'Ask a question or jump to a page'}
             onChange={event => { setQuery(event.target.value); setGuide(null); }}
             onKeyDown={event => {
               if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
@@ -170,19 +223,24 @@ export function AskOrJump({ open, onClose, role, destinations, quickActions = []
                 const size = Math.max(1, list.length);
                 setActive(index => (index + (event.key === 'ArrowDown' ? 1 : -1) + size) % size);
               }
-              if (event.key === 'Enter' && list[active]) { event.preventDefault(); go(list[active].href); }
+              if (event.key === 'Enter' && mode === 'ask') { event.preventDefault(); ask(query); return; }
+              if (event.key === 'Enter' && list[active]) { event.preventDefault(); choose(list[active].href); }
             }}
           />
           <button type="button" className="gx-iconbutton" aria-label="Close ask or jump" onClick={onClose}><X size={16} /></button>
         </div>
 
         <div className="gx-command-modes" role="group" aria-label="Ask or jump mode">
-          {mode === 'features'
-            ? <button type="button" onClick={() => switchMode('jump')}><ArrowLeft size={12} aria-hidden="true" />Back to Ask or jump</button>
+          {mode !== 'jump'
+            ? <button type="button" onClick={() => switchMode('jump')}><ArrowLeft size={12} aria-hidden="true" />{mode === 'ask' ? 'Back to search' : 'Back to Ask or jump'}</button>
             : <button type="button" onClick={() => switchMode('features')}><LayoutGrid size={12} aria-hidden="true" />All features<small>{features.length}</small></button>}
+          {mode === 'jump' && turns.length > 0 && <button type="button" onClick={() => switchMode('ask')}><MessageCircleQuestion size={12} aria-hidden="true" />Conversation<small>{turns.length}</small></button>}
+          {mode === 'ask' && <button type="button" onClick={() => { setTurns([]); switchMode('jump'); }}><X size={12} aria-hidden="true" />New conversation</button>}
         </div>
 
-        {mode === 'features' ? (
+        {mode === 'ask' ? (
+          <AssistantThread turns={turns} onNavigate={go} onReply={ask} />
+        ) : mode === 'features' ? (
           <>
             <div className="gx-command-label">All features{term ? ` · ${featureHits.length} matching` : ` · ${features.length}`}</div>
             <div role="listbox" id="gx-jump-results" aria-label="All features" className="gx-command-results gx-feature-results">
@@ -224,6 +282,9 @@ export function AskOrJump({ open, onClose, role, destinations, quickActions = []
               {guides.map((item, index) => (
                 <button key={item.prompt} type="button" aria-pressed={guide === index} onClick={() => { setGuide(index); if (item.prompt === 'Find a member' && role === 'owner') input.current?.focus(); }}>{item.prompt}</button>
               ))}
+              {assistant?.enabled && (assistant.suggestions.length ? assistant.suggestions : starterQuestions(role)).map(question => (
+                <button key={`ask:${question}`} type="button" className="gx-ask-chip" onClick={() => ask(question)}><Sparkles size={10} aria-hidden="true" />{question}</button>
+              ))}
             </div>
           )}
 
@@ -258,12 +319,13 @@ export function AskOrJump({ open, onClose, role, destinations, quickActions = []
                 aria-selected={index === active}
                 className={`gx-result ${index === active ? 'is-active' : ''}`}
                 onMouseEnter={() => setActive(index)}
-                onClick={() => go(result.href)}
+                onClick={() => choose(result.href)}
               >
                 {result.member
                   ? <span className="gx-avatar" aria-hidden="true">{result.label.split(' ').map(part => part[0]).join('').slice(0, 2).toUpperCase()}</span>
                   : kind === 'recent' ? <History size={16} aria-hidden="true" />
                   : kind === 'action' ? <Zap size={16} aria-hidden="true" />
+                  : kind === 'ask' ? <Sparkles size={16} aria-hidden="true" />
                   : <LayoutDashboard size={16} aria-hidden="true" />}
                 <span><strong>{result.label}</strong><small>{result.detail}</small></span>
                 <ArrowUpRight size={13} aria-hidden="true" />
@@ -278,7 +340,7 @@ export function AskOrJump({ open, onClose, role, destinations, quickActions = []
           </>
         )}
         {role === 'owner' && memberState === 'error' && <p className="gx-command-note" role="status">Member search is unavailable right now. Page search still works.</p>}
-        <div className="gx-command-footer"><span><kbd>↑ ↓</kbd> move</span><span><CornerDownLeft size={10} aria-hidden="true" /> open</span><span><kbd>Esc</kbd> close</span><span className="gx-footer-note">Opens pages only. Nothing is changed or sent.</span></div>
+        <div className="gx-command-footer"><span><kbd>↑ ↓</kbd> move</span><span><CornerDownLeft size={10} aria-hidden="true" /> open</span><span><kbd>Esc</kbd> close</span><span className="gx-footer-note">{assistant?.enabled ? 'Nothing is changed or sent unless you confirm it.' : 'Opens pages only. Nothing is changed or sent.'}</span></div>
       </div>
     </div>
   );

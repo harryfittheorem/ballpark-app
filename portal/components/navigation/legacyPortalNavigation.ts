@@ -1,5 +1,5 @@
 import type { ElementType } from 'react';
-import { Activity, AlertCircle, AlertTriangle, BarChart3, Battery, BookOpen, Calendar, CalendarClock, ClipboardCheck, ClipboardList, Clock, CreditCard, FileSearch, LayoutDashboard, Megaphone, MessageSquare, Package, Settings, Sparkles, Tag, TrendingDown, TrendingUp, UserCog, Users, Video, XCircle } from 'lucide-react';
+import { Activity, AlertCircle, AlertTriangle, BarChart3, Battery, BookOpen, Calendar, CalendarClock, ClipboardCheck, ClipboardList, Clock, CreditCard, FileSearch, GraduationCap, LayoutDashboard, Megaphone, MessageSquare, Package, Settings, Sparkles, Tag, TrendingDown, TrendingUp, UserCog, Users, Video, XCircle } from 'lucide-react';
 
 interface NavSection { label?: string; items: { label: string; href: string; icon: ElementType; badge?: number }[] }
 
@@ -72,6 +72,7 @@ const OWNER_NAV: NavSection[] = [
       { label: 'Points & Rewards', href: '/owner/points-rewards', icon: Sparkles },
       { label: 'Payments', href: '/owner/payments', icon: CreditCard },
       { label: 'Settings', href: '/owner/settings', icon: Settings },
+      { label: 'Assistant Learning', href: '/owner/assistant', icon: GraduationCap },
     ],
   },
 ];

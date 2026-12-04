@@ -1,0 +1,119 @@
+import { portalDestinations } from '@/components/navigation/portalNavigation';
+import { legacyPortalNavigation } from '@/components/navigation/legacyPortalNavigation';
+import type { AssistantContext } from './context';
+
+export interface Feature { label: string; href: string; section: string; about?: string }
+
+/** What each area of the portal is for, so the assistant can explain "how do I…" questions. */
+const ABOUT: Record<string, string> = {
+  Dashboard: 'Location overview: monthly recurring revenue, active members, failed payments, at-risk members, today’s sessions and collections.',
+  Today: 'Today at a glance: today’s and upcoming bookings, check-ins, re-evaluations due before the next charge, membership anniversaries.',
+  'Network Overview': 'Franchisor view comparing the owner’s locations.',
+  Overview: 'Leads CRM overview of new leads, conversations and pipeline.',
+  Conversations: 'Leads inbox for SMS/email conversations with prospects.',
+  Contacts: 'Lead contact list with filters and Smart Lists.',
+  Pipeline: 'Lead pipeline stages from inquiry to enrolled.',
+  'Member Directory': 'Every player and family. Open a player to see memberships, payments, packages, coaching notes and to message the parent, pause or edit a membership.',
+  'Memberships & Billing': 'All memberships with plan, status, next billing date and auto-pay.',
+  'Payment Follow-up': 'Failed membership and store payments; retry a payment, reset failure count or contact the family.',
+  'Expiring Packs': 'Session packs that expire soon or recently expired.',
+  'Low-balance Packs': 'Session packs with few sessions left.',
+  'Retention Follow-up': 'Members at risk of cancelling (low attendance, failed payments).',
+  'Missing in Action': 'Members who have not trained recently, grouped by how long they have been away.',
+  Cancellations: 'Cancelled memberships with reasons and exit interviews.',
+  'Session Packs': 'Pack products and pack sales.',
+  Appointments: 'Assessment and lead appointments.',
+  'Evaluations Due': 'Players due for a re-evaluation.',
+  'Membership Plans': 'Create and edit membership plans and prices.',
+  'Ads Manager': 'Meta ads performance and campaigns.',
+  'Campaign Calendar': 'Planned marketing campaigns.',
+  Resources: 'Marketing assets provided by HQ.',
+  'Revenue Reports': 'Collected revenue by month, payment method and plan, with transactions export.',
+  'Coach Hours': 'Hours coached per coach for payroll.',
+  Retention: 'Retention cohorts and monthly retention rate.',
+  'Churn Analysis': 'Churn and lifetime value analysis.',
+  Engagement: 'App engagement, points and activity of members.',
+  'Lead Conversion': 'Lead-to-member conversion reporting.',
+  'Session Schedule': 'Daily cage/lesson schedule; create bookings, recurring series, cancel bookings.',
+  Schedule: 'Daily cage/lesson schedule.',
+  'Check-In': 'Check athletes in for their sessions (QR or manual).',
+  Coaches: 'Coach roster, invites, capabilities (instructor or staff).',
+  'Training Playbook': 'Staff training modules, lessons, videos and checklists.',
+  'Rewards & Redemptions': 'Approve reward redemptions from the points program.',
+  Waivers: 'Waiver templates and signed waivers.',
+  'Training Videos': 'Drill and training video library for families.',
+  Messages: 'Coach-to-family messages.',
+  'Promo Codes': 'Discount codes for enrollment and store.',
+  'Payments & Payouts': 'Stripe Connect payouts and payment setup per location.',
+  'Points & Rewards setup': 'Configure the points program and reward catalogue.',
+  Workflows: 'Automations for lead follow-up.',
+  General: 'Location settings: business details, staff access, sender email.',
+  Inbox: 'Coach inbox: messages from families and assignments to review.',
+  'My Sessions': 'The coach’s sessions today with players, notes and assignments.',
+  Assignments: 'Drills and homework assigned to players.',
+  Families: 'Family lookup for front-desk staff.',
+  Redemptions: 'Reward redemptions to hand out.',
+  Locations: 'All network locations, owners and Stripe status.',
+  Team: 'HQ team members and invites.',
+  Revenue: 'Network revenue, MRR and royalties by location.',
+  'Network Churn & LTV': 'Network-wide churn and lifetime value.',
+  Leaderboards: 'National athlete leaderboards.',
+  'Owner Profiles': 'Location owner profiles.',
+  Settings: 'HQ settings.',
+  'Assistant Learning': 'Review questions the assistant could not answer and teach it approved answers.',
+};
+
+function coachFeatures(ctx: AssistantContext): Feature[] {
+  const items: Feature[] = [
+    { label: 'Inbox', href: '/coach/inbox', section: 'Coaching' },
+    { label: 'My Sessions', href: '/coach/sessions', section: 'Coaching' },
+    { label: 'Assignments', href: '/coach/assignments', section: 'Coaching' },
+    { label: 'Training Playbook', href: '/training', section: 'Operations' },
+  ];
+  if (ctx.isStaff) items.push(
+    { label: 'Schedule', href: '/coach/schedule', section: 'Operations' },
+    { label: 'Check-In', href: '/coach/check-in', section: 'Operations' },
+    { label: 'Families', href: '/coach/families', section: 'Operations' },
+    { label: 'Redemptions', href: '/coach/redemptions', section: 'Operations' },
+  );
+  return items;
+}
+
+const HQ: Feature[] = [
+  { label: 'Locations', href: '/hq/locations', section: 'Network' },
+  { label: 'Team', href: '/hq/team', section: 'Network' },
+  { label: 'Revenue', href: '/hq/revenue', section: 'Network' },
+  { label: 'Network Churn & LTV', href: '/hq/churn-analysis', section: 'Network' },
+  { label: 'Leaderboards', href: '/hq/leaderboards', section: 'Network' },
+  { label: 'Owner Profiles', href: '/hq/owners', section: 'Network' },
+  { label: 'Engagement', href: '/hq/engagement', section: 'Network' },
+  { label: 'Marketing', href: '/admin/marketing', section: 'Network' },
+  { label: 'Assistant Learning', href: '/hq/assistant', section: 'Settings' },
+  { label: 'Settings', href: '/hq/settings', section: 'Settings' },
+];
+
+/** Grouped and classic navigation can both be active (rollout flag), so include both lists. */
+function staffFeatures(role: 'owner' | 'admin'): Feature[] {
+  const seen = new Set<string>();
+  const out: Feature[] = [];
+  const add = (item: Feature) => { if (!seen.has(item.href)) { seen.add(item.href); out.push(item); } };
+  portalDestinations(role).filter(item => !item.staging).forEach(({ label, href, section }) => add({ label, href, section }));
+  legacyPortalNavigation(role).forEach(group => group.items.forEach(item => add({ label: item.label, href: item.href, section: group.label ?? 'Workspace' })));
+  return out;
+}
+
+/** Pages this person can already open — the same lists their navigation shows. */
+export function featuresFor(ctx: AssistantContext): Feature[] {
+  const base = ctx.role === 'hq' ? HQ
+    : ctx.role === 'coach' ? coachFeatures(ctx)
+    : staffFeatures(ctx.role);
+  return base.map(item => ({ ...item, about: ABOUT[item.label] }));
+}
+
+/** Only links to pages in the person's own catalogue (or player profiles for owners) may be shown. */
+export function isAllowedHref(ctx: AssistantContext, href: string): boolean {
+  if (!href.startsWith('/') || href.startsWith('//')) return false;
+  if (ctx.role === 'owner' && /^\/owner\/players\/[0-9a-f-]{36}(\?membership=[0-9a-f-]{36})?(#[a-z-]+)?$/i.test(href)) return true;
+  const path = href.split(/[?#]/)[0];
+  return featuresFor(ctx).some(item => item.href.split('?')[0] === path);
+}

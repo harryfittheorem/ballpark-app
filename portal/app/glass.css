@@ -258,3 +258,45 @@
 /* The command input is the dialog's focus target; its panel already shows focus. */
 .gx-command-input input:focus-visible { outline: none; }
 .gx-command-input:focus-within { box-shadow: inset 0 -1px 0 var(--gx-gold-deep); }
+
+/* Ask or jump assistant */
+@layer components {
+.gx-ai-thread { display: flex; flex-direction: column; gap: 0; padding-top: 4px; }
+.gx-ai-turn { margin: 0 8px 12px; }
+.gx-ai-question { margin: 0 0 10px !important; font-family: var(--font-display); font-size: 18px !important; color: var(--gx-text) !important; }
+.gx-ai-text { margin-top: 8px; font-size: 13px; line-height: 1.7; color: var(--gx-muted); }
+.gx-ai-text p { margin: 0 0 6px; }
+.gx-ai-text ul { margin: 0 0 6px; padding-left: 18px; list-style: disc; }
+.gx-ai-text strong { color: var(--gx-text); font-weight: 600; }
+.gx-ai-loading, .gx-ai-error { display: flex; align-items: center; gap: 8px; }
+.gx-ai-error { color: var(--ui-danger-text) !important; }
+.gx-ai-proposal { margin-top: 12px; padding: 14px 16px; border: 1px solid var(--gx-gold-deep); border-radius: 12px; background: rgb(var(--ui-gold-rgb) / 0.05); }
+.gx-ai-proposal h3 { margin: 6px 0 8px; font-size: 15px; font-weight: 600; color: var(--gx-text); }
+.gx-ai-proposal dl { display: grid; gap: 4px; margin: 0; font-size: 12px; }
+.gx-ai-proposal dl div { display: grid; grid-template-columns: 120px 1fr; gap: 10px; }
+.gx-ai-proposal dt { color: var(--gx-muted); }
+.gx-ai-proposal dd { margin: 0; color: var(--gx-text); white-space: pre-wrap; overflow-wrap: anywhere; }
+.gx-ai-proposal-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.gx-ai-confirm { display: flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 14px; border-radius: 10px; font-size: 12px; font-weight: 600; border: 1px solid var(--gx-gold-deep); color: var(--gx-gold); background: linear-gradient(135deg, rgb(var(--ui-gold-deep-rgb) / 0.35), rgb(var(--ui-gold-deep-rgb) / 0.12)); }
+.gx-ai-confirm:disabled { opacity: 0.7; }
+.gx-ai-proposal-status { margin: 10px 0 0 !important; font-size: 12px !important; color: var(--gx-text) !important; }
+.gx-ai-proposal.is-error .gx-ai-proposal-status { color: var(--ui-danger-text) !important; }
+.gx-ai-feedback { display: flex; align-items: center; gap: 6px; margin-top: 12px; font-size: 11px; color: var(--gx-muted); }
+.gx-ai-feedback button { display: grid; place-items: center; width: 26px; height: 26px; border: 1px solid var(--gx-line); border-radius: 8px; color: var(--gx-muted); }
+.gx-ai-feedback button:hover { color: var(--gx-gold); border-color: var(--gx-gold-deep); }
+.gx-ai-needs { margin-top: 12px; padding: 14px 16px; border: 1px solid var(--gx-line); border-radius: 12px; background: rgb(var(--ui-gold-rgb) / 0.03); display: grid; gap: 12px; }
+.gx-ai-needs.is-locked { opacity: 0.7; }
+.gx-ai-need { display: grid; gap: 6px; }
+.gx-ai-need label { font-size: 12px; font-weight: 600; color: var(--gx-text); }
+.gx-ai-need label small { margin-left: 6px; font-weight: 400; color: var(--gx-muted); }
+.gx-ai-need input { min-height: 34px; padding: 0 10px; border: 1px solid var(--gx-line); border-radius: 8px; background: transparent; color: var(--gx-text); font-size: 13px; }
+.gx-ai-need input:focus { outline: none; border-color: var(--gx-gold-deep); }
+.gx-ai-need-options { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.gx-ai-need-options button { min-height: 30px; padding: 0 12px; border: 1px solid var(--gx-line); border-radius: 999px; font-size: 12px; color: var(--gx-text); }
+.gx-ai-need-options button:hover:not(:disabled) { border-color: var(--gx-gold-deep); }
+.gx-ai-need-options button.is-selected { border-color: var(--gx-gold-deep); color: var(--gx-gold); background: rgb(var(--ui-gold-deep-rgb) / 0.2); }
+.gx-ai-need-options input { flex: 1 1 140px; min-width: 120px; }
+.gx-ai-needs-hint { align-self: center; font-size: 11px; color: var(--gx-muted); }
+.gx-ai-next { display: block; margin: 10px 0 0 !important; }
+.gx-command-chips .gx-ask-chip { display: inline-flex; align-items: center; gap: 6px; color: var(--gx-gold); }
+}

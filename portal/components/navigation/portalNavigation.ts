@@ -62,6 +62,7 @@ export function portalDestinations(role: 'owner' | 'admin'): PortalDestination[]
     ...(role === 'owner' ? [
       page('Settings', 'Payments & Payouts', '/payments'),
       page('Settings', 'Points & Rewards setup', '/points-rewards'),
+      page('Settings', 'Assistant Learning', '/assistant'),
     ] : []),
     crm('Settings', 'Workflows', 'workflows', 'Automations'),
     crm('Settings', 'Journey builder', 'journeys', 'Automations'),

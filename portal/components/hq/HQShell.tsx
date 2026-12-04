@@ -31,6 +31,7 @@ const HQ_SECTORS: GlassSector[] = [
     label: 'Settings',
     icon: Settings,
     items: [
+      { label: 'Assistant Learning', href: '/hq/assistant' },
       { label: 'Settings', href: '/hq/settings' },
       { label: 'Ad accounts', href: '/hq/settings/ad-accounts' },
     ],
