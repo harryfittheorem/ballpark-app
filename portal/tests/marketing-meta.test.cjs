@@ -122,6 +122,102 @@ test('retryable Meta codes include the ads throttles', () => {
   for (const code of [4, 17, 613, 80004]) assert.equal(RETRYABLE_META_CODES.has(code), true);
 });
 
+test('temporary Meta errors retry with bounded backoff and can recover', async () => {
+  const originalWarn = console.warn;
+  console.warn = () => {};
+  try {
+    for (const [status, error] of [
+      [500, { code: 1 }],
+      [503, {}],
+      [400, { code: 2 }],
+      [400, { code: 999, is_transient: true }],
+      [429, { code: 80004 }],
+    ]) {
+      let calls = 0;
+      const waits = [];
+      const response = await metaGraphFetch('https://graph.facebook.com/v27.0/act_1/insights', {}, {
+        ...fast,
+        maxRetries: 2,
+        backoffMs: (attempt) => attempt * 100,
+        sleepImpl: async (ms) => { waits.push(ms); },
+        fetchImpl: async () => ++calls < 3 ? jsonResponse({ error }, status) : jsonResponse({ data: [] }),
+      });
+      assert.equal(response.ok, true);
+      assert.equal(calls, 3);
+      assert.deepEqual(waits, [100, 200]);
+    }
+  } finally {
+    console.warn = originalWarn;
+  }
+});
+
+test('exhausted Meta retries show actionable guidance and log only safe diagnostics', async () => {
+  await withEnv(async () => {
+    process.env.META_SYSTEM_USER_TOKEN = TOKEN;
+    const logs = [];
+    const originalWarn = console.warn;
+    const originalError = console.error;
+    console.warn = console.error = (...parts) => logs.push(parts.join(' '));
+    let calls = 0;
+    try {
+      const params = new URLSearchParams({
+        access_token: TOKEN,
+        after: 'private-paging-cursor',
+        arbitrary: 'private-query-value',
+        level: 'account',
+        time_range: JSON.stringify({ since: '2026-12-01', until: '2026-12-03' }),
+      });
+      await assert.rejects(() => metaGraphFetch(`https://graph.facebook.com/v27.0/act_1/insights?${params}`, {}, {
+        ...fast,
+        maxRetries: 2,
+        fetchImpl: async () => {
+          calls += 1;
+          return jsonResponse({ error: { code: 1, fbtrace_id: 'safe_trace-123', message: `Never log raw body ${TOKEN}` } }, 500);
+        },
+      }), (error) => {
+        assert.match(error.message, /temporarily unavailable/);
+        assert.match(error.message, /do not need to reconnect/);
+        assert.equal(error.status, 500);
+        assert.equal(error.code, 1);
+        assert.equal(error.fbtraceId, 'safe_trace-123');
+        return true;
+      });
+    } finally {
+      console.warn = originalWarn;
+      console.error = originalError;
+    }
+    assert.equal(calls, 3);
+    const text = logs.join('\n');
+    for (const secret of [TOKEN, 'access_token', 'private-paging-cursor', 'private-query-value', 'Never log raw body']) {
+      assert.equal(text.includes(secret), false);
+    }
+    assert.match(text, /safe_trace-123/);
+    assert.match(text, /2026-12-01/);
+    assert.match(text, /"attempt":3/);
+  });
+});
+
+test('permission, expired-token, and invalid-query errors are not retried', async () => {
+  const originalError = console.error;
+  console.error = () => {};
+  try {
+    for (const [status, code] of [[400, 100], [400, 190], [400, 10], [403, 1], [401, 2], [400, 200]]) {
+      let calls = 0;
+      await assert.rejects(() => metaGraphFetch('https://graph.facebook.com/v27.0/act_1/insights', {}, {
+        ...fast,
+        maxRetries: 3,
+        fetchImpl: async () => {
+          calls += 1;
+          return jsonResponse({ error: { code, is_transient: true } }, status);
+        },
+      }));
+      assert.equal(calls, 1);
+    }
+  } finally {
+    console.error = originalError;
+  }
+});
+
 test('a delivered row with no lead action is 0, and conversions are not a fallback', () => {
   const missing = parseInsightRow({
     spend: '10.00',

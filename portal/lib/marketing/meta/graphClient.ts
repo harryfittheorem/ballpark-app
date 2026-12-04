@@ -12,8 +12,9 @@ const DEFAULT_TIMEOUT_MS = 20_000;
 const DEFAULT_MAX_RETRIES = 3;
 const DEFAULT_MIN_GAP_MS = 200;
 
-/** App, user, and ad-account throttling. 80004 is the ads insights rate limit. */
-export const RETRYABLE_META_CODES = new Set([4, 17, 32, 613, 80004]);
+/** Temporary internal/service errors and app, user, and ad-account throttling. */
+export const RETRYABLE_META_CODES = new Set([1, 2, 4, 17, 32, 613, 80004]);
+const TEMPORARY_ERROR_MESSAGE = 'Meta reporting is temporarily unavailable. Please try again shortly. You do not need to reconnect your ad account.';
 export const MAX_GRAPH_PAGES = 20;
 
 export class MetaGraphError extends Error {
@@ -33,7 +34,7 @@ export class MetaGraphError extends Error {
 export interface GraphPage<T> {
   data?: T[];
   paging?: { next?: string; cursors?: { before?: string; after?: string } };
-  error?: { message?: string; code?: number; error_subcode?: number; fbtrace_id?: string; type?: string };
+  error?: { message?: string; code?: number; error_subcode?: number; fbtrace_id?: string; type?: string; is_transient?: boolean };
 }
 
 export type MetaCallKind = 'insights' | 'creatives' | 'images' | 'preview';
@@ -119,6 +120,33 @@ function errorFields(body: GraphPage<unknown> | null, status: number, call?: Met
   return { message: redactSecrets(`Meta ${callName(call)} request failed (${detail}).`), code, fbtraceId };
 }
 
+/** Log only known-safe metadata, never raw responses, credentials, or paging cursors. */
+function requestDiagnostics(url: string, fields: { fbtraceId: string | null }, attempt: number, maxAttempts: number): string {
+  const parsed = new URL(url);
+  const safeParams: Record<string, string> = {};
+  for (const key of ['level', 'time_increment', 'limit']) {
+    const value = parsed.searchParams.get(key);
+    if (value && /^(account|campaign|adset|ad|\d{1,6})$/.test(value)) safeParams[key] = value;
+  }
+  const timeRange = parsed.searchParams.get('time_range');
+  if (timeRange) {
+    try {
+      const range = JSON.parse(timeRange) as { since?: unknown; until?: unknown } | null;
+      for (const key of ['since', 'until'] as const) {
+        const value = range?.[key];
+        if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) safeParams[key] = value;
+      }
+    } catch { /* Invalid query data is deliberately omitted from logs. */ }
+  }
+  const trace = fields.fbtraceId;
+  return redactSecrets(JSON.stringify({
+    attempt,
+    maxAttempts,
+    fbtraceId: trace && /^[a-zA-Z0-9_-]{1,128}$/.test(trace) ? trace : null,
+    params: safeParams,
+  }));
+}
+
 async function readBody(response: Response): Promise<{ text: string; json: GraphPage<unknown> | null }> {
   const text = await response.text();
   try {
@@ -130,7 +158,7 @@ async function readBody(response: Response): Promise<{ text: string; json: Graph
 
 /**
  * Idempotent GET with a hard timeout, a minimum gap between calls, and
- * exponential backoff on HTTP 429 or Meta codes 4 / 17 / 32 / 613 / 80004.
+ * bounded exponential backoff on throttling, HTTP 5xx, and Meta transient errors.
  * Any other method throws before the network is touched.
  */
 export async function metaGraphFetch(url: string, init: { method?: string } = {}, options: GraphClientOptions = {}): Promise<Response> {
@@ -158,14 +186,21 @@ export async function metaGraphFetch(url: string, init: { method?: string } = {}
       if (response.ok) return response;
       const { json } = await readBody(response);
       const fields = errorFields(json, response.status, options.call);
-      const retryable = response.status === 429 || (fields.code !== null && RETRYABLE_META_CODES.has(fields.code));
-      lastError = new MetaGraphError(fields.message, { status: response.status, code: fields.code, fbtraceId: fields.fbtraceId });
+      // Permission/authentication and malformed-request errors are never retried.
+      const permanent = response.status === 401 || response.status === 403
+        || (fields.code !== null && [10, 100, 102, 190, 200].includes(fields.code));
+      const retryable = !permanent && (response.status === 429
+        || response.status >= 500
+        || json?.error?.is_transient === true
+        || (fields.code !== null && RETRYABLE_META_CODES.has(fields.code)));
+      lastError = new MetaGraphError(retryable ? TEMPORARY_ERROR_MESSAGE : fields.message, { status: response.status, code: fields.code, fbtraceId: fields.fbtraceId });
+      const diagnostics = requestDiagnostics(url, fields, attempt, maxAttempts);
       if (retryable && attempt < maxAttempts) {
-        console.warn(`[MetaAPI] throttled (${fields.message}); retry ${attempt} of ${maxAttempts - 1} url=${redactSecrets(url)}`);
+        console.warn(`[MetaAPI] temporary failure (${fields.message}); retry ${attempt} of ${maxAttempts - 1} url=${redactSecrets(url)} diagnostics=${diagnostics}`);
         await sleepImpl(backoffMs(attempt));
         continue;
       }
-      console.error(`[MetaAPI] request failed url=${redactSecrets(url)} ${fields.message}`);
+      console.error(`[MetaAPI] request failed url=${redactSecrets(url)} ${fields.message} diagnostics=${diagnostics}`);
       throw lastError;
     } catch (error) {
       if (error instanceof MetaGraphError) throw error;

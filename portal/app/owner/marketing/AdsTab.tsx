@@ -545,8 +545,8 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
 
       {error && (
         <OCard style={{ marginBottom: 16 }}>
-          <div style={{ fontSize: 13, color: brand.text }}>{error}</div>
-          <button type="button" onClick={() => setRefresh((value) => value + 1)} style={{ ...controlStyle, marginTop: 10, cursor: 'pointer' }}>Retry</button>
+          <div role="alert" style={{ fontSize: 13, color: brand.text }}>{error}</div>
+          <button type="button" disabled={loading} onClick={() => setRefresh((value) => value + 1)} style={{ ...controlStyle, marginTop: 10, cursor: loading ? 'wait' : 'pointer' }}>{loading ? 'Retrying…' : 'Retry'}</button>
         </OCard>
       )}
 
