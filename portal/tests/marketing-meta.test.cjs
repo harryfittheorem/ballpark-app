@@ -218,6 +218,111 @@ test('permission, expired-token, and invalid-query errors are not retried', asyn
   }
 });
 
+test('timeouts retry within the limit and include safe date diagnostics', async () => {
+  const originalWarn = console.warn;
+  const originalError = console.error;
+  const logs = [];
+  console.warn = console.error = (...parts) => logs.push(parts.join(' '));
+  let calls = 0;
+  try {
+    const params = new URLSearchParams({
+      level: 'campaign', time_increment: '1',
+      time_range: JSON.stringify({ since: '2026-11-01', until: '2026-11-30' }),
+      access_token: TOKEN,
+    });
+    await assert.rejects(() => metaGraphFetch(`https://graph.facebook.com/v27.0/act_1/insights?${params}`, {}, {
+      ...fast, maxRetries: 1, timeoutMs: 5,
+      fetchImpl: async (_url, { signal }) => {
+        calls += 1;
+        return new Promise((_resolve, reject) => {
+          signal.addEventListener('abort', () => {
+            const error = new Error('aborted');
+            error.name = 'AbortError';
+            reject(error);
+          }, { once: true });
+        });
+      },
+    }), /took too long.*retry shortly/);
+    assert.equal(calls, 2);
+    const text = logs.join('\n');
+    assert.match(text, /timed out after 5ms/);
+    assert.match(text, /"attempt":2/);
+    assert.match(text, /2026-11-01/);
+    assert.equal(text.includes(TOKEN), false);
+    assert.equal(text.includes('access_token'), false);
+  } finally {
+    console.warn = originalWarn;
+    console.error = originalError;
+  }
+});
+
+test('full daily history uses contiguous small windows without summing unique reach', async () => {
+  await withEnv(async () => {
+    process.env.META_SYSTEM_USER_TOKEN = TOKEN;
+    const windows = { account: [], campaign: [] };
+    let aggregateCalls = 0;
+    const report = await fetchAccountSeries('act_42', '2025-11-04', '2026-12-04', {
+      ...fast,
+      fetchImpl: async (url) => {
+        const params = new URL(url).searchParams;
+        const level = params.get('level');
+        const range = JSON.parse(params.get('time_range'));
+        if (!params.get('time_increment')) {
+          aggregateCalls += 1;
+          assert.deepEqual(range, { since: '2025-11-04', until: '2026-12-04' });
+          return jsonResponse({ data: [{ reach: '1234', account_currency: 'USD' }] });
+        }
+        const span = (Date.parse(range.until) - Date.parse(range.since)) / 86400000 + 1;
+        assert.ok(span >= 1 && span <= 31);
+        windows[level].push(range);
+        return jsonResponse({ data: [{
+          date_start: range.since, spend: '1.00', impressions: '10',
+          inline_link_clicks: '1', actions: [{ action_type: 'lead', value: '1' }],
+          account_currency: 'USD', campaign_id: 'campaign-1', campaign_name: 'Campaign',
+        }] });
+      },
+    });
+    for (const ranges of Object.values(windows)) {
+      assert.equal(ranges.length, 13);
+      assert.equal(ranges[0].since, '2025-11-04');
+      assert.equal(ranges.at(-1).until, '2026-12-04');
+      for (let i = 1; i < ranges.length; i += 1) {
+        assert.equal(Date.parse(ranges[i].since) - Date.parse(ranges[i - 1].until), 86400000);
+      }
+    }
+    assert.equal(aggregateCalls, 1);
+    assert.equal(report.reach, 1234);
+    assert.equal(report.daily.length, 13);
+    assert.equal(report.campaignDaily.length, 13);
+    assert.equal(report.daily.reduce((sum, day) => sum + day.spend_minor, 0), 1300);
+    assert.equal(report.incomplete, false);
+  });
+});
+
+test('a failed history window rejects the report rather than presenting partial totals', async () => {
+  await withEnv(async () => {
+    process.env.META_SYSTEM_USER_TOKEN = TOKEN;
+    let calls = 0;
+    const originalError = console.error;
+    console.error = () => {};
+    try {
+      await assert.rejects(() => fetchAccountSeries('act_42', '2026-01-01', '2026-03-01', {
+        ...fast,
+        fetchImpl: async (url) => {
+          calls += 1;
+          const params = new URL(url).searchParams;
+          const range = JSON.parse(params.get('time_range'));
+          if (range.since > '2026-01-01') return jsonResponse({ error: { code: 1 } }, 500);
+          return jsonResponse({ data: [] });
+        },
+      }), /temporarily unavailable/);
+      assert.ok(calls >= 3);
+    } finally {
+      console.error = originalError;
+    }
+  });
+});
+
 test('a delivered row with no lead action is 0, and conversions are not a fallback', () => {
   const missing = parseInsightRow({
     spend: '10.00',

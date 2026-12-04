@@ -14,7 +14,7 @@ import 'server-only';
  * account_timezone is not an Insights field (asking for it fails the call).
  * Timezone is read from the ad account node as timezone_name.
  */
-import { sumNumbers, toMetricBlock, toMinorUnits, parseCount, unifyCurrency } from '../metrics';
+import { addIsoDays, inclusiveDayCount, sumNumbers, toMetricBlock, toMinorUnits, parseCount, unifyCurrency } from '../metrics';
 export { toMetricBlock } from '../metrics';
 import { ATTRIBUTION_WINDOWS, type EntityLevel, type MetricBlock } from '../types';
 import { MetaGraphError, buildGraphUrl, graphGetAll, metaGraphFetch, type GraphClientOptions } from './graphClient';
@@ -291,6 +291,29 @@ async function readInsights(accountId: string, params: Record<string, string>, o
   return graphGetAll<RawInsight>(url, options);
 }
 
+/**
+ * Keep daily queries small enough for Meta's synchronous endpoint. Each level
+ * reads one window at a time; account and campaign levels can run in parallel.
+ * Never split unique reach totals: those still use one exact-range query.
+ */
+async function readDailyInsights(accountId: string, level: 'account' | 'campaign', from: string, to: string, options?: GraphClientOptions) {
+  const days = inclusiveDayCount(from, to);
+  if (!Number.isFinite(days) || days < 1 || days > 800) {
+    throw new MetaGraphError('Meta reporting date range is invalid');
+  }
+  const rows: RawInsight[] = [];
+  let incomplete = false;
+  for (let since = from; since <= to;) {
+    const windowEnd = addIsoDays(since, 30);
+    const until = windowEnd < to ? windowEnd : to;
+    const page = await readInsights(accountId, insightQuery(level, since, until, { time_increment: '1' }), options);
+    rows.push(...page.rows);
+    incomplete ||= page.incomplete;
+    since = addIsoDays(until, 1);
+  }
+  return { rows, incomplete };
+}
+
 /** The ad account node is one object, not a paged insights `data` array. */
 export async function fetchAccountNode(accountId: string, options?: GraphClientOptions): Promise<AccountProfile> {
   const url = buildGraphUrl(accountId, { fields: 'timezone_name,currency,name' });
@@ -322,7 +345,7 @@ export async function fetchAccountBundle(
 ): Promise<LiveAccountBundle> {
   const [profileResult, dailyPage, aggregatePage, campaignPage] = await Promise.all([
     profile ? Promise.resolve(profile) : fetchAccountNode(accountId, options).catch(() => ({ timezone: null, currency: null, name: null })),
-    readInsights(accountId, insightQuery('account', from, to, { time_increment: '1' }), options),
+    readDailyInsights(accountId, 'account', from, to, options),
     readInsights(accountId, insightQuery('account', from, to), options),
     readInsights(accountId, insightQuery('campaign', from, to), options),
   ]);
@@ -357,7 +380,7 @@ export interface AccountSeries {
   incomplete: boolean;
 }
 
-/** One wide read: account days, one account reach total, and campaign days. */
+/** Full history via bounded daily windows, plus one exact-range account reach total. */
 export async function fetchAccountSeries(
   accountId: string,
   from: string,
@@ -365,10 +388,9 @@ export async function fetchAccountSeries(
   options?: GraphClientOptions,
 ): Promise<AccountSeries> {
   const [dailyPage, aggregatePage, campaignPage] = await Promise.all([
-    // About 400 account-days over 13 months. The shared limit of 500 returns them in one page; further pages are still followed.
-    readInsights(accountId, insightQuery('account', from, to, { time_increment: '1' }), options),
+    readDailyInsights(accountId, 'account', from, to, options),
     readInsights(accountId, insightQuery('account', from, to), options),
-    readInsights(accountId, insightQuery('campaign', from, to, { time_increment: '1' }), options),
+    readDailyInsights(accountId, 'campaign', from, to, options),
   ]);
   const daily = dailyPage.rows.map((row) => parseInsightRow(row, 'account'));
   const aggregate = aggregatePage.rows.map((row) => parseInsightRow(row, 'account'));

@@ -209,11 +209,15 @@ export async function metaGraphFetch(url: string, init: { method?: string } = {}
       const message = aborted
         ? `Meta ${name} request timed out after ${timeoutMs}ms`
         : `Meta ${name} request failed before a response arrived`;
-      lastError = new MetaGraphError(redactSecrets(message));
+      lastError = new MetaGraphError(aborted
+        ? 'Meta reporting took too long to respond. Please retry shortly. You do not need to reconnect your ad account.'
+        : TEMPORARY_ERROR_MESSAGE);
+      const diagnostics = requestDiagnostics(url, { fbtraceId: null }, attempt, maxAttempts);
       if (attempt >= maxAttempts) {
-        console.error(`[MetaAPI] ${lastError.message} url=${redactSecrets(url)}`);
+        console.error(`[MetaAPI] ${message} url=${redactSecrets(url)} diagnostics=${diagnostics}`);
         throw lastError;
       }
+      console.warn(`[MetaAPI] ${message}; retry ${attempt} of ${maxAttempts - 1} url=${redactSecrets(url)} diagnostics=${diagnostics}`);
       await sleepImpl(backoffMs(attempt));
     } finally {
       clearTimeout(timer);
