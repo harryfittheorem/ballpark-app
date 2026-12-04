@@ -1,6 +1,8 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 import { Chip, KPICard, OCard, SectionHeader } from '@/components/owner/ui';
 import { GlassInlineLoading } from '@/components/glass/GlassLoader';
 import { brand, fonts } from '@/lib/ownerBrandTokens';
@@ -158,6 +160,10 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
   /** Admin and HQ marketing. Owners with more than one location also see the portfolio. */
   hq?: boolean;
 }) {
+  const pathname = usePathname();
+  const adAccountSettingsPath = pathname.startsWith('/hq')
+    ? '/hq/settings/ad-accounts'
+    : pathname.startsWith('/admin') ? '/admin/settings/ad-account' : '/owner/settings/ad-account';
   const [report, setReport] = useState<MarketingMetaResponse | null>(initialReport);
   const [ads, setAds] = useState<MarketingAdsResponse | null>(initialAds);
   const [rangeAds, setRangeAds] = useState<MarketingAdsResponse | null>(null);
@@ -551,7 +557,15 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
       {report && (
         <>
           <div className="mkt-quality" style={{ fontSize: 12, color: brand.textMuted }}>
-            <div><strong style={{ color: brand.text }}>Account</strong><div>{report.ad_account_label}</div></div>
+            <div>
+              <strong style={{ color: brand.text }}>Account</strong>
+              <div>{report.ad_account_label}</div>
+              {report.connection !== 'not_connected' && report.mode !== 'sample' && (
+                <Link href={adAccountSettingsPath} style={{ color: brand.gold, textDecoration: 'underline' }}>
+                  Manage ad account
+                </Link>
+              )}
+            </div>
             <div><strong style={{ color: brand.text }}>Currency</strong><div>{report.currency ?? 'unavailable'}</div></div>
             <div><strong style={{ color: brand.text }}>Timezone</strong><div>{report.timezone ?? 'unavailable'}</div></div>
             <div><strong style={{ color: brand.text }}>Attribution</strong><div>{report.attribution_label}</div></div>
@@ -597,10 +611,20 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
 
           {report.connection === 'not_connected' ? (
             <OCard>
-              <SectionHeader title="Not connected" subtitle={report.locations.find((item) => item.id === report.location_id)?.name ?? 'This location'} />
+              <SectionHeader title="Connect your Meta ad account" />
               <div style={{ fontSize: 13, color: brand.textMuted, lineHeight: 1.5 }}>
-                No Meta ad account is mapped to this location. Sample numbers are not shown on a live connection.
+                Link an ad account to {report.locations.find((item) => item.id === report.location_id)?.name ?? 'this location'} to see actual Facebook and Instagram ad spend, impressions, clicks, and leads.
               </div>
+              <Link
+                href={adAccountSettingsPath}
+                className="gx-btn gx-btn--primary gx-btn--md"
+                style={{ marginTop: 16, minHeight: 44 }}
+              >
+                Set up ad account <span aria-hidden="true">→</span>
+              </Link>
+              <p style={{ marginTop: 12, marginBottom: 0, fontSize: 12, color: brand.textMuted, lineHeight: 1.5 }}>
+                Only accounts available to your organization can be linked. If yours isn’t listed, contact your administrator.
+              </p>
             </OCard>
           ) : view?.noDelivery ? (
             <OCard>
