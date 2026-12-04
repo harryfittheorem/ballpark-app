@@ -70,7 +70,7 @@ export async function listVisibleAdAccounts(
   try {
     const businesses = await graphGetAll<RawBusiness>(
       buildGraphUrl('me/businesses', { fields: 'id', limit: '50' }),
-      options,
+      { ...options, call: 'catalog', quietCode100: true },
     );
     for (const business of businesses.rows) {
       if (typeof business.id !== 'string' || !/^\d+$/.test(business.id)) continue;
@@ -83,7 +83,8 @@ export async function listVisibleAdAccounts(
       }
     }
   } catch (error) {
-    if (merged.size === 0) {
+    const skipped = error instanceof MetaGraphError && error.code === 100;
+    if (!skipped && merged.size === 0) {
       if (error instanceof MetaGraphError) throw error;
       throw new MetaGraphError(redactSecrets(error instanceof Error ? error.message : 'Meta ad accounts could not be loaded'));
     }

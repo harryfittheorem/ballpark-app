@@ -4,7 +4,7 @@
  * A null CPL is an empty cell. Reach is not included.
  */
 import { minorExponent } from './metrics';
-import type { MetricBlock } from './types';
+import type { AudienceSegmentGroup, MetricBlock } from './types';
 
 export const METRIC_HEADERS = ['spend', 'impressions', 'clicks', 'leads', 'link_ctr', 'cpc', 'cpl'] as const;
 
@@ -47,7 +47,7 @@ export function plainRatio(value: number | null): string {
   return String(rounded);
 }
 
-export function metricCells(row: MetricBlock, currency: string | null): string[] {
+export function metricCells(row: Pick<MetricBlock, 'spend_minor' | 'impressions' | 'inline_link_clicks' | 'leads' | 'link_ctr' | 'cpc_minor' | 'cpl_minor'>, currency: string | null): string[] {
   return [
     plainMoney(row.spend_minor, currency),
     plainCount(row.impressions),
@@ -81,6 +81,17 @@ export function topAdsCsv(
     ['name', 'id', 'status', 'format', ...METRIC_HEADERS],
     rows.map((row) => [row.name, row.id, row.status, row.format, ...metricCells(row, currency)]),
   );
+}
+
+/** One file for every audience breakdown. Reach is not a column. */
+export function audienceCsv(groups: readonly AudienceSegmentGroup[], currency: string | null): string {
+  const rows: Array<Array<string | number | null>> = [];
+  for (const group of groups) {
+    for (const row of group.rows) {
+      rows.push([group.title, row.label, ...metricCells(row, currency)]);
+    }
+  }
+  return toCsv(['breakdown', 'segment', ...METRIC_HEADERS], rows);
 }
 
 export function exportFilename(locationName: string, from: string, to: string, kind: string): string {

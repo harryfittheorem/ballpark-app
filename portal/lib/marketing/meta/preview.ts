@@ -76,10 +76,35 @@ export async function fetchAdAccountId(adId: string, options?: GraphClientOption
   return typeof body.account_id === 'string' ? body.account_id : null;
 }
 
-/** MOBILE_FEED_STANDARD preview. The returned src never includes the token. */
-export async function fetchAdPreview(adId: string, options?: GraphClientOptions): Promise<string | null> {
+export const PREVIEW_PLACEMENTS = {
+  feed: 'MOBILE_FEED_STANDARD',
+  instagram_feed: 'INSTAGRAM_STANDARD',
+  reels: 'INSTAGRAM_REELS',
+  stories: 'INSTAGRAM_STORY',
+} as const;
+
+export type PreviewPlacement = keyof typeof PREVIEW_PLACEMENTS;
+
+/** Null when the placement name is not one of the four supported previews. */
+export function previewAdFormat(placement: string | null | undefined): string | null {
+  if (!placement) return PREVIEW_PLACEMENTS.feed;
+  if (Object.prototype.hasOwnProperty.call(PREVIEW_PLACEMENTS, placement)) {
+    return PREVIEW_PLACEMENTS[placement as PreviewPlacement];
+  }
+  return null;
+}
+
+/**
+ * Iframe preview from /{ad_id}/previews. Video files are not requested:
+ * this never calls /{video_id}.
+ */
+export async function fetchAdPreview(
+  adId: string,
+  options?: GraphClientOptions & { adFormat?: string },
+): Promise<string | null> {
   if (!/^\d+$/.test(adId)) throw new MetaGraphError('Ad id is not a Meta object id');
-  const url = buildGraphUrl(`${adId}/previews`, { ad_format: 'MOBILE_FEED_STANDARD' });
+  const adFormat = options?.adFormat && options.adFormat.trim() ? options.adFormat : PREVIEW_PLACEMENTS.feed;
+  const url = buildGraphUrl(`${adId}/previews`, { ad_format: adFormat });
   const response = await metaGraphFetch(url, { method: 'GET' }, { ...options, call: 'preview' });
   const body = await response.json() as { data?: Array<{ body?: string }>; error?: { code?: number } };
   if (body.error) {
