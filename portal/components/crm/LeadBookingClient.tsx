@@ -1,8 +1,10 @@
 "use client";
 
+import { Loader, Skeleton, SkeletonText } from "@/components/ui/Loader";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, CalendarDays, Check, ChevronLeft, ChevronRight, Clock3, MapPin, RotateCcw, ShieldCheck } from "lucide-react";
 import type { PublicCalendar } from "../../lib/crm/calendar-types";
+import { Spinner } from "../ui/Loader";
 import "./lead-booking.css";
 
 type PublicAppointment = { id: string; starts_at: string; status: string; calendar_name: string; location: string; host: string; duration?: number };
@@ -200,7 +202,7 @@ export default function LeadBookingClient({ slug }: { slug: string }) {
 
   return <main className="lead-booking">
     <header className="lb-top"><div className="lb-brand"><span className="lb-mark">C<span>.</span></span><span><b>Clubhouse</b><small>INFINITE HITTING</small></span></div><span className="lb-public-label">LEAD BOOKING</span></header>
-    {loading && !calendar && !appointment ? <div className="lb-grid"><aside className="lb-intro lb-skeleton" /><section className="lb-content lb-skeleton" /></div> : error && !calendar && !appointment ? <div className="lb-center"><div className="lb-error" role="alert"><strong>{token ? "Booking details unavailable" : "Booking page unavailable"}</strong><p>{error}</p><button className="lb-btn primary" onClick={() => { if (token) void loadManagement(token); else { const current = date || dateInZone("UTC"); void loadCalendar(current); } }}>Retry</button></div></div> : <div className="lb-grid">
+    {loading && !calendar && !appointment ? <div className="lb-grid"><aside className="lb-intro"><SkeletonText lines={4} /></aside><section className="lb-content"><Loader label="Loading booking page" /></section></div> : error && !calendar && !appointment ? <div className="lb-center"><div className="lb-error" role="alert"><strong>{token ? "Booking details unavailable" : "Booking page unavailable"}</strong><p>{error}</p><button className="lb-btn primary" onClick={() => { if (token) void loadManagement(token); else { const current = date || dateInZone("UTC"); void loadCalendar(current); } }}>Retry</button></div></div> : <div className="lb-grid">
       <aside className="lb-intro">
         <div className="lb-kicker">BOOK A VISIT</div>
         <h1>{calendar?.name ?? appointment?.calendar_name ?? "Your visit"}</h1>
@@ -233,7 +235,7 @@ export default function LeadBookingClient({ slug }: { slug: string }) {
               })}</div>
               <label className="lb-zone"><span>Times shown in</span><select value={displayZone} onChange={event => setDisplayZone(event.target.value)}>{Array.from(new Set([...timezones, calendar?.timezone ?? "", Intl.DateTimeFormat().resolvedOptions().timeZone])).filter(Boolean).map(zone => <option key={zone} value={zone}>{zone.replaceAll("_", " ")}</option>)}</select></label>
               <div className="lb-slots-head"><strong>{calendarDate?.full}</strong><span>{slots.length} {slots.length === 1 ? "time" : "times"} available</span></div>
-              {loading ? <div className="lb-slot-skeleton" aria-label="Loading availability" /> : isClosed ? <div className="lb-empty"><CalendarDays size={19} /><strong>No times available</strong><span>Try another date or contact the front desk.</span></div> : <div className="lb-slots">{slots.map(slot => <button key={slot.starts_at} className={selected === slot.starts_at ? "selected" : ""} aria-pressed={selected === slot.starts_at} onClick={() => { setSelected(slot.starts_at); setError(""); }}><span>{showInstant(slot.starts_at, displayZone || calendar?.timezone || "UTC")}</span><small>{selected === slot.starts_at ? "Selected" : "Select"}</small></button>)}</div>}
+              {loading ? <div className="lb-slots" role="status" aria-label="Loading availability">{[0, 1, 2, 3, 4, 5].map(i => <Skeleton key={i} h={48} />)}</div> : isClosed ? <div className="lb-empty"><CalendarDays size={19} /><strong>No times available</strong><span>Try another date or contact the front desk.</span></div> : <div className="lb-slots">{slots.map(slot => <button key={slot.starts_at} className={selected === slot.starts_at ? "selected" : ""} aria-pressed={selected === slot.starts_at} onClick={() => { setSelected(slot.starts_at); setError(""); }}><span>{showInstant(slot.starts_at, displayZone || calendar?.timezone || "UTC")}</span><small>{selected === slot.starts_at ? "Selected" : "Select"}</small></button>)}</div>}
             </>}
             {step === "choose" && <div className="lb-form">
               <div className="lb-section-title"><span>01</span><div><strong>Who’s visiting?</strong><small>Contact and athlete details are required to book.</small></div></div>
@@ -257,9 +259,9 @@ export default function LeadBookingClient({ slug }: { slug: string }) {
                 <Detail label="Athlete" value={`${guest.athlete_name} · age ${guest.age}`} />
               </div>
               {error && <div className="lb-error" role="alert">{error}<button onClick={() => setError("")}>Dismiss</button></div>}
-              <div className="lb-form-footer"><span>Review carefully before confirming.</span><button className="lb-btn primary" disabled={submitting} onClick={() => void submitBooking()}><Check size={15} />{submitting ? "Submitting…" : "Confirm booking"}</button></div>
+              <div className="lb-form-footer"><span>Review carefully before confirming.</span><button className="lb-btn primary" disabled={submitting} aria-busy={submitting || undefined} onClick={() => void submitBooking()}>{submitting ? <Spinner size={14} /> : <Check size={15} />}{submitting ? "Submitting…" : "Confirm booking"}</button></div>
             </div>}
-            {step === "reschedule" && <div className="lb-form-footer lb-reschedule-footer"><span>Select an open time above. Your original visit remains until rescheduling succeeds.</span><button className="lb-btn primary" disabled={!selected || submitting} onClick={() => void mutateBooking("reschedule", selected)}><RotateCcw size={15} />{submitting ? "Updating…" : "Confirm new time"}</button><button className="lb-btn" onClick={() => setStep("manage")}>Back</button></div>}
+            {step === "reschedule" && <div className="lb-form-footer lb-reschedule-footer"><span>Select an open time above. Your original visit remains until rescheduling succeeds.</span><button className="lb-btn primary" disabled={!selected || submitting} onClick={() => void mutateBooking("reschedule", selected)}>{submitting ? <Spinner size={14} /> : <RotateCcw size={15} />}{submitting ? "Updating…" : "Confirm new time"}</button><button className="lb-btn" onClick={() => setStep("manage")}>Back</button></div>}
             {error && (step === "choose" || step === "reschedule") && <div className="lb-error" role="alert">{error}<button onClick={() => { setError(""); if (date) void loadCalendar(date); }}>Retry / dismiss</button></div>}
           </div>}
       </section>

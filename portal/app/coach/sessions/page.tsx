@@ -1,21 +1,18 @@
 import { redirect } from 'next/navigation';
-import { createClient } from '@/lib/supabase/server';
+import { getRequestAuth } from '@/lib/supabase/requestAuth';
 import { readAppRole, readTenantId } from '@/lib/auth';
+import { UserX } from 'lucide-react';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { StaffPage, StaffPageHeader } from '@/components/staff/StaffUI';
 import { CoachSessionsBoard, type CoachSession } from './CoachSessionsBoard';
 
 export const dynamic = 'force-dynamic';
 
 export default async function CoachSessionsPage() {
-  const supabase = await createClient();
-
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // Shared with the layout for this request: one verified getUser() call.
+  const { client: supabase, user, session } = await getRequestAuth();
   if (!user) redirect('/login?reason=unauthenticated');
 
-  const {
-    data: { session },
-  } = await supabase.auth.getSession();
   const role = readAppRole(session);
   if (role !== 'coach') redirect('/login?reason=forbidden');
 
@@ -31,12 +28,12 @@ export default async function CoachSessionsPage() {
 
   if (!coachRow) {
     return (
-      <div className="space-y-4">
-        <h1 className="font-display text-4xl font-semibold uppercase tracking-wide text-cream-light">
-          My Sessions
-        </h1>
-        <p className="text-sm text-text-light">No coach profile found for your account.</p>
-      </div>
+      <StaffPage>
+        <StaffPageHeader eyebrow="Coach" title="My Sessions" />
+        <EmptyState icon={<UserX size={20} />} title="No coach profile found for your account.">
+          Ask an admin to link your login to a coach profile.
+        </EmptyState>
+      </StaffPage>
     );
   }
 
@@ -136,17 +133,14 @@ export default async function CoachSessionsPage() {
   });
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="font-display text-4xl font-semibold uppercase tracking-wide text-cream-light">
-          My Sessions Today
-        </h1>
-        <p className="mt-1 text-sm text-text-light">
-          {today} · {sessions.length} session{sessions.length !== 1 ? 's' : ''} scheduled
-        </p>
-      </div>
+    <StaffPage>
+      <StaffPageHeader
+        eyebrow={today}
+        title={<>My Sessions <span className="st-title-accent">Today</span></>}
+        description={`${today} · ${sessions.length} session${sessions.length !== 1 ? 's' : ''} scheduled`}
+      />
 
       <CoachSessionsBoard sessions={sessions} />
-    </div>
+    </StaffPage>
   );
 }

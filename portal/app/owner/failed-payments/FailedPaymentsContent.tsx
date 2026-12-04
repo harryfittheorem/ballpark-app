@@ -1,8 +1,8 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { brand, fonts } from '@/lib/ownerBrandTokens';
-import { KPICard, OButton, PageHeader, SectionHeader, OCard } from '@/components/owner/ui';
+import { brand, fonts, withAlpha } from '@/lib/ownerBrandTokens';
+import { KPICard, OButton, PageHeader, SectionHeader, OCard, FlashToast, OOverlay } from '@/components/owner/ui';
 import { AlertCircle, Users, TrendingUp, CreditCard, Mail, Phone, MessageCircle, Send, ShoppingBag, RefreshCw, RotateCcw, PauseCircle, CheckCircle2 } from 'lucide-react';
 import type { FailedPayment } from '@/lib/supabase/ownerQueries';
 import { PlayerLink } from '@/components/owner/PlayerLink';
@@ -83,18 +83,7 @@ export function FailedPaymentsContent({ payments: rawPayments }: Props) {
         )}
       </div>
 
-      {toast && (
-        <div style={{
-          position: 'fixed', bottom: 24, right: 24, zIndex: 500,
-          background: toastError ? '#c0392b' : brand.dark,
-          color: toastError ? '#fff' : brand.gold,
-          padding: '12px 20px', borderRadius: 8,
-          boxShadow: '0 4px 16px rgba(0,0,0,0.24)',
-          fontSize: 13, fontWeight: 600, maxWidth: 400,
-        }}>
-          {toast}
-        </div>
-      )}
+      <FlashToast message={toast} tone={toastError ? 'danger' : undefined} />
     </div>
   );
 }
@@ -109,8 +98,8 @@ function FailureCountChip({ count }: { count: number }) {
     <span style={{
       display: 'inline-flex', alignItems: 'center',
       fontSize: 10, fontWeight: 700,
-      background: `${color}22`, color,
-      border: `1px solid ${color}66`,
+      background: `${withAlpha(color, '22')}`, color,
+      border: `1px solid ${withAlpha(color, '66')}`,
       borderRadius: 4, padding: '2px 7px',
       textTransform: 'uppercase', letterSpacing: 0.5,
     }}>
@@ -133,11 +122,7 @@ function ResetModal({
   const [note, setNote] = useState('');
 
   return (
-    <div style={{
-      position: 'fixed', inset: 0, zIndex: 1000,
-      background: 'rgba(0,0,0,0.6)',
-      display: 'flex', alignItems: 'center', justifyContent: 'center',
-    }}>
+    <OOverlay zIndex={1000}>
       <div style={{
         background: brand.dark, border: `1px solid ${brand.borderDark}`,
         borderRadius: 12, padding: 28, width: 420, maxWidth: '90vw',
@@ -166,7 +151,7 @@ function ResetModal({
           <OButton variant="gold" size="sm" onClick={() => onConfirm(note)}>Reset</OButton>
         </div>
       </div>
-    </div>
+    </OOverlay>
   );
 }
 

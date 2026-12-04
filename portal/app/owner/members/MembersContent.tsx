@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { brand, fonts } from '@/lib/ownerBrandTokens';
-import { OButton, PageHeader, OTable, Chip } from '@/components/owner/ui';
+import { OButton, PageHeader, OTable, Chip, FlashToast, OOverlay } from '@/components/owner/ui';
 import type { TableColumn } from '@/components/owner/ui';
 import { Download, Plus, Filter, X, CreditCard, AlertTriangle, UserPlus, Phone } from 'lucide-react';
 import type { OwnerMember } from '@/lib/supabase/ownerQueries';
@@ -186,7 +186,7 @@ const columns: TableColumn<OwnerMember & Record<string, unknown>>[] = [
       return (
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <div style={{ width: 60, height: 6, background: brand.border, borderRadius: 3, overflow: 'hidden' }}>
-            <div style={{ width: `${score}%`, height: '100%', background: score >= 70 ? brand.success : score >= 50 ? brand.warning : brand.danger }} />
+            <div className="gx-grow-x" style={{ width: `${score}%`, height: '100%', background: score >= 70 ? brand.success : score >= 50 ? brand.warning : brand.danger }} />
           </div>
           <div style={{ fontSize: 11, fontWeight: 700, fontFamily: fonts.mono }}>{score}</div>
         </div>
@@ -362,11 +362,9 @@ export function MembersContent({ members }: Props) {
       </div>
 
       {/* Add Member modal */}
-      {showAddModal && (
-        <div
+      <OOverlay open={!!showAddModal} zIndex={200}
           onClick={() => setShowAddModal(false)}
-          style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)', zIndex: 200, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-        >
+        >{showAddModal ? (<>
           <div
             onClick={e => e.stopPropagation()}
             style={{ width: 'min(480px, calc(100vw - 32px))', maxHeight: '90dvh', overflowY: 'auto', background: brand.surface, borderRadius: 12, border: `1px solid ${brand.border}`, boxShadow: '0 16px 48px rgba(0,0,0,0.2)' }}
@@ -419,15 +417,9 @@ export function MembersContent({ members }: Props) {
               </div>
             </form>
           </div>
-        </div>
-      )}
+        </>) : null}</OOverlay>
 
-      {/* Toast */}
-      {toast && (
-        <div style={{ position: 'fixed', bottom: 24, right: 24, zIndex: 500, background: brand.dark, color: brand.gold, padding: '12px 20px', borderRadius: 8, boxShadow: '0 4px 16px rgba(0,0,0,0.24)', fontSize: 13, fontWeight: 600, maxWidth: 380 }}>
-          {toast}
-        </div>
-      )}
+      <FlashToast message={toast} />
     </div>
   );
 }

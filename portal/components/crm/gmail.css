@@ -188,3 +188,79 @@
   .clubhouse-crm .crm-gmail-attempt-row > button { width: 100%; }
   .clubhouse-crm .crm-gmail-actions > button { flex: 1 1 100%; }
 }
+
+
+/* Approved interface: the colours above follow the portal theme tokens.
+   Scoped to the integrated root so the legacy CRM palette is unchanged. */
+.clubhouse-crm.crm-integrated .crm-gmail-panel {
+  background: linear-gradient(135deg, rgb(var(--ui-gold-rgb) / 0.055), transparent 43%), var(--crm-panel);
+}
+.clubhouse-crm.crm-integrated .crm-gmail-pill {
+  background: rgb(var(--ui-gold-rgb) / 0.09);
+}
+.clubhouse-crm.crm-integrated .crm-gmail-pill.connected { color: var(--ui-success); background: color-mix(in srgb, var(--ui-success-bg) 14%, transparent); }
+.clubhouse-crm.crm-integrated .crm-gmail-pill.blocked { color: var(--ui-warning); background: color-mix(in srgb, var(--ui-warning) 14%, transparent); }
+.clubhouse-crm.crm-integrated .crm-gmail-pill.unknown { color: var(--ui-warning); background: color-mix(in srgb, var(--ui-warning) 16%, transparent); }
+.clubhouse-crm.crm-integrated .crm-gmail-error,
+.clubhouse-crm.crm-integrated .crm-gmail-note {
+  border: 1px solid rgb(var(--ui-gold-rgb) / 0.18);
+  color: var(--ui-accent);
+  background: rgb(var(--ui-gold-rgb) / 0.045);
+}
+.clubhouse-crm.crm-integrated .crm-gmail-error { border-color: color-mix(in srgb, var(--ui-danger) 50%, transparent); color: var(--ui-danger-text); background: color-mix(in srgb, var(--ui-danger) 11%, transparent); }
+.clubhouse-crm.crm-integrated .crm-gmail-note.warning { border-color: color-mix(in srgb, var(--ui-warning) 45%, transparent); color: var(--ui-warning); background: color-mix(in srgb, var(--ui-warning) 8%, transparent); }
+.clubhouse-crm.crm-integrated .crm-gmail-privacy { border-left: 3px solid var(--ui-warning); background: rgb(var(--ui-gold-rgb) / 0.055); }
+.clubhouse-crm.crm-integrated .crm-gmail-overview > div { border: 1px solid rgb(var(--ui-gold-rgb) / 0.12); background: rgb(var(--ui-gold-rgb) / 0.014); }
+.clubhouse-crm.crm-integrated .crm-gmail-section,
+.clubhouse-crm.crm-integrated .crm-gmail-attempts,
+.clubhouse-crm.crm-integrated .crm-gmail-disconnect {
+  border: 1px solid rgb(var(--ui-gold-rgb) / 0.13);
+  background: rgb(var(--ui-canvas-rgb) / 0.2);
+}
+.clubhouse-crm.crm-integrated .crm-gmail-step { color: var(--ui-accent); }
+.clubhouse-crm.crm-integrated .crm-gmail-form input,
+.clubhouse-crm.crm-integrated .crm-gmail-form select,
+.clubhouse-crm.crm-integrated .crm-gmail-form textarea,
+.clubhouse-crm.crm-integrated .crm-gmail-reply-box textarea {
+  border: 1px solid rgb(var(--ui-gold-rgb) / 0.22);
+  background: var(--ui-canvas);
+}
+.clubhouse-crm.crm-integrated .crm-gmail-form input:focus,
+.clubhouse-crm.crm-integrated .crm-gmail-form select:focus,
+.clubhouse-crm.crm-integrated .crm-gmail-form textarea:focus,
+.clubhouse-crm.crm-integrated .crm-gmail-reply-box textarea:focus { outline: 2px solid rgb(var(--ui-gold-rgb) / 0.72); }
+.clubhouse-crm.crm-integrated .crm-gmail-form input::placeholder,
+.clubhouse-crm.crm-integrated .crm-gmail-form textarea::placeholder,
+.clubhouse-crm.crm-integrated .crm-gmail-reply-box textarea::placeholder { color: var(--ui-text-3); }
+.clubhouse-crm.crm-integrated .crm-gmail-policy-note { border-left: 2px solid var(--ui-line-gold-strong); color: var(--ui-accent); background: rgb(var(--ui-gold-rgb) / 0.035); }
+.clubhouse-crm.crm-integrated .crm-gmail-diagnostics { border: 1px solid rgb(var(--ui-gold-rgb) / 0.1); background: rgb(var(--ui-canvas-rgb) / 0.14); }
+.clubhouse-crm.crm-integrated .crm-gmail-diagnostics code { color: var(--ui-accent); }
+.clubhouse-crm.crm-integrated .crm-gmail-diagnostics p { color: var(--ui-danger-text); }
+.clubhouse-crm.crm-integrated .crm-gmail-map-row { border: 1px solid rgb(var(--ui-gold-rgb) / 0.11); }
+.clubhouse-crm.crm-integrated .crm-gmail-add,
+.clubhouse-crm.crm-integrated .crm-gmail-remove { border: 1px solid rgb(var(--ui-gold-rgb) / 0.2); background: rgb(var(--ui-gold-rgb) / 0.045); }
+.clubhouse-crm.crm-integrated .crm-gmail-remove { color: var(--ui-danger-text); }
+.clubhouse-crm.crm-integrated .crm-gmail-check input { accent-color: var(--ui-accent); }
+.clubhouse-crm.crm-integrated .crm-gmail-inline-help { color: var(--ui-warning); }
+.clubhouse-crm.crm-integrated .crm-gmail-thread { border: 1px solid rgb(var(--ui-gold-rgb) / 0.16); background: rgb(var(--ui-canvas-rgb) / 0.14); }
+.clubhouse-crm.crm-integrated .crm-gmail-thread-head { border-bottom: 1px solid rgb(var(--ui-gold-rgb) / 0.13); background: rgb(var(--ui-gold-rgb) / 0.035); }
+.clubhouse-crm.crm-integrated .crm-gmail-thread-tag,
+.clubhouse-crm.crm-integrated .crm-gmail-message-direction { color: var(--ui-accent); }
+.clubhouse-crm.crm-integrated .crm-gmail-thread-meta span { border: 1px solid rgb(var(--ui-gold-rgb) / 0.1); }
+.clubhouse-crm.crm-integrated .crm-gmail-empty { border: 1px dashed rgb(var(--ui-gold-rgb) / 0.2); }
+.clubhouse-crm.crm-integrated .crm-gmail-message { border: 1px solid rgb(var(--ui-gold-rgb) / 0.1); background: rgb(var(--ui-gold-rgb) / 0.014); }
+.clubhouse-crm.crm-integrated .crm-gmail-message.outbound { border-color: rgb(var(--ui-gold-deep-rgb) / 0.2); background: rgb(var(--ui-gold-deep-rgb) / 0.035); }
+.clubhouse-crm.crm-integrated .crm-gmail-outcome { color: var(--ui-warning); background: rgb(var(--ui-gold-rgb) / 0.08); }
+.clubhouse-crm.crm-integrated .crm-gmail-outcome.accepted { color: var(--ui-success); background: color-mix(in srgb, var(--ui-success-bg) 13%, transparent); }
+.clubhouse-crm.crm-integrated .crm-gmail-outcome.unknown { color: var(--ui-warning); background: color-mix(in srgb, var(--ui-warning) 15%, transparent); }
+.clubhouse-crm.crm-integrated .crm-gmail-outcome.rejected { color: var(--ui-danger-text); background: color-mix(in srgb, var(--ui-danger) 15%, transparent); }
+.clubhouse-crm.crm-integrated .crm-gmail-message-text { color: var(--ui-text-2); }
+.clubhouse-crm.crm-integrated .crm-gmail-reply-box { border-top: 1px solid rgb(var(--ui-gold-rgb) / 0.1); }
+.clubhouse-crm.crm-integrated .crm-gmail-reply-actions span { color: var(--ui-warning); }
+.clubhouse-crm.crm-integrated .crm-gmail-attempt-row { border-top: 1px solid rgb(var(--ui-gold-rgb) / 0.1); }
+.clubhouse-crm.crm-integrated .crm-gmail-disconnect { border-color: color-mix(in srgb, var(--ui-danger) 22%, transparent); }
+.clubhouse-crm.crm-integrated .crm-gmail-review-backdrop { background: rgb(var(--ui-canvas-rgb) / 0.76); }
+.clubhouse-crm.crm-integrated .crm-gmail-review { border: 1px solid rgb(var(--ui-gold-rgb) / 0.24); background: var(--ui-surface-1); box-shadow: 0 24px 75px rgb(var(--ui-shadow-rgb) / 0.38); }
+.clubhouse-crm.crm-integrated .crm-gmail-review-warning { color: var(--ui-warning); background: color-mix(in srgb, var(--ui-warning) 8%, transparent); }
+.clubhouse-crm.crm-integrated .crm-gmail-review-body { border: 1px solid rgb(var(--ui-gold-rgb) / 0.12); }
+.clubhouse-crm.crm-integrated .crm-gmail-skeleton i { background: linear-gradient(90deg, rgb(var(--ui-gold-rgb) / 0.06), rgb(var(--ui-gold-rgb) / 0.12), rgb(var(--ui-gold-rgb) / 0.06)); }

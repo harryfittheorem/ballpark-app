@@ -82,8 +82,8 @@ export default async function PlayerPage({ params, searchParams }: {
         <h2>Session history</h2>
         <p>Completed, no-show, and cancelled training sessions recorded for this player. Instructor names reflect the actual recorded instructor.</p>
         {!lessonHistory.rows.length ? <p>{lessonsPage > 1 ? 'No sessions on this page.' : 'No session history recorded for this player.'}</p> :
-          <div role="region" aria-label="Player session history" tabIndex={0} style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', textAlign: 'left' }}>
+          <div role="region" aria-label="Player session history" tabIndex={0} className="portal-table-scroll gx-table-wrap gx-table-wrap--bare">
+            <table className="gx-table" style={{ width: '100%', textAlign: 'left' }}>
               <thead><tr><th>Player</th><th>Date &amp; time</th><th>Actual instructor</th><th>Session type</th><th>Status</th><th>Rating</th></tr></thead>
               <tbody>{lessonHistory.rows.map((lesson: CoachLessonDetail) => <tr key={lesson.id}>
                 <td>{lesson.kid_name || 'Not recorded'}</td>
@@ -118,8 +118,8 @@ export default async function PlayerPage({ params, searchParams }: {
           {' '}Store-order failures are listed separately in <Link href="/owner/failed-payments">Failed Payments</Link>; they are not included in this membership history.
         </p>
         {!payments.data?.length ? <p>{paymentsPage > 1 ? 'No payments on this page.' : 'No recorded payments for this player.'}</p> :
-          <div role="region" aria-label="Player payment history" tabIndex={0} style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', textAlign: 'left' }}>
+          <div role="region" aria-label="Player payment history" tabIndex={0} className="portal-table-scroll gx-table-wrap gx-table-wrap--bare">
+            <table className="gx-table" style={{ width: '100%', textAlign: 'left' }}>
               <thead><tr><th>Date</th><th>Package</th><th>Recorded amount</th><th>Method</th><th>Status</th></tr></thead>
               <tbody>{payments.data.map(p => <tr key={p.id}>
                 <td>{new Date(p.created_at).toLocaleDateString('en-US')}</td>

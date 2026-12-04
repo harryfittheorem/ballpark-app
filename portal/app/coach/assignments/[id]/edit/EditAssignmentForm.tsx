@@ -5,6 +5,9 @@ import { useState } from "react";
 import { useFormStatus } from "react-dom";
 import { DrillVideoField } from "../../new/DrillVideoField";
 import { updateAssignment } from "./actions";
+import { Button } from "@/components/ui/Button";
+import { Card } from "@/components/ui/Card";
+import { Input, TextArea } from "@/components/ui/Input";
 
 type RecentVideo = {
   id: string;
@@ -25,13 +28,9 @@ function SubmitButton({ disabled }: { disabled: boolean }) {
   const { pending } = useFormStatus();
   const isDisabled = disabled || pending;
   return (
-    <button
-      type="submit"
-      disabled={isDisabled}
-      className="inline-flex items-center rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:bg-slate-300"
-    >
-      {pending ? "Saving…" : "Save changes"}
-    </button>
+    <Button type="submit" disabled={isDisabled} loading={pending} loadingLabel="Saving…">
+      Save changes
+    </Button>
   );
 }
 
@@ -67,91 +66,65 @@ export function EditAssignmentForm({
   })();
 
   return (
-    <form
-      action={updateAssignment}
-      className="space-y-5 rounded-lg border border-slate-200 bg-white p-6"
-    >
-      <input type="hidden" name="assignment_id" value={initial.id} />
+    <Card accent padding="lg">
+      <form action={updateAssignment} className="grid gap-5">
+        <input type="hidden" name="assignment_id" value={initial.id} />
 
-      <div className="rounded-md bg-slate-50 px-3 py-2 text-xs text-slate-600">
-        Editing the drill for{" "}
-        <span className="font-medium text-slate-900">{kidName}</span>. The
-        recipient cannot be changed — cancel and re-create if you sent it to
-        the wrong kid.
-      </div>
+        <div className="st-notice st-notice--info">
+          <div>
+            Editing the drill for{" "}
+            <span className="font-semibold text-cream-light">{kidName}</span>. The
+            recipient cannot be changed — cancel and re-create if you sent it to
+            the wrong kid.
+          </div>
+        </div>
 
-      <div className="space-y-1">
-        <label
-          htmlFor="title"
-          className="block text-sm font-medium text-slate-900"
-        >
-          Drill title
-        </label>
-        <input
+        <Input
           id="title"
           name="title"
           type="text"
           required
           maxLength={120}
           defaultValue={initial.title}
-          className="block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-slate-500 focus:outline-none focus:ring-1 focus:ring-slate-500"
+          label="Drill title"
         />
-      </div>
 
-      <div className="space-y-1">
-        <label
-          htmlFor="description"
-          className="block text-sm font-medium text-slate-900"
-        >
-          Drill description
-        </label>
-        <textarea
+        <TextArea
           id="description"
           name="description"
           required
           rows={4}
           defaultValue={initial.description ?? ""}
-          className="block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-slate-500 focus:outline-none focus:ring-1 focus:ring-slate-500"
+          label="Drill description"
         />
-      </div>
 
-      <DrillVideoField
-        recent={mergedRecent}
-        onBusyChange={setUploadBusy}
-        initialPickedId={initial.drill_video_id ?? ""}
-      />
+        <DrillVideoField
+          recent={mergedRecent}
+          onBusyChange={setUploadBusy}
+          initialPickedId={initial.drill_video_id ?? ""}
+        />
 
-      <div className="space-y-1">
-        <label
-          htmlFor="due_date"
-          className="block text-sm font-medium text-slate-900"
-        >
-          Due date{" "}
-          <span className="font-normal text-slate-500">(optional)</span>
-        </label>
-        <input
+        <Input
           id="due_date"
           name="due_date"
           type="date"
           defaultValue={initial.due_date ?? ""}
-          className="block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-slate-500 focus:outline-none focus:ring-1 focus:ring-slate-500"
+          label="Due date"
+          optional
         />
-      </div>
 
-      <div className="flex items-center justify-end gap-3 border-t border-slate-200 pt-4">
-        {uploadBusy ? (
-          <span className="text-xs text-slate-500">
-            Waiting for video upload to finish…
-          </span>
-        ) : null}
-        <Link
-          href={`/coach/assignments/${initial.id}`}
-          className="text-sm text-slate-600 hover:text-slate-900"
-        >
-          Discard changes
-        </Link>
-        <SubmitButton disabled={uploadBusy} />
-      </div>
-    </form>
+        <div className="st-form-foot">
+          {uploadBusy ? (
+            <span className="text-xs text-fg-3" role="status">
+              Waiting for video upload to finish…
+            </span>
+          ) : null}
+          <Link href={`/coach/assignments/${initial.id}`} className="ui-btn ui-btn--ghost">
+            Discard changes
+          </Link>
+          <SubmitButton disabled={uploadBusy} />
+        </div>
+      </form>
+    </Card>
   );
 }

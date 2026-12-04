@@ -1,8 +1,6 @@
-import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft } from "lucide-react";
-import { createClient } from "@/lib/supabase/server";
-import { Card } from "@/components/ui/Card";
+import { getRequestAuth } from "@/lib/supabase/requestAuth";
+import { BackLink, Initials, Notice, StaffPage } from "@/components/staff/StaffUI";
 import { InboxReplyForm } from "../InboxReplyForm";
 import { ThreadMessages, type ThreadMessage } from "./ThreadMessages";
 
@@ -47,11 +45,8 @@ export default async function CoachInboxThreadPage({
   params: Promise<{ kidId: string }>;
 }) {
   const { kidId } = await params;
-  const supabase = await createClient();
-
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // Shared with the layout for this request: one verified getUser() call.
+  const { client: supabase, user } = await getRequestAuth();
 
   // Fetch kid info for the header
   const { data: kid } = await supabase
@@ -95,46 +90,36 @@ export default async function CoachInboxThreadPage({
     .join(" ");
 
   return (
-    <div className="flex flex-col gap-6">
-      {/* Header */}
-      <div className="flex items-center gap-3">
-        <Link
-          href="/coach/inbox"
-          className="inline-flex items-center gap-1.5 text-sm text-text-light transition-colors hover:text-cream-light"
-        >
-          <ArrowLeft size={16} />
-          Inbox
-        </Link>
-        <span className="text-text-light/40">/</span>
-        <h1 className="font-display text-2xl font-semibold uppercase tracking-wide text-cream-light">
-          {kidDisplayName}
-        </h1>
-      </div>
+    <StaffPage tight>
+      <BackLink href="/coach/inbox">Inbox</BackLink>
 
-      {error ? (
-        <Card padding="md" className="border-danger/40 bg-danger-bg">
-          <p className="text-sm text-danger">
-            Failed to load thread: {error.message}
-          </p>
-        </Card>
-      ) : (
-        /* Chat bubbles — live via Realtime */
-        <Card padding="none" className="overflow-hidden">
+      <section className="st-chat-shell" aria-label={`Conversation about ${kidDisplayName}`}>
+        <header className="st-chat-head">
+          <Initials name={kidDisplayName} />
+          <div className="min-w-0">
+            <h1 className="truncate">{kidDisplayName}</h1>
+            <p>
+              {initialMessages.length} message{initialMessages.length === 1 ? "" : "s"} · live updates on
+            </p>
+          </div>
+        </header>
+
+        {error ? (
+          <div className="st-chat-scroll">
+            <Notice tone="danger">Failed to load thread: {error.message}</Notice>
+          </div>
+        ) : (
+          /* Chat bubbles — live via Realtime */
           <ThreadMessages
             initialMessages={initialMessages}
             kidId={kidId}
             coachUserId={user!.id}
           />
-        </Card>
-      )}
+        )}
 
-      {/* Reply area */}
-      <Card padding="lg" className="space-y-4">
-        <h2 className="mb-3 text-sm font-semibold uppercase tracking-wider text-text-light">
-          Reply
-        </h2>
+        {/* Reply composer */}
         <InboxReplyForm kidId={kidId} />
-      </Card>
-    </div>
+      </section>
+    </StaffPage>
   );
 }

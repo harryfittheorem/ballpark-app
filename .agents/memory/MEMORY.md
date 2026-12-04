@@ -38,3 +38,6 @@
 - [Supabase acceptance runtime](supabase-node-runtime.md) — Node clients need `ws`; browser QA needs correctly chunked cookies and in-process, test-session-only cleanup.
 - [Training Playbook performance](training-performance.md) — keep overview payload slim, heavy data on-demand; in-module nav is client-side via History API.
 - [Training uploads](training-uploads.md) — storage caps objects at 50 MB; training videos go to Mux, documents to the private bucket.
+- [Web redesign direction](web-redesign-direction.md) — client chose Gold Glass + Ask or jump; web UI/navigation only, no functional changes.
+- [Portal speed rules](portal-speed-rules.md) — one verified auth per request, speculative reads must match, loading screens everywhere, measure on prod build.
+- [Assistant MCP policy](assistant-mcp-policy.md) — role-scoped real data OK; actions only after human confirmation; all staff roles; reviewed learning only.

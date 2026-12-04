@@ -1,5 +1,6 @@
 'use client';
 
+import { GlassInlineLoading } from '@/components/glass/GlassLoader';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { fetchCampRoster } from './actions';
@@ -34,7 +35,7 @@ export function CampRoster({ eventId, locationId, checkInHref }: { eventId: stri
     <p>Enrollment reserves the full event schedule; it does not mean the athlete attended.
       Record each day’s attendance and actual instructor in <a href={checkInHref}>today’s Check-In board</a>.</p>
     {error && <p role="alert" style={{ color: '#b91c1c' }}>{error}</p>}
-    {!rows && !error && <p role="status">Loading roster…</p>}
+    {!rows && !error && <GlassInlineLoading label="Loading roster…" />}
     {rows?.length === 0 && <p>No enrolled athletes. Paid camp sales are disabled; there is no manual purchase bypass here.</p>}
     {rows?.map(row => <div key={row.id} style={{ borderBottom: '1px solid #3A3836', padding: '10px 0' }}>
       <strong>Day/window {row.day} · {row.name}</strong>

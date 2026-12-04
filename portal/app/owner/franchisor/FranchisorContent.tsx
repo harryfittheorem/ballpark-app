@@ -2,7 +2,7 @@
 
 import { useState, useMemo } from 'react';
 import Link from 'next/link';
-import { brand, fonts } from '@/lib/ownerBrandTokens';
+import { brand, fonts, withAlpha } from '@/lib/ownerBrandTokens';
 import { KPICard, PageHeader, SectionHeader, OCard, OButton, Chip } from '@/components/owner/ui';
 import { DollarSign, Users, TrendingUp, UserPlus, BarChart2, Trophy, ArrowUpDown } from 'lucide-react';
 import type { FranchisorNetworkSummary, FranchisorLocationRow } from '@/lib/supabase/hqQueries';
@@ -21,7 +21,7 @@ function RankBadge({ rank }: { rank: number }) {
   return (
     <div style={{
       width: 28, height: 28, borderRadius: 14,
-      background: rank <= 3 ? `${color}22` : brand.surfaceAlt,
+      background: rank <= 3 ? `${withAlpha(color, '22')}` : brand.surfaceAlt,
       border: `1px solid ${rank <= 3 ? color : brand.border}`,
       display: 'flex', alignItems: 'center', justifyContent: 'center',
       fontSize: 11, fontWeight: 800, fontFamily: fonts.display, color,
@@ -64,8 +64,8 @@ function PerformanceTable({ rows }: { rows: FranchisorLocationRow[] }) {
   });
 
   return (
-    <div style={{ overflowX: 'auto', border: `1px solid ${brand.border}`, borderRadius: 9 }}>
-      <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 640 }}>
+    <div className="portal-table-scroll gx-table-wrap">
+      <table className="gx-table" style={{ width: '100%', borderCollapse: 'collapse', minWidth: 640 }}>
         <thead>
           <tr>
             <th style={{ ...thStyle('mrr'), width: 32, paddingRight: 0 }}>#</th>
@@ -81,7 +81,7 @@ function PerformanceTable({ rows }: { rows: FranchisorLocationRow[] }) {
         </thead>
         <tbody>
           {sorted.map((row, i) => (
-            <tr key={row.locationId} style={{ background: i % 2 === 0 ? 'transparent' : `${brand.surfaceAlt}55` }}>
+            <tr key={row.locationId} style={{ background: i % 2 === 0 ? 'transparent' : `${withAlpha(brand.surfaceAlt, '55')}` }}>
               <td style={{ ...tdStyle(), paddingRight: 0 }}><RankBadge rank={i + 1} /></td>
               <td style={tdStyle()}>
                 <div style={{ fontWeight: 700 }}>{row.locationName}</div>
@@ -185,7 +185,7 @@ function LeaderboardSection({ rows }: { rows: FranchisorLocationRow[] }) {
                     </div>
                   </div>
                   <div style={{ marginTop: 6, height: 4, background: brand.border, borderRadius: 2, overflow: 'hidden' }}>
-                    <div style={{ height: '100%', width: `${barPct}%`, background: i === 0 ? brand.goldDeep : brand.info, borderRadius: 2, transition: 'width 0.3s' }} />
+                    <div className="gx-grow-x" style={{ height: '100%', width: `${barPct}%`, background: i === 0 ? brand.goldDeep : brand.info, borderRadius: 2, transition: 'width 0.3s' }} />
                   </div>
                 </div>
               </div>

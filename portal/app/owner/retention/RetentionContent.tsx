@@ -36,7 +36,7 @@ function LTVPanel({ ltv }: { ltv: LTVData }) {
   ];
 
   return (
-    <section style={{ padding: '0 clamp(14px, 3vw, 30px)', maxWidth: 1500, margin: '0 auto 0' }}>
+    <section style={{ padding: '0 clamp(14px, 3vw, 30px)' }}>
       <div style={{
         display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12,
         color: brand.gold, fontFamily: fonts.display, fontWeight: 700, fontSize: 12,
@@ -103,7 +103,7 @@ export function RetentionContent({ data, ltvData, networkData, pauseAnalytics }:
       <PageHeader title="Member Retention" subtitle="Evidence-led lifecycle reporting" />
 
       {/* Tab strip */}
-      <div style={{ display: 'flex', gap: 10, padding: '12px clamp(14px, 3vw, 30px) 0', maxWidth: 1500, margin: '0 auto' }}>
+      <div style={{ display: 'flex', gap: 10, padding: '12px clamp(14px, 3vw, 30px) 0' }}>
         {tabBtn('location', 'My Location', <MapPin size={13} />)}
         {tabBtn('nationwide', 'Nationwide', <Globe size={13} />)}
         {tabBtn('pause', 'Pause Analytics', <Pause size={13} />)}
@@ -117,7 +117,7 @@ export function RetentionContent({ data, ltvData, networkData, pauseAnalytics }:
       )}
 
       {tab === 'pause' && (
-        <div style={{ padding: 'clamp(14px, 3vw, 30px)', maxWidth: 1500, margin: '0 auto' }}>
+        <div style={{ padding: 'clamp(14px, 3vw, 30px)' }}>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 16, marginBottom: 28 }}>
             <KPICard label="Currently Paused" value={pauseAnalytics ? String(pauseAnalytics.kpis.currentlyPaused) : '—'} icon={Pause} color="default" />
             <KPICard label="Pause → Cancel Rate" value={pauseAnalytics?.kpis.pauseToCancelRate != null ? `${pauseAnalytics.kpis.pauseToCancelRate}%` : '—'} icon={TrendingUp} color="warning" />
@@ -133,7 +133,8 @@ export function RetentionContent({ data, ltvData, networkData, pauseAnalytics }:
                 No pause activity in the last 90 days.
               </div>
             ) : (
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+              <div className="portal-table-scroll gx-table-wrap gx-table-wrap--bare">
+              <table className="gx-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
                 <thead>
                   <tr style={{ borderBottom: `1px solid ${brand.border}` }}>
                     {['Month', 'New Pauses', 'Reactivated', 'Converted to Cancel', 'Avg Duration'].map(h => (
@@ -153,6 +154,7 @@ export function RetentionContent({ data, ltvData, networkData, pauseAnalytics }:
                   ))}
                 </tbody>
               </table>
+              </div>
             )}
           </OCard>
         </div>

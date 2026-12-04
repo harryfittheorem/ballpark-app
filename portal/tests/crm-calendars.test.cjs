@@ -185,7 +185,7 @@ test('persisted lead calendar scheduling contract', async t => {
 test('staging calendar and legacy suite contrast overrides stay explicitly scoped', () => {
   const calendars = fs.readFileSync('portal/components/crm/crm-lead-calendars.css', 'utf8');
   const suite = fs.readFileSync('portal/components/crm/suite.css', 'utf8');
-  assert.match(calendars, /\.clubhouse-crm\.crm-integrated \.clc \.clc-field \{ background:#fff;color:#33443a/);
+  assert.match(calendars, /\.clubhouse-crm\.crm-integrated \.clc \.clc-field \{ background:var\(--ui-surface-1\);color:var\(--ui-text\)/);
   assert.match(suite, /\.clubhouse-crm\.crm-integrated \.clubhouse-suite \{/);
-  assert.match(suite, /--suite-cream:#252f2c/);
+  assert.match(suite, /--suite-cream:var\(--ui-text\)/);
 });

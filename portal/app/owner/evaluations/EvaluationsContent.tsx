@@ -18,7 +18,7 @@ export function EvaluationsContent({ members }: Props) {
         subtitle={`${sorted.length} active member${sorted.length !== 1 ? 's' : ''} with no re-evaluation in 30+ days`}
       />
 
-      <div style={{ padding: '0 clamp(14px, 3vw, 30px) 32px', maxWidth: 1500, margin: '0 auto' }}>
+      <div style={{ padding: '0 clamp(14px, 3vw, 30px) 32px' }}>
         {sorted.length === 0 ? (
           <OCard style={{ padding: 32, textAlign: 'center' }}>
             <ClipboardCheck size={40} color={brand.goldDeep} style={{ marginBottom: 12, opacity: 0.7 }} />
@@ -27,7 +27,8 @@ export function EvaluationsContent({ members }: Props) {
           </OCard>
         ) : (
           <OCard>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+            <div className="portal-table-scroll gx-table-wrap gx-table-wrap--bare">
+            <table className="gx-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
               <thead>
                 <tr style={{ borderBottom: `2px solid ${brand.border}` }}>
                   {['Athlete', 'Parent', 'Program', 'Status', 'Days Since Re-Eval', 'Last Re-Eval'].map(h => (
@@ -69,6 +70,7 @@ export function EvaluationsContent({ members }: Props) {
                 ))}
               </tbody>
             </table>
+            </div>
           </OCard>
         )}
       </div>

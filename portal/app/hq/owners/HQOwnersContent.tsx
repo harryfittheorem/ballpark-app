@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { brand, fonts } from '@/lib/ownerBrandTokens';
+import { brand, fonts, withAlpha } from '@/lib/ownerBrandTokens';
 import { User, MapPin, Phone, Mail, Calendar, CheckSquare, AlertCircle, ChevronDown, ChevronUp, Plus } from 'lucide-react';
 
 interface CallNote {
@@ -117,15 +117,15 @@ const OWNERS: FranchiseOwner[] = [
 const NETWORK_AVG: MonthPerf = { month: 'Nov 2026', mrr: 60800, newMembers: 7, leads: 18, closingRate: 57, churn: 5 };
 
 const deptColor = (dept: CallNote['dept']) => {
-  if (dept === 'Leadership') return { bg: `${brand.gold}18`, color: brand.goldDeep };
-  if (dept === 'Marketing')  return { bg: `${brand.info}18`, color: brand.info };
-  return { bg: `${brand.success}18`, color: brand.success };
+  if (dept === 'Leadership') return { bg: `${withAlpha(brand.gold, '18')}`, color: brand.goldDeep };
+  if (dept === 'Marketing')  return { bg: `${withAlpha(brand.info, '18')}`, color: brand.info };
+  return { bg: `${withAlpha(brand.success, '18')}`, color: brand.success };
 };
 
 const statusBadge = (status: 'Open' | 'Done' | 'Overdue') => {
-  if (status === 'Done')    return { bg: '#dcfce7', color: '#166534', label: '✅ Done' };
-  if (status === 'Overdue') return { bg: '#fee2e2', color: '#991b1b', label: '⚠️ Overdue' };
-  return { bg: '#f1f5f9', color: '#475569', label: 'Open' };
+  if (status === 'Done')    return { bg: brand.successBg, color: brand.success, label: '✅ Done' };
+  if (status === 'Overdue') return { bg: brand.dangerBg, color: 'var(--ui-danger-text)', label: '⚠️ Overdue' };
+  return { bg: 'var(--ui-raised)', color: brand.textMuted, label: 'Open' };
 };
 
 export function HQOwnersContent() {
@@ -150,7 +150,7 @@ export function HQOwnersContent() {
             onClick={() => setSelected(o)}
             style={{
               width: '100%', textAlign: 'left', padding: '12px 16px', cursor: 'pointer',
-              background: selected.id === o.id ? `${brand.gold}14` : 'transparent',
+              background: selected.id === o.id ? `${withAlpha(brand.gold, '14')}` : 'transparent',
               borderLeft: selected.id === o.id ? `3px solid ${brand.goldDeep}` : '3px solid transparent',
               border: 'none', borderRight: 'none', borderTop: 'none', borderBottom: `1px solid ${brand.border}`,
             }}
@@ -160,8 +160,8 @@ export function HQOwnersContent() {
             <div style={{ marginTop: 6, display: 'flex', alignItems: 'center', gap: 6 }}>
               <span style={{
                 fontSize: 10, fontWeight: 700, padding: '1px 7px', borderRadius: 10,
-                background: o.status === 'At Risk' ? '#fee2e2' : o.status === 'New' ? '#eff6ff' : '#dcfce7',
-                color: o.status === 'At Risk' ? '#991b1b' : o.status === 'New' ? '#1e40af' : '#166534',
+                background: o.status === 'At Risk' ? brand.dangerBg : o.status === 'New' ? brand.infoBg : brand.successBg,
+                color: o.status === 'At Risk' ? 'var(--ui-danger-text)' : o.status === 'New' ? brand.info : brand.success,
               }}>{o.status}</span>
               <span style={{ fontSize: 11, color: brand.textMuted }}>${(o.mrr / 1000).toFixed(0)}k MRR</span>
             </div>
@@ -186,8 +186,8 @@ export function HQOwnersContent() {
           </div>
           <span style={{
             fontSize: 12, fontWeight: 700, padding: '4px 12px', borderRadius: 12,
-            background: selected.status === 'At Risk' ? '#fee2e2' : '#dcfce7',
-            color: selected.status === 'At Risk' ? '#991b1b' : '#166534',
+            background: selected.status === 'At Risk' ? brand.dangerBg : brand.successBg,
+            color: selected.status === 'At Risk' ? 'var(--ui-danger-text)' : brand.success,
           }}>{selected.status}</span>
         </div>
 
@@ -261,7 +261,7 @@ export function HQOwnersContent() {
           >
             <div style={{ fontFamily: fonts.display, fontWeight: 700, fontSize: 14, color: brand.text, display: 'flex', alignItems: 'center', gap: 8 }}>
               <CheckSquare size={14} color={brand.goldDeep} /> Action Tracking
-              {selected.actions.some(a => a.status === 'Overdue') && <span style={{ fontSize: 10, fontWeight: 700, padding: '1px 7px', borderRadius: 10, background: '#fee2e2', color: '#991b1b' }}>Overdue</span>}
+              {selected.actions.some(a => a.status === 'Overdue') && <span style={{ fontSize: 10, fontWeight: 700, padding: '1px 7px', borderRadius: 10, background: brand.dangerBg, color: 'var(--ui-danger-text)' }}>Overdue</span>}
             </div>
             {expandActions ? <ChevronUp size={16} color={brand.textMuted} /> : <ChevronDown size={16} color={brand.textMuted} />}
           </button>
@@ -321,7 +321,7 @@ export function HQOwnersContent() {
                 </thead>
                 <tbody>
                   {/* Network avg row */}
-                  <tr style={{ background: `${brand.gold}08`, borderBottom: `1px solid ${brand.border}` }}>
+                  <tr style={{ background: `${withAlpha(brand.gold, '08')}`, borderBottom: `1px solid ${brand.border}` }}>
                     <td style={{ padding: '8px 14px', fontSize: 11, fontWeight: 700, color: brand.textMuted }}>Network Avg</td>
                     <td style={{ padding: '8px 14px', fontFamily: fonts.mono, color: brand.textMuted }}>${NETWORK_AVG.mrr.toLocaleString()}</td>
                     <td />

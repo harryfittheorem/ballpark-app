@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
-import { accountForLocation, parseAdAccountMap, reportingMode } from '@/lib/marketing/accounts';
+import { reportingMode } from '@/lib/marketing/accounts';
 import { AD_RANGE_NOTE, adDailyCoverage, parseIsoDate } from '@/lib/marketing/metrics';
-import { MarketingAuthError, requireMarketingOwner, selectAuthorizedLocation } from '@/lib/marketing/meta/access';
+import { MarketingAuthError } from '@/lib/marketing/meta/access';
+import { requireMarketingReporting } from '@/lib/marketing/meta/reportingAccount';
 import { fetchAdCreatives, fetchAdImages, hashesForAds, presentCreative } from '@/lib/marketing/meta/creatives';
 import { FIXTURE_TIMEZONE, fixtureAdsResponse } from '@/lib/marketing/meta/fixtures';
 import { MetaGraphError } from '@/lib/marketing/meta/graphClient';
@@ -49,6 +50,7 @@ function withPlaceholders(rows: AdDailyRow[], creatives: AdCreativeSummary[]): A
     status: null,
     format: null,
     flexible: false,
+    variations: 0,
     copy: null,
     image_url: null,
     instagram_url: null,
@@ -113,11 +115,9 @@ function scrub(body: MarketingAdsResponse): MarketingAdsResponse {
 
 export async function GET(request: Request) {
   try {
-    const { locations } = await requireMarketingOwner();
     const url = new URL(request.url);
-    const selected = selectAuthorizedLocation(locations, url.searchParams.get('location'));
-    if ('error' in selected) return json({ error: selected.error }, 403);
-    const location = selected.location;
+    const scope = await requireMarketingReporting(url.searchParams.get('location'));
+    const { locations, location } = scope;
     const preview = url.searchParams.get('preview') === '1';
     const mode = reportingMode(preview);
     const now = new Date();
@@ -149,9 +149,8 @@ export async function GET(request: Request) {
       }));
     }
 
-    const parsedMap = parseAdAccountMap(process.env.META_AD_ACCOUNT_MAP);
-    const accountId = location ? accountForLocation(location.id, parsedMap.map) : null;
-    if (parsedMap.error || !location || !accountId) {
+    const accountId = scope.accountId;
+    if (scope.configError || !location || !accountId) {
       const zone = location?.timezone ?? 'UTC';
       const windowResult = adDailyCoverage(zone, now);
       if ('error' in windowResult) return json({ error: windowResult.error }, 400);
@@ -169,7 +168,8 @@ export async function GET(request: Request) {
         daily: [],
         aggregate: null,
         range_note: null,
-        config_error: parsedMap.error,
+        frequencies: null,
+        config_error: scope.configError,
         note: null,
       } satisfies MarketingAdsResponse);
     }
@@ -203,6 +203,9 @@ export async function GET(request: Request) {
       daily: aggregate ? [] : loaded.rows,
       aggregate: aggregate ? loaded.rows : null,
       range_note: aggregate ? AD_RANGE_NOTE : null,
+      frequencies: aggregate
+        ? Object.fromEntries(loaded.rows.map((row) => [row.id, row.frequency ?? null]))
+        : null,
       config_error: null,
       note: null,
     }));

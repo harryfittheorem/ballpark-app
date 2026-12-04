@@ -1,7 +1,8 @@
 import { createServiceClient } from '@/lib/supabase/serviceClient';
-import { getTodayAtAGlanceData, getTenantName, getOwnerNotifications } from '@/lib/supabase/ownerQueries';
+import { getTodayAtAGlanceData, getOwnerNotifications } from '@/lib/supabase/ownerQueries';
 import { TodayDashboardContent } from './TodayDashboardContent';
 import { requireOwnerContext } from '@/lib/ownerAccess';
+import { getRequestTenantName } from '@/lib/supabase/requestData';
 
 export const metadata = {
   title: 'Today — Clubhouse by Infinite Hitting',
@@ -13,7 +14,7 @@ export default async function TodayDashboardPage() {
 
   const [data, tenantName, notifications] = await Promise.all([
     getTodayAtAGlanceData(supabase, tenantId),
-    getTenantName(supabase, tenantId),
+    getRequestTenantName(tenantId),
     getOwnerNotifications(supabase, tenantId),
   ]);
 

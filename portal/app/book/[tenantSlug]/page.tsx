@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import type { Metadata } from "next";
 import { BookingClient } from "./BookingClient";
+import { PublicThemeScope } from "@/components/glass/PublicThemeScope";
 
 interface TenantInfo {
   id: string;
@@ -47,11 +48,13 @@ export default async function PublicBookingPage({
   if (!tenant) notFound();
 
   return (
-    <BookingClient
-      tenantSlug={tenantSlug}
-      tenantName={tenant.name}
-      brandLogoUrl={tenant.brand_logo_url ?? null}
-      brandColors={tenant.brand_colors ?? {}}
-    />
+    <PublicThemeScope>
+      <BookingClient
+        tenantSlug={tenantSlug}
+        tenantName={tenant.name}
+        brandLogoUrl={tenant.brand_logo_url ?? null}
+        brandColors={tenant.brand_colors ?? {}}
+      />
+    </PublicThemeScope>
   );
 }

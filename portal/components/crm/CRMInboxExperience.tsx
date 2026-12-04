@@ -136,10 +136,17 @@ export default function CRMInboxExperience(props: Props) {
     finally { setPending(false); }
   }
   const disabled = busy || pending;
+  const channelReady = ["connected", "rehearsal", ...(preview ? ["simulated"] : [])].includes(location.connection.toLowerCase()) && !!location.sender;
+  const transportPaused = !!pilot?.configured && (!pilot.active || pilot.paused);
+  const sendingAvailable = channelReady && !transportPaused;
+  const setupAction = props.canManage
+    ? <button onClick={() => props.onSettings("channels")}>Set up communication channels</button>
+    : <span>Ask a location manager to connect communication channels.</span>;
   return <section className="cx-workspace" aria-label="Conversation workspace">
     <div className="cx-pagehead"><div><small>{location.name} · Shared inbox</small><h1>Conversations</h1><p>A good conversation starts with a thoughtful reply.</p></div><button className="cx-primary" onClick={props.onContacts}><Plus size={16} /> New conversation</button></div>
     {error && <div className="cx-alert" role="alert">{error} <button onClick={() => void reloadStatus()}>Retry</button></div>}
-    {pilot?.configured && (!pilot.active || pilot.paused) && <div className="cx-alert">Staff-only transport is paused. Messages will be retained, not sent. <button onClick={() => props.onSettings("test")}>Open test connection</button></div>}
+    {!channelReady && <div className="cx-alert" role="status"><strong>SMS channel is not connected.</strong> SMS sending is unavailable; existing conversations and private notes remain available. {setupAction}</div>}
+    {transportPaused && <div className="cx-alert">Staff-only transport is paused. SMS sending is unavailable. {props.canManage ? <button onClick={() => props.onSettings("test")}>Open test connection</button> : <span>Ask a location manager to review the connection.</span>}</div>}
     {notice && <div className="cx-notice" role="status">{notice}<button aria-label="Dismiss" onClick={() => setNotice("")}><X size={14} /></button></div>}
     <div className={`cx-inbox cx-mobile-${mobile}`}>
       <aside className="cx-list" aria-label="Conversations">
@@ -148,12 +155,15 @@ export default function CRMInboxExperience(props: Props) {
         <div className="cx-filters">{["All", "Needs reply", "Needs attention"].map(f => <button className={f === filter ? "active" : ""} onClick={() => setFilter(f)} key={f}>{f}</button>)}</div>
         <div className="cx-thread-list">{visible.map(t => <button key={t.id} className={`cx-thread ${t.id === selectedId ? "selected" : ""}`} onClick={() => { props.onSelect(t.id); setMobile("thread"); }}>
           <span className="cx-avatar">{initials(label(t))}</span><span className="cx-thread-copy"><strong>{label(t)}{needsReply(t) && <i />}</strong><span>{latest(t)?.body || "Ready for a conversation"}</span><small>{t.contact_kind === "staff_test" ? "Staff test" : t.stage}{needsAttention(t) ? " · Needs attention" : ""}</small></span>
-        </button>)}</div>
-        {!visible.length && <p className="cx-empty">No matching conversations.</p>}
+        </button>)}
+        {!visible.length && <div className="cx-empty">{state.threads.length
+          ? <><strong>No filter matches.</strong><p>Try another name or clear the inbox filters.</p><button className="cx-btn" onClick={() => { setSearch(""); setFilter("All"); }}>Clear filters</button></>
+          : <><strong>No conversations yet.</strong><p>{channelReady ? "New conversations will appear here. Open Contacts to start a conversation." : "Connect a channel before sending SMS. Contacts and private notes are still available."}</p></>}</div>}
+        </div>
         <div className="cx-list-foot"><i /> Shared inbox · {location.name}</div>
       </aside>
       <section className="cx-conversation" aria-label="Selected conversation">
-        {!thread ? <div className="cx-empty">Choose a conversation to get started.</div> : <>
+        {!thread ? <div className="cx-empty"><strong>No conversation selected.</strong><p>{state.threads.length ? "Choose a conversation from the inbox to view its history and reply." : "A conversation will be available to select once one is created."}</p></div> : <>
           <header className="cx-thread-head"><button className="cx-icon cx-back" aria-label="Back to conversations" onClick={() => setMobile("list")}><ArrowLeft size={18} /></button><span className="cx-avatar">{initials(label(thread))}</span><div><strong>{label(thread)}</strong><small>{thread.phone} · {thread.owner === actorId ? "Assigned to you" : thread.owner ? "Assigned to a teammate" : "Unassigned"}</small></div><button className="cx-btn cx-contact-toggle" onClick={() => setMobile("contact")}><UserRound size={15} /> Contact</button></header>
           <div className="cx-context-strip"><ShieldCheck size={15} /><span>{thread.contact_kind === "staff_test" ? "Staff-test contact · no guardian forms" : "Contact conversation · no athlete details needed to reply"}</span></div>
           <div className="cx-modes" role="tablist" aria-label="Compose type">{(["sms", "email", "note"] as const).map(m => <button key={m} role="tab" aria-selected={mode === m} className={mode === m ? "active" : ""} onClick={() => setMode(m)}>{m === "sms" ? <MessageCircle size={14} /> : m === "email" ? <Mail size={14} /> : <Tag size={14} />}{m === "note" ? "Internal note" : m.toUpperCase()}</button>)}</div>
@@ -177,8 +187,8 @@ export default function CRMInboxExperience(props: Props) {
               </div>}
               {permission && !thread.consent && <div className="cx-inline-permission"><p>Record only permission you have confirmed for inquiry SMS. This does not authorize marketing.</p><input aria-label="SMS permission source" placeholder="How did this contact approve SMS replies?" value={permissionSource} onChange={e => setPermissionSource(e.target.value)} /><button className="cx-btn" disabled={disabled || !permissionSource.trim()} onClick={async () => { if (await action("consent", { text: permissionSource.trim(), channel: "sms" })) { setPermission(false); setPermissionSource(""); } }}>Save SMS permission</button></div>}
               {thread.hold === "STOP" && <p className="cx-alert">This contact opted out of SMS. You can still add private notes.</p>}
-              {scheduleOpen && <label className="cx-schedule">Schedule time (your device timezone)<input type="datetime-local" aria-label="Scheduled send time" value={scheduledAt} onChange={e => setScheduledAt(e.target.value)} /><button className="cx-btn" disabled={disabled || !scheduledAt || new Date(scheduledAt).getTime() <= Date.now()} onClick={() => void send(true)}>Schedule SMS</button></label>}
-              <div className="cx-compose-footer"><small>{mode === "note" ? "Never sent to the contact" : "SMS · No read receipts"}</small><div>{mode === "sms" && pilot?.configured && <button className="cx-icon" aria-label="Schedule SMS" disabled={disabled || !draft.trim() || thread.hold === "STOP"} onClick={() => setScheduleOpen(!scheduleOpen)}><Clock3 size={17} /></button>}<button className="cx-primary" disabled={disabled || !draft.trim() || (mode === "sms" && (thread.hold === "STOP" || !thread.consent || (!thread.contact_reviewed && !thread.verified) || !thread.recipient_timezone))} onClick={() => void send()}><Send size={15} />{disabled ? "Saving…" : mode === "note" ? "Save note" : "Send"}</button></div></div>
+              {scheduleOpen && <label className="cx-schedule">Schedule time (your device timezone)<input type="datetime-local" aria-label="Scheduled send time" value={scheduledAt} onChange={e => setScheduledAt(e.target.value)} /><button className="cx-btn" disabled={disabled || !sendingAvailable || thread.hold === "STOP" || !thread.consent || (!thread.contact_reviewed && !thread.verified) || !thread.recipient_timezone || !draft.trim() || !scheduledAt || new Date(scheduledAt).getTime() <= Date.now()} onClick={() => void send(true)}>Schedule SMS</button></label>}
+              <div className="cx-compose-footer"><small>{mode === "note" ? "Never sent to the contact" : !sendingAvailable ? "SMS sending unavailable" : "SMS · No read receipts"}</small><div>{mode === "sms" && pilot?.configured && <button className="cx-icon" aria-label="Schedule SMS" disabled={disabled || !sendingAvailable || !draft.trim() || thread.hold === "STOP"} onClick={() => setScheduleOpen(!scheduleOpen)}><Clock3 size={17} /></button>}<button className="cx-primary" disabled={disabled || !draft.trim() || (mode === "sms" && (!sendingAvailable || thread.hold === "STOP" || !thread.consent || (!thread.contact_reviewed && !thread.verified) || !thread.recipient_timezone))} onClick={() => void send()}><Send size={15} />{disabled ? "Saving…" : mode === "note" ? "Save note" : "Send"}</button></div></div>
             </div>
           </>}
         </>}

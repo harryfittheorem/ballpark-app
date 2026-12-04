@@ -1,23 +1,17 @@
 import { NextResponse } from 'next/server';
-import { readAppRole, readTenantId } from '@/lib/auth';
 import {
   accountForLocation,
   accountIsShared,
-  listAuthorizedLocations,
-  listNetworkLocations,
-  listTenantLocations,
   reportingMode,
   type AuthorizedLocation,
 } from '@/lib/marketing/accounts';
-import { marketingRole } from '@/lib/marketing/access';
 import { coverageWindow, parseIsoDate, windowIncludesOpenDay, yesterdayInTimeZone } from '@/lib/marketing/metrics';
 import { FIXTURE_TIMEZONE, fixtureResponse } from '@/lib/marketing/meta/fixtures';
 import { MetaGraphError, graphApiVersion } from '@/lib/marketing/meta/graphClient';
 import { fetchAccountNode, fetchAccountSeries, fetchChildEntities } from '@/lib/marketing/meta/insights';
-import { loadReportingAdAccountMap } from '@/lib/marketing/adAccountLinkStore';
+import { MarketingAuthError } from '@/lib/marketing/meta/access';
+import { requireMarketingReporting } from '@/lib/marketing/meta/reportingAccount';
 import { readResponseCache, responseCacheKey, writeResponseCache } from '@/lib/marketing/meta/responseCache';
-import { createClient } from '@/lib/supabase/server';
-import { createServiceClient } from '@/lib/supabase/serviceClient';
 import {
   ATTRIBUTION_LABEL,
   ATTRIBUTION_WINDOWS,
@@ -71,38 +65,23 @@ function json(body: unknown, status = 200) {
 }
 
 export async function GET(request: Request) {
-  const client = await createClient();
-  const { data: { user } } = await client.auth.getUser();
-  const { data: { session } } = await client.auth.getSession();
-  if (!user || !session) return json({ error: 'Sign in required' }, 401);
-  const role = marketingRole(readAppRole(session), user.app_metadata?.app_role);
-  if (!role) return json({ error: 'Marketing access required' }, 403);
-  const tenantId = readTenantId(session);
-  if (role !== 'super_admin' && !tenantId) return json({ error: 'Marketing access required' }, 403);
-
+  const url = new URL(request.url);
   let locations: AuthorizedLocation[];
+  let location: AuthorizedLocation | null;
+  let accountMap: Record<string, string>;
+  let resolvedAccountId: string | null;
+  let configError: string | null;
   try {
-    if (role === 'owner') {
-      locations = await listAuthorizedLocations(client, user.id, tenantId as string);
-    } else if (role === 'admin') {
-      locations = await listTenantLocations(createServiceClient(), tenantId as string);
-    } else {
-      locations = await listNetworkLocations(createServiceClient());
-    }
+    const scope = await requireMarketingReporting(url.searchParams.get('location'));
+    locations = scope.locations;
+    location = scope.location;
+    accountMap = scope.map;
+    resolvedAccountId = scope.accountId;
+    configError = scope.configError;
   } catch (error) {
-    const message = error instanceof Error ? error.message : '';
-    if (message === 'Could not verify staff location grants' || message === 'Could not load authorized locations') {
-      return json({ error: message }, 500);
-    }
+    if (error instanceof MarketingAuthError) return json({ error: error.message }, error.status);
     return json({ error: 'Could not load authorized locations' }, 500);
   }
-
-  const url = new URL(request.url);
-  const requestedLocation = url.searchParams.get('location');
-  if (requestedLocation && !locations.some((location) => location.id === requestedLocation)) {
-    return json({ error: 'Location not authorized' }, 403);
-  }
-  const location = locations.find((item) => item.id === requestedLocation) ?? locations[0] ?? null;
   const levelParam = url.searchParams.get('level');
   const level: EntityLevel = levelParam === 'ad' || levelParam === 'adset' ? levelParam : 'campaign';
   const parent = url.searchParams.get('parent');
@@ -137,20 +116,19 @@ export async function GET(request: Request) {
     }));
   }
 
-  const parsedMap = await loadReportingAdAccountMap();
-  const accountId = location ? accountForLocation(location.id, parsedMap.map) : null;
-  if (parsedMap.error || !location || !accountId) {
+  const accountId = resolvedAccountId;
+  if (configError || !location || !accountId) {
     const zone = location?.timezone ?? 'UTC';
     const windowResult = coverageWindow(zone, now, custom ?? undefined);
     if ('error' in windowResult) return json({ error: windowResult.error }, 400);
     return json(disconnectedResponse({
       locations,
       location,
-      map: parsedMap.map,
+      map: accountMap,
       from: windowResult.from,
       to: windowResult.to,
       level,
-      configError: parsedMap.error,
+      configError,
       usedUtcFallback: !location?.timezone,
       now,
     }));
@@ -180,7 +158,7 @@ export async function GET(request: Request) {
         locations,
         location,
         accountId,
-        map: parsedMap.map,
+        map: accountMap,
         from: windowResult.from,
         to: windowResult.to,
         level,
@@ -202,7 +180,7 @@ export async function GET(request: Request) {
       locations,
       location,
       accountId,
-      map: parsedMap.map,
+      map: accountMap,
       from: childFrom,
       to: childTo,
       level,

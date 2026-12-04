@@ -46,8 +46,13 @@ const {
   seriesRequestUrl,
   recentDeliveryWindow,
 } = require('../lib/marketing/portfolio.ts');
-const { pickDisplayImage, classifyFormat, isFlexible, adCopy, fetchAdCreatives, fetchAdImages } = require('../lib/marketing/meta/creatives.ts');
-const { resolvePreviewAccess, safePreviewSrc, fetchAdPreview, previewAllowed } = require('../lib/marketing/meta/preview.ts');
+const { pickDisplayImage, classifyFormat, isFlexible, variationCount, adCopy, fetchAdCreatives, fetchAdImages } = require('../lib/marketing/meta/creatives.ts');
+const { resolvePreviewAccess, safePreviewSrc, fetchAdPreview, previewAdFormat, previewAllowed } = require('../lib/marketing/meta/preview.ts');
+const { listVisibleAdAccounts } = require('../lib/marketing/meta/adAccounts.ts');
+const { fetchAudienceBreakdowns } = require('../lib/marketing/meta/insights.ts');
+const { toAudienceRow, audienceTotals } = require('../lib/marketing/audience.ts');
+const { cplStanding, isCreativeFatigue, isSparseDelivery, topAdsEmptyMessage, UTM_TEMPLATE } = require('../lib/marketing/adQuality.ts');
+const { audienceCsv } = require('../lib/marketing/csv.ts');
 const { PREVIEW_CACHE_TTL_MS } = require('../lib/marketing/meta/responseCache.ts');
 
 const TOKEN = 'super-secret-token-value';
@@ -120,6 +125,207 @@ test('the client is GET only and does not log the token', async () => {
 
 test('retryable Meta codes include the ads throttles', () => {
   for (const code of [4, 17, 613, 80004]) assert.equal(RETRYABLE_META_CODES.has(code), true);
+});
+
+test('temporary Meta errors retry with bounded backoff and can recover', async () => {
+  const originalWarn = console.warn;
+  console.warn = () => {};
+  try {
+    for (const [status, error] of [
+      [500, { code: 1 }],
+      [503, {}],
+      [400, { code: 2 }],
+      [400, { code: 999, is_transient: true }],
+      [429, { code: 80004 }],
+    ]) {
+      let calls = 0;
+      const waits = [];
+      const response = await metaGraphFetch('https://graph.facebook.com/v27.0/act_1/insights', {}, {
+        ...fast,
+        maxRetries: 2,
+        backoffMs: (attempt) => attempt * 100,
+        sleepImpl: async (ms) => { waits.push(ms); },
+        fetchImpl: async () => ++calls < 3 ? jsonResponse({ error }, status) : jsonResponse({ data: [] }),
+      });
+      assert.equal(response.ok, true);
+      assert.equal(calls, 3);
+      assert.deepEqual(waits, [100, 200]);
+    }
+  } finally {
+    console.warn = originalWarn;
+  }
+});
+
+test('exhausted Meta retries show actionable guidance and log only safe diagnostics', async () => {
+  await withEnv(async () => {
+    process.env.META_SYSTEM_USER_TOKEN = TOKEN;
+    const logs = [];
+    const originalWarn = console.warn;
+    const originalError = console.error;
+    console.warn = console.error = (...parts) => logs.push(parts.join(' '));
+    let calls = 0;
+    try {
+      const params = new URLSearchParams({
+        access_token: TOKEN,
+        after: 'private-paging-cursor',
+        arbitrary: 'private-query-value',
+        level: 'account',
+        time_range: JSON.stringify({ since: '2026-12-01', until: '2026-12-03' }),
+      });
+      await assert.rejects(() => metaGraphFetch(`https://graph.facebook.com/v27.0/act_1/insights?${params}`, {}, {
+        ...fast,
+        maxRetries: 2,
+        fetchImpl: async () => {
+          calls += 1;
+          return jsonResponse({ error: { code: 1, fbtrace_id: 'safe_trace-123', message: `Never log raw body ${TOKEN}` } }, 500);
+        },
+      }), (error) => {
+        assert.match(error.message, /temporarily unavailable/);
+        assert.match(error.message, /do not need to reconnect/);
+        assert.equal(error.status, 500);
+        assert.equal(error.code, 1);
+        assert.equal(error.fbtraceId, 'safe_trace-123');
+        return true;
+      });
+    } finally {
+      console.warn = originalWarn;
+      console.error = originalError;
+    }
+    assert.equal(calls, 3);
+    const text = logs.join('\n');
+    for (const secret of [TOKEN, 'access_token', 'private-paging-cursor', 'private-query-value', 'Never log raw body']) {
+      assert.equal(text.includes(secret), false);
+    }
+    assert.match(text, /safe_trace-123/);
+    assert.match(text, /2026-12-01/);
+    assert.match(text, /"attempt":3/);
+  });
+});
+
+test('permission, expired-token, and invalid-query errors are not retried', async () => {
+  const originalError = console.error;
+  console.error = () => {};
+  try {
+    for (const [status, code] of [[400, 100], [400, 190], [400, 10], [403, 1], [401, 2], [400, 200]]) {
+      let calls = 0;
+      await assert.rejects(() => metaGraphFetch('https://graph.facebook.com/v27.0/act_1/insights', {}, {
+        ...fast,
+        maxRetries: 3,
+        fetchImpl: async () => {
+          calls += 1;
+          return jsonResponse({ error: { code, is_transient: true } }, status);
+        },
+      }));
+      assert.equal(calls, 1);
+    }
+  } finally {
+    console.error = originalError;
+  }
+});
+
+test('timeouts retry within the limit and include safe date diagnostics', async () => {
+  const originalWarn = console.warn;
+  const originalError = console.error;
+  const logs = [];
+  console.warn = console.error = (...parts) => logs.push(parts.join(' '));
+  let calls = 0;
+  try {
+    const params = new URLSearchParams({
+      level: 'campaign', time_increment: '1',
+      time_range: JSON.stringify({ since: '2026-11-01', until: '2026-11-30' }),
+      access_token: TOKEN,
+    });
+    await assert.rejects(() => metaGraphFetch(`https://graph.facebook.com/v27.0/act_1/insights?${params}`, {}, {
+      ...fast, maxRetries: 1, timeoutMs: 5,
+      fetchImpl: async (_url, { signal }) => {
+        calls += 1;
+        return new Promise((_resolve, reject) => {
+          signal.addEventListener('abort', () => {
+            const error = new Error('aborted');
+            error.name = 'AbortError';
+            reject(error);
+          }, { once: true });
+        });
+      },
+    }), /took too long.*retry shortly/);
+    assert.equal(calls, 2);
+    const text = logs.join('\n');
+    assert.match(text, /timed out after 5ms/);
+    assert.match(text, /"attempt":2/);
+    assert.match(text, /2026-11-01/);
+    assert.equal(text.includes(TOKEN), false);
+    assert.equal(text.includes('access_token'), false);
+  } finally {
+    console.warn = originalWarn;
+    console.error = originalError;
+  }
+});
+
+test('full daily history uses contiguous small windows without summing unique reach', async () => {
+  await withEnv(async () => {
+    process.env.META_SYSTEM_USER_TOKEN = TOKEN;
+    const windows = { account: [], campaign: [] };
+    let aggregateCalls = 0;
+    const report = await fetchAccountSeries('act_42', '2025-11-04', '2026-12-04', {
+      ...fast,
+      fetchImpl: async (url) => {
+        const params = new URL(url).searchParams;
+        const level = params.get('level');
+        const range = JSON.parse(params.get('time_range'));
+        if (!params.get('time_increment')) {
+          aggregateCalls += 1;
+          assert.deepEqual(range, { since: '2025-11-04', until: '2026-12-04' });
+          return jsonResponse({ data: [{ reach: '1234', account_currency: 'USD' }] });
+        }
+        const span = (Date.parse(range.until) - Date.parse(range.since)) / 86400000 + 1;
+        assert.ok(span >= 1 && span <= 31);
+        windows[level].push(range);
+        return jsonResponse({ data: [{
+          date_start: range.since, spend: '1.00', impressions: '10',
+          inline_link_clicks: '1', actions: [{ action_type: 'lead', value: '1' }],
+          account_currency: 'USD', campaign_id: 'campaign-1', campaign_name: 'Campaign',
+        }] });
+      },
+    });
+    for (const ranges of Object.values(windows)) {
+      assert.equal(ranges.length, 13);
+      assert.equal(ranges[0].since, '2025-11-04');
+      assert.equal(ranges.at(-1).until, '2026-12-04');
+      for (let i = 1; i < ranges.length; i += 1) {
+        assert.equal(Date.parse(ranges[i].since) - Date.parse(ranges[i - 1].until), 86400000);
+      }
+    }
+    assert.equal(aggregateCalls, 1);
+    assert.equal(report.reach, 1234);
+    assert.equal(report.daily.length, 13);
+    assert.equal(report.campaignDaily.length, 13);
+    assert.equal(report.daily.reduce((sum, day) => sum + day.spend_minor, 0), 1300);
+    assert.equal(report.incomplete, false);
+  });
+});
+
+test('a failed history window rejects the report rather than presenting partial totals', async () => {
+  await withEnv(async () => {
+    process.env.META_SYSTEM_USER_TOKEN = TOKEN;
+    let calls = 0;
+    const originalError = console.error;
+    console.error = () => {};
+    try {
+      await assert.rejects(() => fetchAccountSeries('act_42', '2026-01-01', '2026-03-01', {
+        ...fast,
+        fetchImpl: async (url) => {
+          calls += 1;
+          const params = new URL(url).searchParams;
+          const range = JSON.parse(params.get('time_range'));
+          if (range.since > '2026-01-01') return jsonResponse({ error: { code: 1 } }, 500);
+          return jsonResponse({ data: [] });
+        },
+      }), /temporarily unavailable/);
+      assert.ok(calls >= 3);
+    } finally {
+      console.error = originalError;
+    }
+  });
 });
 
 test('a delivered row with no lead action is 0, and conversions are not a fallback', () => {
@@ -444,6 +650,9 @@ test('display image follows hash, url, thumbnail, carousel, story, then asset fe
   };
   assert.equal(classifyFormat(flexible), 'video');
   assert.equal(isFlexible(flexible), true);
+  assert.equal(variationCount(flexible), 1);
+  assert.equal(variationCount({ asset_feed_spec: { images: [{ url: feed }, { url: feed }], bodies: [{ text: 'A' }, { text: 'B' }, { text: 'C' }, { text: 'D' }] } }), 4);
+  assert.equal(variationCount(carousel), 0);
   assert.equal(classifyFormat({ asset_feed_spec: { images: [{ url: feed }], bodies: [{ text: 'Still image feed' }] } }), 'image');
   assert.equal(isFlexible({ asset_feed_spec: { images: [{ url: feed }] } }), true);
   assert.equal(isFlexible(carousel), false);
@@ -874,6 +1083,157 @@ function fakeClient(tables) {
   };
 }
 
+test('a missing business_management permission skips businesses and is not a failure', async () => {
+  await withEnv(async () => {
+    process.env.META_SYSTEM_USER_TOKEN = TOKEN;
+    const logs = [];
+    const previous = { error: console.error, warn: console.warn, info: console.info };
+    console.error = (...parts) => logs.push(`error ${parts.join(' ')}`);
+    console.warn = (...parts) => logs.push(`warn ${parts.join(' ')}`);
+    console.info = (...parts) => logs.push(`info ${parts.join(' ')}`);
+    const paths = [];
+    try {
+      const accounts = await listVisibleAdAccounts({
+        ...fast,
+        refresh: true,
+        fetchImpl: async (url) => {
+          const value = String(url);
+          paths.push(new URL(value).pathname);
+          if (value.includes('/me/adaccounts')) {
+            return jsonResponse({ data: [{ id: 'act_7', name: 'Cage', account_status: 1 }] });
+          }
+          if (value.includes('/me/businesses')) {
+            return jsonResponse({ error: { code: 100, message: `(#100) business_management permission ${TOKEN}` } }, 400);
+          }
+          return jsonResponse({ data: [] });
+        },
+      });
+      assert.equal(accounts.length, 1);
+      assert.equal(accounts[0].id, 'act_7');
+      assert.equal(paths.some((path) => path.includes('owned_ad_accounts')), false);
+      const text = logs.join('\n');
+      assert.match(text, /skipped GET \/me\/businesses \(code 100\)/);
+      assert.equal(text.includes('error '), false);
+      assert.equal(text.includes(TOKEN), false);
+      assert.equal(text.includes('business_management permission'), false);
+    } finally {
+      console.error = previous.error;
+      console.warn = previous.warn;
+      console.info = previous.info;
+      delete process.env.META_SYSTEM_USER_TOKEN;
+    }
+  });
+});
+
+test('previews use the ad preview edge and a placement, never a video node', async () => {
+  assert.equal(previewAdFormat(null), 'MOBILE_FEED_STANDARD');
+  assert.equal(previewAdFormat('instagram_feed'), 'INSTAGRAM_STANDARD');
+  assert.equal(previewAdFormat('reels'), 'INSTAGRAM_REELS');
+  assert.equal(previewAdFormat('stories'), 'INSTAGRAM_STORY');
+  assert.equal(previewAdFormat('video'), null);
+  await withEnv(async () => {
+    process.env.META_SYSTEM_USER_TOKEN = TOKEN;
+    let previewUrl = '';
+    try {
+      await fetchAdPreview('23853000000000001', {
+        ...fast,
+        adFormat: 'INSTAGRAM_REELS',
+        fetchImpl: async (url) => {
+          previewUrl = String(url);
+          return jsonResponse({ data: [{ body: '<iframe src="https://www.facebook.com/ads/api/preview_iframe.php?d=reel"></iframe>' }] });
+        },
+      });
+    } finally {
+      delete process.env.META_SYSTEM_USER_TOKEN;
+    }
+    const parsed = new URL(previewUrl);
+    assert.equal(parsed.pathname.endsWith('/23853000000000001/previews'), true);
+    assert.equal(parsed.pathname.includes('/videos'), false);
+    assert.equal(parsed.searchParams.get('ad_format'), 'INSTAGRAM_REELS');
+  });
+});
+
+test('audience breakdowns do not request or sum reach', async () => {
+  const row = toAudienceRow({
+    label: 'Texas',
+    spend_minor: 100,
+    impressions: 10,
+    inline_link_clicks: 1,
+    leads: 1,
+    reach: 999,
+  });
+  assert.equal('reach' in row, false);
+  const totals = audienceTotals([
+    row,
+    toAudienceRow({ label: 'Oklahoma', spend_minor: 50, impressions: 5, inline_link_clicks: 0, leads: 0, reach: 400 }),
+  ]);
+  assert.deepEqual(Object.keys(totals).sort(), ['impressions', 'inline_link_clicks', 'leads', 'spend_minor']);
+  assert.equal(totals.impressions, 15);
+  assert.equal(JSON.stringify(totals).includes('reach'), false);
+  const csv = audienceCsv([{ id: 'region', title: 'Region', rows: [row] }], 'USD');
+  assert.equal(csv.includes('reach'), false);
+  assert.match(csv, /^breakdown,segment,/);
+
+  await withEnv(async () => {
+    process.env.META_SYSTEM_USER_TOKEN = TOKEN;
+    const breakdowns = [];
+    try {
+      const result = await fetchAudienceBreakdowns('act_42', '2026-11-19', '2026-11-25', {
+        ...fast,
+        fetchImpl: async (url) => {
+          const parsed = new URL(url);
+          breakdowns.push(parsed.searchParams.get('breakdowns'));
+          const fields = parsed.searchParams.get('fields') || '';
+          assert.equal(fields.includes('reach'), false);
+          assert.equal(parsed.searchParams.get('level'), 'account');
+          return jsonResponse({
+            data: [{
+              spend: '1.00',
+              impressions: '10',
+              inline_link_clicks: '1',
+              account_currency: 'USD',
+              age: '25-34',
+              gender: 'female',
+              region: 'Texas',
+              publisher_platform: 'instagram',
+              platform_position: 'feed',
+              impression_device: 'mobile',
+              reach: '999',
+              actions: [{ action_type: 'lead', value: '1' }],
+            }],
+          });
+        },
+      });
+      assert.deepEqual(breakdowns.sort(), ['age,gender', 'impression_device', 'publisher_platform,platform_position', 'region']);
+      const encoded = JSON.stringify(result);
+      assert.equal(encoded.includes('reach'), false);
+      assert.equal(encoded.includes('999'), false);
+      assert.equal(result.groups.length, 4);
+    } finally {
+      delete process.env.META_SYSTEM_USER_TOKEN;
+    }
+  });
+});
+
+test('ad status uses CPL against the location average and flags fatigue over 3', () => {
+  assert.equal(cplStanding(80, 1, 100), 'strong');
+  assert.equal(cplStanding(100, 1, 100), 'average');
+  assert.equal(cplStanding(120, 1, 100), 'weak');
+  assert.equal(cplStanding(null, 0, 100), 'no_leads');
+  assert.equal(cplStanding(50, null, 100), 'no_leads');
+  assert.equal(isCreativeFatigue(3), false);
+  assert.equal(isCreativeFatigue(3.01), true);
+  assert.equal(isCreativeFatigue(null), false);
+  assert.equal(isSparseDelivery({ spend_minor: 0, impressions: 0 }), false);
+  assert.equal(isSparseDelivery({ spend_minor: 100, impressions: 5000 }), true);
+  assert.equal(isSparseDelivery({ spend_minor: 20000, impressions: 5000 }), false);
+  assert.equal(topAdsEmptyMessage({ error: 'Meta ads could not be loaded', connected: false, configError: null, count: 0, cplSort: false }), null);
+  assert.equal(topAdsEmptyMessage({ error: null, connected: true, configError: null, count: 0, cplSort: false }), 'No ads in this range.');
+  assert.equal(topAdsEmptyMessage({ error: null, connected: false, configError: null, count: 0, cplSort: false }), null);
+  assert.match(UTM_TEMPLATE, /utm_source=meta/);
+  assert.match(UTM_TEMPLATE, /\{\{ad\.name\}\}/);
+});
+
 test('reach and frequency stay in the payload and off the marketing cards', () => {
   assert.equal(SHOW_REACH_FREQUENCY, false);
   const ads = fs.readFileSync(path.resolve(__dirname, '../app/owner/marketing/AdsTab.tsx'), 'utf8');
@@ -922,7 +1282,15 @@ test('marketing roles allow owners, tenant admins, and super admins only', async
   const grouped = fs.readFileSync(path.resolve(__dirname, '../components/navigation/portalNavigation.ts'), 'utf8');
   assert.match(legacy, /href: '\/admin\/marketing'/);
   assert.match(grouped, /page\('Settings', 'Ad account', '\/settings\/ad-account'\)/);
-  assert.match(grouped, /'\/marketing\?tab=ads'/);
+  const { portalDestinations } = require('../components/navigation/portalNavigation.ts');
+  for (const role of ['owner', 'admin']) {
+    const marketing = portalDestinations(role).filter(item => item.label === 'Marketing');
+    assert.equal(marketing.length, 1);
+    assert.equal(marketing[0].section, 'Reports');
+    assert.equal(marketing[0].href, `/${role}/marketing`);
+  }
+  const marketingContent = fs.readFileSync(path.resolve(__dirname, '../app/owner/marketing/MarketingContent.tsx'), 'utf8');
+  assert.match(marketingContent, /useState<Tab>\('ads'\)/);
   const hq = fs.readFileSync(path.resolve(__dirname, '../components/hq/HQShell.tsx'), 'utf8');
   assert.match(hq, /href: '\/admin\/marketing'/);
   const page = fs.readFileSync(path.resolve(__dirname, '../app/admin/marketing/page.tsx'), 'utf8');

@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import dynamic from 'next/dynamic';
 import { navigateTraining, TrainingLink as Link } from './nav';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { ClipboardCheck, Search, ArrowRight, ListOrdered, Plus, PencilLine, X } from 'lucide-react';
@@ -8,16 +9,20 @@ import { Button } from '@/components/ui/Button';
 import { emptyCourse, type Assignment, type CourseCard, type TrainingOverview, type TrainingSearchIndex } from '@/lib/training/types';
 import { prefetch, request, useAction, useResource, type CourseDetail } from './api';
 import { date, Empty, Feedback, LoadError, Loading, Raw, Spinner, TopProgress } from './ui';
-import { Assignments } from './Assignments';
-import { CourseBuilder } from './CourseBuilder';
 import { CourseLearner } from './CourseLearner';
-import { Paths } from './Paths';
-import { Reports } from './Reports';
-import { Migration } from './Migration';
-import { Rules } from './Rules';
 import { CoursePreview } from './CoursePreview';
-import { TrainingOrder } from './TrainingOrder';
 import styles from './training.module.css';
+
+// Manager and editing panels load only when opened, so learners never
+// download the builder, import, reporting or ordering code.
+const panelLoading = () => <Loading variant="panel"/>;
+const Assignments = dynamic(() => import('./Assignments').then(m => m.Assignments), { ssr: false, loading: panelLoading });
+const CourseBuilder = dynamic(() => import('./CourseBuilder').then(m => m.CourseBuilder), { ssr: false, loading: panelLoading });
+const Paths = dynamic(() => import('./Paths').then(m => m.Paths), { ssr: false, loading: panelLoading });
+const Reports = dynamic(() => import('./Reports').then(m => m.Reports), { ssr: false, loading: panelLoading });
+const Migration = dynamic(() => import('./Migration').then(m => m.Migration), { ssr: false, loading: panelLoading });
+const Rules = dynamic(() => import('./Rules').then(m => m.Rules), { ssr: false, loading: panelLoading });
+const TrainingOrder = dynamic(() => import('./TrainingOrder').then(m => m.TrainingOrder), { ssr: false, loading: panelLoading });
 
 export const detailPath = (courseId: string, assignmentId?: string | null) => `/api/training/courses/${courseId}${assignmentId ? `?assignmentId=${encodeURIComponent(assignmentId)}` : ''}`;
 

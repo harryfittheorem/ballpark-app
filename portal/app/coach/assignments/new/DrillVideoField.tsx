@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fieldClasses } from "@/components/ui/Input";
+import { Spinner } from "@/components/ui/Loader";
 
 type RecentVideo = {
   id: string;
@@ -186,18 +187,18 @@ export function DrillVideoField({
   };
 
   return (
-    <div className="space-y-3">
-      <div className="flex items-center justify-between">
-        <label className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-gold-deep">
+    <div className="grid gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="ui-label m-0 flex items-center gap-2">
           <span>Drill video</span>
-          <span className="text-[10px] font-normal normal-case tracking-normal text-text-light">
+          <span className="text-[10px] font-normal normal-case tracking-normal text-fg-3">
             optional
           </span>
-        </label>
+        </span>
         {hasRecent ? (
           <div
             role="tablist"
-            className="inline-flex overflow-hidden rounded-xl border border-border-gold text-xs"
+            className="ui-segmented"
           >
             <button
               type="button"
@@ -205,7 +206,7 @@ export function DrillVideoField({
               aria-selected={mode === "upload"}
               onClick={() => setMode("upload")}
               disabled={isBusy}
-              className={`px-3 py-1.5 transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${mode === "upload" ? "bg-gold text-darkest" : "bg-darkest text-text-light hover:text-cream-light"}`}
+              className="ui-segmented-option disabled:cursor-not-allowed disabled:opacity-50"
             >
               Upload new
             </button>
@@ -215,7 +216,7 @@ export function DrillVideoField({
               aria-selected={mode === "pick"}
               onClick={() => setMode("pick")}
               disabled={isBusy}
-              className={`border-l border-border-gold px-3 py-1.5 transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${mode === "pick" ? "bg-gold text-darkest" : "bg-darkest text-text-light hover:text-cream-light"}`}
+              className="ui-segmented-option disabled:cursor-not-allowed disabled:opacity-50"
             >
               Pick from recent
             </button>
@@ -226,7 +227,7 @@ export function DrillVideoField({
       <input type="hidden" name="drill_video_id" value={submittedVideoId} />
 
       {mode === "upload" ? (
-        <div className="space-y-2">
+        <div className="grid gap-2">
           {status.kind === "idle" || status.kind === "error" ? (
             <>
               <input
@@ -234,9 +235,10 @@ export function DrillVideoField({
                 type="file"
                 accept="video/*"
                 onChange={onFile}
-                className="block w-full cursor-pointer rounded-xl border border-border-gold bg-darkest text-sm text-cream file:mr-4 file:cursor-pointer file:border-0 file:bg-gold file:px-4 file:py-2.5 file:text-sm file:font-semibold file:text-darkest hover:file:bg-gold-hover"
+                aria-label="Drill video file"
+                className="st-field cursor-pointer p-1.5 file:mr-4 file:cursor-pointer file:rounded-lg file:border-0 file:bg-gold file:px-4 file:py-2 file:text-sm file:font-semibold file:text-darkest hover:file:bg-gold-hover"
               />
-              <p className="text-xs text-text-light">
+              <p className="m-0 text-xs text-fg-3">
                 MP4 / MOV / WebM up to {fmtBytes(MAX_BYTES)}. Uploads stream
                 directly to Mux.
               </p>
@@ -244,13 +246,14 @@ export function DrillVideoField({
           ) : null}
 
           {status.kind === "minting" ? (
-            <div className="rounded-xl border border-border-gold bg-darkest/60 px-4 py-3 text-sm text-text-light">
-              Preparing upload…
+            <div className="st-notice st-notice--info" role="status">
+              <Spinner size={14} />
+              <div>Preparing upload…</div>
             </div>
           ) : null}
 
           {status.kind === "uploading" ? (
-            <div className="space-y-2 rounded-xl border border-border-gold bg-darkest/60 px-4 py-3">
+            <div className="st-notice st-notice--info grid gap-2" role="status">
               <div className="flex items-center justify-between text-xs">
                 <span
                   className="truncate pr-3 font-medium text-cream-light"
@@ -258,26 +261,26 @@ export function DrillVideoField({
                 >
                   {pickedFileName || "Uploading…"}
                 </span>
-                <span className="shrink-0 text-text-light">
+                <span className="shrink-0 tabular-nums text-fg-2">
                   {status.progress}%
                 </span>
               </div>
               <div
-                className="h-2 overflow-hidden rounded-full bg-darkest"
+                className="h-2 overflow-hidden rounded-full bg-[color:var(--ui-raised-strong)]"
                 role="progressbar"
                 aria-valuenow={status.progress}
                 aria-valuemin={0}
                 aria-valuemax={100}
               >
                 <div
-                  className="h-full bg-gold transition-[width] duration-150"
+                  className="h-full rounded-full bg-gold transition-[width] duration-150"
                   style={{ width: `${status.progress}%` }}
                 />
               </div>
               <button
                 type="button"
                 onClick={cancel}
-                className="text-xs text-text-light underline-offset-2 hover:text-gold hover:underline"
+                className="ui-btn ui-btn--ghost ui-btn--sm w-fit"
               >
                 Cancel
               </button>
@@ -285,9 +288,9 @@ export function DrillVideoField({
           ) : null}
 
           {status.kind === "done" ? (
-            <div className="flex items-start justify-between gap-3 rounded-xl border border-success/40 bg-success-bg px-4 py-3 text-sm">
+            <div className="st-notice st-notice--success justify-between" role="status">
               <div className="min-w-0">
-                <p className="font-semibold text-success">Upload complete</p>
+                <p className="m-0 font-semibold text-success">Upload complete</p>
                 <p
                   className="mt-0.5 truncate text-xs text-success/80"
                   title={status.fileName}
@@ -301,7 +304,7 @@ export function DrillVideoField({
               <button
                 type="button"
                 onClick={reset}
-                className="shrink-0 text-xs text-success underline-offset-2 hover:underline"
+                className="ui-btn ui-btn--ghost ui-btn--sm shrink-0"
               >
                 Replace
               </button>
@@ -309,8 +312,8 @@ export function DrillVideoField({
           ) : null}
 
           {status.kind === "error" ? (
-            <div className="space-y-2 rounded-xl border border-danger/40 bg-danger-bg px-4 py-3 text-sm text-danger">
-              <p>{status.message}</p>
+            <div className="st-notice st-notice--danger grid gap-2" role="alert">
+              <p className="m-0">{status.message}</p>
               {status.canRetry ? (
                 <button
                   type="button"
@@ -320,7 +323,7 @@ export function DrillVideoField({
                     if (fileInputRef.current) fileInputRef.current.value = "";
                     fileInputRef.current?.click();
                   }}
-                  className="rounded-lg bg-danger px-3 py-1.5 text-xs font-semibold text-cream-light hover:bg-danger/90"
+                  className="ui-btn ui-btn--danger ui-btn--sm w-fit"
                 >
                   Pick a file and retry
                 </button>
@@ -329,8 +332,9 @@ export function DrillVideoField({
           ) : null}
         </div>
       ) : (
-        <div className="space-y-1.5">
+        <div className="grid gap-1.5">
           <select
+            aria-label="Recent drill video"
             value={pickedId}
             onChange={(e) => setPickedId(e.target.value)}
             className={fieldClasses()}
@@ -344,7 +348,7 @@ export function DrillVideoField({
               </option>
             ))}
           </select>
-          <p className="text-xs text-text-light">
+          <p className="m-0 text-xs text-fg-3">
             Pick from your last 20 drill videos uploaded via the mobile app.
           </p>
         </div>

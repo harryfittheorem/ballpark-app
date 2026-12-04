@@ -1,5 +1,4 @@
-import Link from "next/link";
-import { Card } from "@/components/ui/Card";
+import { Notice, StaffPage, StaffPageHeader } from "@/components/staff/StaffUI";
 import { TrainingVideoForm } from "./TrainingVideoForm";
 
 export default async function NewTrainingVideoPage({
@@ -9,32 +8,17 @@ export default async function NewTrainingVideoPage({
 }) {
   const sp = await searchParams;
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="font-display text-4xl font-semibold uppercase tracking-wide text-cream-light">
-          New training video
-        </h1>
-        <p className="mt-1 text-sm text-text-light">
-          Upload a clip via Mux or paste an existing Mux playback id.
-          Publish is on by default — uncheck it to save as a draft you
-          can publish later from the catalog list.
-        </p>
-      </div>
+    <StaffPage>
+      <StaffPageHeader
+        back={{ href: "/admin/training-videos", label: "Back to catalog" }}
+        eyebrow="Training videos"
+        title="New training video"
+        description="Upload a clip via Mux or paste an existing Mux playback id. Publish is on by default — uncheck it to save as a draft you can publish later from the catalog list."
+      />
 
-      {sp.error ? (
-        <Card padding="md" className="border-danger/40 bg-danger-bg">
-          <p className="text-sm text-danger">{sp.error}</p>
-        </Card>
-      ) : null}
+      {sp.error ? <Notice tone="danger">{sp.error}</Notice> : null}
 
       <TrainingVideoForm />
-
-      <Link
-        href="/admin/training-videos"
-        className="inline-block text-sm text-text-light hover:text-gold"
-      >
-        ← Back to catalog
-      </Link>
-    </div>
+    </StaffPage>
   );
 }

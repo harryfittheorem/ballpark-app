@@ -251,6 +251,6 @@ test("contact-only creation needs no athlete and retains its retry identity", as
 });
 test("Contacts theme is scoped and explicitly sets the name foreground", () => {
   const css = fs.readFileSync(path.resolve(__dirname, "../components/crm/contacts-experience.css"), "utf8");
-  assert.match(css, /\.clubhouse-crm\.crm-integrated \.crm-ghl-contacts \.ghc-person-name\{[^}]*color:#293830/);
+  assert.match(css, /\.clubhouse-crm\.crm-integrated \.crm-ghl-contacts \.ghc-person-name\{[^}]*color:var\(--ui-text\)/);
   assert.doesNotMatch(css, /(?:^|})\s*\.ghc-/);
 });

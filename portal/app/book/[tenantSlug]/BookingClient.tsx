@@ -2,6 +2,8 @@
 
 import { useEffect, useCallback, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { Button } from "@/components/ui/Button";
+import { Skeleton } from "@/components/ui/Loader";
 import type { SupabaseClient, Session } from "@supabase/supabase-js";
 
 // ---------------------------------------------------------------------------
@@ -118,13 +120,11 @@ export function BookingClient({
   const supabase: SupabaseClient = createClient();
 
   // ── Brand color CSS vars ──────────────────────────────────────────────────
-  const brandStyle = {
-    "--bp-primary":      brandColors.gold      ?? "#F1E5AD",
-    "--bp-primary-deep": brandColors.goldDeep  ?? "#B8A268",
-    "--bp-bg":           brandColors.dark       ?? "#2D2B2A",
-    "--bp-bg-raised":    brandColors.darker     ?? "#1C1B1A",
-    "--bp-cream":        brandColors.cream      ?? "#FAF6E8",
-  } as React.CSSProperties;
+  // The facility's accent colour tints the dark theme; the light theme uses
+  // the readable theme accent instead (see app/glass-booking.css).
+  const brandStyle = (brandColors.gold
+    ? { "--bp-brand": brandColors.gold }
+    : {}) as React.CSSProperties;
 
   // ── Data ──────────────────────────────────────────────────────────────────
   const [sessionTypes, setSessionTypes] = useState<SessionTypeRow[]>([]);
@@ -439,111 +439,77 @@ export function BookingClient({
 
   // ── Render ────────────────────────────────────────────────────────────────
 
+  const slotKey = (slot: AvailabilitySlot) => `${slot.location_id}:${slot.slot_date}:${slot.start_time}`;
+  const pendingKey = pendingSlot ? slotKey(pendingSlot) : null;
+
   return (
-    <div className="min-h-screen bg-darkest text-cream-light" style={brandStyle}>
+    <div className="gx-shell bk-root" style={brandStyle}>
+      <span className="gx-public-orb gx-public-orb--a" aria-hidden="true" />
+      <span className="gx-public-orb gx-public-orb--b" aria-hidden="true" />
+
       {/* ─── Header ─────────────────────────────────────────────────── */}
-      <header
-        className="border-b border-border-gold px-4 py-4"
-        style={{ backgroundColor: "var(--bp-bg)" }}
-      >
-        <div className="mx-auto flex max-w-2xl items-center gap-3">
+      <header className="bk-header">
+        <div className="bk-header-inner">
           {brandLogoUrl ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={brandLogoUrl}
-              alt={tenantName}
-              className="h-8 w-auto object-contain"
-            />
+            <img src={brandLogoUrl} alt={tenantName} className="bk-logo" />
           ) : (
-            <div className="flex items-center gap-2">
-              <span
-                className="inline-block h-2.5 w-2.5 rounded-full shadow-[0_0_14px_rgba(241,229,173,0.7)]"
-                style={{ backgroundColor: "var(--bp-primary)" }}
-              />
-              <span className="font-display text-xl font-semibold uppercase tracking-[0.18em] text-cream-light">
-                {tenantName}
-              </span>
+            <div className="bk-wordmark">
+              <span className="bk-wordmark-dot" aria-hidden="true" />
+              <span className="bk-wordmark-name">{tenantName}</span>
             </div>
           )}
-          <span className="ml-auto text-sm text-text-light">Book a Session</span>
+          <span className="bk-header-tag">Book a Session</span>
         </div>
       </header>
 
-      <main className="mx-auto max-w-2xl px-4 py-6 pb-32">
+      <main className="bk-main">
 
         {/* ─── Step 1: Session Type (REQUIRED) ────────────────────────── */}
-        <section className="mb-6">
-          <p className="mb-3 text-[11px] font-semibold uppercase tracking-[0.16em] text-gold-deep">
-            1. Choose Session Type
-          </p>
+        <section className="bk-step">
+          <p className="bk-step-label">1. Choose Session Type</p>
           {loadingTypes ? (
-            <div className="space-y-2">
-              {[1, 2, 3].map((i) => (
-                <div
-                  key={i}
-                  className="h-16 animate-pulse rounded-2xl border border-border-gold bg-darker"
-                />
+            <div className="bk-option-grid" aria-busy="true" aria-label="Loading session types">
+              {[1, 2, 3, 4].map((i) => (
+                <div key={i} className="bk-option bk-option--bone">
+                  <div className="bk-option-body">
+                    <Skeleton w="55%" h={14} />
+                    <Skeleton w="75%" h={10} style={{ marginTop: 8 }} />
+                  </div>
+                  <Skeleton w={22} h={22} circle />
+                </div>
               ))}
             </div>
           ) : typesError ? (
-            <div role="alert">
+            <div role="alert" className="bk-notice bk-notice--danger">
               <p>{typesError}</p>
-              <button type="button" className="mt-2 text-gold-deep underline" onClick={() => setTypesRevision(n => n + 1)}>Retry loading session types</button>
+              <Button type="button" variant="secondary" size="sm" onClick={() => setTypesRevision(n => n + 1)}>Retry loading session types</Button>
             </div>
           ) : sessionTypes.length === 0 ? (
-            <p role="status" className="text-sm text-text-light">No lessons or cage rentals are currently available online. Contact the location for help.</p>
+            <p role="status" className="bk-notice">No lessons or cage rentals are currently available online. Contact the location for help.</p>
           ) : (
-            <div className="grid gap-2 sm:grid-cols-2">
+            <div className="bk-option-grid">
               {sessionTypes.map((st) => {
                 const isActive = selectedType?.id === st.id;
                 return (
                   <button
                     key={st.id}
+                    type="button"
                     onClick={() => handleSelectType(st)}
-                    style={
-                      isActive
-                        ? {
-                            borderColor: "var(--bp-primary)",
-                            backgroundColor: "color-mix(in srgb, var(--bp-primary) 12%, transparent)",
-                          }
-                        : undefined
-                    }
-                    className={[
-                      "group flex w-full items-start gap-3 rounded-2xl border px-4 py-3 text-left transition-all",
-                      isActive
-                        ? "shadow-sm"
-                        : "border-border-gold bg-darker hover:border-gold/50",
-                    ].join(" ")}
+                    aria-pressed={isActive}
+                    className="bk-option"
                   >
-                    <div className="min-w-0 flex-1">
-                      <p
-                        className={
-                          isActive
-                            ? "text-sm font-semibold"
-                            : "text-sm font-semibold text-cream-light"
-                        }
-                        style={isActive ? { color: "var(--bp-primary)" } : undefined}
-                      >
-                        {st.name}
-                      </p>
-                      <p className="mt-0.5 text-xs text-text-light">
+                    <div className="bk-option-body">
+                      <p className="bk-option-title">{st.name}</p>
+                      <p className="bk-option-meta">
                         {st.duration_minutes} min · {categoryLabel(st.type_category)}
                         {priceFmt(st.base_price_cents)}
                       </p>
                       {st.description && (
-                        <p className="mt-1 line-clamp-1 text-xs text-text-muted">
-                          {st.description}
-                        </p>
+                        <p className="bk-option-desc">{st.description}</p>
                       )}
                     </div>
-                    {isActive && (
-                      <span
-                        className="mt-0.5 shrink-0 text-base font-bold"
-                        style={{ color: "var(--bp-primary)" }}
-                      >
-                        ✓
-                      </span>
-                    )}
+                    <span className="bk-check" aria-hidden="true">✓</span>
                   </button>
                 );
               })}
@@ -553,80 +519,52 @@ export function BookingClient({
 
         {/* ─── Step 2: Date + Slots (only after type selected) ────────── */}
         {!selectedType ? (
-          <div className="rounded-2xl border border-border-gold/40 bg-darker px-6 py-10 text-center">
-            <p className="text-sm text-text-light">
-              Select a session type above to browse available times.
-            </p>
+          <div className="bk-placeholder">
+            <p>Select a session type above to browse available times.</p>
           </div>
         ) : (
           <>
-            <p className="mb-5 text-sm text-text-light">Book Infinite Hitting. Your actual instructor is recorded at check-in.</p>
+            <p className="bk-lede">Book Infinite Hitting. Your actual instructor is recorded at check-in.</p>
 
             {/* Date strip */}
-            <section className="mb-6">
-              <p className="mb-2.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-gold-deep">
-                2. Pick a Date
-              </p>
-              <div className="flex items-center gap-2">
+            <section className="bk-step">
+              <p className="bk-step-label">2. Pick a Date</p>
+              <div className="bk-datebar">
                 <button
+                  type="button"
                   onClick={() => setDateOffset(Math.max(0, dateOffset - 7))}
                   disabled={dateOffset === 0}
                   aria-label="Previous week"
-                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-border-gold text-text-light transition-colors hover:border-gold/50 hover:text-cream-light disabled:cursor-not-allowed disabled:opacity-30"
+                  className="bk-nav"
                 >
                   ‹
                 </button>
-                <div className="flex-1 overflow-x-auto">
-                  <div className="flex gap-1.5 pb-0.5">
-                    {windowDates.map((d) => {
-                      const { weekday, day } = formatDateShort(d);
-                      const hasSlots = availableDates.has(d);
-                      const isSelected = selectedDate === d;
-                      return (
-                        <button
-                          key={d}
-                          onClick={() => setSelectedDate(d)}
-                          style={
-                            isSelected
-                              ? {
-                                  borderColor: "var(--bp-primary)",
-                                  backgroundColor: "color-mix(in srgb, var(--bp-primary) 12%, transparent)",
-                                  color: "var(--bp-primary)",
-                                }
-                              : undefined
-                          }
-                          className={[
-                            "flex min-w-[52px] flex-col items-center rounded-xl border py-2 transition-colors",
-                            isSelected
-                              ? ""
-                              : hasSlots
-                              ? "border-border-gold text-cream-light hover:border-gold/50"
-                              : "border-border-gold/40 text-text-muted",
-                          ].join(" ")}
-                        >
-                          <span className="text-[10px] font-semibold uppercase tracking-wide">
-                            {weekday}
-                          </span>
-                          <span className="mt-0.5 text-base font-semibold">{day}</span>
-                          {hasSlots && (
-                            <span
-                              className="mt-1 h-1 w-1 rounded-full"
-                              style={{
-                                backgroundColor: isSelected
-                                  ? "var(--bp-primary)"
-                                  : "color-mix(in srgb, var(--bp-primary) 50%, transparent)",
-                              }}
-                            />
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
+                <div className="bk-dates">
+                  {windowDates.map((d) => {
+                    const { weekday, day } = formatDateShort(d);
+                    const hasSlots = availableDates.has(d);
+                    const isSelected = selectedDate === d;
+                    return (
+                      <button
+                        key={d}
+                        type="button"
+                        onClick={() => setSelectedDate(d)}
+                        aria-pressed={isSelected}
+                        data-open={hasSlots || undefined}
+                        className="bk-date"
+                      >
+                        <span className="bk-date-day">{weekday}</span>
+                        <span className="bk-date-num">{day}</span>
+                        <span className="bk-date-dot" aria-hidden="true" />
+                      </button>
+                    );
+                  })}
                 </div>
                 <button
+                  type="button"
                   onClick={() => setDateOffset(dateOffset + 7)}
                   aria-label="Next week"
-                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-border-gold text-text-light transition-colors hover:border-gold/50 hover:text-cream-light"
+                  className="bk-nav"
                 >
                   ›
                 </button>
@@ -634,67 +572,48 @@ export function BookingClient({
             </section>
 
             {/* Slot grid */}
-            <section>
-              <h2 className="mb-3 text-sm font-semibold text-cream-light">
-                <span className="mr-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-gold-deep">
-                  3. Pick a Time ·
-                </span>
+            <section className="bk-step">
+              <h2 className="bk-slots-title">
+                <span className="bk-step-label">3. Pick a Time ·</span>{" "}
                 {formatLongDate(selectedDate)}
               </h2>
 
               {loadingSlots ? (
-                <div className="space-y-2">
+                <div className="bk-slots" aria-busy="true" aria-label="Loading available times">
                   {[1, 2, 3].map((i) => (
-                    <div
-                      key={i}
-                      className="h-16 animate-pulse rounded-2xl border border-border-gold bg-darker"
-                    />
+                    <div key={i} className="bk-slot bk-slot--bone">
+                      <Skeleton w={40} h={40} circle />
+                      <div className="bk-slot-body">
+                        <Skeleton w="45%" h={13} />
+                        <Skeleton w="30%" h={10} style={{ marginTop: 7 }} />
+                      </div>
+                      <Skeleton w={54} h={26} />
+                    </div>
                   ))}
                 </div>
               ) : filteredSlots.length === 0 ? (
-                <div className="rounded-2xl border border-border-gold bg-darker px-6 py-8 text-center">
-                  <p className="text-text-light">No available times on this day.</p>
-                  <p className="mt-1 text-xs text-text-muted">
-                    Try another date or coach.
-                  </p>
+                <div className="bk-placeholder">
+                  <p>No available times on this day.</p>
+                  <p className="bk-placeholder-sub">Try another date or coach.</p>
                 </div>
               ) : (
-                <div className="space-y-2">
+                <div className="bk-slots">
                   {filteredSlots.map((slot, i) => (
                     <button
                       key={`${slot.coach_id}-${slot.start_time}-${i}`}
+                      type="button"
                       onClick={() => handleSelectSlot(slot)}
-                      className="group flex w-full items-center gap-4 rounded-2xl border border-border-gold bg-darker px-4 py-3 text-left transition-all hover:border-gold/50 hover:bg-dark"
+                      aria-pressed={pendingKey === slotKey(slot)}
+                      className="bk-slot"
                     >
-                      <div
-                        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-lg"
-                        style={{
-                          backgroundColor: "color-mix(in srgb, var(--bp-primary) 12%, transparent)",
-                          color: "var(--bp-primary)",
-                        }}
-                      >
-                        ⚾
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <p className="text-sm font-semibold text-cream-light">
+                      <span className="bk-slot-icon" aria-hidden="true">⚾</span>
+                      <div className="bk-slot-body">
+                        <p className="bk-slot-time">
                           {fmt12(slot.start_time)} – {fmt12(slot.end_time)}
                         </p>
-                        <p className="truncate text-xs text-text-light">
-                          {slot.location_name}
-                        </p>
+                        <p className="bk-slot-place">{slot.location_name}</p>
                       </div>
-                      <span
-                        className="shrink-0 rounded-lg px-3 py-1 text-xs font-medium transition-opacity group-hover:opacity-90"
-                        style={{
-                          borderWidth: "1px",
-                          borderStyle: "solid",
-                          borderColor: "color-mix(in srgb, var(--bp-primary) 40%, transparent)",
-                          backgroundColor: "color-mix(in srgb, var(--bp-primary) 8%, transparent)",
-                          color: "var(--bp-primary)",
-                        }}
-                      >
-                        Book
-                      </span>
+                      <span className="bk-slot-cta">Book</span>
                     </button>
                   ))}
                 </div>
@@ -708,41 +627,32 @@ export function BookingClient({
       {flowState !== "browse" && (
         <>
           {/* Scrim */}
-          <div
-            className="fixed inset-0 z-40 bg-darkest/70 backdrop-blur-sm"
-            onClick={handleClose}
-          />
+          <div className="bk-scrim" onClick={handleClose} />
 
           {/* Sheet */}
-          <div className="fixed inset-x-0 bottom-0 z-50 max-h-[92dvh] overflow-y-auto rounded-t-3xl border-t border-border-gold bg-darker shadow-card-lg">
+          <div className="bk-sheet" role="dialog" aria-modal="true">
             {/* Sheet header */}
-            <div className="sticky top-0 z-10 flex items-center justify-between border-b border-border-gold bg-darker px-5 py-4">
-              <span className="font-display text-lg font-semibold uppercase tracking-wide text-cream-light">
+            <div className="bk-sheet-head">
+              <span className="bk-sheet-title">
                 {flowState === "auth" && "Sign In to Book"}
                 {flowState === "confirm" && "Confirm Booking"}
                 {flowState === "success" && "Booking Confirmed"}
               </span>
-              <button
-                onClick={handleClose}
-                className="flex h-8 w-8 items-center justify-center rounded-full text-text-light hover:text-cream-light"
-                aria-label="Close"
-              >
+              <button type="button" onClick={handleClose} className="bk-close" aria-label="Close">
                 ✕
               </button>
             </div>
 
-            <div className="px-5 py-5">
+            <div className="bk-sheet-body">
               {/* Slot + type summary bar */}
               {pendingSlot && selectedType && flowState !== "success" && (
-                <div className="mb-5 rounded-2xl border border-border-gold bg-dark px-4 py-3">
-                  <p className="text-sm font-semibold text-cream-light">
+                <div className="bk-summary">
+                  <p className="bk-summary-main">
                     {selectedType.name} · {formatLongDate(pendingSlot.slot_date)}{" "}
                     at {fmt12(pendingSlot.start_time)} –{" "}
                     {fmt12(pendingSlot.end_time)}
                   </p>
-                  <p className="mt-0.5 text-xs text-text-light">
-                    {pendingSlot.location_name}
-                  </p>
+                  <p className="bk-summary-sub">{pendingSlot.location_name}</p>
                 </div>
               )}
 
@@ -750,26 +660,19 @@ export function BookingClient({
               {flowState === "auth" && (
                 <div>
                   {/* Tabs */}
-                  <div className="mb-5 flex rounded-xl border border-border-gold p-0.5">
+                  <div className="bk-tabs" role="tablist">
                     {(["signin", "signup"] as AuthMode[]).map((mode) => (
                       <button
                         key={mode}
+                        type="button"
+                        role="tab"
+                        aria-selected={authMode === mode}
                         onClick={() => {
                           setAuthMode(mode);
                           setAuthError(null);
                         }}
-                        style={
-                          authMode === mode
-                            ? {
-                                backgroundColor: "color-mix(in srgb, var(--bp-primary) 12%, transparent)",
-                                color: "var(--bp-primary)",
-                              }
-                            : undefined
-                        }
-                        className={[
-                          "flex-1 rounded-[10px] py-2 text-sm font-medium transition-colors",
-                          authMode !== mode ? "text-text-light hover:text-cream-light" : "",
-                        ].join(" ")}
+                        disabled={authLoading}
+                        className="bk-tab"
                       >
                         {mode === "signin" ? "Sign In" : "Create Account"}
                       </button>
@@ -777,13 +680,13 @@ export function BookingClient({
                   </div>
 
                   {authError && (
-                    <div className="mb-4 rounded-xl border border-danger/40 bg-danger-bg px-4 py-2.5 text-sm text-danger">
+                    <div className="bk-notice bk-notice--danger" role="alert">
                       {authError}
                     </div>
                   )}
 
                   {authMode === "signin" ? (
-                    <form onSubmit={handleSignIn} className="space-y-4">
+                    <form onSubmit={handleSignIn} className="bk-form" aria-busy={authLoading || undefined}>
                       <FieldGroup label="Email">
                         <input
                           type="email"
@@ -806,13 +709,13 @@ export function BookingClient({
                           placeholder="••••••••"
                         />
                       </FieldGroup>
-                      <GoldButton type="submit" disabled={authLoading} fullWidth>
-                        {authLoading ? "Signing in…" : "Sign In & Continue"}
+                      <GoldButton type="submit" loading={authLoading} loadingLabel="Signing in…">
+                        Sign In & Continue
                       </GoldButton>
                     </form>
                   ) : (
-                    <form onSubmit={handleSignUp} className="space-y-4">
-                      <div className="grid grid-cols-2 gap-3">
+                    <form onSubmit={handleSignUp} className="bk-form" aria-busy={authLoading || undefined}>
+                      <div className="bk-form-row">
                         <FieldGroup label="Your First Name">
                           <input
                             type="text"
@@ -857,11 +760,11 @@ export function BookingClient({
                           placeholder="min. 8 characters"
                         />
                       </FieldGroup>
-                      <div className="rounded-xl border border-border-gold/50 bg-darkest px-4 py-3">
-                        <p className="mb-3 text-[11px] font-semibold uppercase tracking-[0.16em] text-gold-deep">
+                      <div className="bk-athlete">
+                        <p className="bk-step-label">
                           Athlete Details
                         </p>
-                        <div className="grid grid-cols-2 gap-3">
+                        <div className="bk-form-row">
                           <FieldGroup label="First Name">
                             <input
                               type="text"
@@ -884,8 +787,8 @@ export function BookingClient({
                           </FieldGroup>
                         </div>
                       </div>
-                      <GoldButton type="submit" disabled={authLoading} fullWidth>
-                        {authLoading ? "Creating account…" : "Create Account & Continue"}
+                      <GoldButton type="submit" loading={authLoading} loadingLabel="Creating account…">
+                        Create Account & Continue
                       </GoldButton>
                     </form>
                   )}
@@ -894,32 +797,20 @@ export function BookingClient({
 
               {/* ── CONFIRM ──────────────────────────────────────────────── */}
               {flowState === "confirm" && (
-                <div className="space-y-5">
+                <div className="bk-stack">
                   {/* Athlete picker (multi-kid) */}
                   {kids.length > 1 && (
                     <div>
-                      <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-gold-deep">
-                        Athlete
-                      </p>
-                      <div className="flex flex-wrap gap-2">
+                      <p className="bk-step-label">Athlete</p>
+                      <div className="bk-pills">
                         {kids.map((k) => (
                           <button
                             key={k.id}
+                            type="button"
                             onClick={() => setSelectedKidId(k.id)}
-                            style={
-                              selectedKidId === k.id
-                                ? {
-                                    borderColor: "var(--bp-primary)",
-                                    backgroundColor: "color-mix(in srgb, var(--bp-primary) 15%, transparent)",
-                                    color: "var(--bp-primary)",
-                                  }
-                                : undefined
-                            }
-                            className={
-                              selectedKidId === k.id
-                                ? "rounded-full border px-3.5 py-1 text-sm font-medium"
-                                : PILL
-                            }
+                            aria-pressed={selectedKidId === k.id}
+                            disabled={confirmLoading}
+                            className="bk-pill"
                           >
                             {k.first_name} {k.last_name}
                           </button>
@@ -929,26 +820,27 @@ export function BookingClient({
                   )}
 
                   {kids.length === 0 && (
-                    <p className="rounded-xl border border-warning/40 bg-warning-bg px-4 py-3 text-sm text-warning">
+                    <p className="bk-notice bk-notice--warning">
                       No athlete found on this account. Please contact the
                       facility or create an account instead.
                     </p>
                   )}
 
                   {confirmError && (
-                    <div className="rounded-xl border border-danger/40 bg-danger-bg px-4 py-2.5 text-sm text-danger">
+                    <div className="bk-notice bk-notice--danger" role="alert">
                       {confirmError}
                     </div>
                   )}
 
                   <GoldButton
                     onClick={handleConfirmBooking}
-                    disabled={confirmLoading || kids.length === 0}
-                    fullWidth
+                    disabled={kids.length === 0}
+                    loading={confirmLoading}
+                    loadingLabel="Booking…"
                   >
-                    {confirmLoading ? "Booking…" : "Confirm Booking"}
+                    Confirm Booking
                   </GoldButton>
-                  <p className="text-center text-xs text-text-muted">
+                  <p className="bk-fineprint">
                     A confirmation will be sent to your email.
                   </p>
                 </div>
@@ -956,22 +848,12 @@ export function BookingClient({
 
               {/* ── SUCCESS ──────────────────────────────────────────────── */}
               {flowState === "success" && (
-                <div className="space-y-6 py-2 text-center">
-                  <div
-                    className="mx-auto flex h-16 w-16 items-center justify-center rounded-full text-3xl"
-                    style={{
-                      backgroundColor: "color-mix(in srgb, var(--bp-primary) 15%, transparent)",
-                      color: "var(--bp-primary)",
-                    }}
-                  >
-                    ✓
-                  </div>
+                <div className="bk-success">
+                  <div className="bk-success-mark" aria-hidden="true">✓</div>
                   <div>
-                    <h3 className="font-display text-2xl font-semibold uppercase tracking-wide text-cream-light">
-                      You&apos;re booked!
-                    </h3>
+                    <h3 className="bk-success-title">You&apos;re booked!</h3>
                     {pendingSlot && selectedType && (
-                      <p className="mt-2 text-sm text-text-light">
+                      <p className="bk-success-detail">
                         {selectedType.name} ·{" "}
                         {formatLongDate(pendingSlot.slot_date)} at{" "}
                         {fmt12(pendingSlot.start_time)}
@@ -980,24 +862,25 @@ export function BookingClient({
                       </p>
                     )}
                     {confirmedId && (
-                      <p className="mt-1 text-xs text-text-muted">
+                      <p className="bk-fineprint">
                         Ref #{confirmedId.slice(0, 8).toUpperCase()}
                       </p>
                     )}
                   </div>
 
                   {/* App download */}
-                  <div className="rounded-2xl border border-border-gold bg-dark px-4 py-4 text-left">
-                    <p className="mb-3 text-center text-sm font-semibold text-cream-light">
+                  <div className="bk-summary bk-apps">
+                    <p className="bk-summary-main">
                       Track your progress in the Ballpark app
                     </p>
-                    <div className="flex flex-col gap-2 sm:flex-row sm:justify-center">
+                    <div className="bk-apps-row">
                       <a
                         href="https://apps.apple.com/app/ballpark"
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="transition-opacity hover:opacity-80"
+                        className="bk-app-badge"
                       >
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img
                           src="/app-store-badge.svg"
                           alt="Download on the App Store"
@@ -1009,8 +892,9 @@ export function BookingClient({
                         href="https://play.google.com/store/apps/details?id=com.ballpark"
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="transition-opacity hover:opacity-80"
+                        className="bk-app-badge"
                       >
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img
                           src="/google-play-badge.svg"
                           alt="Get it on Google Play"
@@ -1021,12 +905,9 @@ export function BookingClient({
                     </div>
                   </div>
 
-                  <button
-                    onClick={handleClose}
-                    className="text-sm text-text-light underline-offset-2 hover:text-cream-light hover:underline"
-                  >
+                  <Button type="button" variant="ghost" onClick={handleClose}>
                     Book another session
-                  </button>
+                  </Button>
                 </div>
               )}
             </div>
@@ -1041,11 +922,7 @@ export function BookingClient({
 // Shared style constants
 // ---------------------------------------------------------------------------
 
-const FIELD =
-  "block w-full rounded-xl border border-border-gold bg-darkest/80 px-3.5 py-2.5 text-sm text-cream-light placeholder:text-text-light/60 focus:border-gold focus:outline-none focus:ring-2 focus:ring-gold/40";
-
-const PILL =
-  "rounded-full border border-border-gold px-3.5 py-1 text-sm font-medium text-text-light transition-colors hover:border-gold/50 hover:text-cream-light";
+const FIELD = "ui-input";
 
 function FieldGroup({
   label,
@@ -1055,40 +932,31 @@ function FieldGroup({
   children: React.ReactNode;
 }) {
   return (
-    <div className="space-y-1.5">
-      <label className="block text-[11px] font-semibold uppercase tracking-[0.16em] text-gold-deep">
-        {label}
-      </label>
+    <label className="ui-field">
+      <span className="ui-label">{label}</span>
       {children}
-    </div>
+    </label>
   );
 }
 
 function GoldButton({
   children,
-  fullWidth,
   disabled,
+  loading = false,
+  loadingLabel,
   onClick,
   type = "button",
 }: {
   children: React.ReactNode;
-  fullWidth?: boolean;
   disabled?: boolean;
+  loading?: boolean;
+  loadingLabel?: React.ReactNode;
   onClick?: () => void;
   type?: "button" | "submit";
 }) {
   return (
-    <button
-      type={type}
-      onClick={onClick}
-      disabled={disabled}
-      style={{ backgroundColor: "var(--bp-primary)", color: "var(--bp-bg-raised)" }}
-      className={[
-        "inline-flex items-center justify-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold transition-opacity focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 hover:opacity-90",
-        fullWidth ? "w-full" : "",
-      ].join(" ")}
-    >
+    <Button type={type} onClick={onClick} disabled={disabled} loading={loading} loadingLabel={loadingLabel} size="lg" block className="bk-cta">
       {children}
-    </button>
+    </Button>
   );
 }

@@ -9,6 +9,12 @@ No card re-entry is a required owner-promised migration outcome, but remains a p
 
 **How to apply:** Do not silently substitute a card-update campaign. For ineligible/delayed cases, retain old billing where supported, postpone cutover or seek explicit owner approval to revise the promise.
 
+The user wants to bring all Mindbody data into the app, including saved cards and recurring billing, without asking users again, and eventually stop using Mindbody and use this app only.
+
+**Why:** The user explicitly restated the intended migration scope.
+
+**How to apply:** Plan a full replacement, not an ongoing sync dependency. Treat no-repeat customer requests as a requirement to verify with providers and applicable authorization rules, not a guarantee that bank authentication or required notices can be bypassed.
+
 The requested 30 days is a conditional Clearwater pilot target unless owners explicitly confirm a network-wide deadline. Expand the 20+ location network sequentially after appropriate real billing-cycle acceptance.
 
 **Why:** Vendor timing and source-site/merchant topology are not established by a product demonstration or test-mode payment report.

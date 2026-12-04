@@ -3,8 +3,12 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { checkInBookingAction, markNoShowAction, undoCheckInAction, fetchCheckInRoster, fetchCheckInInstructors, correctInstructorAction, fetchCheckInWaitlistCounts } from './actions';
-import { CheckCircle, XCircle, RotateCcw, Clock, UserCircle, Users } from 'lucide-react';
-import { Card } from '@/components/ui/Card';
+import { Check, CheckCircle, CheckCircle2, XCircle, RotateCcw, Users, UserCheck, CalendarClock, AlertTriangle } from 'lucide-react';
+import { Badge, type BadgeTone } from '@/components/ui/Badge';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { Spinner } from '@/components/ui/Loader';
+import { StatTile } from '@/components/ui/StatTile';
+import { Initials } from '@/components/staff/StaffUI';
 
 export type CheckInBooking = {
   id: string;
@@ -33,20 +37,17 @@ export type WaitlistCount = {
 
 type BookingState = CheckInBooking & { pending?: 'checkin' | 'noshow' | 'undo' };
 
+const STATUS_BADGE: Record<string, { label: string; tone: BadgeTone }> = {
+  confirmed: { label: 'Confirmed', tone: 'accent' },
+  pending: { label: 'Pending', tone: 'warning' },
+  completed: { label: 'Arrived', tone: 'success' },
+  no_show: { label: 'No Show', tone: 'danger' },
+  cancelled: { label: 'Cancelled', tone: 'neutral' },
+};
+
 function statusChip(status: string) {
-  const map: Record<string, { label: string; cls: string }> = {
-    confirmed:  { label: 'Confirmed',  cls: 'border-border-gold text-gold bg-gold/10' },
-    pending:    { label: 'Pending',    cls: 'border-yellow-600 text-yellow-400 bg-yellow-900/20' },
-    completed:  { label: 'Arrived',   cls: 'border-emerald-600 text-emerald-400 bg-emerald-900/20' },
-    no_show:    { label: 'No Show',   cls: 'border-red-700 text-red-400 bg-red-900/20' },
-    cancelled:  { label: 'Cancelled', cls: 'border-gray-600 text-gray-400 bg-gray-900/20' },
-  };
-  const s = map[status] ?? { label: status, cls: 'border-border-gold text-text-light' };
-  return (
-    <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide ${s.cls}`}>
-      {s.label}
-    </span>
-  );
+  const s = STATUS_BADGE[status] ?? { label: status, tone: 'neutral' as BadgeTone };
+  return <Badge tone={s.tone} pill dot>{s.label}</Badge>;
 }
 
 function hourLabel(iso: string): string {
@@ -81,7 +82,21 @@ export function CheckInBoard({ initialBookings, waitlistCounts, tenantId }: Prop
   const [chosen, setChosen] = useState<Record<string, string>>({});
   const [rosterError, setRosterError] = useState<string | null>(null);
   const [correcting, setCorrecting] = useState<string | null>(null);
+  // Bookings that just changed state: drives the on-card confirmation burst.
+  const [confirmations, setConfirmations] = useState<Record<string, 'checkin' | 'noshow'>>({});
   const rosterVersion = useRef(0);
+
+  const flashConfirmation = useCallback((bookingId: string, kind: 'checkin' | 'noshow') => {
+    setConfirmations((prev) => ({ ...prev, [bookingId]: kind }));
+    window.setTimeout(() => {
+      setConfirmations((prev) => {
+        if (prev[bookingId] !== kind) return prev;
+        const next = { ...prev };
+        delete next[bookingId];
+        return next;
+      });
+    }, 1400);
+  }, []);
 
   useEffect(() => { setBookings(initialBookings); }, [initialBookings]);
 
@@ -184,10 +199,12 @@ export function CheckInBoard({ initialBookings, waitlistCounts, tenantId }: Prop
         mark_no_show: 'Marked no-show.',
         undo_check_in: 'Check-in undone.',
       };
+      if (rpc === 'check_in_booking') flashConfirmation(bookingId, 'checkin');
+      if (rpc === 'mark_no_show') flashConfirmation(bookingId, 'noshow');
       showToast(labels[rpc] ?? 'Done.');
       void reload();
     },
-    [showToast, chosen, reload],
+    [showToast, chosen, reload, flashConfirmation],
   );
 
   // Group by hour slot
@@ -206,93 +223,111 @@ export function CheckInBoard({ initialBookings, waitlistCounts, tenantId }: Prop
     return toMin(a) - toMin(b);
   });
 
+  const arrivedCount = bookings.filter((b) => b.status === 'completed').length;
+  const noShowCount = bookings.filter((b) => b.status === 'no_show').length;
+  const waitingCount = bookings.filter((b) => b.status === 'confirmed' || b.status === 'pending').length;
+
   return (
-    <div className="space-y-8">
-      {rosterError && <p role="alert" className="text-red-400">Roster refresh failed: {rosterError} <button onClick={() => void reload()}>Retry</button></p>}
-      {/* Toast */}
+    <div className="grid gap-7">
+      {rosterError && (
+        <div role="alert" className="st-notice st-notice--danger">
+          <AlertTriangle size={16} aria-hidden="true" />
+          <div className="flex flex-1 flex-wrap items-center justify-between gap-3">
+            <span>Roster refresh failed: {rosterError}</span>
+            <button type="button" className="ui-btn ui-btn--secondary ui-btn--sm" onClick={() => void reload()}>Retry</button>
+          </div>
+        </div>
+      )}
+
       {toast && (
-        <div
-          className={[
-            'fixed bottom-6 right-6 z-50 flex items-center gap-2 rounded-xl border px-4 py-3 text-sm font-medium shadow-xl transition-all',
-            toast.ok
-              ? 'border-emerald-600 bg-emerald-900/80 text-emerald-300'
-              : 'border-red-700 bg-red-900/80 text-red-300',
-          ].join(' ')}
-        >
-          {toast.ok ? <CheckCircle size={15} /> : <XCircle size={15} />}
-          {toast.msg}
+        <div className="ui-toast-region" aria-live="polite">
+          <div className={`ui-toast ${toast.ok ? 'ui-toast--success' : 'ui-toast--danger'}`} role={toast.ok ? 'status' : 'alert'}>
+            {toast.ok ? <CheckCircle2 size={17} aria-hidden="true" /> : <XCircle size={17} aria-hidden="true" />}
+            <div className="ui-toast-body"><strong>{toast.msg}</strong></div>
+          </div>
+        </div>
+      )}
+
+      {bookings.length > 0 && (
+        <div className="st-checkin-stats">
+          <StatTile label="Booked today" value={bookings.length} icon={<CalendarClock size={15} />} />
+          <StatTile label="Waiting" value={waitingCount} icon={<Users size={15} />} accent={waitingCount > 0} />
+          <StatTile label="Arrived" value={arrivedCount} icon={<UserCheck size={15} />} />
+          <StatTile label="No shows" value={noShowCount} icon={<XCircle size={15} />} />
         </div>
       )}
 
       {bookings.length === 0 && (
-        <Card padding="lg" className="border-dashed">
-          <p className="text-center text-sm text-text-light">
-            No bookings scheduled for today.
-          </p>
-        </Card>
+        <EmptyState icon={<CalendarClock size={20} />} title="No bookings scheduled for today.">
+          New bookings appear here automatically — this roster refreshes in real time.
+        </EmptyState>
       )}
 
       {sortedHours.map((hour) => {
         const slots = groups.get(hour)!;
         return (
-          <section key={hour}>
-            <div className="mb-3 flex items-center gap-3">
-              <Clock size={14} className="text-gold" />
-              <h2 className="font-display text-lg font-semibold uppercase tracking-wide text-gold">
-                {hour}
-              </h2>
-              <span className="text-xs text-text-light">
+          <section key={hour} className="st-slot" aria-label={`${hour} sessions`}>
+            <div className="st-slot-head">
+              <h2 className="st-slot-time">{hour}</h2>
+              <span className="st-slot-meta">
                 {slots.length} session{slots.length !== 1 ? 's' : ''}
               </span>
               {waitlistByHour.get(hour) ? (
-                <span className="flex items-center gap-1 rounded-full border border-amber-600 bg-amber-900/20 px-2 py-0.5 text-[10px] font-semibold text-amber-400">
-                  <Users size={10} />
+                <Badge tone="warning" pill>
+                  <Users size={11} aria-hidden="true" />
                   Waitlist: {waitlistByHour.get(hour)}
-                </span>
+                </Badge>
               ) : null}
             </div>
 
-            <div className="space-y-2">
+            <div className="grid gap-2.5">
               {slots.map((b) => {
                 const isLoading = !!b.pending || correcting === b.id;
                 const canUndo = isWithinUndo(b);
+                const confirmation = confirmations[b.id];
+                const needsInstructor = b.type_category !== 'cage' && !chosen[b.id];
 
                 return (
-                  <Card key={b.id} padding="md">
-                    <div className="flex flex-wrap items-center gap-4">
-                      {/* Avatar */}
-                      <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full border border-border-gold bg-darkest text-gold">
-                        <UserCircle size={24} strokeWidth={1.5} />
+                  <article key={b.id} className="st-checkin-card" data-status={b.status} aria-busy={isLoading || undefined}>
+                    {confirmation && (
+                      <div className={`st-confirm ${confirmation === 'noshow' ? 'st-confirm--noshow' : ''}`} aria-hidden="true">
+                        <span className="st-confirm-badge">
+                          {confirmation === 'noshow' ? <XCircle size={20} /> : <Check size={20} strokeWidth={3} />}
+                          {confirmation === 'noshow' ? 'No show' : 'Checked in'}
+                        </span>
                       </div>
+                    )}
 
-                      {/* Info */}
-                      <div className="flex-1 min-w-[160px]">
-                        <p className="font-display text-base font-semibold text-cream-light">
-                          {kidName(b)}
-                        </p>
-                        <p className="mt-0.5 text-xs text-text-light">
+                    <div className="st-checkin-who">
+                      <Initials name={kidName(b)} size="lg" />
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="st-checkin-name">{kidName(b)}</p>
+                          {statusChip(b.status)}
+                        </div>
+                        <p className="st-checkin-detail">
                           {b.session_type_name ?? 'Session'}
                           {b.cage_number ? ` · Cage ${b.cage_number}` : ''}
-                           {' · Scheduled: '}{coachName(b)}
-                           {' · Actual: '}{[b.actual_coach_first_name,b.actual_coach_last_name].filter(Boolean).join(' ') || 'Not recorded'}
+                          {' · Scheduled: '}<b>{coachName(b)}</b>
+                          {' · Actual: '}<b>{[b.actual_coach_first_name, b.actual_coach_last_name].filter(Boolean).join(' ') || 'Not recorded'}</b>
                         </p>
                       </div>
+                    </div>
 
-                      {/* Status chip */}
-                      <div className="flex-shrink-0">
-                        {statusChip(b.status)}
-                      </div>
-
-                      {/* Actions */}
-                      <div className="flex flex-shrink-0 items-center gap-2">
-                        {b.type_category !== 'cage' && (b.status === 'pending' || b.status === 'confirmed' || (b.status === 'completed' && b.can_correct_instructor)) && (
-                          <select aria-label={`Actual instructor for ${kidName(b)}`} className="rounded border p-2 bg-darkest text-cream-light"
-                            value={chosen[b.id] ?? ''} onChange={e => setChosen(prev => ({...prev, [b.id]: e.target.value}))}>
-                            <option value="">Choose actual instructor</option>
-                            {(instructors[b.location_id] ?? []).map(c => <option key={c.id} value={c.id}>{[c.first_name,c.last_name].filter(Boolean).join(' ')}</option>)}
-                          </select>
-                        )}
-                        {b.status === 'completed' && b.can_correct_instructor && b.type_category !== 'cage' && <button disabled={!chosen[b.id] || chosen[b.id] === b.actual_coach_id || isLoading}
+                    <div className="st-checkin-actions">
+                      {b.type_category !== 'cage' && (b.status === 'pending' || b.status === 'confirmed' || (b.status === 'completed' && b.can_correct_instructor)) && (
+                        <select aria-label={`Actual instructor for ${kidName(b)}`} className="st-field"
+                          value={chosen[b.id] ?? ''} onChange={e => setChosen(prev => ({...prev, [b.id]: e.target.value}))}>
+                          <option value="">Choose actual instructor</option>
+                          {(instructors[b.location_id] ?? []).map(c => <option key={c.id} value={c.id}>{[c.first_name,c.last_name].filter(Boolean).join(' ')}</option>)}
+                        </select>
+                      )}
+                      {b.status === 'completed' && b.can_correct_instructor && b.type_category !== 'cage' && (
+                        <button
+                          type="button"
+                          className="st-touch st-touch--quiet"
+                          aria-busy={correcting === b.id || undefined}
+                          disabled={!chosen[b.id] || chosen[b.id] === b.actual_coach_id || isLoading}
                           onClick={async () => {
                             const reason = window.prompt('Reason for instructor correction');
                             if (!reason?.trim()) return;
@@ -304,48 +339,59 @@ export function CheckInBoard({ initialBookings, waitlistCounts, tenantId }: Prop
                             } catch (error) {
                               showToast(error instanceof Error ? error.message : 'Instructor correction failed.', false);
                             } finally { setCorrecting(null); }
-                          }}>Correct instructor</button>}
-                        {(b.status === 'confirmed' || b.status === 'pending') && (
-                          <>
-                            <button
-                              type="button"
-                               disabled={isLoading || (b.type_category !== 'cage' && !chosen[b.id])}
-                              onClick={() => callRpc('check_in_booking', b.id, 'checkin')}
-                              className="flex items-center gap-1.5 rounded-lg border border-emerald-700 bg-emerald-900/30 px-3 py-1.5 text-xs font-semibold text-emerald-400 transition hover:bg-emerald-800/50 disabled:opacity-50"
-                            >
-                              {b.pending === 'checkin' ? '…' : <><CheckCircle size={13} /> Check In</>}
-                            </button>
-                            <button
-                              type="button"
-                              disabled={isLoading}
-                              onClick={() => callRpc('mark_no_show', b.id, 'noshow')}
-                              className="flex items-center gap-1.5 rounded-lg border border-red-800 bg-red-900/20 px-3 py-1.5 text-xs font-semibold text-red-400 transition hover:bg-red-900/40 disabled:opacity-50"
-                            >
-                              {b.pending === 'noshow' ? '…' : <><XCircle size={13} /> No Show</>}
-                            </button>
-                          </>
-                        )}
-
-                        {b.status === 'completed' && canUndo && (
+                          }}
+                        >
+                          {correcting === b.id ? <Spinner size={14} /> : null}
+                          Correct instructor
+                        </button>
+                      )}
+                      {(b.status === 'confirmed' || b.status === 'pending') && (
+                        <>
+                          <button
+                            type="button"
+                            disabled={isLoading || needsInstructor}
+                            aria-busy={b.pending === 'checkin' || undefined}
+                            title={needsInstructor ? 'Choose the actual instructor first' : undefined}
+                            onClick={() => callRpc('check_in_booking', b.id, 'checkin')}
+                            className="st-touch st-touch--go"
+                          >
+                            {b.pending === 'checkin' ? <Spinner size={16} /> : <CheckCircle size={18} aria-hidden="true" />}
+                            {b.pending === 'checkin' ? 'Checking in…' : 'Check In'}
+                          </button>
                           <button
                             type="button"
                             disabled={isLoading}
-                            onClick={() => callRpc('undo_check_in', b.id, 'undo')}
-                            className="flex items-center gap-1.5 rounded-lg border border-border-gold bg-darkest px-3 py-1.5 text-xs font-semibold text-text-light transition hover:border-gold hover:text-cream-light disabled:opacity-50"
+                            aria-busy={b.pending === 'noshow' || undefined}
+                            onClick={() => callRpc('mark_no_show', b.id, 'noshow')}
+                            className="st-touch st-touch--stop"
                           >
-                            {b.pending === 'undo' ? '…' : <><RotateCcw size={13} /> Undo</>}
+                            {b.pending === 'noshow' ? <Spinner size={16} /> : <XCircle size={18} aria-hidden="true" />}
+                            No Show
                           </button>
-                        )}
+                        </>
+                      )}
 
-                        {b.status === 'completed' && !canUndo && (
-                          <span className="text-xs text-text-light/60 italic">Arrived</span>
-                        )}
-                        {b.status === 'no_show' && (
-                          <span className="text-xs text-text-light/60 italic">No show recorded</span>
-                        )}
-                      </div>
+                      {b.status === 'completed' && canUndo && (
+                        <button
+                          type="button"
+                          disabled={isLoading}
+                          aria-busy={b.pending === 'undo' || undefined}
+                          onClick={() => callRpc('undo_check_in', b.id, 'undo')}
+                          className="st-touch st-touch--quiet"
+                        >
+                          {b.pending === 'undo' ? <Spinner size={16} /> : <RotateCcw size={17} aria-hidden="true" />}
+                          Undo
+                        </button>
+                      )}
+
+                      {b.status === 'completed' && !canUndo && (
+                        <span className="st-checkin-hint">Arrived</span>
+                      )}
+                      {b.status === 'no_show' && (
+                        <span className="st-checkin-hint">No show recorded</span>
+                      )}
                     </div>
-                  </Card>
+                  </article>
                 );
               })}
             </div>

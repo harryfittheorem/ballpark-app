@@ -1,10 +1,11 @@
 'use client';
 
+import { GlassInlineLoading } from '@/components/glass/GlassLoader';
 import { useState, useRef, useCallback, useEffect } from 'react';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
-import { brand, fonts } from '@/lib/ownerBrandTokens';
-import { OButton } from '@/components/owner/ui';
+import { brand, fonts, withAlpha, resolveColor } from '@/lib/ownerBrandTokens';
+import { Notice, OButton } from '@/components/owner/ui';
 import {
   CheckCircle, ChevronLeft, ChevronRight, User, ClipboardList,
   FileText, CreditCard, RotateCcw, UserPlus,
@@ -31,14 +32,13 @@ const SignatureCanvas = dynamic(
   { ssr: false },
 );
 
-// Dynamically import Stripe Elements (requires browser env)
-import { loadStripe } from '@stripe/stripe-js';
-import {
-  Elements,
-  PaymentElement,
-  useStripe,
-  useElements,
-} from '@stripe/react-stripe-js';
+// Stripe Elements and the payment form load only when the payment step opens.
+import type { Stripe } from '@stripe/stripe-js';
+import type { EnrollFormData } from './KioskStripePayment';
+const KioskStripePayment = dynamic(() => import('./KioskStripePayment').then(m => m.KioskStripePayment), {
+  ssr: false,
+  loading: () => <GlassInlineLoading label="Loading secure payment" />,
+});
 
 // ── Types ──────────────────────────────────────────────────────────────────
 
@@ -63,17 +63,7 @@ type Props = {
 
 type Step = 1 | 2 | 3 | 4 | 5; // 5 = confirmation
 
-type FormData = {
-  parentFirstName: string;
-  parentLastName: string;
-  parentEmail: string;
-  parentPhone: string;
-  kidFirstName: string;
-  kidLastName: string;
-  ageGroup: string;
-  planId: string;
-  locationId: string;
-};
+type FormData = EnrollFormData;
 
 // ── Styles ─────────────────────────────────────────────────────────────────
 
@@ -114,7 +104,7 @@ function StepBar({ current }: { current: Step }) {
         return (
           <div key={s.n} style={{ display: 'flex', alignItems: 'center', flex: 1 }}>
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, flex: 1 }}>
-              <div style={{
+              <div className={`gx-kiosk-dot ${active ? 'is-active' : ''}`} style={{
                 width: 40, height: 40, borderRadius: 20,
                 background: done ? brand.success : active ? brand.gold : brand.darker,
                 border: `2px solid ${done ? brand.success : active ? brand.gold : brand.border}`,
@@ -347,7 +337,7 @@ function Step2({
       <p style={{ fontSize: 13, color: brand.textMuted, marginBottom: 24 }}>Select the membership plan for {form.kidFirstName || 'this athlete'}.</p>
 
       {loading && (
-        <div style={{ color: brand.textMuted, fontSize: 13, padding: '20px 0', textAlign: 'center' }}>Loading plans…</div>
+        <div style={{ padding: '20px 0', textAlign: 'center' }}><GlassInlineLoading label="Loading plans…" /></div>
       )}
       {error && (
         <div style={{ color: brand.danger, fontSize: 13, padding: '12px 16px', background: brand.dangerBg, borderRadius: 8, marginBottom: 16 }}>
@@ -375,7 +365,7 @@ function Step2({
               style={{
                 padding: '16px 18px', borderRadius: 10, cursor: 'pointer',
                 border: `2px solid ${selected ? brand.gold : brand.border}`,
-                background: selected ? `${brand.gold}14` : brand.darker,
+                background: selected ? `${withAlpha(brand.gold, '14')}` : brand.darker,
                 transition: 'all 0.15s',
               }}
             >
@@ -500,7 +490,7 @@ function Step3({
         }}>
           <SignatureCanvas
             ref={sigCanvasRef}
-            penColor={brand.gold}
+            penColor={resolveColor(brand.gold)}
             canvasProps={{
               width: 700,
               height: 160,
@@ -525,224 +515,6 @@ function Step3({
           disabled={!hasInk || submitting}
         >
           {submitting ? 'Saving…' : 'I Agree & Sign'}
-        </OButton>
-      </div>
-    </div>
-  );
-}
-
-// ── Step 4 inner: Stripe PaymentElement ───────────────────────────────────
-
-function PaymentForm({
-  form,
-  plans,
-  clientSecret,
-  intentType,
-  connectedAccountId,
-  enrollmentIds,
-  splitDepositCents,
-  splitDueDate,
-  deferredChargeDate,
-  deferredAmountCents,
-  onSuccess,
-  onBack,
-}: {
-  form: FormData;
-  plans: MembershipPlan[];
-  clientSecret: string;
-  intentType: 'setup' | 'payment';
-  connectedAccountId: string | null;
-  enrollmentIds: { familyId: string; kidId: string; membershipId: string } | null;
-  splitDepositCents: number | null;
-  splitDueDate: string | null;
-  deferredChargeDate: string | null;
-  deferredAmountCents: number | null;
-  onSuccess: (deferred?: { chargeDate: string; amountCents: number }) => void;
-  onBack: () => void;
-}) {
-  const stripe = useStripe();
-  const elements = useElements();
-  const [submitting, setSubmitting] = useState(false);
-  const [paymentError, setPaymentError] = useState<string | null>(null);
-
-  const selectedPlan = plans.find(p => p.id === form.planId);
-  const isSplit = splitDepositCents != null && splitDueDate != null;
-  const splitBalance = isSplit && selectedPlan ? selectedPlan.amount_cents - splitDepositCents! : null;
-  const isDeferred = deferredChargeDate != null && deferredAmountCents != null;
-
-  const handleConfirm = async () => {
-    if (!stripe || !elements || !enrollmentIds) return;
-    setSubmitting(true);
-    setPaymentError(null);
-
-    const { error: submitErr } = await elements.submit();
-    if (submitErr) {
-      setPaymentError(submitErr.message ?? 'Payment error');
-      setSubmitting(false);
-      return;
-    }
-
-    // Confirm the intent — EFT uses SetupIntent, OTC uses PaymentIntent
-    let stripeIntentId: string | undefined;
-
-    if (intentType === 'payment') {
-      const { error: confirmErr, paymentIntent } = await stripe.confirmPayment({
-        elements,
-        confirmParams: { return_url: window.location.href },
-        redirect: 'if_required',
-      });
-      if (confirmErr) {
-        setPaymentError(confirmErr.message ?? 'Payment failed');
-        setSubmitting(false);
-        return;
-      }
-      if (!paymentIntent?.id || paymentIntent.status !== 'succeeded') {
-        setPaymentError('Payment did not complete. Please try again.');
-        setSubmitting(false);
-        return;
-      }
-      stripeIntentId = paymentIntent.id;
-    } else {
-      const { error: confirmErr, setupIntent } = await stripe.confirmSetup({
-        elements,
-        confirmParams: { return_url: window.location.href },
-        redirect: 'if_required',
-      });
-      if (confirmErr) {
-        setPaymentError(confirmErr.message ?? 'Payment authorisation failed');
-        setSubmitting(false);
-        return;
-      }
-      if (!setupIntent?.id) {
-        setPaymentError('Payment authorisation incomplete. Please try again.');
-        setSubmitting(false);
-        return;
-      }
-      stripeIntentId = setupIntent.id;
-    }
-
-    // Attach payment method to family + activate membership
-    const attachRes = await fetch('/api/owner/enroll/attach-payment', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        family_id: enrollmentIds.familyId,
-        membership_id: enrollmentIds.membershipId,
-        stripe_intent_id: stripeIntentId,
-        intent_type: intentType,
-        plan_type: selectedPlan?.plan_type ?? 'eft',
-        connected_account_id: connectedAccountId,
-        ...(isSplit ? { split_deposit_cents: splitDepositCents, split_due_date: splitDueDate } : {}),
-        ...(isDeferred ? { deferred_charge_date: deferredChargeDate } : {}),
-      }),
-    });
-
-    const attachData = await attachRes.json().catch(() => ({})) as { ok?: boolean; activated?: boolean; error?: string };
-
-    if (!attachRes.ok) {
-      setPaymentError(attachData.error ?? 'Failed to activate membership. Please contact support.');
-      setSubmitting(false);
-      return;
-    }
-
-    if (!attachData.activated) {
-      setPaymentError('Membership activation did not complete. Please contact support.');
-      setSubmitting(false);
-      return;
-    }
-
-    onSuccess(
-      isDeferred && deferredChargeDate && deferredAmountCents
-        ? { chargeDate: deferredChargeDate, amountCents: deferredAmountCents }
-        : undefined
-    );
-  };
-
-  const chargeAmount = isSplit ? splitDepositCents! : (selectedPlan?.amount_cents ?? 0);
-
-  return (
-    <div>
-      {selectedPlan && (
-        <div style={{
-          background: `${brand.gold}14`, border: `1px solid ${brand.goldDeep}`,
-          borderRadius: 8, padding: '12px 16px', marginBottom: (isSplit || isDeferred) ? 8 : 20,
-          display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-        }}>
-          <div>
-            <div style={{ fontSize: 13, fontWeight: 700, color: brand.gold }}>{selectedPlan.name}</div>
-            <div style={{ fontSize: 11, color: brand.textMuted, marginTop: 2 }}>
-              {isDeferred
-                ? 'Card saved now — charge on future date'
-                : isSplit
-                ? 'Split payment — deposit due today'
-                : selectedPlan.plan_type === 'eft'
-                ? 'Monthly EFT autopay'
-                : 'One-time payment'}
-            </div>
-          </div>
-          <div style={{ fontFamily: fonts.display, fontSize: 20, fontWeight: 700, color: brand.gold }}>
-            {isDeferred ? 'Card only' : `$${(chargeAmount / 100).toFixed(2)}`}
-          </div>
-        </div>
-      )}
-
-      {isDeferred && deferredAmountCents != null && deferredChargeDate && (
-        <div style={{
-          background: brand.surface, border: `1px solid ${brand.goldDeep}`,
-          borderRadius: 8, padding: '10px 16px', marginBottom: 20,
-          display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-        }}>
-          <div style={{ fontSize: 12, color: brand.textMuted }}>
-            Full charge on <strong style={{ color: brand.gold }}>{deferredChargeDate}</strong>
-          </div>
-          <div style={{ fontFamily: fonts.display, fontSize: 16, fontWeight: 700, color: brand.gold }}>
-            ${(deferredAmountCents / 100).toFixed(2)}
-          </div>
-        </div>
-      )}
-
-      {isSplit && splitBalance != null && splitDueDate && (
-        <div style={{
-          background: brand.surface, border: `1px solid ${brand.border}`,
-          borderRadius: 8, padding: '10px 16px', marginBottom: 20,
-          display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-        }}>
-          <div style={{ fontSize: 12, color: brand.textMuted }}>
-            Balance due <strong style={{ color: brand.text }}>{splitDueDate}</strong>
-          </div>
-          <div style={{ fontFamily: fonts.display, fontSize: 16, fontWeight: 700, color: brand.textMuted }}>
-            ${(splitBalance / 100).toFixed(2)}
-          </div>
-        </div>
-      )}
-
-      <div style={{ marginBottom: 20 }}>
-        <PaymentElement options={{ layout: 'tabs' }} />
-      </div>
-
-      {paymentError && (
-        <div style={{ padding: '10px 14px', background: brand.dangerBg, borderRadius: 8, color: brand.danger, fontSize: 13, marginBottom: 16 }}>
-          {paymentError}
-        </div>
-      )}
-
-      <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-        <OButton variant="secondary" icon={ChevronLeft} onClick={onBack} disabled={submitting}>Back</OButton>
-        <OButton
-          variant="gold"
-          icon={CreditCard}
-          onClick={handleConfirm}
-          disabled={!stripe || !elements || submitting || !enrollmentIds}
-        >
-          {submitting
-            ? 'Processing…'
-            : isDeferred
-            ? 'Save Card & Schedule Charge'
-            : selectedPlan?.plan_type === 'eft'
-            ? 'Authorize & Activate'
-            : isSplit
-            ? `Pay $${(chargeAmount / 100).toFixed(2)} Deposit`
-            : 'Pay & Activate'}
         </OButton>
       </div>
     </div>
@@ -783,7 +555,7 @@ function Step4({
 
   // ── Stripe state (loaded after config is confirmed) ───────────────────────
   const [phase, setPhase] = useState<'configure' | 'payment'>(isOtc ? 'configure' : 'payment');
-  const [stripePromise, setStripePromise] = useState<ReturnType<typeof loadStripe> | null>(null);
+  const [stripePromise, setStripePromise] = useState<Promise<Stripe | null> | null>(null);
   const [clientSecret, setClientSecret] = useState<string | null>(null);
   const [intentType, setIntentType] = useState<'setup' | 'payment'>('setup');
   const [connectedAccountId, setConnectedAccountId] = useState<string | null>(null);
@@ -870,7 +642,7 @@ function Step4({
       const stripeOpts = data.connected_account_id
         ? { stripeAccount: data.connected_account_id }
         : undefined;
-      setStripePromise(loadStripe(stripePublishableKey, stripeOpts));
+      setStripePromise(import('@stripe/stripe-js').then(m => m.loadStripe(stripePublishableKey, stripeOpts)));
       setPhase('payment');
       setLoading(false);
     } catch (e) {
@@ -970,7 +742,7 @@ function Step4({
 
         {/* Plan summary */}
         <div style={{
-          background: `${brand.gold}14`, border: `1px solid ${brand.goldDeep}`,
+          background: `${withAlpha(brand.gold, '14')}`, border: `1px solid ${brand.goldDeep}`,
           borderRadius: 8, padding: '12px 16px', marginBottom: 24,
           display: 'flex', justifyContent: 'space-between', alignItems: 'center',
         }}>
@@ -1033,7 +805,7 @@ function Step4({
               </div>
               {deferDateInput && (
                 <div style={{
-                  marginTop: 12, padding: '10px 14px', background: `${brand.gold}14`,
+                  marginTop: 12, padding: '10px 14px', background: `${withAlpha(brand.gold, '14')}`,
                   borderRadius: 8, display: 'flex', justifyContent: 'space-between', alignItems: 'center',
                   border: `1px solid ${brand.goldDeep}`,
                 }}>
@@ -1193,24 +965,19 @@ function Step4({
   return (
     <div>
       <h2 style={{ fontFamily: fonts.display, fontSize: 22, fontWeight: 700, color: brand.text, marginBottom: 16 }}>Payment</h2>
-      <Elements
+      <KioskStripePayment
         stripe={stripePromise}
-        options={{
-          clientSecret,
-          appearance: {
-            theme: 'night',
-            variables: {
-              colorPrimary: brand.gold,
-              colorBackground: brand.darker,
-              colorText: brand.text,
-              colorDanger: brand.danger,
-              borderRadius: '8px',
-              fontFamily: fonts.body,
-            },
+        appearance={{
+          theme: 'night',
+          variables: {
+            colorPrimary: brand.gold,
+            colorBackground: brand.darker,
+            colorText: brand.text,
+            colorDanger: brand.danger,
+            borderRadius: '8px',
+            fontFamily: fonts.body,
           },
         }}
-      >
-        <PaymentForm
           form={form}
           plans={plans}
           clientSecret={clientSecret}
@@ -1227,7 +994,6 @@ function Step4({
             else onBack();
           }}
         />
-      </Elements>
     </div>
   );
 }
@@ -1272,7 +1038,7 @@ function ConfirmationScreen({
         <div style={{
           margin: '20px auto 20px',
           maxWidth: 400,
-          background: `${brand.gold}14`,
+          background: `${withAlpha(brand.gold, '14')}`,
           border: `1px solid ${brand.goldDeep}`,
           borderRadius: 10,
           padding: '16px 20px',
@@ -1420,55 +1186,28 @@ export function EnrollContent({ waiver, stripePublishableKey, locations }: Props
   };
 
   return (
-    <div style={{
-      minHeight: '100vh', background: brand.darkest,
-      display: 'flex', flexDirection: 'column',
-    }}>
+    <div className="gx-kiosk">
       {/* Top bar */}
-      <div style={{
-        display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-        padding: '16px 32px', borderBottom: `1px solid ${brand.border}`,
-        background: brand.darker,
-      }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          <button
-            onClick={() => router.push('/owner/members')}
-            style={{ background: 'none', border: 'none', color: brand.textMuted, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, padding: 0 }}
-          >
-            <ChevronLeft size={16} /> Members
-          </button>
-        </div>
-        <div style={{ fontFamily: fonts.display, fontSize: 16, fontWeight: 700, color: brand.gold, letterSpacing: 1 }}>
-          ENROLL NEW MEMBER
-        </div>
+      <div className="gx-kiosk-bar">
+        <button type="button" className="gx-kiosk-back" onClick={() => router.push('/owner/members')}>
+          <ChevronLeft size={16} /> Members
+        </button>
+        <div className="gx-kiosk-title">ENROLL NEW MEMBER</div>
         <div style={{ width: 80 }} />
       </div>
 
       {/* Content */}
-      <div style={{ flex: 1, display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '40px 24px' }}>
-        <div style={{
-          width: '100%', maxWidth: 760,
-          background: brand.surface,
-          border: `1px solid ${brand.border}`,
-          borderRadius: 14,
-          padding: '36px 40px',
-          boxShadow: '0 8px 32px rgba(0,0,0,0.3)',
-        }}>
+      <div className="gx-kiosk-body">
+        <div className="gx-kiosk-card">
           {/* Step bar — only show during steps 1-4 */}
           {step < 5 && <StepBar current={step} />}
 
           {/* Submit error from step 3 (enrollment API) */}
           {submitError && step === 4 && (
-            <div style={{
-              padding: '12px 16px', background: brand.dangerBg, borderRadius: 8,
-              color: brand.danger, fontSize: 13, marginBottom: 20,
-              display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-            }}>
-              <span>{submitError}</span>
-              <button onClick={() => setSubmitError(null)} style={{ background: 'none', border: 'none', color: brand.danger, cursor: 'pointer', fontSize: 16, padding: 0, marginLeft: 12 }}>×</button>
-            </div>
+            <Notice tone="danger" onDismiss={() => setSubmitError(null)}>{submitError}</Notice>
           )}
 
+          <div key={step} className="gx-kiosk-step">
           {step === 1 && (
             <Step1 form={form} setForm={setForm} onNext={handleStep1Next} locations={locations} />
           )}
@@ -1480,10 +1219,7 @@ export function EnrollContent({ waiver, stripePublishableKey, locations }: Props
           {step === 3 && (
             <>
               {submitError && (
-                <div style={{ padding: '12px 16px', background: brand.dangerBg, borderRadius: 8, color: brand.danger, fontSize: 13, marginBottom: 20 }}>
-                  {submitError}
-                  <button onClick={() => setSubmitError(null)} style={{ background: 'none', border: 'none', color: brand.danger, cursor: 'pointer', fontSize: 16, padding: 0, marginLeft: 12 }}>×</button>
-                </div>
+                <Notice tone="danger" onDismiss={() => setSubmitError(null)}>{submitError}</Notice>
               )}
               <Step3
                 waiver={waiver}
@@ -1492,7 +1228,8 @@ export function EnrollContent({ waiver, stripePublishableKey, locations }: Props
                 onBack={() => setStep(2)}
               />
               {submitting && (
-                <div style={{ textAlign: 'center', color: brand.textMuted, fontSize: 13, marginTop: 16 }}>
+                <div role="status" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, color: brand.textMuted, fontSize: 13, marginTop: 16 }}>
+                  <span className="gx-spinner" style={{ width: 14, height: 14 }} aria-hidden="true" />
                   Creating account and uploading signature…
                 </div>
               )}
@@ -1520,6 +1257,7 @@ export function EnrollContent({ waiver, stripePublishableKey, locations }: Props
               onViewMember={handleViewMember}
             />
           )}
+          </div>
         </div>
       </div>
     </div>

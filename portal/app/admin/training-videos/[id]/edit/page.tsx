@@ -6,9 +6,8 @@
  * edits metadata + playback id, preserving view_count, created_at,
  * featured, and published_at.
  */
-import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Card } from "@/components/ui/Card";
+import { Notice, StaffPage, StaffPageHeader } from "@/components/staff/StaffUI";
 import { createClient } from "@/lib/supabase/server";
 import { TrainingVideoForm } from "../../new/TrainingVideoForm";
 
@@ -50,23 +49,15 @@ export default async function EditTrainingVideoPage({
   const row = data as Row;
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="font-display text-4xl font-semibold uppercase tracking-wide text-cream-light">
-          Edit training video
-        </h1>
-        <p className="mt-1 text-sm text-text-light">
-          Update title, description, category, level, coach, duration, or
-          playback id. Publish status and featured flag are managed from
-          the catalog list.
-        </p>
-      </div>
+    <StaffPage>
+      <StaffPageHeader
+        back={{ href: "/admin/training-videos", label: "Back to catalog" }}
+        eyebrow={row.title}
+        title="Edit training video"
+        description="Update title, description, category, level, coach, duration, or playback id. Publish status and featured flag are managed from the catalog list."
+      />
 
-      {sp.error ? (
-        <Card padding="md" className="border-danger/40 bg-danger-bg">
-          <p className="text-sm text-danger">{sp.error}</p>
-        </Card>
-      ) : null}
+      {sp.error ? <Notice tone="danger">{sp.error}</Notice> : null}
 
       <TrainingVideoForm
         mode="edit"
@@ -83,13 +74,6 @@ export default async function EditTrainingVideoPage({
           publishNow: row.published_at !== null,
         }}
       />
-
-      <Link
-        href="/admin/training-videos"
-        className="inline-block text-sm text-text-light hover:text-gold"
-      >
-        ← Back to catalog
-      </Link>
-    </div>
+    </StaffPage>
   );
 }

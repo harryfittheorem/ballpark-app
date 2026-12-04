@@ -14,3 +14,9 @@ Bundle portal fonts locally rather than fetching them during production builds.
 **Why:** Google Fonts responses caused a Next.js font-loader compilation failure during publishing, independently of application code or runtime health.
 
 **How to apply:** Preserve the current font families and required weights using bundled, licensed assets. Do not reintroduce build-time Google Fonts downloads.
+
+Do not run the standalone TypeScript check at the same time as restarting the development workflow.
+
+**Why:** Next.js replaces generated route types during startup. A concurrent check can report a missing generated route file even when the source and subsequent check are valid.
+
+**How to apply:** Wait for the restarted development server to be ready, then run the check. If this race occurs, rerun once after startup rather than editing application code or deleting generated output.

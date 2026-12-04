@@ -2,10 +2,11 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { brand, fonts } from '@/lib/ownerBrandTokens';
+import { OCard, PageHeader, OButton, SectionHeader, FlashToast } from '@/components/owner/ui';
 import { LocationAdAccountPanel } from '@/components/marketing/AdAccountSettings';
-import { OCard, PageHeader, OButton } from '@/components/owner/ui';
 import { createClient } from '@/lib/supabase/client';
 import { Bell, MapPin, UserPlus } from 'lucide-react';
+import { GlassInlineLoading } from '@/components/glass/GlassLoader';
 
 // Nav sections that can be toggled per preset.
 const CONFIGURABLE_SECTIONS = [
@@ -85,10 +86,10 @@ function StaffAccessPanel() {
         </div>
 
         {loading ? (
-          <div style={{ fontSize: 12, color: brand.textMuted }}>Loading…</div>
+          <GlassInlineLoading />
         ) : (
-          <div style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
+          <div className="portal-table-scroll gx-table-wrap gx-table-wrap--bare">
+            <table className="gx-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
               <thead>
                 <tr style={{ borderBottom: `2px solid ${brand.border}` }}>
                   <th style={{ textAlign: 'left', padding: '8px 12px', color: brand.textMuted, fontWeight: 700, letterSpacing: 0.6, fontSize: 10, textTransform: 'uppercase' }}>Section</th>
@@ -197,7 +198,7 @@ function NotificationSettingsPanel() {
         <div style={{ fontSize: 12, color: brand.textMuted, marginBottom: 20 }}>
           Configure which alerts and digests are active for this location. Alert delivery happens via the Today checklist and GM email notifications.
         </div>
-        {loading ? <div style={{ fontSize: 12, color: brand.textMuted }}>Loading…</div> : (
+        {loading ? <GlassInlineLoading /> : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
             {ALERT_DEFINITIONS.map((alert, i) => (
               <div key={alert.key} style={{
@@ -299,7 +300,7 @@ function LocationSettingsPanel() {
         <div style={{ fontSize: 12, color: brand.textMuted, marginBottom: 20 }}>
           Displayed in the app, receipts, and email footers. Address changes take effect immediately.
         </div>
-        {loading ? <div style={{ fontSize: 12, color: brand.textMuted }}>Loading…</div> : loc ? (
+        {loading ? <GlassInlineLoading /> : loc ? (
           <>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, marginBottom: 16 }}>
               <div>
@@ -599,7 +600,7 @@ export function SettingsContent() {
             </div>
 
             {loading ? (
-              <div style={{ fontSize: 12, color: brand.textMuted }}>Loading…</div>
+              <GlassInlineLoading />
             ) : (
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 20 }}>
                 <FieldGroup
@@ -681,28 +682,7 @@ export function SettingsContent() {
         </OCard>
       </div>
 
-      {/* Toast */}
-      {toast && (
-        <div
-          style={{
-            position: 'fixed',
-            bottom: 24,
-            right: 24,
-            zIndex: 500,
-            background: toast.kind === 'success' ? brand.dark : brand.dangerBg,
-            color: toast.kind === 'success' ? brand.gold : brand.danger,
-            padding: '12px 20px',
-            borderRadius: 8,
-            boxShadow: '0 4px 16px rgba(0,0,0,0.24)',
-            fontSize: 13,
-            fontWeight: 600,
-            border: `1px solid ${toast.kind === 'success' ? brand.border : brand.danger}`,
-            maxWidth: 380,
-          }}
-        >
-          {toast.msg}
-        </div>
-      )}
+      <FlashToast message={toast?.msg ?? null} tone={toast?.kind === 'success' ? 'success' : toast ? 'danger' : undefined} />
     </div>
   );
 }

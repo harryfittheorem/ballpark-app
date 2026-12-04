@@ -86,3 +86,38 @@
   .clubhouse-crm .crm-blocked-list { grid-template-columns: 1fr; }
   .clubhouse-crm .crm-connection-actions > button { flex: 1 1 100%; }
 }
+
+
+/* Approved interface: the colours above follow the portal theme tokens.
+   Scoped to the integrated root so the legacy CRM palette is unchanged. */
+.clubhouse-crm.crm-integrated .crm-connection-panel {
+  background: linear-gradient(135deg, rgb(var(--ui-gold-rgb) / 0.055), transparent 45%), var(--crm-panel);
+}
+.clubhouse-crm.crm-integrated .crm-connection-section {
+  border: 1px solid rgb(var(--ui-gold-rgb) / 0.13);
+  background: rgb(var(--ui-canvas-rgb) / 0.2);
+}
+.clubhouse-crm.crm-integrated .crm-connection-form input,
+.clubhouse-crm.crm-integrated .crm-connection-form select,
+.clubhouse-crm.crm-integrated .crm-connection-form textarea,
+.clubhouse-crm.crm-integrated .crm-readonly {
+  border: 1px solid rgb(var(--ui-gold-rgb) / 0.22);
+  background: var(--ui-canvas);
+}
+.clubhouse-crm.crm-integrated .crm-connection-form input:focus,
+.clubhouse-crm.crm-integrated .crm-connection-form select:focus,
+.clubhouse-crm.crm-integrated .crm-connection-form textarea:focus,
+.clubhouse-crm.crm-integrated .crm-readonly:focus { outline: 2px solid rgb(var(--ui-gold-rgb) / 0.72); }
+.clubhouse-crm.crm-integrated .crm-readonly { color: var(--ui-accent); }
+.clubhouse-crm.crm-integrated .crm-connection-form input::placeholder,
+.clubhouse-crm.crm-integrated .crm-connection-form textarea::placeholder { color: var(--ui-text-3); }
+.clubhouse-crm.crm-integrated .crm-connection-note {
+  border: 1px solid rgb(var(--ui-gold-rgb) / 0.18);
+  color: var(--ui-accent);
+  background: rgb(var(--ui-gold-rgb) / 0.045);
+}
+.clubhouse-crm.crm-integrated .crm-connection-note.warning { border-color: color-mix(in srgb, var(--ui-warning) 45%, transparent); color: var(--ui-warning); background: color-mix(in srgb, var(--ui-warning) 8%, transparent); }
+.clubhouse-crm.crm-integrated .crm-connection-checks input { accent-color: var(--ui-accent); }
+.clubhouse-crm.crm-integrated .crm-number-preview article { border: 1px solid rgb(var(--ui-gold-rgb) / 0.12); background: rgb(var(--ui-gold-rgb) / 0.014); }
+.clubhouse-crm.crm-integrated .crm-blocked-row { border: 1px solid rgb(var(--ui-gold-rgb) / 0.12); }
+.clubhouse-crm.crm-integrated .crm-connection-status { background: rgb(var(--ui-gold-rgb) / 0.09); }

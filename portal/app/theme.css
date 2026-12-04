@@ -1,0 +1,301 @@
+/*
+ * Clubhouse portal design tokens — the single source of every colour, surface,
+ * border, glow, radius, shadow and motion value on the web portal.
+ *
+ * Themes are chosen by the `data-theme` attribute on <html> (set on the server
+ * from the `portal-theme` cookie, so the first paint is already correct):
+ *   dark   — default; the approved Gold Glass smoked-champagne look
+ *   light  — frosted ivory translation of the same material
+ *   system — follows the operating system setting via prefers-color-scheme
+ *
+ * Any element can also carry data-theme="dark|light" to scope a theme to a
+ * subtree (used by the internal style guide to show both themes side by side).
+ *
+ * The light token block appears twice (explicit light + system/light media
+ * query). tests/theme-tokens.test.cjs keeps both copies identical and checks
+ * text contrast in both themes.
+ */
+
+/* ── Shared, theme-independent tokens ────────────────────────────────────── */
+:root {
+  --ui-radius-xs: 5px;
+  --ui-radius-input: 9px;
+  --ui-radius-button: 9px;
+  --ui-radius-inset: 9px;
+  --ui-radius-card: 14px;
+  --ui-radius-panel: 16px;
+  --ui-radius-shell: 24px;
+  --ui-radius-pill: 999px;
+
+  --ui-blur: 22px;
+  --ui-blur-strong: 28px;
+  --ui-blur-overlay: 9px;
+
+  /* Hover and press feedback always land within 100ms. */
+  --ui-dur-instant: 80ms;
+  --ui-dur-fast: 100ms;
+  --ui-dur-base: 220ms;
+  --ui-dur-slow: 420ms;
+  --ui-dur-entry: 480ms;
+  --ui-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ui-ease-entry: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --ui-ease-ball: cubic-bezier(0.55, 0.15, 0.45, 0.85);
+
+  /* Call-to-action champagne is identical in both themes. */
+  --ui-cta-from: #f1e5ad;
+  --ui-cta-to: #cdb778;
+  --ui-cta-hover-from: #f6ecc0;
+  --ui-cta-hover-to: #d7c286;
+  --ui-cta-text: #2b2416;
+
+  /* Paper-ink text used by legacy white form cards; not themed on purpose. */
+  --ui-ink: #1a1a1a;
+}
+
+/* ── Dark (default) ──────────────────────────────────────────────────────── */
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  --ui-canvas: #0f0e0e;
+  --ui-surface-1: #1c1b1a;
+  --ui-surface-2: #2d2b2a;
+  --ui-surface-3: #3a3836;
+  --ui-solid: #1a1917;
+  --ui-glass: rgba(28, 27, 26, 0.72);
+  --ui-raised: rgba(241, 229, 173, 0.06);
+  --ui-raised-strong: rgba(65, 59, 46, 0.66);
+  --ui-scrim: rgba(0, 0, 0, 0.6);
+
+  --ui-text: #faf6e8;
+  --ui-text-bright: #fdfbf2;
+  --ui-text-2: #a8a3a0;
+  --ui-text-3: #9b9590;
+  --ui-text-4: #6b6560;
+
+  --ui-accent: #f1e5ad;
+  --ui-accent-bright: #e8d89a;
+  --ui-accent-deep: #b8a268;
+  --ui-accent-hover: #d9c88f;
+  --ui-on-accent: #0f0e0e;
+
+  --ui-border: #3a3836;
+  --ui-border-strong: #4a4846;
+  --ui-border-paper: #e8e3d5;
+  --ui-line: rgba(241, 229, 173, 0.12);
+  --ui-line-gold: rgba(241, 229, 173, 0.2);
+  --ui-line-gold-strong: rgba(241, 229, 173, 0.35);
+  --ui-edge: rgba(217, 194, 137, 0.3);
+
+  --ui-success: #a8c67f;
+  --ui-success-bg: rgba(168, 198, 127, 0.12);
+  --ui-warning: #e8a747;
+  --ui-warning-bg: rgba(232, 167, 71, 0.12);
+  --ui-danger: #c86b5c;
+  --ui-danger-bg: rgba(200, 107, 92, 0.12);
+  --ui-danger-text: #efac98;
+  --ui-info: #7ba8c4;
+  --ui-info-bg: rgba(123, 168, 196, 0.12);
+
+  --ui-focus: #f1e5ad;
+  --ui-selection: rgba(241, 229, 173, 0.25);
+  --ui-selection-text: #fdfbf2;
+  --ui-scrollbar-thumb: #5a5549;
+  --ui-scrollbar-track: #1c1b1a;
+
+  /* Space-separated channels for translucent washes: rgb(var(--ui-gold-rgb) / 0.06) */
+  --ui-gold-rgb: 241 229 173;
+  --ui-gold-deep-rgb: 184 162 104;
+  --ui-canvas-rgb: 15 14 14;
+  --ui-surface-rgb: 28 27 26;
+  --ui-raised-rgb: 65 59 46;
+  --ui-shadow-rgb: 0 0 0;
+
+  --ui-glow: 0 0 18px rgba(241, 229, 173, 0.18);
+  --ui-glow-strong: 0 0 14px rgba(241, 229, 173, 0.35);
+  --ui-shadow-card: 0 1px 0 0 rgba(241, 229, 173, 0.04) inset, 0 8px 24px -12px rgba(0, 0, 0, 0.55), 0 2px 6px -2px rgba(0, 0, 0, 0.4);
+  --ui-shadow-card-lg: 0 1px 0 0 rgba(241, 229, 173, 0.05) inset, 0 24px 48px -16px rgba(0, 0, 0, 0.6), 0 4px 12px -4px rgba(0, 0, 0, 0.45);
+  --ui-shadow-glass: inset 0 1px 0 rgba(241, 229, 173, 0.07), 0 12px 30px -22px rgba(8, 7, 4, 0.6);
+  --ui-shadow-pop: 0 35px 100px -25px rgba(8, 7, 5, 0.6), inset 0 1px rgba(241, 229, 173, 0.13);
+  --ui-wash: linear-gradient(130deg, rgba(241, 229, 173, 0.055), transparent 60%);
+}
+
+/* ── Light: explicit choice ──────────────────────────────────────────────── */
+[data-theme="light"] {
+  color-scheme: light;
+  /* light-tokens:start */
+  --ui-canvas: #eee8d9;
+  --ui-surface-1: #f8f4e9;
+  --ui-surface-2: #f1eadb;
+  --ui-surface-3: #e4d9be;
+  --ui-solid: #f6f1e4;
+  --ui-glass: rgba(253, 250, 239, 0.72);
+  --ui-raised: rgba(113, 88, 30, 0.06);
+  --ui-raised-strong: rgba(233, 222, 195, 0.76);
+  --ui-scrim: rgba(48, 44, 36, 0.38);
+  --ui-text: #302c24;
+  --ui-text-bright: #1f1c16;
+  --ui-text-2: #5f5645;
+  --ui-text-3: #665c4a;
+  --ui-text-4: #8a806b;
+  --ui-accent: #71581e;
+  --ui-accent-bright: #634c17;
+  --ui-accent-deep: #7a6129;
+  --ui-accent-hover: #5c4715;
+  --ui-on-accent: #fdfbf2;
+  --ui-border: #d9cdb0;
+  --ui-border-strong: #c8b98f;
+  --ui-border-paper: #e0d6bf;
+  --ui-line: rgba(114, 89, 31, 0.16);
+  --ui-line-gold: rgba(114, 89, 31, 0.22);
+  --ui-line-gold-strong: rgba(114, 89, 31, 0.38);
+  --ui-edge: rgba(113, 88, 30, 0.35);
+  --ui-success: #46602b;
+  --ui-success-bg: rgba(70, 96, 43, 0.1);
+  --ui-warning: #805a17;
+  --ui-warning-bg: rgba(128, 90, 23, 0.1);
+  --ui-danger: #9b3d2b;
+  --ui-danger-bg: rgba(155, 61, 43, 0.09);
+  --ui-danger-text: #9b3d2b;
+  --ui-info: #2f5d78;
+  --ui-info-bg: rgba(47, 93, 120, 0.1);
+  --ui-focus: #80621b;
+  --ui-selection: rgba(113, 88, 30, 0.2);
+  --ui-selection-text: #1f1c16;
+  --ui-scrollbar-thumb: #c4b48f;
+  --ui-scrollbar-track: #ebe3d0;
+  --ui-gold-rgb: 113 88 30;
+  --ui-gold-deep-rgb: 140 113 53;
+  --ui-canvas-rgb: 238 232 217;
+  --ui-surface-rgb: 253 250 239;
+  --ui-raised-rgb: 233 222 195;
+  --ui-shadow-rgb: 92 72 30;
+  --ui-glow: 0 0 18px rgba(113, 88, 30, 0.12);
+  --ui-glow-strong: 0 0 12px rgba(113, 88, 30, 0.22);
+  --ui-shadow-card: 0 1px 0 0 rgba(255, 255, 255, 0.6) inset, 0 8px 24px -14px rgba(92, 72, 30, 0.28), 0 2px 6px -2px rgba(92, 72, 30, 0.14);
+  --ui-shadow-card-lg: 0 1px 0 0 rgba(255, 255, 255, 0.7) inset, 0 24px 48px -18px rgba(92, 72, 30, 0.3), 0 4px 12px -4px rgba(92, 72, 30, 0.16);
+  --ui-shadow-glass: inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 12px 30px -22px rgba(92, 72, 30, 0.35);
+  --ui-shadow-pop: 0 35px 100px -25px rgba(92, 72, 30, 0.4), inset 0 1px rgba(255, 255, 255, 0.6);
+  --ui-wash: linear-gradient(130deg, rgba(113, 88, 30, 0.05), transparent 60%);
+  /* light-tokens:end */
+}
+
+/* ── Light: follow the operating system ──────────────────────────────────── */
+@media (prefers-color-scheme: light) {
+  [data-theme="system"] {
+    color-scheme: light;
+    /* light-tokens:start */
+    --ui-canvas: #eee8d9;
+    --ui-surface-1: #f8f4e9;
+    --ui-surface-2: #f1eadb;
+    --ui-surface-3: #e4d9be;
+    --ui-solid: #f6f1e4;
+    --ui-glass: rgba(253, 250, 239, 0.72);
+    --ui-raised: rgba(113, 88, 30, 0.06);
+    --ui-raised-strong: rgba(233, 222, 195, 0.76);
+    --ui-scrim: rgba(48, 44, 36, 0.38);
+    --ui-text: #302c24;
+    --ui-text-bright: #1f1c16;
+    --ui-text-2: #5f5645;
+    --ui-text-3: #665c4a;
+    --ui-text-4: #8a806b;
+    --ui-accent: #71581e;
+    --ui-accent-bright: #634c17;
+    --ui-accent-deep: #7a6129;
+    --ui-accent-hover: #5c4715;
+    --ui-on-accent: #fdfbf2;
+    --ui-border: #d9cdb0;
+    --ui-border-strong: #c8b98f;
+    --ui-border-paper: #e0d6bf;
+    --ui-line: rgba(114, 89, 31, 0.16);
+    --ui-line-gold: rgba(114, 89, 31, 0.22);
+    --ui-line-gold-strong: rgba(114, 89, 31, 0.38);
+    --ui-edge: rgba(113, 88, 30, 0.35);
+    --ui-success: #46602b;
+    --ui-success-bg: rgba(70, 96, 43, 0.1);
+    --ui-warning: #805a17;
+    --ui-warning-bg: rgba(128, 90, 23, 0.1);
+    --ui-danger: #9b3d2b;
+    --ui-danger-bg: rgba(155, 61, 43, 0.09);
+    --ui-danger-text: #9b3d2b;
+    --ui-info: #2f5d78;
+    --ui-info-bg: rgba(47, 93, 120, 0.1);
+    --ui-focus: #80621b;
+    --ui-selection: rgba(113, 88, 30, 0.2);
+    --ui-selection-text: #1f1c16;
+    --ui-scrollbar-thumb: #c4b48f;
+    --ui-scrollbar-track: #ebe3d0;
+    --ui-gold-rgb: 113 88 30;
+    --ui-gold-deep-rgb: 140 113 53;
+    --ui-canvas-rgb: 238 232 217;
+    --ui-surface-rgb: 253 250 239;
+    --ui-raised-rgb: 233 222 195;
+    --ui-shadow-rgb: 92 72 30;
+    --ui-glow: 0 0 18px rgba(113, 88, 30, 0.12);
+    --ui-glow-strong: 0 0 12px rgba(113, 88, 30, 0.22);
+    --ui-shadow-card: 0 1px 0 0 rgba(255, 255, 255, 0.6) inset, 0 8px 24px -14px rgba(92, 72, 30, 0.28), 0 2px 6px -2px rgba(92, 72, 30, 0.14);
+    --ui-shadow-card-lg: 0 1px 0 0 rgba(255, 255, 255, 0.7) inset, 0 24px 48px -18px rgba(92, 72, 30, 0.3), 0 4px 12px -4px rgba(92, 72, 30, 0.16);
+    --ui-shadow-glass: inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 12px 30px -22px rgba(92, 72, 30, 0.35);
+    --ui-shadow-pop: 0 35px 100px -25px rgba(92, 72, 30, 0.4), inset 0 1px rgba(255, 255, 255, 0.6);
+    --ui-wash: linear-gradient(130deg, rgba(113, 88, 30, 0.05), transparent 60%);
+    /* light-tokens:end */
+  }
+}
+
+/*
+ * Legacy aliases. Older CSS (glass, training, CRM) and Tailwind utilities use
+ * these names. They are re-declared on every theme root so a scoped
+ * data-theme subtree recomputes them from its own --ui-* values.
+ */
+:root,
+[data-theme] {
+  --color-dark: var(--ui-surface-2);
+  --color-darker: var(--ui-surface-1);
+  --color-darkest: var(--ui-canvas);
+  --color-gold: var(--ui-accent);
+  --color-gold-bright: var(--ui-accent-bright);
+  --color-gold-deep: var(--ui-accent-deep);
+  --color-gold-hover: var(--ui-accent-hover);
+  --color-cream: var(--ui-text);
+  --color-cream-light: var(--ui-text-bright);
+  --color-text: var(--ui-ink);
+  --color-text-on-dark: var(--ui-text);
+  --color-text-muted: var(--ui-text-4);
+  --color-text-light: var(--ui-text-3);
+  --color-border-base: var(--ui-border);
+  --color-border-light: var(--ui-border-paper);
+  --color-border-gold: var(--ui-line-gold);
+  --color-border-gold-strong: var(--ui-line-gold-strong);
+  --color-success: var(--ui-success);
+  --color-success-bg: var(--ui-success-bg);
+  --color-warning: var(--ui-warning);
+  --color-warning-bg: var(--ui-warning-bg);
+  --color-danger: var(--ui-danger);
+  --color-danger-bg: var(--ui-danger-bg);
+  --color-info: var(--ui-info);
+  --color-info-bg: var(--ui-info-bg);
+
+  /* Gold Glass shell variables */
+  --gx-ink: var(--ui-canvas);
+  --gx-surface: var(--ui-glass);
+  --gx-solid: var(--ui-solid);
+  --gx-raised: var(--ui-raised);
+  --gx-line: var(--ui-line);
+  --gx-edge: var(--ui-edge);
+  --gx-gold: var(--ui-accent);
+  --gx-gold-mid: var(--ui-accent-bright);
+  --gx-gold-deep: var(--ui-accent-deep);
+  --gx-text: var(--ui-text);
+  --gx-muted: var(--ui-text-2);
+  --gx-success: var(--ui-success);
+  --gx-danger: var(--ui-danger);
+  --gx-warning: var(--ui-warning);
+  --gx-radius-lg: var(--ui-radius-shell);
+  --gx-radius-md: var(--ui-radius-card);
+  --gx-radius-sm: var(--ui-radius-inset);
+  --gx-blur: var(--ui-blur);
+  --gx-ease: var(--ui-ease);
+  --gx-fast: var(--ui-dur-fast);
+  --gx-base: var(--ui-dur-base);
+  --gx-slow: var(--ui-dur-slow);
+}

@@ -1,7 +1,8 @@
 'use client';
 
+import { HQPageHeader } from '@/components/hq/HQPageHeader';
 import { useState, type ElementType } from 'react';
-import { brand, fonts } from '@/lib/ownerBrandTokens';
+import { brand, fonts, withAlpha } from '@/lib/ownerBrandTokens';
 import { Activity, AlertCircle, Users, TrendingUp, Clock } from 'lucide-react';
 
 type RoleFilter = 'All' | 'Owner' | 'GM' | 'Instructor';
@@ -43,10 +44,10 @@ function scoreColor(score: number) {
 }
 
 function statusLabel(daysInactive: number): { label: string; bg: string; color: string } {
-  if (daysInactive <= 7)  return { label: 'Active',   bg: '#dcfce7', color: '#166534' };
-  if (daysInactive <= 14) return { label: 'Warning',  bg: '#fef9c3', color: '#854d0e' };
-  if (daysInactive <= 21) return { label: 'At Risk',  bg: '#ffedd5', color: '#9a3412' };
-  return                         { label: 'Inactive', bg: '#fee2e2', color: '#991b1b' };
+  if (daysInactive <= 7)  return { label: 'Active',   bg: brand.successBg, color: brand.success };
+  if (daysInactive <= 14) return { label: 'Warning',  bg: brand.warningBg, color: brand.warning };
+  if (daysInactive <= 21) return { label: 'At Risk',  bg: withAlpha(brand.warning, '30'), color: brand.warning };
+  return                         { label: 'Inactive', bg: brand.dangerBg, color: 'var(--ui-danger-text)' };
 }
 
 export function HQEngagementContent() {
@@ -67,14 +68,7 @@ export function HQEngagementContent() {
   return (
     <div style={{ padding: 28, maxWidth: 1200 }}>
       {/* Header */}
-      <div style={{ marginBottom: 24 }}>
-        <h1 style={{ fontFamily: fonts.display, fontSize: 26, fontWeight: 800, color: brand.text, margin: '0 0 4px' }}>
-          App Engagement
-        </h1>
-        <p style={{ color: brand.textMuted, fontSize: 13, margin: 0 }}>
-          Per-user activity analytics across all roles and locations
-        </p>
-      </div>
+      <HQPageHeader title="App Engagement" subtitle="Per-user activity analytics across all roles and locations" />
 
       {/* KPI summary */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 14, marginBottom: 28 }}>
@@ -86,7 +80,7 @@ export function HQEngagementContent() {
           { label: 'Inactive >30d', value: String(inactiveCount(30)), icon: Clock as ElementType, color: brand.danger },
         ] as { label: string; value: string; icon: ElementType; color: string }[]).map(k => (
           <div key={k.label} style={{ background: brand.surface, border: `1px solid ${brand.border}`, borderRadius: 10, padding: '14px 18px', display: 'flex', alignItems: 'center', gap: 12 }}>
-            <div style={{ width: 36, height: 36, borderRadius: 8, background: `${k.color}18`, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+            <div style={{ width: 36, height: 36, borderRadius: 8, background: `${withAlpha(k.color, '18')}`, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
               <k.icon size={16} color={k.color} />
             </div>
             <div>
@@ -99,9 +93,9 @@ export function HQEngagementContent() {
 
       {/* Alert strip for inactive */}
       {inactiveCount(14) > 0 && (
-        <div style={{ background: '#fff7ed', border: '1px solid #fed7aa', borderRadius: 10, padding: '12px 18px', marginBottom: 20, display: 'flex', alignItems: 'center', gap: 10, fontSize: 13 }}>
-          <AlertCircle size={15} color="#c2410c" />
-          <span style={{ color: '#7c2d12' }}>
+        <div style={{ background: brand.warningBg, border: `1px solid ${withAlpha(brand.warning, '40')}`, borderRadius: 10, padding: '12px 18px', marginBottom: 20, display: 'flex', alignItems: 'center', gap: 10, fontSize: 13 }}>
+          <AlertCircle size={15} color={brand.warning} />
+          <span style={{ color: brand.text }}>
             <strong>{inactiveCount(14)} user{inactiveCount(14) > 1 ? 's' : ''}</strong> inactive for 14+ days — consider a check-in call or follow-up.
           </span>
         </div>
@@ -175,7 +169,7 @@ export function HQEngagementContent() {
       </div>
 
       {/* Score explanation */}
-      <div style={{ marginTop: 16, padding: '10px 16px', background: `${brand.gold}08`, border: `1px solid ${brand.border}`, borderRadius: 8, fontSize: 12, color: brand.textMuted, lineHeight: 1.6 }}>
+      <div style={{ marginTop: 16, padding: '10px 16px', background: `${withAlpha(brand.gold, '08')}`, border: `1px solid ${brand.border}`, borderRadius: 8, fontSize: 12, color: brand.textMuted, lineHeight: 1.6 }}>
         <strong style={{ color: brand.gold }}>Engagement Score</strong> — Composite 0–100 based on: login frequency (30%), checklist completion (25%), Trainual progress (25%), avg session length (20%). Flags: 7d = warning, 14d = alert, 30d = inactive.
       </div>
     </div>

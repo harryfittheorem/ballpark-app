@@ -6,13 +6,16 @@
  * toggle codes active/inactive. Toggle also updates the Stripe PromotionCode.
  */
 
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { readAppRole, readTenantId } from "@/lib/auth";
-import { Card } from "@/components/ui/Card";
+import { BadgePercent, Plus } from "lucide-react";
+import { Card, CardHeader } from "@/components/ui/Card";
+import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import { Input, Select } from "@/components/ui/Input";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { Input, Select, TextArea } from "@/components/ui/Input";
+import { Notice, StaffPage, StaffPageHeader, StaffSection } from "@/components/staff/StaffUI";
 import { createPromoCode, togglePromoCode } from "./actions";
 
 type PromoRow = {
@@ -80,50 +83,29 @@ export default async function PromoCodesPage({
   const stripeConfigured = Boolean(process.env.STRIPE_SECRET_KEY);
 
   return (
-    <div className="space-y-8">
-      <div>
-        <h1 className="font-display text-4xl font-semibold uppercase tracking-wide text-cream-light">
-          Promo Codes
-        </h1>
-        <p className="mt-1 text-sm text-text-light">
-          Create discount codes for membership signups. Each code creates a
-          matching Stripe Coupon and PromotionCode.
-        </p>
-        {!stripeConfigured && (
-          <p className="mt-2 text-xs text-danger">
-            ⚠ STRIPE_SECRET_KEY is not configured — codes will be saved to the
-            database only, without Stripe integration.
-          </p>
-        )}
-      </div>
+    <StaffPage>
+      <StaffPageHeader
+        back={{ href: "/admin", label: "Back to admin" }}
+        eyebrow="Memberships"
+        title="Promo Codes"
+        description="Create discount codes for membership signups. Each code creates a matching Stripe Coupon and PromotionCode."
+      />
+      {!stripeConfigured && (
+        <Notice tone="warning">
+          STRIPE_SECRET_KEY is not configured — codes will be saved to the
+          database only, without Stripe integration.
+        </Notice>
+      )}
 
-      {sp.ok === "created" && (
-        <Card padding="md" className="border-success/40 bg-success/5">
-          <p className="text-sm text-success">Promo code created successfully.</p>
-        </Card>
-      )}
-      {sp.ok === "updated" && (
-        <Card padding="md" className="border-success/40 bg-success/5">
-          <p className="text-sm text-success">Promo code updated.</p>
-        </Card>
-      )}
-      {sp.error && (
-        <Card padding="md" className="border-danger/40 bg-danger/5">
-          <p className="text-sm text-danger">{sp.error}</p>
-        </Card>
-      )}
-      {error && (
-        <Card padding="md" className="border-danger/40 bg-danger/5">
-          <p className="text-sm text-danger">Failed to load codes: {error.message}</p>
-        </Card>
-      )}
+      {sp.ok === "created" && <Notice tone="success">Promo code created successfully.</Notice>}
+      {sp.ok === "updated" && <Notice tone="success">Promo code updated.</Notice>}
+      {sp.error && <Notice tone="danger">{sp.error}</Notice>}
+      {error && <Notice tone="danger">Failed to load codes: {error.message}</Notice>}
 
       {/* ── Create Code Form ───────────────────────────────────────────── */}
       <Card accent padding="lg">
-        <h2 className="mb-4 font-display text-xl uppercase tracking-wide text-gold">
-          Create Code
-        </h2>
-        <form action={createPromoCode} className="space-y-4">
+        <CardHeader title="Create Code" subtitle="Codes are uppercased and synced to Stripe when it is configured." />
+        <form action={createPromoCode} className="mt-5 grid gap-4">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Input
               id="code"
@@ -172,110 +154,80 @@ export default async function PromoCodesPage({
               optional
             />
           </div>
-          <div>
-            <label
-              htmlFor="applicable_plan_names"
-              className="mb-1.5 flex items-center justify-between text-[11px] font-semibold uppercase tracking-[0.16em] text-gold-deep"
-            >
-              <span>Restrict to specific plan names</span>
-              <span className="text-[10px] font-normal normal-case tracking-normal text-text-light">
-                optional
-              </span>
-            </label>
-            <textarea
-              id="applicable_plan_names"
-              name="applicable_plan_names"
-              rows={2}
-              placeholder={
-                "Leave blank to allow for any plan.\n" +
-                "Or enter plan names (one per line) — e.g. Elite Monthly, Standard EFT."
-              }
-              className="block w-full rounded-xl border border-border-gold bg-darkest/80 px-3.5 py-2.5 text-sm text-cream-light placeholder:text-text-light/60 shadow-inner transition-colors focus:border-gold focus:outline-none focus:ring-2 focus:ring-gold/40"
-            />
-            <p className="mt-1 text-xs text-text-light">
-              When set, only memberships with a matching plan name can redeem this code (
-              <code className="text-gold-deep">PLAN_MISMATCH</code> otherwise). Must match
-              exactly — case-sensitive.
-            </p>
-          </div>
-          <div className="flex justify-end">
-            <Button type="submit" variant="primary">
+          <TextArea
+            id="applicable_plan_names"
+            name="applicable_plan_names"
+            rows={2}
+            label="Restrict to specific plan names"
+            optional
+            placeholder={
+              "Leave blank to allow for any plan.\n" +
+              "Or enter plan names (one per line) — e.g. Elite Monthly, Standard EFT."
+            }
+            helper={
+              <>
+                When set, only memberships with a matching plan name can redeem this code (
+                <code className="text-gold-deep">PLAN_MISMATCH</code> otherwise). Must match
+                exactly — case-sensitive.
+              </>
+            }
+          />
+          <div className="st-form-foot">
+            <Button type="submit" variant="primary" loadingLabel="Creating…" icon={<Plus size={15} aria-hidden="true" />}>
               Create Code
             </Button>
           </div>
         </form>
       </Card>
 
-      {/* ── Code Table ─────────────────────────────────────────────────── */}
-      {rows.length === 0 ? (
-        <Card accent padding="lg" className="text-center">
-          <p className="text-sm text-cream-light">No promo codes yet.</p>
-          <p className="mt-2 text-xs text-text-light">
+      {/* ── Code list ──────────────────────────────────────────────────── */}
+      <StaffSection title="Codes" count={rows.length}>
+        {rows.length === 0 ? (
+          <EmptyState icon={<BadgePercent size={20} />} title="No promo codes yet.">
             Use the form above to create your first code.
-          </p>
-        </Card>
-      ) : (
-        <div className="space-y-3">
-          {rows.map((row) => (
-            <Card key={row.id} padding="md">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="min-w-0 space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono text-lg font-bold text-gold">
-                      {row.code}
-                    </span>
-                    {row.is_active ? (
-                      <span className="rounded-full bg-success/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-success">
-                        Active
-                      </span>
-                    ) : (
-                      <span className="rounded-full bg-darkest px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-text-light">
-                        Inactive
-                      </span>
+          </EmptyState>
+        ) : (
+          <Card padding="none" className="overflow-hidden">
+            <ul className="st-list">
+              {rows.map((row) => (
+                <li key={row.id} className={`st-row is-hoverable flex-col gap-3 sm:flex-row sm:items-center ${row.is_active ? "" : "opacity-80"}`}>
+                  <div className="st-row-main space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="st-code">{row.code}</span>
+                      {row.is_active ? (
+                        <Badge tone="success" pill dot>Active</Badge>
+                      ) : (
+                        <Badge tone="neutral" pill>Inactive</Badge>
+                      )}
+                    </div>
+                    <p className="m-0 text-sm text-cream-light">
+                      {fmtDiscount(row)} · {fmtRedemptions(row)} · Expires{" "}
+                      {fmtExpiry(row.expires_at)}
+                    </p>
+                    {row.stripe_promotion_code_id && (
+                      <p className="m-0 font-mono text-[10px] text-fg-3">
+                        Stripe: {row.stripe_promotion_code_id}
+                      </p>
                     )}
                   </div>
-                  <p className="text-sm text-cream-light">
-                    {fmtDiscount(row)} · {fmtRedemptions(row)} · Expires{" "}
-                    {fmtExpiry(row.expires_at)}
-                  </p>
-                  {row.stripe_promotion_code_id && (
-                    <p className="font-mono text-[10px] text-text-light">
-                      Stripe: {row.stripe_promotion_code_id}
-                    </p>
-                  )}
-                </div>
 
-                <form action={togglePromoCode} className="shrink-0">
-                  <input type="hidden" name="id" value={row.id} />
-                  <input
-                    type="hidden"
-                    name="is_active"
-                    value={row.is_active ? "false" : "true"}
-                  />
-                  <button
-                    type="submit"
-                    className={
-                      "rounded-lg border px-3 py-1.5 text-xs transition " +
-                      (row.is_active
-                        ? "border-danger/40 bg-danger/15 text-danger hover:bg-danger/25"
-                        : "border-border-gold bg-darkest text-cream hover:border-gold hover:text-gold")
-                    }
-                  >
-                    {row.is_active ? "Deactivate" : "Reactivate"}
-                  </button>
-                </form>
-              </div>
-            </Card>
-          ))}
-        </div>
-      )}
-
-      <Link
-        href="/admin"
-        className="inline-block text-sm text-text-light hover:text-gold"
-      >
-        ← Back to admin
-      </Link>
-    </div>
+                  <form action={togglePromoCode} className="shrink-0">
+                    <input type="hidden" name="id" value={row.id} />
+                    <input
+                      type="hidden"
+                      name="is_active"
+                      value={row.is_active ? "false" : "true"}
+                    />
+                    <Button type="submit" size="sm" variant={row.is_active ? "danger" : "secondary"}>
+                      {row.is_active ? "Deactivate" : "Reactivate"}
+                    </Button>
+                  </form>
+                </li>
+              ))}
+            </ul>
+          </Card>
+        )}
+      </StaffSection>
+    </StaffPage>
   );
 }

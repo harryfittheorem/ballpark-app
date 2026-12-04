@@ -1,5 +1,6 @@
 "use client";
 
+import { Loader } from "@/components/ui/Loader";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CalendarDays, ExternalLink, Link2, Plus, Search, Settings2, Users, UserRound } from "lucide-react";
 import type { CalendarAppointment, CalendarSnapshot, LeadCalendar } from "../../lib/crm/calendar-types";
@@ -150,7 +151,7 @@ export default function CRMLeadCalendars({ locationId, onOpenThread }: Props) {
     catch { window.prompt("Copy this booking link", url); }
   };
 
-  if (loading && !snapshot) return <div className="clc"><div className="clc-loading" aria-label="Loading calendars" /></div>;
+  if (loading && !snapshot) return <div className="clc"><Loader label="Loading calendars" /></div>;
   if (loadError && !snapshot) return <div className="clc"><div className="crm-error"><strong>Calendars could not be loaded</strong><p>{loadError}</p><button className="crm-btn" onClick={() => void load()}>Retry</button></div></div>;
 
   return <div className="clc">

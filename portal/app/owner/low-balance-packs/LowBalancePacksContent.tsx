@@ -2,8 +2,8 @@
 import Link from 'next/link';
 
 import { useState, useEffect } from 'react';
-import { brand, fonts } from '@/lib/ownerBrandTokens';
-import { KPICard, OButton, PageHeader, OTable } from '@/components/owner/ui';
+import { brand, fonts, withAlpha } from '@/lib/ownerBrandTokens';
+import { KPICard, OButton, PageHeader, OTable, FlashToast } from '@/components/owner/ui';
 import type { TableColumn } from '@/components/owner/ui';
 import { Battery, Mail, Phone, Loader2, Download, Users } from 'lucide-react';
 import type { LowBalancePack } from '@/lib/supabase/ownerQueries';
@@ -17,7 +17,7 @@ function SessionPill({ remaining, total }: { remaining: number; total: number })
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
       <div style={{ width: 72, height: 7, background: brand.border, borderRadius: 4, overflow: 'hidden' }}>
-        <div style={{ width: `${pct}%`, height: '100%', background: color, borderRadius: 4, minWidth: 2 }} />
+        <div className="gx-grow-x" style={{ width: `${pct}%`, height: '100%', background: color, borderRadius: 4, minWidth: 2 }} />
       </div>
       <span style={{ fontFamily: fonts.mono, fontSize: 12, fontWeight: 700, color }}>
         {remaining} / {total}
@@ -175,7 +175,7 @@ export function LowBalancePacksContent({ packs: raw }: Props) {
 
       <div style={{ padding: 24 }}>
         {/* Definition banner */}
-        <div style={{ background: `${brand.warning}12`, border: `1px solid ${brand.warning}33`, borderRadius: 10, padding: '10px 16px', marginBottom: 20, fontSize: 12, color: brand.textMuted, lineHeight: 1.6 }}>
+        <div style={{ background: `${withAlpha(brand.warning, '12')}`, border: `1px solid ${withAlpha(brand.warning, '33')}`, borderRadius: 10, padding: '10px 16px', marginBottom: 20, fontSize: 12, color: brand.textMuted, lineHeight: 1.6 }}>
           <strong style={{ color: brand.text }}>Low Balance Packs</strong> — OTC session packs with 2 or fewer sessions remaining, regardless of expiry date.
           Use this list to proactively reach out before the member runs out.
           {' '}<em>Compare with <strong style={{ color: brand.text }}>Expiring Packs</strong>, which are filtered by calendar expiry date, not session count.</em>
@@ -230,11 +230,7 @@ export function LowBalancePacksContent({ packs: raw }: Props) {
         )}
       </div>
 
-      {toast && (
-        <div style={{ position: 'fixed', bottom: 24, right: 24, zIndex: 500, background: brand.dark, color: brand.gold, padding: '12px 20px', borderRadius: 8, boxShadow: '0 4px 16px rgba(0,0,0,0.24)', fontSize: 13, fontWeight: 600, maxWidth: 400 }}>
-          {toast}
-        </div>
-      )}
+      <FlashToast message={toast} />
     </div>
   );
 }

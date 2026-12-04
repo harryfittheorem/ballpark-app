@@ -5,9 +5,13 @@
  * location assignments.
  */
 
-import Link from "next/link";
 import { redirect } from "next/navigation";
+import { MapPin, Users } from "lucide-react";
 import { Card } from "@/components/ui/Card";
+import { Badge } from "@/components/ui/Badge";
+import { LinkButton } from "@/components/ui/Button";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { Initials, StaffPage, StaffPageHeader, StaffSection } from "@/components/staff/StaffUI";
 import { createClient } from "@/lib/supabase/server";
 import { readAppRole, readTenantId } from "@/lib/auth";
 
@@ -60,59 +64,50 @@ export default async function AdminCoachesPage() {
   });
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center gap-2 text-sm text-text-light">
-        <Link href="/admin" className="hover:text-gold">
-          Admin
-        </Link>
-        <span>/</span>
-        <span className="text-cream-light">Coaches</span>
-      </div>
+    <StaffPage>
+      <StaffPageHeader
+        back={{ href: "/admin", label: "Admin" }}
+        eyebrow="Staff"
+        title="Coaches"
+        description="Manage coach location assignments."
+      />
 
-      <div>
-        <h1 className="font-display text-4xl font-semibold uppercase tracking-wide text-cream-light">
-          Coaches
-        </h1>
-        <p className="mt-1 text-sm text-text-light">
-          Manage coach location assignments.
-        </p>
-      </div>
-
-      <Card padding="lg">
-        {rows.length === 0 ? (
-          <p className="text-sm text-text-light">No coaches found.</p>
-        ) : (
-          <ul className="divide-y divide-border">
-            {rows.map((coach) => (
-              <li
-                key={coach.id}
-                className="flex items-center justify-between gap-4 py-4"
-              >
-                <div>
-                  <p className="font-medium text-cream-light">
-                    {coach.first_name} {coach.last_name}
-                    {!coach.is_active && (
-                      <span className="ml-2 text-xs text-text-muted">(inactive)</span>
-                    )}
-                  </p>
-                  <p className="text-xs text-text-light">
-                    {coach.primary_location_name
-                      ? `Primary: ${coach.primary_location_name}`
-                      : "No primary location"}
-                    {coach.specialty ? ` · ${coach.specialty}` : ""}
-                  </p>
-                </div>
-                <Link
-                  href={`/admin/coaches/${coach.id}/locations`}
-                  className="rounded-md border border-border px-3 py-1.5 text-xs text-text-light transition hover:border-gold hover:text-gold"
-                >
-                  Manage locations
-                </Link>
-              </li>
-            ))}
-          </ul>
-        )}
-      </Card>
-    </div>
+      {rows.length === 0 ? (
+        <EmptyState icon={<Users size={20} />} title="No coaches found.">
+          Coaches added by the owner will appear here.
+        </EmptyState>
+      ) : (
+        <StaffSection title="Roster" count={rows.length}>
+          <Card padding="none" className="overflow-hidden">
+            <ul className="st-list">
+              {rows.map((coach) => {
+                const name = `${coach.first_name} ${coach.last_name}`;
+                return (
+                  <li key={coach.id} className="st-row is-hoverable items-center">
+                    <Initials name={name} />
+                    <div className="st-row-main">
+                      <p className="st-row-title flex flex-wrap items-center gap-2">
+                        {name}
+                        {!coach.is_active && <Badge tone="neutral" pill>inactive</Badge>}
+                      </p>
+                      <p className="st-row-meta flex items-center gap-1.5">
+                        <MapPin size={12} aria-hidden="true" />
+                        {coach.primary_location_name
+                          ? `Primary: ${coach.primary_location_name}`
+                          : "No primary location"}
+                        {coach.specialty ? ` · ${coach.specialty}` : ""}
+                      </p>
+                    </div>
+                    <LinkButton href={`/admin/coaches/${coach.id}/locations`} variant="secondary" size="sm">
+                      Manage locations
+                    </LinkButton>
+                  </li>
+                );
+              })}
+            </ul>
+          </Card>
+        </StaffSection>
+      )}
+    </StaffPage>
   );
 }

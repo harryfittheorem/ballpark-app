@@ -2,9 +2,10 @@
 
 import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { brand, fonts } from '@/lib/ownerBrandTokens';
-import { KPICard, OButton, PageHeader, SectionHeader, OCard, Chip } from '@/components/owner/ui';
-import { Calendar, DollarSign, Users, Clock, ChevronRight, CheckSquare, Square, ClipboardList, AlertTriangle, Info, XCircle } from 'lucide-react';
+import { brand, withAlpha } from '@/lib/ownerBrandTokens';
+import { KPICard, OButton, PageHeader, SectionHeader, OCard, Chip, Notice } from '@/components/owner/ui';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { Calendar, DollarSign, Users, Clock, ChevronRight, CheckSquare, Square, ClipboardList } from 'lucide-react';
 import { PlayerLink } from '@/components/owner/PlayerLink';
 import type { TodayAtAGlanceData, TodayBooking, UpcomingBooking, OwnerNotification } from '@/lib/supabase/ownerQueries';
 
@@ -57,40 +58,25 @@ const SESSION_TYPE_COLORS: Record<string, string> = {
 
 // ── Sub-components ────────────────────────────────────────────────────────────
 
-function BookingRow({ b }: { b: TodayBooking }) {
+function typeCode(sessionType: string) {
+  return sessionType === 'Private' ? 'PRV' : sessionType === 'Group' ? 'GRP' : 'CGE';
+}
+
+function BookingRow({ b, index }: { b: TodayBooking; index: number }) {
   const si = statusInfo(b.status);
   const typeColor = SESSION_TYPE_COLORS[b.sessionType] ?? brand.textMuted;
   const isCancelled = b.status === 'cancelled' || b.status === 'no_show';
 
   return (
-    <div style={{
-      display: 'flex',
-      alignItems: 'center',
-      gap: 12,
-      padding: '10px 0',
-      borderBottom: `1px solid ${brand.border}`,
-      opacity: isCancelled ? 0.55 : 1,
-    }}>
-      <div style={{ width: 36, height: 36, borderRadius: 8, background: `${typeColor}22`, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-        <span style={{ fontSize: 10, fontWeight: 800, color: typeColor, fontFamily: fonts.display, letterSpacing: 0.5 }}>
-          {b.sessionType === 'Private' ? 'PRV' : b.sessionType === 'Group' ? 'GRP' : 'CGE'}
-        </span>
+    <div className={`gx-today-row ${isCancelled ? 'is-cancelled' : ''}`} style={{ animationDelay: `${Math.min(index, 12) * 30}ms` }}>
+      <span className="gx-today-type" style={{ color: typeColor, background: withAlpha(typeColor, '22'), borderColor: withAlpha(typeColor, '44') }}>
+        {typeCode(b.sessionType)}
+      </span>
+      <div className="gx-today-main">
+        <strong><PlayerLink name={b.kidName} reference={b} /></strong>
+        <small>{b.coachName}{b.cage ? ` · ${b.cage}` : ''}</small>
       </div>
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{
-          fontSize: 13, fontWeight: 700, color: brand.text,
-          whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
-          textDecoration: isCancelled ? 'line-through' : 'none',
-        }}>
-          <PlayerLink name={b.kidName} reference={b} />
-        </div>
-        <div style={{ fontSize: 11, color: brand.textMuted, marginTop: 1 }}>
-          {b.coachName}{b.cage ? ` · ${b.cage}` : ''}
-        </div>
-      </div>
-      <div style={{ flexShrink: 0, textAlign: 'right' }}>
-        <Chip color={si.chipColor} size="sm">{si.label}</Chip>
-      </div>
+      <Chip color={si.chipColor} size="sm">{si.label}</Chip>
     </div>
   );
 }
@@ -100,24 +86,14 @@ function UpcomingRow({ b }: { b: UpcomingBooking }) {
   const typeColor = SESSION_TYPE_COLORS[b.sessionType] ?? brand.textMuted;
 
   return (
-    <div style={{
-      display: 'flex',
-      alignItems: 'center',
-      gap: 10,
-      padding: '8px 0',
-      borderBottom: `1px solid ${brand.border}`,
-    }}>
-      <div style={{ width: 4, height: 32, borderRadius: 2, background: typeColor, flexShrink: 0 }} />
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ fontSize: 12, fontWeight: 700, color: brand.text }}><PlayerLink name={b.kidName} reference={b} /></div>
-        <div style={{ fontSize: 11, color: brand.textMuted, marginTop: 1 }}>
-          {b.sessionType} · {b.coachName}
-        </div>
+    <div className="gx-today-row gx-today-row--compact">
+      <span className="gx-today-stripe" style={{ background: typeColor }} />
+      <div className="gx-today-main">
+        <strong><PlayerLink name={b.kidName} reference={b} /></strong>
+        <small>{b.sessionType} · {b.coachName}</small>
       </div>
-      <div style={{ flexShrink: 0, textAlign: 'right' }}>
-        <div style={{ fontSize: 10, color: brand.textMuted, fontWeight: 600, marginBottom: 3 }}>
-          {formatTime(b.scheduledStart)}
-        </div>
+      <div className="gx-today-when">
+        <small>{formatTime(b.scheduledStart)}</small>
         <Chip color={si.chipColor} size="sm">{si.label}</Chip>
       </div>
     </div>
@@ -133,44 +109,16 @@ function NotificationBanners({ notifications }: { notifications: OwnerNotificati
   if (visible.length === 0) return null;
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 24 }}>
-      {visible.map(n => {
-        const isWarning = n.severity === 'warning';
-        const isCritical = n.severity === 'critical';
-        const borderColor = isCritical ? brand.danger : isWarning ? brand.warning : brand.info;
-        const bg = isCritical ? `${brand.danger}11` : isWarning ? `${brand.warning}11` : `${brand.info}11`;
-        const Icon = isCritical || isWarning ? AlertTriangle : Info;
-        const iconColor = isCritical ? brand.danger : isWarning ? brand.warning : brand.info;
-
-        return (
-          <div key={n.id} style={{
-            display: 'flex', alignItems: 'flex-start', gap: 12,
-            padding: '12px 16px', borderRadius: 10,
-            border: `1px solid ${borderColor}44`,
-            borderLeft: `4px solid ${borderColor}`,
-            background: bg,
-          }}>
-            <Icon size={16} color={iconColor} style={{ flexShrink: 0, marginTop: 1 }} />
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ fontSize: 13, fontWeight: 700, color: brand.text, marginBottom: 2 }}>{n.title}</div>
-              <div style={{ fontSize: 12, color: brand.textMuted, lineHeight: 1.5 }}>{n.body}</div>
-              {n.ctaLabel && n.ctaHref && (
-                <a href={n.ctaHref} style={{ display: 'inline-block', marginTop: 8, fontSize: 12, fontWeight: 700, color: iconColor, textDecoration: 'underline', textUnderlineOffset: 3 }}>
-                  {n.ctaLabel} →
-                </a>
-              )}
-            </div>
-            <button
-              type="button"
-              onClick={() => setDismissed(prev => new Set([...prev, n.id]))}
-              style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 2, flexShrink: 0 }}
-              title="Dismiss"
-            >
-              <XCircle size={15} color={brand.textMuted} />
-            </button>
-          </div>
-        );
-      })}
+    <div style={{ display: 'flex', flexDirection: 'column', marginBottom: 12 }}>
+      {visible.map(n => (
+        <Notice key={n.id} tone={n.severity === 'critical' ? 'danger' : n.severity === 'warning' ? 'warning' : 'info'} title={n.title}
+          onDismiss={() => setDismissed(prev => new Set([...prev, n.id]))}>
+          <span className="gx-muted" style={{ fontSize: 12 }}>{n.body}</span>
+          {n.ctaLabel && n.ctaHref && (
+            <div><a href={n.ctaHref} className="gx-link" style={{ paddingTop: 6 }}>{n.ctaLabel} →</a></div>
+          )}
+        </Notice>
+      ))}
     </div>
   );
 }
@@ -228,62 +176,29 @@ function GMChecklist({ preChargeReevalCount, anniversaryCount }: { preChargeReev
   const pct = Math.round((doneCount / total) * 100);
 
   return (
-    <OCard style={{ padding: 0 }}>
-      {/* Header */}
-      <div style={{ padding: '14px 20px', borderBottom: `1px solid ${brand.border}`, display: 'flex', alignItems: 'center', gap: 10 }}>
-        <ClipboardList size={15} color={brand.goldDeep} />
+    <OCard padding={0}>
+      <div className="gx-checklist-head">
+        <span className="gx-glance-icon"><ClipboardList size={15} aria-hidden="true" /></span>
         <div style={{ flex: 1 }}>
-          <div style={{ fontSize: 12, fontWeight: 800, color: brand.text, fontFamily: fonts.display, letterSpacing: 0.3 }}>
-            GM Daily Checklist
-          </div>
-          <div style={{ fontSize: 11, color: brand.textMuted, marginTop: 1 }}>{doneCount} of {total} complete</div>
+          <div className="gx-section-title" style={{ fontSize: 15 }}>GM Daily Checklist</div>
+          <div className="gx-meta">{doneCount} of {total} complete</div>
         </div>
-        {/* Progress pill */}
-        <div style={{
-          fontSize: 11, fontWeight: 800, fontFamily: fonts.display,
-          background: pct === 100 ? `${brand.success}22` : `${brand.gold}22`,
-          color: pct === 100 ? brand.success : brand.goldDeep,
-          border: `1px solid ${pct === 100 ? brand.success : brand.gold}44`,
-          borderRadius: 20, padding: '2px 10px',
-        }}>
-          {pct}%
-        </div>
+        <Chip color={pct === 100 ? 'success' : 'gold'}>{pct}%</Chip>
       </div>
-      {/* Progress bar */}
-      <div style={{ height: 3, background: brand.border }}>
-        <div style={{ height: '100%', width: `${pct}%`, background: pct === 100 ? brand.success : brand.gold, borderRadius: 2, transition: 'width 0.3s ease' }} />
+      <div className="gx-checklist-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label="Checklist progress">
+        <span style={{ width: `${pct}%` }} className={pct === 100 ? 'is-done' : undefined} />
       </div>
-      {/* Items */}
-      {CHECKLIST_ITEMS.map((item, i) => {
+      {CHECKLIST_ITEMS.map(item => {
         const done = !!checked[item.key];
         return (
-          <button
-            key={item.key}
-            type="button"
-            onClick={() => toggle(item.key)}
-            style={{
-              width: '100%',
-              display: 'flex',
-              alignItems: 'flex-start',
-              gap: 10,
-              padding: '11px 20px',
-              background: done ? `${brand.success}09` : 'transparent',
-              cursor: 'pointer',
-              textAlign: 'left',
-              border: 'none',
-              borderBottom: i < CHECKLIST_ITEMS.length - 1 ? `1px solid ${brand.border}` : 'none',
-            }}
-          >
+          <button key={item.key} type="button" aria-pressed={done} onClick={() => toggle(item.key)} className={`gx-check-item ${done ? 'is-done' : ''}`}>
             {done
-              ? <CheckSquare size={16} color={brand.success} style={{ flexShrink: 0, marginTop: 1 }} />
-              : <Square size={16} color={brand.textMuted} style={{ flexShrink: 0, marginTop: 1 }} />
-            }
-            <div>
-              <div style={{ fontSize: 12, fontWeight: 700, color: done ? brand.textMuted : brand.text, textDecoration: done ? 'line-through' : 'none' }}>
-                {item.label}
-              </div>
-              <div style={{ fontSize: 11, color: brand.textMuted, marginTop: 1 }}>{item.note}</div>
-            </div>
+              ? <CheckSquare size={16} aria-hidden="true" className="gx-positive" />
+              : <Square size={16} aria-hidden="true" className="gx-muted" />}
+            <span>
+              <strong>{item.label}</strong>
+              <small>{item.note}</small>
+            </span>
           </button>
         );
       })}
@@ -331,13 +246,10 @@ export function TodayDashboardContent({ data, tenantName, notifications = [] }: 
         }
       />
 
-      <div style={{ padding: 24 }}>
-
-        {/* ── Automated Notifications (A5) ──────────────────────────────── */}
+      <div className="gx-page">
         <NotificationBanners notifications={notifications} />
 
-        {/* ── Quick Stats bar ────────────────────────────────────────────── */}
-        <div className="owner-summary-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 16, marginBottom: 28 }}>
+        <div className="gx-kpi-grid owner-summary-grid" style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}>
           <KPICard
             label="Today's Sessions"
             value={stats.sessionsToday}
@@ -360,64 +272,34 @@ export function TodayDashboardContent({ data, tenantName, notifications = [] }: 
           />
         </div>
 
-        {/* ── Two-column layout ──────────────────────────────────────────── */}
         <div className="owner-today-grid" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 340px', gap: 20, alignItems: 'start' }}>
-
-          {/* ── Left: Today's Schedule ──────────────────────────────────── */}
           <div>
             <SectionHeader
               title="Today's Schedule"
               subtitle={`${todayBookings.length} booking${todayBookings.length !== 1 ? 's' : ''} · sorted by time`}
-              action={
-                <OButton variant="ghost" size="sm" onClick={() => router.push('/owner/schedule')}>
-                  Full View →
-                </OButton>
-              }
+              action={<OButton variant="ghost" size="sm" onClick={() => router.push('/owner/schedule')}>Full View →</OButton>}
             />
-            <OCard style={{ padding: 0 }}>
+            <OCard padding={0}>
               {hourGroups.length === 0 ? (
-                <div style={{ padding: 40, textAlign: 'center' }}>
-                  <Calendar size={28} color={brand.textMuted} style={{ marginBottom: 10 }} />
-                  <div style={{ fontSize: 14, color: brand.textMuted, fontWeight: 600 }}>No sessions scheduled today</div>
-                  <div style={{ fontSize: 12, color: brand.textMuted, marginTop: 4 }}>Bookings will appear here once they are created.</div>
-                </div>
+                <EmptyState plain icon={<Calendar size={22} />} title="No sessions scheduled today">
+                  Bookings will appear here once they are created.
+                </EmptyState>
               ) : (
                 hourGroups.map((group, gi) => (
-                  <div key={gi} style={{ padding: '0 20px' }}>
-                    <div style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 10,
-                      padding: '12px 0 4px',
-                    }}>
-                      <Clock size={13} color={brand.goldDeep} />
-                      <span style={{
-                        fontSize: 11,
-                        fontWeight: 800,
-                        color: brand.goldDeep,
-                        fontFamily: fonts.display,
-                        letterSpacing: 1.5,
-                        textTransform: 'uppercase',
-                      }}>
-                        {group.hour}
-                      </span>
-                      <div style={{ flex: 1, height: 1, background: brand.border }} />
-                      <span style={{ fontSize: 10, color: brand.textMuted, fontWeight: 600 }}>
-                        {group.items.length} session{group.items.length !== 1 ? 's' : ''}
-                      </span>
+                  <div key={gi} className="gx-today-group">
+                    <div className="gx-today-divider">
+                      <Clock size={13} aria-hidden="true" />
+                      <span>{group.hour}</span>
+                      <i />
+                      <small>{group.items.length} session{group.items.length !== 1 ? 's' : ''}</small>
                     </div>
-                    {group.items.map((b, bi) => (
-                      <div key={b.id} style={bi === group.items.length - 1 && gi === hourGroups.length - 1 ? { borderBottom: 'none' } : {}}>
-                        <BookingRow b={b} />
-                      </div>
-                    ))}
+                    {group.items.map((b, bi) => <BookingRow key={b.id} b={b} index={gi * 4 + bi} />)}
                   </div>
                 ))
               )}
             </OCard>
           </div>
 
-          {/* ── Right: GM Checklist + Upcoming 48h ──────────────────────── */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
             <SectionHeader title="Daily Checklist" subtitle="Resets each morning" />
             <GMChecklist preChargeReevalCount={preChargeReevalCount} anniversaryCount={anniversaryCount} />
@@ -425,51 +307,23 @@ export function TodayDashboardContent({ data, tenantName, notifications = [] }: 
             <SectionHeader
               title="Next 48 Hours"
               subtitle={`${upcomingBookings.length} upcoming booking${upcomingBookings.length !== 1 ? 's' : ''}`}
-              action={
-                upcomingBookings.length > 0
-                  ? <OButton variant="ghost" size="sm" onClick={() => router.push('/owner/schedule')}>
-                      <ChevronRight size={13} />
-                    </OButton>
-                  : undefined
-              }
+              action={upcomingBookings.length > 0
+                ? <OButton variant="ghost" size="sm" onClick={() => router.push('/owner/schedule')}><ChevronRight size={13} /></OButton>
+                : undefined}
             />
-            <OCard style={{ padding: 0 }}>
+            <OCard padding={0}>
               {upcomingByDate.length === 0 ? (
-                <div style={{ padding: 32, textAlign: 'center' }}>
-                  <div style={{ fontSize: 13, color: brand.textMuted, fontWeight: 600 }}>No bookings in the next 48 hours</div>
-                </div>
+                <EmptyState plain title="No bookings in the next 48 hours" />
               ) : (
                 upcomingByDate.map((group, gi) => (
-                  <div key={gi} style={{ padding: '0 16px' }}>
-                    <div style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 8,
-                      padding: '10px 0 2px',
-                    }}>
-                      <span style={{
-                        fontSize: 10,
-                        fontWeight: 800,
-                        color: brand.info,
-                        fontFamily: fonts.display,
-                        letterSpacing: 1.5,
-                        textTransform: 'uppercase',
-                      }}>
-                        {group.dateLabel}
-                      </span>
-                      <div style={{ flex: 1, height: 1, background: brand.border }} />
-                    </div>
-                    {group.items.map((b, bi) => (
-                      <div key={b.id} style={bi === group.items.length - 1 && gi === upcomingByDate.length - 1 ? { borderBottom: 'none' } : {}}>
-                        <UpcomingRow b={b} />
-                      </div>
-                    ))}
+                  <div key={gi} className="gx-today-group">
+                    <div className="gx-today-divider is-info"><span>{group.dateLabel}</span><i /></div>
+                    {group.items.map(b => <UpcomingRow key={b.id} b={b} />)}
                   </div>
                 ))
               )}
             </OCard>
           </div>
-
         </div>
       </div>
     </div>

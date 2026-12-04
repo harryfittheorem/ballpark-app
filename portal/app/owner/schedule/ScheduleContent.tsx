@@ -1,8 +1,8 @@
 'use client';
 
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import { brand, fonts } from '@/lib/ownerBrandTokens';
-import { KPICard, OButton, PageHeader, OCard, BarChart, DonutChart } from '@/components/owner/ui';
+import { brand, fonts, withAlpha } from '@/lib/ownerBrandTokens';
+import { KPICard, OButton, PageHeader, OCard, BarChart, DonutChart, FlashToast, OOverlay } from '@/components/owner/ui';
 import { Calendar, Activity, TrendingUp, Clock, Filter, Plus, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import type { OwnerScheduleData, ScheduleBooking } from '@/lib/supabase/ownerQueries';
 import { fetchScheduleRange, assignCageAction, getSchedulingOptions } from './actions';
@@ -10,6 +10,7 @@ import { NewBookingForm } from './NewBookingForm';
 import { CapacitySettings } from './CapacitySettings';
 import { CapacityOverrides } from './CapacityOverrides';
 import { ResourceSettings } from './ResourceSettings';
+import { GlassInlineLoading } from '@/components/glass/GlassLoader';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -424,7 +425,7 @@ export function ScheduleContent({ data, tenantId, basePath = '/owner/schedule' }
         )}
 
         {errorMsg && (
-          <div style={{ marginBottom: 12, padding: '10px 14px', background: `${brand.danger}18`, border: `1px solid ${brand.danger}`, borderRadius: 6, fontSize: 12, color: brand.danger }}>
+          <div style={{ marginBottom: 12, padding: '10px 14px', background: `${withAlpha(brand.danger, '18')}`, border: `1px solid ${brand.danger}`, borderRadius: 6, fontSize: 12, color: brand.danger }}>
             {errorMsg}
           </div>
         )}
@@ -462,7 +463,7 @@ export function ScheduleContent({ data, tenantId, basePath = '/owner/schedule' }
           <OButton variant="secondary" size="sm" icon={ChevronRight} onClick={() => navigateDate(1)}>Next</OButton>
           <OButton variant={isToday ? 'gold' : 'ghost'} size="sm" onClick={() => setCurrentDate(new Date())}>Today</OButton>
           <div style={{ flex: 1 }} />
-          {loading && <span style={{ fontSize: 11, color: brand.textMuted, fontStyle: 'italic' }}>Loading…</span>}
+          {loading && <GlassInlineLoading />}
           <div style={{ display: 'flex', gap: 6 }}>
             {viewBtn('day',   'Day')}
             {viewBtn('week',  'Week')}
@@ -501,7 +502,7 @@ export function ScheduleContent({ data, tenantId, basePath = '/owner/schedule' }
                       const slot = slotsForDayHourCage(filteredViewBookings, cage, hr);
                       const statusColor = slot[0] ? (STATUS_COLOR[slot[0].status] ?? brand.info) : null;
                       return (
-                        <div key={ci} style={{ background: statusColor ? `${statusColor}22` : brand.creamLight, borderRadius: 6, padding: 6, border: `1px solid ${statusColor ?? brand.border}`, minHeight: 42 }}>
+                        <div key={ci} style={{ background: statusColor ? `${withAlpha(statusColor, '22')}` : brand.surface, borderRadius: 6, padding: 6, border: `1px solid ${statusColor ?? brand.border}`, minHeight: 42 }}>
                           {slot.map((b, si) => (
                             <div
                               key={si}
@@ -540,7 +541,7 @@ export function ScheduleContent({ data, tenantId, basePath = '/owner/schedule' }
                         key={i}
                         onClick={() => { setCurrentDate(day); setViewMode('day'); }}
                         title="Click to open day view"
-                        style={{ textAlign: 'center', padding: '8px 4px', background: isDayToday ? `${brand.goldDeep}22` : brand.surfaceAlt, border: `1px solid ${isDayToday ? brand.goldDeep : 'transparent'}`, borderRadius: 6, cursor: 'pointer' }}
+                        style={{ textAlign: 'center', padding: '8px 4px', background: isDayToday ? `${withAlpha(brand.goldDeep, '22')}` : brand.surfaceAlt, border: `1px solid ${isDayToday ? brand.goldDeep : 'transparent'}`, borderRadius: 6, cursor: 'pointer' }}
                       >
                         <div style={{ fontSize: 10, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5 }}>{WEEK_DAY_LABELS[i]}</div>
                         <div style={{ fontSize: 15, fontWeight: 700, color: isDayToday ? brand.goldDeep : brand.text, marginTop: 2 }}>{day.getDate()}</div>
@@ -562,7 +563,7 @@ export function ScheduleContent({ data, tenantId, basePath = '/owner/schedule' }
                         <div
                           key={di}
                           onClick={() => slot.length > 0 && (() => { setCurrentDate(day); setViewMode('day'); })()}
-                          style={{ background: statusColor ? `${statusColor}22` : brand.creamLight, borderRadius: 6, padding: '4px 6px', border: `1px solid ${statusColor ?? brand.border}`, minHeight: 40, cursor: slot.length > 0 ? 'pointer' : 'default' }}
+                          style={{ background: statusColor ? `${withAlpha(statusColor, '22')}` : brand.surface, borderRadius: 6, padding: '4px 6px', border: `1px solid ${statusColor ?? brand.border}`, minHeight: 40, cursor: slot.length > 0 ? 'pointer' : 'default' }}
                         >
                           {slot.map((b, si) => (
                             <div key={si} style={{ fontSize: 9, fontWeight: 700, color: STATUS_COLOR[b.status] ?? brand.info, lineHeight: 1.4, padding: '1px 2px', userSelect: 'none' }}>
@@ -604,13 +605,13 @@ export function ScheduleContent({ data, tenantId, basePath = '/owner/schedule' }
                         onClick={() => { setCurrentDate(day); setViewMode('day'); }}
                         onMouseEnter={e => { (e.currentTarget as HTMLDivElement).style.filter = 'brightness(0.95)'; }}
                         onMouseLeave={e => { (e.currentTarget as HTMLDivElement).style.filter = 'none'; }}
-                        style={{ minHeight: 68, padding: '8px 10px', borderRadius: 6, cursor: 'pointer', background: isDayToday ? `${brand.goldDeep}18` : (isCurrentMonth ? brand.creamLight : brand.surfaceAlt), border: `1px solid ${isDayToday ? brand.goldDeep : brand.border}`, opacity: isCurrentMonth ? 1 : 0.45, transition: 'opacity 0.1s' }}
+                        style={{ minHeight: 68, padding: '8px 10px', borderRadius: 6, cursor: 'pointer', background: isDayToday ? `${withAlpha(brand.goldDeep, '18')}` : (isCurrentMonth ? brand.surface : brand.surfaceAlt), border: `1px solid ${isDayToday ? brand.goldDeep : brand.border}`, opacity: isCurrentMonth ? 1 : 0.45, transition: 'opacity 0.1s' }}
                       >
                         <div style={{ fontSize: 12, fontWeight: isDayToday ? 700 : 400, color: isDayToday ? brand.goldDeep : brand.text, marginBottom: 4 }}>
                           {day.getDate()}
                         </div>
                         {dayCount > 0 && (
-                          <span style={{ fontSize: 10, fontWeight: 700, color: brand.success, background: `${brand.success}22`, borderRadius: 4, padding: '2px 6px' }}>
+                          <span style={{ fontSize: 10, fontWeight: 700, color: brand.success, background: `${withAlpha(brand.success, '22')}`, borderRadius: 4, padding: '2px 6px' }}>
                             {dayCount}
                           </span>
                         )}
@@ -675,9 +676,9 @@ export function ScheduleContent({ data, tenantId, basePath = '/owner/schedule' }
                 key={cage}
                 type="button"
                 onClick={() => assignCage(popover.bookingId, cage)}
-                onMouseEnter={e => { (e.currentTarget as HTMLButtonElement).style.background = `${brand.goldDeep}18`; }}
-                onMouseLeave={e => { (e.currentTarget as HTMLButtonElement).style.background = isCurrent ? `${brand.goldDeep}22` : 'transparent'; }}
-                style={{ display: 'block', width: '100%', textAlign: 'left', padding: '7px 10px', border: 'none', borderRadius: 5, cursor: 'pointer', fontSize: 12, fontWeight: isCurrent ? 700 : 400, background: isCurrent ? `${brand.goldDeep}22` : 'transparent', color: cage === 'Unassigned' ? brand.warning : (isCurrent ? brand.goldDeep : brand.text), fontStyle: cage === 'Unassigned' ? 'italic' : 'normal' }}
+                onMouseEnter={e => { (e.currentTarget as HTMLButtonElement).style.background = `${withAlpha(brand.goldDeep, '18')}`; }}
+                onMouseLeave={e => { (e.currentTarget as HTMLButtonElement).style.background = isCurrent ? `${withAlpha(brand.goldDeep, '22')}` : 'transparent'; }}
+                style={{ display: 'block', width: '100%', textAlign: 'left', padding: '7px 10px', border: 'none', borderRadius: 5, cursor: 'pointer', fontSize: 12, fontWeight: isCurrent ? 700 : 400, background: isCurrent ? `${withAlpha(brand.goldDeep, '22')}` : 'transparent', color: cage === 'Unassigned' ? brand.warning : (isCurrent ? brand.goldDeep : brand.text), fontStyle: cage === 'Unassigned' ? 'italic' : 'normal' }}
               >
                 {isCurrent ? `✓ ${cage}` : cage}
               </button>
@@ -693,7 +694,7 @@ export function ScheduleContent({ data, tenantId, basePath = '/owner/schedule' }
               type="button"
               disabled={cancelling === popover.bookingId}
               onClick={() => void cancelBookingOverride(popover.bookingId)}
-              onMouseEnter={e => { (e.currentTarget as HTMLButtonElement).style.background = `${brand.danger}18`; }}
+              onMouseEnter={e => { (e.currentTarget as HTMLButtonElement).style.background = `${withAlpha(brand.danger, '18')}`; }}
               onMouseLeave={e => { (e.currentTarget as HTMLButtonElement).style.background = 'transparent'; }}
               style={{ display: 'block', width: '100%', textAlign: 'left', padding: '7px 10px', border: 'none', borderRadius: 5, cursor: cancelling === popover.bookingId ? 'not-allowed' : 'pointer', fontSize: 12, fontWeight: 700, background: 'transparent', color: brand.danger, opacity: cancelling === popover.bookingId ? 0.6 : 1 }}
             >
@@ -704,31 +705,24 @@ export function ScheduleContent({ data, tenantId, basePath = '/owner/schedule' }
       )}
 
       {/* ── New Booking modal ────────────────────────────────────────────── */}
-      {showResources && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)', zIndex: 200, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+      <OOverlay open={!!showResources} zIndex={200}>{showResources ? (<>
           <div role="dialog" aria-modal="true" aria-label="Location cages" style={{ background: brand.surface, borderRadius: 12, width: 'min(640px,95vw)', maxHeight: '90vh', overflowY: 'auto', border: `1px solid ${brand.border}` }}>
             <ResourceSettings onClose={() => setShowResources(false)} onChanged={() => setRevision(n => n + 1)} />
           </div>
-        </div>
-      )}
-      {showCapacityOverrides && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)', zIndex: 200, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        </>) : null}</OOverlay>
+      <OOverlay open={!!showCapacityOverrides} zIndex={200}>{showCapacityOverrides ? (<>
           <div role="dialog" aria-modal="true" aria-label="Dated capacity override" style={{ background: brand.surface, borderRadius: 12, width: 'min(640px,95vw)', maxHeight: '90vh', overflowY: 'auto', border: `1px solid ${brand.border}` }}>
             <CapacityOverrides onClose={() => setShowCapacityOverrides(false)} onChanged={() => setRevision(n => n + 1)} />
           </div>
-        </div>
-      )}
-      {showCapacity && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)', zIndex: 200, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        </>) : null}</OOverlay>
+      <OOverlay open={!!showCapacity} zIndex={200}>{showCapacity ? (<>
           <div role="dialog" aria-modal="true" aria-label="Location capacity" style={{ background: brand.surface, borderRadius: 12, width: 'min(520px,95vw)', maxHeight: '90vh', overflowY: 'auto', border: `1px solid ${brand.border}` }}>
             <CapacitySettings onClose={() => setShowCapacity(false)} onSaved={() => {
               setShowCapacity(false); setRevision(n => n + 1); setToast('Location capacity saved.');
             }} />
           </div>
-        </div>
-      )}
-      {showNewBooking && (
-        <div onClick={() => setShowNewBooking(false)} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)', zIndex: 200, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px' }}>
+        </>) : null}</OOverlay>
+      <OOverlay open={!!showNewBooking} zIndex={200} onClick={() => setShowNewBooking(false)}>{showNewBooking ? (<>
           <div onClick={e => e.stopPropagation()} style={{ width: 'min(480px,100%)', background: brand.surface, borderRadius: 12, border: `1px solid ${brand.border}`, boxShadow: '0 16px 48px rgba(0,0,0,0.2)', maxHeight: '90vh', display: 'flex', flexDirection: 'column' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '18px 24px', borderBottom: `1px solid ${brand.border}`, flexShrink: 0 }}>
               <div style={{ fontSize: 16, fontWeight: 700, fontFamily: fonts.display }}>New Booking</div>
@@ -741,15 +735,9 @@ export function ScheduleContent({ data, tenantId, basePath = '/owner/schedule' }
               }} />
             </div>
           </div>
-        </div>
-      )}
+        </>) : null}</OOverlay>
 
-      {/* ── Toast ────────────────────────────────────────────────────────── */}
-      {toast && (
-        <div style={{ position: 'fixed', bottom: 24, right: 24, zIndex: 500, background: brand.dark, color: brand.gold, padding: '12px 20px', borderRadius: 8, boxShadow: '0 4px 16px rgba(0,0,0,0.24)', fontSize: 13, fontWeight: 600, maxWidth: 380 }}>
-          {toast}
-        </div>
-      )}
+      <FlashToast message={toast} />
     </div>
   );
 }

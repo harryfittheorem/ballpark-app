@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { GlassPublicFrame } from "@/components/glass/GlassPublicFrame";
+import { PublicThemeScope } from "@/components/glass/PublicThemeScope";
 
 export const metadata: Metadata = {
   title: "Privacy Policy — Ballpark",
@@ -7,19 +9,20 @@ export const metadata: Metadata = {
 
 export default function PrivacyPage() {
   return (
-    <main className="min-h-screen bg-white text-gray-900">
-      <div className="mx-auto max-w-3xl px-6 py-12">
-        <h1 className="mb-2 text-3xl font-bold tracking-tight text-gray-900">
+    <PublicThemeScope>
+    <GlassPublicFrame variant="doc">
+      <div className="gx-panel gx-doc text-cream/80">
+        <h1 className="mb-2 text-3xl font-bold tracking-tight text-gold">
           Privacy Policy
         </h1>
-        <p className="mb-1 text-sm text-gray-500">
+        <p className="mb-1 text-sm text-text-light">
           <strong>DRAFT — REQUIRES LEGAL REVIEW</strong>
         </p>
-        <p className="mb-8 text-sm text-gray-500">
+        <p className="mb-8 text-sm text-text-light">
           Last updated: <em>to be set on publication</em> &middot; Contact:{" "}
           <a
             href="mailto:privacy@fittheorem.com"
-            className="text-blue-600 underline"
+            className="text-gold underline"
           >
             privacy@fittheorem.com
           </a>
@@ -225,7 +228,7 @@ export default function PrivacyPage() {
             about their kid, or delete the entire family account by contacting{" "}
             <a
               href="mailto:privacy@fittheorem.com"
-              className="text-blue-600 underline"
+              className="text-gold underline"
             >
               privacy@fittheorem.com
             </a>
@@ -271,7 +274,7 @@ export default function PrivacyPage() {
               profile(s) by emailing{" "}
               <a
                 href="mailto:privacy@fittheorem.com"
-                className="text-blue-600 underline"
+                className="text-gold underline"
               >
                 privacy@fittheorem.com
               </a>
@@ -318,12 +321,12 @@ export default function PrivacyPage() {
           </p>
         </Section>
 
-        <div className="mt-10 border-t pt-6 text-sm text-gray-500">
+        <div className="mt-10 border-t pt-6 text-sm text-text-light">
           <p>
             Questions? Email{" "}
             <a
               href="mailto:privacy@fittheorem.com"
-              className="text-blue-600 underline"
+              className="text-gold underline"
             >
               privacy@fittheorem.com
             </a>
@@ -331,7 +334,8 @@ export default function PrivacyPage() {
           </p>
         </div>
       </div>
-    </main>
+    </GlassPublicFrame>
+    </PublicThemeScope>
   );
 }
 
@@ -344,8 +348,8 @@ function Section({
 }) {
   return (
     <section className="mt-8">
-      <h2 className="mb-3 text-xl font-semibold text-gray-900">{title}</h2>
-      <div className="text-gray-700 leading-relaxed">{children}</div>
+      <h2 className="mb-3 text-xl font-semibold text-gold">{title}</h2>
+      <div className="text-cream/80 leading-relaxed">{children}</div>
     </section>
   );
 }
@@ -359,8 +363,8 @@ function SubSection({
 }) {
   return (
     <div className="mt-4">
-      <h3 className="mb-2 text-base font-semibold text-gray-800">{title}</h3>
-      <div className="text-gray-700 leading-relaxed">{children}</div>
+      <h3 className="mb-2 text-base font-semibold text-cream">{title}</h3>
+      <div className="text-cream/80 leading-relaxed">{children}</div>
     </div>
   );
 }

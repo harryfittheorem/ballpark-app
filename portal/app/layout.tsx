@@ -1,5 +1,8 @@
 import type { Metadata } from "next";
 import localFont from "next/font/local";
+import { cookies } from "next/headers";
+import { ThemeProvider } from "@/components/theme/ThemeProvider";
+import { THEME_COOKIE, parseThemePreference } from "@/lib/theme";
 import "./globals.css";
 
 const inter = localFont({
@@ -21,22 +24,25 @@ export const metadata: Metadata = {
   description: "Operations portal for Clubhouse by Infinite Hitting.",
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
+  // Applied on the server so the first paint already uses the saved theme.
+  const theme = parseThemePreference((await cookies()).get(THEME_COOKIE)?.value);
   return (
     <html
       lang="en"
+      data-theme={theme}
       suppressHydrationWarning
       className={`${inter.variable} ${oswald.variable}`}
     >
       <body
-        className="min-h-screen bg-darkest text-[#1a1a1a] antialiased"
+        className="min-h-screen bg-darkest text-text antialiased"
         suppressHydrationWarning
       >
-        {children}
+        <ThemeProvider initialPreference={theme}>{children}</ThemeProvider>
       </body>
     </html>
   );

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { usePathname } from 'next/navigation';
-import { brand, fonts } from '@/lib/ownerBrandTokens';
+import { brand, fonts, withAlpha } from '@/lib/ownerBrandTokens';
 import { PageHeader, SectionHeader, OCard, Chip } from '@/components/owner/ui';
 import { Megaphone, Calendar, ExternalLink, BookOpen } from 'lucide-react';
 import { AdsTab } from './AdsTab';
@@ -74,7 +74,7 @@ function ResourcesTab() {
         {RESOURCES.map((r, i) => (
           <OCard key={i} style={{ padding: '14px 18px' }}>
             <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
-              <div style={{ width: 36, height: 36, borderRadius: 8, background: `${brand.goldDeep}22`, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+              <div style={{ width: 36, height: 36, borderRadius: 8, background: `${withAlpha(brand.goldDeep, '22')}`, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
                 <BookOpen size={16} color={brand.goldDeep} />
               </div>
               <div style={{ flex: 1 }}>
@@ -126,10 +126,12 @@ export function MarketingContent({ preview = false }: { preview?: boolean }) {
       <div style={{ padding: '0 24px 24px' }}>
         <ReportRangePicker rangeId={range.rangeId} from={range.from} to={range.to} onChange={range.setRange} />
         {/* Tab strip */}
-        <div style={{ display: 'flex', gap: 8, marginBottom: 24 }}>
+        <div role="tablist" aria-label="Marketing tools" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 24 }}>
           {tabs.map(t => (
             <button
               key={t.key}
+              role="tab"
+              aria-selected={tab === t.key}
               onClick={() => setTab(t.key)}
               style={{
                 display: 'flex', alignItems: 'center', gap: 7,

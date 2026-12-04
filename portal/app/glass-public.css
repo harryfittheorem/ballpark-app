@@ -1,0 +1,149 @@
+/* Gold Glass — signed-out pages (login, invites, password setup, support, privacy, 404). Visual only. */
+@layer components {
+.gx-public { min-height: 100dvh; overflow-x: clip; }
+.gx-public-orb { position: fixed; z-index: -1; pointer-events: none; border-radius: 50%; filter: blur(60px); opacity: 0.55; }
+.gx-public-orb--a { width: 520px; height: 520px; top: -220px; left: 50%; margin-left: -260px; background: radial-gradient(circle, rgb(var(--ui-gold-rgb) / 0.22), transparent 65%); animation: gx-public-drift 14s ease-in-out infinite alternate; }
+.gx-public-orb--b { width: 420px; height: 420px; bottom: -200px; right: -120px; background: radial-gradient(circle, rgb(var(--ui-gold-deep-rgb) / 0.18), transparent 65%); animation: gx-public-drift 18s ease-in-out infinite alternate-reverse; }
+.gx-public-inner { position: relative; display: flex; flex-direction: column; align-items: center; min-height: 100dvh; padding: 40px 18px 28px; }
+.gx-public-brand { display: flex; align-items: center; gap: 12px; margin-bottom: 26px; color: var(--gx-gold); animation: gx-arrive var(--gx-slow) var(--gx-ease); }
+.gx-public-brand .gx-brandmark { width: 42px; height: 44px; font-size: 24px; }
+.gx-public-brand .gx-brandtext strong { font-size: 24px; letter-spacing: 3px; }
+.gx-public-brand .gx-brandtext small { font-size: 8px; letter-spacing: 2.4px; }
+.gx-public-main { display: flex; flex-direction: column; align-items: center; width: 100%; flex: 1; justify-content: center; }
+.gx-public--doc .gx-public-main { justify-content: flex-start; }
+.gx-public-footer { margin-top: 28px; font-size: 11px; letter-spacing: 0.6px; color: var(--gx-muted); text-align: center; }
+.gx-public-footer a { color: var(--gx-gold); text-decoration: none; }
+.gx-public-footer a:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+/* Glass card */
+.gx-panel {
+  position: relative;
+  width: 100%;
+  border: 1px solid var(--gx-edge);
+  border-radius: var(--gx-radius-lg);
+  background: linear-gradient(145deg, rgb(var(--ui-gold-rgb) / 0.11), transparent 45%), var(--gx-surface);
+  backdrop-filter: blur(var(--gx-blur)) saturate(130%);
+  box-shadow: 0 40px 90px -40px rgb(var(--ui-shadow-rgb) / 0.85), inset 0 1px rgb(var(--ui-gold-rgb) / 0.1);
+  color: var(--gx-text);
+  animation: gx-pop var(--gx-base) var(--gx-ease);
+}
+.gx-panel::before { content: ''; position: absolute; top: -1px; left: 28px; width: 72px; height: 1px; background: linear-gradient(90deg, transparent, var(--gx-gold), transparent); }
+.gx-public--panel .gx-panel { max-width: 440px; padding: 30px 30px 28px; }
+.gx-public--doc .gx-panel { max-width: 780px; padding: clamp(22px, 4vw, 44px); }
+.gx-panel-eyebrow { margin: 0 0 6px; font-size: 10px; font-weight: 700; letter-spacing: 2px; text-transform: uppercase; color: var(--gx-gold-deep); }
+.gx-panel-title { margin: 0 0 8px; font-family: var(--font-display); font-size: 28px; font-weight: 500; letter-spacing: 0.4px; color: var(--gx-gold); }
+.gx-panel-lede { margin: 0 0 22px; font-size: 13px; line-height: 1.6; color: var(--gx-muted); }
+.gx-panel-cta { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 22px; border-radius: 12px; background: linear-gradient(135deg, var(--ui-cta-from), var(--ui-cta-to)); color: var(--ui-cta-text); font-weight: 700; font-size: 13px; text-decoration: none; box-shadow: 0 10px 26px -12px rgb(var(--ui-gold-rgb) / 0.6); transition: transform var(--gx-fast) ease, box-shadow var(--gx-fast) ease; }
+.gx-panel-cta:hover { transform: translateY(-1px); box-shadow: 0 14px 30px -12px rgb(var(--ui-gold-rgb) / 0.75); }
+.gx-panel-cta:active { transform: translateY(0); }
+.gx-panel-cta:focus-visible { outline: 2px solid var(--gx-gold); outline-offset: 3px; }
+
+/* Theme scope for family/prospect pages (follows the visitor's system theme) */
+.gx-theme-scope { min-height: 100dvh; background: var(--ui-canvas); color: var(--ui-text); }
+
+/* ── Login hero: animated gold backdrop ─────────────────────────────────── */
+.gx-hero-stage { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
+.gx-hero-halo { position: absolute; left: 50%; top: 46%; width: min(1100px, 170vw); aspect-ratio: 1; translate: -50% -50%; border-radius: 50%;
+  background: conic-gradient(from 0deg, transparent 0 10%, rgb(var(--ui-gold-rgb) / 0.3) 17%, transparent 27% 48%, rgb(var(--ui-gold-deep-rgb) / 0.26) 58%, transparent 68% 82%, rgb(var(--ui-gold-rgb) / 0.1) 90%, transparent);
+  filter: blur(34px); mask-image: radial-gradient(circle, #000 22%, transparent 66%); animation: gx-hero-turn 32s linear infinite; }
+.gx-hero-rings { position: absolute; left: 50%; top: 46%; width: min(900px, 150vw); aspect-ratio: 1; translate: -50% -50%; border-radius: 50%;
+  background: repeating-radial-gradient(circle, transparent 0 58px, rgb(var(--ui-gold-rgb) / 0.07) 59px 60px, transparent 61px 118px);
+  mask-image: radial-gradient(circle, #000 15%, transparent 68%); animation: gx-hero-breathe 9s ease-in-out infinite; }
+.gx-hero-sweep { position: absolute; inset: -10% 0; background: linear-gradient(105deg, transparent 42%, rgb(var(--ui-gold-rgb) / 0.08) 50%, transparent 58%) 0 0 / 260% 100%; animation: gx-hero-sweep 11s ease-in-out infinite; }
+.gx-hero-floor { position: absolute; left: -50%; right: -50%; bottom: -6%; height: 52%; transform: perspective(560px) rotateX(66deg); transform-origin: 50% 100%;
+  background-image: linear-gradient(rgb(var(--ui-gold-rgb) / 0.2) 1px, transparent 1px), linear-gradient(90deg, rgb(var(--ui-gold-rgb) / 0.16) 1px, transparent 1px);
+  background-size: 74px 74px; mask-image: linear-gradient(to top, #000 6%, transparent 82%); animation: gx-hero-floor 5s linear infinite; }
+.gx-hero-spark { position: absolute; bottom: -10px; width: 3px; height: 3px; border-radius: 50%; background: var(--ui-accent); box-shadow: 0 0 10px 2px rgb(var(--ui-gold-rgb) / 0.55); opacity: 0; animation: gx-hero-rise 9s linear infinite; }
+.gx-hero-spark:nth-child(5) { left: 12%; animation-delay: 0s; }
+.gx-hero-spark:nth-child(6) { left: 27%; animation-delay: 3.2s; animation-duration: 11s; }
+.gx-hero-spark:nth-child(7) { left: 41%; animation-delay: 6.1s; }
+.gx-hero-spark:nth-child(8) { left: 58%; animation-delay: 1.4s; animation-duration: 12s; }
+.gx-hero-spark:nth-child(9) { left: 71%; animation-delay: 4.6s; }
+.gx-hero-spark:nth-child(10) { left: 84%; animation-delay: 7.4s; animation-duration: 10s; }
+.gx-hero-spark:nth-child(11) { left: 93%; animation-delay: 2.3s; }
+.gx-public--hero .gx-public-brand { margin-bottom: 30px; }
+.gx-public--hero .gx-public-brand .gx-brandmark { box-shadow: 0 0 34px rgb(var(--ui-gold-rgb) / 0.35); animation: gx-brand-glow 4.5s ease-in-out infinite; }
+.gx-public--hero .gx-public-brand .gx-brandtext strong { background: linear-gradient(90deg, var(--ui-accent-deep), var(--ui-text-bright) 45%, var(--ui-accent) 55%, var(--ui-accent-deep)) 0 0 / 220% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: ui-shine 6s linear infinite; }
+
+/* Sign-in card: rotating gold edge */
+.gx-panel--signin { box-shadow: 0 50px 120px -40px rgb(var(--ui-shadow-rgb) / 0.9), 0 0 0 1px rgb(var(--ui-gold-rgb) / 0.04), 0 0 80px -30px rgb(var(--ui-gold-rgb) / 0.35), inset 0 1px rgb(var(--ui-gold-rgb) / 0.12); transition: transform var(--gx-slow) var(--gx-ease), opacity var(--gx-slow) var(--gx-ease), filter var(--gx-slow) var(--gx-ease); }
+.gx-panel--signin::after { content: ''; position: absolute; inset: -1px; border-radius: inherit; padding: 1px; pointer-events: none;
+  background: conic-gradient(from var(--gx-edge-angle), transparent 0 64%, rgb(var(--ui-gold-rgb) / 0.9) 78%, transparent 90%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
+  animation: gx-edge-spin 7s linear infinite; }
+body:has(.gx-signin-veil) .gx-panel--signin { transform: translateY(-6px) scale(0.97); opacity: 0.35; filter: blur(2px); }
+
+/* Smooth hand-off into the portal after a successful sign-in */
+.gx-signin-veil { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; align-content: center; gap: 14px;
+  background: radial-gradient(600px 400px at 50% 45%, rgb(var(--ui-gold-rgb) / 0.12), transparent 70%), rgb(var(--ui-canvas-rgb) / 0.72);
+  backdrop-filter: blur(14px) saturate(130%); animation: gx-veil-in var(--gx-slow) var(--gx-ease) both; }
+.gx-signin-veil::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 2px; background: linear-gradient(90deg, transparent, var(--ui-accent), var(--ui-text-bright), transparent); box-shadow: 0 0 12px rgb(var(--ui-gold-rgb) / 0.7); animation: gx-veil-bar 1.2s var(--gx-ease) both; transform-origin: left; }
+
+/* ── Auth cards (invite, claim, password, platform setup) ───────────────── */
+.gx-public--panel .gx-panel.gx-auth { max-width: 460px; padding: 0; overflow: hidden; }
+.gx-auth-head { display: flex; align-items: center; gap: 14px; padding: 26px 28px 22px; border-bottom: 1px solid var(--gx-line); background: linear-gradient(115deg, rgb(var(--ui-gold-rgb) / 0.07), transparent 62%); }
+.gx-auth-icon { flex: 0 0 auto; display: grid; place-items: center; width: 46px; height: 46px; border-radius: 13px; border: 1px solid var(--gx-edge); color: var(--gx-gold); background: radial-gradient(circle at 30% 20%, rgb(var(--ui-gold-rgb) / 0.2), rgb(var(--ui-gold-rgb) / 0.05)); box-shadow: var(--ui-glow); }
+.gx-auth-icon--danger { color: var(--ui-danger-text); border-color: color-mix(in srgb, var(--ui-danger) 40%, transparent); background: var(--ui-danger-bg); box-shadow: none; }
+.gx-auth-heading { min-width: 0; }
+.gx-auth-eyebrow { margin: 0 0 3px; font-size: 10px; font-weight: 700; letter-spacing: 1.6px; text-transform: uppercase; color: var(--gx-gold-deep); }
+.gx-auth-title { margin: 0; font-family: var(--font-display); font-size: 24px; font-weight: 500; line-height: 1.15; letter-spacing: 0.4px; color: var(--gx-gold); }
+.gx-auth-sub { margin: 3px 0 0; font-size: 12px; line-height: 1.45; color: var(--gx-muted); }
+.gx-auth-body { display: grid; gap: 16px; padding: 24px 28px 28px; }
+.gx-auth-text { margin: 0; font-size: 14px; line-height: 1.65; color: var(--gx-muted); }
+.gx-auth-text--strong { color: var(--gx-text); }
+.gx-auth-center { display: grid; justify-items: center; gap: 20px; padding: 36px 30px; text-align: center; }
+.gx-auth .ui-input[readonly] { cursor: not-allowed; color: var(--ui-text-2); background: var(--ui-raised); }
+.gx-auth .ui-btn--lg { min-height: 48px; }
+@media (max-width: 480px) {
+  .gx-auth-head { padding: 22px 20px 18px; }
+  .gx-auth-body { padding: 20px 20px 24px; }
+}
+
+/* Notices */
+.gx-alert { display: flex; align-items: flex-start; gap: 10px; padding: 11px 14px; border: 1px solid; border-radius: 11px; font-size: 13px; line-height: 1.5; animation: gx-arrive var(--gx-base) var(--gx-ease); }
+.gx-alert--danger { color: var(--ui-danger-text); background: var(--ui-danger-bg); border-color: color-mix(in srgb, var(--ui-danger) 40%, transparent); }
+.gx-alert--warning { color: var(--ui-warning); background: var(--ui-warning-bg); border-color: color-mix(in srgb, var(--ui-warning) 40%, transparent); }
+.gx-alert--info { color: var(--gx-gold-deep); background: rgb(var(--ui-gold-deep-rgb) / 0.08); border-color: rgb(var(--ui-gold-deep-rgb) / 0.28); }
+.gx-alert--success { color: var(--ui-success); background: var(--ui-success-bg); border-color: color-mix(in srgb, var(--ui-success) 40%, transparent); }
+.gx-alert--status { color: var(--gx-muted); background: var(--ui-raised); border-color: var(--gx-line); }
+
+/* Inquiry form */
+.gx-public--panel .gx-panel.gx-inquiry { max-width: 540px; }
+.gx-inquiry-form { display: grid; gap: 14px; }
+.gx-inquiry-input { min-height: 44px; }
+
+/* Staff entry notice */
+.gx-staff-note { display: grid; gap: 14px; }
+
+/* Reading pages (support, privacy) */
+.gx-doc h1 { font-family: var(--font-display); font-weight: 500; letter-spacing: 0.4px; color: var(--gx-gold); }
+.gx-doc h2, .gx-doc h3 { font-family: var(--font-display); font-weight: 500; letter-spacing: 0.3px; color: var(--gx-gold); }
+.gx-doc section + section { padding-top: 6px; border-top: 1px solid var(--gx-line); }
+.gx-doc a { text-underline-offset: 3px; transition: color var(--gx-fast) ease, text-decoration-color var(--gx-fast) ease; }
+.gx-doc a:hover { color: var(--ui-accent-bright); text-decoration-color: currentColor; }
+.gx-doc > h1 { position: relative; padding-bottom: 14px; }
+.gx-doc > h1::after { content: ''; position: absolute; left: 0; bottom: 0; width: 64px; height: 2px; border-radius: 2px; background: linear-gradient(90deg, var(--gx-gold), transparent); box-shadow: 0 0 12px rgb(var(--ui-gold-rgb) / 0.45); }
+.gx-doc section > h2 { display: flex; align-items: center; gap: 10px; }
+.gx-doc section > h2::before { content: ''; flex: 0 0 auto; width: 6px; height: 6px; border-radius: 50%; background: var(--gx-gold); box-shadow: 0 0 10px rgb(var(--ui-gold-rgb) / 0.6); }
+.gx-doc ul li::marker { color: var(--gx-gold-deep); }
+.gx-doc .border-t { border-color: var(--gx-line); }
+.gx-doc strong { color: var(--gx-text); }
+}
+
+@property --gx-edge-angle { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+@keyframes gx-public-drift { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(40px, 30px, 0); } }
+@keyframes gx-hero-turn { to { rotate: 360deg; } }
+@keyframes gx-hero-breathe { 0%, 100% { scale: 1; opacity: 0.75; } 50% { scale: 1.06; opacity: 1; } }
+@keyframes gx-hero-sweep { 0% { background-position: 130% 0; } 60%, 100% { background-position: -130% 0; } }
+@keyframes gx-hero-floor { from { background-position: 0 0; } to { background-position: 0 74px; } }
+@keyframes gx-hero-rise { 0% { transform: translateY(0); opacity: 0; } 12% { opacity: 0.9; } 70% { opacity: 0.5; } 100% { transform: translateY(-92vh); opacity: 0; } }
+@keyframes gx-brand-glow { 0%, 100% { box-shadow: 0 0 22px rgb(var(--ui-gold-rgb) / 0.22); } 50% { box-shadow: 0 0 40px rgb(var(--ui-gold-rgb) / 0.45); } }
+@keyframes gx-edge-spin { to { --gx-edge-angle: 360deg; } }
+@keyframes gx-veil-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes gx-veil-bar { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@media (prefers-reduced-motion: reduce) {
+  .gx-public-orb, .gx-hero-halo, .gx-hero-rings, .gx-hero-sweep, .gx-hero-floor, .gx-panel--signin::after,
+  .gx-public--hero .gx-public-brand .gx-brandmark, .gx-public--hero .gx-public-brand .gx-brandtext strong, .gx-signin-veil, .gx-signin-veil::before, .gx-alert { animation: none; }
+  .gx-hero-spark { display: none; }
+  .gx-panel--signin { transition: none; }
+}

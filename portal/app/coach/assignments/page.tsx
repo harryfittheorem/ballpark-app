@@ -1,7 +1,11 @@
 import Link from "next/link";
-import { createClient } from "@/lib/supabase/server";
+import { getRequestAuth } from "@/lib/supabase/requestAuth";
 import { Card } from "@/components/ui/Card";
+import { ChevronRight, ClipboardList, Plus } from "lucide-react";
+import { Badge, type BadgeTone } from "@/components/ui/Badge";
 import { LinkButton } from "@/components/ui/Button";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { Initials, Notice, StaffPage, StaffPageHeader, StaffSection } from "@/components/staff/StaffUI";
 
 type Status = "pending" | "submitted" | "reviewed";
 
@@ -54,18 +58,15 @@ const STATUS_LABEL: Record<Status, string> = {
   reviewed: "Completed",
 };
 
-const STATUS_PILL: Record<Status, string> = {
-  pending: "bg-warning-bg text-warning border-warning/40",
-  submitted: "bg-info-bg text-info border-info/40",
-  reviewed: "bg-success-bg text-success border-success/40",
+const STATUS_TONE: Record<Status, BadgeTone> = {
+  pending: "warning",
+  submitted: "info",
+  reviewed: "success",
 };
 
 export default async function CoachAssignmentsPage() {
-  const supabase = await createClient();
-
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // Shared with the layout for this request: one verified getUser() call.
+  const { client: supabase, user } = await getRequestAuth();
 
   const { data, error } = await supabase
     .from("assignments")
@@ -77,11 +78,10 @@ export default async function CoachAssignmentsPage() {
 
   if (error) {
     return (
-      <Card className="border-danger/40 bg-danger-bg">
-        <p className="text-sm text-danger">
-          Failed to load assignments: {error.message}
-        </p>
-      </Card>
+      <StaffPage>
+        <StaffPageHeader eyebrow="Drills" title="Assignments" />
+        <Notice tone="danger">Failed to load assignments: {error.message}</Notice>
+      </StaffPage>
     );
   }
 
@@ -100,94 +100,68 @@ export default async function CoachAssignmentsPage() {
   };
 
   return (
-    <div className="space-y-8">
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <h1 className="font-display text-4xl font-semibold uppercase tracking-wide text-cream-light">
-            Assignments
-          </h1>
-          <p className="mt-1 text-sm text-text-light">
-            Drills you have assigned to your families.
-          </p>
-        </div>
-        <LinkButton href="/coach/assignments/new">
-          New assignment
-        </LinkButton>
-      </div>
+    <StaffPage>
+      <StaffPageHeader
+        eyebrow="Drills"
+        title="Assignments"
+        description="Drills you have assigned to your families."
+        actions={
+          <LinkButton href="/coach/assignments/new" icon={<Plus size={15} aria-hidden="true" />}>
+            New assignment
+          </LinkButton>
+        }
+      />
 
       {rows.length === 0 ? (
-        <Card padding="lg" className="border-dashed text-center">
-          <p className="text-sm text-text-light">
-            You haven&apos;t created any assignments yet. Tap{" "}
-            <span className="font-semibold text-cream-light">
-              New assignment
-            </span>{" "}
-            to send a drill to one of your families.
-          </p>
-        </Card>
+        <EmptyState icon={<ClipboardList size={20} />} title="No assignments yet">
+          You haven&apos;t created any assignments yet. Tap{" "}
+          <span className="font-semibold text-cream-light">New assignment</span>{" "}
+          to send a drill to one of your families.
+        </EmptyState>
       ) : (
-        <div className="space-y-8">
+        <div className="grid gap-7">
           {groups.map((group) => (
-            <section key={group.status}>
-              <h2 className="mb-3 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-gold-deep">
-                {STATUS_LABEL[group.status]}
-                <span className="rounded-full border border-border-gold bg-darker px-2 py-0.5 text-[10px] font-semibold text-gold">
-                  {group.rows.length}
-                </span>
-              </h2>
+            <StaffSection key={group.status} title={STATUS_LABEL[group.status]} count={group.rows.length} muted={group.status === "reviewed"}>
               {group.rows.length === 0 ? (
-                <Card padding="sm" className="border-dashed text-center">
-                  <p className="text-xs text-text-light/70">
-                    {emptyCopy[group.status]}
-                  </p>
-                </Card>
+                <p className="m-0 rounded-xl border border-dashed border-[color:var(--ui-line)] px-4 py-3 text-center text-xs text-fg-3">
+                  {emptyCopy[group.status]}
+                </p>
               ) : (
                 <Card padding="none" className="overflow-hidden">
-                  <ul className="divide-y divide-border-gold">
+                  <ul className="st-list">
                     {group.rows.map((row) => (
                       <li key={row.id}>
-                        <Link
-                          href={`/coach/assignments/${row.id}`}
-                          className="flex items-start justify-between gap-4 px-6 py-4 transition-colors hover:bg-darkest/40"
-                        >
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-2">
-                              <span className="text-sm font-semibold text-cream-light">
-                                {row.title}
-                              </span>
-                              <span
-                                className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.14em] ${STATUS_PILL[row.status]}`}
-                              >
+                        <Link href={`/coach/assignments/${row.id}`} className="st-row items-center">
+                          <Initials name={kidName(row)} />
+                          <div className="st-row-main">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="st-row-title">{row.title}</span>
+                              <Badge tone={STATUS_TONE[row.status]} pill>
                                 {STATUS_LABEL[row.status]}
-                              </span>
+                              </Badge>
                             </div>
-                            <p className="mt-1 truncate text-sm text-text-light">
+                            <p className="st-row-meta truncate">
                               For {kidName(row)}
-                              {row.due_date
-                                ? ` • due ${formatDueDate(row.due_date)}`
-                                : ""}
+                              {row.due_date ? ` • due ${formatDueDate(row.due_date)}` : ""}
                             </p>
                           </div>
-                          <div className="flex shrink-0 flex-col items-end gap-1">
-                            <span className="text-xs text-text-light">
-                              {relativeTime(row.created_at)}
-                            </span>
+                          <div className="st-row-aside">
+                            <span>{relativeTime(row.created_at)}</span>
                             {row.status === "submitted" ? (
-                              <span className="inline-flex items-center rounded-full border border-warning/40 bg-warning-bg px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-warning">
-                                Needs review
-                              </span>
+                              <Badge tone="warning" pill dot>Needs review</Badge>
                             ) : null}
                           </div>
+                          <ChevronRight size={16} className="st-row-chevron" aria-hidden="true" />
                         </Link>
                       </li>
                     ))}
                   </ul>
                 </Card>
               )}
-            </section>
+            </StaffSection>
           ))}
         </div>
       )}
-    </div>
+    </StaffPage>
   );
 }

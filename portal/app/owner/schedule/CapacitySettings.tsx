@@ -1,5 +1,6 @@
 'use client';
 
+import { GlassInlineLoading } from '@/components/glass/GlassLoader';
 import { useEffect, useState } from 'react';
 import { OButton } from '@/components/owner/ui';
 import { brand } from '@/lib/ownerBrandTokens';
@@ -49,7 +50,7 @@ export function CapacitySettings({ onClose, onSaved }: { onClose: () => void; on
       Existing cage conflict checks still apply.
     </p>
     {error && <p role="alert" style={{ color: '#b91c1c', marginBottom: 12 }}>{error}</p>}
-    {!options ? <p>{error ? 'Settings unavailable.' : 'Loading settings…'}</p> : !options.canConfigureCapacity
+    {!options ? (error ? <p>Settings unavailable.</p> : <GlassInlineLoading label="Loading settings…" />) : !options.canConfigureCapacity
       ? <p>Capacity is visible to staff but can only be configured by a tenant owner.</p>
       : <>
         <label>Location<select required disabled={busy} style={field} value={location} onChange={e => setLocation(e.target.value)}>

@@ -25,8 +25,8 @@ function SubmitButton({ disabled }: { disabled: boolean }) {
   const { pending } = useFormStatus();
   const isDisabled = disabled || pending;
   return (
-    <Button type="submit" disabled={isDisabled}>
-      {pending ? "Creating…" : "Create assignment"}
+    <Button type="submit" disabled={isDisabled} loading={pending} loadingLabel="Creating…">
+      Create assignment
     </Button>
   );
 }
@@ -42,7 +42,7 @@ export function AssignmentForm({
 
   return (
     <Card accent padding="lg">
-      <form action={createAssignment} className="space-y-5">
+      <form action={createAssignment} className="grid gap-5">
         <Select
           id="kid_id"
           name="kid_id"
@@ -89,16 +89,13 @@ export function AssignmentForm({
           optional
         />
 
-        <div className="flex items-center justify-end gap-3 border-t border-border-gold pt-5">
+        <div className="st-form-foot">
           {uploadBusy ? (
-            <span className="text-xs text-text-light">
+            <span className="text-xs text-fg-3" role="status">
               Waiting for video upload to finish…
             </span>
           ) : null}
-          <Link
-            href="/coach/assignments"
-            className="text-sm text-text-light transition-colors hover:text-gold"
-          >
+          <Link href="/coach/assignments" className="ui-btn ui-btn--ghost">
             Cancel
           </Link>
           <SubmitButton disabled={uploadBusy} />

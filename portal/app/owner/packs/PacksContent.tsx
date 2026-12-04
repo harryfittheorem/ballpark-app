@@ -86,7 +86,7 @@ export function PacksContent({ packs, sessionTypes }: Props) {
         }
       />
 
-      <div style={{ padding: '0 clamp(14px, 3vw, 30px) 32px', maxWidth: 1500, margin: '0 auto' }}>
+      <div style={{ padding: '0 clamp(14px, 3vw, 30px) 32px' }}>
 
         {success && (
           <div style={{ background: 'rgba(74,222,128,0.1)', border: `1px solid ${brand.success}`, borderRadius: 8, padding: '12px 16px', marginBottom: 16, color: brand.success, fontWeight: 600, fontSize: 13 }}>
@@ -168,7 +168,8 @@ export function PacksContent({ packs, sessionTypes }: Props) {
           </OCard>
         ) : packs.length > 0 ? (
           <OCard>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+            <div className="portal-table-scroll gx-table-wrap gx-table-wrap--bare">
+            <table className="gx-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
               <thead>
                 <tr style={{ borderBottom: `2px solid ${brand.border}` }}>
                   {['Athlete', 'Parent', 'Pack', 'Sessions', 'Expires', 'Value', 'Status'].map(h => (
@@ -190,7 +191,7 @@ export function PacksContent({ packs, sessionTypes }: Props) {
                           {p.sessionsRemaining}/{p.sessionsTotal}
                         </span>
                         <div style={{ width: 60, height: 4, background: brand.border, borderRadius: 2, marginTop: 4, overflow: 'hidden' }}>
-                          <div style={{ width: `${pctUsed}%`, height: '100%', background: isLow ? brand.danger : brand.goldDeep }} />
+                          <div className="gx-grow-x" style={{ width: `${pctUsed}%`, height: '100%', background: isLow ? brand.danger : brand.goldDeep }} />
                         </div>
                       </td>
                       <td style={{ padding: '12px 14px', color: p.expiresAt && new Date(p.expiresAt) < new Date() ? brand.danger : brand.textMuted, fontSize: 12 }}>
@@ -205,6 +206,7 @@ export function PacksContent({ packs, sessionTypes }: Props) {
                 })}
               </tbody>
             </table>
+            </div>
           </OCard>
         ) : null}
       </div>

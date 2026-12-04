@@ -2,11 +2,11 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
-import { Home, Users, UserRound, Megaphone, BarChart3, ClipboardList, Settings, ChevronDown, Search, X } from 'lucide-react';
+import { Home, Users, UserRound, BookOpen, BarChart3, ClipboardList, Settings, ChevronDown, Search, X } from 'lucide-react';
 import { activeDestination, portalDestinations, portalSections, type PortalSection } from './portalNavigation';
 import { useNavigationSearch, usePortalNavigate } from './useNavigationSearch';
 
-const icons = { Home, Leads: UserRound, Members: Users, Marketing: Megaphone, Reports: BarChart3, Operations: ClipboardList, Settings };
+const icons = { Home, Leads: UserRound, Members: Users, 'Training Playbook': BookOpen, Reports: BarChart3, Operations: ClipboardList, Settings };
 
 export function PortalSectionNavigation({ role, collapsed, onExpand, paymentPausedCount = 0 }: {
   role: 'owner' | 'admin'; collapsed: boolean; onExpand: () => void; paymentPausedCount?: number;
@@ -20,12 +20,12 @@ export function PortalSectionNavigation({ role, collapsed, onExpand, paymentPaus
   useEffect(() => { if (current) setExpanded(current.section); }, [current?.section, current?.href]);
   return <nav aria-label="Primary navigation" className="flex-1 overflow-y-auto overflow-x-hidden min-h-0 py-3 px-2">
     {portalSections.map(section => {
-      const pages = items.filter(item => item.section === section);
+      const pages = items.filter(item => item.section === section && !item.secondary);
       if (!pages.length) return null;
       const Icon = icons[section];
       const selected = current?.section === section;
       const open = expanded === section && !collapsed;
-      const hasSubmenu = section !== 'Home' || pages.length > 1;
+      const hasSubmenu = pages.length > 1;
       const shown = role === 'owner' ? pages : pages.filter(item => !item.group || item.group === item.label || item.group === 'Automations');
       return <section key={section} className="mb-2">
         <button type="button" aria-expanded={hasSubmenu ? open : undefined} aria-current={selected ? (hasSubmenu ? 'location' : 'page') : undefined} title={collapsed ? section : undefined} aria-label={section}
@@ -43,7 +43,7 @@ export function PortalSectionNavigation({ role, collapsed, onExpand, paymentPaus
                 className={`flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs ${item.group === 'Automations' ? 'pl-4' : ''} ${active ? 'bg-gold/10 text-gold font-bold' : 'text-text-light hover:bg-darkest hover:text-cream-light'}`}>
                 <span className="flex-1">{item.label}</span>
                 {item.staging && <span className="text-[9px] text-gold">STAGING</span>}
-                {item.label === 'Payment Follow-up' && paymentPausedCount > 0 && <span className="rounded-full bg-red-700 px-1.5 text-[10px] text-white">{paymentPausedCount}</span>}
+                {item.label === 'Follow-up' && paymentPausedCount > 0 && <span className="rounded-full bg-red-700 px-1.5 text-[10px] text-white">{paymentPausedCount}</span>}
               </button>
             </div>;
           })}
@@ -104,7 +104,7 @@ export function PortalFollowupNavigation({ role }: { role: 'owner' | 'admin' }) 
   if (!current?.group || current.section !== 'Members') return null;
   return <nav aria-label={current.group} className="flex flex-wrap items-center gap-2 border-b border-border-gold bg-darker px-5 py-3">
     <span className="mr-2 text-xs font-bold text-gold">{current.group}</span>
-    {items.filter(item => item.group === current.group).map(item => <button type="button" key={item.href} onClick={() => navigate(item.href)} aria-current={item.href === current.href ? 'page' : undefined}
+    {items.filter(item => item.group === current.group).map(item => <button type="button" key={item.href} onClick={() => navigate(item.href)} aria-current={item.href === current.href ? 'location' : undefined}
       className={`rounded-full border px-3 py-1.5 text-xs ${item.href === current.href ? 'border-gold bg-gold/10 text-gold' : 'border-border-gold text-text-light hover:text-cream-light'}`}>{item.label === 'Payment Follow-up' ? 'Failed payments' : item.label === 'Retention Follow-up' ? 'At-risk members' : item.label}</button>)}
   </nav>;
 }

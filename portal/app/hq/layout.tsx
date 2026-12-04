@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
+import { getRequestAuth, getSessionHint } from "@/lib/supabase/requestAuth";
 import { createServiceClient } from "@/lib/supabase/serviceClient";
 import { readAppRole } from "@/lib/auth";
 import { HQShell } from "@/components/hq/HQShell";
@@ -10,16 +10,19 @@ export const metadata = {
 };
 
 export default async function HQLayout({ children }: { children: ReactNode }) {
-  const supabase = await createClient();
+  // The super_admins lookup starts alongside identity verification, keyed by
+  // the session's user id. Its result only counts when it matches the
+  // verified user; the checks below run in the same order as before.
+  const serviceClient = createServiceClient();
+  const superAdminRow = async (userId: string) =>
+    await serviceClient.from("super_admins").select("id").eq("user_id", userId).maybeSingle();
+  const hint = await getSessionHint();
+  const early = hint.userId ? superAdminRow(hint.userId) : null;
+  early?.catch(() => {});
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const { user, session } = await getRequestAuth();
   if (!user) redirect("/login?reason=unauthenticated");
 
-  const {
-    data: { session },
-  } = await supabase.auth.getSession();
   const role = readAppRole(session);
 
   if (role !== "super_admin") {
@@ -32,12 +35,7 @@ export default async function HQLayout({ children }: { children: ReactNode }) {
   // DB-level verification: confirm a super_admins row actually exists for this
   // user. JWT claims are trusted for routing but the DB row is the authoritative
   // enforcement boundary — protects against stale/tampered tokens.
-  const serviceClient = createServiceClient();
-  const { data: saRow } = await serviceClient
-    .from("super_admins")
-    .select("id")
-    .eq("user_id", user.id)
-    .maybeSingle();
+  const { data: saRow } = await (early && hint.userId === user.id ? early : superAdminRow(user.id));
 
   if (!saRow) {
     // JWT says super_admin but no DB row — boot to login.

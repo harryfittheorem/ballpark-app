@@ -1,6 +1,8 @@
 "use client";
 
+import { Loader, Skeleton } from "@/components/ui/Loader";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { takeSharedSuite } from "./suitePrefetch";
 import type { AudienceRow, SuiteOpportunity, SuiteRecord, SuiteReport, SuiteSnapshot, SuiteView, SuiteWorkflow, WorkflowStep } from "@/lib/crm/suite-types";
 import type { CRMState } from "@/lib/crm/types";
 import "./suite.css";
@@ -11,7 +13,7 @@ import CRMWorkflowExperience from "./CRMWorkflowExperience";
 import CRMContactsExperience from "./CRMContactsExperience";
 
 type GrantedLocation = { id: string; name: string };
-type Props = { view: SuiteView; locationId: string; actorId: string; grantedLocations?: GrantedLocation[]; preview: boolean; state: CRMState; onOpenThread: (id: string) => void; onRefresh: () => void; experience?: "pipeline" | "workflows" | "contacts"; onOpenLocationWorkflow?: () => void };
+type Props = { view: SuiteView; locationId: string; actorId: string; grantedLocations?: GrantedLocation[]; preview: boolean; state: CRMState; onOpenThread: (id: string) => void; onRefresh: () => void; experience?: "pipeline" | "workflows" | "contacts"; onOpenLocationWorkflow?: () => void; portal?: boolean };
 type ApiSuite = SuiteSnapshot & { affected_records?: unknown; mapping?: unknown; preview?: boolean; preview_reason?: string };
 type ApiPayload = { suite?: ApiSuite; error?: string };
 type Drafts = Record<string, string>;
@@ -81,7 +83,7 @@ const stepsFrom = (value: string, fallback: WorkflowStep[]) => {
 };
 const newStep = (type: WorkflowStep["type"]): WorkflowStep => ({ id: crypto.randomUUID(), type, ...(type === "wait" || type === "reply_or_timeout" ? { minutes: 30 } : {}), ...(type === "draft" || type === "sms" || type === "task" || type === "reply_or_timeout" ? { text: "" } : {}) });
 
-export default function CRMSuitePanel({ view, locationId, actorId, grantedLocations = [], preview, state, onOpenThread, onRefresh, experience, onOpenLocationWorkflow }: Props) {
+export default function CRMSuitePanel({ view, locationId, actorId, grantedLocations = [], preview, state, onOpenThread, onRefresh, experience, onOpenLocationWorkflow, portal = false }: Props) {
   const scope = `${actorId}:${locationId}:${state.location.id}:${preview ? "preview" : "live"}`;
   const [drafts, setDrafts] = useState<Drafts>({});
   const draftsRef = useRef(drafts);
@@ -104,6 +106,7 @@ export default function CRMSuitePanel({ view, locationId, actorId, grantedLocati
   const [drillReport, setDrillReport] = useState<SuiteReport | null>(null);
   const [stagePreview, setStagePreview] = useState<StagePreview | null>(null);
   const pendingCommand = useRef<{ signature: string; key: string } | null>(null);
+  const firstLoad = useRef(true);
   const pendingScope = useRef(scope);
 
   const val = (key: string, fallback = "") => drafts[key] ?? fallback;
@@ -145,8 +148,20 @@ export default function CRMSuitePanel({ view, locationId, actorId, grantedLocati
   const reload = useCallback(async () => {
     setLoading(true); setError(""); setDenied(false);
     try {
-      const response = await fetch(queryUrl(), { credentials: "include", headers: { Accept: "application/json" } });
-      const payload = await response.json() as ApiPayload;
+      const url = queryUrl();
+      // First load reuses the request the workspace started in parallel with /api/crm.
+      const shared = firstLoad.current ? takeSharedSuite(url) : null;
+      firstLoad.current = false;
+      let response: { ok: boolean; status: number }, payload: ApiPayload;
+      if (shared) {
+        const result = await shared;
+        response = result;
+        payload = (result.payload ?? {}) as ApiPayload;
+      } else {
+        const live = await fetch(url, { credentials: "include", headers: { Accept: "application/json" } });
+        response = live;
+        payload = await live.json() as ApiPayload;
+      }
       if (!response.ok || payload.error || !payload.suite) throw Object.assign(new Error(payload.error || `Could not load the CRM suite (${response.status}).`), { status: response.status });
       setSnapshot(payload.suite);
       setSnapshotScope(scope);
@@ -529,10 +544,10 @@ export default function CRMSuitePanel({ view, locationId, actorId, grantedLocati
     </div>;
   };
 
-  if (draftsScope !== scope) return <section className="suite-wrap" aria-label="Loading location-scoped drafts"><div className="suite-skeleton" /></section>;
-  if (snapshotScope !== scope && loading) return <section className="suite-wrap" aria-label="Loading CRM suite"><div className="suite-skeleton" /><div className="suite-skeleton" /></section>;
+  if (draftsScope !== scope) return <section className="suite-wrap" aria-label="Loading location-scoped drafts"><div className="suite-skeleton crm-legacy-only" /><Skeleton className="crm-approved-only" h={140} /></section>;
+  if (snapshotScope !== scope && loading) return <section className="suite-wrap" aria-label="Loading CRM suite"><div className="suite-skeleton crm-legacy-only" /><div className="suite-skeleton crm-legacy-only" /><div className="crm-approved-only"><Loader label="Loading CRM" /></div></section>;
   if (snapshotScope !== scope && error) return <section className="suite-wrap"><div className="suite-banner error" role="alert"><strong>{denied ? "This location is not available to your role." : "CRM suite unavailable."}</strong><p>{error}</p><button className="suite-btn" onClick={() => void reload()}>Retry</button></div></section>;
-  if (loading && !snapshot) return <section className="suite-wrap" aria-label="Loading CRM suite"><div className="suite-skeleton" /><div className="suite-skeleton" /></section>;
+  if (loading && !snapshot) return <section className="suite-wrap" aria-label="Loading CRM suite"><div className="suite-skeleton crm-legacy-only" /><div className="suite-skeleton crm-legacy-only" /><div className="crm-approved-only"><Loader label="Loading CRM" /></div></section>;
   if (error && !snapshot) return <section className="suite-wrap"><div className="suite-banner error" role="alert"><strong>{denied ? "This location is not available to your role." : "CRM suite unavailable."}</strong><p>{error}</p><button className="suite-btn" onClick={() => void reload()}>Retry</button></div></section>;
   if (!snapshot) return <section className="suite-wrap">{empty("No suite data", "The endpoint returned no snapshot.")}</section>;
 
@@ -594,11 +609,11 @@ export default function CRMSuitePanel({ view, locationId, actorId, grantedLocati
 
   return <section className="clubhouse-suite" aria-label={`${title} workspace`}>
     <div className="suite-wrap">
-      <header className="suite-head"><div><span className="suite-kicker">Infinite Hitting · {state.location.name}</span><h2>{title}</h2><p>{subtitle}</p></div><div className="suite-actions"><span className="suite-status muted">{preview ? "Isolated preview" : "Location workspace"}</span><button className="suite-btn" disabled={loading || busy} onClick={() => void reload()}>Refresh</button></div></header>
+      <header className="suite-head"><div>{!portal && <span className="suite-kicker">Infinite Hitting · {state.location.name}</span>}{portal ? <h1>{view === "reports" ? "Lead Conversion" : title}</h1> : <h2>{title}</h2>}<p>{subtitle}</p></div><div className="suite-actions"><span className="suite-status muted">{preview ? "Isolated preview" : "Location workspace"}</span><button className="suite-btn" disabled={loading || busy} onClick={() => void reload()}>Refresh</button></div></header>
       {preview && <div className="suite-banner">Isolated rehearsal · no family contacted · no production records changed by preview actions.</div>}
       {fmtError}
       {notice && <div className="suite-banner success" role="status">{notice}</div>}
-      {loading && snapshot && <div className="suite-skeleton" aria-label="Refreshing data" />}
+      {loading && snapshot && <><div className="suite-skeleton crm-legacy-only" aria-label="Refreshing data" /><div className="crm-approved-only" aria-label="Refreshing data"><Skeleton h={6} /></div></>}
       {view === "contacts" && renderContacts()}
       {view === "journeys" && renderJourneys()}
       {view === "audiences" && renderAudiences()}

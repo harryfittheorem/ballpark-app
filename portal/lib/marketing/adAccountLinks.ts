@@ -180,3 +180,26 @@ export function resolveAdAccountMap(input: {
   }
   return { map, error: null };
 }
+
+/**
+ * Reporting map for one caller. Table rows win, then env, then the result is
+ * cut down to locations this caller may see. A location outside that set never
+ * contributes an ad account, including another tenant's rows that share the table.
+ */
+export function scopeReportingMap(input: {
+  tableRows: readonly TableLinkRow[] | null;
+  tableError: QueryErrorLike | null;
+  envMap: Record<string, string>;
+  envError?: string | null;
+  authorizedLocationIds: readonly string[];
+}): { map: Record<string, string>; error: string | null } {
+  const resolved = resolveAdAccountMap(input);
+  if (resolved.error) return { map: {}, error: resolved.error };
+  const allowed = new Set(input.authorizedLocationIds.map((id) => id.toLowerCase()));
+  const map: Record<string, string> = {};
+  for (const [locationId, accountId] of Object.entries(resolved.map)) {
+    if (!allowed.has(locationId.toLowerCase())) continue;
+    map[locationId.toLowerCase()] = accountId;
+  }
+  return { map, error: null };
+}

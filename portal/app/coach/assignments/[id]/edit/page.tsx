@@ -1,6 +1,7 @@
-import Link from "next/link";
+import { BackLink, Notice, StaffPage, StaffPageHeader } from "@/components/staff/StaffUI";
 import { notFound, redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { getRequestAuth } from "@/lib/supabase/requestAuth";
 import { EditAssignmentForm } from "./EditAssignmentForm";
 
 type DrillVideo =
@@ -48,7 +49,7 @@ export default async function EditAssignmentPage({
   const { error: errParam } = await searchParams;
   const supabase = await createClient();
 
-  const [{ data, error }, { data: { user } }] = await Promise.all([
+  const [{ data, error }, { user }] = await Promise.all([
     supabase
       .from("assignments")
       .select(
@@ -56,14 +57,15 @@ export default async function EditAssignmentPage({
       )
       .eq("id", id)
       .maybeSingle(),
-    supabase.auth.getUser(),
+    getRequestAuth(),
   ]);
 
   if (error) {
     return (
-      <div className="rounded-md border border-red-200 bg-red-50 p-4 text-sm text-red-800">
-        Failed to load assignment: {error.message}
-      </div>
+      <StaffPage>
+        <BackLink href={`/coach/assignments/${id}`}>Back</BackLink>
+        <Notice tone="danger">Failed to load assignment: {error.message}</Notice>
+      </StaffPage>
     );
   }
   if (!data) notFound();
@@ -98,30 +100,15 @@ export default async function EditAssignmentPage({
   const kidName = kid ? `${kid.first_name} ${kid.last_name}` : "Unknown kid";
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">
-            Edit assignment
-          </h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Fix a typo or swap the drill video before the family marks it
-            done.
-          </p>
-        </div>
-        <Link
-          href={`/coach/assignments/${id}`}
-          className="text-sm text-slate-600 hover:text-slate-900"
-        >
-          ← Back
-        </Link>
-      </div>
+    <StaffPage>
+      <StaffPageHeader
+        back={{ href: `/coach/assignments/${id}`, label: "Back" }}
+        eyebrow={row.title}
+        title="Edit assignment"
+        description="Fix a typo or swap the drill video before the family marks it done."
+      />
 
-      {errParam ? (
-        <div className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-800">
-          {errParam}
-        </div>
-      ) : null}
+      {errParam ? <Notice tone="danger">{errParam}</Notice> : null}
 
       <EditAssignmentForm
         initial={{
@@ -135,6 +122,6 @@ export default async function EditAssignmentPage({
         recentVideos={recentVideos}
         kidName={kidName}
       />
-    </div>
+    </StaffPage>
   );
 }

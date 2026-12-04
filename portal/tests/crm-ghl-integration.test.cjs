@@ -201,5 +201,5 @@ test("actual pipeline renders approved readable names without invented monetary 
   assert.doesNotMatch(html, /\$145|\$220|Proposed sample|Morgan family/);
   const css = fs.readFileSync(path.resolve(__dirname, "../components/crm/ghl-experience.css"), "utf8");
   assert.match(css, /\.clubhouse-crm\.crm-integrated \.crm-ghl-live/);
-  assert.match(css, /\.cg-person\{[^}]*color:#203e30/);
+  assert.match(css, /\.cg-person\{[^}]*color:var\(--ui-text\)/);
 });

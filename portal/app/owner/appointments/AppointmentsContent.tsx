@@ -35,7 +35,7 @@ export function AppointmentsContent({ appointments }: Props) {
         subtitle="Prospect sessions and consultations booked through the CRM"
       />
 
-      <div style={{ padding: '0 clamp(14px, 3vw, 30px) 32px', maxWidth: 1500, margin: '0 auto' }}>
+      <div style={{ padding: '0 clamp(14px, 3vw, 30px) 32px' }}>
         {appointments.length === 0 ? (
           <OCard style={{ padding: 32, textAlign: 'center' }}>
             <CalendarClock size={40} color={brand.goldDeep} style={{ marginBottom: 12, opacity: 0.7 }} />
@@ -52,7 +52,8 @@ export function AppointmentsContent({ appointments }: Props) {
                   Upcoming ({upcoming.length})
                 </div>
                 <OCard style={{ marginBottom: 24 }}>
-                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+                  <div className="portal-table-scroll gx-table-wrap gx-table-wrap--bare">
+                  <table className="gx-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
                     <thead>
                       <tr style={{ borderBottom: `2px solid ${brand.border}` }}>
                         {['Prospect / Athlete', 'Date & Time', 'Type', 'Location', 'Status', 'Notes'].map(h => (
@@ -79,6 +80,7 @@ export function AppointmentsContent({ appointments }: Props) {
                       ))}
                     </tbody>
                   </table>
+                  </div>
                 </OCard>
               </>
             )}
@@ -89,7 +91,8 @@ export function AppointmentsContent({ appointments }: Props) {
                   Past ({past.length})
                 </div>
                 <OCard>
-                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+                  <div className="portal-table-scroll gx-table-wrap gx-table-wrap--bare">
+                  <table className="gx-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
                     <thead>
                       <tr style={{ borderBottom: `2px solid ${brand.border}` }}>
                         {['Prospect / Athlete', 'Date', 'Type', 'Location', 'Status'].map(h => (
@@ -113,6 +116,7 @@ export function AppointmentsContent({ appointments }: Props) {
                       ))}
                     </tbody>
                   </table>
+                  </div>
                 </OCard>
               </>
             )}

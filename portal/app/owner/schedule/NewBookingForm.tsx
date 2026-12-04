@@ -1,5 +1,6 @@
 'use client';
 
+import { GlassInlineLoading } from '@/components/glass/GlassLoader';
 import { useEffect, useRef, useState } from 'react';
 import { getSchedulingOptions, searchSchedulingAthletes } from './actions';
 import { OButton } from '@/components/owner/ui';
@@ -108,7 +109,7 @@ export function NewBookingForm({ onSaved, onClose, initialAthleteId, showNotes =
     <form onSubmit={submit} style={{ padding: 24, color: '#FAF6E8' }}>
       <p style={{ fontSize: 13, marginBottom: 16, color: '#A8A3A0' }}>Book Infinite Hitting. Staff records the actual instructor at check-in.</p>
       {error && <p role="alert" style={{ color: '#b91c1c', marginBottom: 12 }}>{error}</p>}
-      {!options ? <p>{error ? 'Booking options unavailable.' : 'Loading booking options…'}</p> : <>
+      {!options ? (error ? <p>Booking options unavailable.</p> : <GlassInlineLoading label="Loading booking options…" />) : <>
         <label>Location<select required disabled={!!initialAthleteId} style={field} value={location} onChange={e => { setLocation(e.target.value); setAthlete(null); setSearch(''); setCage(''); }}>
           <option value="">Select location</option>
           {options.locations.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}

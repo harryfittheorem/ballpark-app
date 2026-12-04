@@ -14,7 +14,9 @@ import 'server-only';
  * account_timezone is not an Insights field (asking for it fails the call).
  * Timezone is read from the ad account node as timezone_name.
  */
-import { sumNumbers, toMetricBlock, toMinorUnits, parseCount, unifyCurrency } from '../metrics';
+import { addIsoDays, inclusiveDayCount, sumNumbers, toMetricBlock, toMinorUnits, parseCount, parseRatio, unifyCurrency } from '../metrics';
+import { audienceGroupTitle, toAudienceRow, type AudienceGroup } from '../audience';
+import type { AudienceGroupId } from '../types';
 export { toMetricBlock } from '../metrics';
 import { ATTRIBUTION_WINDOWS, type EntityLevel, type MetricBlock } from '../types';
 import { MetaGraphError, buildGraphUrl, graphGetAll, metaGraphFetch, type GraphClientOptions } from './graphClient';
@@ -291,6 +293,29 @@ async function readInsights(accountId: string, params: Record<string, string>, o
   return graphGetAll<RawInsight>(url, options);
 }
 
+/**
+ * Keep daily queries small enough for Meta's synchronous endpoint. Each level
+ * reads one window at a time; account and campaign levels can run in parallel.
+ * Never split unique reach totals: those still use one exact-range query.
+ */
+async function readDailyInsights(accountId: string, level: 'account' | 'campaign', from: string, to: string, options?: GraphClientOptions) {
+  const days = inclusiveDayCount(from, to);
+  if (!Number.isFinite(days) || days < 1 || days > 800) {
+    throw new MetaGraphError('Meta reporting date range is invalid');
+  }
+  const rows: RawInsight[] = [];
+  let incomplete = false;
+  for (let since = from; since <= to;) {
+    const windowEnd = addIsoDays(since, 30);
+    const until = windowEnd < to ? windowEnd : to;
+    const page = await readInsights(accountId, insightQuery(level, since, until, { time_increment: '1' }), options);
+    rows.push(...page.rows);
+    incomplete ||= page.incomplete;
+    since = addIsoDays(until, 1);
+  }
+  return { rows, incomplete };
+}
+
 /** The ad account node is one object, not a paged insights `data` array. */
 export async function fetchAccountNode(accountId: string, options?: GraphClientOptions): Promise<AccountProfile> {
   const url = buildGraphUrl(accountId, { fields: 'timezone_name,currency,name' });
@@ -322,7 +347,7 @@ export async function fetchAccountBundle(
 ): Promise<LiveAccountBundle> {
   const [profileResult, dailyPage, aggregatePage, campaignPage] = await Promise.all([
     profile ? Promise.resolve(profile) : fetchAccountNode(accountId, options).catch(() => ({ timezone: null, currency: null, name: null })),
-    readInsights(accountId, insightQuery('account', from, to, { time_increment: '1' }), options),
+    readDailyInsights(accountId, 'account', from, to, options),
     readInsights(accountId, insightQuery('account', from, to), options),
     readInsights(accountId, insightQuery('campaign', from, to), options),
   ]);
@@ -357,7 +382,7 @@ export interface AccountSeries {
   incomplete: boolean;
 }
 
-/** One wide read: account days, one account reach total, and campaign days. */
+/** Full history via bounded daily windows, plus one exact-range account reach total. */
 export async function fetchAccountSeries(
   accountId: string,
   from: string,
@@ -365,10 +390,9 @@ export async function fetchAccountSeries(
   options?: GraphClientOptions,
 ): Promise<AccountSeries> {
   const [dailyPage, aggregatePage, campaignPage] = await Promise.all([
-    // About 400 account-days over 13 months. The shared limit of 500 returns them in one page; further pages are still followed.
-    readInsights(accountId, insightQuery('account', from, to, { time_increment: '1' }), options),
+    readDailyInsights(accountId, 'account', from, to, options),
     readInsights(accountId, insightQuery('account', from, to), options),
-    readInsights(accountId, insightQuery('campaign', from, to, { time_increment: '1' }), options),
+    readDailyInsights(accountId, 'campaign', from, to, options),
   ]);
   const daily = dailyPage.rows.map((row) => parseInsightRow(row, 'account'));
   const aggregate = aggregatePage.rows.map((row) => parseInsightRow(row, 'account'));
@@ -410,10 +434,13 @@ export interface AdDailyRow {
   impressions: number | null;
   inline_link_clicks: number | null;
   leads: number | null;
+  /** Null on daily rows. Exact-range aggregate keeps Meta's frequency. */
+  frequency: number | null;
 }
 
 /**
- * Ad insights stay small: no reach, no frequency, no entity fields beyond the ad.
+ * Ad insights stay small: no reach, and no frequency on daily rows.
+ * An exact-range aggregate may include frequency. It is never summed across days.
  * Lead actions are selected in extractLeads. An action_type filter on the request
  * would drop ads that spent and recorded zero leads, so it is not sent.
  */
@@ -432,7 +459,7 @@ const AD_INSIGHT_FIELDS = [
 function adInsightQuery(from: string, to: string, daily: boolean): Record<string, string> {
   const params: Record<string, string> = {
     level: 'ad',
-    fields: AD_INSIGHT_FIELDS,
+    fields: daily ? AD_INSIGHT_FIELDS : `${AD_INSIGHT_FIELDS},frequency`,
     time_range: JSON.stringify({ since: from, until: to }),
     action_attribution_windows: JSON.stringify([...ATTRIBUTION_WINDOWS]),
     limit: '500',
@@ -442,20 +469,21 @@ function adInsightQuery(from: string, to: string, daily: boolean): Record<string
 }
 
 function toAdRows(rows: RawInsight[], requireDate: boolean): { rows: AdDailyRow[]; currency: string | null } {
-  const parsed = rows.map((row) => parseInsightRow(row, 'ad'));
+  const parsed = rows.map((row) => ({ row, insight: parseInsightRow(row, 'ad') }));
   return {
-    currency: unifyCurrency(parsed.map((row) => row.currency)),
-    rows: parsed.flatMap((row) => {
-      if (!row.entity_id) return [];
-      if (requireDate && !row.date) return [];
+    currency: unifyCurrency(parsed.map((item) => item.insight.currency)),
+    rows: parsed.flatMap(({ row, insight }) => {
+      if (!insight.entity_id) return [];
+      if (requireDate && !insight.date) return [];
       return [{
-        date: row.date ?? '',
-        id: row.entity_id,
-        name: row.entity_name?.trim() || 'Untitled',
-        spend_minor: row.spend_minor,
-        impressions: row.impressions,
-        inline_link_clicks: row.inline_link_clicks,
-        leads: row.leads,
+        date: insight.date ?? '',
+        id: insight.entity_id,
+        name: insight.entity_name?.trim() || 'Untitled',
+        spend_minor: insight.spend_minor,
+        impressions: insight.impressions,
+        inline_link_clicks: insight.inline_link_clicks,
+        leads: insight.leads,
+        frequency: requireDate ? null : parseRatio(row.frequency),
       }];
     }),
   };
@@ -502,5 +530,87 @@ export async function fetchChildEntities(
     entities: entityRows(parsed, level),
     incomplete: page.incomplete,
     currency: unifyCurrency(parsed.map((row) => row.currency)),
+  };
+}
+
+const AUDIENCE_FIELDS = [
+  'spend',
+  'impressions',
+  'inline_link_clicks',
+  'actions',
+  'account_currency',
+].join(',');
+
+const AUDIENCE_BREAKDOWNS: Array<{ id: AudienceGroupId; breakdowns: string; label: (row: RawInsight) => string }> = [
+  {
+    id: 'age_gender',
+    breakdowns: 'age,gender',
+    label: (row) => [textBreakdown(row, 'age'), textBreakdown(row, 'gender')].filter(Boolean).join(' · '),
+  },
+  {
+    id: 'region',
+    breakdowns: 'region',
+    label: (row) => textBreakdown(row, 'region'),
+  },
+  {
+    id: 'placement',
+    breakdowns: 'publisher_platform,platform_position',
+    label: (row) => [textBreakdown(row, 'publisher_platform'), textBreakdown(row, 'platform_position')].filter(Boolean).join(' · '),
+  },
+  {
+    id: 'device',
+    breakdowns: 'impression_device',
+    label: (row) => textBreakdown(row, 'impression_device'),
+  },
+];
+
+function textBreakdown(row: RawInsight, key: string): string {
+  const value = (row as RawInsight & Record<string, unknown>)[key];
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+/**
+ * Account insights split four ways. Reach is not requested, so it cannot be
+ * summed across breakdown rows.
+ */
+export async function fetchAudienceBreakdowns(
+  accountId: string,
+  from: string,
+  to: string,
+  options?: GraphClientOptions,
+): Promise<{ groups: AudienceGroup[]; incomplete: boolean; currency: string | null }> {
+  const pages = await Promise.all(AUDIENCE_BREAKDOWNS.map(async (breakdown) => {
+    const page = await readInsights(accountId, {
+      level: 'account',
+      fields: AUDIENCE_FIELDS,
+      breakdowns: breakdown.breakdowns,
+      time_range: JSON.stringify({ since: from, until: to }),
+      action_attribution_windows: JSON.stringify([...ATTRIBUTION_WINDOWS]),
+      limit: '500',
+    }, options);
+    return { breakdown, page };
+  }));
+  const currencies: Array<string | null> = [];
+  const groups = pages.map(({ breakdown, page }) => {
+    const rows = page.rows.flatMap((row) => {
+      const parsed = parseInsightRow(row, 'account');
+      currencies.push(parsed.currency);
+      const label = breakdown.label(row);
+      if (!label && parsed.spend_minor === null && parsed.impressions === null) return [];
+      return [toAudienceRow({
+        label: label || 'Unknown',
+        spend_minor: parsed.spend_minor,
+        impressions: parsed.impressions,
+        inline_link_clicks: parsed.inline_link_clicks,
+        leads: parsed.leads,
+      })];
+    });
+    rows.sort((a, b) => (b.spend_minor ?? -1) - (a.spend_minor ?? -1) || a.label.localeCompare(b.label));
+    return { id: breakdown.id, title: audienceGroupTitle(breakdown.id), rows };
+  });
+  return {
+    groups,
+    incomplete: pages.some((item) => item.page.incomplete),
+    currency: unifyCurrency(currencies),
   };
 }

@@ -4,22 +4,22 @@ import {
   getOwnerKPIs,
   getMonthlyRevenue,
   getMembershipPackages,
-  getTenantName,
   getLocationStripeStatus,
 } from '@/lib/supabase/ownerQueries';
 import { DashboardContent } from './DashboardContent';
 import { requireOwnerContext } from '@/lib/ownerAccess';
+import { getRequestTenantName } from '@/lib/supabase/requestData';
 
 export default async function OwnerDashboardPage() {
   const { tenantId } = await requireOwnerContext();
   const supabase = createServiceClient();
 
   const [members, kpis, revenueMonthly, packages, tenantName, locationStripe] = await Promise.all([
-    getOwnerMembers(supabase, tenantId),
-    getOwnerKPIs(supabase, tenantId),
-    getMonthlyRevenue(supabase, tenantId),
-    getMembershipPackages(supabase, tenantId),
-    getTenantName(supabase, tenantId),
+    getOwnerMembers(supabase, tenantId, true),
+    getOwnerKPIs(supabase, tenantId, true),
+    getMonthlyRevenue(supabase, tenantId, true),
+    getMembershipPackages(supabase, tenantId, true),
+    getRequestTenantName(tenantId),
     getLocationStripeStatus(supabase, tenantId),
   ]);
 

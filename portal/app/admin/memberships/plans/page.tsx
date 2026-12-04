@@ -6,13 +6,16 @@
  * are immediately reflected in what parents see on the Upgrade Plan screen.
  */
 
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { readAppRole, readTenantId } from "@/lib/auth";
-import { Card } from "@/components/ui/Card";
-import { Button } from "@/components/ui/Button";
-import { Input, Select } from "@/components/ui/Input";
+import { Eye, EyeOff, Layers, Pencil, Plus } from "lucide-react";
+import { Card, CardHeader } from "@/components/ui/Card";
+import { Badge } from "@/components/ui/Badge";
+import { Button, LinkButton } from "@/components/ui/Button";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { Input, Select, TextArea } from "@/components/ui/Input";
+import { Notice, StaffPage, StaffPageHeader, StaffSection } from "@/components/staff/StaffUI";
 import { createMembershipPlan, toggleMembershipPlan } from "./actions";
 
 type PlanRow = {
@@ -66,46 +69,23 @@ export default async function MembershipPlansPage({
   const inactivePlans = rows.filter((r) => !r.is_active);
 
   return (
-    <div className="space-y-8">
-      <div>
-        <h1 className="font-display text-4xl font-semibold uppercase tracking-wide text-cream-light">
-          Membership Plans
-        </h1>
-        <p className="mt-1 text-sm text-text-light">
-          Manage the plan tiers shown to parents on the Upgrade Plan screen.
-          Active plans are visible to members; inactive plans are hidden.
-        </p>
-      </div>
+    <StaffPage>
+      <StaffPageHeader
+        back={{ href: "/admin", label: "Back to admin" }}
+        eyebrow="Memberships"
+        title="Membership Plans"
+        description="Manage the plan tiers shown to parents on the Upgrade Plan screen. Active plans are visible to members; inactive plans are hidden."
+      />
 
-      {sp.ok === "created" && (
-        <Card padding="md" className="border-success/40 bg-success/5">
-          <p className="text-sm text-success">Plan created successfully.</p>
-        </Card>
-      )}
-      {sp.ok === "updated" && (
-        <Card padding="md" className="border-success/40 bg-success/5">
-          <p className="text-sm text-success">Plan updated.</p>
-        </Card>
-      )}
-      {sp.error && (
-        <Card padding="md" className="border-danger/40 bg-danger/5">
-          <p className="text-sm text-danger">{sp.error}</p>
-        </Card>
-      )}
-      {error && (
-        <Card padding="md" className="border-danger/40 bg-danger/5">
-          <p className="text-sm text-danger">
-            Failed to load plans: {error.message}
-          </p>
-        </Card>
-      )}
+      {sp.ok === "created" && <Notice tone="success">Plan created successfully.</Notice>}
+      {sp.ok === "updated" && <Notice tone="success">Plan updated.</Notice>}
+      {sp.error && <Notice tone="danger">{sp.error}</Notice>}
+      {error && <Notice tone="danger">Failed to load plans: {error.message}</Notice>}
 
       {/* ── Create Plan Form ────────────────────────────────────────────── */}
       <Card accent padding="lg">
-        <h2 className="mb-4 font-display text-xl uppercase tracking-wide text-gold">
-          Add a Plan
-        </h2>
-        <form action={createMembershipPlan} className="space-y-4">
+        <CardHeader title="Add a Plan" subtitle="New plans are active and visible to parents straight away." />
+        <form action={createMembershipPlan} className="mt-5 grid gap-4">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Input
               id="name"
@@ -156,26 +136,16 @@ export default async function MembershipPlansPage({
               helper="Leave blank for unlimited. Only applies to EFT plans — ignored for OTC."
             />
           </div>
-          <div>
-            <label
-              htmlFor="description"
-              className="mb-1.5 flex items-center justify-between text-[11px] font-semibold uppercase tracking-[0.16em] text-gold-deep"
-            >
-              <span>Description</span>
-              <span className="text-[10px] font-normal normal-case tracking-normal text-text-light">
-                optional
-              </span>
-            </label>
-            <textarea
-              id="description"
-              name="description"
-              rows={2}
-              placeholder="Two private lessons per month plus unlimited cage access."
-              className="block w-full rounded-xl border border-border-gold bg-darkest/80 px-3.5 py-2.5 text-sm text-cream-light placeholder:text-text-light/60 shadow-inner transition-colors focus:border-gold focus:outline-none focus:ring-2 focus:ring-gold/40"
-            />
-          </div>
-          <div className="flex justify-end">
-            <Button type="submit" variant="primary">
+          <TextArea
+            id="description"
+            name="description"
+            rows={2}
+            label="Description"
+            optional
+            placeholder="Two private lessons per month plus unlimited cage access."
+          />
+          <div className="st-form-foot">
+            <Button type="submit" variant="primary" loadingLabel="Creating…" icon={<Plus size={15} aria-hidden="true" />}>
               Create Plan
             </Button>
           </div>
@@ -183,114 +153,82 @@ export default async function MembershipPlansPage({
       </Card>
 
       {/* ── Active Plans ────────────────────────────────────────────────── */}
-      <div>
-        <h2 className="mb-3 font-display text-lg uppercase tracking-wide text-cream-light">
-          Active Plans{" "}
-          <span className="ml-1 text-sm font-normal normal-case text-text-light">
-            ({activePlans.length})
-          </span>
-        </h2>
+      <StaffSection title="Active Plans" count={activePlans.length}>
         {activePlans.length === 0 ? (
-          <Card accent padding="lg" className="text-center">
-            <p className="text-sm text-cream-light">No active plans yet.</p>
-            <p className="mt-2 text-xs text-text-light">
-              Use the form above to create your first plan.
-            </p>
-          </Card>
+          <EmptyState icon={<Layers size={20} />} title="No active plans yet.">
+            Use the form above to create your first plan.
+          </EmptyState>
         ) : (
-          <div className="space-y-3">
-            {activePlans.map((row) => (
-              <PlanCard key={row.id} row={row} />
-            ))}
-          </div>
+          <Card padding="none" className="overflow-hidden">
+            <ul className="st-list">
+              {activePlans.map((row) => (
+                <PlanCard key={row.id} row={row} />
+              ))}
+            </ul>
+          </Card>
         )}
-      </div>
+      </StaffSection>
 
       {/* ── Inactive Plans ──────────────────────────────────────────────── */}
       {inactivePlans.length > 0 && (
-        <div>
-          <h2 className="mb-3 font-display text-lg uppercase tracking-wide text-text-light">
-            Inactive Plans{" "}
-            <span className="ml-1 text-sm font-normal normal-case">
-              ({inactivePlans.length})
-            </span>
-          </h2>
-          <div className="space-y-3">
-            {inactivePlans.map((row) => (
-              <PlanCard key={row.id} row={row} />
-            ))}
-          </div>
-        </div>
+        <StaffSection title="Inactive Plans" count={inactivePlans.length} muted>
+          <Card padding="none" className="overflow-hidden">
+            <ul className="st-list">
+              {inactivePlans.map((row) => (
+                <PlanCard key={row.id} row={row} />
+              ))}
+            </ul>
+          </Card>
+        </StaffSection>
       )}
-
-      <Link
-        href="/admin"
-        className="inline-block text-sm text-text-light hover:text-gold"
-      >
-        ← Back to admin
-      </Link>
-    </div>
+    </StaffPage>
   );
 }
 
 function PlanCard({ row }: { row: PlanRow }) {
   return (
-    <Card padding="md">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="min-w-0 space-y-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-base font-semibold text-cream-light">
-              {row.name}
-            </span>
-            {row.is_active ? (
-              <span className="rounded-full bg-success/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-success">
-                Active
-              </span>
-            ) : (
-              <span className="rounded-full bg-darkest px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-text-light">
-                Inactive
-              </span>
-            )}
-          </div>
-          <p className="text-sm text-gold">
-            {fmtPrice(row.amount_cents)}{" "}
-            <span className="text-text-light">·</span>{" "}
-            {fmtPlanType(row)}{" "}
-            <span className="text-text-light">· Sort {row.sort_order}</span>
-          </p>
-          {row.description && (
-            <p className="text-xs text-text-light">{row.description}</p>
+    <li className={`st-row is-hoverable flex-col gap-3 sm:flex-row sm:items-center ${row.is_active ? "" : "opacity-80"}`}>
+      <div className="st-row-main space-y-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="st-row-title text-base">{row.name}</span>
+          {row.is_active ? (
+            <Badge tone="success" pill dot>Active</Badge>
+          ) : (
+            <Badge tone="neutral" pill>Inactive</Badge>
           )}
         </div>
-
-        <div className="flex shrink-0 items-center gap-2">
-          <Link
-            href={`/admin/memberships/plans/${row.id}/edit`}
-            className="rounded-lg border border-border-gold bg-darkest px-3 py-1.5 text-xs text-cream hover:border-gold hover:text-gold transition"
-          >
-            Edit
-          </Link>
-          <form action={toggleMembershipPlan}>
-            <input type="hidden" name="id" value={row.id} />
-            <input
-              type="hidden"
-              name="is_active"
-              value={row.is_active ? "false" : "true"}
-            />
-            <button
-              type="submit"
-              className={
-                "rounded-lg border px-3 py-1.5 text-xs transition " +
-                (row.is_active
-                  ? "border-danger/40 bg-danger/15 text-danger hover:bg-danger/25"
-                  : "border-border-gold bg-darkest text-cream hover:border-gold hover:text-gold")
-              }
-            >
-              {row.is_active ? "Hide" : "Show"}
-            </button>
-          </form>
-        </div>
+        <p className="m-0 text-sm text-gold">
+          <span className="font-display text-lg tracking-wide">{fmtPrice(row.amount_cents)}</span>{" "}
+          <span className="text-fg-3">·</span>{" "}
+          {fmtPlanType(row)}{" "}
+          <span className="text-fg-3">· Sort {row.sort_order}</span>
+        </p>
+        {row.description && (
+          <p className="m-0 text-xs text-fg-2">{row.description}</p>
+        )}
       </div>
-    </Card>
+
+      <div className="flex shrink-0 items-center gap-2">
+        <LinkButton href={`/admin/memberships/plans/${row.id}/edit`} variant="secondary" size="sm" icon={<Pencil size={13} aria-hidden="true" />}>
+          Edit
+        </LinkButton>
+        <form action={toggleMembershipPlan}>
+          <input type="hidden" name="id" value={row.id} />
+          <input
+            type="hidden"
+            name="is_active"
+            value={row.is_active ? "false" : "true"}
+          />
+          <Button
+            type="submit"
+            size="sm"
+            variant={row.is_active ? "danger" : "secondary"}
+            icon={row.is_active ? <EyeOff size={13} aria-hidden="true" /> : <Eye size={13} aria-hidden="true" />}
+          >
+            {row.is_active ? "Hide" : "Show"}
+          </Button>
+        </form>
+      </div>
+    </li>
   );
 }

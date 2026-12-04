@@ -58,3 +58,38 @@ test('an older queued event without current outbox evidence never implies it is 
   assert.match(html, /Status unavailable/);
   assert.match(html, /Inspect delivery evidence/);
 });
+
+function emptyInbox({ connected = false, canManage = false, threads = [], selectedId = '' } = {}) {
+  return renderToStaticMarkup(React.createElement(Inbox, {
+    state: { location: { id: 'location', name: 'Facility', timezone: 'UTC', sender: connected ? '+15005550006' : '', connection: connected ? 'connected' : 'missing', simulated: false }, threads },
+    actorId: 'actor', selectedId, canManage, preview: false, busy: false,
+    smsDraft: 'Draft', noteDraft: '', onDraft() {}, onSelect() {},
+    async onCommand() { throw new Error('Rendering cannot send'); }, async onRefresh() {}, onSettings() {}, onTools() {}, onContacts() {},
+  }));
+}
+test('missing setup is distinct from an empty inbox and setup actions respect manager capability', () => {
+  const manager = emptyInbox({ canManage: true });
+  assert.match(manager, /SMS channel is not connected/);
+  assert.match(manager, />Set up communication channels<\/button>/);
+  assert.match(manager, /No conversations yet/);
+  assert.doesNotMatch(manager, /No filter matches/);
+  const staff = emptyInbox();
+  assert.match(staff, /Ask a location manager/);
+  assert.doesNotMatch(staff, />Set up communication channels<\/button>/);
+});
+test('connected empty inbox and no selected conversation have their own guidance', () => {
+  const empty = emptyInbox({ connected: true });
+  assert.match(empty, /No conversations yet/);
+  assert.doesNotMatch(empty, /SMS channel is not connected/);
+  const unselected = emptyInbox({ connected: true, threads: [contact] });
+  assert.match(unselected, /No conversation selected/);
+  assert.match(unselected, /Choose a conversation from the inbox/);
+  assert.doesNotMatch(unselected, /No conversations yet/);
+});
+test('disconnected channel disables SMS sending without hiding private notes or email', () => {
+  const html = emptyInbox({ threads: [contact], selectedId: contact.id });
+  assert.match(html, /class="cx-primary" disabled=""/);
+  assert.match(html, /SMS sending unavailable/);
+  assert.match(html, /Internal note/);
+  assert.match(html, /EMAIL/);
+});

@@ -11,7 +11,7 @@ import {
   evaluateLinkWrite,
   isLocationId,
   isMissingAdAccountTable,
-  resolveAdAccountMap,
+  scopeReportingMap,
   type AdAccountLinkView,
   type LinkActor,
   type QueryErrorLike,
@@ -300,14 +300,28 @@ export async function removeAdAccountLink(input: {
   return { ok: true };
 }
 
-/** Reporting map: table first, env only for locations with no row, env entirely if the table is missing. */
-export async function loadReportingAdAccountMap(): Promise<AdAccountMap> {
+/**
+ * Table first, env only for authorized locations with no row.
+ * Locations the caller cannot see are never queried and never returned.
+ */
+export async function loadScopedReportingMap(authorizedLocationIds: readonly string[]): Promise<AdAccountMap> {
   const env = parseAdAccountMap(process.env.META_AD_ACCOUNT_MAP);
+  const allowed = [...new Set(authorizedLocationIds.map((id) => id.toLowerCase()))];
   try {
     const service = createServiceClient();
+    if (allowed.length === 0) {
+      return scopeReportingMap({
+        tableRows: [],
+        tableError: null,
+        envMap: env.map,
+        envError: env.error,
+        authorizedLocationIds: allowed,
+      });
+    }
     const { data, error } = await service
       .from('marketing_ad_account_links')
-      .select('location_id, ad_account_id');
+      .select('location_id, ad_account_id')
+      .in('location_id', allowed);
     const tableRows = error
       ? null
       : (data ?? []).flatMap((row) => {
@@ -315,13 +329,20 @@ export async function loadReportingAdAccountMap(): Promise<AdAccountMap> {
         if (typeof record.location_id !== 'string' || typeof record.ad_account_id !== 'string') return [];
         return [{ locationId: record.location_id, adAccountId: record.ad_account_id }];
       });
-    return resolveAdAccountMap({
+    return scopeReportingMap({
       tableRows,
       tableError: queryError(error),
       envMap: env.map,
       envError: env.error,
+      authorizedLocationIds: allowed,
     });
   } catch {
-    return env;
+    return scopeReportingMap({
+      tableRows: null,
+      tableError: { code: '42P01', message: 'relation marketing_ad_account_links does not exist' },
+      envMap: env.map,
+      envError: env.error,
+      authorizedLocationIds: allowed,
+    });
   }
 }

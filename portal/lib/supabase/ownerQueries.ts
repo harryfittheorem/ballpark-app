@@ -220,7 +220,7 @@ export type OwnerDashboardData = {
 
 // ─── KPIs ───────────────────────────────────────────────────────────────────
 
-export async function getOwnerKPIs(supabase: SupabaseClient, tenantId: string): Promise<OwnerKPIs> {
+export async function getOwnerKPIs(supabase: SupabaseClient, tenantId: string, strict = false): Promise<OwnerKPIs> {
   const now = new Date();
   const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
   const prevMonthStart = new Date(now.getFullYear(), now.getMonth() - 1, 1);
@@ -268,6 +268,10 @@ export async function getOwnerKPIs(supabase: SupabaseClient, tenantId: string): 
       .limit(1000),
   ]);
 
+  // Home must not present unavailable source data as a verified zero.
+  if (strict && [membershipsRes, failedRes, eventsRes, bookingsTodayRes, newSignupsRes, churnedMtdRes, lastBookingsRes].some(result => result.error)) {
+    throw new Error('Dashboard figures are unavailable. Please retry.');
+  }
   const memberships = membershipsRes.data ?? [];
   const active = memberships.filter(m => m.status === 'active');
   const mrr = active.reduce((s, m) => s + (m.amount_cents ?? 0), 0) / 100;
@@ -362,7 +366,7 @@ export async function getOwnerKPIs(supabase: SupabaseClient, tenantId: string): 
 
 // ─── Members ────────────────────────────────────────────────────────────────
 
-export async function getOwnerMembers(supabase: SupabaseClient, tenantId: string): Promise<OwnerMember[]> {
+export async function getOwnerMembers(supabase: SupabaseClient, tenantId: string, strict = false): Promise<OwnerMember[]> {
   const { data: rows, error } = await supabase
     .from('memberships')
     .select(`
@@ -389,6 +393,7 @@ export async function getOwnerMembers(supabase: SupabaseClient, tenantId: string
     .order('started_at', { ascending: false });
 
   if (error || !rows) {
+    if (strict) throw new Error('Member follow-up data is unavailable. Please retry.');
     console.error('[getOwnerMembers] query error:', error?.message, '| tenantId:', tenantId);
     return [];
   }
@@ -396,7 +401,7 @@ export async function getOwnerMembers(supabase: SupabaseClient, tenantId: string
   const kidIds = [...new Set(rows.map(r => r.kid_id))];
   const membershipIds = rows.map(r => r.id);
 
-  const [{ data: bookings }, { data: payments }, { data: recentFailed }, { data: recentMeasurements }, { data: reviewData }] = await Promise.all([
+  const memberReads = await Promise.all([
     supabase
       .from('bookings')
       .select('kid_id, scheduled_start')
@@ -429,6 +434,8 @@ export async function getOwnerMembers(supabase: SupabaseClient, tenantId: string
       .eq('tenant_id', tenantId)
       .in('kid_id', kidIds),
   ]);
+  if (strict && memberReads.some(result => result.error)) throw new Error('Member follow-up data is unavailable. Please retry.');
+  const [{ data: bookings }, { data: payments }, { data: recentFailed }, { data: recentMeasurements }, { data: reviewData }] = memberReads;
 
   const lastBookingByKid: Record<string, string> = {};
   for (const b of (bookings ?? [])) {
@@ -509,7 +516,7 @@ export async function getOwnerMembers(supabase: SupabaseClient, tenantId: string
       if (!reviewLeft) parts.push('No Google review left');
       if (appInactive) parts.push(`App not opened in ${daysSinceAppOpen} day${daysSinceAppOpen !== 1 ? 's' : ''}`);
       if (parts.length > 0) {
-        riskReason = parts.join(' · ') + (risk === 'high' ? '. Call within 48 hours.' : '. Send an engagement message.');
+        riskReason = (parts.length ? parts.join(' · ') + '. ' : '') + (risk === 'high' ? 'Call within 48 hours.' : 'Send an engagement message.');
       }
     }
 
@@ -887,7 +894,7 @@ export async function getPaymentPausedCount(supabase: SupabaseClient, tenantId: 
 
 // ─── Monthly Revenue ─────────────────────────────────────────────────────────
 
-export async function getMonthlyRevenue(supabase: SupabaseClient, tenantId: string): Promise<RevenueMonth[]> {
+export async function getMonthlyRevenue(supabase: SupabaseClient, tenantId: string, strict = false): Promise<RevenueMonth[]> {
   const { data, error } = await supabase
     .from('payment_events')
     .select('amount_cents, status, created_at, memberships(plan_type)')
@@ -896,7 +903,10 @@ export async function getMonthlyRevenue(supabase: SupabaseClient, tenantId: stri
     .gte('created_at', new Date(Date.now() - 365 * 86_400_000).toISOString())
     .order('created_at');
 
-  if (error || !data) return [];
+  if (error || !data) {
+    if (strict) throw new Error('Revenue history is unavailable. Please retry.');
+    return [];
+  }
 
   const byMonth: Record<string, RevenueMonth> = {};
   const monthLabels = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
@@ -922,7 +932,7 @@ export async function getMonthlyRevenue(supabase: SupabaseClient, tenantId: stri
 
 // ─── Membership Packages ─────────────────────────────────────────────────────
 
-export async function getMembershipPackages(supabase: SupabaseClient, tenantId: string): Promise<MembershipPackage[]> {
+export async function getMembershipPackages(supabase: SupabaseClient, tenantId: string, strict = false): Promise<MembershipPackage[]> {
   const [membershipsRes, paymentsRes] = await Promise.all([
     supabase
       .from('memberships')
@@ -935,6 +945,7 @@ export async function getMembershipPackages(supabase: SupabaseClient, tenantId: 
       .eq('status', 'paid'),
   ]);
 
+  if (strict && (membershipsRes.error || paymentsRes.error || !membershipsRes.data)) throw new Error('Program revenue is unavailable. Please retry.');
   if (membershipsRes.error || !membershipsRes.data) return [];
 
   const memberships = membershipsRes.data;
@@ -979,8 +990,8 @@ export async function getMembershipPackages(supabase: SupabaseClient, tenantId: 
 
 // ─── At-Risk Members ─────────────────────────────────────────────────────────
 
-export async function getAtRiskMembers(supabase: SupabaseClient, tenantId: string): Promise<OwnerMember[]> {
-  const members = await getOwnerMembers(supabase, tenantId);
+export async function getAtRiskMembers(supabase: SupabaseClient, tenantId: string, strict = false): Promise<OwnerMember[]> {
+  const members = await getOwnerMembers(supabase, tenantId, strict);
   return members.filter(m => m.churnRisk === 'high' || m.churnRisk === 'medium');
 }
 
@@ -992,8 +1003,8 @@ export type MiaGroups = {
   thirtyDay: OwnerMember[];
 };
 
-export async function getMissingInAction(supabase: SupabaseClient, tenantId: string): Promise<MiaGroups> {
-  const members = await getOwnerMembers(supabase, tenantId);
+export async function getMissingInAction(supabase: SupabaseClient, tenantId: string, strict = false): Promise<MiaGroups> {
+  const members = await getOwnerMembers(supabase, tenantId, strict);
   const active = members.filter(m => m.status === 'active' || m.status === 'at-risk');
 
   const parse = (rel: string): number => {
@@ -1858,7 +1869,7 @@ export async function getMemberDetail(
       const parts: string[] = [];
       if (days < 9999) parts.push(`No session in ${days} day${days !== 1 ? 's' : ''}`);
       if (isDetailPaused) parts.push('Account is paused');
-      return parts.join(' · ') + (risk === 'high' ? '. Call within 48 hours.' : '. Send an engagement message.');
+      return (parts.length ? parts.join(' · ') + '. ' : '') + (risk === 'high' ? 'Call within 48 hours.' : 'Send an engagement message.');
     })(),
     bookingCount,
     hittraxSessionCount,
@@ -2510,6 +2521,7 @@ export type ExpiringPack = {
 export async function getExpiringPacks(
   supabase: SupabaseClient,
   tenantId: string,
+  strict = false,
 ): Promise<ExpiringPack[]> {
   const now = new Date();
   const lookback  = new Date(now.getTime() - 30 * 86_400_000);
@@ -2530,6 +2542,7 @@ export async function getExpiringPacks(
     .lte('expires_at', lookahead.toISOString())
     .order('expires_at', { ascending: true });
 
+  if (error && strict) throw new Error("Pack follow-up could not be loaded.");
   if (error || !data) return [];
 
   return data.map(r => {
@@ -2574,6 +2587,7 @@ export type LowBalancePack = {
 export async function getLowBalancePacks(
   supabase: SupabaseClient,
   tenantId: string,
+  strict = false,
 ): Promise<LowBalancePack[]> {
   const { data, error } = await supabase
     .from('memberships')
@@ -2589,6 +2603,7 @@ export async function getLowBalancePacks(
     .not('sessions_total', 'is', null)
     .order('sessions_remaining', { ascending: true });
 
+  if (error && strict) throw new Error("Pack follow-up could not be loaded.");
   if (error || !data) return [];
 
   const lowBalance = data.filter(r => {

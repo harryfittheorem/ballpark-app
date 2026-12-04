@@ -538,7 +538,8 @@ test('parent password proof sets a usable password without replacing staff sessi
 test('native API sends the staff access token, retains the request ID and exposes retryable status', async () => {
   const api = load('src/api/staffEnrollment.ts');
   assert.equal(api.canEnrollStaff(token()), true);
-  assert.equal(api.canEnrollStaff(token('super_admin')), false);
+  // HQ super admins have network-wide access and may enroll (intentional change on main).
+  assert.equal(api.canEnrollStaff(token('super_admin')), true);
   assert.equal(api.canEnrollStaff(token('coach')), false);
   const body = payload();
   const requestId = body.request_id;
@@ -565,9 +566,9 @@ test('an owner can discover enrollment with stale tenant claims but cannot use i
   assert.equal((await api.getEnrollmentOptions()).plans.length, 1);
 });
 
-test('refreshing enrollment access never elevates coaches, parents or HQ-only admins', async () => {
+test('refreshing enrollment access never elevates coaches or parents', async () => {
   const api = load('src/api/staffEnrollment.ts');
-  for (const role of ['coach', 'parent', 'super_admin']) {
+  for (const role of ['coach', 'parent']) {
     cookieSession = session(token(role));
     assert.equal(api.hasStaffEnrollmentRole(cookieSession.access_token), false);
     await assert.rejects(() => api.refreshStaffEnrollmentAccess(), /requires a location owner or tenant admin/);

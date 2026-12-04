@@ -1,5 +1,6 @@
 'use client';
 
+import { GlassInlineLoading } from '@/components/glass/GlassLoader';
 import { useEffect, useRef, useState } from 'react';
 import { OButton } from '@/components/owner/ui';
 import { getSchedulingOptions } from '../actions';
@@ -60,7 +61,7 @@ export function CampManager({ basePath = '/owner/schedule', checkInHref = '/admi
     <p><a href={basePath}>Back to Schedule</a></p>
     {error && <p role="alert" style={{ color: '#b91c1c' }}>{error}</p>}
     {message && <p role="status">{message}</p>}
-    {!options ? <p>{error ? 'Options unavailable.' : 'Loading locations…'}</p> : <>
+    {!options ? (error ? <p>Options unavailable.</p> : <GlassInlineLoading label="Loading locations…" />) : <>
       <label>Location<select disabled={busy || showForm} value={location} style={{ margin: 12, padding: 8 }} onChange={e => {
         setLocation(e.target.value); setEvents(null); setRoster(null); setEditing(null); setError(''); setMessage('');
       }}><option value="">Select location</option>{options.locations.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}</select></label>
@@ -69,7 +70,7 @@ export function CampManager({ basePath = '/owner/schedule', checkInHref = '/admi
         onCancel={() => { setShowForm(false); setEditing(null); }} onSaved={() => {
           setShowForm(false); setEditing(null); setMessage('Event draft saved. Paid sales remain disabled.'); void reload();
         }} />}
-      {location && !events && <p>{error ? 'Events unavailable.' : 'Loading events…'}</p>}
+      {location && !events && (error ? <p>Events unavailable.</p> : <GlassInlineLoading label="Loading events…" />)}
       {events?.length === 0 && <p>No camp or clinic drafts at this location.</p>}
       {events && <p>Showing the latest 100 events, including archived drafts.</p>}
       {events?.map(event => <section key={event.id} style={{ border: '1px solid #3A3836', borderRadius: 8, padding: 18, marginTop: 16, background: '#2D2B2A', color: '#FAF6E8' }}>

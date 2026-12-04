@@ -1,5 +1,6 @@
-import { createClient } from "@/lib/supabase/server";
-import { Card } from "@/components/ui/Card";
+import { getRequestAuth } from "@/lib/supabase/requestAuth";
+import { Badge } from "@/components/ui/Badge";
+import { Notice, StaffPage, StaffPageHeader } from "@/components/staff/StaffUI";
 import { InboxList, type ConversationRow } from "./InboxList";
 
 type RawRow = {
@@ -27,11 +28,8 @@ function kidNameFromRow(row: RawRow): string {
 }
 
 export default async function CoachInboxPage() {
-  const supabase = await createClient();
-
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // Shared with the layout for this request: one verified getUser() call.
+  const { client: supabase, user } = await getRequestAuth();
 
   const { data, error } = await supabase
     .from("coach_messages")
@@ -43,11 +41,10 @@ export default async function CoachInboxPage() {
 
   if (error) {
     return (
-      <Card padding="md" className="border-danger/40 bg-danger-bg">
-        <p className="text-sm text-danger">
-          Failed to load messages: {error.message}
-        </p>
-      </Card>
+      <StaffPage>
+        <StaffPageHeader eyebrow="Coach messages" title="Inbox" />
+        <Notice tone="danger">Failed to load messages: {error.message}</Notice>
+      </StaffPage>
     );
   }
 
@@ -75,23 +72,21 @@ export default async function CoachInboxPage() {
 
   const conversations = Array.from(folder.values());
 
-  return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="font-display text-4xl font-semibold uppercase tracking-wide text-cream-light">
-          Inbox
-        </h1>
-        <p className="mt-1 text-sm text-text-light">
-          One conversation per athlete — tap to view the full thread and reply.
-        </p>
-      </div>
+  const unreadCount = conversations.filter((c) => c.hasUnread).length;
 
-      <Card padding="none" className="overflow-hidden">
-        {/* InboxList is a client component that subscribes to Realtime and
-            calls router.refresh() when a new message arrives, re-running this
-            server component so the grouped list stays current automatically. */}
-        <InboxList conversations={conversations} coachUserId={user!.id} />
-      </Card>
-    </div>
+  return (
+    <StaffPage>
+      <StaffPageHeader
+        eyebrow="Coach messages"
+        title="Inbox"
+        description="One conversation per athlete — tap to view the full thread and reply."
+        actions={unreadCount > 0 ? <Badge tone="accent" pill dot>{unreadCount} unread</Badge> : undefined}
+      />
+
+      {/* InboxList is a client component that subscribes to Realtime and
+          calls router.refresh() when a new message arrives, re-running this
+          server component so the grouped list stays current automatically. */}
+      <InboxList conversations={conversations} coachUserId={user!.id} />
+    </StaffPage>
   );
 }

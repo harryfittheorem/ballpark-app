@@ -1,36 +1,65 @@
 @import "tailwindcss";
+@import "./theme.css";
+@import "./glass.css";
+@import "./glass-dashboard.css";
+@import "./glass-public.css";
+@import "./glass-booking.css";
+@import "./glass-staff.css";
+@import "./ui-kit.css";
+@import "./glass-owner.css";
 
-@theme {
-  --color-dark: #2d2b2a;
-  --color-darker: #1c1b1a;
-  --color-darkest: #0f0e0e;
+/* Colours resolve through app/theme.css so every utility follows the active theme. */
+@theme inline {
+  --color-dark: var(--ui-surface-2);
+  --color-darker: var(--ui-surface-1);
+  --color-darkest: var(--ui-canvas);
 
-  --color-gold: #f1e5ad;
-  --color-gold-bright: #e8d89a;
-  --color-gold-deep: #b8a268;
-  --color-gold-hover: #d9c88f;
+  --color-gold: var(--ui-accent);
+  --color-gold-bright: var(--ui-accent-bright);
+  --color-gold-deep: var(--ui-accent-deep);
+  --color-gold-hover: var(--ui-accent-hover);
 
-  --color-cream: #faf6e8;
-  --color-cream-light: #fdfbf2;
+  --color-cream: var(--ui-text);
+  --color-cream-light: var(--ui-text-bright);
 
-  --color-text: #1a1a1a;
-  --color-text-on-dark: #faf6e8;
-  --color-text-muted: #6b6560;
-  --color-text-light: #9b9590;
+  --color-text: var(--ui-ink);
+  --color-text-on-dark: var(--ui-text);
+  --color-text-muted: var(--ui-text-4);
+  --color-text-light: var(--ui-text-3);
 
-  --color-border-base: #3a3836;
-  --color-border-light: #e8e3d5;
-  --color-border-gold: rgba(241, 229, 173, 0.2);
-  --color-border-gold-strong: rgba(241, 229, 173, 0.35);
+  --color-border-base: var(--ui-border);
+  --color-border-light: var(--ui-border-paper);
+  --color-border-gold: var(--ui-line-gold);
+  --color-border-gold-strong: var(--ui-line-gold-strong);
 
-  --color-success: #a8c67f;
-  --color-success-bg: rgba(168, 198, 127, 0.12);
-  --color-warning: #e8a747;
-  --color-warning-bg: rgba(232, 167, 71, 0.12);
-  --color-danger: #c86b5c;
-  --color-danger-bg: rgba(200, 107, 92, 0.12);
-  --color-info: #7ba8c4;
-  --color-info-bg: rgba(123, 168, 196, 0.12);
+  --color-success: var(--ui-success);
+  --color-success-bg: var(--ui-success-bg);
+  --color-warning: var(--ui-warning);
+  --color-warning-bg: var(--ui-warning-bg);
+  --color-danger: var(--ui-danger);
+  --color-danger-bg: var(--ui-danger-bg);
+  --color-info: var(--ui-info);
+  --color-info-bg: var(--ui-info-bg);
+
+  /* Semantic roles for new work (bg-surface, text-fg-2, border-line, …) */
+  --color-canvas: var(--ui-canvas);
+  --color-surface: var(--ui-surface-1);
+  --color-surface-2: var(--ui-surface-2);
+  --color-surface-3: var(--ui-surface-3);
+  --color-glass: var(--ui-glass);
+  --color-raised: var(--ui-raised);
+  --color-fg: var(--ui-text);
+  --color-fg-bright: var(--ui-text-bright);
+  --color-fg-2: var(--ui-text-2);
+  --color-fg-3: var(--ui-text-3);
+  --color-fg-4: var(--ui-text-4);
+  --color-accent: var(--ui-accent);
+  --color-accent-deep: var(--ui-accent-deep);
+  --color-on-accent: var(--ui-on-accent);
+  --color-line: var(--ui-line);
+  --color-line-strong: var(--ui-line-gold-strong);
+  --color-edge: var(--ui-edge);
+  --color-focus: var(--ui-focus);
 
   --font-display: var(--font-display-var), "Oswald", ui-sans-serif, system-ui,
     sans-serif;
@@ -57,17 +86,21 @@
   --radius-3xl: 1rem;
   --radius-4xl: 1.125rem;
   --radius-5xl: 1.25rem;
+  --radius-input: var(--ui-radius-input);
+  --radius-button: var(--ui-radius-button);
+  --radius-card: var(--ui-radius-card);
+  --radius-panel: var(--ui-radius-panel);
 
-  --shadow-card:
-    0 1px 0 0 rgba(241, 229, 173, 0.04) inset,
-    0 8px 24px -12px rgba(0, 0, 0, 0.55),
-    0 2px 6px -2px rgba(0, 0, 0, 0.4);
-  --shadow-card-lg:
-    0 1px 0 0 rgba(241, 229, 173, 0.05) inset,
-    0 24px 48px -16px rgba(0, 0, 0, 0.6),
-    0 4px 12px -4px rgba(0, 0, 0, 0.45);
-  --shadow-gold-ring: 0 0 0 1px rgba(241, 229, 173, 0.18);
-  --shadow-gold-glow: 0 0 0 4px rgba(241, 229, 173, 0.12);
+  --shadow-card: var(--ui-shadow-card);
+  --shadow-card-lg: var(--ui-shadow-card-lg);
+  --shadow-glass: var(--ui-shadow-glass);
+  --shadow-pop: var(--ui-shadow-pop);
+  --shadow-gold-ring: 0 0 0 1px rgb(var(--ui-gold-rgb) / 0.18);
+  --shadow-gold-glow: 0 0 0 4px rgb(var(--ui-gold-rgb) / 0.12);
+  --shadow-glow: var(--ui-glow);
+
+  --ease-ui: var(--ui-ease);
+  --ease-entry: var(--ui-ease-entry);
 }
 
 html,
@@ -77,7 +110,6 @@ body {
 }
 
 :root {
-  color-scheme: dark;
   --portal-header-height: 3.75rem;
   --portal-scroll-offset: 5rem;
 }
@@ -90,7 +122,7 @@ body {
 }
 
 * {
-  scrollbar-color: #5a5549 #1c1b1a;
+  scrollbar-color: var(--ui-scrollbar-thumb) var(--ui-scrollbar-track);
   scrollbar-width: thin;
 }
 
@@ -102,8 +134,27 @@ main[id="portal-main"] { scroll-padding-top: calc(var(--portal-page-header-heigh
   padding-top: max(0px, env(safe-area-inset-top));
 }
 
-:where(a, button, input, select, textarea, [tabindex]):focus-visible {
-  outline: 2px solid var(--color-gold);
+/* ── Global interaction rules ─────────────────────────────────────────────
+ * Every clickable element shows a pointer; disabled ones show not-allowed.
+ * Base layer, so a component or utility (cursor-grab, cursor-text…) can still
+ * override it deliberately. */
+@layer base {
+  a[href], area[href], button, summary, select, label[for],
+  input:is([type="checkbox"], [type="radio"], [type="submit"], [type="button"], [type="reset"], [type="file"], [type="range"], [type="color"]),
+  [role="button"], [role="link"], [role="tab"], [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"],
+  [role="option"], [role="switch"], [role="checkbox"], [role="radio"], [role="treeitem"],
+  tr[tabindex], [data-clickable] {
+    cursor: pointer;
+  }
+  :is(button, input, select, textarea, fieldset, optgroup, option):disabled,
+  fieldset:disabled :is(button, input, select, textarea, label),
+  [aria-disabled="true"], [data-disabled="true"] {
+    cursor: not-allowed;
+  }
+}
+
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--ui-focus);
   outline-offset: 3px;
 }
 
@@ -170,7 +221,7 @@ main[id="portal-main"] { scroll-padding-top: calc(var(--portal-page-header-heigh
   cursor: pointer;
   color: var(--color-gold-deep);
   text-decoration: underline;
-  text-decoration-color: rgb(184 162 104 / 45%);
+  text-decoration-color: rgb(var(--ui-gold-deep-rgb) / 45%);
   text-underline-offset: 3px;
 }
 .portal-kpi-explanation p { margin: 0.35rem 0 0; max-width: 34rem; color: var(--color-cream); }
@@ -225,6 +276,13 @@ main[id="portal-main"] { scroll-padding-top: calc(var(--portal-page-header-heigh
 }
 
 @media (prefers-reduced-motion: reduce) {
+  :root {
+    --ui-dur-instant: 0ms;
+    --ui-dur-fast: 0ms;
+    --ui-dur-base: 0ms;
+    --ui-dur-slow: 0ms;
+    --ui-dur-entry: 0ms;
+  }
   *, *::before, *::after {
     scroll-behavior: auto !important;
     animation-duration: 0.01ms !important;
@@ -234,13 +292,13 @@ main[id="portal-main"] { scroll-padding-top: calc(var(--portal-page-header-heigh
 }
 
 ::selection {
-  background-color: rgba(241, 229, 173, 0.25);
-  color: var(--color-cream-light);
+  background-color: var(--ui-selection);
+  color: var(--ui-selection-text);
 }
 
 .search-modal-input::selection {
-  background-color: #2d2b2a;
-  color: #f1e5ad;
+  background-color: var(--ui-surface-2);
+  color: var(--ui-accent);
 }
 
 .font-display {
@@ -253,9 +311,10 @@ main[id="portal-main"] { scroll-padding-top: calc(var(--portal-page-header-heigh
   flex-wrap: wrap;
   gap: 8px 16px;
   padding: 12px 20px;
-  background: var(--color-darker);
-  color: var(--color-cream);
-  border-bottom: 1px solid var(--color-border-gold);
+  background: var(--gx-surface);
+  color: var(--gx-text);
+  border-bottom: 1px solid var(--gx-line);
+  backdrop-filter: blur(var(--gx-blur));
 }
 .owner-profile-nav {
   position: sticky;
@@ -266,22 +325,24 @@ main[id="portal-main"] { scroll-padding-top: calc(var(--portal-page-header-heigh
   display: inline-flex;
   align-items: center;
   min-height: 44px;
-  text-decoration: underline;
+  color: var(--gx-gold);
+  text-decoration: none;
   text-underline-offset: 4px;
 }
+.owner-profile-nav a:hover, .owner-payment-tools a:hover { text-decoration: underline; }
 .owner-history-section {
   margin: 24px;
   padding: 20px;
-  background: var(--color-darker);
-  border: 1px solid var(--color-border-gold);
-  border-radius: 12px;
-  color: var(--color-cream);
+  background: linear-gradient(130deg, rgb(var(--ui-gold-rgb) / 0.05), transparent 60%), var(--gx-surface);
+  border: 1px solid var(--gx-line);
+  border-radius: var(--gx-radius-md);
+  color: var(--gx-text);
 }
-.owner-history-section h2 { font-size: 22px; font-weight: 700; }
+.owner-history-section h2 { font-family: var(--font-display); font-size: 22px; font-weight: 450; letter-spacing: 0.3px; }
 .owner-history-section p { margin-block: 12px; }
-.owner-history-section li { padding-block: 10px; }
+.owner-history-section li { padding: 10px 8px; }
 .owner-history-section td, .owner-history-section th { padding: 12px; white-space: nowrap; }
-.owner-history-section a { text-decoration: underline; text-underline-offset: 3px; }
+.owner-history-section a { color: var(--gx-gold); text-decoration: underline; text-underline-offset: 3px; }
 #player-details, #payment-history, #package-history { scroll-margin-top: 150px; }
 .portal-page-header { position: sticky; top: 0; z-index: 20; }
 #player-details .portal-page-header { position: static; }

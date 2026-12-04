@@ -1,5 +1,6 @@
 'use client';
 
+import { GlassInlineLoading } from '@/components/glass/GlassLoader';
 import { useEffect, useState } from 'react';
 import { OButton } from '@/components/owner/ui';
 import { brand } from '@/lib/ownerBrandTokens';
@@ -56,7 +57,7 @@ export function ResourceSettings({ onClose, onChanged }: { onClose: () => void; 
       lessons may be assigned later. Retire resources rather than deleting their history.</p>
     {error && <p role="alert" style={{ color: '#f87171', marginBottom: 8 }}>{error}</p>}
     {message && <p role="status" style={{ color: brand.textMuted, marginBottom: 8 }}>{message}</p>}
-    {!options ? <p>{error ? 'Settings unavailable.' : 'Loading locations…'}</p> : <>
+    {!options ? (error ? <p>Settings unavailable.</p> : <GlassInlineLoading label="Loading locations…" />) : <>
       <label>Location<select required style={field} disabled={busy || editing} value={location} onChange={e => {
         setInventory(null); setLocation(e.target.value); reset(); setError(''); setMessage('');
       }}><option value="">Select location</option>{options.locations.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}</select></label>
@@ -70,7 +71,7 @@ export function ResourceSettings({ onClose, onChanged }: { onClose: () => void; 
         <OButton type="submit" variant="gold" disabled={busy || !location}>{busy ? 'Saving…' : 'Save resource'}</OButton>
         {editing && <OButton disabled={busy} onClick={reset}>Cancel edit</OButton>}
       </form> : <p>Only tenant owners can configure the inventory.</p>}
-      {location && !inventory && <p role="status">{error ? 'Inventory unavailable.' : 'Loading inventory…'}</p>}
+      {location && !inventory && (error ? <p role="status">Inventory unavailable.</p> : <GlassInlineLoading label="Loading inventory…" />)}
       {inventory && <>
         <h3 style={{ marginTop: 18 }}>Configured cages</h3>
         {inventory.resources.length === 0 && <p>No cages configured. Rentals remain unavailable until a rental or shared cage is configured.</p>}

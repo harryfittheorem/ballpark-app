@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
-import { brand, fonts } from '@/lib/ownerBrandTokens';
+import { brand, fonts, withAlpha } from '@/lib/ownerBrandTokens';
 import { PageHeader, SectionHeader, OCard, KPICard, Chip, OTable } from '@/components/owner/ui';
 import type { TableColumn } from '@/components/owner/ui';
 import { Activity, AlertTriangle, Users, TrendingUp } from 'lucide-react';
@@ -95,7 +95,7 @@ export function EngagementContent({ members }: { members: OwnerMember[] }) {
       render: (row) => (
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <div style={{ width: 60, height: 6, background: brand.border, borderRadius: 3, overflow: 'hidden' }}>
-            <div style={{ width: `${row.engagement}%`, height: '100%', borderRadius: 3, background: row.engagement >= 70 ? brand.success : row.engagement >= 50 ? brand.warning : brand.danger }} />
+            <div className="gx-grow-x" style={{ width: `${row.engagement}%`, height: '100%', borderRadius: 3, background: row.engagement >= 70 ? brand.success : row.engagement >= 50 ? brand.warning : brand.danger }} />
           </div>
           <span style={{ fontFamily: fonts.mono, fontSize: 11 }}>{row.engagement}</span>
         </div>
@@ -175,7 +175,7 @@ export function EngagementContent({ members }: { members: OwnerMember[] }) {
               }}
             >
               {b.label}
-              <span style={{ background: filter === b.key ? `${brand.dark}33` : brand.surfaceAlt, borderRadius: 10, padding: '1px 6px', fontSize: 10 }}>
+              <span style={{ background: filter === b.key ? `${withAlpha(brand.dark, '33')}` : brand.surfaceAlt, borderRadius: 10, padding: '1px 6px', fontSize: 10 }}>
                 {b.count}
               </span>
             </button>

@@ -10,12 +10,17 @@
  *   - Remove button for each assigned location (except primary if it's the last one)
  */
 
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Card, CardSectionLabel } from "@/components/ui/Card";
 import { createClient } from "@/lib/supabase/server";
 import { readAppRole, readTenantId } from "@/lib/auth";
 import { assignCoachToLocation, removeCoachFromLocation } from "./actions";
+import { MapPin, Plus, UserX } from "lucide-react";
+import { Badge } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { Select } from "@/components/ui/Input";
+import { BackLink, Notice, StaffPage, StaffPageHeader, StaffSection } from "@/components/staff/StaffUI";
 
 type Props = {
   params: Promise<{ id: string }>;
@@ -46,12 +51,12 @@ export default async function CoachLocationsPage({ params, searchParams }: Props
 
   if (!coach) {
     return (
-      <div className="space-y-4">
-        <Link href="/admin" className="text-sm text-gold hover:underline">
-          ← Admin
-        </Link>
-        <p className="text-sm text-danger">Coach not found.</p>
-      </div>
+      <StaffPage>
+        <BackLink href="/admin">Admin</BackLink>
+        <EmptyState icon={<UserX size={20} />} title="Coach not found.">
+          The coach may have been removed. Return to the coaches list and try again.
+        </EmptyState>
+      </StaffPage>
     );
   }
 
@@ -87,127 +92,79 @@ export default async function CoachLocationsPage({ params, searchParams }: Props
   const removed = sp.removed === "1";
 
   return (
-    <div className="space-y-6">
-      {/* Breadcrumb */}
-      <div className="flex items-center gap-2 text-sm text-text-light">
-        <Link href="/admin" className="hover:text-gold">
-          Admin
-        </Link>
-        <span>/</span>
-        <span className="text-cream-light">{coachName} — Locations</span>
-      </div>
+    <StaffPage>
+      <StaffPageHeader
+        back={{ href: "/admin/coaches", label: "Coaches" }}
+        eyebrow={coachName}
+        title="Coach Locations"
+        description={`${coachName} · ${coach.is_active ? "Active" : "Inactive"}`}
+      />
 
-      {/* Header */}
-      <div>
-        <h1 className="font-display text-4xl font-semibold uppercase tracking-wide text-cream-light">
-          Coach Locations
-        </h1>
-        <p className="mt-1 text-sm text-text-light">
-          {coachName} · {coach.is_active ? "Active" : "Inactive"}
-        </p>
-      </div>
+      {saved && <Notice tone="success">Location assigned successfully.</Notice>}
+      {removed && <Notice tone="success">Location removed successfully.</Notice>}
+      {errorMsg && <Notice tone="danger">{errorMsg}</Notice>}
 
-      {/* Feedback banners */}
-      {saved && (
-        <div className="rounded-md border border-success bg-success-bg px-4 py-3 text-sm text-success">
-          Location assigned successfully.
-        </div>
-      )}
-      {removed && (
-        <div className="rounded-md border border-success bg-success-bg px-4 py-3 text-sm text-success">
-          Location removed successfully.
-        </div>
-      )}
-      {errorMsg && (
-        <div className="rounded-md border border-danger bg-danger-bg px-4 py-3 text-sm text-danger">
-          {errorMsg}
-        </div>
-      )}
-
-      {/* Currently assigned */}
-      <Card padding="lg">
-        <CardSectionLabel>Assigned Locations</CardSectionLabel>
+      <StaffSection title="Assigned Locations" count={assignedLocations.length}>
         {assignedLocations.length === 0 ? (
-          <p className="mt-2 text-sm text-text-light">
-            No locations assigned yet. Add one below.
-          </p>
+          <EmptyState icon={<MapPin size={20} />} title="No locations assigned yet.">
+            Add one below.
+          </EmptyState>
         ) : (
-          <ul className="mt-3 divide-y divide-border">
-            {assignedLocations.map((loc: LocationRow) => {
-              const isPrimary = loc.id === coach.primary_location_id;
-              return (
-                <li
-                  key={loc.id}
-                  className="flex items-center justify-between gap-4 py-3"
-                >
-                  <div>
-                    <p className="font-medium text-cream-light">{loc.name}</p>
-                    <p className="text-xs text-text-light">
-                      {loc.city}, {loc.state}
-                      {isPrimary && (
-                        <span className="ml-2 rounded bg-gold/20 px-1.5 py-0.5 text-xs font-semibold text-gold">
-                          primary
-                        </span>
-                      )}
-                    </p>
-                  </div>
-                  <form action={removeCoachFromLocation}>
-                    <input type="hidden" name="coach_id" value={coachId} />
-                    <input type="hidden" name="location_id" value={loc.id} />
-                    <button
-                      type="submit"
-                      className="rounded-md border border-border px-3 py-1.5 text-xs text-text-light transition hover:border-danger hover:text-danger"
-                    >
-                      Remove
-                    </button>
-                  </form>
-                </li>
-              );
-            })}
-          </ul>
+          <Card padding="none" className="overflow-hidden">
+            <ul className="st-list">
+              {assignedLocations.map((loc: LocationRow) => {
+                const isPrimary = loc.id === coach.primary_location_id;
+                return (
+                  <li key={loc.id} className="st-row is-hoverable items-center">
+                    <span className="st-tile-icon" aria-hidden="true"><MapPin size={17} /></span>
+                    <div className="st-row-main">
+                      <p className="st-row-title flex flex-wrap items-center gap-2">
+                        {loc.name}
+                        {isPrimary && <Badge tone="accent" pill>primary</Badge>}
+                      </p>
+                      <p className="st-row-meta">
+                        {loc.city}, {loc.state}
+                      </p>
+                    </div>
+                    <form action={removeCoachFromLocation}>
+                      <input type="hidden" name="coach_id" value={coachId} />
+                      <input type="hidden" name="location_id" value={loc.id} />
+                      <Button type="submit" variant="danger" size="sm" loadingLabel="Removing…">
+                        Remove
+                      </Button>
+                    </form>
+                  </li>
+                );
+              })}
+            </ul>
+          </Card>
         )}
-      </Card>
+      </StaffSection>
 
-      {/* Add a new location */}
       {unassignedLocations.length > 0 && (
-        <Card padding="lg">
+        <Card accent padding="lg">
           <CardSectionLabel>Add Location</CardSectionLabel>
-          <form action={assignCoachToLocation} className="mt-3 flex items-end gap-3">
+          <form action={assignCoachToLocation} className="mt-4 flex flex-wrap items-end gap-3">
             <input type="hidden" name="coach_id" value={coachId} />
-            <div className="flex-1">
-              <label
-                htmlFor="location_id"
-                className="mb-1 block text-xs text-text-light"
-              >
-                Select a location to assign
-              </label>
-              <select
-                id="location_id"
-                name="location_id"
-                className="w-full rounded-md border border-border bg-dark px-3 py-2 text-sm text-cream-light focus:border-gold focus:outline-none"
-              >
+            <div className="min-w-[240px] flex-1">
+              <Select id="location_id" name="location_id" label="Select a location to assign" required>
                 {unassignedLocations.map((loc: LocationRow) => (
                   <option key={loc.id} value={loc.id}>
                     {loc.name} — {loc.city}, {loc.state}
                   </option>
                 ))}
-              </select>
+              </Select>
             </div>
-            <button
-              type="submit"
-              className="rounded-md bg-gold px-4 py-2 text-sm font-semibold text-dark transition hover:bg-gold/80"
-            >
+            <Button type="submit" loadingLabel="Assigning…" icon={<Plus size={15} aria-hidden="true" />}>
               Assign
-            </button>
+            </Button>
           </form>
         </Card>
       )}
 
       {unassignedLocations.length === 0 && assignedLocations.length > 0 && (
-        <p className="text-sm text-text-light">
-          This coach is already assigned to all active locations.
-        </p>
+        <Notice tone="info">This coach is already assigned to all active locations.</Notice>
       )}
-    </div>
+    </StaffPage>
   );
 }

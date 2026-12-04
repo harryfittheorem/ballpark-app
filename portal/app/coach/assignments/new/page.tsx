@@ -1,7 +1,8 @@
-import Link from "next/link";
-import { createClient } from "@/lib/supabase/server";
+import { getRequestAuth } from "@/lib/supabase/requestAuth";
 import { AssignmentForm } from "./AssignmentForm";
-import { Card } from "@/components/ui/Card";
+import { Users } from "lucide-react";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { Notice, StaffPage, StaffPageHeader } from "@/components/staff/StaffUI";
 
 type Kid = {
   id: string;
@@ -20,11 +21,8 @@ export default async function NewAssignmentPage({
 }: {
   searchParams: Promise<{ error?: string }>;
 }) {
-  const supabase = await createClient();
-
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // Shared with the layout for this request: one verified getUser() call.
+  const { client: supabase, user } = await getRequestAuth();
 
   const [kidsRes, videosRes] = await Promise.all([
     supabase
@@ -45,40 +43,24 @@ export default async function NewAssignmentPage({
   const { error: errParam } = await searchParams;
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="font-display text-4xl font-semibold uppercase tracking-wide text-cream-light">
-            New assignment
-          </h1>
-          <p className="mt-1 text-sm text-text-light">
-            Send a drill to one of your families.
-          </p>
-        </div>
-        <Link
-          href="/coach/assignments"
-          className="text-sm text-text-light transition-colors hover:text-gold"
-        >
-          ← Back
-        </Link>
-      </div>
+    <StaffPage>
+      <StaffPageHeader
+        back={{ href: "/coach/assignments", label: "Back" }}
+        eyebrow="Assignments"
+        title="New assignment"
+        description="Send a drill to one of your families."
+      />
 
-      {errParam ? (
-        <Card padding="sm" className="border-danger/40 bg-danger-bg">
-          <p className="text-sm text-danger">{errParam}</p>
-        </Card>
-      ) : null}
+      {errParam ? <Notice tone="danger">{errParam}</Notice> : null}
 
       {kids.length === 0 ? (
-        <Card padding="lg" className="border-dashed text-center">
-          <p className="text-sm text-text-light">
-            There are no kids in your tenant yet, so there&apos;s no one to
-            assign a drill to.
-          </p>
-        </Card>
+        <EmptyState icon={<Users size={20} />} title="No one to assign to yet">
+          There are no kids in your tenant yet, so there&apos;s no one to
+          assign a drill to.
+        </EmptyState>
       ) : (
         <AssignmentForm kids={kids} recentVideos={videos} />
       )}
-    </div>
+    </StaffPage>
   );
 }

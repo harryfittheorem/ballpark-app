@@ -25,3 +25,5 @@ worked without changing the account's password or role.
 contexts and revoke only the issued test session in `finally`. Never use global
 sign-out, dump browser auth state or revoke pre-existing user sessions to clean
 up a walkthrough.
+
+**Picking a QA account:** owner/admin roles come from `user_metadata.app_role` (not app_metadata), coaches from the coaches table, super admins from super_admins. Skip banned users. A magic-link `hashed_token` + `verifyOtp` gives a session without touching passwords. There may be no pure admin-role user in dev; owners can open /admin pages.

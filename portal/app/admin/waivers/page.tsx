@@ -15,6 +15,8 @@ import { readAppRole, readTenantId } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/serviceClient";
 
+import { StaffPage, StaffPageHeader } from "@/components/staff/StaffUI";
+
 import { WaiversClient, type WaiverRow } from "./WaiversClient";
 
 export default async function WaiversPage() {
@@ -110,18 +112,19 @@ export default async function WaiversPage() {
   });
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="font-display text-4xl font-semibold uppercase tracking-wide text-cream-light">
-          Waivers
-        </h1>
-        <p className="mt-1 text-sm text-text-light">
-          Liability waiver status for every family in your tenant.
-          {activeWaiver
-            ? ` Active version: v${activeWaiver.version}.`
-            : " No active waiver is configured."}
-        </p>
-      </div>
+    <StaffPage>
+      <StaffPageHeader
+        eyebrow="Families"
+        title="Waivers"
+        description={
+          <>
+            Liability waiver status for every family in your tenant.
+            {activeWaiver
+              ? ` Active version: v${activeWaiver.version}.`
+              : " No active waiver is configured."}
+          </>
+        }
+      />
 
       <WaiversClient
         rows={rows}
@@ -129,6 +132,6 @@ export default async function WaiversPage() {
         activeWaiverBodyText={activeWaiver?.body_text ?? null}
         activeWaiverEffectiveDate={activeWaiver?.effective_date ?? null}
       />
-    </div>
+    </StaffPage>
   );
 }

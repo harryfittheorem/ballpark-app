@@ -5,7 +5,7 @@ import { CANCELLATION_REASONS } from '@/lib/supabase/ownerQueries';
 
 export async function POST(req: NextRequest) {
   try {
-    await requireOwnerContext();
+    const { tenantId } = await requireOwnerContext();
     const { membershipId, reason, competitorName } = await req.json() as { membershipId: string; reason: string | null; competitorName?: string | null };
 
     if (!membershipId) {
@@ -29,7 +29,8 @@ export async function POST(req: NextRequest) {
     const { error } = await supabase
       .from('memberships')
       .update(patch)
-      .eq('id', membershipId);
+      .eq('id', membershipId)
+      .eq('tenant_id', tenantId);
 
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
     return NextResponse.json({ ok: true });

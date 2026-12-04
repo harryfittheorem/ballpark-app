@@ -15,6 +15,7 @@
  */
 
 import { useEffect, useRef, useState } from "react";
+import { Camera, X } from "lucide-react";
 
 type Html5QrcodeModule = typeof import("html5-qrcode");
 
@@ -99,17 +100,18 @@ export function QRScanner({ formId }: { formId: string }) {
           setError(null);
           setOpen(true);
         }}
-        className="rounded-md border border-border-gold bg-darker px-4 py-3 font-display text-base uppercase tracking-wide text-gold transition hover:bg-gold hover:text-dark"
+        className="ui-btn ui-btn--secondary ui-btn--lg w-full sm:w-auto"
       >
+        <Camera size={17} aria-hidden="true" />
         Scan QR
       </button>
     );
   }
 
   return (
-    <div className="w-full rounded-md border border-border-gold bg-darkest p-4">
-      <div className="flex items-center justify-between">
-        <p className="font-display text-sm uppercase tracking-wide text-gold">
+    <div className="ui-card ui-card-pad-md grid gap-4">
+      <div className="flex items-center justify-between gap-3">
+        <p className="st-eyebrow m-0">
           Point the camera at the customer&apos;s QR code
         </p>
         <button
@@ -120,19 +122,24 @@ export function QRScanner({ formId }: { formId: string }) {
               setOpen(false);
             });
           }}
-          className="text-sm uppercase tracking-wide text-text-light hover:text-cream-light"
+          className="ui-btn ui-btn--ghost ui-btn--sm"
         >
+          <X size={14} aria-hidden="true" />
           Close
         </button>
       </div>
-      <div
-        ref={containerRef}
-        className="mt-3 mx-auto aspect-square w-full max-w-sm overflow-hidden rounded-md bg-dark"
-      />
+      <div className="st-qr">
+        <div ref={containerRef} className="st-qr-video" />
+        <span className="st-qr-corner st-qr-corner--tl" aria-hidden="true" />
+        <span className="st-qr-corner st-qr-corner--tr" aria-hidden="true" />
+        <span className="st-qr-corner st-qr-corner--bl" aria-hidden="true" />
+        <span className="st-qr-corner st-qr-corner--br" aria-hidden="true" />
+        {!error ? <span className="st-qr-line" aria-hidden="true" /> : null}
+      </div>
       {error ? (
-        <p className="mt-3 text-sm text-danger">{error}</p>
+        <p className="m-0 text-sm text-danger" role="alert">{error}</p>
       ) : (
-        <p className="mt-3 text-xs text-text-light">
+        <p className="m-0 text-center text-xs text-fg-3">
           You can also type the 8-character code manually below.
         </p>
       )}
