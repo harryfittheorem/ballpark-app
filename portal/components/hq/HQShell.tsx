@@ -24,6 +24,7 @@ const hqNav: NavItem[] = [
   { label: 'Owner Profiles', href: '/hq/owners', icon: UserCircle },
   { label: 'Engagement', href: '/hq/engagement', icon: Activity },
   { label: 'Marketing', href: '/admin/marketing', icon: Megaphone },
+  { label: 'Ad accounts', href: '/hq/settings/ad-accounts', icon: Megaphone },
 ];
 
 interface HQShellProps {
