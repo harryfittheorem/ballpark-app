@@ -42,7 +42,6 @@ export function CalendarHub({
   const columnMode = params.get('columns') === 'staff' ? 'staff' : 'room';
   const [locations, setLocations] = useState<{ id: string; name: string }[]>([]);
   const [locationId, setLocationId] = useState(params.get('location') || '');
-  const [copiedLink, setCopiedLink] = useState(false);
   const restored = useRef(false);
 
   useEffect(() => {
@@ -85,18 +84,11 @@ export function CalendarHub({
   const staff = params.get('staff') || 'all';
   const room = params.get('room') || 'all';
   const kind = params.get('cal') === 'members' ? 'member' : params.get('cal') && params.get('cal') !== 'all' ? 'lead' : 'all';
-
-  async function copyMemberLink() {
-    if (!memberBookingPath) return;
-    const url = memberBookingPath.startsWith('http') ? memberBookingPath : `${window.location.origin}${memberBookingPath}`;
-    try {
-      await navigator.clipboard.writeText(url);
-      setCopiedLink(true);
-      window.setTimeout(() => setCopiedLink(false), 2000);
-    } catch {
-      window.prompt('Copy this booking page link', url);
-    }
-  }
+  const locationSelect = (
+    <HubSelect label="Location" value={locationId} onChange={value => { setLocationId(value); update({ location: value }); }}>
+      {locations.map(location => <option key={location.id} value={location.id}>{location.name}</option>)}
+    </HubSelect>
+  );
 
   return (
     <StaffPage>
@@ -111,10 +103,8 @@ export function CalendarHub({
           <button key={item.id} type="button" role="tab" aria-selected={view === item.id} className="ui-btn ui-btn--secondary ui-btn--sm" onClick={() => update({ view: item.id })}>{item.label}</button>
         ))}
       </div>
-      <div className="cal-hub-filters">
-        <HubSelect label="Location" value={locationId} onChange={value => { setLocationId(value); update({ location: value }); }}>
-          {locations.map(location => <option key={location.id} value={location.id}>{location.name}</option>)}
-        </HubSelect>
+      {view !== 'calendars' && <div className="cal-hub-filters">
+        {locationSelect}
         {view === 'calendar' && <>
           <HubSelect label={labels.staff} value={staff} onChange={value => update({ staff: value === 'all' ? null : value })}>
             <option value="all">All</option>
@@ -138,7 +128,7 @@ export function CalendarHub({
             <option value="lead">Lead</option>
           </HubSelect>
         )}
-      </div>
+      </div>}
 
       {view === 'calendar' && (
         <ScheduleContent
@@ -171,20 +161,22 @@ export function CalendarHub({
 
       {view === 'calendars' && (
         <div className="clubhouse-crm crm-integrated calendar-hub-calendars">
-          <section className="ui-card ui-card--solid ui-card-pad-md cal-hub-booking" aria-label="Member booking page">
-            <div>
-              <h2 className="ui-section-label">Member booking page</h2>
-              <p className="ui-helper">Scheduling settings — capacity, {labels.rooms.toLowerCase()}, and dated limits — stay on the Calendar tab.</p>
+          {locationId ? (
+            <CRMLeadCalendars
+              embedded
+              labels={labels}
+              live
+              locationId={locationId}
+              memberBookingPath={memberBookingPath}
+              locationSlot={locationSelect}
+              onOpenThread={id => navigate(`${roleBase}/crm?view=inbox&thread=${encodeURIComponent(id)}`)}
+            />
+          ) : (
+            <div className="cal-hub-toolbar">
+              {locationSelect}
+              <p className="ui-helper">Choose a location to load calendars.</p>
             </div>
-            {memberBookingPath ? (
-              <div className="st-link-box">
-                <code>{memberBookingPath}</code>
-                <button type="button" className="ui-btn ui-btn--secondary ui-btn--sm" onClick={() => void copyMemberLink()}>{copiedLink ? 'Copied' : 'Copy'}</button>
-                <a className="ui-btn ui-btn--ghost ui-btn--sm" href={memberBookingPath} target="_blank" rel="noopener noreferrer">Open</a>
-              </div>
-            ) : <p className="ui-helper">No public member link is configured for this account.</p>}
-          </section>
-          {locationId ? <CRMLeadCalendars embedded labels={labels} live locationId={locationId} onOpenThread={id => navigate(`${roleBase}/crm?view=inbox&thread=${encodeURIComponent(id)}`)} /> : <p className="ui-helper">Choose a location to load calendars.</p>}
+          )}
         </div>
       )}
     </StaffPage>
