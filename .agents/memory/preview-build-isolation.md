@@ -20,3 +20,9 @@ Do not run the standalone TypeScript check at the same time as restarting the de
 **Why:** Next.js replaces generated route types during startup. A concurrent check can report a missing generated route file even when the source and subsequent check are valid.
 
 **How to apply:** Wait for the restarted development server to be ready, then run the check. If this race occurs, rerun once after startup rather than editing application code or deleting generated output.
+
+Reverify uncommitted edits and test coverage after an unexpected workspace restart.
+
+**Why:** After a tool-server disconnect, recent test additions and their test-script registration were absent while earlier source changes survived. Repeating the suite passed, but silently ran fewer cases.
+
+**How to apply:** Check the intended files and test registration before trusting post-restart validation. Restore only missing authorized changes; do not treat an earlier partial test log as a completed run.

@@ -55,6 +55,9 @@
   flex-wrap: wrap;
   text-align: left;
 }
+.mkt-entity-name { color: inherit; font: inherit; text-align: left; padding: 4px 0; background: none; border: 0; cursor: pointer; }
+.mkt-entity-name:hover { text-decoration: underline; }
+.mkt-entity-name:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 3px; border-radius: 3px; }
 .mkt-row-thumb {
   width: 36px;
   height: 36px;

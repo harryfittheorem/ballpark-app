@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useReportSync } from './useReportSync';
+import { useCampaignDrilldown } from './useCampaignDrilldown';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Chip, KPICard, OCard, SectionHeader } from '@/components/owner/ui';
@@ -213,7 +214,6 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
   const [report, setReport] = useState<MarketingMetaResponse | null>(initialReport);
   const [ads, setAds] = useState<MarketingAdsResponse | null>(initialAds);
   const [rangeAds, setRangeAds] = useState<MarketingAdsResponse | null>(null);
-  const [children, setChildren] = useState<EntityRow[] | null>(null);
   const [loading, setLoading] = useState(!initialReport);
   const [error, setError] = useState<string | null>(null);
   const [adsError, setAdsError] = useState<string | null>(null);
@@ -261,7 +261,6 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
   if (drillRange !== rangeKey) {
     setDrillRange(rangeKey);
     setDrill({ level: 'campaign' });
-    setChildren(null);
   }
 
   useEffect(() => {
@@ -464,8 +463,8 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
     return () => controller.abort();
   }, [outsideDaily, rangeFrom, rangeTo, refresh, locationId, preview, report]);
 
-  useEffect(() => {
-    if (drill.level === 'campaign' || !rangeFrom || !rangeTo || !report || report.connection === 'not_connected') return undefined;
+  const childrenUrl = (() => {
+    if (drill.level === 'campaign' || !rangeFrom || !rangeTo || !report || report.connection === 'not_connected') return null;
     const params = new URLSearchParams();
     if (preview) params.set('preview', '1');
     if (locationId) params.set('location', locationId);
@@ -473,20 +472,10 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
     params.set('to', rangeTo);
     params.set('level', drill.level);
     params.set('parent', drill.level === 'ad' ? drill.adsetId : drill.campaignId);
-    const controller = new AbortController();
-    fetch(`/api/owner/marketing/meta?${params.toString()}`, { signal: controller.signal })
-      .then(async (response) => {
-        const body = await response.json() as MarketingMetaResponse & { error?: string };
-        if (!response.ok) throw new Error(body.error || 'Ads could not be loaded');
-        setChildren(body.entities);
-        watchSync('children', `/api/owner/marketing/meta?${params.toString()}`, body, (value) => setChildren(value.entities));
-      })
-      .catch((cause: unknown) => {
-        if (cause instanceof Error && cause.name === 'AbortError') return;
-        setError(cause instanceof Error ? cause.message : 'Ads could not be loaded');
-      });
-    return () => controller.abort();
-  }, [drill, preview, locationId, rangeFrom, rangeTo, report]);
+    return `/api/owner/marketing/meta?${params.toString()}`;
+  })();
+  const childReport = useCampaignDrilldown(childrenUrl, refresh);
+  const children = childReport.report?.entities ?? null;
 
   useEffect(() => {
     if (managerView !== 'audience' || !rangeFrom || !rangeTo || !report || report.connection === 'not_connected') return undefined;
@@ -523,6 +512,8 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
 
   const summary = view?.summary ?? null;
   const rows = drill.level === 'campaign' ? (view?.campaigns ?? []) : (children ?? []);
+  const childPending = drill.level !== 'campaign' && childReport.importing;
+  const childError = drill.level !== 'campaign' ? childReport.error : null;
   const currency = report?.currency ?? null;
   const reachLabel = view?.reachAvailable ? formatCount(summary?.reach ?? null) : REACH_UNAVAILABLE;
   const frequencyLabel = view?.reachAvailable ? formatFrequency(summary?.frequency ?? null) : REACH_UNAVAILABLE;
@@ -530,7 +521,6 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
   function resetDrill() {
     setDrill({ level: 'campaign' });
     setDrawer(null);
-    setChildren(null);
   }
 
   function openLocation(id: string) {
@@ -916,8 +906,10 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
               </div>
               <SectionHeader
                 title={drillLabel(drill.level === 'campaign' ? 'campaign' : drill.level)}
-                subtitle={loading ? 'Loading…' : drill.level === 'ad' ? 'Select a row to preview the ad' : 'Select a row to open the next level'}
-                action={rangeFrom && rangeTo ? (
+                subtitle={childPending ? 'Importing saved details; this view updates automatically.'
+                  : drill.level !== 'campaign' && childReport.refreshing ? 'Updating saved details…'
+                    : loading ? 'Loading…' : drill.level === 'ad' ? 'Select a row to preview the ad' : 'Select a row to open the next level'}
+                action={rangeFrom && rangeTo && (!childPending && !childError || rows.length > 0) ? (
                   <ExportButton
                     label="Export CSV"
                     onClick={() => saveCsv(
@@ -927,8 +919,16 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
                   />
                 ) : undefined}
               />
+              {childError && (
+                <div className="mkt-health" role="alert">
+                  <span>{childError}</span>
+                  <button type="button" onClick={childReport.retry} style={{ ...controlStyle, cursor: 'pointer' }}>
+                    Check again
+                  </button>
+                </div>
+              )}
               <div className="mkt-table-scroll gx-table-wrap">
-                <table className="mkt-entity-table gx-table">
+                <table className="mkt-entity-table gx-table" aria-busy={childPending}>
                   <thead>
                     <tr style={{ background: brand.surfaceAlt, color: brand.textMuted, fontFamily: fonts.display }}>
                       {['Name', 'Spend', 'Leads', 'Meta CPL', 'Link CTR', 'CPC', 'Impressions', ...(SHOW_REACH_FREQUENCY ? ['Reach', 'Frequency'] : []), ''].map((label) => (
@@ -939,7 +939,12 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
                   <tbody>
                     {rows.length === 0 && (
                       <tr>
-                        <td colSpan={SHOW_REACH_FREQUENCY ? 10 : 8} style={{ color: brand.textMuted }}>No rows in this window.</td>
+                        <td colSpan={SHOW_REACH_FREQUENCY ? 10 : 8} style={{ color: brand.textMuted }}>
+                          {childPending
+                            ? <GlassInlineLoading label={`Importing ${drill.level === 'adset' ? 'ad sets' : 'ads'}…`} />
+                            : childError ? 'Saved details are currently unavailable.'
+                              : 'No rows in this window.'}
+                        </td>
                       </tr>
                     )}
                     {rows.map((row) => {
@@ -967,7 +972,15 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
                                 <AdThumb src={creative.image_url} name={creative.name} compact onExpire={refreshCreativesOnce} />
                               </div>
                             )}
-                            <span>{row.name}</span>
+                            <button
+                              type="button"
+                              className="mkt-entity-name"
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                if (creative) openAdPreview(creative);
+                                else goDeeper(row);
+                              }}
+                            >{row.name}</button>
                             {format && <Chip size="sm" color="gold">{format}</Chip>}
                             {flexible && <Chip size="sm">{flexible}</Chip>}
                             {standing && <Chip size="sm" color={standingColor(standing)}>{cplStandingLabel(standing)}</Chip>}
