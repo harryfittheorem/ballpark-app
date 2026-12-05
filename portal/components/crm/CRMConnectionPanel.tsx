@@ -4,8 +4,9 @@ import { Loader } from "@/components/ui/Loader";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { CRMConnections, CRMNumber } from "../../lib/crm/connection-types";
 import "./connection.css";
+import CRMCustomerConnection from "./CRMCustomerConnection";
 
-type Props = { locationId: string; preview: boolean; onChanged?: () => void };
+type Props = { locationId: string; preview: boolean; onChanged?: () => void; customer?: boolean };
 type Action = "authorize" | "health" | "bind" | "disconnect";
 type ActionError = { error?: string; routing_review_required?: boolean };
 
@@ -13,7 +14,8 @@ const blankChecks = { dedicated: false, routing: false, consent: false, registra
 const text = (value: unknown, fallback = "Not reported") =>
   typeof value === "string" && value.trim() ? value : fallback;
 
-export default function CRMConnectionPanel({ locationId, preview, onChanged }: Props) {
+export default function CRMConnectionPanel({ locationId, preview, onChanged, customer = false }: Props) {
+  if (customer) return <CRMCustomerConnection locationId={locationId} preview={preview} onChanged={onChanged} />;
   const [data, setData] = useState<CRMConnections | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");

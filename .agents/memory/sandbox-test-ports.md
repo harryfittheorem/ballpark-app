@@ -20,3 +20,14 @@ Cross-workspace component checks must use the same React instance as their rende
 **Why:** Loading portal components through a sandbox-rooted test server resolved a second React installation, producing invalid-hook errors unrelated to the app. Resolver aliases alone did not reliably prevent it.
 
 **How to apply:** Explicitly unify the React runtime before importing components from another workspace. Prefer a small component-only test harness over another development server when no browser rendering is needed.
+
+Pause the mockup preview's generated-registry watcher during a task-completion rebase.
+
+**Why:** Checkout can trigger the watcher to reorder generated imports while Git
+is applying the task commit, producing a dirty worktree and interrupting an
+otherwise clean rebase. This is unrelated to the task's application changes.
+
+**How to apply:** Preserve any unrelated diff first, stop only the mockup preview
+workflow, keep the incoming generated registry during reconciliation, and finish
+through the merge-resolution callback. Restart that preview after completion so
+the registry can be regenerated normally.

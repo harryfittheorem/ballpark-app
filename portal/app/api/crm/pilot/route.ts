@@ -2,12 +2,15 @@ import { crmContext } from '@/lib/crm/context';
 import { pilotRPC } from '@/lib/crm/pilot';
 import { assertUUID } from '@/lib/crm/local';
 import { connectionCredential, applicationOrigin } from '@/lib/crm/connections';
+import { internalCRMRequest } from '@/lib/crm/internal';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 async function handle(req: Request, write: boolean) {
   try {
     const ctx = await crmContext(req);
+    const internal=await internalCRMRequest(req,ctx.preview);
+    if (write && !internal) return Response.json({error:'Internal operator access required'},{status:403});
     const location = assertUUID(new URL(req.url).searchParams.get('location_id') || '');
     if (!ctx.locations.some(item => item.id === location)) throw new Error('Location not authorized');
     let status;
@@ -42,15 +45,18 @@ async function handle(req: Request, write: boolean) {
       if (binding?.credential_ref !== 'CRM_TWILIO_VAULT' && process.env.CRM_PROVIDER_REHEARSAL_ENABLED !== 'staff-only') blockers.push('Server-side staff-only rehearsal enablement is missing');
       if (!process.env.CRM_WORKER_SECRET) blockers.push('Protected staging worker authorization is missing');
     }
+    if(!internal)return Response.json({pilot:{configured:!!status.configured,active:!!status.active,paused:!!status.paused}},
+      {headers:{'Cache-Control':'no-store'}});
     status = { ...status, blockers, readiness: !status.configured ? 'unconfigured' : status.connection === 'missing' ? 'disconnected'
       : blockers.length ? 'blocked' : status.paused ? 'paused' : status.connection === 'simulated' ? 'simulated ready' : 'ready' };
     return Response.json({ pilot: status, actor_id: ctx.userId, role: ctx.role,
       provider_verification: 'pending' }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     const text = error instanceof Error ? error.message : 'Pilot request failed';
-    const safe = text.includes('ERROR:') ? text.split('ERROR:')[1].split('\n')[0].trim() : text;
-    const denied=/authorized|permission|sign-in|operator/i.test(safe);
-    return Response.json({ code:denied?'permission_denied':'connection_failure',error: safe.slice(0, 300) }, { status: denied ? 403 : 503, headers:{'Cache-Control':'no-store'} });
+    const denied=/authorized|permission|sign-in|operator/i.test(text);
+    return Response.json({ code:denied?'permission_denied':'connection_failure',
+      error:denied?'You do not have access to this location’s connection.':'Connection status is unavailable. Contact support if this continues.' },
+      { status: denied ? 403 : 503, headers:{'Cache-Control':'no-store'} });
   }
 }
 export const GET = (req: Request) => handle(req, false);

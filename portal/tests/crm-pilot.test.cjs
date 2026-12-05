@@ -9,7 +9,7 @@ require.extensions['.ts'] = (module, filename) => module._compile(ts.transpileMo
 const { localSQL, localExecute, localSnapshot, literal, fixtureLocation:L, fixtureTenant:T } = require('../lib/crm/local.ts');
 const { processProviderRequest, twilioSignature, localSigner } = require('../lib/crm/provider.ts');
 const { sendPilotClaim } = require('../lib/crm/pilotTransport.ts');
-const { drainPilotLocation } = require('../lib/crm/pilot.ts');
+const { drainPilotLocation,pilotRPC } = require('../lib/crm/pilot.ts');
 const OWNER='90000000-0000-0000-0000-000000000001';
 const ADMIN='90000000-0000-0000-0000-000000000004';
 const actor={userId:ADMIN,role:'admin',tenantId:T};
@@ -17,8 +17,8 @@ const owner={userId:OWNER,role:'owner',tenantId:T};
 const sender='+15005550006', handset='+15005550115';
 const phone=i=>'+150055502'+String(i).padStart(2,'0');
 let sequence=0;
-const manage=(action,payload={},who=actor)=>localSQL(
-  `SELECT crm_pilot_manage('${L}',${literal(action)}#>>'{}',${literal(payload)});`,who);
+const manage=(action,payload={},who=actor)=>pilotRPC({...who,preview:true},'crm_pilot_manage',
+  {p_location:L,p_action:action,p_payload:payload});
 async function thread(i) {
   const id=`71000000-0000-0000-0000-${String(i).padStart(12,'0')}`;
   await localSQL(`INSERT INTO crm_threads(id,tenant_id,location_id,phone,data)
@@ -60,7 +60,7 @@ test('staff-only pilot guards and durable provider evidence',async t=>{
     const forbidden={kind:'send',key:'wrong-operator',thread_id:'70000000-0000-0000-0000-000000000001',revision:0,text:'Do not queue'};
     await assert.rejects(()=>localExecute(L,forbidden,owner),/Designated staff operator/);
     await assert.rejects(()=>localExecute(L,{...forbidden,source:'agent'},actor),/Designated staff operator/);
-    await assert.rejects(()=>localSQL(`SELECT crm_pilot_status('20000000-0000-0000-0000-000000000002');`,actor),/not authorized/);
+    await assert.rejects(()=>pilotRPC({...actor,preview:true},'crm_pilot_status',{p_location:'20000000-0000-0000-0000-000000000002'}),/not authorized/);
   });
   await t.test('signed staff-only inbound deduplicates and denies an unapproved origin',async()=>{
     const data={From:phone(1),To:sender,Body:'Hello',MessageSid:'SIM-PILOT-IN-1'};
@@ -151,7 +151,7 @@ test('staff-only pilot guards and durable provider evidence',async t=>{
     const next=await thread(6);await action(next,'send',{text:'Worker simulation'});
     assert.equal((await drainPilotLocation(true,L)).processed,1);
     assert.equal((await drainPilotLocation(true,L)).processed,0);
-    const status=await localSQL(`SELECT crm_pilot_status('${L}');`,actor);
+    const status=await pilotRPC({...actor,preview:true},'crm_pilot_status',{p_location:L});
     assert.ok(status.last_worker_at);
   });
   await t.test('pilot consumer rechecks channel consent and the existing contact cap',async()=>{

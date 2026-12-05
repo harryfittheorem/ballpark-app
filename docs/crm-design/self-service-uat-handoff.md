@@ -2,6 +2,13 @@
 
 **Status: partial staging delivery, not final UAT-ready or production-ready.**
 
+**Settings update, 2026-12-05:** The earlier setup/testing instructions below are
+historical. Ordinary settings now use **Communication Channels** with compact
+Twilio/Gmail cards; staff mappings, worker controls and delivery diagnostics are
+restricted to engineering tooling. See [current readiness](channel-settings-readiness.md)
+and the [private troubleshooting runbook](channel-troubleshooting-runbook.md).
+Provider acceptance gaps in this delivery are not resolved by the UI change.
+
 The native seven-phase staging functionality remains available. This delivery adds a location-scoped Twilio connection wizard, a separate Gmail OAuth/correspondence UI, and an Anthropic adapter restricted to synthetic context. Their actual provider acceptance is distinct from passing tests with doubles. Meta remains a signed local adapter, not a real Page connection.
 
 ## What a location manager can now do in the application

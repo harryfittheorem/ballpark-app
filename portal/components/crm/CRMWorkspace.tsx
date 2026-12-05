@@ -11,8 +11,8 @@ import { Input, Select, TextArea } from "@/components/ui/Input";
 import "./crm.css";
 import "./experience.css";
 import CRMInboxExperience from "./CRMInboxExperience";
-import CRMPilotPanel from "./CRMPilotPanel";
-import CRMGmailPanel from "./CRMGmailPanel";
+import CRMCustomerConnection from "./CRMCustomerConnection";
+import CRMCustomerGmail from "./CRMCustomerGmail";
 import CRMSuitePanel from "./CRMSuitePanel";
 import CRMLeadCalendars from "./CRMLeadCalendars";
 import { shareSuite } from "./suitePrefetch";
@@ -65,7 +65,6 @@ export default function CRMWorkspace({ preview = false, portal = false, interfac
     window.history.pushState(null, "", url.pathname + url.search);
     window.dispatchEvent(new Event("portal-navigation"));
   };
-  const [settingsTab, setSettingsTab] = useState<"channels" | "email" | "test">("channels");
   const [state, setState] = useState<CRMState | null>(null);
   const [locations, setLocations] = useState<LocationOption[]>([]);
   const [locationId, setLocationId] = useState<string>(initialLocation || (preview ? PREVIEW_LOCATION : ""));
@@ -288,10 +287,8 @@ export default function CRMWorkspace({ preview = false, portal = false, interfac
           {!preview && locations.length > 1 ? <Select aria-label="Select facility" value={locationId} onChange={(event) => updateLocation(event.target.value)} className="!min-h-[44px] !w-auto !py-2">{locations.map((loc) => <option key={loc.id} value={loc.id}>{loc.name}</option>)}</Select> : <span className="crm-pill soft">{state?.location.name}</span>}
         </div>
       </header>
-      {!modern && !preview && locationId && <CRMPilotPanel locationId={locationId} preview={preview} />}
-      {!modern && !preview && locationId && view === "contacts" && <CRMGmailPanel locationId={locationId} preview={preview} />}
       {!embedded && <nav className="crm-nav" aria-label="CRM sections">
-        {!modern ? VIEWS.filter(item => item.id !== "settings" && item.id !== "calendars").map(item => <button key={item.id} aria-current={view === item.id ? "page" : undefined} onClick={() => { setView(item.id); setMobileThread(false); }}>{item.label}</button>) : <>
+        {!modern ? VIEWS.filter(item => item.id !== "calendars").map(item => <button key={item.id} aria-current={view === item.id ? "page" : undefined} onClick={() => { setView(item.id); setMobileThread(false); }}>{item.label}</button>) : <>
         {(["inbox","contacts","pipeline","workflows","settings"] as const).map(id => {
           const item = VIEWS.find(v => v.id === id)!;
           const Icon = id === "inbox" ? MessageCircle : id === "contacts" ? Users : id === "pipeline" ? Layers3 : id === "workflows" ? GitBranch : Settings2;
@@ -303,10 +300,9 @@ export default function CRMWorkspace({ preview = false, portal = false, interfac
       <div className={modern ? "crm-experience-content" : ""}>
       {preview && <div className="cx-stage-badge" role="status">Staging · {state?.location.simulated ? "Simulated transport · no real messages" : state?.location.connection === "rehearsal" ? "Approved staff-only transport · real provider charges may apply" : "Transport not connected"} · No production rollout</div>}
       {view === "settings" && locationId && <section className="cx-settings">
-        <h1>Settings</h1><p>Connect once. Keep everyday conversations simple.</p>
-        <nav aria-label="Channel settings">{(["channels","email","test"] as const).map(tab => <button key={tab} className="cx-btn" aria-current={settingsTab === tab ? "page" : undefined} onClick={() => setSettingsTab(tab)}>{tab === "channels" ? "Text & voice" : tab === "email" ? "Gmail" : "Test connection & delivery"}</button>)}</nav>
-        {settingsTab === "email" ? <CRMGmailPanel locationId={locationId} preview={preview} /> :
-          <CRMPilotPanel key={`${settingsTab}:${preview}:${locationId}`} locationId={locationId} preview={preview} mode={settingsTab === "channels" ? "connection" : "rehearsal"} />}
+        <h1>Communication Channels</h1><p>Connect the accounts your facility uses to communicate.</p>
+        <CRMCustomerConnection key={`twilio:${preview}:${locationId}`} locationId={locationId} preview={preview} onChanged={() => void reload()} />
+        <CRMCustomerGmail key={`gmail:${preview}:${locationId}`} locationId={locationId} preview={preview} />
       </section>}
       {loadError && <div className="crm-error" role="alert" style={{ marginBottom: 14 }}>Latest refresh failed: {loadError} <button className="crm-btn quiet" onClick={() => void reload()}>Retry</button></div>}
       {actionFeedback}
@@ -353,7 +349,7 @@ export default function CRMWorkspace({ preview = false, portal = false, interfac
       {modern && view === "inbox" && state && <CRMInboxExperience key={`${preview}:${locationId}`} state={state} actorId={actorId}
         selectedId={selectedId} canManage={canManage} preview={preview} busy={busy} smsDraft={smsDraft} noteDraft={noteDraft}
         onDraft={editDraft} onSelect={setSelectedId} onCommand={sendCommand} onRefresh={reload}
-        onSettings={(tab = "channels") => { setSettingsTab(tab); setView("settings"); }} onTools={() => setView("conversation-tools")} onContacts={() => setView("contacts")} />}
+        onSettings={() => setView("settings")} onTools={() => setView("conversation-tools")} onContacts={() => setView("contacts")} />}
       {(view === "conversation-tools" || (!modern && view === "inbox")) && <>
         {modern && <button className="cx-btn" onClick={() => setView("inbox")}>Back to conversation</button>}
         {heading("Conversations", "One accountable adult conversation, with the next action always visible.")}

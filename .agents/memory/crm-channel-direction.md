@@ -70,6 +70,18 @@ For Frisco's staff pilot, the creator explicitly approved the connected
 **How to apply:** Keep testing staff-only with a separately approved dedicated sender and handsets. Account approval alone does not authorize shared production routing.
 
 ## Everyday CRM usability
+Communication Channels must stay minimal and location-scoped. Diagnostic history,
+worker controls and rehearsal recipient/operator mappings belong to restricted
+engineering tooling, not ordinary customer settings.
+
+**Why:** The creator approved a minimal GoHighLevel-like channel experience with
+durable background troubleshooting, rather than asking customers to interpret
+routing, callbacks, synthetic mappings or test evidence.
+
+**How to apply:** Keep customer ownership, routing-impact and consent decisions
+in plain-language setup. Never remove the server-side staging restrictions just
+to hide their controls; saved authorization and stale health do not prove delivery.
+
 The creator wants a seamless, GoHighLevel-like operating experience, rather than exposing connection setup and rehearsal safeguards throughout daily conversations. They reviewed the comparison and explicitly approved applying **Proposed CRM**, not the extracted Current CRM.
 
 **Why:** Staff testing exposed confusing repeated confirmations, queue terminology and guardian/athlete requirements for a staff-test reply. The creator requested design review before implementation, then approved the proposed experience.

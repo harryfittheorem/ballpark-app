@@ -4,6 +4,16 @@ const fs = require('node:fs');
 const path = require('node:path');
 const postcss = require('postcss');
 const css = name => fs.readFileSync(path.join(__dirname, '../components/crm', name), 'utf8');
+test('phone channel menus stay anchored to the card’s right edge',()=>{
+  const sheet=postcss.parse(css('customer-channels.css'));
+  const mobile=sheet.nodes.find(n=>n.type==='atrule' && n.name==='media' && n.params==='(max-width:640px)');
+  const footer=mobile.nodes.find(n=>n.type==='rule' && n.selector==='.cc-card-foot');
+  assert.ok(footer.nodes.some(d=>d.prop==='justify-content' && d.value==='flex-end'));
+  const menu=sheet.nodes.find(n=>n.type==='rule' && n.selector==='.cc-menu');
+  assert.ok(menu.nodes.some(d=>d.prop==='right' && d.value==='0'));
+  assert.ok(mobile.nodes.some(n=>n.type==='rule' && n.selector==='.cc-menu' &&
+    n.nodes.some(d=>d.prop==='max-width' && d.value==='calc(100vw - 64px)')));
+});
 
 // Next can load shared global CSS chunks in either order. Evaluate applicable
 // root rules with their actual class specificity, rather than assuming imports
