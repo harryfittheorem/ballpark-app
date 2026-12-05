@@ -38,6 +38,32 @@ data, not per-user or per-location response envelopes.
 
 ## Release and activation (not automatic)
 
+### Development activation on an approved database
+
+Apply only the reviewed reporting migration after confirming the target and
+checking the pending migration list. If development shares its Supabase project
+with the published app, obtain explicit approval for that shared database first.
+
+Use the managed **Marketing reporting sync (dev)** console workflow:
+
+```bash
+node scripts/marketing-report-sync-dev.mjs
+```
+
+It loads the existing portal development environment, calls only the local
+portal worker on port 5000, and waits one minute after each completed request.
+Database leases and provider backoff still apply. Errors delay the next attempt
+by five minutes. No credentials are printed or copied into cron settings.
+`--once` performs one operational check. Stopping the workflow stops development
+scheduling; idle checks do not call Facebook. The workspace must be running for
+this development scheduler to run.
+
+This does **not** configure the production scheduler, change shared database
+HTTP settings, or publish the portal. When moving to production, stop the
+development scheduler and use the production activation steps below.
+
+### Production activation
+
 1. Apply `20261207000000_marketing_report_sync.sql` to the approved Supabase
    target through the normal migration review/release process.
 2. Publish the portal containing `POST /api/marketing/sync`.
