@@ -9,8 +9,17 @@ import { CalendarField, hoursSummary } from "./CRMCalendarFields";
 type Props = {
   form: CalendarForm; snapshot: CalendarSnapshot; errors: CalendarErrors;
   onPatch: (value: Partial<CalendarForm>) => void; onErrors: (value: CalendarErrors) => void;
+  staffLabel?: string;
 };
-export default function CRMCalendarHours({ form, snapshot, errors, onPatch, onErrors }: Props) {
+
+function pluralWord(word: string) {
+  const lower = word.toLowerCase();
+  if (lower === "staff") return "staff";
+  if (/(ch|sh|x|s|z)$/.test(lower)) return `${lower}es`;
+  return `${lower}s`;
+}
+
+export default function CRMCalendarHours({ form, snapshot, errors, onPatch, onErrors, staffLabel }: Props) {
   const [selectedDays, setSelectedDays] = useState<number[]>([]);
   const [start, setStart] = useState("09:00"), [end, setEnd] = useState("17:00");
   const [rulesOpen, setRulesOpen] = useState(() => [form.before, form.after, form.notice, form.horizon].some(v => v === ""));
@@ -40,6 +49,10 @@ export default function CRMCalendarHours({ form, snapshot, errors, onPatch, onEr
     onPatch({ exceptions: next }); resetException(); onErrors({});
   };
   const setExceptionWindow = (index: number, patch: Partial<CalendarWindow>) => setWindows(current => current.map((w, i) => i === index ? { ...w, ...patch } : w));
+  const staffLower = staffLabel?.toLowerCase();
+  const staffPlural = staffLabel ? pluralWord(staffLabel) : "";
+  const allHosts = staffPlural ? `All selected ${staffPlural}` : "All selected coaches";
+  const missingHost = staffLower ? `Unavailable ${staffLower}` : "Unavailable coach";
   const ruleFields = [
     ["before", "Before each visit · minutes"], ["after", "After each visit · minutes"],
     ["notice", "How much notice is needed? · hours"], ["horizon", "How far ahead can people book? · days"],
@@ -61,14 +74,14 @@ export default function CRMCalendarHours({ form, snapshot, errors, onPatch, onEr
       </div>)}<button className="ccp-add-window" onClick={() => patchDay(day.day, [...day.windows, { start: "", end: "" }])}><Plus size={13} /> Add another time</button></> : <span className="ccp-hint">Closed</span>}</div>
     </div>)}</div>
     <div className="ccp-rule-box" style={{ marginTop: 16 }} data-field="exceptions" tabIndex={-1}>
-      <button className="ccp-rule-toggle" aria-expanded={exceptionsOpen} aria-controls="ccp-exceptions" onClick={() => setExceptionsOpen(!exceptionsOpen)}><span><strong>Time off & special hours · optional</strong><small>Close a date or change hours for all coaches or one coach.</small></span><ChevronDown size={16} /></button>
+      <button className="ccp-rule-toggle" aria-expanded={exceptionsOpen} aria-controls="ccp-exceptions" onClick={() => setExceptionsOpen(!exceptionsOpen)}><span><strong>Time off & special hours · optional</strong><small>{staffLower && staffPlural ? `Close a date or change hours for all ${staffPlural} or one ${staffLower}.` : "Close a date or change hours for all coaches or one coach."}</small></span><ChevronDown size={16} /></button>
       {exceptionsOpen && <div className="ccp-rule-content ccp-exceptions" id="ccp-exceptions">
         {errors.exceptions && <p className="ccp-hint error" role="alert">{errors.exceptions}</p>}
-        {form.exceptions.map((e, index) => <div className="ccp-exception-summary" key={index}><div><strong>{e.date}</strong><span className="ccp-exception-host">{e.host_id ? snapshot.hosts.find(h => h.id === e.host_id)?.name || "Unavailable coach" : "All selected coaches"}</span></div><span className="ccp-hint">{hoursSummary(e.windows)}</span>
+        {form.exceptions.map((e, index) => <div className="ccp-exception-summary" key={index}><div><strong>{e.date}</strong><span className="ccp-exception-host">{e.host_id ? snapshot.hosts.find(h => h.id === e.host_id)?.name || missingHost : allHosts}</span></div><span className="ccp-hint">{hoursSummary(e.windows)}</span>
           <div className="ccp-inline"><button className="ccp-back" onClick={() => { setEditing(index); setDate(e.date); setHost(e.host_id || ""); setWindows(e.windows.map(w => ({ ...w }))); setExceptionError(""); }}>Edit</button><button className="ccp-icon-btn" aria-label={`Remove exception ${e.date}`} onClick={() => { onPatch({ exceptions: form.exceptions.filter((_, i) => i !== index) }); resetException(); }}><X size={14} /></button></div></div>)}
         <div className="ccp-exception-form">
           <CalendarField field="exception-date" label="Date"><input id="ccp-exception-date" className="ccp-control" type="date" value={date} onChange={e => setDate(e.target.value)} /></CalendarField>
-          <CalendarField field="exception-host" label="Applies to"><select id="ccp-exception-host" className="ccp-control" value={host} onChange={e => setHost(e.target.value)}><option value="">All selected coaches</option>{form.hosts.map(id => <option key={id} value={id}>{snapshot.hosts.find(h => h.id === id)?.name || "Unavailable coach"}</option>)}</select></CalendarField>
+          <CalendarField field="exception-host" label="Applies to"><select id="ccp-exception-host" className="ccp-control" value={host} onChange={e => setHost(e.target.value)}><option value="">{allHosts}</option>{form.hosts.map(id => <option key={id} value={id}>{snapshot.hosts.find(h => h.id === id)?.name || missingHost}</option>)}</select></CalendarField>
           <CalendarField field="exception-kind" label="That date will be" full><select id="ccp-exception-kind" className="ccp-control" value={windows.length ? "special" : "closed"} onChange={e => setWindows(e.target.value === "special" ? [{ start: "", end: "" }] : [])}><option value="closed">Closed</option><option value="special">Open at different hours</option></select></CalendarField>
           {!!windows.length && <div className="ccp-field full"><span className="ccp-label">Special time windows</span>{windows.map((w, i) => <div className="ccp-hours-inputs" key={i}><input className="ccp-control" type="time" aria-label={`Special hours window ${i + 1} starts`} value={w.start} onChange={e => setExceptionWindow(i, { start: e.target.value })} /><span>to</span><input className="ccp-control" type="time" aria-label={`Special hours window ${i + 1} ends`} value={w.end} onChange={e => setExceptionWindow(i, { end: e.target.value })} />{windows.length > 1 && <button className="ccp-icon-btn" aria-label={`Remove special hours window ${i + 1}`} onClick={() => setWindows(current => current.filter((_, n) => n !== i))}><X size={14} /></button>}</div>)}<button className="ccp-add-window" onClick={() => setWindows(current => [...current, { start: "", end: "" }])}><Plus size={13} /> Add another time</button></div>}
           {exceptionError && <p className="ccp-hint error" role="alert">{exceptionError}</p>}

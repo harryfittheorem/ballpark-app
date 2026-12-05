@@ -1,9 +1,13 @@
 "use client";
 
+import { Drawer } from "@/components/ui/Modal";
 import { Loader } from "@/components/ui/Loader";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CalendarDays, ExternalLink, Link2, Plus, Search, Settings2, Users, UserRound } from "lucide-react";
+import { Switch } from "@/components/ui/Switch";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { CalendarDays, ExternalLink, Link2, MoreHorizontal, Plus, Search, Settings2, Users, UserRound } from "lucide-react";
 import type { CalendarAppointment, CalendarSnapshot, LeadCalendar } from "../../lib/crm/calendar-types";
+import type { FacilityLabels } from "../../lib/labels";
 import "./crm-lead-calendars.css";
 import CRMAppointmentReschedule from "./CRMAppointmentReschedule";
 import CRMCalendarEditor from "./CRMCalendarEditor";
@@ -13,8 +17,30 @@ import {
   calendarPayload, calendarDraftKey, readCalendarDraft, type CalendarForm,
 } from "../../lib/crm/calendar-form";
 
-type Props = { locationId: string; onOpenThread: (id: string) => void; live?: boolean };
-type Screen = "directory" | "editor";
+type CalendarWords = Pick<FacilityLabels, "staff" | "room" | "rooms" | "consultation">;
+type Props = {
+  locationId: string;
+  onOpenThread: (id: string) => void;
+  live?: boolean;
+  /** Front Desk Calendar hub. A short list, type picker, and settings drawer. */
+  embedded?: boolean;
+  labels?: CalendarWords;
+  locationSlot?: ReactNode;
+  memberBookingPath?: string | null;
+};
+type ActionTone = "primary" | "secondary" | "ghost" | "danger";
+
+function toneClass(embedded: boolean, tone: ActionTone) {
+  if (!embedded) {
+    if (tone === "primary") return "crm-btn gold";
+    if (tone === "ghost") return "crm-btn quiet";
+    if (tone === "danger") return "crm-btn warn";
+    return "crm-btn";
+  }
+  const variant = tone === "primary" ? "primary" : tone === "danger" ? "danger" : tone === "ghost" ? "ghost" : "secondary";
+  return `ui-btn ui-btn--${variant} ui-btn--sm`;
+}
+type Screen = "directory" | "type" | "editor";
 const initials = (name: string) => name.trim().split(/\s+/).map(part => part[0] ?? "").join("").slice(0, 2).toUpperCase();
 const dateTime = (value: string, timezone: string) => new Intl.DateTimeFormat(undefined, { timeZone: timezone || undefined, weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(value));
 
@@ -23,7 +49,7 @@ function apiMessage(body: unknown, fallback: string) {
   return fallback;
 }
 
-export default function CRMLeadCalendars({ locationId, onOpenThread, live = false }: Props) {
+export default function CRMLeadCalendars({ locationId, onOpenThread, live = false, embedded = false, labels, locationSlot, memberBookingPath = null }: Props) {
   const calendarUrl = (location: string) => {
     const params = new URLSearchParams({ location_id: location });
     if (!live) params.set('preview', '1');
@@ -45,6 +71,8 @@ export default function CRMLeadCalendars({ locationId, onOpenThread, live = fals
   const [draftError, setDraftError] = useState("");
   const [resumedDraft, setResumedDraft] = useState(false);
   const [editorSession, setEditorSession] = useState(0);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [copiedPath, setCopiedPath] = useState(false);
   const loadVersion = useRef(0);
   const draftKey = snapshot?.viewer_id ? calendarDraftKey(snapshot.viewer_id, locationId) : null;
 
@@ -77,10 +105,12 @@ export default function CRMLeadCalendars({ locationId, onOpenThread, live = fals
   useEffect(() => { if (!toast) return; const timer = window.setTimeout(() => setToast(""), 3000); return () => window.clearTimeout(timer); }, [toast]);
 
   const calendars = useMemo(() => snapshot?.calendars ?? [], [snapshot?.calendars]);
-  const visible = useMemo(() => calendars.filter(calendar =>
-    `${calendar.name} ${calendar.slug} ${calendar.kind} ${calendar.hosts.map(id => snapshot?.hosts.find(host => host.id === id)?.name ?? id).join(" ")}`.toLowerCase().includes(query.toLowerCase()) &&
-    (kindFilter === "All types" || calendar.kind === kindFilter) && (modeFilter === "All calendars" || calendar.mode === modeFilter)
-  ), [calendars, query, kindFilter, modeFilter, snapshot?.hosts]);
+  const visible = useMemo(() => calendars.filter(calendar => {
+    const haystack = `${calendar.name} ${calendar.slug} ${calendar.kind} ${calendar.hosts.map(id => snapshot?.hosts.find(host => host.id === id)?.name ?? id).join(" ")}`.toLowerCase();
+    const matchesQuery = haystack.includes(query.toLowerCase());
+    if (embedded) return calendars.length <= 8 || matchesQuery;
+    return matchesQuery && (kindFilter === "All types" || calendar.kind === kindFilter) && (modeFilter === "All calendars" || calendar.mode === modeFilter);
+  }), [calendars, query, kindFilter, modeFilter, snapshot?.hosts, embedded]);
   const upcoming = useMemo(() => {
     return (snapshot?.appointments ?? []).filter(a => {
       const status = a.status.toLowerCase();
@@ -90,7 +120,14 @@ export default function CRMLeadCalendars({ locationId, onOpenThread, live = fals
 
   const beginCreate = () => {
     if (!snapshot?.manage) return;
-    setDraft(blankCalendar(snapshot.timezone)); setResumedDraft(false); setEditorSession(n => n + 1); setError(""); setScreen("editor");
+    setError(""); setResumedDraft(false);
+    if (embedded) { setDraft(null); setScreen("type"); return; }
+    setDraft(blankCalendar(snapshot.timezone)); setEditorSession(n => n + 1); setScreen("editor");
+  };
+  const chooseType = (mode: LeadCalendar["mode"]) => {
+    if (!snapshot) return;
+    setDraft({ ...blankCalendar(snapshot.timezone), mode });
+    setResumedDraft(false); setEditorSession(n => n + 1); setError(""); setScreen("editor");
   };
   const beginEdit = (record: LeadCalendar) => {
     setDraft(calendarToForm(record)); setResumedDraft(false); setEditorSession(n => n + 1); setError(""); setScreen("editor");
@@ -110,11 +147,11 @@ export default function CRMLeadCalendars({ locationId, onOpenThread, live = fals
     } catch { setError("Draft storage is unavailable. Your changes are still on this screen; keep editing or discard them explicitly."); return false; }
   };
 
-  const saveCalendar = async (): Promise<LeadCalendar | null> => {
-    if (!draft || !snapshot) return null;
-    const validation = { ...calendarDetailsErrors(draft, snapshot), ...calendarHoursErrors(draft), ...calendarLinkErrors(draft) };
+  const persistCalendar = async (form: CalendarForm): Promise<LeadCalendar | null> => {
+    if (!snapshot) return null;
+    const validation = { ...calendarDetailsErrors(form, snapshot), ...calendarHoursErrors(form), ...calendarLinkErrors(form) };
     if (Object.keys(validation).length) { setError(Object.values(validation)[0]); return null; }
-    const calendar = calendarPayload(draft);
+    const calendar = calendarPayload(form);
     const version = loadVersion.current;
     setBusy(true); setError("");
     try {
@@ -132,6 +169,11 @@ export default function CRMLeadCalendars({ locationId, onOpenThread, live = fals
       setSnapshot(next); if (resumedDraft) removeSavedDraft(); setToast("Calendar settings saved."); return saved;
     } catch (cause) { if (version === loadVersion.current) setError(cause instanceof Error ? cause.message : "Calendar save failed. Your changes are still on this screen."); return null; }
     finally { if (version === loadVersion.current) setBusy(false); }
+  };
+  const saveCalendar = () => draft ? persistCalendar(draft) : Promise.resolve(null);
+  const toggleActive = async (record: LeadCalendar, active: boolean) => {
+    const saved = await persistCalendar({ ...calendarToForm(record), active });
+    if (saved) setToast(active ? `${saved.name} is active.` : `${saved.name} is inactive.`);
   };
 
   const updateAppointment = async (appointment: CalendarAppointment, kind: "outcome" | "cancel", status: "completed" | "no_show" | "cancelled") => {
@@ -158,19 +200,124 @@ export default function CRMLeadCalendars({ locationId, onOpenThread, live = fals
     catch { window.prompt("Copy this booking link", url); }
   };
 
-  if (loading && !snapshot) return <div className="clc"><Loader label="Loading calendars" /></div>;
-  if (loadError && !snapshot) return <div className="clc"><div className="crm-error"><strong>Calendars could not be loaded</strong><p>{loadError}</p><button className="crm-btn" onClick={() => void load()}>Retry</button></div></div>;
+  const hub = embedded;
+  const rootClass = hub ? "clc clc--hub" : "clc";
+  const staffWord = labels?.staff ?? "Staff";
+  const staffLower = staffWord.toLowerCase();
+  const oneStaff = staffLower === "staff" ? "One staff member" : `One ${staffLower}`;
+  const roomsWord = (labels?.rooms ?? "rooms").toLowerCase();
+  const cardClass = "crm-card";
+  const tagClass = (off = false) => `clc-tag${off ? " off" : ""}`;
+  const clearFilters = () => { setQuery(""); setKindFilter("All types"); setModeFilter("All calendars"); };
+  const emptyCopy = calendars.length ? "Adjust your filters or search terms." : snapshot?.manage ? "Create the first calendar after confirming service, host, and hours with your team." : "No calendars are available for this location.";
+  const copyMemberPath = async () => {
+    if (!memberBookingPath) return;
+    const url = memberBookingPath.startsWith("http") ? memberBookingPath : `${window.location.origin}${memberBookingPath}`;
+    try { await navigator.clipboard.writeText(url); setCopiedPath(true); window.setTimeout(() => setCopiedPath(false), 2000); }
+    catch { window.prompt("Copy this booking page link", url); }
+  };
+  const settingsDrawer = hub ? (
+    <Drawer open={settingsOpen} onClose={() => setSettingsOpen(false)} title="Settings" description="The public booking page and the visit this location offers.">
+      <div className="cal-settings">
+        <section>
+          <h3 className="ui-section-label">Member booking page</h3>
+          {memberBookingPath ? (
+            <div className="st-link-box">
+              <code>{memberBookingPath}</code>
+              <button type="button" className="ui-btn ui-btn--secondary ui-btn--sm" onClick={() => void copyMemberPath()}>{copiedPath ? "Copied" : "Copy"}</button>
+              <a className="ui-btn ui-btn--ghost ui-btn--sm" href={memberBookingPath} target="_blank" rel="noopener noreferrer">Open</a>
+            </div>
+          ) : <p className="ui-helper">No public member link is configured for this account.</p>}
+          <p className="ui-helper">Scheduling settings — capacity, {roomsWord}, and dated limits — stay on the Calendar tab.</p>
+        </section>
+        {snapshot?.manage && <EvaluationServiceSettings locationId={locationId} embedded />}
+      </div>
+    </Drawer>
+  ) : null;
+  const toolbar = hub ? (
+    <div className="cal-hub-toolbar">
+      <div className="cal-hub-toolbar-location">{locationSlot}</div>
+      <div className="cal-hub-toolbar-actions">
+        <button type="button" className="ui-btn ui-btn--ghost ui-btn--sm" onClick={() => setSettingsOpen(true)}>Settings</button>
+        {snapshot?.manage && <button type="button" className="ui-btn ui-btn--primary ui-btn--sm" onClick={beginCreate}><Plus size={15} /> New calendar</button>}
+      </div>
+    </div>
+  ) : null;
 
-  return <div className="clc">
-    {screen === "directory" ? <>
+  if (loading && !snapshot) return <div className={rootClass}>{toolbar}{settingsDrawer}<Loader label="Loading calendars" /></div>;
+  if (loadError && !snapshot) return <div className={rootClass}>{toolbar}{settingsDrawer}<div className="crm-error"><strong>Calendars could not be loaded</strong><p>{loadError}</p><button className={toneClass(hub, "secondary")} onClick={() => void load()}>Retry</button></div></div>;
+
+  return <div className={rootClass}>
+    {hub && screen === "type" && snapshot ? (
+      <section className="cal-type-pick">
+        <button type="button" className="ui-btn ui-btn--ghost ui-btn--sm" onClick={() => setScreen("directory")}>Back</button>
+        <h2 className="st-section-title">New calendar</h2>
+        <p className="ui-helper">Choose who this calendar books with. It stays inactive until you turn it on.</p>
+        <div className="cal-type-grid">
+          <button type="button" className="ui-card ui-card--interactive ui-card-pad-md cal-type-card" onClick={() => chooseType("Personal")}>
+            <span className="clc-summary-mark" aria-hidden="true"><UserRound size={18} /></span>
+            <strong>{oneStaff}</strong>
+            <span>Families book this specific {staffLower}.</span>
+          </button>
+          <button type="button" className="ui-card ui-card--interactive ui-card-pad-md cal-type-card" onClick={() => chooseType("Shared pool")}>
+            <span className="clc-summary-mark" aria-hidden="true"><Users size={18} /></span>
+            <strong>Shared team (round robin)</strong>
+            <span>One available {staffLower} from the team is assigned.</span>
+          </button>
+        </div>
+      </section>
+    ) : hub && screen === "directory" ? <>
+      {toolbar}
+      {settingsDrawer}
+      {loadError && <div className="clc-alert" role="alert">{loadError}<button className="clc-link-button" onClick={() => void load()}>Retry</button></div>}
+      {snapshot?.manage && (savedDraft || draftError) && <div className="clc-alert clc-ok" role="status"><div><strong>{draftError ? "Saved draft needs attention" : `Continue setting up ${savedDraft?.name || "your calendar"}`}</strong><p>{draftError || "Saved only in this browser tab, for your sign-in and this location. Not active or published."}</p></div>
+        {savedDraft && <button className={toneClass(true, "secondary")} onClick={() => { setDraft(structuredClone(savedDraft)); setResumedDraft(true); setEditorSession(n => n + 1); setError(""); setScreen("editor"); }}>Resume setup</button>}
+        <button className={toneClass(true, "ghost")} onClick={() => { if (window.confirm("Discard the saved draft in this tab? Published calendars will not change.")) removeSavedDraft(); }}>Discard saved draft</button>
+      </div>}
+      {calendars.length > 8 && (
+        <label className="cal-hub-search">
+          <Search size={15} />
+          <input className="ui-input" placeholder="Search calendars" aria-label="Search calendars" value={query} onChange={event => setQuery(event.target.value)} />
+        </label>
+      )}
+      {error && <div className="clc-alert" role="alert">{error}<button className="clc-link-button" onClick={() => setError("")}>Dismiss</button></div>}
+      <section className="ui-card ui-card--solid">
+        {visible.length === 0 ? (
+          <div className="clc-empty cal-hub-empty">
+            <p>{calendars.length ? "No matching calendars." : "No calendars yet."}</p>
+            {calendars.length > 0 ? <button type="button" className="ui-btn ui-btn--secondary ui-btn--sm" onClick={() => setQuery("")}>Clear search</button> : snapshot?.manage ? <button type="button" className="ui-btn ui-btn--primary ui-btn--sm" onClick={beginCreate}><Plus size={15} /> New calendar</button> : null}
+          </div>
+        ) : (
+          <div className="clc-table-wrap">
+            <table className="clc-table clc-table--simple">
+              <thead><tr><th>Name</th><th>Type</th><th>Books with</th><th>Active</th><th>Link</th><th aria-label="Actions" /></tr></thead>
+              <tbody>{visible.map(record => {
+                const people = record.hosts.map(id => snapshot?.hosts.find(host => host.id === id)?.name ?? id);
+                return <tr key={record.id}>
+                  <td><div className="clc-name"><span><b>{record.name}</b><small>{record.kind}</small></span></div></td>
+                  <td><span className="ui-badge ui-badge--pill ui-badge--accent">{record.mode === "Shared pool" ? <><Users size={13} /> Shared pool</> : <><UserRound size={13} /> Personal</>}</span></td>
+                  <td><div className="clc-person">{record.mode === "Shared pool" ? <span>{people.length} available</span> : <><span className="clc-avatar" title={people[0] ?? ""}>{initials(people[0] ?? "?")}</span><span>{people[0] ?? "—"}</span></>}</div></td>
+                  <td><Switch checked={record.active} disabled={!snapshot?.manage || busy} aria-label={`${record.active ? "Deactivate" : "Activate"} ${record.name}`} onCheckedChange={checked => void toggleActive(record, checked)} /></td>
+                  <td><button type="button" className="ui-btn ui-btn--ghost ui-btn--sm" onClick={() => void copyBookingUrl(record.slug)}><Link2 size={13} /> Copy link</button></td>
+                  <td><KebabMenu name={record.name} bookingHref={`/book-lead/${encodeURIComponent(record.slug)}`} onEdit={snapshot?.manage ? () => beginEdit(record) : undefined} onCopy={() => void copyBookingUrl(record.slug)} /></td>
+                </tr>;
+              })}</tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    </> : screen === "directory" ? <>
       <div className="clc-head">
         <div><div className="crm-eyebrow">LEAD SCHEDULING · CALENDARS</div><h1>Lead calendars</h1><p>One clear workspace for assessments, coaches, availability, and upcoming visits.</p></div>
-        <div className="clc-actions"><button className="crm-btn quiet" onClick={() => void load()} disabled={loading}>Refresh</button>{snapshot?.manage && <button className="crm-btn gold" onClick={beginCreate}><Plus size={15} /> New calendar</button>}</div>
+        <div className="clc-actions">
+          <button className={toneClass(false, "ghost")} onClick={() => void load()} disabled={loading}>Refresh</button>
+          {snapshot?.manage && <button className={toneClass(false, "primary")} onClick={beginCreate}><Plus size={15} /> New calendar</button>}
+        </div>
       </div>
       {loadError && <div className="clc-alert" role="alert">{loadError}<button className="clc-link-button" onClick={() => void load()}>Retry</button></div>}
       {snapshot?.manage && (savedDraft || draftError) && <div className="clc-alert clc-ok" role="status"><div><strong>{draftError ? "Saved draft needs attention" : `Continue setting up ${savedDraft?.name || "your calendar"}`}</strong><p>{draftError || "Saved only in this browser tab, for your sign-in and this location. Not active or published."}</p></div>
-        {savedDraft && <button className="crm-btn" onClick={() => { setDraft(structuredClone(savedDraft)); setResumedDraft(true); setEditorSession(n => n + 1); setError(""); setScreen("editor"); }}>Resume setup</button>}
-        <button className="crm-btn quiet" onClick={() => { if (window.confirm("Discard the saved draft in this tab? Published calendars will not change.")) removeSavedDraft(); }}>Discard saved draft</button>
+        {savedDraft && <button className={toneClass(false, "secondary")} onClick={() => { setDraft(structuredClone(savedDraft)); setResumedDraft(true); setEditorSession(n => n + 1); setError(""); setScreen("editor"); }}>Resume setup</button>}
+        <button className={toneClass(false, "ghost")} onClick={() => { if (window.confirm("Discard the saved draft in this tab? Published calendars will not change.")) removeSavedDraft(); }}>Discard saved draft</button>
       </div>}
       <section className="crm-card clc-summary">
         <div className="clc-summary-lead"><span className="clc-summary-mark"><CalendarDays size={17} /></span><span><b>Appointments built for your front desk</b><small>Personal books one coach; a shared pool assigns one available host.</small></span></div>
@@ -184,60 +331,94 @@ export default function CRMLeadCalendars({ locationId, onOpenThread, live = fals
         <select className="clc-field" aria-label="Filter appointment type" value={kindFilter} onChange={event => setKindFilter(event.target.value)}><option>All types</option><option>Assessment</option><option>Reassessment</option><option>Custom</option></select>
         <select className="clc-field" aria-label="Filter calendar mode" value={modeFilter} onChange={event => setModeFilter(event.target.value)}><option>All calendars</option><option>Personal</option><option>Shared pool</option></select>
       </div>
-      <section className="crm-card">
+      <section className={cardClass}>
         <div className="clc-table-wrap"><table className="clc-table"><thead><tr><th>Calendar</th><th>Appointment type</th><th>Assignment</th><th>Host(s)</th><th>Service</th><th>Public link</th><th>Status</th><th aria-label="Actions" /></tr></thead>
           <tbody>{visible.map(record => {
             const people = record.hosts.map(id => snapshot?.hosts.find(host => host.id === id)?.name ?? id);
             const serviceName = snapshot?.services.find(service => service.id === record.service_id)?.name ?? record.service_id;
             return <tr key={record.id}>
               <td><div className="clc-name"><span className="clc-icon"><CalendarDays size={16} /></span><span><b>{record.name}</b><small>{record.kind} · {record.cage}</small></span></div></td>
-              <td><span className="clc-tag">{record.kind}</span></td>
-              <td><span className="clc-tag">{record.mode === "Shared pool" ? <Users size={13} /> : <UserRound size={13} />}{record.mode}</span></td>
+              <td><span className={tagClass()}>{record.kind}</span></td>
+              <td><span className={tagClass()}>{record.mode === "Shared pool" ? <Users size={13} /> : <UserRound size={13} />}{record.mode}</span></td>
               <td><div className="clc-person"><span className="clc-avatar" title={people.join(", ")}>{people.length > 1 ? people.length : initials(people[0] ?? "?")}</span><span>{record.mode === "Shared pool" ? `${people.length} available` : people[0] ?? "—"}</span></div></td>
               <td>{serviceName}<small className="clc-subline">{record.duration} min</small></td>
               <td><button className="clc-link-button" onClick={() => void copyBookingUrl(record.slug)}><Link2 size={13} /> Copy link</button></td>
-              <td><span className={`clc-tag ${record.active ? "" : "off"}`}>{record.active ? "Active" : "Inactive"}</span></td>
+              <td><span className={tagClass(!record.active)}>{record.active ? "Active" : "Inactive"}</span></td>
               <td><div className="clc-row-actions"><a className="clc-icon-btn" aria-label={`Preview ${record.name} booking page`} title="Preview booking page" href={`/book-lead/${encodeURIComponent(record.slug)}`} target="_blank" rel="noopener noreferrer"><ExternalLink size={14} /></a>{snapshot?.manage && <button className="clc-icon-btn" aria-label={`Edit ${record.name}`} title="Edit calendar" onClick={() => beginEdit(record)}><Settings2 size={15} /></button>}</div></td>
             </tr>;
           })}</tbody></table>
-          {visible.length === 0 && <div className="clc-empty"><strong>{calendars.length ? "No matching calendars" : "No lead calendars yet"}</strong><p>{calendars.length ? "Adjust your filters or search terms." : snapshot?.manage ? "Create the first calendar after confirming service, host, and hours with your team." : "No calendars are available for this location."}</p>{calendars.length > 0 && <button className="crm-btn" onClick={() => { setQuery(""); setKindFilter("All types"); setModeFilter("All calendars"); }}>Clear filters</button>}</div>}
+          {visible.length === 0 && <div className="clc-empty"><strong>{calendars.length ? "No matching calendars" : "No lead calendars yet"}</strong><p>{emptyCopy}</p>{calendars.length > 0 && <button className="crm-btn" onClick={clearFilters}>Clear filters</button>}</div>}
         </div>
         <div className="clc-foot"><span>Public links open without a membership login. Keep member class booking on its existing path.</span><span>{visible.length} of {calendars.length} calendars</span></div>
       </section>
-
       <div className="clc-head" style={{ marginTop: 27 }}>
         <div><div className="crm-eyebrow">FRONT DESK QUEUE</div><h1 style={{ fontSize: 27 }}>Appointments</h1><p>Review visits, record outcomes, cancel, or open the lead thread.</p></div>
         <select className="clc-field" style={{ width: "auto", minWidth: 150 }} aria-label="Filter appointments" value={appointmentFilter} onChange={event => setAppointmentFilter(event.target.value)}><option value="upcoming">Upcoming</option><option value="past">Past / resolved</option><option value="all">All appointments</option></select>
       </div>
       {error && <div className="clc-alert" role="alert">{error}<button className="clc-link-button" onClick={() => setError("")}>Dismiss</button></div>}
-      <section className="crm-card clc-section">
+      <section className={`${cardClass} clc-section`}>
         {upcoming.length ? <div className="clc-appointments">{upcoming.map(appointment => <div key={appointment.id}><AppointmentRow appointment={appointment} timezone={snapshot?.timezone ?? ""} manageable={!!snapshot} busy={busy} onThread={() => appointment.thread_id && onOpenThread(appointment.thread_id)} onAction={(kind, status) => void updateAppointment(appointment, kind, status)} />{snapshot && <CRMAppointmentReschedule appointment={appointment} snapshot={snapshot} locationId={locationId} live={live} onSaved={setSnapshot}/>}</div>)}</div>
           : <div className="clc-empty"><strong>No appointments in this view</strong><p>New public lead bookings will appear here when the calendar service is connected.</p></div>}
       </section>
     </> : draft && snapshot && <CRMCalendarEditor key={editorSession}
       form={draft} snapshot={snapshot} busy={busy} error={error} onPatch={patch}
       onExit={leaveEditor} onSaveDraft={saveDraft} onSave={saveCalendar} onCopy={copyBookingUrl} onCreate={beginCreate}
+      embedded={hub} labels={labels}
     />}
     {toast && <div className="clc-toast" role="status">{toast}</div>}
   </div>;
 }
 
-function AppointmentRow({ appointment, timezone, manageable, busy, onThread, onAction }: {
-  appointment: CalendarAppointment; timezone: string; manageable: boolean; busy: boolean;
+function KebabMenu({ name, bookingHref, onEdit, onCopy }: {
+  name: string; bookingHref: string; onEdit?: () => void; onCopy: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState({ top: 0, left: 0 });
+  useEffect(() => {
+    if (!open) return;
+    const rect = buttonRef.current?.getBoundingClientRect();
+    if (rect) setPos({ top: rect.bottom + 6, left: Math.max(8, rect.right - 196) });
+    const onDown = (event: MouseEvent) => {
+      const target = event.target as Node;
+      if (buttonRef.current?.contains(target) || menuRef.current?.contains(target)) return;
+      setOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") setOpen(false); };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => { document.removeEventListener("mousedown", onDown); document.removeEventListener("keydown", onKey); };
+  }, [open]);
+  return <>
+    <button ref={buttonRef} type="button" className="ui-iconbtn ui-iconbtn--sm" aria-label={`More actions for ${name}`} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(current => !current)}><MoreHorizontal size={16} /></button>
+    {open && typeof document !== "undefined" && createPortal(
+      <div ref={menuRef} role="menu" className="cal-menu-pop" style={{ top: pos.top, left: pos.left }}>
+        {onEdit && <button type="button" role="menuitem" aria-label={`Edit ${name}`} onClick={() => { setOpen(false); onEdit(); }}>Edit</button>}
+        <button type="button" role="menuitem" onClick={() => { setOpen(false); onCopy(); }}>Copy link</button>
+        <a role="menuitem" href={bookingHref} target="_blank" rel="noopener noreferrer" onClick={() => setOpen(false)}>Open booking page</a>
+      </div>,
+      document.body,
+    )}
+  </>;
+}
+function AppointmentRow({ appointment, timezone, manageable, busy, onThread, onAction, embedded = false }: {
+  appointment: CalendarAppointment; timezone: string; manageable: boolean; busy: boolean; embedded?: boolean;
   onThread: () => void; onAction: (kind: "outcome" | "cancel", status: "completed" | "no_show" | "cancelled") => void;
 }) {
   const status = appointment.status.toLowerCase();
   const pending = !["completed", "no_show", "cancelled"].includes(status);
   const outcomeReady = new Date(appointment.starts_at).getTime() <= Date.now();
+  const badge = embedded ? `ui-badge ui-badge--pill ${pending ? "ui-badge--accent" : "ui-badge--neutral"}` : `clc-tag ${pending ? "" : "off"}`;
   return <article className="clc-appointment">
     <div><strong>{appointment.parent || "Lead"} · {appointment.athlete || "Athlete"}</strong><small>{appointment.calendar_name} · {dateTime(appointment.starts_at, timezone)}</small></div>
-    <div><strong>{appointment.host || "Host not assigned"}</strong><small><span className={`clc-tag ${pending ? "" : "off"}`}>{appointment.status}</span></small></div>
+    <div><strong>{appointment.host || "Host not assigned"}</strong><small><span className={badge}>{appointment.status}</span></small></div>
     <div className="clc-appointment-actions">
-      {appointment.thread_id && <button className="crm-btn quiet" onClick={onThread}>Open thread</button>}
+      {appointment.thread_id && <button className={toneClass(embedded, "ghost")} onClick={onThread}>Open thread</button>}
       {manageable && pending && <>
-        {outcomeReady && <><button className="crm-btn" disabled={busy} onClick={() => onAction("outcome", "completed")}>Complete</button>
-          <button className="crm-btn" disabled={busy} onClick={() => onAction("outcome", "no_show")}>No-show</button></>}
-        <button className="crm-btn warn" disabled={busy} onClick={() => { if (window.confirm(`Cancel ${appointment.calendar_name} for ${appointment.parent || "this lead"}?`)) onAction("cancel", "cancelled"); }}>Cancel</button>
+        {outcomeReady && <><button className={toneClass(embedded, "secondary")} disabled={busy} onClick={() => onAction("outcome", "completed")}>Complete</button>
+          <button className={toneClass(embedded, "secondary")} disabled={busy} onClick={() => onAction("outcome", "no_show")}>No-show</button></>}
+        <button className={toneClass(embedded, "danger")} disabled={busy} onClick={() => { if (window.confirm(`Cancel ${appointment.calendar_name} for ${appointment.parent || "this lead"}?`)) onAction("cancel", "cancelled"); }}>Cancel</button>
       </>}
     </div>
   </article>;

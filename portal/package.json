@@ -21,6 +21,7 @@
     "@stripe/stripe-js": "^9.8.0",
     "@supabase/ssr": "^0.5.2",
     "@supabase/supabase-js": "^2.46.1",
+    "@twilio/voice-sdk": "^2.19.1",
     "@types/react-signature-canvas": "^1.0.7",
     "html5-qrcode": "^2.3.8",
     "lucide-react": "^1.14.0",

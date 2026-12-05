@@ -90,6 +90,7 @@ test("real staging controller creates through API, shows success and preserves d
   assert.match(text(root), /unsaved details/);
   await click(button(root, "Close preview"));
   assert.equal(context.posted.length, 0);
+  await change(id(root, "active"), "active");
   await click(button(root, "Activate calendar"));
   assert.equal(context.posted.length, 1);
   assert.equal(context.posted[0].calendar.timezone, "America/New_York");
@@ -103,7 +104,7 @@ test("real staging controller creates through API, shows success and preserves d
   assert.match(text(root), /Staging assessment/);
 }));
 test("failed save retains editable data and never claims activation succeeded", () => mount(async (root, context) => {
-  await details(root); await hours(root); await click(button(root, "Activate calendar"));
+  await details(root); await hours(root); await change(id(root, "active"), "active"); await click(button(root, "Activate calendar"));
   assert.match(text(root), /Calendar changed/);
   assert.doesNotMatch(text(root), /is ready/);
   await click(button(root, "Back")); await click(button(root, "Back"));
