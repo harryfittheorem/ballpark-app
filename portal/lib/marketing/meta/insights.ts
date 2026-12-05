@@ -430,6 +430,11 @@ export interface AdDailyRow {
   date: string;
   id: string;
   name: string;
+  /** Optional only for snapshots saved before hierarchy enrichment. */
+  campaign_id?: string | null;
+  campaign_name?: string | null;
+  adset_id?: string | null;
+  adset_name?: string | null;
   spend_minor: number | null;
   impressions: number | null;
   inline_link_clicks: number | null;
@@ -447,6 +452,10 @@ export interface AdDailyRow {
 const AD_INSIGHT_FIELDS = [
   'ad_id',
   'ad_name',
+  'campaign_id',
+  'campaign_name',
+  'adset_id',
+  'adset_name',
   'spend',
   'impressions',
   'inline_link_clicks',
@@ -479,6 +488,10 @@ function toAdRows(rows: RawInsight[], requireDate: boolean): { rows: AdDailyRow[
         date: insight.date ?? '',
         id: insight.entity_id,
         name: insight.entity_name?.trim() || 'Untitled',
+        campaign_id: row.campaign_id ?? null,
+        campaign_name: row.campaign_name ?? null,
+        adset_id: row.adset_id ?? null,
+        adset_name: row.adset_name ?? null,
         spend_minor: insight.spend_minor,
         impressions: insight.impressions,
         inline_link_clicks: insight.inline_link_clicks,

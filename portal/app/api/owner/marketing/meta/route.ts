@@ -8,10 +8,11 @@ import {
 import { coverageWindow, parseIsoDate, windowIncludesOpenDay, yesterdayInTimeZone } from '@/lib/marketing/metrics';
 import { FIXTURE_TIMEZONE, fixtureResponse } from '@/lib/marketing/meta/fixtures';
 import { MetaGraphError, graphApiVersion } from '@/lib/marketing/meta/graphClient';
-import type { AccountSeries, fetchChildEntities } from '@/lib/marketing/meta/insights';
+import type { AccountSeries } from '@/lib/marketing/meta/insights';
 import { MarketingAuthError } from '@/lib/marketing/meta/access';
 import { requireMarketingReporting } from '@/lib/marketing/meta/reportingAccount';
-import { loadSavedReport } from '@/lib/marketing/meta/savedReports';
+import { loadSavedAdHierarchy, loadSavedReport } from '@/lib/marketing/meta/savedReports';
+import { savedHierarchyEntities } from '@/lib/marketing/meta/hierarchy';
 import {
   ATTRIBUTION_LABEL,
   ATTRIBUTION_WINDOWS,
@@ -158,10 +159,9 @@ export async function GET(request: Request) {
         now,
       }), sync: saved.sync });
     }
-    const saved = await loadSavedReport<Awaited<ReturnType<typeof fetchChildEntities>>>(accountId,
-      level === 'ad' ? 'children-ad' : 'children-adset',
-      { from: childFrom, to: childTo, parent: parent ?? '', refresh });
-    const loaded = saved.value ?? { entities: [], currency: null, incomplete: true };
+    const saved = await loadSavedAdHierarchy(accountId, { from: childFrom, to: childTo, refresh });
+    const entities = saved.value
+      ? savedHierarchyEntities(saved.value, level, parent!, childFrom, childTo) : [];
     return json({ ...connectedResponse({
       locations,
       location,
@@ -175,9 +175,9 @@ export async function GET(request: Request) {
       daily: [],
       campaignDaily: [],
       reach: null,
-      entities: loaded.entities,
-      currency: loaded.currency ?? profile.currency,
-      incomplete: loaded.incomplete,
+      entities,
+      currency: saved.value?.currency ?? profile.currency,
+      incomplete: saved.value?.incomplete ?? true,
       fetchedAt: saved.sync.last_success_at ?? '',
       usedUtcFallback: !profile.timezone,
       now,

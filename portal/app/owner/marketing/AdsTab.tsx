@@ -1,8 +1,9 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useReportSync } from './useReportSync';
 import { useCampaignDrilldown } from './useCampaignDrilldown';
+import { loadedAdHierarchy, savedHierarchyEntities } from '@/lib/marketing/meta/hierarchy';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Chip, KPICard, OCard, SectionHeader } from '@/components/owner/ui';
@@ -474,8 +475,15 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
     params.set('parent', drill.level === 'ad' ? drill.adsetId : drill.campaignId);
     return `/api/owner/marketing/meta?${params.toString()}`;
   })();
-  const childReport = useCampaignDrilldown(childrenUrl, refresh);
-  const children = childReport.report?.entities ?? null;
+  const localChildren = useMemo(() => {
+    if (drill.level === 'campaign' || !rangeFrom || !rangeTo) return null;
+    const hierarchy = loadedAdHierarchy(ads, report, rangeFrom, rangeTo);
+    return hierarchy ? savedHierarchyEntities(
+      hierarchy, drill.level, drill.level === 'ad' ? drill.adsetId : drill.campaignId, rangeFrom, rangeTo,
+    ) : null;
+  }, [ads, report, drill, rangeFrom, rangeTo]);
+  const childReport = useCampaignDrilldown(localChildren !== null ? null : childrenUrl, refresh);
+  const children = localChildren ?? childReport.report?.entities ?? null;
 
   useEffect(() => {
     if (managerView !== 'audience' || !rangeFrom || !rangeTo || !report || report.connection === 'not_connected') return undefined;

@@ -26,7 +26,9 @@ require.extensions['.ts'] = (module, filename) => {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
   }).outputText, filename);
 };
-const { savedReportKey, reportSync, loadSavedReport } = require('../lib/marketing/meta/savedReports.ts');
+const { savedReportKey, reportSync, loadSavedReport, loadSavedAdHierarchy } = require('../lib/marketing/meta/savedReports.ts');
+const { hasAdHierarchy, loadedAdHierarchy, savedHierarchyEntities } = require('../lib/marketing/meta/hierarchy.ts');
+const { fetchAdDaily } = require('../lib/marketing/meta/insights.ts');
 const { replaceDays, incrementalWindow, safeSnapshot, providerCooldown, runReportingSync } = require('../lib/marketing/meta/syncWorker.ts');
 const account = 'act_123';
 const at = Date.parse('2026-12-05T12:00:00Z');
@@ -177,5 +179,230 @@ test('all report routes authorize first and contain no provider fetch calls', ()
     assert.ok(source.includes('requireMarketingReporting('));
     assert.ok(source.includes('loadSavedReport'));
     assert.doesNotMatch(source, /await fetch(AccountNode|AccountSeries|AdDaily|AdAggregate|AudienceBreakdowns|ChildEntities)\(/);
+  }
+});
+
+const hierarchyRow = (changes = {}) => ({
+  date: '2026-12-01', id: 'ad-1', name: 'Ad one',
+  campaign_id: 'campaign-1', campaign_name: 'Campaign one',
+  adset_id: 'adset-1', adset_name: 'Ad set one',
+  spend_minor: 100, impressions: 100, inline_link_clicks: 5,
+  leads: 1, frequency: null, ...changes,
+});
+const hierarchy = (rows = [hierarchyRow()]) => ({
+  hierarchy_version: 1, rows, currency: 'USD', incomplete: false,
+});
+
+test('one existing ad-daily Facebook request imports both parent IDs and names', async () => {
+  const tokenBefore = process.env.META_SYSTEM_USER_TOKEN;
+  process.env.META_SYSTEM_USER_TOKEN = 'unit-test-meta-token';
+  const requests = [];
+  try {
+    const loaded = await fetchAdDaily(account, '2026-12-01', '2026-12-02', {
+      minGapMs: 0,
+      fetchImpl: async (url) => {
+        requests.push(new URL(url));
+        return new Response(JSON.stringify({ data: [{
+          ad_id: 'ad-1', ad_name: 'Ad one', campaign_id: 'campaign-1', campaign_name: 'Campaign one',
+          adset_id: 'adset-1', adset_name: 'Ad set one', date_start: '2026-12-01',
+          spend: '1.00', impressions: '100', inline_link_clicks: '5', account_currency: 'USD',
+        }] }));
+      },
+    });
+    assert.equal(requests.length, 1);
+    for (const field of ['campaign_id', 'campaign_name', 'adset_id', 'adset_name']) {
+      assert.ok(requests[0].searchParams.get('fields').split(',').includes(field));
+      assert.ok(loaded.rows[0][field]);
+    }
+  } finally {
+    if (tokenBefore === undefined) delete process.env.META_SYSTEM_USER_TOKEN;
+    else process.env.META_SYSTEM_USER_TOKEN = tokenBefore;
+  }
+});
+
+test('saved hierarchy drills every parent and date from one dataset with correct ratios', () => {
+  const saved = hierarchy([
+    hierarchyRow(),
+    hierarchyRow({ date: '2026-12-02', spend_minor: 200, leads: 2 }),
+    hierarchyRow({ id: 'ad-2', spend_minor: 0, leads: 0 }),
+    hierarchyRow({ id: 'outside-campaign', campaign_id: 'campaign-2', adset_id: 'adset-2' }),
+    hierarchyRow({ date: '2026-11-01', id: 'outside-dates' }),
+  ]);
+  const sets = savedHierarchyEntities(saved, 'adset', 'campaign-1', '2026-12-01', '2026-12-02');
+  assert.equal(sets.length, 1);
+  assert.equal(sets[0].id, 'adset-1');
+  assert.equal(sets[0].spend_minor, 300);
+  assert.equal(sets[0].leads, 3);
+  assert.equal(sets[0].cpl_minor, 100);
+  assert.equal(sets[0].cpc_minor, 20);
+  assert.equal(sets[0].link_ctr, 0.05);
+  assert.equal(sets[0].reach, null);
+  assert.equal(sets[0].frequency, null);
+  const ads = savedHierarchyEntities(saved, 'ad', 'adset-1', '2026-12-01', '2026-12-02');
+  assert.deepEqual(ads.map(row => row.id), ['ad-1', 'ad-2']);
+  assert.equal(ads[1].spend_minor, 0);
+  assert.deepEqual(savedHierarchyEntities(saved, 'adset', 'missing-parent', '2026-12-01', '2026-12-02'), []);
+});
+
+test('hierarchy preserves unknown metrics and picks the latest name regardless of page order', () => {
+  const saved = hierarchy([
+    hierarchyRow({ date: '2026-12-02', adset_name: 'New name', leads: null }),
+    hierarchyRow({ adset_name: 'Old name' }),
+  ]);
+  const [row] = savedHierarchyEntities(saved, 'adset', 'campaign-1', '2026-12-01', '2026-12-02');
+  assert.equal(row.name, 'New name');
+  assert.equal(row.leads, null);
+  assert.equal(row.cpl_minor, null);
+});
+
+test('legacy daily snapshots require one full hierarchy backfill, not a recent-days patch', () => {
+  assert.equal(hasAdHierarchy({ rows: [], incomplete: false }), false);
+  assert.equal(hasAdHierarchy(hierarchy([{ ...hierarchyRow(), adset_id: null }])), false);
+  assert.equal(hasAdHierarchy(hierarchy([])), true);
+  assert.equal(incrementalWindow(snapshot({ kind: 'ads-daily' }), at).full, true);
+  const current = snapshot({
+    kind: 'ads-daily',
+    payload: { value: hierarchy(), from: '2025-11-01', to: '2026-12-05', full_sync_at: new Date(at).toISOString() },
+  });
+  assert.equal(incrementalWindow(current, at).full, false);
+});
+
+test('worker persists the enriched hierarchy and backfills the entire legacy coverage in one import', async () => {
+  const oldFetch = global.fetch, oldToken = process.env.META_SYSTEM_USER_TOKEN;
+  process.env.META_SYSTEM_USER_TOKEN = 'unit-test-meta-token';
+  let finished;
+  const requests = [];
+  database = {
+    rpc: async (name, args) => {
+      if (name === 'claim_marketing_report') return { data: [snapshot({
+        kind: 'ads-daily', lease_token: 'hierarchy-lease',
+        payload: { value: { rows: [], incomplete: false }, from: '2025-11-01', to: '2026-12-05', full_sync_at: new Date().toISOString() },
+      })], error: null };
+      if (name === 'finish_marketing_report') { finished = args; return { data: true, error: null }; }
+      return { data: 0, error: null };
+    },
+    from: () => ({
+      select() { return this; }, eq() { return this; },
+      limit: async () => ({ data: [{}], error: null }),
+      maybeSingle: async () => ({ data: null, error: null }),
+      single: async () => ({ data: { pause_until: '2000-01-01T00:00:00Z' }, error: null }),
+    }),
+  };
+  global.fetch = async (url) => {
+    requests.push(new URL(url));
+    return new Response(JSON.stringify({ data: [{
+      ad_id: 'ad-1', ad_name: 'Ad one', campaign_id: 'campaign-1', campaign_name: 'Campaign one',
+      adset_id: 'adset-1', adset_name: 'Ad set one', date_start: '2026-12-01',
+      spend: '1.00', impressions: '100', inline_link_clicks: '5', account_currency: 'USD',
+    }] }));
+  };
+  try {
+    assert.deepEqual(await runReportingSync(), { state: 'synced', kind: 'ads-daily' });
+    assert.equal(requests.length, 1);
+    assert.equal(JSON.parse(requests[0].searchParams.get('time_range')).since, '2025-11-01');
+    assert.equal(hasAdHierarchy(finished.p_payload.value), true);
+    assert.equal(finished.p_payload.value.rows[0].adset_id, 'adset-1');
+    assert.equal(finished.p_payload.value.rows[0].campaign_id, 'campaign-1');
+    assert.equal(finished.p_payload.from, '2025-11-01');
+  } finally {
+    global.fetch = oldFetch;
+    if (oldToken === undefined) delete process.env.META_SYSTEM_USER_TOKEN;
+    else process.env.META_SYSTEM_USER_TOKEN = oldToken;
+  }
+});
+
+test('all parents reuse the canonical hierarchy snapshot without any Facebook calls', async () => {
+  const calls = [];
+  const oldFetch = global.fetch;
+  global.fetch = () => { throw new Error('No provider requests on drill-down'); };
+  database = { rpc: async (name, args) => {
+    calls.push(args);
+    return { data: snapshot({
+      kind: 'ads-daily', payload: { value: hierarchy(), from: '2026-11-01', to: '2026-12-05' },
+    }), error: null };
+  } };
+  try {
+    for (const parent of ['campaign-1', 'campaign-2']) {
+      const saved = await loadSavedAdHierarchy(account, { from: '2026-12-01', to: '2026-12-02' });
+      savedHierarchyEntities(saved.value, 'adset', parent, '2026-12-01', '2026-12-02');
+    }
+    assert.equal(calls.length, 2);
+    assert.ok(calls.every(args => args.p_kind === 'ads-daily' && args.p_parent === null));
+    assert.equal(calls[0].p_key, calls[1].p_key);
+  } finally { global.fetch = oldFetch; }
+});
+
+test('one-time legacy enrichment is atomic and cannot overwrite a running lease or backoff', async () => {
+  const filters = [];
+  let reads = 0, updates = 0;
+  database = {
+    rpc: async () => ({ data: snapshot({
+      kind: 'ads-daily', state: reads++ === 0 ? 'idle' : 'queued',
+      payload: { value: { rows: [], incomplete: false }, from: '2026-11-01', to: '2026-12-05' },
+    }), error: null }),
+    from: () => ({
+      update(value) { updates++; assert.equal(value.state, 'queued'); return this; },
+      eq(key, value) { filters.push([key, value]); return this; },
+      lte(key) { assert.equal(key, 'next_attempt_at'); return Promise.resolve({ error: null }); },
+    }),
+  };
+  const saved = await loadSavedAdHierarchy(account, { from: '2026-12-01', to: '2026-12-02' });
+  assert.equal(updates, 1);
+  assert.ok(filters.some(([key, value]) => key === 'state' && value === 'idle'));
+  assert.ok(filters.some(([key, value]) => key === 'account_id' && value === account));
+  assert.ok(filters.some(([key]) => key === 'last_success_at'));
+  assert.equal(saved.value, null);
+  assert.equal(saved.sync.state, 'importing');
+  assert.equal(saved.sync.last_success_at, null);
+});
+
+test('uncovered history never looks empty and failed backfills preserve provider backoff', async () => {
+  for (const state of ['queued', 'error']) {
+    database = { rpc: async () => ({ data: snapshot({
+      kind: 'ads-daily', state,
+      payload: { value: hierarchy(), from: '2026-12-01', to: '2026-12-05' },
+    }), error: null }) };
+    const saved = await loadSavedAdHierarchy(account, { from: '2026-11-01', to: '2026-12-02' });
+    assert.equal(saved.value, null);
+    assert.equal(saved.sync.last_success_at, null);
+    assert.equal(saved.sync.state, state === 'error' ? 'error' : 'importing');
+    if (state === 'error') assert.ok(saved.sync.retry_at);
+  }
+});
+
+test('drill routes use shared saved hierarchy, not independent per-parent imports', () => {
+  const route = fs.readFileSync(path.join(root, 'app/api/owner/marketing/meta/route.ts'), 'utf8');
+  const ads = fs.readFileSync(path.join(root, 'app/api/owner/marketing/meta/ads/route.ts'), 'utf8');
+  assert.ok(route.includes('savedHierarchyEntities(saved.value'));
+  assert.doesNotMatch(route, /children-ad|fetchChildEntities/);
+  assert.ok(ads.includes('loadSavedAdHierarchy(accountId'));
+});
+
+test('already-loaded ad data supports immediate local drill-down without a request', () => {
+  const scope = { mode: 'live', connection: 'connected', location_id: 'frisco', ad_account_id: account };
+  const ads = {
+    ...scope, daily: hierarchy().rows, currency: 'USD', incomplete: false, hierarchy_version: 1,
+    coverage: { from: '2026-11-01', to: '2026-12-05' },
+  };
+  const saved = loadedAdHierarchy(ads, scope, '2026-12-01', '2026-12-02');
+  assert.ok(saved);
+  assert.equal(savedHierarchyEntities(saved, 'adset', 'campaign-1', '2026-12-01', '2026-12-02')[0].id, 'adset-1');
+  assert.equal(savedHierarchyEntities(saved, 'ad', 'adset-1', '2026-12-01', '2026-12-02')[0].id, 'ad-1');
+  const client = fs.readFileSync(path.join(root, 'app/owner/marketing/AdsTab.tsx'), 'utf8');
+  assert.ok(client.includes('useCampaignDrilldown(localChildren !== null ? null : childrenUrl'));
+});
+
+test('local drill-down refuses another account/location, legacy data and uncovered dates', () => {
+  const scope = { mode: 'live', connection: 'connected', location_id: 'frisco', ad_account_id: account };
+  const ads = {
+    ...scope, daily: hierarchy().rows, currency: 'USD', incomplete: false, hierarchy_version: 1,
+    coverage: { from: '2026-11-01', to: '2026-12-05' },
+  };
+  for (const change of [
+    { location_id: 'another-location' }, { ad_account_id: 'act_another' }, { mode: 'sample' },
+    { hierarchy_version: undefined }, { incomplete: true },
+    { coverage: { from: '2026-12-02', to: '2026-12-05' } },
+  ]) {
+    assert.equal(loadedAdHierarchy({ ...ads, ...change }, scope, '2026-12-01', '2026-12-02'), null);
   }
 });

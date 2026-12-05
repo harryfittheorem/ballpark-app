@@ -6,7 +6,8 @@ import { requireMarketingReporting } from '@/lib/marketing/meta/reportingAccount
 import { FIXTURE_TIMEZONE, fixtureAdsResponse } from '@/lib/marketing/meta/fixtures';
 import { MetaGraphError } from '@/lib/marketing/meta/graphClient';
 import type { AdDailyRow } from '@/lib/marketing/meta/insights';
-import { loadSavedReport } from '@/lib/marketing/meta/savedReports';
+import { loadSavedAdHierarchy, loadSavedReport } from '@/lib/marketing/meta/savedReports';
+import { hasAdHierarchy } from '@/lib/marketing/meta/hierarchy';
 import type { AdCreativeSummary, MarketingAdsResponse } from '@/lib/marketing/types';
 
 export const runtime = 'nodejs';
@@ -19,6 +20,7 @@ function json(body: unknown, status = 200) {
 }
 
 interface CachedAds {
+  hierarchy_version?: number;
   rows: AdDailyRow[];
   currency: string | null;
   incomplete: boolean;
@@ -121,12 +123,28 @@ export async function GET(request: Request) {
       ? custom
       : adDailyCoverage(profile.timezone ?? 'UTC', now);
     if ('error' in windowResult) return json({ error: windowResult.error }, 400);
-    const saved = await loadSavedReport<CachedAds>(accountId, aggregate ? 'ads-range' : 'ads-daily', { ...windowResult, refresh });
+    // Warm the hierarchy as the report loads, before a campaign is clicked.
+    // Older filters expand this same account-wide daily snapshot once.
+    const hierarchyWindow = adDailyCoverage(profile.timezone ?? 'UTC', now);
+    if ('error' in hierarchyWindow) return json({ error: hierarchyWindow.error }, 400);
+    const savedPromise = loadSavedReport<CachedAds>(accountId, aggregate ? 'ads-range' : 'ads-daily', { ...windowResult, refresh });
+    const hierarchyInput = {
+      from: windowResult.from < hierarchyWindow.from ? windowResult.from : hierarchyWindow.from,
+      to: windowResult.to > hierarchyWindow.to ? windowResult.to : hierarchyWindow.to,
+      refresh,
+    };
+    const [saved, hierarchy] = await Promise.all([
+      savedPromise,
+      aggregate ? loadSavedAdHierarchy(accountId, hierarchyInput)
+        : savedPromise.then((initial) => loadSavedAdHierarchy(accountId, hierarchyInput, initial)),
+    ]);
     const loaded = saved.value ?? { rows: [], creatives: [], currency: null, incomplete: true };
+    const dataSync = !aggregate && !hasAdHierarchy(saved.value) ? hierarchy.sync : saved.sync;
     const creativeSnapshot = saved.value
       ? await loadSavedReport<AdCreativeSummary[]>(accountId, 'creatives')
       : null;
     return json(scrub({
+      hierarchy_version: !aggregate && hasAdHierarchy(saved.value) ? saved.value.hierarchy_version : undefined,
       mode: 'live',
       location_id: location.id,
       connection: 'connected',
@@ -145,10 +163,10 @@ export async function GET(request: Request) {
         : null,
       config_error: null,
       note: null,
-      sync: creativeSnapshot && saved.sync.state === 'ready' && creativeSnapshot.sync.state !== 'ready'
-        ? { ...saved.sync, state: creativeSnapshot.sync.state === 'error' ? 'error' : 'refreshing',
+      sync: creativeSnapshot && dataSync.state === 'ready' && creativeSnapshot.sync.state !== 'ready'
+        ? { ...dataSync, state: creativeSnapshot.sync.state === 'error' ? 'error' : 'refreshing',
           message: creativeSnapshot.sync.state === 'error' ? 'Ad thumbnails could not be refreshed. Performance results are still available.' : 'Ad thumbnails are importing separately.' }
-        : saved.sync,
+        : dataSync,
     }));
   } catch (error) {
     if (error instanceof MarketingAuthError) return json({ error: error.message }, error.status);

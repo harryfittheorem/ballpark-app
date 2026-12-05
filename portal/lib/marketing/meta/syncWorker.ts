@@ -5,6 +5,7 @@ import { fetchAdCreatives, fetchAdImages, hashesForAds, presentCreative } from '
 import { MetaGraphError, RETRYABLE_META_CODES, type GraphClientOptions } from './graphClient';
 import { savedReportKey, type SavedPayload, type Snapshot } from './savedReports';
 import { addIsoDays, formatDateInTimeZone } from '../metrics';
+import { AD_HIERARCHY_VERSION, hasAdHierarchy } from './hierarchy';
 
 type Rows = { rows: AdDailyRow[]; currency: string | null; incomplete: boolean };
 const DAY = 86_400_000;
@@ -39,6 +40,7 @@ export function incrementalWindow(row: Snapshot, now = Date.now()): { from: stri
   if (!row.range_from || !row.range_to) throw new Error('A reporting range is required');
   const prior = row.payload;
   const full = !prior?.from || !prior.to || row.range_from < prior.from
+    || row.kind === 'ads-daily' && !hasAdHierarchy(prior.value)
     || now - Date.parse(prior.full_sync_at) >= DAY;
   return {
     from: full ? row.range_from : [row.range_from, addIsoDays(prior!.to!, -28)].sort().at(-1)!,
@@ -144,7 +146,13 @@ async function fetchJob(row: Snapshot): Promise<SavedPayload<unknown>> {
       } else {
         const loaded = await fetchAdDaily(row.account_id, window.from, window.to, options);
         if (loaded.incomplete) throw new Error('Ad reporting import is incomplete');
-        value = { ...loaded, rows: replaceDays((prior as Rows | undefined)?.rows ?? [], loaded.rows, window.from, window.to) };
+        value = {
+          ...loaded,
+          rows: replaceDays((prior as Rows | undefined)?.rows ?? [], loaded.rows, window.from, window.to)
+            .sort((a, b) => a.date.localeCompare(b.date)),
+          hierarchy_version: AD_HIERARCHY_VERSION,
+        };
+        if (!hasAdHierarchy(value)) throw new Error('Ad hierarchy import is incomplete');
       }
     } else if (row.kind === 'ads-range') {
       value = await fetchAdAggregate(row.account_id, row.range_from, row.range_to, options);

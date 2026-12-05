@@ -120,6 +120,10 @@ export interface AdDailyPoint {
   date: string;
   id: string;
   name: string;
+  campaign_id?: string | null;
+  campaign_name?: string | null;
+  adset_id?: string | null;
+  adset_name?: string | null;
   spend_minor: number | null;
   impressions: number | null;
   inline_link_clicks: number | null;
@@ -145,6 +149,8 @@ export interface AdCreativeSummary {
 }
 
 export interface MarketingAdsResponse {
+  /** Parent relationships are complete for every saved daily row. */
+  hierarchy_version?: number;
   sync?: ReportSync;
   mode: ReportingMode;
   location_id: string | null;

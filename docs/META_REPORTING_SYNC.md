@@ -84,6 +84,23 @@ No new provider secret is required. The service-role token remains server-side.
 
 ## Operational checks
 
+Campaign drill-down uses the canonical `ads-daily` snapshot rather than creating
+one Facebook import for every campaign/ad set/date combination. The normal ad
+Insights request includes campaign/ad-set IDs and names. Additive metrics for
+both drill-down levels are calculated from these saved daily rows; daily reach
+and frequency are never summed. Exact-range frequency reporting stays separate.
+
+Opening Ads Manager warms this hierarchy. Older date selections expand the same
+account-wide daily coverage, so all parents reuse the historical import. A
+covered hierarchy already loaded in the browser drills immediately without any
+additional HTTP request; account and location identities must both match. A
+versioned payload marker requires one full enrichment of legacy snapshots;
+recent-days-only refreshes cannot leave old dates missing parent relationships.
+An idle legacy snapshot is queued atomically without waiting for the manual
+refresh cooldown. Running jobs and provider retry backoff are never interrupted.
+No schema migration or new table is needed. Until initial enrichment/coverage is
+complete, drill-down explicitly shows importing instead of claiming no results.
+
 An authorized operator can inspect snapshot `state`, `kind`, `last_success_at`,
 `next_attempt_at`, and lease expiry without selecting payloads or credentials.
 Check `marketing_sync_control.pause_until` for provider-budget cooldowns.
