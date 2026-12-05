@@ -176,9 +176,9 @@ test('evaluation service calls the manager RPC and maps a missing function', asy
 
 test('public booking migrations grant service_role only and stay additive', () => {
   const read = name => fs.readFileSync(path.join(root, 'supabase/migrations', name), 'utf8');
-  const grants = read('20261206000000_calendar_public_booking_grants.sql');
-  const service = read('20261206000001_calendar_evaluation_service.sql');
-  const events = read('20261206000002_calendar_events_read_model.sql');
+  const grants = read('20261208000000_calendar_public_booking_grants.sql');
+  const service = read('20261208000001_calendar_evaluation_service.sql');
+  const events = read('20261208000002_calendar_events_read_model.sql');
   assert.match(grants, /GRANT EXECUTE ON FUNCTION public\.crm_calendar_public\(text, date\) TO service_role/);
   assert.match(grants, /GRANT EXECUTE ON FUNCTION public\.crm_lead_execute\(text, jsonb, text\) TO service_role/);
   assert.match(grants, /service_role revoke/i);
@@ -201,9 +201,9 @@ test('public booking migrations grant service_role only and stay additive', () =
     assert.doesNotMatch(file, /DELETE FROM public\.bookings/i);
   }
   for (const file of [
-    '20261206000000_calendar_public_booking_grants.sql',
-    '20261206000001_calendar_evaluation_service.sql',
-    '20261206000002_calendar_events_read_model.sql',
+    '20261208000000_calendar_public_booking_grants.sql',
+    '20261208000001_calendar_evaluation_service.sql',
+    '20261208000002_calendar_events_read_model.sql',
   ]) {
     assert.equal(fs.existsSync(path.join(root, 'supabase/rollback', file)), true);
   }
