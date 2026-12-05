@@ -3,9 +3,18 @@ import type { ConnectionInfo, CRMConnections, CRMOperator } from './connection-t
 import { assertUUID, literal, localSQL } from './local';
 import { openCredential, sealCredential, vaultReady } from './credentialVault';
 import { inspectTwilio, routeTwilioNumber, routingFingerprint, type TwilioCredentials, type TwilioRequest } from './twilioAccount';
+import { diagnosticCategory, diagnosticReference, diagnosticScope, recordDiagnostic, type DiagnosticEvent, type DiagnosticScope } from './diagnostics';
+import { internalCRMRequest, internalChannelRPC } from './internal';
 
 type StoredConnection = { revision: number; info: ConnectionInfo; encrypted_credential: string };
 const scope = (tenant: string, location: string) => `crm:twilio:${tenant}:${location}`;
+async function connectionLease(preview:boolean,location:string,lease:string,release=false) {
+  if(preview) return localSQL(`SELECT crm_channel_connection_lease('${assertUUID(location)}','${assertUUID(lease)}',${release});`);
+  const {createServiceClient}=await import('../supabase/serviceClient');
+  const {data,error}=await createServiceClient().rpc('crm_channel_connection_lease',{p_location:location,p_lease:lease,p_release:release});
+  if(error)throw new Error('Connection lock storage unavailable');
+  return data;
+}
 
 async function readStored(location: string, isolated: boolean): Promise<StoredConnection | null> {
   if (isolated) return localSQL(`SELECT to_jsonb(c) FROM crm_channel_connections c WHERE location_id='${assertUUID(location)}';`);
@@ -40,9 +49,11 @@ async function writeStored(ctx: CRMContext, location: string, info: ConnectionIn
   }
 }
 async function connectionRPC(ctx: CRMContext, name: 'crm_suite_manager' | 'crm_connection_operators' | 'crm_connection_setup' | 'crm_pilot_status', location: string, binding?: unknown, config?: unknown) {
-  if (ctx.preview) return localSQL(`SELECT ${name}('${assertUUID(location)}'${name === 'crm_connection_setup' ? `,${literal(binding)},${literal(config)}` : ''});`, ctx);
+  if(name==='crm_connection_setup')return internalChannelRPC(ctx,location,'setup',{binding,config});
+  if(name==='crm_pilot_status')return internalChannelRPC(ctx,location,'status');
+  if (ctx.preview) return localSQL(`SELECT ${name}('${assertUUID(location)}');`, ctx);
   if (!ctx.client) throw new Error('Authenticated staff client required');
-  const { data, error } = await ctx.client.rpc(name, { p_location: location, ...(name === 'crm_connection_setup' ? { p_binding: binding, p_config: config } : {}) });
+  const { data, error } = await ctx.client.rpc(name, { p_location: location });
   if (error) throw new Error('Connection permission or release setup is unavailable');
   return data;
 }
@@ -96,27 +107,66 @@ export function applicationOrigin(request: Request) {
   if (process.env.CRM_PUBLIC_ORIGIN && new URL(process.env.CRM_PUBLIC_ORIGIN).protocol === 'https:') return new URL(process.env.CRM_PUBLIC_ORIGIN).origin;
   return incoming.origin;
 }
-export function connectionHandlers(resolve: (r: Request) => Promise<CRMContext>, requestTwilio?: TwilioRequest) {
+export function connectionHandlers(resolve: (r: Request) => Promise<CRMContext>, requestTwilio?: TwilioRequest, customerOnly = false) {
   async function handle(request: Request, write: boolean) {
     let externalWrite = false;
+    let eventScope: DiagnosticScope | undefined;
+    let action: DiagnosticEvent['action']='health',stage: DiagnosticEvent['stage']='request';
+    const reference=diagnosticReference();
+    let locked:{preview:boolean;location:string}|undefined;
+    const customer=(customerOnly && !await internalCRMRequest(request,new URL(request.url).searchParams.get('preview')==='1')) || new URL(request.url).searchParams.get('customer')==='1';
+    const log=async(outcome:DiagnosticEvent['outcome'],category:DiagnosticEvent['category']='none')=>{
+      if(eventScope) await recordDiagnostic(eventScope,{channel:'twilio',action,stage,outcome,category,correlationId:reference});
+    };
     try {
       if (write && (request.headers.get('origin') !== applicationOrigin(request) ||
           !request.headers.get('content-type')?.includes('application/json'))) return Response.json({ error: 'Same-origin JSON action required' }, { status: 403 });
       const ctx = await resolve(request), location = assertUUID(new URL(request.url).searchParams.get('location_id') || '');
       if (!ctx.locations.some(l => l.id === location)) return Response.json({ error: 'Location not authorized' }, { status: 403 });
+      eventScope=diagnosticScope(ctx,location);
       const canManage = Boolean(await connectionRPC(ctx, 'crm_suite_manager', location));
-      if (!canManage) return Response.json({ error: 'Connection manager permission required' }, { status: 403 });
+      if (!canManage) {
+        await log('blocked','access');
+        return Response.json({ error: 'Connection manager permission required' }, { status: 403 });
+      }
       const callback = connectionCallback(request, ctx.preview);
-      const stored = await readStored(location, ctx.preview);
+      let stored = await readStored(location, ctx.preview);
       if (write) {
         const raw = await request.text();
         if (raw.length > 12000) return Response.json({ error: 'Connection request too large' }, { status: 413 });
-        const body = JSON.parse(raw);
+        let body = JSON.parse(raw);
+        if (['authorize','configure','health','disconnect','bind'].includes(body.action)) action=body.action==='bind'?'configure':body.action;
+        await log('started');
         expectedRevision(body, stored);
+        if (!await connectionLease(ctx.preview,location,reference)) throw new Error('Another connection change is in progress. Refresh before continuing.');
+        locked={preview:ctx.preview,location};
+        stored=await readStored(location,ctx.preview);
+        expectedRevision(body,stored);
+        if (customer && body.action==='bind') throw new Error('Internal rehearsal setup is restricted to engineering');
+        if (body.action==='configure') {
+          // Customer choices never define test identities, operator authority or approval scope.
+          if (!ctx.preview) throw new Error('Platform setup required before location routing can be enabled');
+          const approved=await localSQL(`SELECT jsonb_build_object('operator_id',p.operator_id,'staff_handset',p.staff_handset,
+            'approved_numbers',p.approved_numbers,'approval',p.approval,'policy',l.dispatch_policy)
+            FROM crm_pilot_config p JOIN crm_locations l USING(location_id)
+            WHERE p.location_id='${location}' AND l.tenant_id='${ctx.tenantId}';`);
+          if (!approved?.operator_id || !approved.approval || !approved.policy?.approval) throw new Error('Platform setup required for this location’s approved staff-only connection');
+          if (body.confirm_ownership!==true || body.confirm_routing!==true || body.confirm_consent!==true || body.confirm_registration!==true) throw new Error('Approve number ownership, routing, consent and registration before continuing');
+          const policy=body.policy;
+          if (!policy || !Number.isInteger(policy.start_hour) || !Number.isInteger(policy.end_hour) ||
+              !Number.isInteger(policy.daily_cap) || policy.start_hour<approved.policy.start_hour ||
+              policy.end_hour>approved.policy.end_hour || policy.daily_cap>approved.policy.daily_cap) throw new Error('Contact policy must stay within this location’s approved hours and daily limit');
+          body={action:'bind',revision:body.revision,number_sid:body.number_sid,operator_id:approved.operator_id,
+            staff_handset:approved.staff_handset,approved_numbers:approved.approved_numbers,
+            approval:approved.approval,policy:{...policy,approval:approved.policy.approval},
+            confirm_dedicated:true,confirm_routing:true,confirm_consent:true,confirm_registration:true};
+        }
         if (body.action === 'authorize') {
+          stage='verification';
           if (!await vaultReady(ctx.preview)) throw new Error('Platform credential protection is unavailable');
           const credentials = { account: String(body.account_sid || '').trim(), token: String(body.auth_token || '').trim() };
           const inspected = await inspectTwilio(credentials, requestTwilio);
+          await log('succeeded');
           if (stored?.info.sender) {
             const old = JSON.parse(await openCredential(stored.encrypted_credential, scope(ctx.tenantId, location), ctx.preview));
             if (old.account !== credentials.account) throw new Error('Reconnect the same account; changing a bound account requires a separately reviewed migration');
@@ -124,6 +174,7 @@ export function connectionHandlers(resolve: (r: Request) => Promise<CRMContext>,
           await pauseBinding(ctx, location);
           await ensureNoUncertain(ctx, location);
           const encrypted = await sealCredential(JSON.stringify(credentials), scope(ctx.tenantId, location), ctx.preview);
+          stage='persistence';
           await writeStored(ctx, location, { ...stored?.info, ...inspected, provider: 'twilio', revision: (stored?.revision || 0) + 1,
             state: 'authorized', account_hint: '…' + credentials.account.slice(-6), checked_at: new Date().toISOString() }, encrypted, stored?.revision || 0);
         } else if (body.action === 'disconnect') {
@@ -131,6 +182,7 @@ export function connectionHandlers(resolve: (r: Request) => Promise<CRMContext>,
           await pauseBinding(ctx, location);
           await writeStored(ctx, location, { ...stored.info, state: 'disconnected', revision: stored.revision + 1 }, stored.encrypted_credential, stored.revision);
         } else if (body.action === 'health') {
+          stage='inventory';
           if (!stored) throw new Error('Connect the location account first');
           const credential = await connectionCredential(location, ctx.tenantId, ctx.preview);
           let inspected;
@@ -140,7 +192,8 @@ export function connectionHandlers(resolve: (r: Request) => Promise<CRMContext>,
             await writeStored(ctx, location, { ...stored.info, state: 'authorization_error', error: 'Provider health failed; reconnect before resuming', revision: stored.revision + 1 }, stored.encrypted_credential, stored.revision);
             throw failure;
           }
-          const selected = inspected.numbers.find(n => n.sid === stored.info.number_sid);
+          const savedNumberSid=stored.info.number_sid;
+          const selected = inspected.numbers.find(n => n.sid === savedNumberSid);
           const routed = !!selected && selected.sms_url === callback && selected.voice_url === callback &&
             selected.sms_method === 'POST' && selected.voice_method === 'POST' &&
             !selected.sms_application_sid && !selected.voice_application_sid && !selected.trunk_sid;
@@ -168,8 +221,22 @@ export function connectionHandlers(resolve: (r: Request) => Promise<CRMContext>,
           // Stop first. Network or persistence failures cannot leave old queued work active.
           await pauseBinding(ctx, location);
           await ensureNoUncertain(ctx, location);
+          // Check other location ownership BEFORE any provider write, not after a UNIQUE violation.
+          const conflict=ctx.preview ? await localSQL(`SELECT EXISTS(SELECT 1 FROM crm_locations WHERE
+            location_id<>'${location}' AND (sender=${literal(number.phone)}#>>'{}' OR account_sid=${literal(credential.account)}#>>'{}'));`)
+            : await (async()=>{
+              const {createServiceClient}=await import('../supabase/serviceClient');
+              const {data,error}=await createServiceClient().from('crm_locations').select('location_id')
+                .neq('location_id',location).or(`sender.eq.${number.phone},account_sid.eq.${credential.account}`).limit(1);
+              if(error) throw new Error('Connection ownership could not be verified');
+              return !!data?.length;
+            })();
+          if(conflict) throw new Error('This number or account is already assigned to another location');
+          stage='routing';
           externalWrite = true;
           const routed = await routeTwilioNumber(credential, number.sid, routingFingerprint(number), callback, requestTwilio);
+          await log('succeeded');
+          stage='persistence';
           const saved = await connectionRPC(ctx, 'crm_connection_setup', location,
             { account_sid: credential.account, sender: routed.phone, webhook_url: callback },
             { operator_id: body.operator_id, staff_handset: handset, approved_numbers: [...new Set([number.phone, ...recipients])],
@@ -181,6 +248,7 @@ export function connectionHandlers(resolve: (r: Request) => Promise<CRMContext>,
             numbers: stored.info.numbers!.map(n => n.sid === routed.sid ? routed : n),
             callback_url: callback, policy, revision: stored.revision + 1, routed_at: new Date().toISOString() }, stored.encrypted_credential, stored.revision);
         } else throw new Error('Unsupported connection action');
+        await log('succeeded');
       }
       const current = await readStored(location, ctx.preview);
       const pilot = await connectionRPC(ctx, 'crm_pilot_status', location);
@@ -192,13 +260,39 @@ export function connectionHandlers(resolve: (r: Request) => Promise<CRMContext>,
         gmail: await gmailConnectionSummary(ctx,location,request),
         meta: { state: 'blocked', message: 'Real Meta page/form authorization is not available. Signed local ingestion tests are not provider retrieval.' },
         model: { state: 'blocked', message: 'Real-model authorization has not been verified. Deterministic assistant behavior is not real-model acceptance.' } };
-      return Response.json(result, { headers: { 'Cache-Control': 'no-store' } });
+      if (customer) {
+        result.setup_ready=ctx.preview && Boolean(await localSQL(`SELECT EXISTS(SELECT 1 FROM crm_pilot_config p
+          JOIN crm_locations l USING(location_id) WHERE p.location_id='${location}' AND l.tenant_id='${ctx.tenantId}'
+          AND p.approval<>'' AND l.dispatch_policy->>'approval'<>'');`));
+        // Do not return technical routing or internal test identities to the browser.
+        result.operators=[];result.actor_id='';result.saved_operator_id=null;result.callback_url='';
+        if(result.connection) {
+          const c=result.connection;
+          result.connection={provider:c.provider,revision:c.revision,state:c.state,account_name:c.account_name,
+            account_hint:c.account_hint,sender:c.sender,number_sid:c.number_sid,checked_at:c.checked_at,
+            numbers:c.numbers?.map(n=>({sid:n.sid,phone:n.phone,name:n.name,sms:n.sms,voice:n.voice,
+              sms_url:'',voice_url:'',sms_method:'',voice_method:'',sms_application_sid:'',voice_application_sid:'',trunk_sid:''})),
+            ...(c.policy?{policy:{...c.policy,approval:''}}:{})};
+        }
+        result.meta={state:'blocked',message:''};result.model={state:'blocked',message:''};
+      }
+      return Response.json(result, { headers: { 'Cache-Control': 'no-store','X-CRM-Reference':reference } });
     } catch (failure) {
+      const category=diagnosticCategory(failure);
+      await log(externalWrite?'unknown':'failed',category);
       // Never surface raw SQL, provider bodies, auth headers, tokens or ciphertext.
       const text = failure instanceof Error ? failure.message : 'Connection could not be saved';
       const safe = /psql|Command failed|ERROR:|postgres|supabase/i.test(text) ? 'Connection setup could not be saved. Check release readiness; the pilot must remain paused.' : text;
-      return Response.json({ error: safe.slice(0, 350), routing_review_required: externalWrite }, {
+      const customerError=category==='authorization'?'Account access could not be verified. Check the account credentials and reconnect.':
+        category==='conflict'?'The connection changed or the number is already in use. Refresh and review your selection.':
+        category==='policy'?'Review number ownership, contact hours, consent and account restrictions before continuing.':
+        category==='access'?'You do not have permission to manage this location’s channels.':
+        category==='uncertain'?'A previous change or send needs review. Contact support before trying again.':
+        'This connection could not be confirmed. Contact support; no messages were sent by this setup action.';
+      return Response.json({ error: customer?customerError:safe.slice(0, 350), reference, category, routing_review_required: externalWrite }, {
         status: /sign-in|permission|not authorized/i.test(safe) ? 403 : 409, headers: { 'Cache-Control': 'no-store' } });
+    } finally {
+      if(locked)await connectionLease(locked.preview,locked.location,reference,true).catch(()=>console.warn('{"event":"crm_connection_lease_release_failed"}'));
     }
   }
   return { GET: (r: Request) => handle(r, false), POST: (r: Request) => handle(r, true) };

@@ -61,6 +61,7 @@ const ABOUT: Record<string, string> = {
   'Owner Profiles': 'Location owner profiles.',
   Settings: 'HQ settings.',
   'Assistant Learning': 'Review questions the assistant could not answer and teach it approved answers.',
+  'Connected agents': 'AI agents (e.g. Grok, a Slack bot) you allowed to act for you: see their activity, stop or disconnect them.',
 };
 
 function coachFeatures(ctx: AssistantContext): Feature[] {

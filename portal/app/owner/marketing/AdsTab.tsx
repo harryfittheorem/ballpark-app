@@ -1,6 +1,11 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useReportSync } from './useReportSync';
+import { useCampaignDrilldown } from './useCampaignDrilldown';
+import { useAdInspection, PREVIEW_OPTIONS } from './useAdInspection';
+import { SavedAdDetails } from './SavedAdDetails';
+import { loadedAdHierarchy, savedHierarchyEntities } from '@/lib/marketing/meta/hierarchy';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Chip, KPICard, OCard, SectionHeader } from '@/components/owner/ui';
@@ -26,7 +31,6 @@ import {
   formatIsoDate,
   formatMinor,
   formatPercent,
-  formatSyncedAt,
   needsAdDailyFetch,
   needsSeriesFetch,
   resolveReportRange,
@@ -39,7 +43,8 @@ import { loadLocationReports, locationsToFetch, seriesRequestUrl } from '@/lib/m
 import { aggregateAdDaily, REACH_TOOLTIP, REACH_UNAVAILABLE, SHOW_REACH_FREQUENCY, slicesFromAdTotals, viewForRange, visibleAdSlices, type AdSortKey } from '@/lib/marketing/series';
 import { CRM_TRACKING_LABEL, SAMPLE_LABEL, type AdCreativeSummary, type DailyPoint, type EntityLevel, type EntityRow, type MarketingAdsResponse, type MarketingAudienceResponse, type MarketingMetaResponse } from '@/lib/marketing/types';
 import { AudiencePanel } from './AudiencePanel';
-import { DollarSign, Download, ExternalLink, Eye, Info, MousePointerClick, Radio, TrendingUp, Users } from 'lucide-react';
+import { ReportDetails } from './ReportDetails';
+import { DollarSign, Download, ExternalLink, Eye, MousePointerClick, Radio, TrendingUp, Users } from 'lucide-react';
 import { PortfolioSection } from './PortfolioSection';
 import './ads.css';
 
@@ -141,15 +146,6 @@ function standingColor(standing: CplStanding): 'success' | 'warning' | 'default'
   return 'default';
 }
 
-const PREVIEW_OPTIONS: Array<{ id: 'feed' | 'instagram_feed' | 'reels' | 'stories'; label: string }> = [
-  { id: 'feed', label: 'Feed' },
-  { id: 'instagram_feed', label: 'Instagram feed' },
-  { id: 'reels', label: 'Reels' },
-  { id: 'stories', label: 'Stories' },
-];
-
-type PreviewPlacementId = (typeof PREVIEW_OPTIONS)[number]['id'];
-
 const VIEWS: Array<{ id: AdsManagerView; label: string }> = [
   { id: 'overview', label: 'Overview' },
   { id: 'creatives', label: 'Creatives' },
@@ -212,20 +208,16 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
   const [report, setReport] = useState<MarketingMetaResponse | null>(initialReport);
   const [ads, setAds] = useState<MarketingAdsResponse | null>(initialAds);
   const [rangeAds, setRangeAds] = useState<MarketingAdsResponse | null>(null);
-  const [children, setChildren] = useState<EntityRow[] | null>(null);
   const [loading, setLoading] = useState(!initialReport);
   const [error, setError] = useState<string | null>(null);
   const [adsError, setAdsError] = useState<string | null>(null);
   const [refresh, setRefresh] = useState(0);
   const [locationId, setLocationId] = useState(initialReport?.location_id ?? '');
+  const watchSync = useReportSync(locationId);
   const [drill, setDrill] = useState<Drill>({ level: 'campaign' });
   const [drawer, setDrawer] = useState<EntityRow | null>(null);
   const [adSort, setAdSort] = useState<AdSortKey>('spend');
-  const [previewAd, setPreviewAd] = useState<AdCreativeSummary | null>(null);
-  const [previewPlacement, setPreviewPlacement] = useState<PreviewPlacementId>('feed');
-  const [previewSrc, setPreviewSrc] = useState<string | null>(null);
-  const [previewError, setPreviewError] = useState<string | null>(null);
-  const [previewLoading, setPreviewLoading] = useState(false);
+  const inspection = useAdInspection(locationId, preview);
   const [audience, setAudience] = useState<MarketingAudienceResponse | null>(null);
   const [audienceError, setAudienceError] = useState<string | null>(null);
   const [audienceLoading, setAudienceLoading] = useState(false);
@@ -240,7 +232,6 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
   const [portfolioErrors, setPortfolioErrors] = useState<Record<string, string>>({});
   const [portfolioPending, setPortfolioPending] = useState<string[]>([]);
   const [portfolioTick, setPortfolioTick] = useState(0);
-  const previewRequest = useRef(0);
   const imageRefresh = useRef(false);
   const appliedAudienceRefresh = useRef(0);
   const coverageRef = useRef(report?.coverage ?? null);
@@ -259,7 +250,6 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
   if (drillRange !== rangeKey) {
     setDrillRange(rangeKey);
     setDrill({ level: 'campaign' });
-    setChildren(null);
   }
 
   useEffect(() => {
@@ -268,7 +258,7 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
       rangeId,
       from: customFrom,
       to: customTo,
-      refresh: refreshing,
+      refresh: refreshing || report?.sync?.state === 'importing',
     })) return undefined;
     if (refreshing) appliedRefresh.current = refresh;
     const params = new URLSearchParams();
@@ -291,6 +281,7 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
       .then((body) => {
         setReport(body);
         setLocationId((current) => current || body.location_id || '');
+        watchSync('report', `/api/owner/marketing/meta?${params.toString()}`, body, setReport);
       })
       .catch((cause: unknown) => {
         if (cause instanceof Error && cause.name === 'AbortError') return;
@@ -304,7 +295,7 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
 
   useEffect(() => {
     const refreshing = refresh !== appliedAdsRefresh.current;
-    if (!needsAdDailyFetch(adsCoverageRef.current, refreshing)) return undefined;
+    if (!needsAdDailyFetch(adsCoverageRef.current, refreshing || ads?.sync?.state === 'importing')) return undefined;
     if (refreshing) {
       appliedAdsRefresh.current = refresh;
       rangeCache.current.clear();
@@ -324,6 +315,10 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
       .then((body) => {
         adsCoverageRef.current = body.coverage ?? null;
         setAds(body);
+        watchSync('ads', `/api/owner/marketing/meta/ads?${params.toString()}`, body, (value) => {
+          adsCoverageRef.current = value.coverage;
+          setAds(value);
+        });
       })
       .catch((cause: unknown) => {
         if (cause instanceof Error && cause.name === 'AbortError') return;
@@ -349,16 +344,28 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
       cache: seriesCache.current,
       request,
       fetchReport: async (id) => {
-        const response = await fetch(seriesRequestUrl({
+        const url = seriesRequestUrl({
           locationId: id,
           preview,
           refresh: refreshing,
           rangeId,
           from: customFrom,
           to: customTo,
-        }), { signal: controller.signal });
+        });
+        const response = await fetch(url, { signal: controller.signal });
         const body = await response.json() as MarketingMetaResponse & { error?: string };
         if (!response.ok) throw new Error(body.error || 'Ads could not be loaded');
+        watchSync(`portfolio:${id}`, url, body, (value) => {
+          if (value.sync && !value.sync.last_success_at) return;
+          seriesCache.current.set(id, value);
+          setPortfolioErrors((current) => {
+            const next = { ...current };
+            delete next[id];
+            return next;
+          });
+          setPortfolioTick((tick) => tick + 1);
+        });
+        if (body.sync && !body.sync.last_success_at) throw new Error('Facebook reporting is importing; results are not yet available.');
         return body;
       },
     }).then((outcome) => {
@@ -432,6 +439,11 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
         rangeCache.current.set(key, body);
         if (outsideDaily) setRangeAds(body);
         setRangeFrequency(body.frequencies ?? {});
+        watchSync('range', `/api/owner/marketing/meta/ads?${params.toString()}`, body, (value) => {
+          rangeCache.current.set(key, value);
+          if (outsideDaily) setRangeAds(value);
+          setRangeFrequency(value.frequencies ?? {});
+        });
       })
       .catch((cause: unknown) => {
         if (cause instanceof Error && cause.name === 'AbortError') return;
@@ -440,8 +452,8 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
     return () => controller.abort();
   }, [outsideDaily, rangeFrom, rangeTo, refresh, locationId, preview, report]);
 
-  useEffect(() => {
-    if (drill.level === 'campaign' || !rangeFrom || !rangeTo || !report || report.connection === 'not_connected') return undefined;
+  const childrenUrl = (() => {
+    if (drill.level === 'campaign' || !rangeFrom || !rangeTo || !report || report.connection === 'not_connected') return null;
     const params = new URLSearchParams();
     if (preview) params.set('preview', '1');
     if (locationId) params.set('location', locationId);
@@ -449,19 +461,17 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
     params.set('to', rangeTo);
     params.set('level', drill.level);
     params.set('parent', drill.level === 'ad' ? drill.adsetId : drill.campaignId);
-    const controller = new AbortController();
-    fetch(`/api/owner/marketing/meta?${params.toString()}`, { signal: controller.signal })
-      .then(async (response) => {
-        const body = await response.json() as MarketingMetaResponse & { error?: string };
-        if (!response.ok) throw new Error(body.error || 'Ads could not be loaded');
-        setChildren(body.entities);
-      })
-      .catch((cause: unknown) => {
-        if (cause instanceof Error && cause.name === 'AbortError') return;
-        setError(cause instanceof Error ? cause.message : 'Ads could not be loaded');
-      });
-    return () => controller.abort();
-  }, [drill, preview, locationId, rangeFrom, rangeTo, report]);
+    return `/api/owner/marketing/meta?${params.toString()}`;
+  })();
+  const localChildren = useMemo(() => {
+    if (drill.level === 'campaign' || !rangeFrom || !rangeTo) return null;
+    const hierarchy = loadedAdHierarchy(ads, report, rangeFrom, rangeTo);
+    return hierarchy ? savedHierarchyEntities(
+      hierarchy, drill.level, drill.level === 'ad' ? drill.adsetId : drill.campaignId, rangeFrom, rangeTo,
+    ) : null;
+  }, [ads, report, drill, rangeFrom, rangeTo]);
+  const childReport = useCampaignDrilldown(localChildren !== null ? null : childrenUrl, refresh);
+  const children = localChildren ?? childReport.report?.entities ?? null;
 
   useEffect(() => {
     if (managerView !== 'audience' || !rangeFrom || !rangeTo || !report || report.connection === 'not_connected') return undefined;
@@ -482,7 +492,10 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
         if (!response.ok) throw new Error(body.error || 'Audience could not be loaded');
         return body;
       })
-      .then((body) => setAudience(body))
+      .then((body) => {
+        setAudience(body);
+        watchSync('audience', `/api/owner/marketing/meta/audience?${params.toString()}`, body, setAudience);
+      })
       .catch((cause: unknown) => {
         if (cause instanceof Error && cause.name === 'AbortError') return;
         setAudienceError(cause instanceof Error ? cause.message : 'Audience could not be loaded');
@@ -495,6 +508,8 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
 
   const summary = view?.summary ?? null;
   const rows = drill.level === 'campaign' ? (view?.campaigns ?? []) : (children ?? []);
+  const childPending = drill.level !== 'campaign' && childReport.importing;
+  const childError = drill.level !== 'campaign' ? childReport.error : null;
   const currency = report?.currency ?? null;
   const reachLabel = view?.reachAvailable ? formatCount(summary?.reach ?? null) : REACH_UNAVAILABLE;
   const frequencyLabel = view?.reachAvailable ? formatFrequency(summary?.frequency ?? null) : REACH_UNAVAILABLE;
@@ -502,7 +517,6 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
   function resetDrill() {
     setDrill({ level: 'campaign' });
     setDrawer(null);
-    setChildren(null);
   }
 
   function openLocation(id: string) {
@@ -555,14 +569,6 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
     }
   }
 
-  function closePreview() {
-    previewRequest.current += 1;
-    setPreviewAd(null);
-    setPreviewSrc(null);
-    setPreviewError(null);
-    setPreviewLoading(false);
-  }
-
   function refreshCreativesOnce() {
     if (imageRefresh.current) return;
     imageRefresh.current = true;
@@ -601,37 +607,15 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
     };
   }
 
-  function openAdPreview(creative: AdCreativeSummary, nextPlacement: PreviewPlacementId = 'feed') {
-    const requestId = previewRequest.current + 1;
-    previewRequest.current = requestId;
-    setPreviewAd(creative);
-    setPreviewPlacement(nextPlacement);
-    setPreviewSrc(null);
-    setPreviewError(null);
-    setPreviewLoading(true);
-    const params = new URLSearchParams();
-    params.set('ad', creative.id);
-    params.set('placement', nextPlacement);
-    if (preview) params.set('preview', '1');
-    if (locationId) params.set('location', locationId);
-    fetch(`/api/owner/marketing/meta/preview?${params.toString()}`)
-      .then(async (response) => {
-        const body = await response.json() as { src?: string | null; error?: string };
-        if (!response.ok) throw new Error(body.error || 'Preview could not be loaded');
-        return typeof body.src === 'string' ? body.src : null;
-      })
-      .then((src) => {
-        if (previewRequest.current !== requestId) return;
-        setPreviewSrc(src);
-      })
-      .catch((cause: unknown) => {
-        if (previewRequest.current !== requestId) return;
-        setPreviewError(cause instanceof Error ? cause.message : 'Preview could not be loaded');
-      })
-      .finally(() => {
-        if (previewRequest.current === requestId) setPreviewLoading(false);
-      });
-  }
+  const currentAdData = outsideDaily
+    ? rangeAds?.coverage.from === rangeFrom && rangeAds.coverage.to === rangeTo ? rangeAds : null
+    : ads;
+  const inspectedAd = inspection.ad
+    ? currentAdData?.creatives.find(ad => ad.id === inspection.ad!.id) ?? inspection.ad : null;
+  const inspectedSlice = inspectedAd
+    ? measuredAds(currentAdData, rangeFrom, rangeTo, adSort).find(row => row.id === inspectedAd.id) ?? null : null;
+  const inspectedMetrics = inspectedSlice
+    ? { ...inspectedSlice, reach: null, frequency: rangeFrequency[inspectedSlice.id] ?? null } : null;
 
   return (
     <div className="mkt" style={{ ['--mkt-line' as string]: brand.border, ['--mkt-muted' as string]: brand.textMuted }}>
@@ -709,6 +693,19 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
         );
       })()}
 
+      {report && (
+        <ReportDetails
+          report={report}
+          ads={ads}
+          adAccountSettingsPath={adAccountSettingsPath}
+          loading={loading}
+          partial={!('error' in resolved) && resolved.partial}
+          utmCopied={utmCopied}
+          onRefresh={() => setRefresh((value) => value + 1)}
+          onCopyUtm={copyUtm}
+        />
+      )}
+
       {error && (
         <OCard style={{ marginBottom: 16 }}>
           <div role="alert" style={{ fontSize: 13, color: brand.text }}>{error}</div>
@@ -720,57 +717,8 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
 
       {loading && !report && <GlassInlineLoading label="Loading ads…" />}
 
-      {report && (
+      {report && (!report.sync || report.sync.last_success_at) && (
         <>
-          <div className="mkt-quality" style={{ fontSize: 12, color: brand.textMuted }}>
-            <div>
-              <strong style={{ color: brand.text }}>Account</strong>
-              <div>{report.ad_account_label}</div>
-              {report.connection !== 'not_connected' && report.mode !== 'sample' && (
-                <Link href={adAccountSettingsPath} style={{ color: brand.gold, textDecoration: 'underline' }}>
-                  Manage ad account
-                </Link>
-              )}
-            </div>
-            <div><strong style={{ color: brand.text }}>Currency</strong><div>{report.currency ?? 'unavailable'}</div></div>
-            <div><strong style={{ color: brand.text }}>Timezone</strong><div>{report.timezone ?? 'unavailable'}</div></div>
-            <div><strong style={{ color: brand.text }}>Attribution</strong><div>{report.attribution_label}</div></div>
-            <div><strong style={{ color: brand.text }}>Last complete day</strong><div>{formatIsoDate(report.last_complete_date)}</div></div>
-            <div><strong style={{ color: brand.text }}>Incomplete</strong><div>{report.incomplete ? 'Yes' : 'No'}</div></div>
-            {report.graph_version && <div><strong style={{ color: brand.text }}>Graph</strong><div>{report.graph_version}</div></div>}
-          </div>
-          {report.mode === 'live' && report.connection === 'connected' && (
-            <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', marginBottom: 12, fontSize: 12, color: brand.textMuted }}>
-              <span>{formatSyncedAt(report.fetched_at, report.timezone)}</span>
-              <button type="button" onClick={() => setRefresh((value) => value + 1)} style={{ ...controlStyle, cursor: 'pointer', minHeight: 36 }}>Refresh</button>
-              <span>Meta can restate the last 3 days.</span>
-            </div>
-          )}
-          {(() => {
-            const notices = [
-              report.config_error ? 'Ad account mapping is not configured correctly.' : null,
-              report.incomplete ? 'This response is incomplete. A results cursor was still open, so totals can be short.' : null,
-              !('error' in resolved) && resolved.partial ? 'partial, today still updating' : null,
-              report.timezone_note,
-              report.mode === 'sample' ? null : report.note,
-            ].filter((line): line is string => Boolean(line));
-            if (notices.length === 0) return null;
-            return (
-              <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start', padding: '10px 14px', background: brand.surfaceAlt, border: `1px solid ${brand.border}`, borderRadius: 8, marginBottom: 16, fontSize: 12, color: brand.textMuted }}>
-                <Info size={14} color={brand.info} style={{ flexShrink: 0, marginTop: 2 }} />
-                <div>{notices.map((line) => <div key={line}>{line}</div>)}</div>
-              </div>
-            );
-          })()}
-
-          <div className="mkt-utm">
-            <div>
-              <strong style={{ color: brand.text }}>UTM template</strong>
-              <code>{UTM_TEMPLATE}</code>
-            </div>
-            <button type="button" onClick={copyUtm} style={{ ...controlStyle, cursor: 'pointer', minHeight: 36 }}>{utmCopied ? 'Copied' : 'Copy'}</button>
-          </div>
-
           {managerView === 'overview' && showPortfolio && (
             <PortfolioSection
               locations={report.locations}
@@ -892,7 +840,7 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
               onSort={setAdSort}
               error={adsError}
               onRetry={() => setRefresh((value) => value + 1)}
-              onPreview={openAdPreview}
+              onPreview={inspection.open}
               onImageExpire={refreshCreativesOnce}
               onExport={(exported) => saveCsv('top-ads', topAdsCsv(exported, currency))}
             />
@@ -924,8 +872,10 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
               </div>
               <SectionHeader
                 title={drillLabel(drill.level === 'campaign' ? 'campaign' : drill.level)}
-                subtitle={loading ? 'Loading…' : drill.level === 'ad' ? 'Select a row to preview the ad' : 'Select a row to open the next level'}
-                action={rangeFrom && rangeTo ? (
+                subtitle={childPending ? 'Importing saved details; this view updates automatically.'
+                  : drill.level !== 'campaign' && childReport.refreshing ? 'Updating saved details…'
+                    : loading ? 'Loading…' : drill.level === 'ad' ? 'Select a row to view saved ad details' : 'Select a row to open the next level'}
+                action={rangeFrom && rangeTo && (!childPending && !childError || rows.length > 0) ? (
                   <ExportButton
                     label="Export CSV"
                     onClick={() => saveCsv(
@@ -935,8 +885,16 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
                   />
                 ) : undefined}
               />
+              {childError && (
+                <div className="mkt-health" role="alert">
+                  <span>{childError}</span>
+                  <button type="button" onClick={childReport.retry} style={{ ...controlStyle, cursor: 'pointer' }}>
+                    Check again
+                  </button>
+                </div>
+              )}
               <div className="mkt-table-scroll gx-table-wrap">
-                <table className="mkt-entity-table gx-table">
+                <table className="mkt-entity-table gx-table" aria-busy={childPending}>
                   <thead>
                     <tr style={{ background: brand.surfaceAlt, color: brand.textMuted, fontFamily: fonts.display }}>
                       {['Name', 'Spend', 'Leads', 'Meta CPL', 'Link CTR', 'CPC', 'Impressions', ...(SHOW_REACH_FREQUENCY ? ['Reach', 'Frequency'] : []), ''].map((label) => (
@@ -947,7 +905,12 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
                   <tbody>
                     {rows.length === 0 && (
                       <tr>
-                        <td colSpan={SHOW_REACH_FREQUENCY ? 10 : 8} style={{ color: brand.textMuted }}>No rows in this window.</td>
+                        <td colSpan={SHOW_REACH_FREQUENCY ? 10 : 8} style={{ color: brand.textMuted }}>
+                          {childPending
+                            ? <GlassInlineLoading label={`Importing ${drill.level === 'adset' ? 'ad sets' : 'ads'}…`} />
+                            : childError ? 'Saved details are currently unavailable.'
+                              : 'No rows in this window.'}
+                        </td>
                       </tr>
                     )}
                     {rows.map((row) => {
@@ -961,7 +924,7 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
                         key={row.id}
                         onClick={() => {
                           if (creative) {
-                            openAdPreview(creative);
+                            inspection.open(creative);
                             return;
                           }
                           openRow(row);
@@ -975,7 +938,15 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
                                 <AdThumb src={creative.image_url} name={creative.name} compact onExpire={refreshCreativesOnce} />
                               </div>
                             )}
-                            <span>{row.name}</span>
+                            <button
+                              type="button"
+                              className="mkt-entity-name"
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                if (creative) inspection.open(creative);
+                                else goDeeper(row);
+                              }}
+                            >{row.name}</button>
                             {format && <Chip size="sm" color="gold">{format}</Chip>}
                             {flexible && <Chip size="sm">{flexible}</Chip>}
                             {standing && <Chip size="sm" color={standingColor(standing)}>{cplStandingLabel(standing)}</Chip>}
@@ -1013,8 +984,8 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
           {managerView === 'audience' && report.connection !== 'not_connected' && (
             <AudiencePanel
               audience={audience}
-              loading={audienceLoading}
-              error={audienceError}
+              loading={audienceLoading || audience?.sync?.state === 'importing'}
+              error={audienceError ?? audience?.sync?.message ?? null}
               currency={currency}
               onRetry={() => setRefresh((value) => value + 1)}
               onExport={() => {
@@ -1070,43 +1041,59 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
         </div>
       )}
 
-      {previewAd && (
+      {inspectedAd && (
         <div className="mkt-modal">
-          <button type="button" className="mkt-modal-backdrop" aria-label="Close preview" onClick={closePreview} />
-          <div className="mkt-modal-panel" role="dialog" aria-modal="true" aria-label={`${previewAd.name} preview`} style={{ background: brand.surface, color: brand.text, border: `1px solid ${brand.border}` }}>
+          <button type="button" className="mkt-modal-backdrop" aria-label="Close ad details" onClick={inspection.close} />
+          <div className="mkt-modal-panel mkt-ad-details-panel" role="dialog" aria-modal="true" aria-label={`${inspectedAd.name} ad details`} style={{ background: brand.surface, color: brand.text, border: `1px solid ${brand.border}` }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'center', marginBottom: 12 }}>
-              <h2 style={{ margin: 0, fontFamily: fonts.display, fontSize: 22 }}>{previewAd.name}</h2>
-              <button type="button" onClick={closePreview} style={{ ...controlStyle, cursor: 'pointer' }}>Close</button>
+              <h2 style={{ margin: 0, fontFamily: fonts.display, fontSize: 22 }}>Ad details</h2>
+              <button type="button" onClick={inspection.close} style={{ ...controlStyle, cursor: 'pointer' }}>Close</button>
             </div>
+            <div className="mkt-placements" role="group" aria-label="Ad detail view">
+              <button type="button" style={controlStyle} aria-pressed={inspection.mode === 'saved'} onClick={inspection.saved}>Saved details</button>
+              <button type="button" style={controlStyle} aria-pressed={inspection.mode === 'live'} onClick={() => inspection.live()}>Live Meta preview</button>
+            </div>
+            {inspection.mode === 'saved' ? (
+              <SavedAdDetails
+                creative={inspectedAd}
+                metrics={inspectedMetrics}
+                currency={currency}
+                from={rangeFrom} to={rangeTo}
+                savedAt={currentAdData?.creative_sync?.last_success_at ?? null}
+                importing={['importing', 'refreshing'].includes(currentAdData?.creative_sync?.state ?? '')}
+                error={currentAdData?.creative_sync?.message ?? null}
+              />
+            ) : <>
             <div className="mkt-placements" role="group" aria-label="Preview placement">
               {PREVIEW_OPTIONS.map((option) => (
                 <button
                   key={option.id}
                   type="button"
-                  aria-pressed={previewPlacement === option.id}
-                  onClick={() => openAdPreview(previewAd, option.id)}
+                  aria-pressed={inspection.placement === option.id}
+                  onClick={() => inspection.live(option.id)}
                   style={{
                     ...controlStyle,
                     cursor: 'pointer',
                     minHeight: 36,
-                    background: previewPlacement === option.id ? brand.goldDeep : brand.surface,
-                    color: previewPlacement === option.id ? brand.dark : brand.text,
-                    borderColor: previewPlacement === option.id ? brand.goldDeep : brand.border,
+                    background: inspection.placement === option.id ? brand.goldDeep : brand.surface,
+                    color: inspection.placement === option.id ? brand.dark : brand.text,
+                    borderColor: inspection.placement === option.id ? brand.goldDeep : brand.border,
                   }}
                 >
                   {option.label}
                 </button>
               ))}
             </div>
-            {flexibleLabel(previewAd) && <div style={{ margin: '8px 0 12px' }}><Chip size="sm">{flexibleLabel(previewAd)}</Chip></div>}
-            {previewLoading && <GlassInlineLoading label="Loading preview…" />}
-            {previewError && <div style={{ fontSize: 13, color: brand.text }}>{previewError}</div>}
-            {!previewLoading && !previewError && previewSrc && (
-              <iframe className="mkt-preview-frame" src={previewSrc} title={`${previewAd.name} preview`} />
+            <p style={{ color: brand.textMuted, fontSize: 12 }}>Live rendering supplied by Meta. This view contacts Facebook.</p>
+            {inspection.loading && <GlassInlineLoading label="Loading live preview…" />}
+            {inspection.error && <div role="alert" style={{ fontSize: 13, color: brand.text }}>{inspection.error}</div>}
+            {!inspection.loading && !inspection.error && inspection.src && (
+              <iframe className="mkt-preview-frame" src={inspection.src} title={`${inspectedAd.name} live preview`} />
             )}
-            {!previewLoading && !previewError && !previewSrc && (
+            {!inspection.loading && !inspection.error && !inspection.src && (
               <div style={{ fontSize: 13, color: brand.textMuted }}>Preview is unavailable.</div>
             )}
+            </>}
           </div>
         </div>
       )}
@@ -1218,7 +1205,7 @@ function TopAds({ ads, from, to, currency, averageCpl, frequencies, sort, onSort
                   {fatigued && <Chip size="sm" color="warning">Fatigue</Chip>}
                 </div>
                 <button type="button" className="mkt-ad-play" onClick={() => onPreview(creative)}>
-                  {creative.format === 'video' ? 'Play' : 'Preview'}
+                  View details
                 </button>
               </div>
               <h3 style={{ margin: '10px 0 4px', fontSize: 15, fontFamily: fonts.display, letterSpacing: 0.2 }}>{creative.name}</h3>

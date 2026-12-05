@@ -56,6 +56,19 @@ def upgrade_calendars():
         raise RuntimeError('Private calendar snapshot function is still missing')
     print('Private calendar schema ready; existing data and provider configuration were not reseeded.')
 
+def upgrade_diagnostics():
+    """Add private diagnostic storage only; never reseed staging or change routing."""
+    if not (DATA.exists() and (BASE/'ready').exists()
+            and Path(SOCKET, '.s.PGSQL.' + PORT).exists()):
+        raise RuntimeError('Diagnostic upgrade requires an existing running private rehearsal')
+    if Path(sql("SELECT current_setting('data_directory');").strip()).resolve() != DATA.resolve():
+        raise RuntimeError('Diagnostic target does not match the private rehearsal profile')
+    if sql("SELECT to_regclass('public.crm_channel_diagnostics') IS NOT NULL;").strip() == 'f':
+        sql((ROOT/'supabase/migrations/20261205000000_crm_channel_diagnostics.sql').read_text())
+    if sql("SELECT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='crm_google_oauth_states' AND column_name='correlation_id');").strip() == 'f':
+        sql((ROOT/'supabase/migrations/20261205000001_crm_channel_oauth_correlation.sql').read_text())
+    print('Private diagnostic storage ready; no provider or fixture data changed.')
+
 def start():
     BASE.mkdir(parents=True, exist_ok=True)
     Path(SOCKET).mkdir(mode=0o700, exist_ok=True)
@@ -127,6 +140,8 @@ def start():
         ('20261128000000_crm_contact_experience.sql', "to_regprocedure('public.crm_contact_experience_version()')"),
         ('20261129000000_crm_contacts_lists.sql', "to_regprocedure('public.crm_contacts_snapshot(uuid)')"),
         ('20261129000001_crm_contact_smart_lists.sql', "to_regprocedure('public.crm_contacts_smart_lists_version()')"),
+        ('20261205000000_crm_channel_diagnostics.sql', "to_regclass('public.crm_channel_diagnostics')"),
+        ('20261205000001_crm_channel_oauth_correlation.sql', "(SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='crm_google_oauth_states' AND column_name='correlation_id')"),
     ]:
         if marker is None or sql(f"SELECT {marker} IS NOT NULL;").strip() == 'f':
             sql((ROOT/'supabase/migrations'/name).read_text())
@@ -176,6 +191,8 @@ if __name__ == '__main__':
     try:
         if len(sys.argv)>1 and sys.argv[1]=='upgrade-calendars':
             upgrade_calendars()
+        elif len(sys.argv)>1 and sys.argv[1]=='upgrade-diagnostics':
+            upgrade_diagnostics()
         elif len(sys.argv)>1 and sys.argv[1]=='stop':
             run('pg_ctl','-D',str(DATA),'-m','fast','-w','stop')
         else:

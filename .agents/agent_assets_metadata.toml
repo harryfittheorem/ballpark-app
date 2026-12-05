@@ -121,14 +121,14 @@ content_type = "text/markdown"
 id = "GkOYLY2vFQQMChU8ws4Tz"
 uri = "file://research/notes.md"
 type = "text"
-title = "CRM scope research notes"
-description = "Research questions, coverage and findings for the design-first CRM scope review."
+title = "Research notes: secure Clubhouse agents"
+description = "Scope, coverage questions, and findings for safely expanding agent capabilities."
 logical_id = "8fced8c4-0f50-4db2-82b3-063e9917e87d"
-content_hash = "sha256:518976de7f9019b0fa03d3faaf4dc173e00d8e81a96e9f9f43e9d527f5a0cd09"
-size = 2182
-mtime_ms = 1795145449460
-storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/8fced8c4-0f50-4db2-82b3-063e9917e87d/e0405ced-1890-46bc-b821-b573b2e6ff18"
-storage_version_token = "1795145471399846"
+content_hash = "sha256:8e801d46221af134f7bcb22d86a43fde04fe071dfe023809a76c6d3c9d7841b1"
+size = 2351
+mtime_ms = 1796411496013
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/8fced8c4-0f50-4db2-82b3-063e9917e87d/988da6cf-641a-4c36-8619-3f6766e0ffac"
+storage_version_token = "1796411529777129"
 content_type = "text/markdown"
 
 [[outputs]]
@@ -452,3 +452,17 @@ mtime_ms = 1795986118653
 storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/e740c06c-dc5d-4cb1-aed7-a70857a23836/931ed3d9-de86-4f18-a917-44737e154d36"
 storage_version_token = "1795986118973568"
 content_type = "text/html"
+
+[[outputs]]
+id = "F2wAs1zUcIqMPsCimFPq1"
+uri = "file://research/secure-operational-agents.md"
+type = "text"
+title = "Secure operational agents for Clubhouse"
+description = "Research-backed architecture, vendor comparisons, enrollment workflow, payment controls, approval policy, and launch tests, with 27 cited sources."
+logical_id = "676be863-3d69-43ad-8d8c-fc684b019e23"
+content_hash = "sha256:abf125b614b448b33c58241cc5d2ac7a6c2bddf2c00d0b8daaac346e74fbebfb"
+size = 35588
+mtime_ms = 1796412008124
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/676be863-3d69-43ad-8d8c-fc684b019e23/83f6db45-0e7c-4984-853b-73e9250cc5f1"
+storage_version_token = "1796412008900965"
+content_type = "text/markdown"

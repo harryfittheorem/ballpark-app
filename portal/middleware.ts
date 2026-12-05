@@ -13,6 +13,15 @@ export async function middleware(request: NextRequest) {
     return NextResponse.next();
   }
 
+  // Agent OAuth metadata, token endpoints and delegated MCP calls carry their
+  // own credentials; there is no portal session to refresh.
+  if (path.startsWith("/.well-known/") || /^\/api\/oauth\/(token|register|revoke)$/.test(path)) {
+    return NextResponse.next();
+  }
+  if (path === "/api/mcp" && /^Bearer\s+cha_/i.test(request.headers.get("authorization") ?? "")) {
+    return NextResponse.next();
+  }
+
   // Public booking pages require no authentication.
   if (path.startsWith("/book")) {
     return NextResponse.next();

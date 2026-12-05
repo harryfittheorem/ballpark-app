@@ -68,6 +68,8 @@ function workspace() {
     './CRMLeadCalendars': { __esModule: true, default: Calendars },
     './CRMPilotPanel': { __esModule: true, default: Panel },
     './CRMGmailPanel': { __esModule: true, default: Panel },
+    './CRMCustomerConnection': { __esModule: true, default: Panel },
+    './CRMCustomerGmail': { __esModule: true, default: Panel },
   }).default;
 }
 async function perform(fn) { await act(async () => { await fn(); await new Promise(resolve => setTimeout(resolve, 0)); }); }
@@ -118,8 +120,39 @@ test('staging keeps its own transport and data mode after presentation is separa
 });
 test('regular channel settings use live mode rather than silently enabling a staff rehearsal', async () => {
   const renderer = await mount('settings');
-  try { assert.equal(renderer.root.findByType(Panel).props.preview, false); }
+  try {
+    const cards=renderer.root.findAllByType(Panel);
+    assert.equal(cards.length,2);
+    assert.ok(cards.every(card=>card.props.preview===false));
+    assert.ok(!JSON.stringify(renderer.toJSON()).includes('Test connection & delivery'));
+    assert.match(JSON.stringify(renderer.toJSON()),/Communication Channels/);
+  }
   finally { await perform(() => renderer.unmount()); }
+});
+
+test('an uncertain Gmail reply retains the draft and reuses the existing attempt key', async () => {
+  const Thread=load('components/crm/CRMEmailThread.tsx').default;
+  const threadId='22222222-2222-4222-8222-222222222222',keys=[];
+  let resultStatus='unknown';
+  const inbound={id:'incoming',thread_id:threadId,direction:'inbound',from:'staff@fixture.test',subject:'Fixture',text:'Fixture inbound',status:'received'};
+  globalThis.fetch=async(url,options={})=>{
+    assert.ok(String(url).includes(`conversation_id=${threadId}`));
+    if(options.method==='POST')keys.push(JSON.parse(options.body).key);
+    return Response.json({state:'connected',mailbox:'mailbox@fixture.test',links:[{thread_id:threadId,email:'staff@fixture.test'}],
+      messages:[...(options.method==='POST'?[{...inbound,id:'outgoing',direction:'outbound',status:resultStatus}]:[]),inbound],attempts:[],threads:[]});
+  };
+  let renderer;
+  await perform(()=>{renderer=create(React.createElement(Thread,{locationId:location,threadId,actorId:'operator',preview:true,onSettings:()=>{}}));});
+  try {
+    await perform(()=>renderer.root.findByType('textarea').props.onChange({target:{value:'Retain this reviewed draft'}}));
+    const send=()=>renderer.root.findAllByType('button').find(button=>button.children.includes('Send email')).props.onClick();
+    await perform(send);
+    assert.equal(renderer.root.findByType('textarea').props.value,'Retain this reviewed draft');
+    assert.match(JSON.stringify(renderer.toJSON()),/Do not resend/);
+    resultStatus='accepted';await perform(send);
+    assert.equal(keys.length,2);assert.equal(keys[0],keys[1]);
+    assert.equal(renderer.root.findByType('textarea').props.value,'');
+  }finally{await perform(()=>renderer.unmount());}
 });
 
 for (const view of ['overview', 'inbox', 'contacts', 'pipeline', 'workflows', 'calendars', 'journeys', 'audiences', 'reports', 'recovery', 'rollout', 'settings', 'conversation-tools']) {

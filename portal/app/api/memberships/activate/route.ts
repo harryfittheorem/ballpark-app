@@ -32,6 +32,7 @@ import { type NextRequest, NextResponse } from 'next/server';
 import { enrollmentAuth } from '@/lib/enrollmentAuth';
 import { readAppRole, readTenantId } from '@/lib/auth';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
+import { AGENT_CEILING_HEADER } from '@/lib/agent/ceiling';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -185,6 +186,14 @@ export async function POST(req: NextRequest) {
   }
 
   // ── 4. EFT + payment method: create Stripe subscription ─────────────────────
+  // A delegated agent with an owner-chosen payment limit: the first invoice
+  // is created and charged inside the billing function, so its amount cannot
+  // be confirmed beforehand here. Fail closed instead of risking a charge
+  // above the limit. (Full delegation has no limit and proceeds.)
+  if (req.headers.get(AGENT_CEILING_HEADER)) {
+    return err(403, 'This agent connection has an owner-chosen payment limit, and the first charge for this membership cannot be confirmed against it in advance. Nothing was charged. The owner can activate it, or reconnect the agent without a limit.');
+  }
+
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const stripeKey = process.env.STRIPE_SECRET_KEY;
   if (!supabaseUrl) return err(500, 'NEXT_PUBLIC_SUPABASE_URL not configured');

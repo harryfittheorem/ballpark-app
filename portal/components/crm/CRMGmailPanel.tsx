@@ -4,8 +4,9 @@ import { Loader } from "@/components/ui/Loader";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { GmailAttempt, GmailLink, GmailMessage, GmailStatus } from "../../lib/crm/gmail-types";
 import "./gmail.css";
+import CRMCustomerGmail from "./CRMCustomerGmail";
 
-type Props = { locationId: string; preview: boolean };
+type Props = { locationId: string; preview: boolean; customer?: boolean };
 type ActionError = { error?: string };
 type Mapping = { email: string; thread_id: string };
 type ReplyReview = { message: GmailMessage; text: string };
@@ -34,7 +35,8 @@ function formatTime(value: number | string) {
   return Number.isNaN(date.getTime()) ? "Time not reported" : date.toLocaleString();
 }
 
-export default function CRMGmailPanel({ locationId, preview }: Props) {
+export default function CRMGmailPanel({ locationId, preview, customer = false }: Props) {
+  if (customer) return <CRMCustomerGmail locationId={locationId} preview={preview} />;
   const [data, setData] = useState<GmailStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");

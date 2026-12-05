@@ -152,6 +152,10 @@ args = "portal-types"
 task = "workflow.run"
 args = "CRM isolated rehearsal"
 
+[[workflows.workflow.tasks]]
+task = "workflow.run"
+args = "Marketing reporting sync (dev)"
+
 [[workflows.workflow]]
 name = "Expo dev (proxy)"
 author = "agent"
@@ -219,3 +223,14 @@ outputType = "console"
 [[workflows.workflow.tasks]]
 task = "shell.exec"
 args = "CRM_REHEARSAL_PROFILE=staging python scripts/crm-preview.py && CRM_REHEARSAL_PROFILE=staging python scripts/crm-worker.py"
+
+[[workflows.workflow]]
+name = "Marketing reporting sync (dev)"
+author = "agent"
+
+[[workflows.workflow.tasks]]
+task = "shell.exec"
+args = "node scripts/marketing-report-sync-dev.mjs"
+
+[workflows.workflow.metadata]
+outputType = "console"

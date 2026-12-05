@@ -1,0 +1,18 @@
+---
+name: Agent delegation (MCP) rules
+description: Durable authorization and correctness rules for externally connected agents acting for staff
+---
+
+Delegated agents act with the person's CURRENT authority by re-running existing allow-listed handlers; no Clubhouse confirmation, no risk-based exclusions. Owner-chosen limits are optional narrowing only.
+**Why:** the user asked that agents can do everything the owner can; agent-reported approval is audit-only, never authority.
+**How to apply:** expose new capabilities as wrappers over existing handlers, never as new direct DB/Stripe paths.
+
+An HTTP 2xx from an existing handler is not proof the requested outcome happened (e.g. billing created but first payment unconfirmed). Map domain outcomes before recording success, and never retry non-replay-safe money actions automatically.
+**Why:** a review caught activation reported as succeeded while the membership stayed inactive.
+
+Downstream dedupe keys must come from the durable operation id, never from values regenerated per call (proposal builders create random request ids).
+**Why:** a retry after a lost ledger write would otherwise double-book.
+
+Owner payment limits must be checked at the billing boundary against the provider's actual amount, failing closed when unknown; the membership's base price is not the charge amount.
+
+Safe testing: use the demo owner review account in the dev project, never accounts belonging to real people; avoid real charges and live family messages.

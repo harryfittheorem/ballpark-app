@@ -4,8 +4,8 @@ import 'server-only';
  * Read-only ad creative lookup. ads_read can read creative fields, adimages,
  * and previews. It cannot read page-owned video nodes or posts, so this file
  * never calls /{video_id} or /{post_id}.
- * Image CDN URLs are returned to the owner for the current response only.
- * They are not logged and not written to the database.
+ * Credential-free creative metadata and CDN URLs are saved by the reporting
+ * worker. CDN URLs can expire; no video files or page-owned posts are imported.
  */
 import type { AdCreativeSummary, AdFormat } from '../types';
 import { normalizeAdAccountId } from '../accounts';
@@ -35,10 +35,13 @@ const AD_FIELDS = [
   'id',
   'name',
   'effective_status',
-  'creative{thumbnail_url,image_url,image_hash,video_id,object_story_spec,asset_feed_spec,effective_instagram_media_id,instagram_permalink_url}',
+  'creative{title,body,link_url,call_to_action_type,thumbnail_url,image_url,image_hash,video_id,object_story_spec,asset_feed_spec,effective_instagram_media_id,instagram_permalink_url}',
 ].join(',');
 
 export interface StoryAttachment {
+  description?: string;
+  call_to_action?: { type?: string; value?: { link?: string } };
+  video_id?: string;
   picture?: string;
   image_hash?: string;
   name?: string;
@@ -46,6 +49,9 @@ export interface StoryAttachment {
 }
 
 export interface LinkData {
+  name?: string;
+  description?: string;
+  call_to_action?: { type?: string; value?: { link?: string } };
   message?: string;
   picture?: string;
   image_hash?: string;
@@ -54,6 +60,9 @@ export interface LinkData {
 }
 
 export interface VideoData {
+  title?: string;
+  link_description?: string;
+  call_to_action?: { type?: string; value?: { link?: string } };
   message?: string;
   image_url?: string;
   image_hash?: string;
@@ -73,6 +82,8 @@ export interface AssetVideo {
 }
 
 export interface AssetFeedSpec {
+  link_urls?: Array<{ website_url?: string }>;
+  call_to_action_types?: string[];
   images?: AssetImage[];
   videos?: AssetVideo[];
   bodies?: Array<{ text?: string }>;
@@ -88,6 +99,10 @@ export interface ObjectStorySpec {
 
 /** Fields ads_read can return on the creative. */
 export interface AdCreativeFields {
+  title?: string;
+  body?: string;
+  link_url?: string;
+  call_to_action_type?: string;
   id?: string;
   thumbnail_url?: string;
   image_url?: string;
@@ -139,6 +154,9 @@ export function safeMediaUrl(value: string | null | undefined): string | null {
     const url = new URL(raw);
     if (url.protocol !== 'https:') return null;
     if (url.username || url.password) return null;
+    for (const key of url.searchParams.keys()) {
+      if (/access_token|appsecret_proof|client_secret/i.test(key)) return null;
+    }
     url.searchParams.delete('access_token');
     return url.toString();
   } catch {
@@ -180,8 +198,9 @@ export function collectImageHashes(creative: AdCreativeFields | null | undefined
     creative.image_hash,
     link?.image_hash,
     video?.image_hash,
-    link?.child_attachments?.[0]?.image_hash,
-    feed(creative)?.images?.[0]?.hash,
+    ...(link?.child_attachments ?? []).map(child => child.image_hash),
+    ...(feed(creative)?.images ?? []).map(image => image.hash),
+    ...(feed(creative)?.videos ?? []).map(video => video.thumbnail_hash),
   ];
   const hashes: string[] = [];
   for (const candidate of candidates) {
@@ -264,7 +283,72 @@ export function adCopy(creative: AdCreativeFields | null | undefined): string | 
   const spec = story(creative);
   return text(spec?.link_data?.message)
     ?? text(spec?.video_data?.message)
-    ?? text(feed(creative)?.bodies?.[0]?.text);
+    ?? text(feed(creative)?.bodies?.[0]?.text)
+    ?? text(creative?.body);
+}
+
+/** Landing links are data, never executable URLs or bearer credentials. */
+export function safeAdDestination(value: unknown): string | null {
+  const raw = text(value);
+  if (!raw || /access_token|appsecret_proof|client_secret/i.test(raw)) return null;
+  const secret = process.env.META_SYSTEM_USER_TOKEN?.trim();
+  if (secret && raw.includes(secret)) return null;
+  try {
+    const url = new URL(raw);
+    if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) return null;
+    for (const key of url.searchParams.keys()) {
+      if (/access_token|appsecret_proof|client_secret/i.test(key)) return null;
+    }
+    return url.toString();
+  } catch { return null; }
+}
+
+function uniqueText(values: unknown[]): string[] {
+  return [...new Set(values.map(text).filter((value): value is string => Boolean(value)))];
+}
+
+function savedCreativeDetails(creative: AdCreativeFields | null, adImages: Record<string, string>) {
+  const spec = story(creative), assets = feed(creative);
+  const link = spec?.link_data, video = spec?.video_data;
+  const imageFor = (hash?: string, url?: string) =>
+    (hash ? safeMediaUrl(adImages[hash]) : null) ?? safeMediaUrl(url);
+  const carousel = (link?.child_attachments ?? []).map(child => ({
+    image_url: imageFor(child.image_hash, child.picture),
+    headline: text(child.name), description: text(child.description),
+    destination_url: safeAdDestination(child.link ?? child.call_to_action?.value?.link),
+    call_to_action: text(child.call_to_action?.type), video_id: text(child.video_id),
+  }));
+  const videos = new Map<string, { id: string; thumbnail_url: string | null }>();
+  for (const item of [
+    { video_id: creative?.video_id, thumbnail_url: pickDisplayImage(creative, adImages) },
+    { video_id: video?.video_id, thumbnail_url: imageFor(video?.image_hash, video?.image_url) },
+    ...(assets?.videos ?? []).map(item => ({
+      video_id: item.video_id, thumbnail_url: imageFor(item.thumbnail_hash, item.thumbnail_url),
+    })),
+    ...carousel.map(item => ({ video_id: item.video_id, thumbnail_url: item.image_url })),
+  ]) {
+    const id = text(item.video_id);
+    if (id) videos.set(id, { id, thumbnail_url: item.thumbnail_url ?? videos.get(id)?.thumbnail_url ?? null });
+  }
+  return {
+    version: 1 as const,
+    primary_texts: uniqueText([adCopy(creative), ...(assets?.bodies ?? []).map(item => item.text), creative?.body]),
+    headlines: uniqueText([link?.name, video?.title, creative?.title, ...(assets?.titles ?? []).map(item => item.text)]),
+    descriptions: uniqueText([link?.description, video?.link_description, ...(assets?.descriptions ?? []).map(item => item.text)]),
+    destination_urls: uniqueText([
+      link?.link, link?.call_to_action?.value?.link, video?.call_to_action?.value?.link, creative?.link_url,
+      ...(assets?.link_urls ?? []).map(item => item.website_url),
+    ].map(safeAdDestination)),
+    call_to_actions: uniqueText([
+      link?.call_to_action?.type, video?.call_to_action?.type, creative?.call_to_action_type,
+      ...(assets?.call_to_action_types ?? []),
+    ]),
+    images: uniqueText([
+      pickDisplayImage(creative, adImages),
+      ...(assets?.images ?? []).map(item => imageFor(item.hash, item.url ?? item.image_url)),
+    ]),
+    carousel, videos: [...videos.values()],
+  };
 }
 
 export function presentCreative(node: RawAdNode, adImages: Record<string, string> = {}): AdCreativeSummary | null {
@@ -272,6 +356,7 @@ export function presentCreative(node: RawAdNode, adImages: Record<string, string
   if (!id) return null;
   const creative = node.creative ?? null;
   return {
+    details: savedCreativeDetails(creative, adImages),
     id,
     name: text(node.name) ?? 'Untitled',
     status: text(node.effective_status),

@@ -82,6 +82,7 @@ export function portalDestinations(role: 'owner' | 'admin', options?: Destinatio
       page('Settings', 'Payments & Payouts', '/payments'),
       page('Settings', 'Points & Rewards setup', '/points-rewards'),
       page('Settings', 'Assistant Learning', '/assistant'),
+      page('Settings', 'Connected agents', '/agents'),
     ] : []),
     crm('Settings', 'Workflows', 'workflows', 'Automations'),
     crm('Settings', 'Journey builder', 'journeys', 'Automations'),

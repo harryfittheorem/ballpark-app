@@ -2,6 +2,7 @@ import { createHmac, timingSafeEqual, randomBytes } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { assertUUID, literal, localSQL, previewReady, rehearsalBase } from './local';
+import { diagnosticReference, recordSystemDiagnostic } from './diagnostics';
 
 type Binding = { location_id: string; tenant_id: string; account_sid: string; sender: string; credential_ref: string; connection: string; webhook_url: string | null };
 export function twilioSignature(url: string, params: URLSearchParams, secret: string) {
@@ -39,6 +40,10 @@ export async function processProviderRequest(req: Request, preview = false) {
   const account = form.get('AccountSid') || '';
   const binding = await bindingFor(account, preview);
   if (!binding) return Response.json({ error: 'Unknown location binding' }, { status: 403 });
+  const reference=diagnosticReference();
+  const log=(stage:'signature'|'evidence',outcome:'succeeded'|'failed'|'blocked',evidenceId?:string)=>
+    recordSystemDiagnostic(preview,binding.location_id,'provider',{channel:'twilio',action:'callback',stage,outcome,
+      category:outcome==='succeeded'?'none':stage==='signature'?'access':'persistence',correlationId:reference,evidenceId});
   const query = new URL(req.url).searchParams;
   const attempt = query.get('dispatch_id'), leg = query.get('leg');
   const synthetic = preview && binding.account_sid.startsWith('AC_SYNTH_');
@@ -59,10 +64,15 @@ export async function processProviderRequest(req: Request, preview = false) {
     : binding.credential_ref === 'CRM_TWILIO_VAULT'
       ? (await (await import('./connections')).connectionCredential(binding.location_id, binding.tenant_id, preview, true)).token
       : /^CRM_TWILIO_[A-Z0-9_]+$/.test(binding.credential_ref) ? process.env[binding.credential_ref] : undefined;
-  if (!canonical || !secret || !signatureValid(canonical, form, req.headers.get('x-twilio-signature') || '', secret)) return Response.json({ error: 'Invalid provider signature' }, { status: 403 });
+  if (!canonical || !secret || !signatureValid(canonical, form, req.headers.get('x-twilio-signature') || '', secret)) {
+    // An unauthenticated request must not fill location diagnostic storage.
+    console.warn('{"event":"crm_provider_signature_rejected"}');
+    return Response.json({ error: 'Invalid provider signature' }, { status: 403 });
+  }
   const isInbound = !attempt && (form.has('Body') || form.get('Direction') === 'inbound');
   const facility = isInbound ? form.get('To') : form.get('From');
   if (facility !== binding.sender || form.get('AccountSid') !== binding.account_sid) return Response.json({ error: 'Provider location mismatch' }, { status: 403 });
+  await log('signature','succeeded',attempt || undefined);
   const event = Object.fromEntries(form);
   event.kind = isInbound ? (form.has('CallSid') ? 'inbound_call' : 'inbound') : (form.has('CallSid') ? 'call_status' : 'sms_status');
   let pilotConfigured = false;
@@ -90,10 +100,11 @@ export async function processProviderRequest(req: Request, preview = false) {
         if (error) throw new Error('Provider evidence rejected');
         evidence = data;
       }
+      await log('evidence','succeeded',attempt || undefined);
       return isInbound && !synthetic
         ? new Response('<Response/>', { headers: { 'Content-Type': 'text/xml' } })
         : Response.json(evidence);
-    } catch { return Response.json({ error: 'Provider pilot evidence rejected' }, { status: 403 }); }
+    } catch { await log('evidence','failed',attempt || undefined);return Response.json({ error: 'Provider pilot evidence rejected' }, { status: 403 }); }
   }
   if (attempt || binding.connection === 'missing') return Response.json({ error: 'Pilot binding unavailable' }, { status: 403 });
   let result;
@@ -102,9 +113,10 @@ export async function processProviderRequest(req: Request, preview = false) {
   } else {
     const { createServiceClient } = await import('../supabase/serviceClient');
     const { data, error } = await createServiceClient().rpc('crm_provider_event', { p_account: account, p_destination: facility, p_event: event });
-    if (error) return Response.json({ error: 'Provider event not committed' }, { status: 409 });
+    if (error) {await log('evidence','failed');return Response.json({ error: 'Provider event not committed' }, { status: 409 });}
     result = data;
   }
+  await log('evidence','succeeded');
   return Response.json(result);
 }
 export async function syntheticInbound(location: string, phone: string, text: string, key: string) {

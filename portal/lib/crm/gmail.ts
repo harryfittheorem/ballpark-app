@@ -4,16 +4,18 @@ import type { GmailLink, GmailStatus } from './gmail-types';
 import { assertUUID, literal, localSQL } from './local';
 import { applicationOrigin } from './connections';
 import { openCredential, sealCredential, vaultReady } from './credentialVault';
+import { diagnosticCategory, diagnosticReference, diagnosticScope, recordDiagnostic, type DiagnosticEvent, type DiagnosticScope } from './diagnostics';
+import { internalCRMRequest } from './internal';
 import {
   exchangeGoogleCode, fetchStaffMessage, googleMailboxProfile, GoogleMailError,
   listStaffMessageIds, newGoogleAuthorization, reconcileStaffReply, refreshGoogleGrant, revokeGoogleGrant, sendStaffReply, staffEmail, staffReplyEnvelope,
   type GoogleMailConfig, type GoogleMailGrant, type GoogleMailMessage,
 } from './googleMail';
 
-type Info = { state: string; mailbox: string; links: GmailLink[]; approval: string; after: number; error?: string;
+type Info = { state: string; mailbox: string; links: GmailLink[]; approval: string; after: number; error?: string; checked_at?:string;
   policy: {start_hour:number;end_hour:number;daily_cap:number;approval:string} };
 type Mailbox = { revision: number; epoch: string; info: Info; encrypted_grant: string | null };
-type Options = { request?: typeof fetch; config?: (callback: string) => GoogleMailConfig };
+type Options = { request?: typeof fetch; config?: (callback: string) => GoogleMailConfig; customerOnly?: boolean };
 class ActionError extends Error {}
 export function gmailAuthorizationFailure(stage: string, error: unknown): string {
   const suffix = ' No email was read or sent.';
@@ -90,17 +92,21 @@ function browserHash(request: Request) {
   if (!cookie) fail('Staff sign-in required');
   return hash(cookie);
 }
-async function currentGrant(ctx: CRMContext, location: string, row: Mailbox, config: GoogleMailConfig, request: typeof fetch, lease: string, reconcileOnly=false) {
+async function currentGrant(ctx: CRMContext, location: string, row: Mailbox, config: GoogleMailConfig, request: typeof fetch, lease: string, reconcileOnly=false, parentReference?:string) {
   if ((!reconcileOnly && row.info.state !== 'connected') || !row.encrypted_grant) fail('Reconnect this location’s approved Google mailbox.');
   let grant = JSON.parse(await openCredential(row.encrypted_grant!,scope(ctx,location,row.epoch),true)) as GoogleMailGrant;
   if (grant.expires_at < Date.now()+60000) {
+    const correlationId=parentReference || diagnosticReference(), eventScope=diagnosticScope(ctx,location);
     try {
+      await recordDiagnostic(eventScope,{channel:'gmail',action:'refresh',stage:'refresh',outcome:'started',correlationId});
       grant = await refreshGoogleGrant(config,grant,request);
       await renew(location,lease);
       const encrypted = await sealCredential(JSON.stringify(grant),scope(ctx,location,row.epoch),true);
       await localSQL(`UPDATE crm_google_mailboxes SET encrypted_grant=${text(encrypted)}
         WHERE location_id='${location}' AND epoch='${row.epoch}'; SELECT true;`);
+      await recordDiagnostic(eventScope,{channel:'gmail',action:'refresh',stage:'storage',outcome:'succeeded',correlationId});
     } catch (error) {
+      await recordDiagnostic(eventScope,{channel:'gmail',action:'refresh',stage:'refresh',outcome:'failed',category:diagnosticCategory(error),correlationId});
       if (error instanceof GoogleMailError && error.code === 'authorization_required') await localSQL(
         `UPDATE crm_google_mailboxes SET info=info||'{"state":"authorization_required","error":"Google authorization requires reconnect. Drafts and attempt evidence are retained."}' WHERE location_id='${location}'; SELECT true;`);
       throw error;
@@ -108,10 +114,17 @@ async function currentGrant(ctx: CRMContext, location: string, row: Mailbox, con
   }
   return grant;
 }
-async function status(ctx: CRMContext, location: string, canManage: boolean, callback: string, getConfig: (callback: string) => GoogleMailConfig): Promise<GmailStatus> {
+async function status(ctx: CRMContext, location: string, canManage: boolean, callback: string, getConfig: (callback: string) => GoogleMailConfig, customer=false, conversation?: string): Promise<GmailStatus> {
   const row = await mailbox(location);
   let ready = false;
   try { newGoogleAuthorization(getConfig(callback)); ready = await vaultReady(true); } catch { /* Explicit platform blocker, not a synthetic connection. */ }
+  if(customer) return {
+    can_manage:canManage,platform_ready:ready,setup_ready:!!row?.info.links?.length && !!row.info.approval,
+    callback_url:'',revision:row?.revision || 0,state:row?.info.state==='connected' && !row.encrypted_grant ? 'authorization_required' : row?.info.state || 'disconnected',
+    mailbox:row?.info.mailbox || null,links:[],threads:[],messages:[],attempts:[],
+    checked_at:row?.info.checked_at,
+    ...(row?.info.policy?{policy:{...row.info.policy,approval:''}}:{})
+  };
   const threads = await localSQL(`SELECT COALESCE(jsonb_agg(jsonb_build_object('id',id,
     'label',COALESCE(data->>'parent_name',data->>'parent',phone,'Staff thread')) ORDER BY id),'[]') FROM crm_threads WHERE location_id='${location}';`);
   const messages = await localSQL(`SELECT COALESCE(jsonb_agg(jsonb_build_object('id',e.id,'thread_id',e.data->>'thread_id',
@@ -126,7 +139,11 @@ async function status(ctx: CRMContext, location: string, canManage: boolean, cal
   return { can_manage: canManage,platform_ready: ready,callback_url: callback,revision: row?.revision || 0,
     state: row?.info.state || 'disconnected',mailbox: row?.info.mailbox || null,links: row?.info.links || [],
     error: row?.info.error || (!ready ? 'The separate Google application is not provisioned. Platform engineering setup is required, not location-admin SQL or environment edits.' : undefined),
-    policy:row?.info.policy,threads,messages,attempts };
+    policy:conversation?undefined:row?.info.policy,
+    threads:conversation?[]:threads,
+    messages:conversation?messages.filter((m:{thread_id:string})=>m.thread_id===conversation):messages,
+    attempts:conversation?[]:attempts,
+    ...(conversation?{links:row?.info.links.filter(l=>l.thread_id===conversation)||[],callback_url:'',error:undefined}:{}) };
 }
 async function saveEmail(ctx: CRMContext, location: string, epoch: string, thread: string, message: GoogleMailMessage) {
   const data = { provider: 'gmail',epoch,thread_id: thread,provider_message_id: message.id,
@@ -140,18 +157,47 @@ export function gmailHandlers(resolve: (request: Request) => Promise<CRMContext>
   const requestGoogle = options.request || fetch, getConfig = options.config || platformConfig;
   async function handle(request: Request, write: boolean) {
     let locked: {location:string;lease:string} | null = null;
+    let eventScope:DiagnosticScope|undefined;
+    let action:DiagnosticEvent['action']='health', stage:DiagnosticEvent['stage']='request',evidenceId:string|undefined;
+    const reference=diagnosticReference();
+    const internal=!options.customerOnly || await internalCRMRequest(request,true);
+    const query=new URL(request.url).searchParams;
+    let conversation:string|undefined;
+    let customer=query.get('customer')==='1';
+    const log=async(outcome:DiagnosticEvent['outcome'],category:DiagnosticEvent['category']='none')=>{
+      if(eventScope) await recordDiagnostic(eventScope,{channel:'gmail',action,stage,outcome,category,correlationId:reference,evidenceId});
+    };
     try {
+      if(!internal && query.get('conversation_id'))conversation=assertUUID(query.get('conversation_id')!);
+      customer=customer || (!internal && !conversation);
       if (write && (request.headers.get('origin') !== applicationOrigin(request) ||
           !request.headers.get('content-type')?.includes('application/json'))) fail('Same-origin JSON action required');
       const ctx = await resolve(request), location = assertUUID(new URL(request.url).searchParams.get('location_id') || '');
       const canManage = await access(ctx,location), callback = callbackURL(request);
-      if (!write) return Response.json(await status(ctx,location,canManage,callback,getConfig),{headers:{'Cache-Control':'no-store'}});
+      eventScope=diagnosticScope(ctx,location);
+      const readStatus=()=>status(ctx,location,canManage,callback,getConfig,customer,conversation);
+      if (!write) return Response.json(await readStatus(),{headers:{'Cache-Control':'no-store'}});
       const raw = await request.text();
       if (raw.length>16000) fail('Mailbox request is too large');
-      const body = JSON.parse(raw);
+      let body = JSON.parse(raw);
+      if(['connect','sync','reply','reconcile','disconnect','revoke'].includes(body.action))action=body.action;
+      await log('started');
       let row = await mailbox(location);
       if (['connect','disconnect','revoke'].includes(body.action) && !canManage) fail('Connection manager permission required');
+      if (!internal && body.action==='connect') {
+        if(!customer) fail('Open channel settings to connect this mailbox.');
+        // Internal correspondence approval is not editable through customer requests.
+        if(!row?.info.links?.length || !row.info.approval || !row.info.policy?.approval) fail('Platform setup is required for this location’s approved staff mailbox.');
+        if(body.confirm_staff_only!==true || body.confirm_consent!==true) fail('Approve staff-only mailbox ownership and consent.');
+        const policy=body.policy,approved=row.info.policy;
+        if(!policy || !Number.isInteger(policy.start_hour) || !Number.isInteger(policy.end_hour) ||
+          !Number.isInteger(policy.daily_cap) || policy.start_hour<approved.start_hour ||
+          policy.end_hour>approved.end_hour || policy.daily_cap>approved.daily_cap) fail('Contact policy must remain within the approved hours and daily limit.');
+        body={...body,links:row.info.links,approval:row.info.approval,policy:{...policy,approval:approved.approval}};
+      }
+      if (!internal && customer && !['connect','disconnect','revoke'].includes(body.action)) fail('This action is not available in channel settings.');
       if (body.action === 'connect') {
+        stage='consent';
         if (!Number.isInteger(body.revision) || body.revision !== (row?.revision || 0)) fail('Mailbox changed. Refresh before continuing.');
         const expected = staffEmail(body.mailbox_email), approval = typeof body.approval === 'string' ? body.approval.trim() : '';
         const policy=body.policy;
@@ -176,18 +222,20 @@ export function gmailHandlers(resolve: (request: Request) => Promise<CRMContext>
           WITH reserved AS (UPDATE crm_google_mailboxes SET revision=${next},epoch='${epoch}',info=${literal(info)},updated_at=now()
           WHERE location_id='${location}' AND tenant_id='${ctx.tenantId}' AND revision=${body.revision}
           AND (busy_until IS NULL OR busy_until<now()) RETURNING location_id)
-          INSERT INTO crm_google_oauth_states(id,location_id,tenant_id,actor_id,session_hash,encrypted_verifier,redirect_uri,revision)
+          INSERT INTO crm_google_oauth_states(id,location_id,tenant_id,actor_id,session_hash,encrypted_verifier,redirect_uri,revision,correlation_id)
           SELECT '${stateHash}','${location}','${ctx.tenantId}','${ctx.userId}',${text(session)},${text(encrypted)},${text(callback)},${next}
-          FROM reserved RETURNING true;
+          ,'${reference}' FROM reserved RETURNING true;
           DELETE FROM crm_google_oauth_states WHERE expires_at<now(); COMMIT;`);
         if (!result) fail('Mailbox changed or is busy. Refresh before authorizing.');
+        await log('succeeded');
         return Response.json({authorization_url:authorization.url},{headers:{'Cache-Control':'no-store'}});
       } else {
         if (!row) fail('Connect an approved staff mailbox first.');
         const lease=await lock(location);locked={location,lease};
         row=await mailbox(location);
         if (body.action === 'sync') {
-          const grant = await currentGrant(ctx,location,row!,getConfig(callback),requestGoogle,lease);
+          stage='verification';
+          const grant = await currentGrant(ctx,location,row!,getConfig(callback),requestGoogle,lease,false,reference);
           const approved=row!.info.links.map(l=>l.email), ids=await listStaffMessageIds(grant.access_token,approved,row!.info.after,requestGoogle);
           for (const id of ids) {
             await renew(location,lease);
@@ -195,6 +243,8 @@ export function gmailHandlers(resolve: (request: Request) => Promise<CRMContext>
             const link=row!.info.links.find(l=>l.email===message.from)!;
             await saveEmail(ctx,location,row!.epoch,link.thread_id,message);
           }
+          await localSQL(`UPDATE crm_google_mailboxes SET info=info||jsonb_build_object('checked_at',clock_timestamp())
+            WHERE location_id='${location}' AND tenant_id='${ctx.tenantId}';SELECT true;`);
         } else if (body.action === 'reply') {
           const id=assertUUID(body.message_id), key=assertUUID(body.key);
           if (body.confirm_send !== true || typeof body.text !== 'string') fail('Review the exact staff recipient, private thread and reply before sending.');
@@ -205,10 +255,10 @@ export function gmailHandlers(resolve: (request: Request) => Promise<CRMContext>
           const fingerprint=hash(JSON.stringify({id,text:body.text})), existing=await localSQL(`SELECT to_jsonb(a) FROM crm_google_send_attempts a WHERE id='${key}';`);
           if (existing) {
             if (existing.location_id!==location || existing.payload_hash!==fingerprint) fail('Reply action identity was reused with different arguments.');
-            return Response.json(await status(ctx,location,canManage,callback,getConfig),{headers:{'Cache-Control':'no-store'}});
+            return Response.json(await readStatus(),{headers:{'Cache-Control':'no-store'}});
           }
           if (await pending(location)) fail('Reconcile the uncertain previous send; do not resend it.');
-          const grant=await currentGrant(ctx,location,row!,getConfig(callback),requestGoogle,lease);
+          const grant=await currentGrant(ctx,location,row!,getConfig(callback),requestGoogle,lease,false,reference);
           const envelope=staffReplyEnvelope(row!.info.mailbox,message,row!.info.links.map(l=>l.email),body.text,key);
           await renew(location,lease);
           const reason=await localSQL(`SELECT to_jsonb(crm_google_reply_reason('${location}','${link.thread_id}',${text(message.from)},${literal(row!.info.policy)}));`);
@@ -227,18 +277,23 @@ export function gmailHandlers(resolve: (request: Request) => Promise<CRMContext>
             SELECT '${ctx.tenantId}','${location}','email',${text('gmail-out:'+key)},${literal(outbound)} FROM reserved
             RETURNING true; COMMIT;`);
           if (!reserved) fail('STOP, unresolved guardian, or a repeated action blocked the reply. No send was attempted.');
+          evidenceId=key;stage='begin';
+          await log('started');
           await renew(location,lease);
           const sent=await sendStaffReply(grant.access_token,envelope,requestGoogle);
           await localSQL(`UPDATE crm_google_send_attempts SET status=${text(sent.status)},provider_id=${text('id' in sent ? sent.id : null)}
             WHERE id='${key}';
             UPDATE crm_suite_records SET data=data||jsonb_build_object('status',${text(sent.status)}),updated_at=now()
             WHERE location_id='${location}' AND kind='email' AND external_key=${text('gmail-out:'+key)}; SELECT true;`);
+          stage='finish';await log(sent.status==='unknown'?'unknown':sent.status==='rejected'?'rejected':'accepted',sent.status==='unknown'?'uncertain':sent.status==='rejected'?'provider':'none');
+          if('authorization_required' in sent && sent.authorization_required) throw new GoogleMailError('authorization_required');
         } else if (body.action === 'reconcile') {
           const id=assertUUID(body.attempt_id), attempt=await localSQL(`SELECT to_jsonb(a) FROM crm_google_send_attempts a
             WHERE id='${id}' AND location_id='${location}' AND epoch='${row!.epoch}' AND status IN ('attempting','unknown');`);
           if (!attempt) fail('No current uncertain reply was found. Refresh status.');
+          evidenceId=id;
           const record=await localSQL(`SELECT data FROM crm_suite_records WHERE id='${attempt.message_id}' AND location_id='${location}';`);
-          const grant=await currentGrant(ctx,location,row!,getConfig(callback),requestGoogle,lease,true);
+          const grant=await currentGrant(ctx,location,row!,getConfig(callback),requestGoogle,lease,true,reference);
           const found=await reconcileStaffReply(grant.access_token,attempt.rfc_message_id,record.google_message.thread_id,requestGoogle);
           const reconciled=found?'accepted':'unknown';
           await localSQL(`UPDATE crm_google_send_attempts SET status=${text(reconciled)},provider_id=${text(found)} WHERE id='${id}';
@@ -249,23 +304,38 @@ export function gmailHandlers(resolve: (request: Request) => Promise<CRMContext>
           await localSQL(`UPDATE crm_google_mailboxes SET revision=revision+1,info=info||'{"state":"disconnected","error":"CRM access is disconnected. Google consent is retained; remove the application in your Google account to revoke provider access."}'
             WHERE location_id='${location}';DELETE FROM crm_google_oauth_states WHERE location_id='${location}';SELECT true;`);
           if (body.action==='revoke') {
+            stage='revocation';
             const grant=row!.encrypted_grant ? JSON.parse(await openCredential(row!.encrypted_grant,scope(ctx,location,row!.epoch),true)) as GoogleMailGrant : null;
             const revoked=!!grant && await revokeGoogleGrant(grant.refresh_token,requestGoogle);
+            await log(revoked?'succeeded':'unknown',revoked?'none':'provider');
             await localSQL(`UPDATE crm_google_mailboxes SET encrypted_grant=${revoked?'NULL':'encrypted_grant'},
               info=info||${literal({error:revoked?'Google confirmed application grant revocation. Prior send evidence is retained.':'CRM access is disconnected, but Google revocation is unconfirmed. Retry revocation or remove access in Google; never resend uncertain replies.'})}
               WHERE location_id='${location}'; SELECT true;`);
+            if(!revoked) fail('This facility is disconnected, but Google did not confirm revocation. Remove access in your Google account or ask support for help.');
           }
         } else fail('Unsupported mailbox action');
       }
-      return Response.json(await status(ctx,location,canManage,callback,getConfig),{headers:{'Cache-Control':'no-store'}});
+      stage='request';await log('succeeded');
+      return Response.json(await readStatus(),{headers:{'Cache-Control':'no-store','X-CRM-Reference':reference}});
     } catch (error) {
+      await log('failed',diagnosticCategory(error));
+      if(eventScope && error instanceof GoogleMailError && ['authorization_required','missing_scope'].includes(error.code)){
+        // API-side revocation can surface before token expiry; do not keep a
+        // saved "connected" label after a 401/403 from the mailbox provider.
+        await localSQL(`UPDATE crm_google_mailboxes SET info=info||'{"state":"authorization_required","error":"Google access needs to be reconnected. Drafts and prior send evidence are retained."}'
+          WHERE location_id='${eventScope.locationId}' AND tenant_id='${eventScope.tenantId}';SELECT true;`)
+          .catch(()=>console.warn('{"event":"crm_gmail_authorization_state_persistence_failed"}'));
+      }
       const message=error instanceof ActionError || error instanceof GoogleMailError ? error.message : 'Mailbox operation could not be confirmed. Refresh status; never retry an uncertain send.';
-      return Response.json({error:message},{status:/permission|authorized|sign-in|origin/i.test(message)?403:409,headers:{'Cache-Control':'no-store'}});
+      return Response.json({error:message,reference,category:diagnosticCategory(error)},{status:/permission|authorized|sign-in|origin/i.test(message)?403:409,headers:{'Cache-Control':'no-store'}});
     } finally { if (locked) await unlock(locked.location,locked.lease).catch(()=>undefined); }
   }
   async function callback(request: Request) {
     const origin=applicationOrigin(request);
     const redirect=(state:string)=>new Response(null,{status:303,headers:{Location:`${origin}/owner/crm?view=settings&gmail=${state}`,'Cache-Control':'no-store','Referrer-Policy':'no-referrer'}});
+    let correlationId:string=diagnosticReference();
+    let eventScope:DiagnosticScope|undefined;
+    let callbackStage:DiagnosticEvent['stage']='consent';
     try {
       const ctx=await resolve(request), url=new URL(request.url), state=url.searchParams.get('state') || '';
       if (!ctx.preview || !/^[a-f0-9]{64}$/.test(state)) return redirect('authorization_failed');
@@ -273,32 +343,47 @@ export function gmailHandlers(resolve: (request: Request) => Promise<CRMContext>
       const nonce=await localSQL(`DELETE FROM crm_google_oauth_states WHERE id='${stateHash}' AND actor_id='${assertUUID(ctx.userId)}'
         AND tenant_id='${assertUUID(ctx.tenantId)}' AND session_hash=${text(session)} AND expires_at>now() RETURNING to_jsonb(crm_google_oauth_states);`);
       if (!nonce) return redirect('authorization_failed');
+      correlationId=assertUUID(nonce.correlation_id);
       const location=assertUUID(nonce.location_id);
       if (!await access(ctx,location)) return redirect('authorization_failed');
+      eventScope=diagnosticScope(ctx,location);
       const lease=await lock(location);
       let stage='consent';
       try {
         const row=await mailbox(location);
         if (!row || row.revision!==nonce.revision || row.info.state!=='authorizing' || url.searchParams.has('error')) fail('Google authorization was not completed.');
         stage='token';
+        callbackStage='token';
         const verifier=await openCredential(nonce.encrypted_verifier,`crm:gmail:oauth:${stateHash}`,true);
         const config=getConfig(nonce.redirect_uri), grant=await exchangeGoogleCode(config,url.searchParams.get('code') || '',verifier,requestGoogle);
         stage='profile';
+        await recordDiagnostic(eventScope,{channel:'gmail',action:'oauth',stage:'token',outcome:'succeeded',correlationId});
+        callbackStage='profile';
         const profile=await googleMailboxProfile(grant.access_token,requestGoogle);
+        await recordDiagnostic(eventScope,{channel:'gmail',action:'oauth',stage:'profile',outcome:'succeeded',correlationId});
         stage='identity';
+        callbackStage='identity';
         if (profile.email!==row!.info.mailbox) fail('Choose the exact approved location mailbox, not another Google account.');
+        await recordDiagnostic(eventScope,{channel:'gmail',action:'oauth',stage:'identity',outcome:'succeeded',correlationId});
         stage='storage';
+        callbackStage='storage';
         await renew(location,lease);
         const encrypted=await sealCredential(JSON.stringify(grant),scope(ctx,location,row!.epoch),true);
-        await localSQL(`UPDATE crm_google_mailboxes SET encrypted_grant=${text(encrypted)},info=info||'{"state":"connected","error":null}',updated_at=now()
+        await localSQL(`UPDATE crm_google_mailboxes SET encrypted_grant=${text(encrypted)},info=info||'{"state":"connected","error":null}'||
+          jsonb_build_object('checked_at',clock_timestamp()),updated_at=now()
           WHERE location_id='${location}' AND revision=${nonce.revision}; SELECT true;`);
+        await recordDiagnostic(eventScope,{channel:'gmail',action:'oauth',stage:'storage',outcome:'succeeded',correlationId});
       } catch (error) {
+        await recordDiagnostic(eventScope,{channel:'gmail',action:'oauth',stage:callbackStage,outcome:'failed',category:diagnosticCategory(error),correlationId});
         await localSQL(`UPDATE crm_google_mailboxes SET info=info||${literal({state:'authorization_required',error:gmailAuthorizationFailure(stage,error)})}
           WHERE location_id='${location}' AND revision=${nonce.revision};SELECT true;`);
         return redirect('authorization_failed');
       } finally { await unlock(location,lease); }
       return redirect('connected');
-    } catch { return redirect('authorization_failed'); }
+    } catch(error) {
+      if(eventScope)await recordDiagnostic(eventScope,{channel:'gmail',action:'oauth',stage:callbackStage,outcome:'failed',category:diagnosticCategory(error),correlationId});
+      return redirect('authorization_failed');
+    }
   }
   return {GET:(r:Request)=>handle(r,false),POST:(r:Request)=>handle(r,true),callback};
 }
