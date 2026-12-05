@@ -41,9 +41,12 @@ type Mailbox = {epoch:string;info:{mailbox:string};encrypted_grant:string};
 async function client() { return (await import('../supabase/serviceClient')).createServiceClient(); }
 export async function messagingRPC(ctx: CRMContext, location: string, channel: MessagingChannel, action: string, args = {}) {
   if (ctx.preview) throw new Error('Normal messaging cannot use staging storage');
-  const {data,error} = await (await client()).rpc('crm_messaging_control', {
-    p_tenant:ctx.tenantId,p_actor:ctx.userId,p_role:ctx.role,p_location:location,p_channel:channel,p_action:action,p_args:args,
-  });
+  const parameters = {
+    p_tenant:ctx.tenantId,p_actor:ctx.userId,p_role:ctx.role,p_location:location,p_channel:channel,p_args:args,
+  };
+  const {data,error} = action === 'enable'
+    ? await (await client()).rpc('crm_messaging_enable', parameters)
+    : await (await client()).rpc('crm_messaging_control', {...parameters,p_action:action});
   if(error) throw new MessagingPolicyError(['PGRST202','42P01','42883'].includes(error.code)
     ? 'Staff testing and messaging controls need the prepared Clubhouse database release. Engineering setup is required; this is not a provider credential failure.'
     : policyMessages.has(error.message)?error.message:
@@ -165,14 +168,25 @@ export function messagingHandlers(resolve:(request:Request)=>Promise<CRMContext>
       } else if(action==='reconcile') {
         await reconcileAttempt(ctx,location,kind,assertUUID(body.key),request);
       } else {
-        if(!['test','activate','resume','pause','off'].includes(action))throw new Error('Unsupported messaging action');
+        if(!['enable','test','activate','resume','pause','off'].includes(action))throw new Error('Unsupported messaging action');
         const current=await read() as MessagingState;
         if(current.revision!==body.revision)throw new Error('Channel changed; refresh');
         // Check manager BEFORE a provider routing write, not only inside SQL.
         const permission=await ctx.client?.rpc('crm_suite_manager',{p_location:location});
         if(permission?.error || permission?.data!==true)throw new Error('Connection manager permission required');
         const args={...body,key:assertUUID(body.key)};
-        if(['test','activate','resume'].includes(action)) {
+        if(action==='enable') {
+          if(body.confirm_enable!==true || body.confirm_live!==true || body.confirm_consent!==true ||
+            body.confirm_charges!==true || body.confirm_restrictions!==true)
+            throw new MessagingPolicyError('Review the sender, recipient consent, normal charges and provider restrictions before enabling messaging.');
+          // Check the release BEFORE any provider routing write. Old databases
+          // remain off and actionable instead of failing after changing Twilio.
+          const installed=await (await client()).rpc('crm_messaging_onboarding_version');
+          if(installed.error || installed.data!==1)throw new MessagingPolicyError(
+            'Simplified messaging setup needs a platform update. Existing pause and off controls remain available.',
+            'CHANNEL_RELEASE_REQUIRED');
+        }
+        if(['enable','test','activate','resume'].includes(action)) {
           await requireReady(ctx,kind);
           const lease=randomUUID();
           const db=await client();
@@ -185,18 +199,20 @@ export function messagingHandlers(resolve:(request:Request)=>Promise<CRMContext>
             if(stored.info.sms_routing_pending)throw new MessagingPolicyError('A previous SMS callback change is uncertain. Use Check account status, review the observed routing, then start a new test. Messaging remains off.');
             const credential=await connectionCredential(location,ctx.tenantId,false);
             const inventory=await inspectTwilio(credential,twilio);
-            const number=action==='test'?inventory.numbers.find(n=>n.sid===body.number_sid)
+            const number=action==='test'||action==='enable'?inventory.numbers.find(n=>n.sid===body.number_sid)
               : inventory.numbers.find(n=>n.phone===current.sender);
             if(!number?.sms)throw new Error('An existing SMS-capable sender is required');
+            if(action==='enable' && number.sms_application_sid)throw new MessagingPolicyError(
+              'This number is managed by another SMS application. Choose a dedicated number or ask your Twilio administrator to release its existing SMS application before connecting it here.');
             args.sender=number.phone;
             args.number_sid=number.sid;
             const callback=`${applicationOrigin(request)}/api/crm/messaging/callback?location_id=${location}`;
             args.callback_url=callback;
-            if(action==='test') {
+            if(action==='test'||action==='enable') {
               if(body.confirm_dedicated!==true || body.confirm_sms_callback!==true || body.confirm_charges!==true ||
                 body.confirm_consent!==true || body.confirm_restrictions!==true)throw new Error('Approve dedicated sender, SMS callback, consent, restrictions and real charges');
               // Reject before any provider write if the form is malformed.
-              validateTest(body);
+              if(action==='test')validateTest(body);
               // Turn messaging off before routing; partial outcomes stay off.
               const conflict=await db.from('crm_messaging_channels').select('location_id').eq('channel','sms').eq('sender',number.phone).neq('location_id',location).limit(1);
               if(conflict.error || conflict.data?.length)throw new Error('Sender ownership could not be confirmed');

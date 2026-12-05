@@ -122,6 +122,14 @@
 .cc-messaging-replies { border-top:1px solid var(--cc-border); padding-top:9px; }
 .cc-messaging-panel,.cc-message-compose,.cc-attempts { border-top:1px solid var(--cc-border); margin-top:12px; padding-top:12px; }
 .cc-messaging-panel .cc-impact { margin-top:0; }
+.cc-connection-details { margin:8px 0 12px; color:var(--cc-muted); font-size:10px; }
+.cc-connection-details summary { width:max-content; cursor:pointer; font-weight:700; }
+.cc-connection-details .cc-messaging-summary { margin-top:8px; }
+.cc-sms-number { margin:12px 0; }
+.cc-readiness p { margin:7px 0 0; color:var(--cc-muted); font-size:10px; }
+.cc-attempt-history { margin-top:12px; border-top:1px solid var(--cc-border); padding-top:10px; color:var(--cc-muted); font-size:10px; }
+.cc-attempt-history summary { width:max-content; cursor:pointer; font-weight:700; }
+.cc-attempt-history .cc-attempts { border:0; margin-top:8px; padding-top:0; }
 .cc-messaging-fields { grid-template-columns:repeat(3,minmax(0,1fr)); }
 .cc-messaging-fields select,.cc-message-label input,.cc-message-label textarea,.cc-messaging-fields input {
   min-width:0; width:100%; min-height:38px; border:1px solid var(--cc-border); border-radius:7px;
