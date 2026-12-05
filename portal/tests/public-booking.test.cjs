@@ -190,6 +190,7 @@ test('pending migration versions are unique and diagnostics sorts before oauth c
     '20261208000000_calendar_public_booking_grants.sql',
     '20261208000001_calendar_evaluation_service.sql',
     '20261208000002_calendar_events_read_model.sql',
+    '20261208000003_calendar_owner_location_access.sql',
   ];
   assert.deepEqual(files.filter(name => pending.includes(name)), pending);
   const diagnostics = fs.readFileSync(path.join(dir, pending[0]), 'utf8');
@@ -236,9 +237,20 @@ test('public booking migrations grant service_role only and stay additive', () =
     '20261208000000_calendar_public_booking_grants.sql',
     '20261208000001_calendar_evaluation_service.sql',
     '20261208000002_calendar_events_read_model.sql',
+    '20261208000003_calendar_owner_location_access.sql',
   ]) {
     assert.equal(fs.existsSync(path.join(root, 'supabase/rollback', file)), true);
   }
+  const access = read('20261208000003_calendar_owner_location_access.sql');
+  assert.match(access, /app_role' IN \('owner', 'super_admin'\)/);
+  assert.match(access, /staff_locations WHERE user_id = auth\.uid\(\) AND location_id = p_location/);
+  assert.match(access, /access_role IN \('front_desk', 'manager'\)/);
+  assert.match(access, /INSERT INTO public\.crm_locations/);
+  assert.match(access, /ON CONFLICT \(location_id\) DO NOTHING/);
+  assert.match(access, /crm_locations_after_location_insert/);
+  assert.doesNotMatch(access, /^\s*GRANT\b/im);
+  assert.doesNotMatch(access, /\bGRANT\s+EXECUTE\b/i);
+  assert.doesNotMatch(access, /DELETE FROM public\.crm_locations/i);
   const booking = fs.readFileSync(path.join(root, 'portal/lib/crm/public-booking.ts'), 'utf8');
   assert.doesNotMatch(booking, /record_booking_attendance/);
   assert.match(booking, /CRM_LEAD_BOOKING_SIGNING_KEY/);
