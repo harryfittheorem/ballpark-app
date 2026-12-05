@@ -4,9 +4,9 @@ import { coverageWindow, parseIsoDate } from '@/lib/marketing/metrics';
 import { MarketingAuthError } from '@/lib/marketing/meta/access';
 import { FIXTURE_TIMEZONE, fixtureAudienceResponse } from '@/lib/marketing/meta/fixtures';
 import { MetaGraphError } from '@/lib/marketing/meta/graphClient';
-import { fetchAccountNode, fetchAudienceBreakdowns } from '@/lib/marketing/meta/insights';
+import type { fetchAudienceBreakdowns } from '@/lib/marketing/meta/insights';
 import { requireMarketingReporting } from '@/lib/marketing/meta/reportingAccount';
-import { readResponseCache, responseCacheKey, writeResponseCache } from '@/lib/marketing/meta/responseCache';
+import { loadSavedReport } from '@/lib/marketing/meta/savedReports';
 import type { MarketingAudienceResponse } from '@/lib/marketing/types';
 
 export const runtime = 'nodejs';
@@ -63,24 +63,18 @@ export async function GET(request: Request) {
 
     let timezone = location.timezone;
     let currency: string | null = null;
-    try {
-      const profile = await fetchAccountNode(accountId);
-      timezone = profile.timezone ?? timezone;
-      currency = profile.currency;
-    } catch (error) {
-      if (error instanceof MetaGraphError) return json({ error: error.message }, 502);
-    }
+    const profile = await loadSavedReport<{ timezone: string | null; currency: string | null }>(accountId, 'profile');
+    timezone = profile.value?.timezone ?? timezone;
+    currency = profile.value?.currency ?? null;
 
     const windowResult = coverageWindow(timezone ?? 'UTC', now, custom ?? undefined);
     if ('error' in windowResult) return json({ error: windowResult.error }, 400);
     const from = custom?.from ?? windowResult.from;
     const to = custom?.to ?? windowResult.to;
-    const key = responseCacheKey(accountId, from, to, 'audience');
-    if (!refresh) {
-      const cached = readResponseCache<MarketingAudienceResponse>(key);
-      if (cached) return json(cached);
-    }
-    const loaded = await fetchAudienceBreakdowns(accountId, from, to);
+    const saved = profile.value
+      ? await loadSavedReport<Awaited<ReturnType<typeof fetchAudienceBreakdowns>>>(accountId, 'audience', { from, to, refresh })
+      : { value: null, sync: profile.sync };
+    const loaded = saved.value ?? { currency: null, incomplete: true, groups: [] };
     const body: MarketingAudienceResponse = {
       mode: 'live',
       location_id: location.id,
@@ -88,13 +82,13 @@ export async function GET(request: Request) {
       currency: loaded.currency ?? currency,
       timezone,
       coverage: { from, to },
-      fetched_at: now.toISOString(),
+      fetched_at: saved.sync.last_success_at ?? '',
       incomplete: loaded.incomplete,
       groups: loaded.groups,
       config_error: null,
       note: null,
+      sync: saved.sync,
     };
-    writeResponseCache(key, body);
     return json(body);
   } catch (error) {
     if (error instanceof MarketingAuthError) return json({ error: error.message }, error.status);

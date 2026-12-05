@@ -52,14 +52,14 @@ export function AudiencePanel({
           <button type="button" onClick={onRetry} style={{ ...controlStyle, marginTop: 10 }}>Retry</button>
         </OCard>
       )}
-      {loading && !audience && <GlassInlineLoading label="Loading audience…" />}
+      {loading && (!audience || audience.sync?.state === 'importing') && <GlassInlineLoading label="Importing saved audience results…" />}
       {audience && audience.connection === 'not_connected' && !error && (
         <div style={{ fontSize: 13, color: brand.text }}>This location is not connected to an ad account, so audience breakdowns are unavailable.</div>
       )}
       {audience?.config_error && !error && (
         <div style={{ fontSize: 13, color: brand.text, marginBottom: 12 }}>{audience.config_error}</div>
       )}
-      {audience && audience.connection !== 'not_connected' && audience.groups.every((group) => group.rows.length === 0) && !error && (
+      {audience && audience.sync?.state !== 'importing' && audience.connection !== 'not_connected' && audience.groups.every((group) => group.rows.length === 0) && !error && (
         <div style={{ fontSize: 13, color: brand.textMuted }}>No audience rows in this range.</div>
       )}
       {audience?.groups.map((group) => (

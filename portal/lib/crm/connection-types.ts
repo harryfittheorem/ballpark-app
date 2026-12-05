@@ -12,6 +12,7 @@ export type ConnectionInfo = {
   policy?: { start_hour: number; end_hour: number; daily_cap: number; approval: string };
 };
 export type CRMConnections = {
+  setup_ready?: boolean;
   can_manage: boolean; operators: CRMOperator[]; connection: ConnectionInfo | null;
   actor_id: string; saved_operator_id: string | null;
   callback_url: string; storage_ready: boolean; staging: boolean;

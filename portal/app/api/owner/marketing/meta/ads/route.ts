@@ -3,11 +3,11 @@ import { reportingMode } from '@/lib/marketing/accounts';
 import { AD_RANGE_NOTE, adDailyCoverage, parseIsoDate } from '@/lib/marketing/metrics';
 import { MarketingAuthError } from '@/lib/marketing/meta/access';
 import { requireMarketingReporting } from '@/lib/marketing/meta/reportingAccount';
-import { fetchAdCreatives, fetchAdImages, hashesForAds, presentCreative } from '@/lib/marketing/meta/creatives';
 import { FIXTURE_TIMEZONE, fixtureAdsResponse } from '@/lib/marketing/meta/fixtures';
 import { MetaGraphError } from '@/lib/marketing/meta/graphClient';
-import { fetchAccountNode, fetchAdAggregate, fetchAdDaily, type AdDailyRow } from '@/lib/marketing/meta/insights';
-import { readResponseCache, responseCacheKey, writeResponseCache } from '@/lib/marketing/meta/responseCache';
+import type { AdDailyRow } from '@/lib/marketing/meta/insights';
+import { loadSavedAdHierarchy, loadSavedCreatives, loadSavedReport } from '@/lib/marketing/meta/savedReports';
+import { hasAdHierarchy } from '@/lib/marketing/meta/hierarchy';
 import type { AdCreativeSummary, MarketingAdsResponse } from '@/lib/marketing/types';
 
 export const runtime = 'nodejs';
@@ -20,97 +20,24 @@ function json(body: unknown, status = 200) {
 }
 
 interface CachedAds {
+  hierarchy_version?: number;
   rows: AdDailyRow[];
-  creatives: AdCreativeSummary[];
   currency: string | null;
   incomplete: boolean;
-  fetched_at: string;
-}
-
-async function loadProfile(accountId: string, refresh: boolean) {
-  const key = responseCacheKey(accountId, '', '', 'profile');
-  if (!refresh) {
-    const cached = readResponseCache<Awaited<ReturnType<typeof fetchAccountNode>>>(key);
-    if (cached) return cached;
-  }
-  const profile = await fetchAccountNode(accountId);
-  writeResponseCache(key, profile);
-  return profile;
-}
-
-function withPlaceholders(rows: AdDailyRow[], creatives: AdCreativeSummary[]): AdCreativeSummary[] {
-  const byId = new Map(creatives.map((creative) => [creative.id, creative]));
-  const ids: string[] = [];
-  for (const row of rows) {
-    if (!ids.includes(row.id)) ids.push(row.id);
-  }
-  return ids.map((id) => byId.get(id) ?? {
-    id,
-    name: rows.find((row) => row.id === id)?.name ?? 'Untitled',
-    status: null,
-    format: null,
-    flexible: false,
-    variations: 0,
-    copy: null,
-    image_url: null,
-    instagram_url: null,
-  });
-}
-
-/** Creative and image failures become missing thumbnails. They do not fail the route or mark the numbers incomplete. */
-async function loadCreatives(accountId: string, rows: AdDailyRow[]): Promise<AdCreativeSummary[]> {
-  const ids = [...new Set(rows.map((row) => row.id))];
-  if (ids.length === 0) return [];
-  const fetched = await fetchAdCreatives(accountId, ids);
-  const images = fetched.ads.length > 0
-    ? await fetchAdImages(accountId, hashesForAds(fetched.ads))
-    : { images: {}, incomplete: false };
-  const presented = fetched.ads
-    .map((node) => presentCreative(node, images.images))
-    .filter((item): item is AdCreativeSummary => item !== null);
-  return withPlaceholders(rows, presented);
-}
-
-async function loadRows(
-  accountId: string,
-  from: string,
-  to: string,
-  refresh: boolean,
-  kind: 'daily' | 'aggregate',
-): Promise<CachedAds> {
-  const key = responseCacheKey(accountId, from, to, kind === 'daily' ? 'ads-daily' : 'ads-range');
-  if (!refresh) {
-    const cached = readResponseCache<CachedAds>(key);
-    if (cached) return cached;
-  }
-  const metrics = kind === 'daily'
-    ? await fetchAdDaily(accountId, from, to)
-    : await fetchAdAggregate(accountId, from, to);
-  const creatives = await loadCreatives(accountId, metrics.rows);
-  const stored: CachedAds = {
-    rows: metrics.rows,
-    creatives,
-    currency: metrics.currency,
-    incomplete: metrics.incomplete,
-    fetched_at: new Date().toISOString(),
-  };
-  writeResponseCache(key, stored);
-  return stored;
 }
 
 function scrub(body: MarketingAdsResponse): MarketingAdsResponse {
   const secret = process.env.META_SYSTEM_USER_TOKEN?.trim() ?? '';
-  const serialized = JSON.stringify(body);
-  if (!serialized.includes('access_token') && !(secret && serialized.includes(secret))) return body;
-  return {
-    ...body,
-    creatives: body.creatives.map((creative) => ({
-      ...creative,
-      copy: creative.copy && secret && creative.copy.includes(secret) ? null : creative.copy,
-      image_url: null,
-      instagram_url: null,
-    })),
-  };
+  function clean(value: unknown): unknown {
+    if (typeof value === 'string') return /access_token|appsecret_proof|client_secret/i.test(value)
+      || secret && value.includes(secret) ? null : value;
+    if (Array.isArray(value)) return value.map(clean);
+    if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value)
+      .filter(([key]) => !/access_token|appsecret_proof|client_secret/i.test(key))
+      .map(([key, entry]) => [key, clean(entry)]));
+    return value;
+  }
+  return clean(body) as MarketingAdsResponse;
 }
 
 export async function GET(request: Request) {
@@ -176,10 +103,17 @@ export async function GET(request: Request) {
 
     let profile: { timezone: string | null; currency: string | null; name: string | null };
     try {
-      profile = await loadProfile(accountId, refresh);
+      const saved = await loadSavedReport<typeof profile>(accountId, 'profile');
+      profile = saved.value ?? { timezone: null, currency: null, name: null };
+      if (!saved.value) return json({
+        mode: 'live', location_id: location.id, connection: 'connected', ad_account_id: accountId,
+        currency: null, timezone: location.timezone, coverage: custom ?? { from: '', to: '' }, fetched_at: '', incomplete: true,
+        creatives: [], daily: [], aggregate: null, range_note: null, frequencies: null,
+        config_error: null, note: null, sync: saved.sync,
+      } satisfies MarketingAdsResponse);
     } catch (error) {
       if (error instanceof MetaGraphError) return json({ error: error.message }, 502);
-      profile = { timezone: null, currency: null, name: null };
+      throw error;
     }
 
     const aggregate = url.searchParams.get('aggregate') === '1';
@@ -188,18 +122,39 @@ export async function GET(request: Request) {
       ? custom
       : adDailyCoverage(profile.timezone ?? 'UTC', now);
     if ('error' in windowResult) return json({ error: windowResult.error }, 400);
-    const loaded = await loadRows(accountId, windowResult.from, windowResult.to, refresh, aggregate ? 'aggregate' : 'daily');
+    // Warm the hierarchy as the report loads, before a campaign is clicked.
+    // Older filters expand this same account-wide daily snapshot once.
+    const hierarchyWindow = adDailyCoverage(profile.timezone ?? 'UTC', now);
+    if ('error' in hierarchyWindow) return json({ error: hierarchyWindow.error }, 400);
+    const savedPromise = loadSavedReport<CachedAds>(accountId, aggregate ? 'ads-range' : 'ads-daily', { ...windowResult, refresh });
+    const hierarchyInput = {
+      from: windowResult.from < hierarchyWindow.from ? windowResult.from : hierarchyWindow.from,
+      to: windowResult.to > hierarchyWindow.to ? windowResult.to : hierarchyWindow.to,
+      refresh,
+    };
+    const [saved, hierarchy] = await Promise.all([
+      savedPromise,
+      aggregate ? loadSavedAdHierarchy(accountId, hierarchyInput)
+        : savedPromise.then((initial) => loadSavedAdHierarchy(accountId, hierarchyInput, initial)),
+    ]);
+    const loaded = saved.value ?? { rows: [], creatives: [], currency: null, incomplete: true };
+    const dataSync = !aggregate && !hasAdHierarchy(saved.value) ? hierarchy.sync : saved.sync;
+    const creativeSnapshot = saved.value
+      ? await loadSavedCreatives(accountId)
+      : null;
     return json(scrub({
+      creative_sync: creativeSnapshot?.sync,
+      hierarchy_version: !aggregate && hasAdHierarchy(saved.value) ? saved.value.hierarchy_version : undefined,
       mode: 'live',
       location_id: location.id,
       connection: 'connected',
       ad_account_id: accountId,
       currency: loaded.currency ?? profile.currency,
       timezone: profile.timezone,
-      coverage: { from: windowResult.from, to: windowResult.to },
-      fetched_at: loaded.fetched_at,
+      coverage: saved.coverage ?? windowResult,
+      fetched_at: saved.sync.last_success_at ?? '',
       incomplete: loaded.incomplete,
-      creatives: loaded.creatives,
+      creatives: creativeSnapshot?.value ?? [],
       daily: aggregate ? [] : loaded.rows,
       aggregate: aggregate ? loaded.rows : null,
       range_note: aggregate ? AD_RANGE_NOTE : null,
@@ -208,6 +163,10 @@ export async function GET(request: Request) {
         : null,
       config_error: null,
       note: null,
+      sync: creativeSnapshot && dataSync.state === 'ready' && creativeSnapshot.sync.state !== 'ready'
+        ? { ...dataSync, state: creativeSnapshot.sync.state === 'error' ? 'error' : 'refreshing',
+          message: creativeSnapshot.sync.state === 'error' ? 'Saved ad details could not be refreshed. Performance results are still available.' : 'Ad creative details are importing separately.' }
+        : dataSync,
     }));
   } catch (error) {
     if (error instanceof MarketingAuthError) return json({ error: error.message }, error.status);

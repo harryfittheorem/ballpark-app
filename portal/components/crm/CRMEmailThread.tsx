@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { GmailStatus } from "@/lib/crm/gmail-types";
+import type { GmailStatus, GmailMessage } from "@/lib/crm/gmail-types";
 
 export default function CRMEmailThread({ locationId, threadId, actorId, preview, onSettings }: {
   locationId: string; threadId: string; actorId: string; preview: boolean; onSettings: () => void;
@@ -11,7 +11,7 @@ export default function CRMEmailThread({ locationId, threadId, actorId, preview,
   const [busy, setBusy] = useState(false);
   const draftKey = `crm-email-draft:${preview}:${actorId}:${locationId}:${threadId}`;
   const attempts = useRef(new Map<string, string>());
-  const endpoint = `/api/crm/gmail?location_id=${encodeURIComponent(locationId)}${preview ? "&preview=1" : ""}`;
+  const endpoint = `/api/crm/gmail?location_id=${encodeURIComponent(locationId)}${preview ? "&preview=1" : ""}&conversation_id=${encodeURIComponent(threadId)}`;
   const load = useCallback(async () => {
     try {
       const response = await fetch(endpoint, { cache: "no-store", credentials: "include" });
@@ -44,6 +44,12 @@ export default function CRMEmailThread({ locationId, threadId, actorId, preview,
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Email was not confirmed. Check status before retrying.");
       setData(result);
+      const latestOutbound=(result.messages || []).filter((message: GmailMessage)=>message.thread_id===threadId && message.direction==='outbound').at(0);
+      if(!latestOutbound || latestOutbound.status!=='accepted'){
+        throw new Error(latestOutbound?.status==='rejected'
+          ? "Gmail rejected the email. Your draft is retained."
+          : "The email outcome is not confirmed. Your draft is retained. Do not resend; ask support to check the existing attempt.");
+      }
       setDrafts(d => ({ ...d, [threadId]: "" }));
       try { sessionStorage.removeItem(draftKey); } catch { /* In-memory draft was cleared after confirmed acceptance. */ }
       attempts.current.delete(fingerprint);

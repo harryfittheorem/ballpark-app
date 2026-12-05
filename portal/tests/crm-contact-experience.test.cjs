@@ -8,6 +8,7 @@ require.extensions['.ts'] = (m, f) => m._compile(ts.transpileModule(fs.readFileS
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
 }).outputText, f);
 const { localSQL, localExecute, localSnapshot, literal, fixtureLocation: L, fixtureTenant: T } = require('../lib/crm/local.ts');
+const { pilotRPC } = require('../lib/crm/pilot.ts');
 const actor = { userId: '90000000-0000-0000-0000-000000000001', role: 'owner', tenantId: T };
 const thread = '70000000-0000-0000-0000-000000000001';
 let seq = 0;
@@ -25,13 +26,13 @@ before(async () => {
     SELECT true;`);
   const current = await localSnapshot(L, actor);
   const phone = current.threads.find(t => t.id === thread).phone;
-  await localSQL(`SELECT crm_pilot_manage('${L}','configure',${literal({
+  await pilotRPC({...actor,preview:true},'crm_pilot_manage',{p_location:L,p_action:'configure',p_payload:{
     operator_id: actor.userId, staff_handset: '+15005550115',
     approved_numbers: [current.location.sender, phone, '+15005550115'],
     approval: 'Synthetic contact experience acceptance; no provider calls',
-  })});`, actor);
+  }});
   await localSQL(`UPDATE crm_locations SET dispatch_policy='{"start_hour":0,"end_hour":24,"daily_cap":100,"approval":"Synthetic fixture only"}' WHERE location_id='${L}'; SELECT true;`);
-  await localSQL(`SELECT crm_pilot_manage('${L}','start','{"confirm":"STAFF ONLY"}');`, actor);
+  await pilotRPC({...actor,preview:true},'crm_pilot_manage',{p_location:L,p_action:'start',p_payload:{confirm:'STAFF ONLY'}});
 });
 test('reviewed contact replies retain consent, guardian, timing and no-duplicate protections', async t => {
   await t.test('initial reply is retained, not attempted, without contact review', async () => {

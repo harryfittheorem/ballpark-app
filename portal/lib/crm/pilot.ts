@@ -2,19 +2,13 @@ import { assertUUID, literal, localSQL } from './local';
 import { connectionCredential } from './connections';
 import { sendPilotClaim, type PilotClaim } from './pilotTransport';
 import type { CRMContext } from './http';
+import { diagnosticCategory, diagnosticReference, recordSystemDiagnostic } from './diagnostics';
+import { internalChannelRPC } from './internal';
 
 export async function pilotRPC(ctx: CRMContext, name: string, args: Record<string, unknown>) {
-  if (ctx.preview) {
-    if (name === 'crm_pilot_status') return localSQL(
-      `SELECT crm_pilot_status('${assertUUID(String(args.p_location))}');`, ctx);
-    if (name === 'crm_pilot_manage') return localSQL(
-      `SELECT crm_pilot_manage('${assertUUID(String(args.p_location))}',${literal(args.p_action)}#>>'{}',${literal(args.p_payload)});`, ctx);
-    throw new Error('Unsupported pilot staff operation');
-  }
-  if (!ctx.client) throw new Error('Authenticated staff client required');
-  const { data, error } = await ctx.client.rpc(name, args);
-  if (error) throw new Error(error.message);
-  return data;
+  if(name==='crm_pilot_status')return internalChannelRPC(ctx,String(args.p_location),'status');
+  if(name==='crm_pilot_manage')return internalChannelRPC(ctx,String(args.p_location),'manage',{action:args.p_action,payload:args.p_payload});
+  throw new Error('Unsupported pilot staff operation');
 }
 
 /** Private worker store. Never pass a browser-controlled SQL/function name. */
@@ -38,6 +32,10 @@ async function workerRPC(preview: boolean, operation: 'prepare' | 'begin' | 'fin
 
 export async function drainPilotLocation(preview: boolean, location: string) {
   const loc = assertUUID(location);
+  const reference=diagnosticReference();
+  const log=(stage:'prepare'|'begin'|'finish',outcome:'started'|'succeeded'|'failed'|'unknown'|'blocked'|'accepted'|'rejected',evidenceId?:string,category:ReturnType<typeof diagnosticCategory>='none')=>
+    recordSystemDiagnostic(preview,loc,'worker',{channel:'twilio',action:evidenceId?'dispatch':'worker',stage,outcome,category,correlationId:reference,evidenceId});
+  try {
   // The encrypted per-location store replaces per-location environment edits.
   // Simulated profiles never use it accidentally: only an explicitly routed
   // connection and non-simulated claim may use real transport.
@@ -63,16 +61,20 @@ export async function drainPilotLocation(preview: boolean, location: string) {
     if (error || binding?.connection !== 'rehearsal' ||
         !/^CRM_TWILIO_[A-Z0-9_]+$/.test(binding.credential_ref || '') ||
         (!vaultToken && (!process.env[binding.credential_ref] || process.env.CRM_PROVIDER_REHEARSAL_ENABLED !== 'staff-only'))) {
+      await log('prepare','blocked',undefined,'configuration');
       return { processed: 0, evidence: 'provider pending', reason: 'Approved location credential is unavailable; queue retained' };
     }
   }
   const ids: string[] = await workerRPC(preview, 'prepare', loc) || [];
+  // One worker event per minute is enough for historical health; dispatch events remain per attempt.
+  if(ids.length || Math.floor(Date.now()/30000)%2===0) await log('prepare','succeeded');
   let processed = 0;
   for (const id of ids) {
     // A prepared action with no request started is safe to pick up after a
     // restart. An attempting/unknown action is never returned by begin twice.
     const claim = await workerRPC(preview, 'begin', loc, id) as (PilotClaim & { simulated: boolean }) | null;
     if (!claim) continue;
+    await log('begin','started',id);
     const realVaultClaim = vaultToken && claim.account_sid === vaultAccount && !claim.simulated;
     const result = realVaultClaim ? await sendPilotClaim(claim, { enabled: true,
       credential: ref => ref === 'CRM_TWILIO_VAULT' ? vaultToken : undefined })
@@ -86,7 +88,13 @@ export async function drainPilotLocation(preview: boolean, location: string) {
         credential: reference => process.env[reference],
       });
     await workerRPC(preview, 'finish', loc, id, result);
+    await log('finish',result.status==='unknown'?'unknown':result.status==='accepted'?'accepted':result.status==='blocked'?'blocked':'rejected',id,
+      result.status==='unknown'?'uncertain':result.status==='accepted'?'none':'provider');
     processed++;
   }
   return { processed, evidence: preview && !vaultToken ? 'simulated' : 'provider pending' };
+  } catch(error) {
+    await log('finish','failed',undefined,diagnosticCategory(error));
+    throw error;
+  }
 }

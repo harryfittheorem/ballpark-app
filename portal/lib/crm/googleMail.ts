@@ -171,7 +171,8 @@ export async function sendStaffReply(access: string, envelope: ReturnType<typeof
     const response = await request(endpoint + '/messages/send', { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(15000),
       headers: { Authorization: `Bearer ${access}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ threadId: envelope.thread_id, raw: envelope.raw }) });
-    if (!response.ok) return { status: response.status >= 400 && response.status < 500 ? 'rejected' : 'unknown', rfc_message_id: envelope.rfc_message_id };
+    if (!response.ok) return { status: response.status >= 400 && response.status < 500 ? 'rejected' : 'unknown',
+      authorization_required:[401,403].includes(response.status),rfc_message_id: envelope.rfc_message_id };
     const data = await boundedJSON(response,16000);
     if (data.threadId !== envelope.thread_id || typeof data.id !== 'string') throw new Error();
     return { status: 'accepted', id: opaque(data.id), rfc_message_id: envelope.rfc_message_id };

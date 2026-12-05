@@ -13,6 +13,7 @@ const {sealCredential,openCredential}=require('../lib/crm/credentialVault.ts');
 const {routeTwilioNumber,routingFingerprint,safeNumber}=require('../lib/crm/twilioAccount.ts');
 const {processProviderRequest,twilioSignature}=require('../lib/crm/provider.ts');
 const {drainPilotLocation}=require('../lib/crm/pilot.ts');
+const {pilotRPC}=require('../lib/crm/pilot.ts');
 const {localExecute}=require('../lib/crm/local.ts');
 const manager={preview:true,staging:true,userId:'90000000-0000-0000-0000-000000000010',role:'admin',tenantId:T,locations:[{id:L,name:'Frisco'}]};
 const staff={...manager,userId:'90000000-0000-0000-0000-000000000011',role:'coach'};
@@ -100,7 +101,7 @@ test('self-service connection, durable encryption, authorization and signed real
   assert.equal((await get()).saved_operator_id,staff.userId);
   assert.equal(result.actor_id,manager.userId);
   assert.equal(result.connection.callback_url,'https://portal.test/api/crm/provider?preview=1');
-  const p=await localSQL(`SELECT crm_pilot_status('${L}');`,staff);
+  const p=await pilotRPC(staff,'crm_pilot_status',{p_location:L});
   assert.equal(p.paused,true);assert.equal(p.active,false);assert.equal(p.operator_id,staff.userId);
   assert.equal(await localSQL('SELECT count(*) FROM crm_pilot_attempts;'),0);
  });
@@ -112,7 +113,7 @@ test('self-service connection, durable encryption, authorization and signed real
   assert.equal(routingFingerprint(refreshed.connection.numbers[0]),routingFingerprint(safeNumber(number(),account)));
   assert.equal(writes,beforeWrites);
   assert.equal(refreshed.saved_operator_id,staff.userId);
-  const pilot=await localSQL(`SELECT crm_pilot_status('${L}');`,staff);
+  const pilot=await pilotRPC(staff,'crm_pilot_status',{p_location:L});
   assert.equal(pilot.paused,true);assert.equal(pilot.active,false);
   assert.equal(await localSQL('SELECT count(*) FROM crm_pilot_attempts;'),0);
  });
@@ -128,7 +129,7 @@ test('self-service connection, durable encryption, authorization and signed real
   assert.equal((await get()).saved_operator_id,manager.userId);
   const restored=await bind(staff.userId,changed.connection.revision);
   assert.equal(restored.saved_operator_id,staff.userId);
-  const pilot=await localSQL(`SELECT crm_pilot_status('${L}');`,staff);
+  const pilot=await pilotRPC(staff,'crm_pilot_status',{p_location:L});
   assert.equal(pilot.paused,true);assert.equal(pilot.active,false);
   assert.equal(await localSQL('SELECT count(*) FROM crm_pilot_attempts;'),0);
  });
@@ -142,7 +143,7 @@ test('self-service connection, durable encryption, authorization and signed real
   assert.equal((await processProviderRequest(new Request(callback,{method:'POST',body:form}),true)).status,403);
  });
  await t.test('UI-approved binding reaches transport with encrypted credential and signed delivery receipt',async()=>{
-  await localSQL(`SELECT crm_pilot_manage('${L}','start','{"confirm":"STAFF ONLY"}');`,staff);
+  await pilotRPC(staff,'crm_pilot_manage',{p_location:L,p_action:'start',p_payload:{confirm:'STAFF ONLY'}});
   const thread='70000000-0000-0000-0000-000000000001';
   const snapshot=await localSQL(`SELECT crm_snapshot('${L}');`,staff);
   const current=snapshot.threads.find(t=>t.id===thread);

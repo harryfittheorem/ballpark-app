@@ -34,7 +34,13 @@ function getRoleDestination(accessToken: string, userMeta: Record<string, unknow
   return null as unknown as string;
 }
 
-export function LoginForm({ initialError }: { initialError?: string }) {
+/** Only the agent-connection consent page may be a post-login return path. */
+export function safeReturnPath(value: string | undefined): string | null {
+  if (!value || !value.startsWith("/oauth/authorize?") || value.includes("//") || value.includes("\\")) return null;
+  return value;
+}
+
+export function LoginForm({ initialError, next }: { initialError?: string; next?: string }) {
   const [error, setError] = useState<string | null>(initialError ?? null);
   const [loading, setLoading] = useState(false);
   const [entering, setEntering] = useState(false);
@@ -77,7 +83,7 @@ export function LoginForm({ initialError }: { initialError?: string }) {
     setEntering(true);
     // Full page navigate so the browser sends the newly-set cookies with the
     // next request — avoids the Next.js server-action cookie timing issue.
-    window.location.href = destination;
+    window.location.href = safeReturnPath(next) ?? destination;
   }
 
   const isParentError = error?.includes("Parents please");

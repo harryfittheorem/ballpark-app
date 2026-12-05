@@ -4,7 +4,11 @@ description: Confirm the Supabase target and explicitly link the CLI before remo
 ---
 
 ## Rule
-The user confirmed on 2026-11-20 that `ballpark-app` is development-only and serves no live customers. Earlier notes calling it production were inaccurate. It is shared by this app and its task forks, not an isolated database for each fork.
+Treat the Supabase target as shared with production unless current verification proves otherwise. On 2026-12-05, the preview configuration and the published portal's login scripts both referenced `exjcwvvglthnxerzpukw`. The older 2026-11-20 description of this target as development-only is no longer safe to rely on.
+
+**Why:** Development activation was paused after discovering that its migration would also change the database used by the published portal. The user then explicitly approved shared-database activation for the Meta reporting feature; this was not blanket approval for unrelated future changes.
+
+**How to apply:** Verify the target and obtain appropriately scoped approval before migrations or scheduler changes. Do not infer isolation from a development workflow or project name. Task forks can also share this target.
 
 **CLI query rule:** `supabase db query` defaults to the local target. Use `--linked` explicitly and put SQL after `--`, especially when a migration starts with a SQL comment.
 

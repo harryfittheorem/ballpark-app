@@ -8,6 +8,14 @@ export const SAMPLE_LABEL = 'Sample data, not provider-verified';
 export const DEFAULT_GRAPH_API_VERSION = 'v27.0';
 
 export type ReportingMode = 'sample' | 'live';
+export interface ReportSync {
+  state: 'importing' | 'refreshing' | 'ready' | 'error';
+  last_success_at: string | null;
+  next_refresh_at: string | null;
+  retry_at: string | null;
+  stale: boolean;
+  message: string | null;
+}
 export type LocationConnection = 'connected' | 'not_connected' | 'sample';
 export type EntityLevel = 'campaign' | 'adset' | 'ad';
 export type AdFormat = 'video' | 'image' | 'carousel';
@@ -70,6 +78,7 @@ export interface MarketingLocation {
 }
 
 export interface MarketingMetaResponse {
+  sync?: ReportSync;
   mode: ReportingMode;
   location_id: string | null;
   locations: MarketingLocation[];
@@ -111,6 +120,10 @@ export interface AdDailyPoint {
   date: string;
   id: string;
   name: string;
+  campaign_id?: string | null;
+  campaign_name?: string | null;
+  adset_id?: string | null;
+  adset_name?: string | null;
   spend_minor: number | null;
   impressions: number | null;
   inline_link_clicks: number | null;
@@ -119,8 +132,28 @@ export interface AdDailyPoint {
   frequency?: number | null;
 }
 
-/** Creative fields safe to send to the browser. Image URLs are not stored. */
+export interface SavedAdCreativeDetails {
+  version: 1;
+  primary_texts: string[];
+  headlines: string[];
+  descriptions: string[];
+  destination_urls: string[];
+  call_to_actions: string[];
+  images: string[];
+  carousel: Array<{
+    image_url: string | null;
+    headline: string | null;
+    description: string | null;
+    destination_url: string | null;
+    call_to_action: string | null;
+    video_id: string | null;
+  }>;
+  videos: Array<{ id: string; thumbnail_url: string | null }>;
+}
+
+/** Saved creative metadata. CDN image URLs can expire; media files are not mirrored. */
 export interface AdCreativeSummary {
+  details?: SavedAdCreativeDetails;
   id: string;
   name: string;
   status: string | null;
@@ -136,6 +169,10 @@ export interface AdCreativeSummary {
 }
 
 export interface MarketingAdsResponse {
+  creative_sync?: ReportSync;
+  /** Parent relationships are complete for every saved daily row. */
+  hierarchy_version?: number;
+  sync?: ReportSync;
   mode: ReportingMode;
   location_id: string | null;
   connection: LocationConnection;
@@ -183,6 +220,7 @@ export interface AudienceSegmentGroup {
 }
 
 export interface MarketingAudienceResponse {
+  sync?: ReportSync;
   mode: ReportingMode;
   location_id: string | null;
   connection: LocationConnection;

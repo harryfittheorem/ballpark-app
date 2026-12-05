@@ -14,9 +14,9 @@ const REASON_MESSAGES: Record<string, string> = {
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ reason?: string }>;
+  searchParams: Promise<{ reason?: string; next?: string }>;
 }) {
-  const { reason } = await searchParams;
+  const { reason, next } = await searchParams;
   const initialError = reason ? REASON_MESSAGES[reason] : undefined;
 
   return (
@@ -36,7 +36,7 @@ export default async function LoginPage({
           <br />
           Parents please use the mobile app.
         </p>
-        <LoginForm initialError={initialError} />
+        <LoginForm initialError={initialError} next={next} />
       </GlassPanel>
     </GlassPublicFrame>
   );

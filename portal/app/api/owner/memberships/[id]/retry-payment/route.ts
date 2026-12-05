@@ -12,6 +12,7 @@ import { type NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { readAppRole, readTenantId } from '@/lib/auth';
+import { AGENT_CEILING_HEADER, ceilingDenial } from '@/lib/agent/ceiling';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -63,6 +64,15 @@ async function stripePost(
   return { ok: res.ok, data };
 }
 
+async function stripeDelete(path: string, secretKey: string, stripeAccountId?: string | null) {
+  const headers: Record<string, string> = { Authorization: `Bearer ${secretKey}`, 'Stripe-Version': STRIPE_API_VERSION };
+  if (stripeAccountId) headers['Stripe-Account'] = stripeAccountId;
+  await fetch(`https://api.stripe.com/v1/${path}`, { method: 'DELETE', headers }).catch(() => undefined);
+}
+
+/** Raised when a delegated agent's owner-chosen payment limit refuses the amount. */
+class CeilingRefusal extends Error {}
+
 /**
  * Resolve the invoice to pay for a given subscription.
  * Priority: open → draft (finalize it) → create new (finalize it).
@@ -72,7 +82,14 @@ async function resolveInvoiceToPay(
   subId: string,
   secretKey: string,
   stripeAccountId: string | null,
+  ceiling: string | null = null,
 ): Promise<string> {
+  // Agent payment limit: checked against Stripe's own amount BEFORE any
+  // finalization or charge; refuses when the amount cannot be established.
+  const guard = (amount: unknown) => {
+    const refusal = ceilingDenial(ceiling, amount);
+    if (refusal) throw new CeilingRefusal(refusal);
+  };
   // 1. Look for an existing open invoice (ready to pay immediately)
   const { ok: openOk, data: openList } = await stripeGet(
     `invoices?subscription=${encodeURIComponent(subId)}&status=open&limit=1`,
@@ -80,10 +97,13 @@ async function resolveInvoiceToPay(
     stripeAccountId,
   );
   if (openOk) {
-    const openData = openList.data as Array<{ id: string }> | undefined;
+    const openData = openList.data as Array<{ id: string; amount_remaining?: number }> | undefined;
     if (openData && openData.length > 0) {
+      guard(openData[0].amount_remaining);
       return openData[0].id;
     }
+  } else {
+    guard(undefined);
   }
 
   // 2. Look for a draft invoice and finalize it
@@ -93,9 +113,10 @@ async function resolveInvoiceToPay(
     stripeAccountId,
   );
   if (draftOk) {
-    const draftData = draftList.data as Array<{ id: string }> | undefined;
+    const draftData = draftList.data as Array<{ id: string; amount_due?: number }> | undefined;
     if (draftData && draftData.length > 0) {
       const draftId = draftData[0].id;
+      guard(draftData[0].amount_due);
       const { ok: finalOk, data: finalData } = await stripePost(
         `invoices/${draftId}/finalize`,
         {},
@@ -142,6 +163,14 @@ async function resolveInvoiceToPay(
     throw new Error(`Failed to create invoice for sub ${subId}: ${msg}`);
   }
   const newId = createData.id as string;
+  if (ceiling !== null) {
+    const refusal = ceilingDenial(ceiling, createData.amount_due);
+    if (refusal) {
+      // Our own just-created draft: remove it rather than leave it to auto-advance.
+      await stripeDelete(`invoices/${newId}`, secretKey, stripeAccountId);
+      throw new CeilingRefusal(refusal);
+    }
+  }
 
   const { ok: finalOk2, data: finalData2 } = await stripePost(
     `invoices/${newId}/finalize`,
@@ -202,10 +231,12 @@ export async function POST(
 
   const stripeAccountId = (loc?.stripe_account_id as string | null) ?? null;
 
+  const ceiling = req.headers.get(AGENT_CEILING_HEADER);
   let invoiceId: string;
   try {
-    invoiceId = await resolveInvoiceToPay(subId, stripeKey, stripeAccountId);
+    invoiceId = await resolveInvoiceToPay(subId, stripeKey, stripeAccountId, ceiling);
   } catch (resolveErr) {
+    if (resolveErr instanceof CeilingRefusal) return err(403, resolveErr.message);
     const msg = resolveErr instanceof Error ? resolveErr.message : String(resolveErr);
     return err(502, msg);
   }
@@ -227,6 +258,12 @@ export async function POST(
       status: 'paid',
       message: `Invoice ${invoiceId} was already paid (no balance due).`,
     });
+  }
+
+  // Re-check the finalized amount immediately before charging.
+  if (ceiling !== null) {
+    const refusal = ceilingDenial(ceiling, checkOk ? checkData.amount_remaining : undefined);
+    if (refusal) return err(403, refusal);
   }
 
   const { ok: payOk, data: payData } = await stripePost(

@@ -46,7 +46,7 @@ const {
   seriesRequestUrl,
   recentDeliveryWindow,
 } = require('../lib/marketing/portfolio.ts');
-const { pickDisplayImage, classifyFormat, isFlexible, variationCount, adCopy, fetchAdCreatives, fetchAdImages } = require('../lib/marketing/meta/creatives.ts');
+const { pickDisplayImage, classifyFormat, isFlexible, variationCount, adCopy, fetchAdCreatives, fetchAdImages, presentCreative, safeAdDestination, collectImageHashes } = require('../lib/marketing/meta/creatives.ts');
 const { resolvePreviewAccess, safePreviewSrc, fetchAdPreview, previewAdFormat, previewAllowed } = require('../lib/marketing/meta/preview.ts');
 const { listVisibleAdAccounts } = require('../lib/marketing/meta/adAccounts.ts');
 const { fetchAudienceBreakdowns } = require('../lib/marketing/meta/insights.ts');
@@ -67,6 +67,55 @@ const fast = { minGapMs: 0, maxRetries: 0, timeoutMs: 1000, backoffMs: () => 0, 
 function jsonResponse(body, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 }
+
+test('saved creatives include text variants, links, all carousel images and video metadata', () => {
+  const creative = {
+    title: 'Direct headline', body: 'Direct text', call_to_action_type: 'SIGN_UP',
+    object_story_spec: { link_data: {
+      message: 'Primary text', name: 'Main headline', description: 'Main description',
+      link: 'https://example.com/book', call_to_action: { type: 'LEARN_MORE' },
+      child_attachments: [
+        { name: 'Card one', image_hash: 'hash-one', link: 'https://example.com/one' },
+        { name: 'Card two', image_hash: 'hash-two', description: 'Second card', video_id: '456' },
+      ],
+    } },
+    asset_feed_spec: {
+      bodies: [{ text: 'Alternative text' }], titles: [{ text: 'Alternative headline' }],
+      descriptions: [{ text: 'Alternative description' }],
+      images: [{ hash: 'hash-three' }], videos: [{ video_id: '789', thumbnail_hash: 'hash-four' }],
+      link_urls: [{ website_url: 'https://example.com/alternate' }], call_to_action_types: ['CONTACT_US'],
+    },
+  };
+  const ad = presentCreative({ id: '123', name: 'Training', creative }, {
+    'hash-one': 'https://images.example/one.jpg', 'hash-two': 'https://images.example/two.jpg',
+    'hash-three': 'https://images.example/three.jpg', 'hash-four': 'https://images.example/four.jpg',
+  });
+  assert.equal(ad.details.version, 1);
+  assert.deepEqual(collectImageHashes(creative), ['hash-one', 'hash-two', 'hash-three', 'hash-four']);
+  assert.ok(ad.details.primary_texts.includes('Primary text'));
+  assert.ok(ad.details.primary_texts.includes('Alternative text'));
+  assert.ok(ad.details.headlines.includes('Alternative headline'));
+  assert.ok(ad.details.descriptions.includes('Main description'));
+  assert.ok(ad.details.destination_urls.includes('https://example.com/book'));
+  assert.ok(ad.details.destination_urls.includes('https://example.com/alternate'));
+  assert.ok(ad.details.call_to_actions.includes('CONTACT_US'));
+  assert.equal(ad.details.carousel[1].image_url, 'https://images.example/two.jpg');
+  assert.equal(ad.details.videos.find(video => video.id === '789').thumbnail_url, 'https://images.example/four.jpg');
+  assert.equal(ad.details.videos.find(video => video.id === '456').thumbnail_url, 'https://images.example/two.jpg');
+});
+
+test('saved creative destinations reject credentials and missing fields remain explicitly empty', () => {
+  for (const value of [
+    'javascript:alert(1)', 'data:text/html,test', 'https://u:p@example.com/',
+    'https://example.com/?access_token=private', 'https://example.com/?access%5Ftoken=private',
+  ]) assert.equal(safeAdDestination(value), null);
+  assert.equal(safeAdDestination('https://example.com/?utm_source=facebook'), 'https://example.com/?utm_source=facebook');
+  const ad = presentCreative({ id: '123', name: 'Missing creative' });
+  assert.equal(ad.details.version, 1);
+  assert.deepEqual(ad.details.headlines, []);
+  assert.deepEqual(ad.details.carousel, []);
+  assert.deepEqual(ad.details.videos, []);
+});
 
 test('pagination that still has a next cursor is incomplete', async () => {
   const pages = [
@@ -886,15 +935,17 @@ test('ad creatives never call the deprecated ids query', () => {
   const creativeSource = fs.readFileSync(path.join(portalRoot, 'lib/marketing/meta/creatives.ts'), 'utf8');
   const insightSource = fs.readFileSync(path.join(portalRoot, 'lib/marketing/meta/insights.ts'), 'utf8');
   const routeSource = fs.readFileSync(path.join(portalRoot, 'app/api/owner/marketing/meta/ads/route.ts'), 'utf8');
-  for (const source of [creativeSource, insightSource, routeSource]) {
+  const workerSource = fs.readFileSync(path.join(portalRoot, 'lib/marketing/meta/syncWorker.ts'), 'utf8');
+  for (const source of [creativeSource, insightSource, routeSource, workerSource]) {
     assert.equal(source.includes('/?ids'), false);
     assert.equal(source.includes('?ids='), false);
     assert.equal(source.includes("searchParams.set('ids'"), false);
   }
   assert.equal(creativeSource.includes("field: 'ad.id'"), true);
   assert.equal(creativeSource.includes("field: 'effective_status'"), true);
-  assert.equal(routeSource.includes('fetchAdAggregate'), true);
-  assert.equal(routeSource.includes('incomplete: metrics.incomplete,'), true);
+  assert.equal(workerSource.includes('fetchAdAggregate'), true);
+  assert.equal(routeSource.includes('incomplete: loaded.incomplete,'), true);
+  assert.equal(routeSource.includes('loadSavedReport'), true);
   assert.equal(routeSource.includes('creatives.incomplete'), false);
   assert.equal(insightSource.includes("limit: '100'"), false);
   assert.equal(insightSource.includes("limit: '500'"), true);

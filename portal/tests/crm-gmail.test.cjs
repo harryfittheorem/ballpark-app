@@ -10,6 +10,7 @@ require.extensions['.ts']=(m,f)=>m._compile(ts.transpileModule(fs.readFileSync(f
 const {localSQL,fixtureLocation:L,fixtureTenant:T,literal}=require('../lib/crm/local.ts');
 const {gmailHandlers}=require('../lib/crm/gmail.ts');
 const {gmailScopes}=require('../lib/crm/googleMail.ts');
+const {pilotRPC}=require('../lib/crm/pilot.ts');
 const manager={preview:true,staging:true,userId:'90000000-0000-0000-0000-000000000010',role:'admin',tenantId:T,locations:[{id:L,name:'Frisco'}]};
 const staff={...manager,userId:'90000000-0000-0000-0000-000000000011',role:'coach'};
 const corporate={...manager,userId:'90000000-0000-0000-0000-000000000013',role:'coach'};
@@ -113,7 +114,7 @@ test('durable location Gmail lifecycle, provider doubles only; no real mailbox a
     SELECT l.location_id,'${staff.userId}','+15005550115',ARRAY[l.sender,t.phone,'+15005550115'],
       'Synthetic cross-channel cap fixture only','${manager.userId}' FROM crm_locations l
       JOIN crm_threads t ON t.location_id=l.location_id WHERE t.id='${thread}'; SELECT true;`);
-  await localSQL(`SELECT crm_pilot_manage('${L}','start','{"confirm":"STAFF ONLY"}');`,staff);
+  await pilotRPC(staff,'crm_pilot_manage',{p_location:L,p_action:'start',p_payload:{confirm:'STAFF ONLY'}});
   await localExecute(L,{kind:'dispatch',key:'gmail:cross-channel-dispatch',thread_id:thread},staff);
   const queued=await localSQL(`SELECT jsonb_build_object('status',status,'reason',reason,'attempted',attempted_at) FROM crm_outbox WHERE logical_key='gmail:cross-channel-cap';`);
   assert.equal(queued.status,'held');assert.match(queued.reason,/contact cap/);assert.equal(queued.attempted,null);
