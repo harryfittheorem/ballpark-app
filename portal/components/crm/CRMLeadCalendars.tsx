@@ -7,6 +7,7 @@ import type { CalendarAppointment, CalendarSnapshot, LeadCalendar } from "../../
 import "./crm-lead-calendars.css";
 import CRMAppointmentReschedule from "./CRMAppointmentReschedule";
 import CRMCalendarEditor from "./CRMCalendarEditor";
+import { EvaluationServiceSettings } from "./EvaluationServiceSettings";
 import {
   blankCalendar, calendarToForm, calendarDetailsErrors, calendarHoursErrors, calendarLinkErrors,
   calendarPayload, calendarDraftKey, readCalendarDraft, type CalendarForm,
@@ -171,6 +172,7 @@ export default function CRMLeadCalendars({ locationId, onOpenThread }: Props) {
         <div className="clc-stat"><strong>{calendars.filter(item => item.kind === "Assessment").length}</strong><span>assessments</span></div>
         <div className="clc-stat"><strong>{calendars.filter(item => item.kind === "Reassessment").length}</strong><span>reassessments</span></div>
       </section>
+      {snapshot?.manage && <EvaluationServiceSettings locationId={locationId} />}
       <div className="clc-toolbar">
         <label className="clc-search"><Search size={15} /><input className="clc-field" placeholder="Search calendars or hosts" aria-label="Search calendars" value={query} onChange={event => setQuery(event.target.value)} /></label>
         <select className="clc-field" aria-label="Filter appointment type" value={kindFilter} onChange={event => setKindFilter(event.target.value)}><option>All types</option><option>Assessment</option><option>Reassessment</option><option>Custom</option></select>

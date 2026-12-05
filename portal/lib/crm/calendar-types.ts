@@ -1,3 +1,5 @@
+import type { PublicBookingCopy } from "../labels";
+
 export type CalendarWindow = { start: string; end: string };
 export type LeadCalendar = {
   revision?: number;
@@ -21,4 +23,6 @@ export type CalendarSnapshot = {
 };
 export type PublicCalendar = Pick<LeadCalendar, 'name' | 'description' | 'kind' | 'timezone' | 'duration' | 'active'> & {
   location: string; slots: { starts_at: string; ends_at: string }[];
+  preset?: string;
+  copy?: PublicBookingCopy;
 };

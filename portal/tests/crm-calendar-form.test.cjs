@@ -21,6 +21,7 @@ const complete = () => ({
 });
 test('new calendar uses the configured timezone but assumes no booking policy', () => {
   const form = blankCalendar(snapshot.timezone);
+  assert.equal(form.active, false);
   assert.equal(form.timezone, snapshot.timezone);
   for (const key of ['before', 'after', 'notice', 'horizon']) assert.equal(form[key], '');
   assert.equal(calendarDetailsErrors(form, snapshot).timezone, undefined);
@@ -47,7 +48,7 @@ test('weekly windows reject backwards and overlapping times but allow adjacent w
   assert.match(calendarHoursErrors(form).availability, /end time/);
 });
 test('active calendars need hours while inactive calendars can remain fully closed', () => {
-  const form = complete(); form.weekly.forEach(d => { d.windows = []; });
+  const form = { ...complete(), active: true }; form.weekly.forEach(d => { d.windows = []; });
   assert.ok(calendarHoursErrors(form).availability);
   assert.equal(calendarHoursErrors({ ...form, active: false }).availability, undefined);
 });

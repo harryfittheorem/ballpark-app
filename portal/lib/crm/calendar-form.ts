@@ -9,7 +9,7 @@ export const makeCalendarSlug = (name: string) => name.toLowerCase().trim().norm
   .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 export function blankCalendar(timezone: string): CalendarForm {
   return {
-    id: "", slug: "", name: "", kind: "Assessment", mode: "Personal", active: true, description: "",
+    id: "", slug: "", name: "", kind: "Assessment", mode: "Personal", active: false, description: "",
     timezone, duration: "", before: "", after: "", notice: "", horizon: "", hosts: [], service_id: "",
     cage: "", weekly: CALENDAR_DAYS.map((_, day) => ({ day, windows: [] })), exceptions: [],
   };
