@@ -88,6 +88,116 @@
   margin-bottom: 16px;
 }
 .mkt-quality div { min-width: 120px; }
+.mkt-report-meta { margin-bottom: 16px; }
+.mkt-report-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 52px;
+  padding: 9px 12px;
+  border: 1px solid var(--mkt-line, var(--ui-border));
+  border-radius: 9px;
+  background: var(--ui-surface-1, rgba(255,255,255,.04));
+}
+.mkt-report-status-copy { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.mkt-report-status-copy > div { display: flex; align-items: baseline; flex-wrap: wrap; gap: 3px 11px; min-width: 0; }
+.mkt-report-status-copy strong { color: var(--ui-text); font-size: 13px; font-weight: 700; }
+.mkt-report-status-copy span:not(.mkt-report-status-mark) { color: var(--mkt-muted); font-size: 12px; }
+.mkt-report-status-mark { width: 8px; height: 8px; flex: 0 0 8px; border-radius: 50%; background: var(--ui-success); }
+.mkt-report-status.is-busy .mkt-report-status-mark { background: var(--ui-accent); }
+.mkt-report-status.is-warning .mkt-report-status-mark { background: var(--ui-warning); }
+.mkt-report-refresh, .mkt-report-copy {
+  min-height: 36px;
+  padding: 7px 11px;
+  border: 1px solid;
+  border-radius: 7px;
+  background: var(--ui-surface-2, var(--ui-surface-1));
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.mkt-report-refresh:disabled { opacity: .65; cursor: wait; }
+.mkt-report-refresh:focus-visible, .mkt-report-copy:focus-visible,
+.mkt-report-details summary:focus-visible, .mkt-report-details a:focus-visible {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: 2px;
+}
+.mkt-report-warnings {
+  margin-top: 8px;
+  padding: 8px 11px;
+  border-left: 2px solid var(--ui-warning);
+  color: var(--mkt-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.mkt-report-warnings p { margin: 0; }
+.mkt-report-details { border-bottom: 1px solid var(--mkt-line, var(--ui-border)); }
+.mkt-report-details summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 11px;
+  min-height: 38px;
+  cursor: pointer;
+  list-style: none;
+  color: var(--ui-text);
+  font-size: 12px;
+  font-weight: 700;
+}
+.mkt-report-details summary::-webkit-details-marker { display: none; }
+.mkt-report-details summary::before {
+  content: "+";
+  display: inline-grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  border: 1px solid var(--mkt-line, var(--ui-border));
+  border-radius: 4px;
+  color: var(--ui-accent);
+  font-size: 13px;
+}
+.mkt-report-details[open] summary::before { content: "−"; }
+.mkt-report-details-body { padding: 5px 0 13px 28px; }
+.mkt-report-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+  gap: 12px 17px;
+}
+.mkt-report-detail-grid > div {
+  display: grid;
+  align-content: start;
+  gap: 3px;
+  min-width: 0;
+  color: var(--mkt-muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.mkt-report-detail-grid strong, .mkt-report-utm strong { color: var(--ui-text); font-size: 11px; }
+.mkt-report-detail-grid a { width: max-content; color: var(--ui-accent); text-decoration: underline; }
+.mkt-report-policy { margin: 13px 0 0; color: var(--mkt-muted); font-size: 11px; line-height: 1.5; }
+.mkt-report-utm {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 9px 11px;
+  border: 1px solid var(--mkt-line, var(--ui-border));
+  border-radius: 8px;
+  background: var(--ui-surface-1, rgba(255,255,255,.04));
+  font-size: 12px;
+}
+.mkt-report-utm code {
+  display: block;
+  max-width: 760px;
+  margin-top: 4px;
+  color: var(--ui-text);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
 .mkt-trend {
   display: flex;
   align-items: flex-end;
@@ -233,6 +343,9 @@
   .mkt-filters input { width: 100%; min-height: 44px; }
   .mkt-kpis { grid-template-columns: 1fr; }
   .mkt-ad-grid { grid-template-columns: 1fr; }
+  .mkt-report-status { align-items: flex-start; }
+  .mkt-report-refresh, .mkt-report-copy, .mkt-report-details summary { min-height: 44px; }
+  .mkt-report-details-body { padding-left: 0; }
   .mkt-ad-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .mkt-entity-table thead { display: none; }
   .mkt-entity-table,

@@ -27,7 +27,6 @@ import {
   formatIsoDate,
   formatMinor,
   formatPercent,
-  formatSyncedAt,
   needsAdDailyFetch,
   needsSeriesFetch,
   resolveReportRange,
@@ -40,7 +39,8 @@ import { loadLocationReports, locationsToFetch, seriesRequestUrl } from '@/lib/m
 import { aggregateAdDaily, REACH_TOOLTIP, REACH_UNAVAILABLE, SHOW_REACH_FREQUENCY, slicesFromAdTotals, viewForRange, visibleAdSlices, type AdSortKey } from '@/lib/marketing/series';
 import { CRM_TRACKING_LABEL, SAMPLE_LABEL, type AdCreativeSummary, type DailyPoint, type EntityLevel, type EntityRow, type MarketingAdsResponse, type MarketingAudienceResponse, type MarketingMetaResponse } from '@/lib/marketing/types';
 import { AudiencePanel } from './AudiencePanel';
-import { DollarSign, Download, ExternalLink, Eye, Info, MousePointerClick, Radio, TrendingUp, Users } from 'lucide-react';
+import { ReportDetails } from './ReportDetails';
+import { DollarSign, Download, ExternalLink, Eye, MousePointerClick, Radio, TrendingUp, Users } from 'lucide-react';
 import { PortfolioSection } from './PortfolioSection';
 import './ads.css';
 
@@ -737,30 +737,17 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
         );
       })()}
 
-      {report?.mode === 'live' && report.connection === 'connected' && (
-        <OCard style={{ marginBottom: 16 }}>
-          <div role="status" aria-live="polite" style={{ fontSize: 13, color: brand.textMuted }}>
-            <strong style={{ color: brand.text }}>
-              {report.sync?.state === 'importing' ? 'Importing Facebook reporting history…'
-                : report.sync?.state === 'refreshing' ? 'Refreshing saved Facebook results…'
-                : report.sync?.state === 'error' ? 'Facebook sync delayed'
-                : 'Showing saved Facebook results'}
-            </strong>
-            <div>
-              {report.sync?.last_success_at
-                ? `Last successful sync: ${formatSyncedAt(report.sync.last_success_at, report.timezone)}`
-                : 'Waiting for the first successful import. This is not zero performance.'}
-              {report.sync?.stale && report.sync.last_success_at ? ' · Results may be out of date.' : ''}
-            </div>
-            {report.sync?.next_refresh_at && (
-              <div>Next automatic refresh eligible: {formatSyncedAt(report.sync.next_refresh_at, report.timezone)}</div>
-            )}
-            {report.sync?.message && <div>{report.sync.message}</div>}
-            <div>Visits and date filters use stored results. Refresh requests are combined and have a five-minute cooldown.</div>
-            {ads?.sync?.state === 'importing' && <div>Ad details are still importing.</div>}
-            {ads?.sync?.message && <div>{ads.sync.message}</div>}
-          </div>
-        </OCard>
+      {report && (
+        <ReportDetails
+          report={report}
+          ads={ads}
+          adAccountSettingsPath={adAccountSettingsPath}
+          loading={loading}
+          partial={!('error' in resolved) && resolved.partial}
+          utmCopied={utmCopied}
+          onRefresh={() => setRefresh((value) => value + 1)}
+          onCopyUtm={copyUtm}
+        />
       )}
 
       {error && (
@@ -776,55 +763,6 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
 
       {report && (!report.sync || report.sync.last_success_at) && (
         <>
-          <div className="mkt-quality" style={{ fontSize: 12, color: brand.textMuted }}>
-            <div>
-              <strong style={{ color: brand.text }}>Account</strong>
-              <div>{report.ad_account_label}</div>
-              {report.connection !== 'not_connected' && report.mode !== 'sample' && (
-                <Link href={adAccountSettingsPath} style={{ color: brand.gold, textDecoration: 'underline' }}>
-                  Manage ad account
-                </Link>
-              )}
-            </div>
-            <div><strong style={{ color: brand.text }}>Currency</strong><div>{report.currency ?? 'unavailable'}</div></div>
-            <div><strong style={{ color: brand.text }}>Timezone</strong><div>{report.timezone ?? 'unavailable'}</div></div>
-            <div><strong style={{ color: brand.text }}>Attribution</strong><div>{report.attribution_label}</div></div>
-            <div><strong style={{ color: brand.text }}>Last complete day</strong><div>{formatIsoDate(report.last_complete_date)}</div></div>
-            <div><strong style={{ color: brand.text }}>Incomplete</strong><div>{report.incomplete ? 'Yes' : 'No'}</div></div>
-            {report.graph_version && <div><strong style={{ color: brand.text }}>Graph</strong><div>{report.graph_version}</div></div>}
-          </div>
-          {report.mode === 'live' && report.connection === 'connected' && (
-            <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', marginBottom: 12, fontSize: 12, color: brand.textMuted }}>
-              <span>{formatSyncedAt(report.fetched_at, report.timezone)}</span>
-              <button type="button" onClick={() => setRefresh((value) => value + 1)} style={{ ...controlStyle, cursor: 'pointer', minHeight: 36 }}>Refresh</button>
-              <span>Meta can restate the last 3 days.</span>
-            </div>
-          )}
-          {(() => {
-            const notices = [
-              report.config_error ? 'Ad account mapping is not configured correctly.' : null,
-              report.incomplete ? 'This response is incomplete. A results cursor was still open, so totals can be short.' : null,
-              !('error' in resolved) && resolved.partial ? 'partial, today still updating' : null,
-              report.timezone_note,
-              report.mode === 'sample' ? null : report.note,
-            ].filter((line): line is string => Boolean(line));
-            if (notices.length === 0) return null;
-            return (
-              <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start', padding: '10px 14px', background: brand.surfaceAlt, border: `1px solid ${brand.border}`, borderRadius: 8, marginBottom: 16, fontSize: 12, color: brand.textMuted }}>
-                <Info size={14} color={brand.info} style={{ flexShrink: 0, marginTop: 2 }} />
-                <div>{notices.map((line) => <div key={line}>{line}</div>)}</div>
-              </div>
-            );
-          })()}
-
-          <div className="mkt-utm">
-            <div>
-              <strong style={{ color: brand.text }}>UTM template</strong>
-              <code>{UTM_TEMPLATE}</code>
-            </div>
-            <button type="button" onClick={copyUtm} style={{ ...controlStyle, cursor: 'pointer', minHeight: 36 }}>{utmCopied ? 'Copied' : 'Copy'}</button>
-          </div>
-
           {managerView === 'overview' && showPortfolio && (
             <PortfolioSection
               locations={report.locations}
