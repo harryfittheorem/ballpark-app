@@ -3,6 +3,7 @@ import { getRequestAuth } from "@/lib/supabase/requestAuth";
 import { readAppRole, type AppRole } from "@/lib/auth";
 import { PortalShell } from "@/components/PortalShell";
 import { navigationEnabledForRole } from "@/lib/navigationFlags";
+import { calendarHubEnabled } from "@/lib/calendar/flags";
 
 export default async function AdminLayout({
   children,
@@ -29,7 +30,7 @@ export default async function AdminLayout({
   }
 
   return (
-    <PortalShell role={role === "owner" ? "owner" : "admin"} email={user.email ?? null} enableGroupedNavigation={navigationEnabledForRole(role)}>
+    <PortalShell role={role === "owner" ? "owner" : "admin"} email={user.email ?? null} enableGroupedNavigation={navigationEnabledForRole(role)} calendarHub={calendarHubEnabled()}>
       <div className="mx-auto max-w-5xl px-6 py-8">{children}</div>
     </PortalShell>
   );

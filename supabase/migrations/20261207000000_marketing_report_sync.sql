@@ -1,6 +1,8 @@
 -- Durable, service-only Meta snapshots and a leased queue. No provider calls
 -- or production credentials are embedded in this migration.
-create table public.marketing_report_snapshots (
+-- Re-runnable. Tables, the queue index, and the control row are created only
+-- when missing. Functions are replaced with this same definition.
+create table if not exists public.marketing_report_snapshots (
   cache_key text primary key,
   account_id text not null check (account_id ~ '^act_[0-9]+$'),
   kind text not null check (kind in ('profile','series','ads-daily','ads-range','children-ad','children-adset','audience','creatives')),
@@ -23,10 +25,10 @@ create table public.marketing_report_snapshots (
 alter table public.marketing_report_snapshots enable row level security;
 revoke all on public.marketing_report_snapshots from public, anon, authenticated;
 grant all on public.marketing_report_snapshots to service_role;
-create index marketing_report_queue on public.marketing_report_snapshots (next_attempt_at)
+create index if not exists marketing_report_queue on public.marketing_report_snapshots (next_attempt_at)
   where state in ('queued','error','running');
 
-create function public.request_marketing_report(
+create or replace function public.request_marketing_report(
   p_key text, p_account text, p_kind text, p_from date default null,
   p_to date default null, p_parent text default null, p_refresh boolean default false
 ) returns public.marketing_report_snapshots
@@ -58,16 +60,16 @@ begin
   return r;
 end $$;
 
-create table public.marketing_sync_control (
+create table if not exists public.marketing_sync_control (
   id boolean primary key default true check (id),
   pause_until timestamptz not null default now()
 );
-insert into public.marketing_sync_control(id) values(true);
+insert into public.marketing_sync_control(id) values(true) on conflict (id) do nothing;
 alter table public.marketing_sync_control enable row level security;
 revoke all on public.marketing_sync_control from public,anon,authenticated;
 grant all on public.marketing_sync_control to service_role;
 
-create function public.pause_marketing_sync(p_seconds integer)
+create or replace function public.pause_marketing_sync(p_seconds integer)
 returns void language sql security definer set search_path=public as $$
   update marketing_sync_control set pause_until=greatest(pause_until,
     now()+make_interval(secs=>greatest(60,least(p_seconds,86400)))) where id=true;
@@ -75,7 +77,7 @@ $$;
 
 -- Serialize worker claims across instances, including account-profile and
 -- creative requests. A crashed worker's lease expires and can be reclaimed.
-create function public.claim_marketing_report()
+create or replace function public.claim_marketing_report()
 returns setof public.marketing_report_snapshots
 language plpgsql security definer set search_path=public as $$
 declare k text;
@@ -96,7 +98,7 @@ begin
     where cache_key=k returning *;
 end $$;
 
-create function public.finish_marketing_report(p_key text,p_lease uuid,p_payload jsonb,p_error text default null)
+create or replace function public.finish_marketing_report(p_key text,p_lease uuid,p_payload jsonb,p_error text default null)
 returns boolean language plpgsql security definer set search_path=public as $$
 begin
   if p_error is null then
@@ -117,7 +119,7 @@ end $$;
 -- Refresh recently viewed reports hourly, reconcile older daily rows nightly,
 -- and leave inactive accounts alone. The worker remains an authenticated
 -- scheduled HTTP request, not an unreliable in-process background promise.
-create function public.queue_due_marketing_reports()
+create or replace function public.queue_due_marketing_reports()
 returns integer language plpgsql security definer set search_path=public as $$
 declare n integer;
 begin

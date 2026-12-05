@@ -3,13 +3,6 @@
 # Runs automatically after every task merge. Idempotent + non-interactive.
 set -e
 
-# Reconcile the already-running private staging schema before restarting web
-# workflows. Never initialize/reset/reseed staging or use a Supabase target here.
-if [ -f generated-artifacts/crm-staging/ready ] && [ -S /tmp/crm-staging-pg/.s.PGSQL.15439 ]; then
-  echo "[post-merge] upgrading existing private staging calendar schema"
-  CRM_REHEARSAL_PROFILE=staging python scripts/crm-preview.py upgrade-calendars
-fi
-
 echo "[post-merge] npm install --legacy-peer-deps"
 npm install --legacy-peer-deps --no-audit --no-fund
 

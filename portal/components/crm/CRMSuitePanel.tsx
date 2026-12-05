@@ -604,7 +604,7 @@ export default function CRMSuitePanel({ view, locationId, actorId, grantedLocati
       }}
       onTest={threadId => activeWorkflow ? send("workflow_simulate", { id: activeWorkflow.id, thread_id: threadId }) : Promise.resolve(false)}
     /> : <p role="alert">The location workflow navigation is unavailable.</p>}
-    <p className="cg-notice">Staging · {state.location.name} · Data and actions remain location-scoped. No provider connection or automation was activated by this integration.</p>
+    <p className="cg-notice">Stage changes save to this location.</p>
   </section>;
 
   return <section className="clubhouse-suite" aria-label={`${title} workspace`}>

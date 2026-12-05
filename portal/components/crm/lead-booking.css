@@ -78,6 +78,7 @@
 .lb-form-grid input:hover:not(:focus) { border-color:var(--ui-line-gold-strong); }
 .lb-form-grid input::placeholder { color:var(--ui-text-3);opacity:.75; }
 .lb-form-grid input:focus,.lb-zone select:focus { outline:none;border-color:var(--lb-gold);box-shadow:0 0 0 3px rgb(var(--ui-gold-rgb) / .2); }
+.lb-honeypot { position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden; }
 .lb-form-footer { display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:16px;padding-top:14px;border-top:1px solid var(--ui-line); }
 .lb-form-footer>span { max-width:390px;color:var(--lb-muted);font-size:10px;line-height:1.5; }
 .lb-btn { display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:43px;padding:0 16px;border:1px solid var(--ui-line-gold-strong);border-radius:9px;background:var(--ui-glass);color:var(--lb-cream);font-size:12px;font-weight:650;white-space:nowrap;transition:border-color var(--ui-dur-fast) var(--ui-ease),color var(--ui-dur-fast) var(--ui-ease),background var(--ui-dur-fast) var(--ui-ease),box-shadow var(--ui-dur-base) var(--ui-ease),transform var(--ui-dur-instant) var(--ui-ease); }

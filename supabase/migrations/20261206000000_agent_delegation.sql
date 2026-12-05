@@ -10,6 +10,10 @@
 -- Tokens and codes are stored only as SHA-256 hashes. All tables are read and
 -- written by the portal server (service role) after it has verified the
 -- caller, so RLS is enabled with no client policies.
+--
+-- Re-runnable. Every table and index is created only when missing. Enabling
+-- row level security and revoking client access can run again without
+-- changing that end state. There are no policies to recreate.
 
 -- OAuth clients (dynamic client registration, RFC 7591). Public clients only;
 -- client identity is the registered name plus exact redirect URIs.

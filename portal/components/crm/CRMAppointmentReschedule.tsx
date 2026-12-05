@@ -2,8 +2,8 @@
 import { useRef, useState } from "react";
 import type { CalendarAppointment, CalendarSnapshot, PublicCalendar } from "@/lib/crm/calendar-types";
 
-export default function CRMAppointmentReschedule({ appointment, snapshot, locationId, onSaved }: {
-  appointment: CalendarAppointment; snapshot: CalendarSnapshot; locationId: string; onSaved: (snapshot: CalendarSnapshot) => void;
+export default function CRMAppointmentReschedule({ appointment, snapshot, locationId, onSaved, live = false }: {
+  appointment: CalendarAppointment; snapshot: CalendarSnapshot; locationId: string; live?: boolean; onSaved: (snapshot: CalendarSnapshot) => void;
 }) {
   const [open, setOpen] = useState(false), [date, setDate] = useState(""), [start, setStart] = useState("");
   const [slots, setSlots] = useState<PublicCalendar["slots"]>([]);
@@ -25,7 +25,7 @@ export default function CRMAppointmentReschedule({ appointment, snapshot, locati
     setBusy(true); setError("");
     if (receipt.current.start !== start) receipt.current = { start, key: crypto.randomUUID() };
     try {
-      const response = await fetch(`/api/crm/calendars?preview=1&location_id=${locationId}`, {
+      const response = await fetch(`/api/crm/calendars?${new URLSearchParams({ ...(live ? {} : { preview: '1' }), location_id: locationId })}`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ command: { kind: "reschedule", id: appointment.id, starts_at: start, key: receipt.current.key } }),
       });

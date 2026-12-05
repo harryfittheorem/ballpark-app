@@ -64,7 +64,7 @@ def upgrade_diagnostics():
     if Path(sql("SELECT current_setting('data_directory');").strip()).resolve() != DATA.resolve():
         raise RuntimeError('Diagnostic target does not match the private rehearsal profile')
     if sql("SELECT to_regclass('public.crm_channel_diagnostics') IS NOT NULL;").strip() == 'f':
-        sql((ROOT/'supabase/migrations/20261205000000_crm_channel_diagnostics.sql').read_text())
+        sql((ROOT/'supabase/migrations/20261204235959_crm_channel_diagnostics.sql').read_text())
     if sql("SELECT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='crm_google_oauth_states' AND column_name='correlation_id');").strip() == 'f':
         sql((ROOT/'supabase/migrations/20261205000001_crm_channel_oauth_correlation.sql').read_text())
     print('Private diagnostic storage ready; no provider or fixture data changed.')
@@ -140,7 +140,7 @@ def start():
         ('20261128000000_crm_contact_experience.sql', "to_regprocedure('public.crm_contact_experience_version()')"),
         ('20261129000000_crm_contacts_lists.sql', "to_regprocedure('public.crm_contacts_snapshot(uuid)')"),
         ('20261129000001_crm_contact_smart_lists.sql', "to_regprocedure('public.crm_contacts_smart_lists_version()')"),
-        ('20261205000000_crm_channel_diagnostics.sql', "to_regclass('public.crm_channel_diagnostics')"),
+        ('20261204235959_crm_channel_diagnostics.sql', "to_regclass('public.crm_channel_diagnostics')"),
         ('20261205000001_crm_channel_oauth_correlation.sql', "(SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='crm_google_oauth_states' AND column_name='correlation_id')"),
     ]:
         if marker is None or sql(f"SELECT {marker} IS NOT NULL;").strip() == 'f':

@@ -97,7 +97,7 @@ export default function CRMCalendarEditor({ form, snapshot, busy, error, onPatch
     <div className="ccp-shell-head">
       <div><button className="ccp-back" onClick={saved ? onExit : exit} disabled={busy}><ArrowLeft size={15} /> All calendars</button>
         <div className="ccp-eyebrow">LEAD CALENDARS</div><h1 className="ccp-title" ref={title} tabIndex={-1}>{saved ? "Calendar saved" : form.id ? "Edit calendar" : "Create a calendar"}</h1>
-        <p className="ccp-subtitle">{saved ? "Your changes are saved to the staging calendar service." : "Choose the visit, set your hours, and review before sharing."}</p></div>
+        <p className="ccp-subtitle">{saved ? "Your changes are saved." : "Choose the visit, set your hours, and review before sharing. New calendars start inactive."}</p></div>
       {!saved && <button className="ccp-btn" onClick={() => setDialog("exit")} disabled={busy}>Save or exit</button>}
     </div>
     {error && <div className="ccp-alert" role="alert">{error}</div>}

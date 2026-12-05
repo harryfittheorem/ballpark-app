@@ -1,6 +1,8 @@
 BEGIN;
 -- Private, sanitized operational metadata only. No customer-readable policy.
-CREATE TABLE public.crm_channel_diagnostics (
+-- Re-runnable. Tables and indexes are created only when missing, and the
+-- functions are replaced with this same definition. End state is unchanged.
+CREATE TABLE IF NOT EXISTS public.crm_channel_diagnostics (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
  created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
  tenant_id uuid NOT NULL,
@@ -16,14 +18,14 @@ CREATE TABLE public.crm_channel_diagnostics (
  evidence_id uuid,
  CHECK ((actor_id IS NOT NULL AND system_identity IS NULL) OR (actor_id IS NULL AND system_identity IS NOT NULL))
 );
-CREATE INDEX crm_channel_diagnostics_scope ON public.crm_channel_diagnostics(tenant_id,location_id,created_at DESC,id);
-CREATE INDEX crm_channel_diagnostics_correlation ON public.crm_channel_diagnostics(correlation_id,created_at);
-CREATE INDEX crm_channel_diagnostics_retention ON public.crm_channel_diagnostics(created_at);
+CREATE INDEX IF NOT EXISTS crm_channel_diagnostics_scope ON public.crm_channel_diagnostics(tenant_id,location_id,created_at DESC,id);
+CREATE INDEX IF NOT EXISTS crm_channel_diagnostics_correlation ON public.crm_channel_diagnostics(correlation_id,created_at);
+CREATE INDEX IF NOT EXISTS crm_channel_diagnostics_retention ON public.crm_channel_diagnostics(created_at);
 ALTER TABLE public.crm_channel_diagnostics ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.crm_channel_diagnostics FROM PUBLIC,anon,authenticated;
 GRANT SELECT,INSERT,DELETE ON public.crm_channel_diagnostics TO service_role;
 -- Called only by the private writer/worker. Per-location hard cap plus 90-day TTL.
-CREATE FUNCTION public.crm_channel_diagnostics_cleanup() RETURNS void
+CREATE OR REPLACE FUNCTION public.crm_channel_diagnostics_cleanup() RETURNS void
 LANGUAGE sql SECURITY DEFINER SET search_path=public,pg_temp AS $$
  DELETE FROM crm_channel_diagnostics WHERE created_at < now()-interval '90 days';
  DELETE FROM crm_channel_diagnostics WHERE id IN (
@@ -35,7 +37,7 @@ LANGUAGE sql SECURITY DEFINER SET search_path=public,pg_temp AS $$
 $$;
 REVOKE ALL ON FUNCTION public.crm_channel_diagnostics_cleanup() FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.crm_channel_diagnostics_cleanup() TO service_role;
-CREATE TABLE public.crm_channel_connection_leases (
+CREATE TABLE IF NOT EXISTS public.crm_channel_connection_leases (
  location_id uuid PRIMARY KEY,
  lease_id uuid NOT NULL,
  expires_at timestamptz NOT NULL
@@ -43,7 +45,7 @@ CREATE TABLE public.crm_channel_connection_leases (
 ALTER TABLE public.crm_channel_connection_leases ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.crm_channel_connection_leases FROM PUBLIC,anon,authenticated;
 GRANT ALL ON public.crm_channel_connection_leases TO service_role;
-CREATE FUNCTION public.crm_channel_connection_lease(p_location uuid,p_lease uuid,p_release boolean DEFAULT false) RETURNS boolean
+CREATE OR REPLACE FUNCTION public.crm_channel_connection_lease(p_location uuid,p_lease uuid,p_release boolean DEFAULT false) RETURNS boolean
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,pg_temp AS $$
 BEGIN
  IF p_release THEN
@@ -62,7 +64,7 @@ GRANT EXECUTE ON FUNCTION public.crm_channel_connection_lease(uuid,uuid,boolean)
 REVOKE ALL ON FUNCTION public.crm_connection_setup(uuid,jsonb,jsonb),
  public.crm_pilot_manage(uuid,text,jsonb),public.crm_pilot_status(uuid)
  FROM PUBLIC,anon,authenticated;
-CREATE FUNCTION public.crm_channel_internal(p_tenant uuid,p_actor uuid,p_role text,p_location uuid,p_operation text,p_args jsonb DEFAULT '{}')
+CREATE OR REPLACE FUNCTION public.crm_channel_internal(p_tenant uuid,p_actor uuid,p_role text,p_location uuid,p_operation text,p_args jsonb DEFAULT '{}')
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,pg_temp AS $$
 BEGIN
  IF p_role NOT IN ('owner','admin','coach') OR NOT EXISTS(

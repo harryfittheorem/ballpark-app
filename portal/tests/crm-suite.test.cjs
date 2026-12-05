@@ -9,7 +9,6 @@ const {localSQL,literal}=require('../lib/crm/local.ts');
 const {suiteHandlers,suiteRPC}=require('../lib/crm/suite.ts');
 const {metaSignatureValid,approvedMetaFields,ingestEvent,metaWebhook}=require('../lib/crm/ingress.ts');
 const {runAssistant}=require('../lib/crm/engine.ts');
-const {stagingLogin,stagingContext,stagingLogout}=require('../lib/crm/staging.ts');
 const {syntheticInbound,localSigner}=require('../lib/crm/provider.ts');
 const L='20000000-0000-0000-0000-000000000001',L2='20000000-0000-0000-0000-000000000002',T='10000000-0000-0000-0000-000000000001';
 const staff={preview:true,userId:'90000000-0000-0000-0000-000000000011',role:'coach',tenantId:T,locations:[{id:L,name:'Synthetic Frisco'}]};
@@ -35,15 +34,9 @@ test('CRM suite seven-phase isolated acceptance',async t=>{
   const c2=await suiteRPC(corp,L);assert.equal(c2.capabilities.corporate,true);assert.deepEqual(c2.opportunities,[]);assert.deepEqual(c2.reports,[]);
   await assert.rejects(()=>localSQL(`SELECT crm_snapshot('${L}');`,corp),/not authorized/);
  });
- await t.test('staff password sign-in, invalid credentials and logout against private sessions',async()=>{
-  const access=JSON.parse(fs.readFileSync('generated-artifacts/crm-acceptance/staging-access.json'));
-  const credentials=access.accounts.find(a=>a.email==='frontdesk@frisco.staging.test');
-  const login=await stagingLogin(new Request('http://fixture/api/crm/staging-auth',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(credentials)}));
-  assert.equal(login.status,200);const cookie=login.headers.get('set-cookie').split(';')[0];
-  const req=new Request('http://fixture/api/crm?preview=1',{headers:{cookie}});
-  const ctx=await stagingContext(req);assert.equal(ctx.role,'coach');assert.equal(ctx.locations.length,1);assert.equal(ctx.locations[0].id,L);
-  const bad=await stagingLogin(new Request('http://fixture/api/crm/staging-auth',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email:credentials.email,password:'incorrect-fixture-only'})}));assert.equal(bad.status,401);
-  await stagingLogout(req);assert.equal(await stagingContext(req),null);
+ await t.test('separate staff staging login is not part of the live calendar',()=>{
+  assert.equal(fs.existsSync(require('node:path').join(__dirname,'../lib/crm/staging.ts')),false);
+  assert.equal(fs.existsSync(require('node:path').join(__dirname,'../app/crm-staging/page.tsx')),false);
  });
  await t.test('manual intake persists, replays once and shared phone never merges guardians',async()=>{
   const command={kind:'intake',key:`${ns}:intake`,...inquiry('Guardian A','a')};

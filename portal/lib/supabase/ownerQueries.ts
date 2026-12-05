@@ -1352,7 +1352,17 @@ export type ScheduleBooking = {
   occurrenceNumber?: number;
   isCampBooking?: boolean;
   id: string;
+  /** Contact name. The person who booked, not a separate athlete title. */
   kidName: string;
+  attending?: string | null;
+  contactPhone?: string | null;
+  contactEmail?: string | null;
+  conversationHref?: string | null;
+  contactHref?: string | null;
+  isLead?: boolean;
+  calendarId?: string | null;
+  calendarName?: string | null;
+  leadAppointmentId?: string | null;
   coachName: string;
   scheduledStart: string;
   scheduledEnd: string;
