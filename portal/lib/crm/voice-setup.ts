@@ -1,0 +1,85 @@
+import { voiceBody, voiceReply, voiceStaff } from "./voice-http";
+import { voiceRPC, voiceError } from "./voice-store";
+import { connectionCredential, applicationOrigin } from "./connections";
+import { sealCredential, vaultReady } from "./credentialVault";
+import { CallingError } from "./calling";
+import type { CRMContext } from "./http";
+import { checkRateLimit } from "../rateLimit";
+
+async function admin(ctx:CRMContext,location:string,action:string,data:object={}) {
+  return voiceRPC(ctx.preview,"crm_voice_admin",{p_tenant:ctx.tenantId,p_actor:ctx.userId,p_role:ctx.role,
+    p_location:location,p_action:action,p_data:data});
+}
+export async function voiceSetupHandler(request:Request) {
+  let started=false;let ctx:CRMContext|undefined;let location="";
+  const resources:Record<string,string>={};
+  try {
+    location=new URL(request.url).searchParams.get("location_id")||"";
+    ctx=await voiceStaff(request,location);
+    const state=await voiceRPC(ctx,"crm_voice_snapshot",{p_location:location,p_thread:null});
+    if(request.method==="GET")return voiceReply({setup:state.voice.setup});
+    if(!state.voice.setup.manager)throw new CallingError("A location manager must approve voice setup.",403);
+    const body=await voiceBody(request);
+    if(!checkRateLimit(`crm-voice-setup:${ctx.userId}`,4,60000).allowed)throw new CallingError("Refresh setup status before trying again.",429);
+    if(body.action==="disable") {
+      await admin(ctx,location,"disable");
+      return voiceReply({setup:(await voiceRPC(ctx,"crm_voice_snapshot",{p_location:location,p_thread:null})).voice.setup});
+    }
+    if(body.action!=="enable"||body.confirm!==true)throw new CallingError("Explicit provider provisioning approval is required.",400);
+    if(!await vaultReady(ctx.preview))throw new CallingError("Protected credential storage is not ready. Existing calling is unchanged.",409);
+    if(!Number.isSafeInteger(body.retention_days)||body.retention_days<1||body.retention_days>30||
+      typeof body.disclosure!=="string"||body.disclosure.trim().length<20||body.disclosure.length>700||
+      typeof body.policy_version!=="string"||!body.policy_version||body.policy_version.length>80)
+      throw new CallingError("Provide the approved disclosure, policy version and 1–30 day retention.",400);
+    const credential=await connectionCredential(location,ctx.tenantId,ctx.preview,true);
+    const verifyApplication=async(sid:string)=>{
+      if(!/^AP[a-f0-9]{32}$/i.test(sid||""))throw new CallingError("Existing voice application is unavailable.",409);
+      const response=await fetch(`https://api.twilio.com/2010-04-01/Accounts/${credential.account}/Applications/${sid}.json`,{
+        redirect:"error",signal:AbortSignal.timeout(12000),
+        headers:{Authorization:`Basic ${Buffer.from(`${credential.account}:${credential.token}`).toString("base64")}`}});
+      if(!response.ok)throw new CallingError("Existing voice application could not be verified. No routing was changed.",409);
+      const app=await response.json();const url=new URL(app.voice_url);
+      if(app.sid!==sid||app.account_sid!==credential.account||url.protocol!=="https:"||url.username||url.password||
+        url.origin!==applicationOrigin(request)||url.pathname!=="/api/crm/calls/media"||
+        (url.searchParams.get("preview")==="1")!==ctx!.preview)
+        throw new CallingError("Existing voice application address does not match this portal. No routing was changed.",409);
+      return url.origin;
+    };
+    const cfg=await admin(ctx,location,"begin");started=cfg.state==="preparing";
+    if(started) {
+      const root=`https://api.twilio.com/2010-04-01/Accounts/${credential.account}`;
+      const provider=async(path:string,payload:URLSearchParams)=>{
+        const response=await fetch(root+path,{method:"POST",redirect:"error",signal:AbortSignal.timeout(12000),
+          headers:{Authorization:`Basic ${Buffer.from(`${credential.account}:${credential.token}`).toString("base64")}`,
+            "Content-Type":"application/x-www-form-urlencoded"},body:payload});
+        if(!response.ok)throw new Error("Provisioning not confirmed");
+        return response.json();
+      };
+      const callback=new URL("/api/crm/calls/media",applicationOrigin(request));
+      if(ctx.preview)callback.searchParams.set("preview","1");
+      if(callback.protocol!=="https:")throw new CallingError("Voice setup requires the portal HTTPS address.",409);
+      const app=cfg.application_sid?{sid:cfg.application_sid}:await provider("/Applications.json",
+        new URLSearchParams({FriendlyName:`Clubhouse supervised calls ${location}`,VoiceUrl:callback.toString(),VoiceMethod:"POST"}));
+      if(!/^AP[a-f0-9]{32}$/i.test(app.sid))throw new Error("Application not confirmed");
+      resources.application_sid=app.sid;
+      resources.media_origin=await verifyApplication(app.sid);
+      if(cfg.key_sid&&cfg.encrypted_credentials) {
+        resources.key_sid=cfg.key_sid;resources.encrypted_credentials=cfg.encrypted_credentials;
+      } else {
+        const key=await provider("/Keys.json",new URLSearchParams({FriendlyName:`Clubhouse browser ${location}`}));
+        if(!/^SK[a-f0-9]{32}$/i.test(key.sid)||typeof key.secret!=="string")throw new Error("Key not confirmed");
+        resources.key_sid=key.sid;
+        resources.encrypted_credentials=await sealCredential(JSON.stringify({secret:key.secret}),
+          `crm:voice:${ctx.tenantId}:${location}`,ctx.preview);
+      }
+      await admin(ctx,location,"finish",{state:"ready",...resources});
+    } else await admin(ctx,location,"verify_origin",{media_origin:await verifyApplication(cfg.application_sid)});
+    await admin(ctx,location,"policy",{speech_approved:body.speech_approved===true,recording_approved:body.recording_approved===true,
+      real_context_approved:body.real_context_approved===true,retention_days:body.retention_days,
+      disclosure:body.disclosure.trim(),policy_version:body.policy_version});
+    return voiceReply({setup:(await voiceRPC(ctx,"crm_voice_snapshot",{p_location:location,p_thread:null})).voice.setup});
+  } catch(error) {
+    if(started&&ctx)try {await admin(ctx,location,"finish",{state:"unknown",...resources});}catch{/* Never retry provisioning. */}
+    const e=voiceError(error);return voiceReply({error:e.message,code:e.code},e.status);
+  }
+}

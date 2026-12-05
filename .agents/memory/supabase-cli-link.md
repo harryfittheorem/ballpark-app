@@ -10,6 +10,20 @@ Treat the Supabase target as shared with production unless current verification 
 
 **How to apply:** Verify the target and obtain appropriately scoped approval before migrations or scheduler changes. Do not infer isolation from a development workflow or project name. Task forks can also share this target.
 
+## Approval-blocked schema prototypes
+
+Keep unapproved schema additions outside the shared migration directory, even
+when they have not been run manually.
+
+**Why:** The project's post-merge setup automatically pushes every migration in
+that directory to the linked target. Merely staging a future migration there
+would cross the shared-database approval boundary after merge.
+
+**How to apply:** Develop and verify isolated rehearsal SQL through the private
+local-socket fixture loader. Promote it to a shared migration only after the
+specific shared-schema change is approved and compatibility is checked. Do not
+run the entire post-merge script as a local-only smoke test.
+
 **CLI query rule:** `supabase db query` defaults to the local target. Use `--linked` explicitly and put SQL after `--`, especially when a migration starts with a SQL comment.
 
 **Why:** the CLI otherwise treats leading SQL comments as command flags, and a configured project link alone does not select remote query execution.

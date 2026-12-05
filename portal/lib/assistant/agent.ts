@@ -110,13 +110,13 @@ function systemPrompt(ctx: AssistantContext, knowledge: { question: string; answ
 type Block = { type: string; id?: string; name?: string; input?: unknown; text?: string };
 type Message = { role: 'user' | 'assistant'; content: string | unknown[] };
 
-async function callModel(system: string, messages: Message[], tools: unknown[]): Promise<{ content: Block[]; stop_reason: string }> {
+async function callModel(system: string, messages: Message[], tools: unknown[], options?:{signal?:AbortSignal;maxTokens?:number}): Promise<{ content: Block[]; stop_reason: string }> {
   const { key, model, workspace } = config();
   if (!key) throw new AssistantUnavailableError('The assistant is not configured yet. Search and jump still work.');
   const response = await fetch(API, {
-    method: 'POST', redirect: 'error', signal: AbortSignal.timeout(45_000),
+    method: 'POST', redirect: 'error', signal: options?.signal ? AbortSignal.any([AbortSignal.timeout(45_000),options.signal]) : AbortSignal.timeout(45_000),
     headers: { 'Content-Type': 'application/json', 'anthropic-version': '2023-06-01', 'x-api-key': key, ...(workspace ? { 'anthropic-workspace-id': workspace } : {}) },
-    body: JSON.stringify({ model, max_tokens: 2000, system, messages, tools }),
+    body: JSON.stringify({ model, max_tokens: options?.maxTokens || 2000, system, messages, tools }),
   });
   if (!response.ok) {
     console.error('[assistant] model request failed with status', response.status);
@@ -124,6 +124,10 @@ async function callModel(system: string, messages: Message[], tools: unknown[]):
   }
   return response.json();
 }
+
+/** Shared Anthropic request transport. Bound callers must independently check
+ * consent, processing approval and current session authority before every use. */
+export const requestAssistantModel = callModel;
 
 export async function askAssistant(ctx: AssistantContext, question: string, history: AskTurn[] = []): Promise<AskResult> {
   const tools = toolsFor(ctx);

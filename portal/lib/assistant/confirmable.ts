@@ -4,6 +4,7 @@
  * is refused. Each endpoint runs its own sign-in and permission checks.
  */
 const ROUTES: { method: 'POST' | 'PATCH'; pattern: RegExp }[] = [
+  { method: 'POST', pattern: /^\/api\/crm\/calls\/confirm$/ },
   { method: 'POST', pattern: /^\/api\/bookings\/cancel$/ },
   { method: 'POST', pattern: /^\/api\/bookings\/attendance$/ },
   { method: 'POST', pattern: /^\/api\/owner\/bookings\/(create|series)$/ },

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
 import { Plus, Search, RefreshCw, SlidersHorizontal } from "lucide-react";
 import CRMExperienceDialog from "./CRMExperienceDialog";
 import ContactAdvancedFilters from "./ContactAdvancedFilters";
@@ -21,6 +21,7 @@ type Props = {
   intake: ReactNode; detail: ReactNode; feedback: ReactNode;
   onOpenThread: (id: string) => void; onEditOpportunity: (id: string) => void;
   onCreated?: () => void;
+  CallControl: ComponentType<{ threadId: string; contactName: string; phone: string }>;
 };
 const unique = (items: string[]) => [...new Set(items.filter(Boolean))].sort();
 const profileOf = (c: CRMContact): ContactProfile => ({ name: c.name, email: c.email, note: c.note, owner: c.owner, source: c.source });
@@ -34,6 +35,7 @@ export default function CRMContactsExperience(props: Props) {
   const [error, setError] = useState(""), [notice, setNotice] = useState("");
   const [loading, setLoading] = useState(true), [saving, setSaving] = useState(false);
   const [selectedId, setSelectedId] = useState(""), [draft, setDraft] = useState<ContactProfile | null>(null);
+  const [callSelection, setCallSelection] = useState({ contactId: "", threadId: "" });
   const [profileVersion, setProfileVersion] = useState(0);
   const [addOpen, setAddOpen] = useState(false), [opportunityOpen, setOpportunityOpen] = useState(false);
   const [intakeMode, setIntakeMode] = useState(false), [creationId, setCreationId] = useState("");
@@ -85,6 +87,9 @@ export default function CRMContactsExperience(props: Props) {
   const now = Date.parse(snapshot?.generated_at || "") || 0;
   const visible = useMemo(() => filterContacts(contacts, filters, now), [contacts, filters, now]);
   const selected = contacts.find(c => c.id === selectedId);
+  const callThread = selected?.opportunities.length === 1 ? selected.opportunities[0].thread_id
+    : selected?.id === callSelection.contactId && selected.opportunities.some(o => o.thread_id === callSelection.threadId)
+      ? callSelection.threadId : "";
   const selectedList = lists.find(l => l.id === activeList);
   const modified = selectedList && JSON.stringify(selectedList.filters) !== JSON.stringify(filters);
   const busy = saving || props.busy;
@@ -164,7 +169,18 @@ export default function CRMContactsExperience(props: Props) {
     </tbody></table>{!loading && !visible.length && <div className="ghc-empty"><strong>{error && !snapshot ? "Contacts unavailable" : "No matching contacts"}</strong><p>{filters.segment === "review" ? "No contacts currently need status review." : "Try another search or clear the filters. Missing membership evidence is shown under Needs review."}</p><button className="ghc-btn" onClick={() => { setFilters({ ...EMPTY_FILTERS }); setActiveList(""); }}>Clear filters</button></div>}</div>
     <p className="ghc-banner">Private lists belong to your login; managers may share lists within this location. Status counts are households and may overlap. Unknown membership evidence stays under Needs review. Dates use UTC; last activity is the latest recorded conversation event or email, not attendance. Tags do not change consent or activate workflows.</p>
     {selected && draft && <CRMExperienceDialog label="Contact details" drawer busy={busy} onClose={requestClose}>
-      <header className="ghc-drawer-head"><div><div className="ghc-eyebrow">CONTACT PROFILE</div><h2>{selected.name}</h2></div></header>{feedback}
+      <header className="ghc-drawer-head"><div><div className="ghc-eyebrow">CONTACT PROFILE</div><h2>{selected.name}</h2><p>{selected.phone || "Phone not recorded"}</p>
+        {selected.opportunities.length ? <div className="cc-contact-calls">
+          {selected.opportunities.length > 1 && <label className="ghc-field">Conversation
+            <select value={callThread} onChange={e => setCallSelection({ contactId: selected.id, threadId: e.target.value })}>
+              <option value="">Choose a conversation</option>
+              {selected.opportunities.map(o => <option key={o.thread_id} value={o.thread_id}>{o.athlete} · {o.stage}</option>)}
+            </select>
+          </label>}
+          {callThread && <props.CallControl key={callThread} threadId={callThread} contactName={selected.name} phone={selected.phone}/>}
+        </div>
+          : <p className="cc-no-thread">No verified conversation is linked to this contact. Open Inbox and select the conversation manually; calls are never matched by name or phone.</p>}
+      </div></header>{feedback}
       <div className="ghc-contact-tabs"><button className="ghc-btn" aria-pressed={contactTab === "overview"} onClick={() => setContactTab("overview")}>Overview</button><button className="ghc-btn" aria-pressed={contactTab === "tags"} onClick={() => setContactTab("tags")}>Tags</button></div>
       {contactTab === "overview" && <form onSubmit={async e => { e.preventDefault(); if (await command({ kind: "contact_save", contact_id: selected.id, version: profileVersion, data: draft })) { setNotice("Contact profile saved. Messaging identity and consent are unchanged."); close(); } }}>
         <fieldset disabled={busy} style={{ border: 0, padding: 0, margin: 0 }}><div className="ghc-detail-grid">

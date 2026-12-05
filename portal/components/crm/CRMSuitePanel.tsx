@@ -11,6 +11,7 @@ import CRMTestMailbox from "./CRMTestMailbox";
 import CRMPipelineExperience from "./CRMPipelineExperience";
 import CRMWorkflowExperience from "./CRMWorkflowExperience";
 import CRMContactsExperience from "./CRMContactsExperience";
+import { CRMContactCalling } from "./CRMContactCalling";
 
 type GrantedLocation = { id: string; name: string };
 type Props = { view: SuiteView; locationId: string; actorId: string; grantedLocations?: GrantedLocation[]; preview: boolean; state: CRMState; onOpenThread: (id: string) => void; onRefresh: () => void; experience?: "pipeline" | "workflows" | "contacts"; onOpenLocationWorkflow?: () => void; portal?: boolean };
@@ -556,7 +557,7 @@ export default function CRMSuitePanel({ view, locationId, actorId, grantedLocati
       refreshToken={snapshot.generated_at} privateAccess={corporatePrivate} busy={busy}
       onCreated={() => { void reload(); onRefresh(); }}
       intake={intakeForm} detail={stageForm} feedback={<>{fmtError}{notice && <p className="cg-notice" role="status">{notice}</p>}</>}
-      onOpenThread={onOpenThread} onEditOpportunity={id => {
+      onOpenThread={onOpenThread} CallControl={CRMContactCalling} onEditOpportunity={id => {
         const item = opportunities.find(o => o.thread_id === id);
         if (!item) return;
         setSelectedOpportunityId(item.id); setVal("move_stage", item.stage); setVal("move_reason", "");

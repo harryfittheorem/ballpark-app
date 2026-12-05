@@ -15,6 +15,7 @@ import { ActionScopeError, proposeAction, type ActionProposal } from './actions'
 
 import { day, frontDesk, id, obj, roles, str, ToolInputError, type AssistantTool } from './toolKit';
 import { ACTION_TOOLS } from './actionTools';
+import { CALL_TOOLS, callScopedTool, type CallAssistantContext, type CallAssistantTool } from './callTools';
 
 /** Owner pages read with the service client, always filtered to the verified tenant. */
 function ownerClient(): SupabaseClient { return createServiceClient(); }
@@ -369,14 +370,23 @@ export const ASSISTANT_TOOLS: AssistantTool[] = [
   ...ACTION_TOOLS,
 ];
 
-export function toolsFor(ctx: AssistantContext): AssistantTool[] {
+export function toolsFor(ctx: AssistantContext): AssistantTool[];
+export function toolsFor(ctx: CallAssistantContext): CallAssistantTool[];
+export function toolsFor(ctx: AssistantContext | CallAssistantContext): AssistantTool[] | CallAssistantTool[] {
+  if (isCallContext(ctx)) return CALL_TOOLS;
   return ASSISTANT_TOOLS.filter(tool => tool.allowed(ctx));
 }
 
 export type ToolResult = { ok: true; data: unknown; proposal?: ActionProposal } | { ok: false; error: string };
+function isCallContext(ctx:AssistantContext|CallAssistantContext):ctx is CallAssistantContext {
+  return 'kind' in ctx && ctx.kind==='supervised_call';
+}
 
 /** The single entry point for running a tool, from the portal agent or the MCP endpoint. */
-export async function callTool(ctx: AssistantContext, name: string, args: unknown): Promise<ToolResult> {
+export async function callTool(ctx: AssistantContext, name: string, args: unknown): Promise<ToolResult>;
+export async function callTool(ctx: CallAssistantContext, name: string, args: unknown): Promise<Awaited<ReturnType<typeof callScopedTool>>>;
+export async function callTool(ctx: AssistantContext | CallAssistantContext, name: string, args: unknown): Promise<ToolResult> {
+  if (isCallContext(ctx)) return callScopedTool(ctx,name,args);
   const tool = toolsFor(ctx).find(item => item.name === name);
   if (!tool) return { ok: false, error: `Tool "${name}" is not available to your account.` };
   const input = args && typeof args === 'object' && !Array.isArray(args) ? args as Record<string, unknown> : {};

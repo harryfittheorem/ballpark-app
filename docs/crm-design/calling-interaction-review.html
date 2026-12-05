@@ -1,0 +1,865 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23327b5d'/%3E%3Ctext x='10' y='23' fill='white' font-size='22'%3EC%3C/text%3E%3C/svg%3E">
+<title>Clubhouse · Calling interaction review (proposed)</title>
+<style>
+  :root {
+    --canvas:#f4f6f2; --surface:#fff; --surface-2:#f7f8f5; --surface-3:#edf1ec;
+    --ink:#25332f; --muted:#66736d; --muted-2:#89928c; --line:#dce3dd;
+    --green:#327b5d; --green-deep:#245d46; --mint:#e6f1e9; --gold:#b8873d;
+    --gold-pale:#fbf3e4; --red:#a94e47; --red-pale:#faedeb; --blue:#527b83;
+    --blue-pale:#edf4f4; --shadow:0 12px 32px rgba(40,61,51,.075);
+    --radius:14px; --font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    --mono: ui-monospace, "SFMono-Regular", Consolas, monospace;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;background:var(--canvas);color:var(--ink);font:14px/1.5 var(--font)}
+  button,input,select{font:inherit}
+  button{cursor:pointer}
+  button:disabled{cursor:not-allowed;opacity:.48}
+  :focus-visible{outline:3px solid #7fae95;outline-offset:2px}
+  .app{max-width:1540px;margin:0 auto;min-height:100dvh}
+  .topbar{height:64px;display:flex;align-items:center;justify-content:space-between;padding:0 30px;background:var(--surface);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:10}
+  .brand{display:flex;align-items:center;gap:11px;font-weight:780;letter-spacing:.01em}
+  .brand-mark{width:32px;height:32px;display:grid;place-items:center;background:var(--green);color:white;border-radius:9px;font-size:15px;font-weight:850}
+  .brand small{display:block;color:var(--muted);font-size:10px;font-weight:600;letter-spacing:.06em}
+  .top-meta{display:flex;gap:10px;align-items:center;color:var(--muted);font-size:11px}
+  .proposal{border:1px solid #e8d6b6;background:var(--gold-pale);color:#7b5a24;border-radius:999px;padding:5px 10px;font-size:10px;font-weight:800;letter-spacing:.06em;text-transform:uppercase}
+  .layout{display:grid;grid-template-columns:224px minmax(0,1fr);min-height:calc(100dvh - 64px)}
+  .rail{background:#f0f3ef;border-right:1px solid var(--line);padding:22px 13px}
+  .rail-label{padding:0 10px;color:var(--muted-2);font-size:9px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;margin:0 0 9px}
+  .rail a{display:flex;align-items:center;gap:10px;padding:10px;border-radius:8px;color:var(--muted);font-size:12px;text-decoration:none;margin-bottom:3px}
+  .rail a:hover,.rail a.current{background:var(--mint);color:var(--green-deep);font-weight:700}
+  .rail-icon{width:18px;text-align:center;font-size:12px}
+  .rail-note{margin:25px 8px 0;padding:13px 12px;border:1px solid var(--line);border-radius:10px;background:rgba(255,255,255,.62);font-size:10px;color:var(--muted);line-height:1.55}
+  main{min-width:0;padding:25px clamp(16px,3vw,42px) 56px}
+  .heading{display:flex;align-items:flex-start;justify-content:space-between;gap:20px;margin-bottom:19px}
+  .eyebrow{font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);font-weight:800}
+  h1{font-size:27px;letter-spacing:-.035em;line-height:1.14;margin:5px 0 7px}
+  .heading p{margin:0;color:var(--muted);font-size:12px;max-width:680px}
+  .sim-badge{flex:none;border:1px solid #d3e3d8;background:#edf5ef;color:var(--green-deep);padding:7px 10px;border-radius:8px;font-size:10px;font-weight:750}
+  .banner{display:flex;gap:11px;align-items:flex-start;padding:12px 14px;margin:0 0 17px;background:var(--gold-pale);border:1px solid #ead9ba;border-radius:10px;color:#66512e;font-size:11px}
+  .banner strong{display:block;color:#624a20;margin-bottom:2px}
+  .banner-mark{width:20px;height:20px;border-radius:50%;display:grid;place-items:center;background:#f0dfc1;color:#70531e;font-weight:900;flex:none}
+  .pinned{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px;align-items:center;background:var(--surface);border:1px solid var(--line);border-left:4px solid var(--green);border-radius:11px;padding:13px 16px;margin-bottom:19px;box-shadow:0 3px 12px rgba(36,68,51,.025)}
+  .pinned-title{font-size:12px;font-weight:780}
+  .pinned-sub{font-size:10px;color:var(--muted);margin-top:3px}
+  .call-identity{display:flex;align-items:center;gap:8px;color:var(--green-deep);font-size:10px;font-weight:750;white-space:nowrap}
+  .live-dot{width:7px;height:7px;background:var(--green);border-radius:50%;box-shadow:0 0 0 3px var(--mint)}
+  .switch-context{border:1px solid var(--line);background:var(--surface);color:var(--muted);padding:7px 9px;border-radius:7px;font-size:10px;margin-top:7px}
+  .section{margin:0 0 18px;scroll-margin-top:83px}
+  .section-head{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin-bottom:9px}
+  h2{font-size:15px;letter-spacing:-.015em;margin:0;font-weight:780}
+  .section-head p{font-size:10px;color:var(--muted);margin:3px 0 0}
+  .card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);box-shadow:0 3px 12px rgba(36,68,51,.025)}
+  .call-console{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(255px,.8fr);overflow:hidden}
+  .console-main{padding:18px 19px;border-right:1px solid var(--line)}
+  .console-side{padding:17px;background:var(--surface-2)}
+  .subhead{font-size:10px;text-transform:uppercase;letter-spacing:.1em;color:var(--muted);font-weight:800;margin:0 0 10px}
+  .step-row{display:flex;flex-wrap:wrap;gap:7px;margin-bottom:15px}
+  .step{border:1px solid var(--line);background:white;color:var(--muted);border-radius:7px;padding:7px 10px;font-size:10px}
+  .step[aria-pressed="true"]{border-color:#8ab59a;background:var(--mint);color:var(--green-deep);font-weight:750}
+  .status-line{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 12px;border-radius:9px;background:var(--surface-3);margin-bottom:14px}
+  .status-title{font-weight:760;font-size:12px}
+  .status-detail{font-size:10px;color:var(--muted);margin-top:2px}
+  .status-pill{flex:none;border-radius:999px;padding:5px 9px;background:#e5eee8;color:var(--green-deep);font-size:9px;font-weight:800}
+  .status-pill.warn{background:var(--gold-pale);color:#785821}
+  .status-pill.danger{background:var(--red-pale);color:var(--red)}
+  .form-row{display:flex;align-items:flex-start;gap:9px;margin:11px 0;font-size:11px}
+  .form-row input{accent-color:var(--green);margin:2px 0 0}
+  .form-row strong{display:block;font-size:11px}
+  .form-row small{display:block;color:var(--muted);font-size:9px;margin-top:2px}
+  .consent-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin:8px 0 15px}
+  .consent{border:1px solid var(--line);background:var(--surface-2);border-radius:9px;padding:10px}
+  .consent label{display:flex;align-items:flex-start;gap:7px;font-size:10px;font-weight:740}
+  .consent input{accent-color:var(--green);margin:2px 0 0}
+  .consent p{margin:5px 0 0 20px;color:var(--muted);font-size:9px;line-height:1.4}
+  .method-list{display:grid;gap:8px}
+  .method{position:relative;padding:11px 12px;border:1px solid var(--line);border-radius:10px;background:white}
+  .method.selected{border-color:#8ab59a;background:#f7fbf8;box-shadow:inset 0 0 0 1px #c6dfcf}
+  .method-top{display:flex;align-items:center;gap:8px}
+  .method input{accent-color:var(--green)}
+  .method-title{font-size:11px;font-weight:780}
+  .method-desc{font-size:9px;color:var(--muted);margin:4px 0 0 25px}
+  .method-tag{margin-left:auto;font-size:8px;border-radius:999px;background:var(--surface-3);color:var(--muted);padding:4px 7px;font-weight:700}
+  .agent-box{border:1px solid var(--line);border-radius:10px;background:white;padding:12px;margin:12px 0}
+  .agent-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+  .agent-name{font-size:11px;font-weight:780}
+  .agent-state{font-size:9px;color:var(--muted)}
+  .default-switch{display:flex;gap:6px;margin-top:10px}
+  .default-switch button{flex:1;min-height:37px;padding:7px;border:1px solid var(--line);background:white;border-radius:7px;color:var(--muted);font-size:9px;text-align:left}
+  .default-switch button.active{border-color:#8ab59a;background:var(--mint);color:var(--green-deep);font-weight:760}
+  .default-switch button strong{display:block;font-size:10px;margin-bottom:2px}
+  .btn{min-height:38px;border:1px solid var(--line);background:white;color:var(--ink);padding:8px 12px;border-radius:8px;font-size:10px;font-weight:720;transition:transform .15s,background .15s}
+  .btn:hover:not(:disabled){background:var(--surface-2);transform:translateY(-1px)}
+  .btn.primary{background:var(--green);border-color:var(--green);color:white}
+  .btn.primary:hover:not(:disabled){background:var(--green-deep)}
+  .btn.subtle{background:var(--surface-2)}
+  .btn.danger{color:var(--red);border-color:#e8c8c4;background:#fffafa}
+  .btn-row{display:flex;flex-wrap:wrap;gap:7px;margin-top:12px}
+  .call-explain{font-size:9px;color:var(--muted);line-height:1.55;margin:12px 0 0}
+  .mini-panel{padding:11px 12px;border:1px solid var(--line);background:white;border-radius:9px;margin-bottom:10px}
+  .mini-panel h3{font-size:10px;margin:0 0 5px}
+  .mini-panel p{font-size:9px;color:var(--muted);margin:0;line-height:1.5}
+  .readiness{display:flex;gap:8px;align-items:flex-start;color:#715524;background:var(--gold-pale);border:1px solid #ead9ba;border-radius:8px;padding:9px;font-size:9px;line-height:1.45;margin-top:8px}
+  .readiness-mark{font-weight:900;font-size:12px}
+  .columns{display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,.83fr);gap:14px}
+  .inner-card{padding:16px}
+  .inner-card h3{font-size:12px;margin:0 0 4px}
+  .muted{font-size:10px;color:var(--muted);margin:0 0 12px}
+  .privacy-note{display:flex;gap:8px;border:1px solid #d9e6df;background:#f1f7f3;color:#3d6550;padding:10px;border-radius:8px;font-size:9px;line-height:1.45;margin:10px 0}
+  .draft{width:100%;min-height:73px;resize:vertical;border:1px solid var(--line);border-radius:8px;padding:10px;background:var(--surface-2);color:var(--ink);font:11px/1.5 var(--font)}
+  .suggestion-list{display:grid;gap:6px;margin:11px 0}
+  .suggestion{border:1px solid var(--line);border-radius:8px;padding:9px 10px;background:white;text-align:left;color:var(--ink);font-size:10px}
+  .suggestion:hover{border-color:#a8c8b2;background:#f7fbf8}
+  .suggestion small{display:block;color:var(--muted);font-size:8px;margin-bottom:3px}
+  .private-label{display:inline-flex;border-radius:999px;padding:4px 7px;background:var(--blue-pale);color:#416b73;font-size:8px;font-weight:800;letter-spacing:.04em;text-transform:uppercase}
+  .public-box{border:1px solid #e1d8c6;background:#fcfaf5;border-radius:10px;padding:12px;margin-top:13px}
+  .public-box h4{font-size:10px;margin:0 0 5px}
+  .public-box p{font-size:9px;line-height:1.5;color:var(--muted);margin:0 0 8px}
+  .gate-list{display:grid;gap:5px;margin:8px 0 10px}
+  .gate{display:flex;align-items:flex-start;gap:6px;font-size:9px;color:var(--muted)}
+  .gate::before{content:"";width:8px;height:8px;border-radius:50%;border:1px solid #aab4ad;flex:none;margin-top:2px}
+  .gate.ok{color:var(--green-deep)}
+  .gate.ok::before{background:var(--green);border-color:var(--green)}
+  .booking{overflow:hidden}
+  .booking-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 16px;border-bottom:1px solid var(--line)}
+  .booking-head strong{font-size:12px}
+  .immutable{font-size:8px;text-transform:uppercase;letter-spacing:.08em;color:#765a29;background:var(--gold-pale);padding:5px 7px;border-radius:5px;font-weight:800}
+  .booking-body{padding:15px 16px}
+  .booking-summary{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+  .booking-summary span{display:block;color:var(--muted);font-size:8px;text-transform:uppercase;letter-spacing:.08em;margin-bottom:4px}
+  .booking-summary strong{display:block;font-size:10px;font-weight:730}
+  .booking-exact{padding:10px 11px;background:var(--surface-2);border:1px solid var(--line);border-radius:8px;margin-top:12px;font:9px/1.55 var(--mono);color:#44534d}
+  .booking-exact strong{font-family:var(--font);font-size:9px}
+  .booking-state{padding:9px 10px;margin-top:10px;border-radius:8px;font-size:9px;background:var(--surface-3);color:var(--muted)}
+  .booking-state.conflict{background:var(--red-pale);color:#843c36;border:1px solid #edcfcb}
+  .booking-state.confirmed{background:var(--mint);color:var(--green-deep);border:1px solid #c6dfcf}
+  .scenario-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .scenario{padding:13px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+  .scenario h3{font-size:10px;margin:0 0 4px}
+  .scenario p{font-size:9px;color:var(--muted);line-height:1.45;margin:0 0 9px}
+  .scenario-result{font-size:9px;min-height:20px;color:var(--green-deep);margin-top:7px}
+  .dial-status{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:9px 10px;background:var(--surface-2);border-radius:8px;font-size:9px}
+  .dial-status strong{font-size:9px}
+  .gates{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  .gate-card{padding:15px}
+  .gate-card h3{font-size:11px;margin:0 0 8px}
+  .gate-card ul{padding-left:16px;margin:0;color:var(--muted);font-size:9px;line-height:1.7}
+  .evidence{border-left:3px solid var(--blue);background:var(--blue-pale);border-radius:7px;padding:10px 12px;color:#3f6268;font-size:9px;line-height:1.55;margin-top:12px}
+  .footer{display:flex;justify-content:space-between;gap:14px;border-top:1px solid var(--line);padding-top:14px;margin-top:21px;color:var(--muted);font-size:9px}
+  .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+  @media(max-width:980px){.layout{grid-template-columns:1fr}.rail{display:none}.call-console{grid-template-columns:1fr}.console-main{border-right:0;border-bottom:1px solid var(--line)}.console-side{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.console-side .subhead{grid-column:1/-1;margin-bottom:0}.console-side .readiness{margin:0}.console-side .mini-panel{margin:0}.consent-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+  @media(max-width:680px){
+    .topbar{height:56px;padding:0 14px}.top-meta{font-size:9px}.layout{min-height:calc(100dvh - 56px)}main{padding:18px 12px 35px}
+    .heading{display:block}.heading h1{font-size:24px}.sim-badge{display:inline-block;margin-top:10px}
+    .pinned{grid-template-columns:1fr;gap:9px;padding:12px}.call-identity{white-space:normal}
+    .consent-grid{grid-template-columns:1fr}.consent{padding:9px}
+    .console-main,.console-side{padding:13px}.console-side{grid-template-columns:1fr}
+    .columns,.scenario-grid,.gates{grid-template-columns:1fr}
+    .booking-summary{grid-template-columns:1fr 1fr}
+    .section-head{align-items:flex-start;flex-direction:column}
+    .footer{flex-direction:column}
+    .btn-row .btn{flex:1}
+  }
+  @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="brand"><span class="brand-mark" aria-hidden="true">C</span><span>Clubhouse<small>SHARED INBOX · DESIGN REVIEW</small></span></div>
+    <div class="top-meta"><span>Front desk workspace</span><span class="proposal">Proposed · simulated</span></div>
+  </header>
+  <div class="layout">
+    <nav class="rail" aria-label="Review sections">
+      <p class="rail-label">Conversation</p>
+      <a class="current" href="#call">Call controls</a>
+      <a href="#assist">Private assist</a>
+      <a href="#booking">Booking review</a>
+      <a href="#failure">Failure states</a>
+      <a href="#approval">Approval gates</a>
+      <div class="rail-note"><strong>Review only</strong><br>Every control changes local demo state. No calls are placed, recorded, or connected to a service.</div>
+    </nav>
+    <main>
+      <div class="heading">
+        <div><div class="eyebrow">Conversations / call interaction</div><h1>Keep the human in control.</h1><p>Calling belongs inside the familiar shared inbox. Staff see who is on the line, who can hear speech, and exactly what an optional assistant is allowed to do.</p></div>
+        <div class="sim-badge">Proposed screen · local simulation only</div>
+      </div>
+      <div class="banner" role="note"><span class="banner-mark" aria-hidden="true">i</span><div><strong>Not working calling</strong>This review has no telephony, microphone, recording, external assets, APIs, or real records. The buttons below demonstrate proposed state changes in this page only.</div></div>
+
+      <section class="pinned" aria-label="Persistent call identity">
+        <div><div class="eyebrow">Call identity · stays pinned</div><div class="pinned-title" id="pinnedTitle">Call with Front desk caller</div><div class="pinned-sub" id="pinnedSub">Original conversation · inquiry thread · synthetic contact label</div>
+          <button class="switch-context" id="switchContext" type="button">View another conversation</button>
+        </div>
+        <div class="call-identity"><span class="live-dot" aria-hidden="true"></span><span id="pinnedStatus">No live call · demo state</span></div>
+      </section>
+
+      <section class="section" id="call" aria-labelledby="callHeading">
+        <div class="section-head"><div><h2 id="callHeading">Call controls and handoff</h2><p>Staff choose the method; consent and AI behavior remain independent decisions.</p></div></div>
+        <div class="card call-console">
+          <div class="console-main">
+            <p class="subhead">Simulated call state</p>
+            <div class="step-row" role="group" aria-label="Simulated call state transitions">
+              <button class="step" type="button" data-call-state="idle" aria-pressed="true">Ready</button>
+              <button class="step" type="button" data-call-state="staff-ringing" aria-pressed="false">Staff ringing</button>
+              <button class="step" type="button" data-call-state="customer-ringing" aria-pressed="false">Customer ringing</button>
+              <button class="step" type="button" data-call-state="connected" aria-pressed="false">Customer connected</button>
+              <button class="step" type="button" data-call-state="busy" aria-pressed="false">Customer busy</button>
+              <button class="step" type="button" data-call-state="no-answer" aria-pressed="false">No answer</button>
+              <button class="step" type="button" data-call-state="ended" aria-pressed="false">Call ended</button>
+            </div>
+            <div class="status-line" aria-live="polite">
+              <div><div class="status-title" id="callTitle">Ready for a staff-led call</div><div class="status-detail" id="callDetail">No call is active. AI starts off and cannot take the call.</div></div>
+              <span class="status-pill" id="callPill">READY</span>
+            </div>
+            <p class="subhead">Consent · five independent choices</p>
+            <div class="consent-grid">
+              <div class="consent"><label><input id="voiceConsent" type="checkbox"><span>Voice call</span></label><p>Required before starting either staff-first method.</p></div>
+              <div class="consent"><label><input id="listenConsent" type="checkbox"><span>AI listening</span></label><p>Required for private Listen &amp; assist activity.</p></div>
+              <div class="consent"><label><input id="speakConsent" type="checkbox"><span>AI speaking</span></label><p>Separate from listening; required for public speech.</p></div>
+              <div class="consent"><label><input id="recordConsent" type="checkbox"><span>Recording</span></label><p>Independent and off. No audio is recorded here.</p></div>
+              <div class="consent"><label><input id="transcriptConsent" type="checkbox"><span>Transcription</span></label><p>Independent text permission; no audio is transcribed here.</p></div>
+            </div>
+            <p class="subhead">Staff-first method</p>
+            <div class="method-list" role="radiogroup" aria-label="Staff call method">
+              <label class="method selected" id="methodBrowser"><div class="method-top"><input type="radio" name="method" value="browser" checked><span class="method-title">Browser / headset</span><span class="method-tag">Staff device</span></div><div class="method-desc">Staff device is marked ready in this demo, then the customer rings. No browser microphone is accessed.</div></label>
+              <label class="method" id="methodPhone"><div class="method-top"><input type="radio" name="method" value="phone"><span class="method-title">My phone</span><span class="method-tag">Staff-first</span></div><div class="method-desc">Ring staff first, then connect the customer. Handset mute and keypad: <strong>use handset</strong>.</div></label>
+            </div>
+            <div class="btn-row">
+              <button class="btn primary" type="button" id="startCall">Start staff-first call</button>
+              <button class="btn" type="button" id="advanceCall">Advance simulated handoff</button>
+              <button class="btn subtle" type="button" id="endCall">End demo call</button>
+            </div>
+            <p class="call-explain" id="methodNote">Browser / headset selected. Starting requires voice consent; actions update simulation only.</p>
+            <div id="browserControls" class="mini-panel">
+              <h3>Browser / headset controls · simulated</h3>
+              <button class="btn" id="muteBrowser" type="button" aria-pressed="false" disabled>Mute my microphone</button>
+              <details><summary>Keypad · local demonstration</summary><div class="btn-row" id="browserKeypad">
+                <button class="btn" type="button">1</button><button class="btn" type="button">2</button><button class="btn" type="button">3</button>
+                <button class="btn" type="button">4</button><button class="btn" type="button">5</button><button class="btn" type="button">6</button>
+                <button class="btn" type="button">7</button><button class="btn" type="button">8</button><button class="btn" type="button">9</button>
+                <button class="btn" type="button">*</button><button class="btn" type="button">0</button><button class="btn" type="button">#</button>
+              </div></details>
+              <p id="browserControlStatus" aria-live="polite">No microphone access or tones. These controls never affect a handset.</p>
+            </div>
+          </div>
+          <aside class="console-side" aria-label="AI defaults and readiness">
+            <p class="subhead">Agent mode · initial default Off</p>
+            <div class="agent-box">
+              <div class="agent-top"><div><div class="agent-name">Optional voice agent</div><div class="agent-state" id="defaultDescription">Default: Off · human owns the call</div></div><span class="status-pill warn" id="readinessPill">NOT READY · SIMULATED</span></div>
+              <div class="default-switch" role="group" aria-label="Select agent behavior for this simulated call">
+                <button type="button" data-default="off" class="active" aria-pressed="true"><strong>Off</strong>Human-only</button>
+                <button type="button" data-default="listen" aria-pressed="false"><strong>Listen &amp; assist</strong>Private only</button>
+                <button type="button" data-default="join" aria-pressed="false"><strong>Join &amp; speak</strong>Staff invited</button>
+              </div>
+              <label class="form-row"><input id="agentReady" type="checkbox"><span><strong>Agent ready · simulation only</strong><small>Toggle both unavailable and ready states; no provider is contacted.</small></span></label>
+              <div class="readiness" id="readinessNote"><span class="readiness-mark" aria-hidden="true">!</span><span>Agent unavailable. Ordinary human calls remain usable. Assistance and speech are disabled.</span></div>
+              <div class="btn-row"><button class="btn" type="button" id="startAssistSession" disabled>Start assisted session</button></div>
+              <p class="call-explain">After a withdrawal, mode change, removal, or end, explicitly start a fresh assisted session. Join still requires a separate staff invitation.</p>
+            </div>
+            <div class="mini-panel"><h3>Human audio boundaries</h3><p>Only the people explicitly joined can hear the call. Private suggestions are never sent to the caller. A staff invitation is not customer consent.</p></div>
+            <div class="mini-panel"><h3>My phone controls</h3><p>Mute, keypad, and handset audio are controlled on the phone itself, not by browser controls.</p></div>
+          </aside>
+        </div>
+      </section>
+
+      <section class="section" id="assist" aria-labelledby="assistHeading">
+        <div class="section-head"><div><h2 id="assistHeading">Private assistance and public speech</h2><p>Ask privately and review a suggestion before choosing whether to speak it.</p></div></div>
+        <div class="columns">
+          <article class="card inner-card">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h3>Ask agent · private to staff</h3><span class="private-label">Not audible to caller</span></div>
+            <p class="muted">Synthetic prompt and static suggestion only. No model is called and nothing is submitted.</p>
+            <label class="sr-only" for="privateQuestion">Ask privately for help</label>
+            <textarea id="privateQuestion" class="draft" placeholder="Ask for a policy reminder, a calm phrasing option, or a next step…" disabled></textarea>
+            <div class="btn-row"><button class="btn primary" type="button" id="askPrivate" disabled>Show simulated suggestion</button><button class="btn" type="button" id="clearPrivate" disabled>Clear</button></div>
+            <div class="suggestion-list" id="suggestions" aria-live="polite">
+              <button class="suggestion" type="button" data-suggestion="I can check the available options and confirm the details with you before we make any change." disabled><small>PRIVATE DRAFT · staff review</small>Offer to check options before confirming.</button>
+              <button class="suggestion" type="button" data-suggestion="Let me repeat the time and location so we can make sure we have the same booking in mind." disabled><small>PRIVATE DRAFT · staff review</small>Repeat the booking details for confirmation.</button>
+            </div>
+            <label class="sr-only" for="privateDraft">Private draft suggestion text</label>
+            <textarea id="privateDraft" class="draft" placeholder="Choose a suggestion to review here…" aria-describedby="privateNotice" disabled></textarea>
+            <div class="privacy-note" id="privateNotice"><strong>Locked.</strong> Choose Listen &amp; assist, turn on simulated readiness, connect a human call, and record AI listening consent first. This UI never calls an AI model.</div>
+            <div class="mini-panel" style="margin-top:10px"><h3>Transcription permission · independent</h3><p id="transcriptStatus">Off. No transcript is shown or produced in this simulation.</p><div class="booking-exact" id="transcriptPreview" hidden>SIMULATED TEXT PREVIEW · “Could you repeat the available time?”</div></div>
+          </article>
+          <article class="card inner-card">
+            <h3>Speak this response · caller hears it</h3>
+            <p class="muted">Public speech is a separate, deliberate action. Staff must invite Join after AI disclosure and customer AI speaking consent.</p>
+            <div class="public-box">
+              <h4>Before any agent speech</h4>
+              <div class="gate-list">
+                <div class="gate" id="gateMode">Selected mode is Join &amp; speak</div>
+                <div class="gate" id="gateStaff">Staff explicitly invited Join &amp; speak</div>
+                <div class="gate" id="gateDisclosure">AI presence disclosed to the customer</div>
+                <div class="gate" id="gateConsent">Customer AI speaking consent recorded</div>
+                <div class="gate" id="gateReady">Agent readiness is on · simulated</div>
+              </div>
+              <label class="form-row"><input id="aiDisclosure" type="checkbox"><span><strong>I have disclosed that an AI assistant may speak</strong><small>Disclosure is not implied by being on a voice call.</small></span></label>
+              <label class="sr-only" for="publicResponse">Response to simulate saying publicly</label>
+              <textarea class="draft" id="publicResponse">Thank you. I will confirm that with the front desk staff.</textarea>
+              <div class="btn-row"><button class="btn" type="button" id="inviteJoin" disabled>Invite Join &amp; speak</button><button class="btn primary" type="button" id="speakResponse" disabled>Speak this response</button></div>
+              <div class="scenario-result" id="speakStatus" aria-live="polite">Speech unavailable: agent readiness is off.</div>
+            </div>
+            <div class="btn-row" aria-label="Agent controls">
+              <button class="btn" type="button" id="silenceSpeech" aria-pressed="false" disabled>Silence speech</button>
+              <button class="btn" type="button" id="pauseAgent" aria-pressed="false" disabled>Pause listening / processing</button>
+              <button class="btn danger" type="button" id="removeAgent">Remove agent</button>
+            </div>
+            <p class="call-explain" id="agentControlStatus" aria-live="polite">Human call remains independent. Silence affects output; pause affects listening and processing; remove ends agent participation.</p>
+          </article>
+        </div>
+      </section>
+
+      <section class="section" id="booking" aria-labelledby="bookingHeading">
+        <div class="section-head"><div><h2 id="bookingHeading">Exact booking · review before confirm</h2><p>Read-only booking details. This demo cannot edit, reserve, or create a real booking.</p></div></div>
+        <article class="card booking">
+          <div class="booking-head"><strong>Proposed booking for review</strong><span class="immutable">Exact details · read-only</span></div>
+          <div class="booking-body">
+            <div class="booking-summary">
+              <div><span>Facility</span><strong>North Field · Cage 2</strong></div>
+              <div><span>Date</span><strong>Thursday, 14 May 2026</strong></div>
+              <div><span>Time</span><strong>4:30–5:15 PM · local</strong></div>
+              <div><span>Service</span><strong>Batting tunnel · 45 min</strong></div>
+            </div>
+            <div class="booking-exact"><strong>Review aloud before confirmation</strong><br>North Field · Cage 2 / Thu 14 May 2026 / 4:30 PM–5:15 PM / Batting tunnel / 45 minutes</div>
+            <div class="booking-state" id="bookingState" role="status">Locked. Start a ready assisted session before opening this one-use booking review.</div>
+            <div class="btn-row"><button class="btn" id="beginBooking" type="button" disabled>Start booking review</button><button class="btn primary" id="confirmBooking" type="button" disabled>Confirm reviewed booking</button><button class="btn" id="bookingConflict" type="button" disabled>Simulate conflict</button><button class="btn" id="resetBooking" type="button" disabled>Discard review</button></div>
+          </div>
+        </article>
+      </section>
+
+      <section class="section" id="failure" aria-labelledby="failureHeading">
+        <div class="section-head"><div><h2 id="failureHeading">Failure states · ordinary calls stay clear</h2><p>Demonstrate safe degradation without implying a real dial, device permission, or provider connection.</p></div></div>
+        <div class="scenario-grid">
+          <article class="scenario">
+            <h3>Expired staff credentials</h3><p>Agent credentials expire. Do not silently reconnect or interrupt an ordinary human call.</p>
+            <button class="btn" type="button" data-scenario="credentials">Simulate expired credentials</button><div class="scenario-result" id="result-credentials" aria-live="polite">Agent unavailable; staff can continue normally.</div>
+          </article>
+          <article class="scenario">
+            <h3>Microphone permission denied</h3><p>Browser / headset cannot join. Offer My phone; never claim browser mute works on a handset.</p>
+            <button class="btn" type="button" data-scenario="microphone">Simulate microphone denied</button><div class="scenario-result" id="result-microphone" aria-live="polite">Browser mic not checked; no permission request is made.</div>
+          </article>
+          <article class="scenario">
+            <h3>Unknown dial outcome</h3><p>Outcome is ambiguous. Prevent retry until staff inspect evidence; no automatic redial.</p>
+            <div class="dial-status"><strong id="dialState">No simulated dial attempt</strong><button class="btn" id="dialButton" type="button">Simulate dial attempt</button></div>
+            <div class="btn-row"><button class="btn" id="inspectDial" type="button" disabled>Inspect evidence</button><button class="btn" id="retryDial" type="button" disabled>Retry dial</button></div>
+            <div class="scenario-result" id="result-dial" aria-live="polite">No real dial takes place in this review.</div>
+          </article>
+          <article class="scenario">
+            <h3>Human-call provider failure</h3><p>The call transport fails. Mark the human call unavailable; inbox work remains, and no silent retry occurs.</p>
+            <button class="btn" type="button" data-scenario="human-provider">Simulate human-call failure</button><button class="btn" type="button" id="resetHumanProvider" disabled>Clear failure state</button>
+            <div class="scenario-result" id="result-human-provider" aria-live="polite">Human-call provider state not tested.</div>
+          </article>
+          <article class="scenario">
+            <h3>Agent provider failure</h3><p>Only the optional agent fails. Human participants stay connected and can continue without agent activity.</p>
+            <button class="btn" type="button" data-scenario="agent-provider">Simulate agent failure</button><div class="scenario-result" id="result-agent-provider" aria-live="polite">Agent provider state not tested.</div>
+          </article>
+        </div>
+      </section>
+
+      <section class="section" id="approval" aria-labelledby="approvalHeading">
+        <div class="section-head"><div><h2 id="approvalHeading">Approval gates and evidence</h2><p>What must be decided before implementation is considered safe to build.</p></div></div>
+        <div class="gates">
+          <article class="card gate-card"><h3>Product and safety approval</h3><ul>
+            <li>Agree staff-first call flow for Browser / headset and My phone.</li>
+            <li>Approve independent voice, AI listening, AI speaking, recording, and transcription consent capture and revocation.</li>
+            <li>Define exact disclosure wording, who may invite Join, and the customer opt-out path.</li>
+            <li>Approve separate Silence, Pause listening / processing, and Remove agent semantics.</li>
+            <li>Set credential, microphone-denial, provider-failure, and unknown-outcome recovery rules.</li>
+            <li>Validate booking conflict and immutable confirmation details with operations.</li>
+          </ul></article>
+          <article class="card gate-card"><h3>Evidence distinction</h3><ul>
+            <li>This artifact is a clickable design review, not proof of a working call.</li>
+            <li>All contact labels, call states, booking details, and suggestions are synthetic.</li>
+            <li>Local state changes are not saved and disappear when this page reloads.</li>
+            <li>No microphone, phone, recording, API, network request, or model is accessed.</li>
+            <li>Agent readiness is a local toggle to review unavailable and ready states; it does not represent provider evidence.</li>
+          </ul><div class="evidence"><strong>Evidence required later:</strong> approved interaction spec, threat/privacy review, accessible keyboard and mobile testing, device-permission behavior, provider failure drills, unknown-dial idempotency evidence, and consent audit evidence. None is supplied by this proposal.</div></article>
+        </div>
+      </section>
+      <footer class="footer"><span>Clubhouse CRM · calling interaction review</span><span>Proposed / simulated · all interactions are local to this file</span></footer>
+      <div id="announcer" class="sr-only" aria-live="polite"></div>
+    </main>
+  </div>
+</div>
+<script>
+(() => {
+  "use strict";
+  const $ = (selector, root = document) => root.querySelector(selector);
+  const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
+  const announce = text => { $("#announcer").textContent = text; };
+  const state = {
+    call: "idle", method: "browser", mode: "off", agentReady: false, agentRemoved: false, sessionInvalidated: false,
+    staffInvited: false, speechSilenced: false, agentPaused: false, humanProviderFailed: false,
+    agentFailure: "", dial: "none", dialEvidence: false, booking: "locked", bookingUsed: false
+  };
+  const callLabels = {
+    idle: ["Ready for a staff-led call", "Voice consent is required before a call can start. Agent defaults Off.", "READY", "No live call · demo state", ""],
+    "staff-ringing": ["Staff phone is ringing", "My phone staff-first leg only. Customer has not been called.", "STAFF RINGING", "Staff ringing · customer not called", "warn"],
+    "customer-ringing": ["Customer is ringing", "Staff device is marked ready. Waiting for customer answer.", "CUSTOMER RINGING", "Customer ringing · demo state", "warn"],
+    connected: ["Customer connected", "Human staff call is active in this simulation. Agent behavior follows the selected mode and consent.", "CONNECTED · HUMAN", "Customer connected · demo state", ""],
+    busy: ["Customer line is busy", "No connection was made. Staff can review the outcome before another explicit attempt.", "BUSY", "Customer busy · demo state", "warn"],
+    "no-answer": ["Customer did not answer", "No connection was made. There is no automatic redial.", "NO ANSWER", "No answer · demo state", "warn"],
+    ended: ["Call ended", "The simulated call ended. Pending invitations, drafts, and booking review were invalidated.", "ENDED", "Call ended · demo state", ""],
+    "provider-failed": ["Human-call provider failed", "Calling is unavailable. Shared inbox work remains; no retry was started.", "CALL UNAVAILABLE", "Human call unavailable · demo state", "danger"]
+  };
+  const activeCall = () => ["staff-ringing", "customer-ringing", "connected"].includes(state.call);
+  const checked = id => $("#" + id).checked;
+  const voiceOk = () => checked("voiceConsent");
+  const listenOk = () => checked("listenConsent");
+  const speakOk = () => checked("speakConsent");
+  const connected = () => state.call === "connected" && !state.humanProviderFailed;
+  const canListen = () => connected() && state.agentReady && !state.agentRemoved && !state.sessionInvalidated && state.mode !== "off" && listenOk() && !state.agentPaused;
+  const publicGates = () => connected() && state.agentReady && !state.agentRemoved && state.mode === "join" &&
+    !state.sessionInvalidated && state.staffInvited && listenOk() && speakOk() && checked("aiDisclosure") && !state.agentPaused && !state.speechSilenced;
+  const assistedSession = () => canListen();
+  const canStartAssistSession = () => state.sessionInvalidated && connected() && state.agentReady && state.mode !== "off" &&
+    listenOk() && (state.mode === "listen" || speakOk() && checked("aiDisclosure"));
+
+  function invalidateAssistance(reason) {
+    state.sessionInvalidated = true;
+    state.staffInvited = false;
+    $("#privateQuestion").value = "";
+    $("#privateDraft").value = "";
+    $("#publicResponse").value = "";
+    if (!state.bookingUsed && ["review", "conflict"].includes(state.booking)) state.booking = "invalidated";
+    $("#agentControlStatus").textContent = reason + " Invitation, pending booking review, and private drafts are invalidated.";
+    renderAll();
+  }
+  function transitionCall(target) {
+    if (target === state.call) return;
+    if (target === "idle") {
+      if (activeCall()) { announce("End the call before returning to Ready."); return; }
+      state.call = "idle";
+    } else if (target === "ended") {
+      state.call = "ended";
+      invalidateAssistance("Call ended.");
+      return;
+    } else if (target === "staff-ringing") {
+      if (!canStartCall() || state.method !== "phone") { announce("Staff ringing requires voice consent, My phone, a clear dial outcome, and no active call."); return; }
+      state.call = "staff-ringing";
+    } else if (target === "customer-ringing") {
+      if (!voiceOk() || state.dial === "unknown" || state.humanProviderFailed ||
+          (activeCall() && !(state.method === "phone" && state.call === "staff-ringing"))) {
+        announce("Customer ringing requires voice consent, a known dial outcome, and no active call."); return;
+      }
+      if (state.method === "browser") {
+        state.call = "customer-ringing";
+        $("#methodNote").textContent = "Browser / headset device ready. Customer ringing in simulation; no microphone access.";
+      } else if (state.call === "staff-ringing") state.call = "customer-ringing";
+      else { announce("With My phone, ring staff first before the customer."); return; }
+    } else if (target === "connected") {
+      if (state.call !== "customer-ringing") { announce("Connect only after the customer-ringing step."); return; }
+      state.call = "connected";
+    } else if (["busy", "no-answer"].includes(target)) {
+      if (state.call !== "customer-ringing") { announce("Busy and no-answer outcomes are available after customer ringing."); return; }
+      state.call = target;
+      invalidateAssistance(target === "busy" ? "Customer was busy." : "Customer did not answer.");
+      return;
+    }
+    renderAll();
+    announce(callLabels[state.call][0]);
+  }
+  function canStartCall() {
+    return voiceOk() && state.dial !== "unknown" && !state.humanProviderFailed && !activeCall();
+  }
+  function renderCall() {
+    const [title, detail, pill, pinned, tone] = callLabels[state.call];
+    $("#callTitle").textContent = title;
+    $("#callDetail").textContent = detail;
+    $("#callPill").textContent = pill;
+    $("#callPill").className = "status-pill" + (tone ? " " + tone : "");
+    $("#pinnedStatus").textContent = pinned;
+    $$("[data-call-state]").forEach(button => {
+      const target = button.dataset.callState;
+      button.setAttribute("aria-pressed", String(target === state.call));
+      let can = false;
+      if (target === "idle") can = !activeCall() && state.call !== "idle" && !state.humanProviderFailed;
+      if (target === "staff-ringing") can = canStartCall() && state.method === "phone";
+      if (target === "customer-ringing") can = state.method === "browser" ? canStartCall() : state.call === "staff-ringing";
+      if (target === "connected") can = state.call === "customer-ringing";
+      if (["busy", "no-answer"].includes(target)) can = state.call === "customer-ringing";
+      if (target === "ended") can = activeCall();
+      button.disabled = !can;
+    });
+    $("#startCall").disabled = !canStartCall();
+    $("#advanceCall").disabled = !["staff-ringing", "customer-ringing"].includes(state.call);
+    $("#dialButton").disabled = activeCall() || state.humanProviderFailed;
+    $("#retryDial").disabled = !state.dialEvidence || activeCall() || state.humanProviderFailed;
+    $$('input[name="method"]').forEach(input => input.disabled = activeCall());
+  }
+  function renderAssist() {
+    const modeNames = { off: "Off", listen: "Listen & assist", join: "Join & speak" };
+    $("#defaultDescription").textContent = "Default: " + modeNames[state.mode] + (state.mode === "off" ? " · human owns the call" : " · selected for this demo");
+    $("#agentReady").checked = state.agentReady;
+    $("#readinessPill").textContent = state.agentReady ? "READY · SIMULATED" : "NOT READY · SIMULATED";
+    $("#readinessPill").className = "status-pill " + (state.agentReady ? "" : "warn");
+    $("#readinessNote").innerHTML = state.agentReady
+      ? "<span class=\"readiness-mark\" aria-hidden=\"true\">i</span><span>Ready in simulation only. No provider, audio, or model is connected.</span>"
+      : "<span class=\"readiness-mark\" aria-hidden=\"true\">!</span><span>Agent unavailable. Ordinary human calls remain usable. Assistance and speech are disabled.</span>";
+    $("#startAssistSession").disabled = !canStartAssistSession();
+    const privateAllowed = canListen();
+    $("#privateQuestion").disabled = !privateAllowed;
+    $("#askPrivate").disabled = !privateAllowed;
+    $("#clearPrivate").disabled = !privateAllowed && !$("#privateQuestion").value && !$("#privateDraft").value;
+    $("#privateDraft").disabled = !privateAllowed;
+    $$(".suggestion").forEach(button => button.disabled = !privateAllowed);
+    if (state.sessionInvalidated && state.mode !== "off") $("#privateNotice").innerHTML = "<strong>Session invalidated.</strong> Start a fresh assisted session to restore eligible outputs.";
+    else if (state.mode === "off") $("#privateNotice").innerHTML = "<strong>Off.</strong> No private simulated assistant activity is available in Off mode.";
+    else if (!state.agentReady) $("#privateNotice").innerHTML = "<strong>Unavailable.</strong> Turn on simulated readiness to review a local Listen &amp; assist example.";
+    else if (!connected()) $("#privateNotice").innerHTML = "<strong>Waiting for a connected human call.</strong> Private suggestions remain locked.";
+    else if (!listenOk()) $("#privateNotice").innerHTML = "<strong>Consent required.</strong> AI listening consent is off. No private simulated model activity is available.";
+    else if (state.agentPaused) $("#privateNotice").innerHTML = "<strong>Paused.</strong> Listening and processing are paused; human participants remain connected.";
+    else $("#privateNotice").innerHTML = "<strong>Simulated private assist.</strong> Static local suggestions only; no model is called or text submitted.";
+    const transcriptOn = privateAllowed && checked("transcriptConsent");
+    $("#transcriptPreview").hidden = !transcriptOn;
+    $("#transcriptStatus").textContent = transcriptOn
+      ? "Consent on. A fixed synthetic preview is shown; no audio is captured or transcribed."
+      : checked("transcriptConsent")
+        ? "Consent on, but preview is unavailable until ready Listen & assist is active."
+        : "Off. Transcription is independent from listening; no transcript is shown or produced.";
+    renderGates();
+  }
+  function renderGates() {
+    const gateConditions = [
+      [$("#gateMode"), state.mode === "join"],
+      [$("#gateStaff"), state.staffInvited && !state.agentRemoved],
+      [$("#gateDisclosure"), checked("aiDisclosure")],
+      [$("#gateConsent"), speakOk()],
+      [$("#gateReady"), state.agentReady]
+    ];
+    gateConditions.forEach(([element, ok]) => element.classList.toggle("ok", !!ok));
+    const canInvite = connected() && state.mode === "join" && state.agentReady && !state.sessionInvalidated && listenOk() && speakOk() && checked("aiDisclosure") && !state.agentPaused && !state.speechSilenced;
+    $("#inviteJoin").disabled = !canInvite;
+    $("#speakResponse").disabled = !publicGates();
+    $("#silenceSpeech").disabled = !(connected() && state.agentReady && !state.sessionInvalidated && state.mode === "join" && state.staffInvited && !state.agentRemoved);
+    $("#pauseAgent").disabled = !(connected() && state.agentReady && !state.sessionInvalidated && state.mode !== "off" && !state.agentRemoved);
+    let message = "";
+    if (!connected()) message = "A connected human call is required. No public speech is available.";
+    else if (state.sessionInvalidated) message = "Assisted session invalidated. Start a fresh session before inviting or producing output.";
+    else if (!state.agentReady) message = "Agent readiness is off. Human call continues; speech is unavailable.";
+    else if (state.mode !== "join") message = "Select Join & speak. Off and Listen & assist cannot produce public speech.";
+    else if (!listenOk() || !speakOk()) message = "Separate AI listening and speaking consents are required.";
+    else if (!checked("aiDisclosure")) message = "Disclose AI presence before staff can invite Join.";
+    else if (state.agentRemoved) message = "Agent removed. Human call continues; invitation was invalidated.";
+    else if (!state.staffInvited) message = "Waiting for explicit staff invitation to Join & speak.";
+    else if (state.agentPaused) message = "Listening and processing paused. Public output is disabled.";
+    else if (state.speechSilenced) message = "Speech silenced. Listening state is unchanged; public output is disabled.";
+    else message = "Ready state and gates met. The response button will only show a simulated speech result.";
+    $("#speakStatus").textContent = message;
+  }
+  function renderBooking() {
+    const message = {
+      locked: "Locked. Start a ready assisted session before opening this one-use booking review.",
+      review: "Review open · simulated only. Verify the exact details before confirmation.",
+      conflict: "Conflict found in this simulation. Confirmation is blocked; do not imply a reservation.",
+      invalidated: "Review invalidated when the assisted session changed. Begin a new review while an eligible session is active.",
+      confirmed: "Simulated confirmation complete. This one-use demo cannot be confirmed again.",
+      discarded: "Review discarded. Begin again during an active assisted session."
+    }[state.booking];
+    $("#bookingState").className = "booking-state" + (state.booking === "conflict" ? " conflict" : state.booking === "confirmed" ? " confirmed" : "");
+    $("#bookingState").textContent = message;
+    const available = assistedSession() && !state.bookingUsed;
+    $("#beginBooking").disabled = !available || ["review", "conflict", "confirmed"].includes(state.booking);
+    $("#confirmBooking").disabled = !assistedSession() || state.booking !== "review" || state.bookingUsed;
+    $("#bookingConflict").disabled = !assistedSession() || state.booking !== "review" || state.bookingUsed;
+    $("#resetBooking").disabled = !["review", "conflict"].includes(state.booking) || state.bookingUsed;
+  }
+  function renderAll() {
+    renderCall();
+    $("#browserControls").hidden = state.method !== "browser";
+    $("#muteBrowser").disabled = state.method !== "browser" || !connected();
+    $$("#browserKeypad button").forEach(button => button.disabled = state.method !== "browser" || !connected());
+    if (!activeCall()) {
+      $("#muteBrowser").setAttribute("aria-pressed", "false");
+      $("#muteBrowser").textContent = "Mute my microphone";
+    }
+    renderAssist();
+    renderBooking();
+  }
+  $("#muteBrowser").addEventListener("click", () => {
+    if (!connected() || state.method !== "browser") return;
+    const muted = $("#muteBrowser").getAttribute("aria-pressed") !== "true";
+    $("#muteBrowser").setAttribute("aria-pressed", String(muted));
+    $("#muteBrowser").textContent = muted ? "Unmute my microphone" : "Mute my microphone";
+    $("#browserControlStatus").textContent = muted
+      ? "Simulated staff microphone muted; customer and optional agent output are unchanged."
+      : "Simulated staff microphone unmuted. No device audio is accessed.";
+  });
+  $$("#browserKeypad button").forEach(button => button.addEventListener("click", () => {
+    if (!connected() || state.method !== "browser") return;
+    $("#browserControlStatus").textContent = "Simulated keypad press: " + button.textContent + ". No tone was sent or retained.";
+  }));
+  $$("[data-call-state]").forEach(button => button.addEventListener("click", () => transitionCall(button.dataset.callState)));
+  $$('input[name="method"]').forEach(input => input.addEventListener("change", () => {
+    if (activeCall()) return;
+    state.method = input.value;
+    $("#methodBrowser").classList.toggle("selected", state.method === "browser");
+    $("#methodPhone").classList.toggle("selected", state.method === "phone");
+    $("#methodNote").textContent = state.method === "phone"
+      ? "My phone selected. Staff rings first. Handset mute and keypad: use handset."
+      : "Browser / headset selected. Staff device is marked ready before customer ringing; no microphone is accessed.";
+    renderAll();
+    announce(state.method === "phone" ? "My phone selected." : "Browser and headset selected.");
+  }));
+  $$("[data-default]").forEach(button => button.addEventListener("click", () => {
+    const nextMode = button.dataset.default;
+    if (state.mode !== nextMode) {
+      state.mode = nextMode;
+      state.agentRemoved = false;
+      state.speechSilenced = false;
+      state.agentPaused = false;
+      $$("#silenceSpeech, #pauseAgent").forEach(control => control.setAttribute("aria-pressed", "false"));
+      $("#silenceSpeech").textContent = "Silence speech";
+      $("#pauseAgent").textContent = "Pause listening / processing";
+      invalidateAssistance(nextMode === "off" ? "Agent mode set to Off." : "Agent mode changed.");
+    }
+    $$("[data-default]").forEach(item => {
+      item.classList.toggle("active", item === button);
+      item.setAttribute("aria-pressed", String(item === button));
+    });
+    renderAll();
+    announce("Mode set to " + (nextMode === "off" ? "Off" : nextMode === "listen" ? "Listen and assist" : "Join and speak") + ". Invitation and pending review are invalidated.");
+  }));
+  $("#startCall").addEventListener("click", () => {
+    if (!canStartCall()) return;
+    if (state.dialEvidence) {
+      state.dialEvidence = false;
+      state.dial = "attempt-started";
+      $("#dialState").textContent = "Evidence-backed explicit attempt started · simulation";
+      $("#result-dial").textContent = "The inspected outcome was consumed by this explicit simulated attempt. It was not automatically retried.";
+    }
+    state.call = state.method === "phone" ? "staff-ringing" : "customer-ringing";
+    renderAll();
+    $("#methodNote").textContent = state.method === "phone"
+      ? "Simulated staff phone leg is ringing. Once staff answers, advance to customer ringing; use handset mute and keypad."
+      : "Browser / headset device-ready state. Customer is ringing in this simulation; no microphone permission is requested.";
+    announce(state.method === "phone" ? "Staff phone ringing. Customer has not been called." : "Browser device ready. Customer ringing.");
+  });
+  $("#advanceCall").addEventListener("click", () => {
+    if (state.call === "staff-ringing") transitionCall("customer-ringing");
+    else if (state.call === "customer-ringing") transitionCall("connected");
+  });
+  $("#endCall").addEventListener("click", () => {
+    if (!activeCall()) return;
+    state.call = "ended";
+    invalidateAssistance("Call ended.");
+    announce("Demo call ended. Assistance session invalidated.");
+  });
+  const consentIds = ["voiceConsent", "listenConsent", "speakConsent", "recordConsent", "transcriptConsent"];
+  const priorConsent = Object.fromEntries(consentIds.map(id => [id, checked(id)]));
+  consentIds.forEach(id => $("#" + id).addEventListener("change", () => {
+    const withdrawn = priorConsent[id] && !checked(id);
+    priorConsent[id] = checked(id);
+    if (withdrawn) {
+      if (id === "voiceConsent" && activeCall()) state.call = "ended";
+      invalidateAssistance(id === "voiceConsent" ? "Voice consent withdrawn." : id.replace("Consent", "").replace(/([A-Z])/g, " $1") + " consent withdrawn.");
+      announce("Consent withdrawn. Invitation and pending review invalidated.");
+    } else renderAll();
+  }));
+  $("#aiDisclosure").addEventListener("change", () => {
+    if (!checked("aiDisclosure") && state.staffInvited) invalidateAssistance("AI disclosure withdrawn.");
+    else renderAll();
+  });
+  $("#agentReady").addEventListener("change", () => {
+    state.agentReady = checked("agentReady");
+    if (!state.agentReady) {
+      state.agentFailure = "Agent readiness turned off in simulation.";
+      invalidateAssistance("Agent readiness turned off.");
+    } else {
+      state.agentFailure = "";
+      renderAll();
+      announce("Agent is ready in local simulation only. No provider was contacted.");
+    }
+  });
+  $("#startAssistSession").addEventListener("click", () => {
+    if (!canStartAssistSession()) return;
+    state.sessionInvalidated = false;
+    state.agentRemoved = false;
+    state.staffInvited = false;
+    state.speechSilenced = false;
+    state.agentPaused = false;
+    $("#silenceSpeech").setAttribute("aria-pressed", "false");
+    $("#pauseAgent").setAttribute("aria-pressed", "false");
+    $("#silenceSpeech").textContent = "Silence speech";
+    $("#pauseAgent").textContent = "Pause listening / processing";
+    $("#agentControlStatus").textContent = "Fresh assisted session started in simulation. No audio, model, or provider is active.";
+    renderAll();
+    announce("Fresh simulated assisted session started. Public speech still requires a staff invitation.");
+  });
+  $("#inviteJoin").addEventListener("click", () => {
+    if (!connected() || state.mode !== "join" || !state.agentReady || state.sessionInvalidated || !listenOk() || !speakOk() || !checked("aiDisclosure") || state.agentPaused || state.speechSilenced) return;
+    state.agentRemoved = false;
+    state.staffInvited = true;
+    renderAll();
+    announce("Staff explicitly invited Join and speak. This is a simulated invitation only.");
+  });
+  $("#speakResponse").addEventListener("click", () => {
+    if (!publicGates()) return;
+    const text = $("#publicResponse").value.trim();
+    $("#speakStatus").textContent = "SIMULATED SPEECH ONLY: “" + (text || "Thank you. I will confirm that with the front desk staff.") + "” No voice was generated or played.";
+    announce("Simulated speech response shown. No voice was generated or played.");
+  });
+  $("#silenceSpeech").addEventListener("click", () => {
+    state.speechSilenced = !state.speechSilenced;
+    $("#silenceSpeech").textContent = state.speechSilenced ? "Allow speech (demo)" : "Silence speech";
+    $("#silenceSpeech").setAttribute("aria-pressed", String(state.speechSilenced));
+    $("#agentControlStatus").textContent = state.speechSilenced
+      ? "Speech output silenced. Listening / processing is unchanged; human participants remain connected."
+      : "Speech output un-silenced. Listening / processing and human participants are unchanged.";
+    renderAll(); announce($("#agentControlStatus").textContent);
+  });
+  $("#pauseAgent").addEventListener("click", () => {
+    state.agentPaused = !state.agentPaused;
+    $("#pauseAgent").textContent = state.agentPaused ? "Resume listening / processing" : "Pause listening / processing";
+    $("#pauseAgent").setAttribute("aria-pressed", String(state.agentPaused));
+    $("#agentControlStatus").textContent = state.agentPaused
+      ? "Listening and processing paused. Public and private agent outputs disabled; human call continues."
+      : "Listening and processing resumed in demo state. Human call continues.";
+    renderAll(); announce($("#agentControlStatus").textContent);
+  });
+  $("#removeAgent").addEventListener("click", () => {
+    state.agentRemoved = true;
+    state.staffInvited = false;
+    state.speechSilenced = false;
+    state.agentPaused = false;
+    $("#silenceSpeech").setAttribute("aria-pressed", "false");
+    $("#pauseAgent").setAttribute("aria-pressed", "false");
+    $("#silenceSpeech").textContent = "Silence speech";
+    $("#pauseAgent").textContent = "Pause listening / processing";
+    invalidateAssistance("Agent removed.");
+    $("#agentControlStatus").textContent = "Agent removed from this call. All agent outputs disabled; human participants remain connected.";
+    announce($("#agentControlStatus").textContent);
+  });
+  $$(".suggestion").forEach(button => button.addEventListener("click", () => {
+    if (!canListen()) return;
+    $("#privateDraft").value = button.dataset.suggestion;
+    $("#privateNotice").innerHTML = "<strong>Simulated, private.</strong> Static local suggestion copied to the staff-only draft. Not sent or spoken.";
+    announce("Static private suggestion copied. No model call.");
+  }));
+  $("#askPrivate").addEventListener("click", () => {
+    if (!canListen()) return;
+    const query = $("#privateQuestion").value.trim();
+    $("#privateDraft").value = query ? "SIMULATED STATIC SUGGESTION: I can check the available options and confirm the details with you before we make any change." : "";
+    $("#privateNotice").innerHTML = query
+      ? "<strong>Simulated, private.</strong> Static local text only. No AI model was called and nothing was submitted."
+      : "<strong>Enter a private prompt.</strong> This control displays a static local suggestion only.";
+    announce(query ? "Static private suggestion shown. No model call." : "Enter a private prompt.");
+  });
+  $("#clearPrivate").addEventListener("click", () => {
+    $("#privateQuestion").value = "";
+    $("#privateDraft").value = "";
+    announce("Private simulated drafts cleared.");
+  });
+  $("#beginBooking").addEventListener("click", () => {
+    if (!assistedSession() || state.bookingUsed) return;
+    state.booking = "review";
+    renderBooking();
+    announce("One-use booking review opened in simulation.");
+  });
+  $("#confirmBooking").addEventListener("click", () => {
+    if (!assistedSession() || state.booking !== "review" || state.bookingUsed) return;
+    state.bookingUsed = true;
+    state.booking = "confirmed";
+    renderBooking();
+    announce("One-use simulated booking confirmation shown. No booking was created.");
+  });
+  $("#bookingConflict").addEventListener("click", () => {
+    if (!assistedSession() || state.booking !== "review" || state.bookingUsed) return;
+    state.booking = "conflict";
+    renderBooking();
+    announce("Simulated booking conflict. Confirmation blocked.");
+  });
+  $("#resetBooking").addEventListener("click", () => {
+    if (state.bookingUsed || !["review", "conflict"].includes(state.booking)) return;
+    state.booking = "discarded";
+    renderBooking();
+    announce("Pending booking review discarded.");
+  });
+  $$("[data-scenario]").forEach(button => button.addEventListener("click", () => {
+    const key = button.dataset.scenario;
+    if (key === "credentials" || key === "agent-provider") {
+      state.agentReady = false;
+      state.agentFailure = key === "credentials" ? "Staff credentials expired (simulated)." : "Agent provider failure (simulated).";
+      invalidateAssistance(state.agentFailure);
+      $("#result-" + key).textContent = key === "credentials"
+        ? "Expired credentials. Agent unavailable; the human call is untouched. No automatic re-authentication."
+        : "Agent provider failed. Agent outputs stopped; the connected human participants remain on the call.";
+      announce($("#result-" + key).textContent);
+    } else if (key === "microphone") {
+      $("#result-microphone").textContent = "Microphone denial simulated. Browser method unavailable; no permission prompt was opened.";
+      if (!activeCall()) {
+        $('input[name="method"][value="phone"]').checked = true;
+        $('input[name="method"][value="phone"]').dispatchEvent(new Event("change"));
+      }
+      announce($("#result-microphone").textContent);
+    } else if (key === "human-provider") {
+      state.humanProviderFailed = true;
+      state.call = "provider-failed";
+      invalidateAssistance("Human-call provider failed.");
+      $("#result-human-provider").textContent = "Human-call provider failed. No live call continues; inbox work remains available and no retry started.";
+      $("#resetHumanProvider").disabled = false;
+      announce($("#result-human-provider").textContent);
+    }
+  }));
+  $("#resetHumanProvider").addEventListener("click", () => {
+    state.humanProviderFailed = false;
+    if (state.call === "provider-failed") state.call = "ended";
+    $("#result-human-provider").textContent = "Failure cleared in local simulation. No real provider was contacted.";
+    $("#resetHumanProvider").disabled = true;
+    renderAll();
+    announce("Human-call failure cleared in simulation.");
+  });
+  $("#dialButton").addEventListener("click", () => {
+    state.dial = "unknown";
+    state.dialEvidence = false;
+    $("#dialState").textContent = "Outcome unknown · inspect evidence";
+    $("#inspectDial").disabled = false;
+    $("#retryDial").disabled = true;
+    $("#result-dial").textContent = "Unknown outcome. Both call start and retry remain blocked until evidence is inspected.";
+    renderAll();
+    announce("Dial outcome unknown. Start and retry blocked.");
+  });
+  $("#inspectDial").addEventListener("click", () => {
+    if (state.dial !== "unknown") return;
+    state.dialEvidence = true;
+    state.dial = "not-connected";
+    $("#dialState").textContent = "Evidence reviewed · not connected";
+    $("#inspectDial").disabled = true;
+    $("#retryDial").disabled = false;
+    $("#result-dial").textContent = "Demo evidence says not connected. Staff may make an explicit decision; no retry has occurred.";
+    renderAll();
+    announce("Evidence reviewed. Explicit retry decision is available.");
+  });
+  $("#retryDial").addEventListener("click", () => {
+    if (!state.dialEvidence) return;
+    state.dial = "unknown";
+    state.dialEvidence = false;
+    $("#dialState").textContent = "Retry simulated · outcome unknown";
+    $("#inspectDial").disabled = false;
+    $("#retryDial").disabled = true;
+    $("#result-dial").textContent = "Retry simulated only; outcome unknown. Inspect evidence before another attempt.";
+    renderAll();
+    announce("Simulated retry is unknown. Further attempts blocked.");
+  });
+  $("#switchContext").addEventListener("click", () => {
+    const button = $("#switchContext");
+    const viewingOther = button.dataset.other !== "true";
+    button.dataset.other = String(viewingOther);
+    $("#pinnedSub").textContent = viewingOther
+      ? "Viewing another conversation: Facility hours · original call stays attached to Front desk caller"
+      : "Original conversation · inquiry thread · synthetic contact label";
+    button.textContent = viewingOther ? "Return to original call conversation" : "View another conversation";
+    $("#pinnedStatus").textContent = callLabels[state.call][3];
+    announce(viewingOther ? "Viewing another conversation. Original call identity remains pinned." : "Returned to original call conversation.");
+  });
+  renderAll();
+})();
+</script>
+</body>
+</html>

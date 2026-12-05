@@ -6,6 +6,7 @@ import type { CRMCommand, CRMState, CRMThread } from "@/lib/crm/types";
 import type { SuiteSnapshot } from "@/lib/crm/suite-types";
 import CRMEmailThread from "./CRMEmailThread";
 import CRMNormalConversation from "./CRMNormalConversation";
+import { CRMContactCalling } from "./CRMContactCalling";
 
 type Message = { id: string; thread_id: string; purpose: string; body: string; status: string; reason: string | null; scheduled_at: string | null; created_at: string; attempted_at: string | null };
 type Pilot = { configured: boolean; active: boolean; paused: boolean; operator_id: string; approved_numbers?: string[] };
@@ -168,7 +169,7 @@ export default function CRMInboxExperience(props: Props) {
       </aside>
       <section className="cx-conversation" aria-label="Selected conversation">
         {!thread ? <div className="cx-empty"><strong>No conversation selected.</strong><p>{state.threads.length ? "Choose a conversation from the inbox to view its history and reply." : "A conversation will be available to select once one is created."}</p></div> : <>
-          <header className="cx-thread-head"><button className="cx-icon cx-back" aria-label="Back to conversations" onClick={() => setMobile("list")}><ArrowLeft size={18} /></button><span className="cx-avatar">{initials(label(thread))}</span><div><strong>{label(thread)}</strong><small>{thread.phone} · {thread.owner === actorId ? "Assigned to you" : thread.owner ? "Assigned to a teammate" : "Unassigned"}</small></div><button className="cx-btn cx-contact-toggle" onClick={() => setMobile("contact")}><UserRound size={15} /> Contact</button></header>
+          <header className="cx-thread-head"><button className="cx-icon cx-back" aria-label="Back to conversations" onClick={() => setMobile("list")}><ArrowLeft size={18} /></button><span className="cx-avatar">{initials(label(thread))}</span><div className="cx-header-identity"><strong>{label(thread)}</strong><small>{thread.phone} · {thread.owner === actorId ? "Assigned to you" : thread.owner ? "Assigned to a teammate" : "Unassigned"}</small></div><button className="cx-btn cx-contact-toggle" onClick={() => setMobile("contact")}><UserRound size={15} /> Contact</button><div className="cx-header-call"><CRMContactCalling threadId={thread.id} contactName={label(thread)} phone={thread.phone}/></div></header>
           <div className="cx-context-strip"><ShieldCheck size={15} /><span>{thread.contact_kind === "staff_test" ? "Staff-test contact · no guardian forms" : "Contact conversation · no athlete details needed to reply"}</span></div>
           <div className="cx-modes" role="tablist" aria-label="Compose type">{(["sms", "email", "note"] as const).map(m => <button key={m} role="tab" aria-selected={mode === m} className={mode === m ? "active" : ""} onClick={() => setMode(m)}>{m === "sms" ? <MessageCircle size={14} /> : m === "email" ? <Mail size={14} /> : <Tag size={14} />}{m === "note" ? "Internal note" : m.toUpperCase()}</button>)}</div>
           {!preview && mode !== "note" ? <CRMNormalConversation key={`${location.id}:${thread.id}:${mode}`} locationId={location.id} threadId={thread.id}
@@ -207,10 +208,10 @@ export default function CRMInboxExperience(props: Props) {
       <aside className="cx-contact" aria-label="Contact details">{thread && <>
         <button className="cx-link cx-back" onClick={() => setMobile("thread")}><ArrowLeft size={16} /> Back to conversation</button>
         <small className="cx-eyebrow">Contact details</small><div className="cx-contact-identity"><span className="cx-avatar">{initials(label(thread))}</span><h2>{label(thread)}</h2><span className="cx-badge">{thread.contact_kind === "staff_test" ? "Staff test" : thread.stage}</span></div>
-        <div className="cx-detail"><small>Contact</small><p>{thread.phone}</p><p>{thread.recipient_timezone || "Timezone needs review"}</p><button className="cx-link" onClick={openReview}>Edit contact</button></div>
+         <div className="cx-detail"><small>Contact</small><p>{thread.phone}</p><p>{thread.recipient_timezone || "Timezone needs review"}</p><button className="cx-link" onClick={openReview}>Edit contact</button></div>
         <div className="cx-detail"><small>Assigned to</small><p>{thread.owner === actorId ? "You" : thread.owner ? "Location teammate" : "Unassigned"}</p><button className="cx-btn" disabled={disabled} onClick={() => void action("takeover")}>Assign to me</button></div>
         <div className="cx-detail"><small>Tags</small><div className="cx-tags">{appliedTags.map(t => <span className="cx-badge" key={t.id}>{String(tags.find(tag => tag.id === t.data.tag_id)?.data.name || "Contact tag")}<button aria-label="Remove contact tag" onClick={() => void changeTag("tag_remove", t.id)} disabled={disabled}><X size={11} /></button></span>)}</div><select aria-label="Add contact tag" value="" disabled={disabled} onChange={e => { if (e.target.value) void changeTag("tag_apply", e.target.value); }}><option value="">+ Add existing tag</option>{tags.filter(t => !appliedTags.some(a => a.data.tag_id === t.id)).map(t => <option key={t.id} value={t.id}>{String(t.data.name)}</option>)}</select></div>
-        <div className="cx-detail"><small>Booking &amp; calling</small><p>{thread.booking ? time(thread.booking.starts_at, location.timezone) : "Help them find a time that works."}</p><button className="cx-btn" onClick={props.onTools}><CalendarDays size={15} /> Open booking &amp; call tools</button></div>
+         <div className="cx-detail"><small>Booking</small><p>{thread.booking ? time(thread.booking.starts_at, location.timezone) : "Help them find a time that works."}</p><button className="cx-btn" onClick={props.onTools}><CalendarDays size={15} /> Open booking tools</button></div>
         <div className="cx-privacy"><ShieldCheck size={16} /><span>Contact review does not verify a guardian or unlock protected athlete actions.</span></div>
       </>}</aside>
     </div>

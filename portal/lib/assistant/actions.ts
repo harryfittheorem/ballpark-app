@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import type { AssistantContext } from './context';
 import { formatAt, todayAt, weeklyStartsAt } from './zonedTime';
+import type { CallAssistantContext } from './callTools';
 
 /**
  * Actions the assistant may suggest. Each maps to an existing portal endpoint,
@@ -34,7 +35,23 @@ export class ActionScopeError extends Error {}
 const name = (first?: string | null, last?: string | null) => [first, last].filter(Boolean).join(' ').trim() || 'Unnamed';
 const when = (iso: string) => new Date(iso).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
-export async function proposeAction(ctx: AssistantContext, request: ActionRequest): Promise<ActionProposal> {
+type CallBookingRequest = {type:'call_booking';calendarId:string;startsAt:string};
+export function proposeAction(ctx: AssistantContext, request: ActionRequest): Promise<ActionProposal>;
+export function proposeAction(ctx: CallAssistantContext, request: CallBookingRequest): Promise<ActionProposal>;
+export async function proposeAction(ctx: AssistantContext | CallAssistantContext, request: ActionRequest | CallBookingRequest): Promise<ActionProposal> {
+  if ('kind' in ctx && ctx.kind==='supervised_call') {
+    const input=request as CallBookingRequest;
+    const value=await ctx.run('propose_call_booking',{calendar_id:input.calendarId,starts_at:input.startsAt}) as Record<string,any>;
+    if(!value.proposal_id||!value.payload_hash)throw new ActionScopeError(String(value.needs||value.message||'No current appointment proposal is available.'));
+    return {id:String(value.proposal_id),type:'call_booking',title:'Review this exact call appointment',
+      details:Object.entries(value.details||{}).map(([label,v])=>({label,value:String(v)})),confirmLabel:'Confirm booking',
+      endpoint:'/api/crm/calls/confirm',body:{location_id:ctx.locationId,call_id:ctx.callId,epoch:ctx.epoch,
+        proposal_id:value.proposal_id,payload_hash:value.payload_hash,review_version:value.review_version,
+        key:value.proposal_id,preview:ctx.isolated}};
+  }
+  return proposePortalAction(ctx as AssistantContext,request as ActionRequest);
+}
+async function proposePortalAction(ctx: AssistantContext, request: ActionRequest): Promise<ActionProposal> {
   const tenantId = ctx.tenantId;
   if (!tenantId) throw new ActionScopeError('This action needs a location account.');
   const db = createServiceClient();

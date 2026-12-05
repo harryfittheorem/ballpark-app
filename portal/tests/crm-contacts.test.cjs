@@ -130,8 +130,21 @@ async function mount(privateAccess = false) {
     locationId: "test-location", locationName: "Test facility", refreshToken: "one", busy: false, privateAccess,
     intake: React.createElement("p", null, "Existing intake"), detail: React.createElement("p", null, "Existing audited stage form"),
     feedback: null, onOpenThread() {}, onEditOpportunity() {},
+    CallControl: props => React.createElement("span", { "data-call-thread": props.threadId }, "Call " + props.contactName),
   })); }); return r;
 }
+test("contact calls require the exact linked conversation when multiple athletes have opportunities", async () => {
+  data.contacts[0].opportunities.push({ ...data.contacts[0].opportunities[0], thread_id: "thread2", athlete: "Second athlete" });
+  const r = await mount();
+  await perform(() => button(r, "Test parentNative family linked").props.onClick());
+  assert.equal(r.root.findAll(n => n.props["data-call-thread"]).length, 0);
+  const select = r.root.findAllByType("select").find(s => s.findAllByType("option").some(o => o.props.value === "thread2"));
+  assert.ok(select);
+  await perform(() => select.props.onChange({ target: { value: "thread2" } }));
+  assert.equal(r.root.findAll(n => n.props["data-call-thread"])[0].props["data-call-thread"], "thread2");
+  assert.equal(writes.length, 0);
+  await perform(() => r.unmount());
+});
 test("saved lists persist through remount, restore plan/search, support rename and delete without contacting a provider", async () => {
   let r = await mount();
   assert.equal(writes.length, 0);

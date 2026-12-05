@@ -11,6 +11,7 @@ import { Input, Select, TextArea } from "@/components/ui/Input";
 import "./crm.css";
 import "./experience.css";
 import CRMInboxExperience from "./CRMInboxExperience";
+import CRMCallingProvider, { CRMContactCalling } from "./CRMContactCalling";
 import CRMCustomerConnection from "./CRMCustomerConnection";
 import CRMCustomerGmail from "./CRMCustomerGmail";
 import CRMSuitePanel from "./CRMSuitePanel";
@@ -279,12 +280,22 @@ export default function CRMWorkspace({ preview = false, portal = false, interfac
     if (preview) await withThread("select_slot", { slot_id: slot.id });
   };
 
-  if (loading && !state) return modern
-    ? <div className="clubhouse-crm crm-integrated"><div className="crm-shell"><div className="crm-experience-content" style={{ gridColumn: "1 / -1" }}><Loader size="page" label="Loading Clubhouse CRM" /></div></div></div>
-    : <div className="clubhouse-crm"><div className="crm-shell"><div className="gx-tp-loader" role="status" aria-label="Loading Clubhouse CRM"><span className="gx-tp-orbit" aria-hidden="true" /><svg className="gx-tp-ball" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="20" /><path d="M13 8.5c5 4.5 7.5 9.6 7.5 15.5S18 35 13 39.5" /><path d="M35 8.5c-5 4.5-7.5 9.6-7.5 15.5S30 35 35 39.5" /></svg><span className="gx-tp-label">Loading</span></div></div></div>;
-  if (loadError && !state) return <div className="clubhouse-crm"><div className="crm-shell"><div className="crm-error" role="alert"><strong>Clubhouse could not connect.</strong><p>{loadError}</p><Button className="crm-btn gold" onClick={() => void reload()}>Retry connection</Button></div></div></div>;
+  if (loading && !state) {
+    const loadingScreen = modern
+      ? <div className="clubhouse-crm crm-integrated"><div className="crm-shell"><div className="crm-experience-content" style={{ gridColumn: "1 / -1" }}><Loader size="page" label="Loading Clubhouse CRM" /></div></div></div>
+      : <div className="clubhouse-crm"><div className="crm-shell"><div className="gx-tp-loader" role="status" aria-label="Loading Clubhouse CRM"><span className="gx-tp-orbit" aria-hidden="true" /><svg className="gx-tp-ball" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="20" /><path d="M13 8.5c5 4.5 7.5 9.6 7.5 15.5S18 35 13 39.5" /><path d="M35 8.5c-5 4.5-7.5 9.6-7.5 15.5S30 35 35 39.5" /></svg><span className="gx-tp-label">Loading</span></div></div></div>;
+    return actorId && locationId
+      ? <CRMCallingProvider key={`${actorId}:${preview}`} actorId={actorId} locationId={locationId} preview={preview}>{loadingScreen}</CRMCallingProvider>
+      : loadingScreen;
+  }
+  if (loadError && !state) {
+    const errorScreen = <div className="clubhouse-crm"><div className="crm-shell"><div className="crm-error" role="alert"><strong>Clubhouse could not connect.</strong><p>{loadError}</p><Button className="crm-btn gold" onClick={() => void reload()}>Retry connection</Button></div></div></div>;
+    return actorId && locationId
+      ? <CRMCallingProvider key={`${actorId}:${preview}`} actorId={actorId} locationId={locationId} preview={preview}>{errorScreen}</CRMCallingProvider>
+      : errorScreen;
+  }
 
-  return <main className={`clubhouse-crm${modern ? " crm-integrated" : ""}${embedded ? " crm-portal" : ""}`}>
+  return <CRMCallingProvider key={`${actorId}:${preview}`} actorId={actorId} locationId={locationId} locationName={state?.location.name} preview={preview}><main className={`clubhouse-crm${modern ? " crm-integrated" : ""}${embedded ? " crm-portal" : ""}`}>
     <div className="crm-shell">
       <header className={embedded ? "crm-portal-context" : "crm-top"} aria-label="CRM facility and channel status">
         {!embedded && <div className="crm-brand"><div className="crm-mark" aria-hidden="true">IH</div><div><small>INFINITE HITTING</small><strong>CLUBHOUSE</strong></div></div>}
@@ -378,7 +389,7 @@ export default function CRMWorkspace({ preview = false, portal = false, interfac
           <aside id="crm-context" ref={contextRef} tabIndex={-1} className="crm-context" aria-label="Conversation context" onKeyDown={(event)=>{if(event.key==='Escape'&&contextOpen){event.preventDefault();setContextOpen(false);}}}>
             <button className="crm-btn crm-context-back" onClick={()=>setContextOpen(false)}>Back to conversation</button>
             {thread ? <>
-              <div className="crm-context-block"><span className="crm-label">Accountability</span><strong>{thread.owner || "Unassigned"}</strong><p>{thread.hold ? `Automation hold · ${thread.hold}` : "No active hold"} · revision {thread.revision}</p><div className="crm-actions" style={{ marginTop: 9 }}><button className="crm-btn" disabled={busy} onClick={() => void withThread("takeover")}>Take over</button><button className="crm-btn" disabled={busy} onClick={() => void withThread("call")}>Call</button></div></div>
+              <div className="crm-context-block"><span className="crm-label">Accountability</span><strong>{thread.owner || "Unassigned"}</strong><p>{thread.hold ? `Automation hold · ${thread.hold}` : "No active hold"} · revision {thread.revision}</p><div className="crm-actions" style={{ marginTop: 9 }}><button className="crm-btn" disabled={busy} onClick={() => void withThread("takeover")}>Take over</button></div><CRMContactCalling threadId={thread.id} contactName={thread.parent} phone={thread.phone}/></div>
               <div className="crm-context-block"><span className="crm-label">Family & athlete</span><strong>{thread.parent}</strong><p>{thread.athlete} · age {thread.age}<br />{thread.verified ? "Guardian verified" : "Guardian needs verification"}<br/>Recipient timezone: {thread.recipient_timezone||"Unresolved"}</p>{(!thread.verified || !thread.recipient_timezone) && <div style={{ display: "grid", gap: 7, marginTop: 9 }}>
                 <Input aria-label="Verified parent name" placeholder="Verified parent name" value={guardianName} onChange={e=>setGuardianName(e.target.value)}/>
                 <Input aria-label="Athlete name" placeholder="Athlete name" value={prospectName} onChange={e=>setProspectName(e.target.value)}/>
@@ -458,5 +469,5 @@ export default function CRMWorkspace({ preview = false, portal = false, interfac
       {busy && <p className="crm-label" role="status" style={{ marginTop: 14 }}>Saving with the location CRM…</p>}
       </div>
     </div>
-  </main>;
+  </main></CRMCallingProvider>;
 }

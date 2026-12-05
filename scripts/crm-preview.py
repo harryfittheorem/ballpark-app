@@ -69,6 +69,23 @@ def upgrade_diagnostics():
         sql((ROOT/'supabase/migrations/20261205000001_crm_channel_oauth_correlation.sql').read_text())
     print('Private diagnostic storage ready; no provider or fixture data changed.')
 
+def upgrade_calling():
+    """Install contact-call helpers on the isolated socket only; never reseed."""
+    if not Path(SOCKET, '.s.PGSQL.' + PORT).exists():
+        raise RuntimeError('Start this isolated CRM profile before upgrading calling')
+    if Path(sql("SELECT current_setting('data_directory');").strip()).resolve() != DATA.resolve():
+        raise RuntimeError('Calling upgrade target does not match the private rehearsal profile')
+    if sql("SELECT to_regprocedure('public.crm_contact_call_start(uuid,uuid,text,integer)') IS NOT NULL;").strip() == 'f':
+        sql((ROOT/'scripts/fixtures/crm-contact-calls.sql').read_text())
+    installed = sql("SELECT to_regprocedure('public.crm_voice_schema_version()') IS NOT NULL;").strip() == 't'
+    if not installed or int(sql("SELECT crm_voice_schema_version();").strip()) < 9:
+        # Explicit local socket target, never supabase db push. The calendar
+        # service must exist before its thin, exact-thread staff adapter.
+        upgrade_calendars()
+        for name in ['schema.sql', 'commands.sql', 'events.sql', 'tools.sql', 'setup.sql']:
+            sql((ROOT/'scripts/fixtures/crm-voice'/name).read_text())
+    print('Isolated contact-call helpers ready; no provider or shared schema changed.')
+
 def start():
     BASE.mkdir(parents=True, exist_ok=True)
     Path(SOCKET).mkdir(mode=0o700, exist_ok=True)
@@ -146,6 +163,7 @@ def start():
         if marker is None or sql(f"SELECT {marker} IS NOT NULL;").strip() == 'f':
             sql((ROOT/'supabase/migrations'/name).read_text())
     upgrade_calendars()
+    upgrade_calling()
     sql(f"SET crm.fixture_profile='{PROFILE}';"+(ROOT/'scripts/fixtures/crm-suite.sql').read_text())
     if PROFILE == 'staging' and sql("SELECT EXISTS(SELECT 1 FROM crm_suite_records WHERE kind='stage' AND external_key='fixture-timezone');").strip() == 'f':
         sql("""BEGIN;
@@ -193,6 +211,8 @@ if __name__ == '__main__':
             upgrade_calendars()
         elif len(sys.argv)>1 and sys.argv[1]=='upgrade-diagnostics':
             upgrade_diagnostics()
+        elif len(sys.argv)>1 and sys.argv[1]=='upgrade-calling':
+            upgrade_calling()
         elif len(sys.argv)>1 and sys.argv[1]=='stop':
             run('pg_ctl','-D',str(DATA),'-m','fast','-w','stop')
         else:

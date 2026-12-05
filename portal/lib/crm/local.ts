@@ -31,7 +31,9 @@ export async function localSQL(query: string, actor?: { userId: string; role: st
   const claims = actor ? { sub: assertUUID(actor.userId), tenant_id: actor.tenantId || fixtureTenant, app_role: actor.role, role: 'authenticated' } : {};
   const prefix = actor ? `SET request.jwt.claims=${JSON.stringify(JSON.stringify(claims)).replace(/^"|"$/g, "'").replace(/\\"/g, '"')}; SET ROLE authenticated;` : '';
   // No TCP listener, environment database URL or provider credential involved.
-  const { stdout } = await exec('psql', ['-XqAt', '-h', rehearsalSocket, '-p', '15439', '-U', 'postgres', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1', '-c', prefix + query], { maxBuffer: 4 * 1024 * 1024, timeout: 15000 });
+  // Existing suite records can exceed 6 MB. Keep a bounded transfer budget
+  // without deleting rehearsal data or changing the shared database transport.
+  const { stdout } = await exec('psql', ['-XqAt', '-h', rehearsalSocket, '-p', '15439', '-U', 'postgres', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1', '-c', prefix + query], { maxBuffer: 16 * 1024 * 1024, timeout: 15000 });
   const lines = stdout.trim().split('\n').filter(Boolean);
   const last = lines[lines.length - 1];
   if (last === 't') return true;

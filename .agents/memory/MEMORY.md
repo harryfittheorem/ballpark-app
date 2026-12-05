@@ -5,7 +5,7 @@
 - [HitTrax v1.3 API flow](hittrax-v13-flow.md) — v1.3 is instant/synchronous; no email confirm; remove requires session token (AuthenticateCloudUserViaThirdParty first); all outbound are GET except CreateCloudUserAccount (POST).
 - [HitTrax poll debugging](hittrax-poll-debugging.md) — cron auth, --use-api deploy, FullPlays field names (TS/Elv/SnId/Res/PV), partial index ON CONFLICT bug, historic backfill SQL.
 - [Per-business branded sender email](per-business-sender-email.md) — shared buildEmailSender/sendResendEmail helper (duplicated portal+edge fns) replaces raw Resend fetch + flat RESEND_FROM_EMAIL everywhere.
-- [Supabase target verification](supabase-cli-link.md) — ballpark-app is development-only but shared across forks; verify the linked target and real schema before migrations.
+- [Supabase target verification](supabase-cli-link.md) — treat the target as shared with production; post-merge auto-pushes migrations, so keep unapproved schemas isolated.
 - [JWT claims vs app_metadata](jwt-claims-app-metadata.md) — Custom Access Token Hook injects claims into JWT payload only, never into raw_app_meta_data; edge functions must decode the JWT to read tenant_id/app_role.
 - [Supabase auth callback locking](supabase-auth-callback-lock.md) — defer session-dependent work outside auth subscribers or permission refreshes can deadlock.
 - [Owner layout auth pattern](owner-layout-auth.md) — auth checks must use cookie-based createClient(), never createServiceClient() (no cookie adapter, always returns null user).
@@ -43,3 +43,4 @@
 - [Assistant MCP policy](assistant-mcp-policy.md) — in-portal assistant proposes + confirms; delegated external agents execute with owner authority, no extra approvals.
 - [Agent delegation (MCP)](agent-delegation.md) — agents reuse handlers with owner authority; map domain outcomes, durable dedupe keys, limits at billing boundary.
 - [Meta reporting priorities](meta-reporting-priorities.md) — minimize Facebook calls; page visits reuse saved reports and disclose the last successful sync.
+- [Supervised CRM calling](crm-supervised-calling.md) — review designs first; optional voice agent reuses MCP, with real audio and provider activation separately approved.

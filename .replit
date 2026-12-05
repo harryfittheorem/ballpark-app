@@ -115,6 +115,7 @@ CRM_MODEL_PROVIDER = "anthropic"
 CRM_MODEL_STAGING_ENABLED = "verification-blocked"
 CRM_META_STAGING_ENABLED = "metadata-only"
 CRM_META_APP_ID = "1028193016939074"
+CRM_CALL_PROCESSING_SCOPE = "approved-staff-only"
 
 [postMerge]
 path = "scripts/post-merge.sh"

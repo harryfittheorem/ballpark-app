@@ -466,3 +466,31 @@ mtime_ms = 1796412008124
 storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/676be863-3d69-43ad-8d8c-fc684b019e23/83f6db45-0e7c-4984-853b-73e9250cc5f1"
 storage_version_token = "1796412008900965"
 content_type = "text/markdown"
+
+[[outputs]]
+id = "fTb0zOeauOhuWgWVpWVKR"
+uri = "file://docs/crm-design/calling-interaction-review.html"
+type = "html"
+title = "CRM calling — interaction review"
+description = "Final proposed desktop/mobile interaction review, including browser mute/keypad simulations. Entirely local: no calls, audio capture, models or bookings."
+logical_id = "d43ea015-ac7a-4ece-a067-b9d51e992c68"
+content_hash = "sha256:a57533bf0f9f7d96f888b3b60875e23222d77f9df527985ffb81b656fd592dee"
+size = 66987
+mtime_ms = 1796494502352
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/d43ea015-ac7a-4ece-a067-b9d51e992c68/962a10c4-267b-4e83-b478-1eda4713e112"
+storage_version_token = "1796494520791968"
+content_type = "text/html"
+
+[[outputs]]
+id = "enr6bhb3S4CV3CifHIQzk"
+uri = "file://docs/crm-design/calling-architecture-review.md"
+type = "text"
+title = "CRM calling — architecture and provider review"
+description = "Dated official-source comparison, shared-tool reuse matrix, cost worksheet, proposed security/media contracts and explicit approval blockers."
+logical_id = "33b17b6d-188f-4b37-b923-91e426b1de19"
+content_hash = "sha256:b506d045956d036ea9b7de8fef7d6a93ad5967f2997a9889851a78cf215a0d3e"
+size = 30877
+mtime_ms = 1796494186931
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/33b17b6d-188f-4b37-b923-91e426b1de19/f38db82e-9a4b-4f4a-b289-51de51dd9959"
+storage_version_token = "1796494466813520"
+content_type = "text/markdown"

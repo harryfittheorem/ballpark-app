@@ -76,7 +76,8 @@ export async function drainPilotLocation(preview: boolean, location: string) {
     if (!claim) continue;
     await log('begin','started',id);
     const realVaultClaim = vaultToken && claim.account_sid === vaultAccount && !claim.simulated;
-    const result = realVaultClaim ? await sendPilotClaim(claim, { enabled: true,
+    const voice=claim.kind==='call' ? await (await import('./voice-media')).dispatchVoiceClaim(preview,claim,!!realVaultClaim):null;
+    const result = voice || (realVaultClaim ? await sendPilotClaim(claim, { enabled: true,
       credential: ref => ref === 'CRM_TWILIO_VAULT' ? vaultToken : undefined })
       : preview
       ? claim.simulated ? { status: 'accepted', provider_sid: `SIM-PILOT-${id}`,
@@ -86,12 +87,14 @@ export async function drainPilotLocation(preview: boolean, location: string) {
       : await sendPilotClaim(claim, {
         enabled: process.env.CRM_PROVIDER_REHEARSAL_ENABLED === 'staff-only',
         credential: reference => process.env[reference],
-      });
+      }));
     await workerRPC(preview, 'finish', loc, id, result);
+    if(voice)await (await import('./voice-store')).voiceInternal(preview,'settle_attempt',id);
     await log('finish',result.status==='unknown'?'unknown':result.status==='accepted'?'accepted':result.status==='blocked'?'blocked':'rejected',id,
       result.status==='unknown'?'uncertain':result.status==='accepted'?'none':'provider');
     processed++;
   }
+  await (await import('./voice-worker')).drainVoice(preview,loc);
   return { processed, evidence: preview && !vaultToken ? 'simulated' : 'provider pending' };
   } catch(error) {
     await log('finish','failed',undefined,diagnosticCategory(error));

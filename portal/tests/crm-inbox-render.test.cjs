@@ -2,13 +2,16 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const ts = require('typescript');
-require.extensions['.tsx'] = (m, f) => m._compile(ts.transpileModule(fs.readFileSync(f, 'utf8'), {
+require.extensions['.ts'] = require.extensions['.tsx'] = (m, f) => m._compile(ts.transpileModule(fs.readFileSync(f, 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
 }).outputText, f);
 const React = require('react');
 require.extensions['.ts']=require.extensions['.tsx'];
 const { renderToStaticMarkup } = require('react-dom/server');
+require.extensions['.css'] = m => { m.exports = {}; };
 const Inbox = require('../components/crm/CRMInboxExperience.tsx').default;
+const CallingProvider = require('../components/crm/CRMContactCalling.tsx').default;
+const withCalling = inbox => React.createElement(CallingProvider, { actorId: 'test-actor', locationId: 'test-location', preview: true }, inbox);
 const contact = {
   id: 'test-thread', parent: 'Staff tester', athlete: 'Athlete not yet verified', phone: '+15005550101',
   age: 0, revision: 1, stage: 'New inquiry', verified: false, consent: true, contact_reviewed: true,
@@ -16,13 +19,13 @@ const contact = {
   booking: null, events: [], nurture: { status: 'paused' },
 };
 function render(thread = contact, preview = true) {
-  return renderToStaticMarkup(React.createElement(Inbox, {
+  return renderToStaticMarkup(withCalling(React.createElement(Inbox, {
     state: { location: { id: 'test-location', name: 'Test facility', timezone: 'America/Chicago', sender: '+15005550006', connection: 'rehearsal', simulated: false }, threads: [thread] },
     actorId: 'test-actor', selectedId: thread.id, canManage: true, preview, busy: false,
     smsDraft: 'Synthetic rendering check', noteDraft: '', onDraft() {}, onSelect() {},
     async onCommand() { throw new Error('Rendering must never send a command'); },
     async onRefresh() {}, onSettings() {}, onTools() {}, onContacts() {},
-  }));
+  })));
 }
 test('actual graduated inbox renders a reviewed staff contact without guardian forms', () => {
   const html = render();
@@ -31,7 +34,9 @@ test('actual graduated inbox renders a reviewed staff contact without guardian f
   assert.doesNotMatch(html, /Queue SMS|Athlete not yet verified/);
   assert.match(html, /class="cx-primary"><svg[^]*?Send<\/button>/);
   assert.doesNotMatch(html, /class="cx-primary" disabled=""[^]*?Send<\/button>/);
-  assert.match(html, /Open booking &amp; call tools/);
+  assert.match(html, /Open booking tools/);
+  assert.match(html, /Agent participation/);
+  assert.match(html, /No agent/);
 });
 test('STOP disables send but retains private-note and email tabs', () => {
   const html = render({ ...contact, hold: 'STOP' });
@@ -72,12 +77,12 @@ test('an older queued event without current outbox evidence never implies it is 
 });
 
 function emptyInbox({ connected = false, canManage = false, threads = [], selectedId = '' } = {}) {
-  return renderToStaticMarkup(React.createElement(Inbox, {
+  return renderToStaticMarkup(withCalling(React.createElement(Inbox, {
     state: { location: { id: 'location', name: 'Facility', timezone: 'UTC', sender: connected ? '+15005550006' : '', connection: connected ? 'connected' : 'missing', simulated: false }, threads },
     actorId: 'actor', selectedId, canManage, preview: false, busy: false,
     smsDraft: 'Draft', noteDraft: '', onDraft() {}, onSelect() {},
     async onCommand() { throw new Error('Rendering cannot send'); }, async onRefresh() {}, onSettings() {}, onTools() {}, onContacts() {},
-  }));
+  })));
 }
 test('missing setup is distinct from an empty inbox and setup actions respect manager capability', () => {
   const manager = emptyInbox({ canManage: true });
