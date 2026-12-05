@@ -2,6 +2,7 @@ import { createHash, createHmac } from 'node:crypto';
 import { assertUUID, literal, localSQL, previewReady } from './local';
 import { localSigner } from './provider';
 import type { CRMContext } from './http';
+import { BookingClosedError, bookingSigningKey, livePublicBooking, publicBookingEnabled, throttlePublicBooking, type PublicBookingClient } from './public-booking';
 
 const noStore = { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' };
 function enabled() {
@@ -87,22 +88,10 @@ export function calendarHandlers(resolve: (r: Request) => Promise<CRMContext>) {
   return { GET: (r: Request) => handle(r, false), POST: (r: Request) => handle(r, true) };
 }
 
-// Transport flood guard, not a scheduling policy. Restart resets this bounded
-// process-local guard; no claim of distributed public production protection.
-const attempts = new Map<string, { count: number; until: number }>();
-function throttle(request: Request) {
-  const ip = request.headers.get('x-forwarded-for')?.split(',')[0] || 'unknown';
-  const hash = createHash('sha256').update(ip).digest('hex');
-  const now = Date.now();
-  for (const [key, value] of attempts) if (value.until < now) attempts.delete(key);
-  const previous = attempts.get(hash);
-  if ((previous?.count || 0) >= 90 || attempts.size > 5000) throw new Error('Too many requests. Try again in a minute.');
-  attempts.set(hash, { count: (previous?.count || 0) + 1, until: previous?.until || now + 60000 });
-}
-export async function publicCalendar(request: Request) {
-  try {
-    enabled(); throttle(request);
-    if (request.method === 'GET') {
+async function publicCalendarRehearsal(request: Request) {
+  enabled();
+  throttlePublicBooking(request);
+  if (request.method === 'GET') {
       const url = new URL(request.url), slug = url.searchParams.get('slug') || '', date = url.searchParams.get('date') || '';
       if (!/^[a-z0-9][a-z0-9-]{2,99}$/.test(slug) || !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('Calendar slug and date required');
       const calendar = await localSQL(`SELECT crm_calendar_public(${literal(slug)}#>>'{}',(${literal(date)}#>>'{}')::date);`);
@@ -114,6 +103,9 @@ export async function publicCalendar(request: Request) {
       if (origin.host !== request.headers.get('x-forwarded-host')) throw new Error('Cross-origin action denied');
     }
     const input = await body(request);
+    if (typeof input.company_website === 'string' ? input.company_website.trim() !== '' : Boolean(input.company_website)) {
+      throw new Error('Booking could not be completed.');
+    }
     if (!/^[a-z0-9][a-z0-9-]{2,99}$/.test(input.slug || '')) throw new Error('Calendar slug required');
     if (!['book', 'manage', 'cancel', 'reschedule'].includes(input.kind)) throw new Error('Unknown appointment action');
     if (input.kind !== 'manage') assertUUID(input.key);
@@ -126,5 +118,29 @@ export async function publicCalendar(request: Request) {
       ['kind', 'key', 'starts_at', 'adult_name', 'athlete_name', 'age', 'email', 'phone'].includes(key)));
     const appointment = await localSQL(`SELECT crm_lead_execute(${literal(input.slug)}#>>'{}',${literal(command)},'${hash}');`);
     return Response.json({ appointment, ...(input.kind === 'book' ? { token } : {}) }, { headers: noStore });
-  } catch (error) { return errorResponse(error); }
+}
+
+/** Rehearsal keeps the local socket. Everywhere else uses Supabase and fails closed. */
+export async function publicCalendar(request: Request) {
+  try {
+    if (previewReady()) return await publicCalendarRehearsal(request);
+    // Fail closed before constructing a service client, so a missing flag or
+    // signing key never requires live credentials.
+    if (!publicBookingEnabled()) throw new BookingClosedError('Booking is temporarily unavailable.');
+    bookingSigningKey();
+    const { createServiceClient } = await import('../supabase/serviceClient');
+    const supabase = createServiceClient();
+    const client: PublicBookingClient = {
+      async rpc(name, args) {
+        const result = await supabase.rpc(name, args);
+        return { data: result.data, error: result.error ? { message: result.error.message, code: result.error.code } : null };
+      },
+    };
+    return await livePublicBooking(request, client);
+  } catch (error) {
+    if (error instanceof BookingClosedError) {
+      return Response.json({ error: error.message.slice(0, 240) }, { status: 503, headers: noStore });
+    }
+    return errorResponse(error);
+  }
 }

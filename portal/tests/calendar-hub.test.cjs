@@ -16,7 +16,7 @@ const { portalDestinations } = require('../components/navigation/portalNavigatio
 
 const L = '20000000-0000-0000-0000-000000000001';
 
-test('staff calendar adapter calls Supabase and keeps public booking on the staging path', async () => {
+test('staff calendar adapter calls Supabase and public booking fails closed without its key', async () => {
   const calls = [];
   const ctx = {
     preview: false,
@@ -53,7 +53,10 @@ test('staff calendar adapter calls Supabase and keeps public booking on the stag
   assert.match((await staged.json()).error, /isolated development staging/);
 
   const pub = await publicCalendar(new Request('http://fixture/api/crm/lead-booking?slug=front-desk&date=2030-01-02'));
-  assert.match((await pub.json()).error, /isolated development staging/);
+  assert.equal(pub.status, 503);
+  const pubBody = await pub.json();
+  assert.match(pubBody.error, /temporarily unavailable/);
+  assert.equal(JSON.stringify(pubBody).includes('SUPABASE'), false);
 });
 
 test('legacy calendar redirects keep query strings and do not widen coach or camp routes', () => {

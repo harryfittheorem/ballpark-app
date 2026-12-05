@@ -4,6 +4,7 @@ import { Loader, Skeleton, SkeletonText } from "@/components/ui/Loader";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, CalendarDays, Check, ChevronLeft, ChevronRight, Clock3, MapPin, RotateCcw, ShieldCheck } from "lucide-react";
 import type { PublicCalendar } from "../../lib/crm/calendar-types";
+import { publicBookingCopy, type PublicBookingCopy } from "../../lib/labels";
 import { Spinner } from "../ui/Loader";
 import "./lead-booking.css";
 
@@ -56,6 +57,8 @@ export default function LeadBookingClient({ slug }: { slug: string }) {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
+  const [companyWebsite, setCompanyWebsite] = useState("");
+  const [copy, setCopy] = useState<PublicBookingCopy>(() => publicBookingCopy("sports-academy"));
   const bookingKey = useRef({ intent: "", key: "" });
   const actionKey = useRef({ intent: "", key: "" });
   const booted = useRef(false);
@@ -63,7 +66,8 @@ export default function LeadBookingClient({ slug }: { slug: string }) {
 
   const slots = calendar?.slots ?? [];
   const chosenSlot = slots.find(slot => slot.starts_at === selected);
-  const detailsValid = Boolean(guest.adult_name.trim() && guest.email.trim() && guest.phone.trim() && guest.athlete_name.trim() && guest.age.trim());
+  const attendeeReady = !copy.fieldsRequired || Boolean(guest.athlete_name.trim() && guest.age.trim());
+  const detailsValid = Boolean(guest.adult_name.trim() && guest.email.trim() && guest.phone.trim() && attendeeReady);
 
   const loadCalendar = useCallback(async (requestedDate: string, keepError = false) => {
     if (!keepError) setError("");
@@ -75,6 +79,7 @@ export default function LeadBookingClient({ slug }: { slug: string }) {
       const body = await response.json().catch(() => null);
       if (!response.ok) throw new Error(getApiError(body, `Booking calendar unavailable (${response.status}).`));
       if (!body?.calendar || !Array.isArray(body.calendar.slots)) throw new Error("The booking service returned an unexpected calendar response.");
+      if (body.calendar.copy) setCopy(body.calendar.copy as PublicBookingCopy);
       if (!timezoneAdjusted.current) {
         timezoneAdjusted.current = true;
         const locationToday = dateInZone(body.calendar.timezone || "UTC");
@@ -96,6 +101,7 @@ export default function LeadBookingClient({ slug }: { slug: string }) {
       const body = await response.json().catch(() => null);
       if (!response.ok) throw new Error(getApiError(body, `Could not retrieve this booking (${response.status}).`));
       const result = body?.appointment ?? body;
+      if (body?.copy) setCopy(body.copy as PublicBookingCopy);
       if (!result?.id || !result.starts_at) throw new Error("The booking service returned an unexpected management response.");
       setAppointment(result as PublicAppointment); setStep("manage"); setToken(manageToken);
       setDate(dateInZone(calendar?.timezone || "UTC", new Date(result.starts_at)));
@@ -130,12 +136,13 @@ export default function LeadBookingClient({ slug }: { slug: string }) {
   };
   const submitBooking = async () => {
     if (!chosenSlot || !detailsValid) {
-      setError("Choose an available time and complete every required contact and athlete field.");
+      setError("Choose an available time and complete every required field.");
       setStep("choose"); return;
     }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(guest.email.trim())) return setError("Enter a valid email address.");
     if (!/^\+[1-9][0-9]{7,14}$/.test(guest.phone.trim())) return setError("Enter the phone in international format, for example +12125550123.");
-    if (!/^\d+$/.test(guest.age.trim()) || Number(guest.age) < 1 || Number(guest.age) > 120) return setError("Enter a valid athlete age.");
+    if (copy.fieldsRequired && (!/^\d+$/.test(guest.age.trim()) || Number(guest.age) < 1 || Number(guest.age) > 120)) return setError("Enter a valid age.");
+    if (guest.age.trim() && (!/^\d+$/.test(guest.age.trim()) || Number(guest.age) < 1 || Number(guest.age) > 120)) return setError("Enter a valid age.");
     const canonicalGuest = Object.fromEntries(Object.entries(guest).map(([key, value]) => [key, value.trim()]));
     const intentBytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify([slug, chosenSlot.starts_at, canonicalGuest])));
     const bookingIntent = Array.from(new Uint8Array(intentBytes), byte => byte.toString(16).padStart(2, "0")).join("");
@@ -149,10 +156,11 @@ export default function LeadBookingClient({ slug }: { slug: string }) {
     try {
       const response = await fetch("/api/crm/lead-booking", {
         method: "POST", credentials: "omit", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ slug, kind: "book", key: bookingKey.current.key, starts_at: chosenSlot.starts_at, ...canonicalGuest })
+        body: JSON.stringify({ slug, kind: "book", key: bookingKey.current.key, starts_at: chosenSlot.starts_at, ...canonicalGuest, company_website: companyWebsite })
       });
       const body = await response.json().catch(() => null);
       if (!response.ok) throw new Error(getApiError(body, `Booking could not be completed (${response.status}).`));
+      if (body?.copy) setCopy(body.copy as PublicBookingCopy);
       if (!body?.appointment?.id || !body?.appointment?.starts_at || typeof body?.token !== "string" || !body.token) throw new Error("The booking service returned an unexpected confirmation response.");
       setAppointment(body.appointment as PublicAppointment); setToken(body.token);
       // The token lives only in the URL fragment, so browsers do not include it in HTTP requests.
@@ -201,23 +209,23 @@ export default function LeadBookingClient({ slug }: { slug: string }) {
   const duration = calendar?.duration ?? appointment?.duration;
 
   return <main className="lead-booking">
-    <header className="lb-top"><div className="lb-brand"><span className="lb-mark">C<span>.</span></span><span><b>Clubhouse</b><small>INFINITE HITTING</small></span></div><span className="lb-public-label">LEAD BOOKING</span></header>
+    <header className="lb-top"><div className="lb-brand"><span className="lb-mark">C<span>.</span></span><span><b>Clubhouse</b><small>{calendar?.location ?? "BOOK A VISIT"}</small></span></div><span className="lb-public-label">BOOK A VISIT</span></header>
     {loading && !calendar && !appointment ? <div className="lb-grid"><aside className="lb-intro"><SkeletonText lines={4} /></aside><section className="lb-content"><Loader label="Loading booking page" /></section></div> : error && !calendar && !appointment ? <div className="lb-center"><div className="lb-error" role="alert"><strong>{token ? "Booking details unavailable" : "Booking page unavailable"}</strong><p>{error}</p><button className="lb-btn primary" onClick={() => { if (token) void loadManagement(token); else { const current = date || dateInZone("UTC"); void loadCalendar(current); } }}>Retry</button></div></div> : <div className="lb-grid">
       <aside className="lb-intro">
         <div className="lb-kicker">BOOK A VISIT</div>
         <h1>{calendar?.name ?? appointment?.calendar_name ?? "Your visit"}</h1>
-        <p>{calendar?.description || "Meet the coaching team and find the right next step for your athlete."}</p>
+        <p>{calendar?.description || copy.intro}</p>
         <div className="lb-meta"><span><Clock3 size={15} />{duration ? `${duration} minutes` : "Lead appointment"}</span><span><MapPin size={15} />{calendar?.location ?? appointment?.location ?? "Clubhouse"}</span><span><CalendarDays size={15} />{calendar?.kind ?? "Lead visit"}</span></div>
         <div className="lb-note"><ShieldCheck size={16} /><span>No member login required. This public link is for lead appointments only.</span></div>
         <div className="lb-note quiet"><span>We do not email a confirmation. Save the management link shown after booking.</span></div>
       </aside>
       <section className="lb-content">
-        {step === "confirmed" && appointment ? <Confirmation appointment={appointment} timezone={displayZone || calendar?.timezone || "UTC"} onManage={() => setStep("manage")} onCopy={() => void copyManagementLink()} />
+        {step === "confirmed" && appointment ? <Confirmation appointment={appointment} timezone={displayZone || calendar?.timezone || "UTC"} staffLabel={copy.staff} onManage={() => setStep("manage")} onCopy={() => void copyManagementLink()} />
           : step === "manage" && appointment ? <div className="lb-state">
             <div className="lb-state-icon">{terminal ? <Check size={25} /> : <CalendarDays size={25} />}</div>
             <div className="lb-kicker">BOOKING MANAGEMENT</div><h2>{terminal ? "Appointment cancelled" : "Your visit is on the calendar"}</h2>
             <p>{terminal ? "The appointment is cancelled. You can keep this link if you need to check the updated status." : "Your appointment details are available here. No confirmation email was sent."}</p>
-            <div className="lb-details"><Detail label="Appointment" value={appointment.calendar_name} /><Detail label="Date and time" value={showInstant(appointment.starts_at, displayZone || calendar?.timezone || "UTC", { weekday: "long", month: "long", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" })} /><Detail label="Location" value={appointment.location} /><Detail label="Host" value={appointment.host} /><Detail label="Status" value={appointment.status} /></div>
+            <div className="lb-details"><Detail label="Appointment" value={appointment.calendar_name} /><Detail label="Date and time" value={showInstant(appointment.starts_at, displayZone || calendar?.timezone || "UTC", { weekday: "long", month: "long", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" })} /><Detail label="Location" value={appointment.location} /><Detail label={copy.staff} value={appointment.host} /><Detail label="Status" value={appointment.status} /></div>
             {successMessage && <div className="lb-success" role="status">{successMessage}</div>}
             {error && <div className="lb-error" role="alert">{error}<button onClick={() => void loadManagement(token)}>Refresh appointment</button></div>}
             {changeable && <div className="lb-actions"><button className="lb-btn" disabled={submitting} onClick={() => { setStep("reschedule"); setDate(dateInZone(calendar?.timezone || "UTC")); setSelected(""); setError(""); }}>Reschedule</button><button className="lb-btn danger" disabled={submitting} onClick={() => { if (window.confirm("Cancel this appointment?")) void mutateBooking("cancel"); }}>Cancel appointment</button></div>}
@@ -238,14 +246,15 @@ export default function LeadBookingClient({ slug }: { slug: string }) {
               {loading ? <div className="lb-slots" role="status" aria-label="Loading availability">{[0, 1, 2, 3, 4, 5].map(i => <Skeleton key={i} h={48} />)}</div> : isClosed ? <div className="lb-empty"><CalendarDays size={19} /><strong>No times available</strong><span>Try another date or contact the front desk.</span></div> : <div className="lb-slots">{slots.map(slot => <button key={slot.starts_at} className={selected === slot.starts_at ? "selected" : ""} aria-pressed={selected === slot.starts_at} onClick={() => { setSelected(slot.starts_at); setError(""); }}><span>{showInstant(slot.starts_at, displayZone || calendar?.timezone || "UTC")}</span><small>{selected === slot.starts_at ? "Selected" : "Select"}</small></button>)}</div>}
             </>}
             {step === "choose" && <div className="lb-form">
-              <div className="lb-section-title"><span>01</span><div><strong>Who’s visiting?</strong><small>Contact and athlete details are required to book.</small></div></div>
+              <div className="lb-section-title"><span>01</span><div><strong>{copy.who}</strong><small>{copy.fieldsRequired ? `${copy.contactName}, phone, email, and ${copy.attendeeTitle.toLowerCase()} are required.` : "Contact name, phone, and email are required."}</small></div></div>
               <div className="lb-form-grid">
-                <label><span>Parent / guardian name</span><input autoComplete="name" value={guest.adult_name} onChange={event => guestPatch("adult_name", event.target.value)} placeholder="Full name" /></label>
+                <label><span>{copy.contactName}{copy.contactHint ? ` · ${copy.contactHint}` : ""}</span><input autoComplete="name" value={guest.adult_name} onChange={event => guestPatch("adult_name", event.target.value)} placeholder="Full name" /></label>
                 <label><span>Email address</span><input autoComplete="email" type="email" value={guest.email} onChange={event => guestPatch("email", event.target.value)} placeholder="name@example.com" /></label>
                 <label><span>Phone number · include country code</span><input autoComplete="tel" type="tel" value={guest.phone} onChange={event => guestPatch("phone", event.target.value)} placeholder="+12125550123" /></label>
-                <label><span>Athlete name</span><input value={guest.athlete_name} onChange={event => guestPatch("athlete_name", event.target.value)} placeholder="Player name" /></label>
-                <label><span>Athlete age</span><input inputMode="numeric" value={guest.age} onChange={event => guestPatch("age", event.target.value)} placeholder="Age" /></label>
+                <label><span>{copy.attendeeName}{copy.fieldsRequired ? "" : " · optional"}</span><input value={guest.athlete_name} onChange={event => guestPatch("athlete_name", event.target.value)} placeholder="Name" required={copy.fieldsRequired || undefined} /></label>
+                <label><span>{copy.attendeeAge}{copy.fieldsRequired ? "" : " · optional"}</span><input inputMode="numeric" value={guest.age} onChange={event => guestPatch("age", event.target.value)} placeholder="Age" required={copy.fieldsRequired || undefined} /></label>
               </div>
+              <div className="lb-honeypot" aria-hidden="true"><label>Company website<input tabIndex={-1} autoComplete="off" value={companyWebsite} onChange={event => setCompanyWebsite(event.target.value)} /></label></div>
               {error && <div className="lb-error" role="alert">{error}<button onClick={() => setError("")}>Dismiss</button></div>}
               <div className="lb-form-footer"><span>Submitting requests this visit; it does not create a membership.</span><button className="lb-btn primary" disabled={!selected || !detailsValid || loading} onClick={startBooking}>Review visit <ArrowRight size={15} /></button></div>
             </div>}
@@ -255,8 +264,8 @@ export default function LeadBookingClient({ slug }: { slug: string }) {
                 <Detail label="Appointment" value={`${calendar?.name ?? ""} · ${calendar?.duration} minutes`} />
                 <Detail label="Date and time" value={`${showInstant(chosenSlot.starts_at, displayZone || calendar?.timezone || "UTC", { weekday: "long", month: "long", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" })}`} />
                 <Detail label="Location" value={calendar?.location ?? ""} />
-                <Detail label="Parent / guardian" value={`${guest.adult_name} · ${guest.email} · ${guest.phone}`} />
-                <Detail label="Athlete" value={`${guest.athlete_name} · age ${guest.age}`} />
+                <Detail label={copy.contactName} value={`${guest.adult_name} · ${guest.email} · ${guest.phone}`} />
+                {(copy.fieldsRequired || guest.athlete_name.trim() || guest.age.trim()) && <Detail label={copy.attendeeTitle} value={`${guest.athlete_name}${guest.age.trim() ? ` · age ${guest.age}` : ""}`} />}
               </div>
               {error && <div className="lb-error" role="alert">{error}<button onClick={() => setError("")}>Dismiss</button></div>}
               <div className="lb-form-footer"><span>Review carefully before confirming.</span><button className="lb-btn primary" disabled={submitting} aria-busy={submitting || undefined} onClick={() => void submitBooking()}>{submitting ? <Spinner size={14} /> : <Check size={15} />}{submitting ? "Submitting…" : "Confirm booking"}</button></div>
@@ -266,18 +275,18 @@ export default function LeadBookingClient({ slug }: { slug: string }) {
           </div>}
       </section>
     </div>}
-    <footer className="lb-footer"><span>Clubhouse · Infinite Hitting</span><span>Lead visit booking · no member sign-in</span></footer>
+    <footer className="lb-footer"><span>Clubhouse</span><span>Visit booking · no member sign-in</span></footer>
   </main>;
 }
 
 function Detail({ label, value }: { label: string; value: string }) {
   return <div><small>{label}</small><strong>{value || "—"}</strong></div>;
 }
-function Confirmation({ appointment, timezone, onManage, onCopy }: { appointment: PublicAppointment; timezone: string; onManage: () => void; onCopy: () => void }) {
+function Confirmation({ appointment, timezone, staffLabel, onManage, onCopy }: { appointment: PublicAppointment; timezone: string; staffLabel: string; onManage: () => void; onCopy: () => void }) {
   return <div className="lb-state">
     <div className="lb-state-icon"><Check size={25} /></div><div className="lb-kicker">BOOKING CONFIRMED</div><h2>You’re on the calendar</h2>
     <p>Your visit is booked. No email will be sent; keep the private link in this browser or save it now.</p>
-    <div className="lb-details"><Detail label="Appointment" value={appointment.calendar_name} /><Detail label="Date and time" value={showInstant(appointment.starts_at, timezone, { weekday: "long", month: "long", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" })} /><Detail label="Location" value={appointment.location} /><Detail label="Host" value={appointment.host} /><Detail label="Status" value={appointment.status} /></div>
+    <div className="lb-details"><Detail label="Appointment" value={appointment.calendar_name} /><Detail label="Date and time" value={showInstant(appointment.starts_at, timezone, { weekday: "long", month: "long", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" })} /><Detail label="Location" value={appointment.location} /><Detail label={staffLabel} value={appointment.host} /><Detail label="Status" value={appointment.status} /></div>
     <div className="lb-token-callout"><ShieldCheck size={16} /><span><strong>Save this private page link.</strong> Anyone with this link can manage the visit. Its private code is sent only when retrieving or changing this appointment.</span><button className="lb-btn" onClick={onCopy}>Copy link</button></div>
     <button className="lb-btn primary" onClick={onManage}>Manage this visit <ArrowRight size={15} /></button>
   </div>;

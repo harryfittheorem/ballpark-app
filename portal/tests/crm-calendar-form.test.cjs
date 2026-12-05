@@ -48,7 +48,7 @@ test('weekly windows reject backwards and overlapping times but allow adjacent w
   assert.match(calendarHoursErrors(form).availability, /end time/);
 });
 test('active calendars need hours while inactive calendars can remain fully closed', () => {
-  const form = complete(); form.weekly.forEach(d => { d.windows = []; });
+  const form = { ...complete(), active: true }; form.weekly.forEach(d => { d.windows = []; });
   assert.ok(calendarHoursErrors(form).availability);
   assert.equal(calendarHoursErrors({ ...form, active: false }).availability, undefined);
 });
