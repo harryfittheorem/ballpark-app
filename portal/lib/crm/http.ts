@@ -3,7 +3,7 @@ import type { CRMCommand } from './types';
 import { localExecute, localSnapshot, localSQL } from './local';
 import { controlledInquiryModel, runAssistant } from './engine';
 
-export type CRMContext = { preview: boolean; staging?: boolean; userId: string; role: string; tenantId: string; locations: { id: string; name: string }[]; client?: SupabaseClient };
+export type CRMContext = { preview: boolean; staging?: boolean; sessionId?: string; userId: string; role: string; tenantId: string; locations: { id: string; name: string }[]; client?: SupabaseClient };
 export function makeCRMHandlers(resolve: (req: Request) => Promise<CRMContext>) {
   async function handle(req: Request, write: boolean) {
     let authorized: CRMContext | undefined;

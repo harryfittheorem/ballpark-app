@@ -68,3 +68,17 @@ export async function routeTwilioNumber(credentials: TwilioCredentials, sid: str
   if (result.sms_url !== callback || result.voice_url !== callback || result.sms_method !== 'POST' || result.voice_method !== 'POST') throw new Error('Twilio routing was not confirmed; keep paused and check health.');
   return result;
 }
+/** SMS-only approval. Never writes VoiceUrl, VoiceMethod, applications or trunks. */
+export async function routeTwilioSMS(credentials: TwilioCredentials, sid: string, fingerprint: string, callback: string, request?: TwilioRequest) {
+  if (!pn.test(sid)) throw new Error('Select an existing verified number');
+  const number = safeNumber(await twilioRequest(credentials, `/IncomingPhoneNumbers/${sid}.json`, undefined, request), credentials.account);
+  if (routingFingerprint(number) !== fingerprint || !number.sms || number.sms_application_sid) throw new Error('SMS routing changed or is controlled by another application; no routing change was made');
+  const routed = safeNumber(await twilioRequest(credentials, `/IncomingPhoneNumbers/${sid}.json`,
+    new URLSearchParams({ SmsUrl: callback, SmsMethod: 'POST' }), request), credentials.account);
+  if (routed.sms_url !== callback || routed.sms_method !== 'POST' ||
+    routed.voice_url !== number.voice_url || routed.voice_method !== number.voice_method ||
+    routed.voice_application_sid !== number.voice_application_sid || routed.trunk_sid !== number.trunk_sid) {
+    throw new Error('SMS routing outcome requires review; voice routing was not requested to change');
+  }
+  return routed;
+}

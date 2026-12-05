@@ -1,3 +1,18 @@
+# Normal channels: current release boundary
+
+For regular Communication Channels, first follow
+[Channel activation release](channel-activation-release.md). Missing encryption,
+lease/diagnostic schema or normal Google callback approval is a platform blocker,
+not evidence that the owner supplied bad credentials. Account status reads do
+not probe providers or refresh grants. Owners connect, test, activate and pause
+in the regular screen after engineering release; they do not run SQL or scripts.
+
+Normal messaging uses its own per-channel lifecycle and explicit Conversation
+sends. Do not start a staging/pilot worker, reuse synthetic family records,
+change voice routing, provision a replacement key or push all pending migrations
+to clear a normal-channel blocker. Preserve unknown attempts and signed status
+callbacks; never retry a send merely because its outcome is unknown.
+
 # Private channel troubleshooting
 
 For authorized engineering/operators only. Do not give this workflow to location

@@ -2,20 +2,43 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CRMConnections, CRMNumber } from "@/lib/crm/connection-types";
+import CRMChannelMessaging from "./CRMChannelMessaging";
 import "./customer-channels.css";
 
 type Props = { locationId: string; preview: boolean; onChanged?: () => void };
 type ErrorPayload = { error?: string };
 type Checks = { ownership: boolean; routing: boolean; consent: boolean; registration: boolean };
-type CustomerConnections = CRMConnections & { setup_ready?: boolean };
+type Readiness = { ready: boolean; encryption?: boolean; database?: boolean; oauth?: boolean; blockers?: string[] };
+type CustomerConnections = CRMConnections & { setup_ready?: boolean; readiness?: Readiness };
 const EMPTY_CHECKS: Checks = { ownership: false, routing: false, consent: false, registration: false };
 
-function statusCopy(connection: CRMConnections["connection"] | undefined, setupReady: boolean, checkedFresh: boolean) {
+function safeReadinessCopy(readiness?: Readiness) {
+  if (!readiness || readiness.ready) return [];
+  const copy: string[] = [];
+  if (readiness.encryption === false) copy.push("Secure credential storage is not ready.");
+  if (readiness.database === false) copy.push("Facility connection storage is not ready.");
+  if (readiness.oauth === false) copy.push("The account authorization service is not ready.");
+  const knownBlockers: Record<string, string> = {
+    encryption: "Secure credential storage is not ready.",
+    database: "Facility connection storage is not ready.",
+    oauth: "The account authorization service is not ready.",
+  };
+  for (const blocker of readiness.blockers || []) {
+    const normalized = blocker.toLowerCase().replace(/[^a-z]/g, "");
+    const match = Object.keys(knownBlockers).find(key => normalized.includes(key));
+    if (match) copy.push(knownBlockers[match]);
+  }
+  return [...new Set(copy.length ? copy : ["A required Clubhouse connection check is not ready."])];
+}
+
+function statusCopy(connection: CRMConnections["connection"] | undefined, setupReady: boolean, checkedFresh: boolean, preview: boolean) {
   if (!connection) return { label: "Not connected", tone: "quiet", detail: "Connect the Twilio account used by this facility." };
   if (connection.state === "authorization_error") return { label: "Needs attention", tone: "warning", detail: "The account could not be verified. Reconnect to continue." };
-  if (connection.state === "routed") return checkedFresh
+  if (connection.state === "routed" && preview) return checkedFresh
     ? { label: "Connected · number configured", tone: "success", detail: "The account and facility number are configured. This does not confirm message eligibility or delivery." }
     : { label: "Check needed", tone: "warning", detail: "Connection details are missing a recent health check. Refresh status before relying on them." };
+  if (connection.state === "routed") return { label: "Account connected", tone: "success", detail: "Verified account and number details are shown read-only. Saving this connection does not change routing or enable sending or calls." };
+  if (connection.state === "authorized" && !preview) return { label: "Account connected", tone: "success", detail: "Account access is saved. Number details are read-only; this does not change routing or enable sending or calls." };
   if (connection.state === "authorized") return setupReady
     ? { label: "Account connected · finish setup", tone: "info", detail: "Choose an existing facility number and review the routing change." }
     : { label: "Setup pending", tone: "info", detail: "Account access is saved. Clubhouse setup must be ready before a number can be configured." };
@@ -70,7 +93,7 @@ export default function CRMCustomerConnection({ locationId, preview, onChanged }
   }, [endpoint, locationId]);
   useEffect(() => {
     generation.current++;
-    setData(null); setLoading(true); setLoadError(""); setActionError(""); setMessage("");
+    setData(null); setLoading(true); setLoadError(""); setActionError(""); setMessage(""); setBusy(false);
     setAccountSid(""); setAuthToken(""); setNumberSid(""); setStartHour("9"); setEndHour("18"); setDailyCap("5");
     setChecks(EMPTY_CHECKS); setShowConnect(false); setShowSetup(false); setShowDisconnectConfirm(false); setDisconnectApproved(false);
     void reload();
@@ -82,7 +105,7 @@ export default function CRMCustomerConnection({ locationId, preview, onChanged }
   const canChooseNumber = !!connection && ["authorized", "routed"].includes(connection.state.toLowerCase());
   const checkedAt = connection?.checked_at ? Date.parse(connection.checked_at) : Number.NaN;
   const checkedFresh = !loadError && !actionError && Number.isFinite(checkedAt) && Date.now() - checkedAt >= 0 && Date.now() - checkedAt <= 15 * 60 * 1000;
-  const state = statusCopy(connection, data?.setup_ready === true, checkedFresh);
+  const state = statusCopy(connection, data?.setup_ready === true, checkedFresh, preview);
   const numbers = connection?.numbers || [];
   const selected = numbers.find(number => number.sid === numberSid);
   const setupReady = data?.setup_ready === true;
@@ -91,6 +114,8 @@ export default function CRMCustomerConnection({ locationId, preview, onChanged }
     Number.isInteger(Number(dailyCap)) && Number(dailyCap) >= 1 && Number(dailyCap) <= 100;
   const canConfigure = Boolean(selected?.sms && selected.voice && policyIsValid &&
     checks.ownership && checks.routing && checks.consent && checks.registration);
+  const readinessBlocked = data?.readiness?.ready === false;
+  const readinessCopy = safeReadinessCopy(data?.readiness);
 
   async function submit(action: "authorize" | "health" | "configure" | "disconnect") {
     if (!data) return;
@@ -120,9 +145,11 @@ export default function CRMCustomerConnection({ locationId, preview, onChanged }
       if (!response.ok) throw new Error(result.error || "That connection change was not saved.");
       setData(result);
       if (action === "authorize") {
-        setAccountSid(""); setAuthToken(""); setShowConnect(false); setShowSetup(true);
+        setAccountSid(""); setAuthToken(""); setShowConnect(false); setShowSetup(preview);
         setNumberSid(result.connection?.number_sid || result.connection?.numbers?.[0]?.sid || "");
-        setMessage("Twilio account verified. Choose a facility number and review its routing before completing setup.");
+        setMessage(preview
+          ? "Twilio account verified. Choose a facility number and review its routing before completing setup."
+          : "Twilio account verified. Number details are read-only; this does not change routing or enable sending or calls.");
       } else if (action === "configure") {
         setChecks(EMPTY_CHECKS); setShowSetup(false);
         setMessage("Facility number setup saved. This confirms account configuration only—not message eligibility or delivery.");
@@ -154,26 +181,38 @@ export default function CRMCustomerConnection({ locationId, preview, onChanged }
     {preview && <p className="cc-stage-note">Staff-only staging preview. Do not use this setup for customer communications.</p>}
     {(loadError || actionError) && <div className="cc-alert" role="alert"><span>{loadError || actionError}</span>{loadError && <button type="button" onClick={() => void reload()}>Retry</button>}</div>}
     {message && <p className="cc-success" role="status">{message}</p>}
+    {readinessBlocked && <div className="cc-readiness" role="status"><strong>Connection setup is temporarily unavailable</strong><ul>{readinessCopy.map(item => <li key={item}>{item}</li>)}</ul></div>}
     {connection && <div className="cc-account-row">
       <div><span className="cc-kicker">{connection.state === "disconnected" ? "PREVIOUS TWILIO ACCOUNT" : "TWILIO ACCOUNT"}</span><strong>{connection.account_name || "Saved account"}</strong><small>{connection.sender || connection.account_hint || "Account details available"}</small></div>
       <small className={`cc-checked ${checkedFresh ? "fresh" : "stale"}`}>{checkedFresh ? "Checked" : "Health check missing or stale"}{connection.checked_at ? ` · ${new Date(connection.checked_at).toLocaleString()}` : ""}</small>
     </div>}
     {!connection && <p className="cc-explainer">{state.detail}</p>}
     {connection && <p className="cc-explainer">{state.detail} Connection status is not a promise that messages can be sent or delivered.</p>}
+    {!preview && <CRMChannelMessaging
+      locationId={locationId}
+      channel="sms"
+      numbers={numbers.map(number => ({ sid: number.sid, phone: number.phone, sms: number.sms }))}
+      connected={canChooseNumber && !readinessBlocked}
+    />}
 
-    {disconnected && !showConnect && <div className="cc-connect-cta"><p>{state.detail}</p><button className="cc-primary" type="button" disabled={busy} onClick={() => setShowConnect(true)}>Connect Twilio</button></div>}
+    {disconnected && !showConnect && <div className="cc-connect-cta"><p>{state.detail}</p><button className="cc-primary" type="button" disabled={busy || readinessBlocked} onClick={() => setShowConnect(true)}>Connect Twilio</button></div>}
     {showConnect && <div className="cc-inline-form">
       <div className="cc-section-intro"><h3>{connection ? "Reconnect account" : "Connect your account"}</h3><p>Use your Twilio Account SID and Auth Token. This is a direct account connection, not an OAuth sign-in.</p></div>
       <div className="cc-fields cc-two">
-        <label>Account SID<input disabled={busy} autoComplete="off" spellCheck={false} value={accountSid} onChange={event => setAccountSid(event.target.value)} placeholder="AC…" /></label>
-        <label>Auth Token<input disabled={busy} type="password" autoComplete="new-password" value={authToken} onChange={event => setAuthToken(event.target.value)} /></label>
+        <label>Account SID<input disabled={busy || readinessBlocked} autoComplete="off" spellCheck={false} value={accountSid} onChange={event => setAccountSid(event.target.value)} placeholder="AC…" /></label>
+        <label>Auth Token<input disabled={busy || readinessBlocked} type="password" autoComplete="new-password" value={authToken} onChange={event => setAuthToken(event.target.value)} /></label>
       </div>
       <p className="cc-help">Find both in the Twilio Console under Account info. The Auth Token is sent securely to Clubhouse, then cleared from this form. <a href="https://www.twilio.com/docs/iam/api/account" target="_blank" rel="noreferrer">Twilio account credentials help</a>.</p>
-      <div className="cc-actions"><button className="cc-primary" type="button" disabled={!data || busy || data.storage_ready !== true || !accountSid.trim() || !authToken} onClick={() => void submit("authorize")}>{busy ? "Connecting…" : connection ? "Reconnect Twilio" : "Connect Twilio"}</button><button className="cc-subtle" type="button" disabled={busy} onClick={() => { setShowConnect(false); setAccountSid(""); setAuthToken(""); }}>Cancel</button></div>
-      {data && data.storage_ready !== true && <p className="cc-help">Secure credential storage is not ready, so account credentials cannot be saved yet.</p>}
+      <div className="cc-actions"><button className="cc-primary" type="button" disabled={!data || busy || readinessBlocked || (!data.readiness && data.storage_ready !== true) || !accountSid.trim() || !authToken} onClick={() => void submit("authorize")}>{busy ? "Connecting…" : connection ? "Reconnect Twilio" : "Connect Twilio"}</button><button className="cc-subtle" type="button" disabled={busy} onClick={() => { setShowConnect(false); setAccountSid(""); setAuthToken(""); }}>Cancel</button></div>
+      {data && !data.readiness && data.storage_ready !== true && <p className="cc-help">Secure credential storage is not ready, so account credentials cannot be saved yet.</p>}
     </div>}
 
-    {canChooseNumber && showSetup && <div className="cc-setup">
+    {connection && !disconnected && !preview && numbers.length > 0 && <div className="cc-readonly-numbers">
+      <strong>Verified facility numbers <span>Read-only</span></strong>
+      <ul>{numbers.map(number => <li key={number.sid}><span>{number.phone}{number.name ? ` · ${number.name}` : ""}</span></li>)}</ul>
+      <p>Saving account access buys no number, changes no routing, and enables no sending or calls.</p>
+    </div>}
+    {preview && canChooseNumber && showSetup && <div className="cc-setup">
       <div className="cc-section-intro"><span className="cc-step">FACILITY NUMBER</span><h3>Choose a number, review the change</h3><p>Clubhouse will not buy a number. Select one already in this Twilio account.</p></div>
       {numbers.length ? <>
         <label className="cc-select-label">Available number
@@ -203,9 +242,9 @@ export default function CRMCustomerConnection({ locationId, preview, onChanged }
         <summary aria-label="More text and voice actions">Manage</summary>
         <div className="cc-menu">
           <button type="button" disabled={busy || loading} onClick={event => { event.currentTarget.closest("details")?.removeAttribute("open"); void reload(); }}>Refresh status</button>
-          {connection && <button type="button" disabled={busy} onClick={event => { event.currentTarget.closest("details")?.removeAttribute("open"); setAccountSid(""); setAuthToken(""); setChecks(EMPTY_CHECKS); setShowConnect(true); setShowSetup(false); }}>Reconnect account</button>}
+          {connection && <button type="button" disabled={busy || readinessBlocked} onClick={event => { event.currentTarget.closest("details")?.removeAttribute("open"); setAccountSid(""); setAuthToken(""); setChecks(EMPTY_CHECKS); setShowConnect(true); setShowSetup(false); }}>Reconnect account</button>}
           {connection && <button type="button" disabled={busy} onClick={event => { event.currentTarget.closest("details")?.removeAttribute("open"); void submit("health"); }}>Check account status</button>}
-          {canChooseNumber && <button type="button" disabled={busy} onClick={event => { event.currentTarget.closest("details")?.removeAttribute("open"); setShowSetup(true); setShowConnect(false); setChecks(EMPTY_CHECKS); }}>Manage number setup</button>}
+          {preview && canChooseNumber && <button type="button" disabled={busy} onClick={event => { event.currentTarget.closest("details")?.removeAttribute("open"); setShowSetup(true); setShowConnect(false); setChecks(EMPTY_CHECKS); }}>Manage number setup</button>}
           {connection && <button type="button" disabled={busy} className="danger" onClick={event => { event.currentTarget.closest("details")?.removeAttribute("open"); setShowDisconnectConfirm(true); setDisconnectApproved(false); }}>Disconnect this facility</button>}
         </div>
       </details>

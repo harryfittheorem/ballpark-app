@@ -1,10 +1,12 @@
 import type { CRMContext } from './http';
+import { randomUUID } from 'node:crypto';
 import type { ConnectionInfo, CRMConnections, CRMOperator } from './connection-types';
 import { assertUUID, literal, localSQL } from './local';
 import { openCredential, sealCredential, vaultReady } from './credentialVault';
 import { inspectTwilio, routeTwilioNumber, routingFingerprint, type TwilioCredentials, type TwilioRequest } from './twilioAccount';
 import { diagnosticCategory, diagnosticReference, diagnosticScope, recordDiagnostic, type DiagnosticEvent, type DiagnosticScope } from './diagnostics';
 import { internalCRMRequest, internalChannelRPC } from './internal';
+import { channelReadiness } from './channel-readiness';
 
 type StoredConnection = { revision: number; info: ConnectionInfo; encrypted_credential: string };
 const scope = (tenant: string, location: string) => `crm:twilio:${tenant}:${location}`;
@@ -130,6 +132,14 @@ export function connectionHandlers(resolve: (r: Request) => Promise<CRMContext>,
         return Response.json({ error: 'Connection manager permission required' }, { status: 403 });
       }
       const callback = connectionCallback(request, ctx.preview);
+      const readiness = await channelReadiness(ctx, 'twilio');
+      if (!ctx.preview && !readiness.ready) {
+        if (write) return Response.json({ error: readiness.blockers.join(' '), readiness, category: 'configuration' }, { status: 409, headers: { 'Cache-Control': 'no-store' } });
+        return Response.json({ can_manage: true, connection: null, operators: [], actor_id: '', saved_operator_id: null,
+          callback_url: '', storage_ready: readiness.encryption, staging: false, setup_ready: false, readiness,
+          gmail: { state: 'setup_required', message: '' }, meta: { state: 'blocked', message: '' }, model: { state: 'blocked', message: '' } },
+        { headers: { 'Cache-Control': 'no-store' } });
+      }
       let stored = await readStored(location, ctx.preview);
       if (write) {
         const raw = await request.text();
@@ -167,7 +177,7 @@ export function connectionHandlers(resolve: (r: Request) => Promise<CRMContext>,
           const credentials = { account: String(body.account_sid || '').trim(), token: String(body.auth_token || '').trim() };
           const inspected = await inspectTwilio(credentials, requestTwilio);
           await log('succeeded');
-          if (stored?.info.sender) {
+          if (stored?.info.sender || stored?.info.sms_sender) {
             const old = JSON.parse(await openCredential(stored.encrypted_credential, scope(ctx.tenantId, location), ctx.preview));
             if (old.account !== credentials.account) throw new Error('Reconnect the same account; changing a bound account requires a separately reviewed migration');
           }
@@ -176,7 +186,7 @@ export function connectionHandlers(resolve: (r: Request) => Promise<CRMContext>,
           const encrypted = await sealCredential(JSON.stringify(credentials), scope(ctx.tenantId, location), ctx.preview);
           stage='persistence';
           await writeStored(ctx, location, { ...stored?.info, ...inspected, provider: 'twilio', revision: (stored?.revision || 0) + 1,
-            state: 'authorized', account_hint: '…' + credentials.account.slice(-6), checked_at: new Date().toISOString() }, encrypted, stored?.revision || 0);
+            generation: randomUUID(), state: 'authorized', account_hint: '…' + credentials.account.slice(-6), checked_at: new Date().toISOString() }, encrypted, stored?.revision || 0);
         } else if (body.action === 'disconnect') {
           if (!stored) throw new Error('No connection to disconnect');
           await pauseBinding(ctx, location);
@@ -199,6 +209,9 @@ export function connectionHandlers(resolve: (r: Request) => Promise<CRMContext>,
             !selected.sms_application_sid && !selected.voice_application_sid && !selected.trunk_sid;
           if (stored.info.sender && !routed) await pauseBinding(ctx, location);
           await writeStored(ctx, location, { ...stored.info, ...inspected, state: routed ? 'routed' : 'authorized',
+            // Explicit inventory inspection resolves uncertainty about the last
+            // SMS route write; it never retries or changes provider routing.
+            sms_routing_pending: false,
             error: undefined, revision: stored.revision + 1, checked_at: new Date().toISOString() }, stored.encrypted_credential, stored.revision);
         } else if (body.action === 'bind') {
           if (!stored || !['authorized', 'routed'].includes(stored.info.state)) throw new Error('Authorize and inspect the account first');
@@ -251,12 +264,12 @@ export function connectionHandlers(resolve: (r: Request) => Promise<CRMContext>,
         await log('succeeded');
       }
       const current = await readStored(location, ctx.preview);
-      const pilot = await connectionRPC(ctx, 'crm_pilot_status', location);
+      const pilot = ctx.preview ? await connectionRPC(ctx, 'crm_pilot_status', location) : {};
       const { gmailConnectionSummary } = await import('./gmail');
       const result: CRMConnections = { can_manage: true, operators: await connectionRPC(ctx, 'crm_connection_operators', location),
         actor_id: ctx.userId, saved_operator_id: pilot.operator_id || null,
         connection: current ? { ...current.info, revision: current.revision } : null,
-        callback_url: callback, storage_ready: await vaultReady(ctx.preview), staging: ctx.preview,
+        callback_url: callback, storage_ready: await vaultReady(ctx.preview), staging: ctx.preview, readiness,
         gmail: await gmailConnectionSummary(ctx,location,request),
         meta: { state: 'blocked', message: 'Real Meta page/form authorization is not available. Signed local ingestion tests are not provider retrieval.' },
         model: { state: 'blocked', message: 'Real-model authorization has not been verified. Deterministic assistant behavior is not real-model acceptance.' } };

@@ -16,6 +16,10 @@ const text = (value: unknown, fallback = "Not reported") =>
 
 export default function CRMConnectionPanel({ locationId, preview, onChanged, customer = false }: Props) {
   if (customer) return <CRMCustomerConnection locationId={locationId} preview={preview} onChanged={onChanged} />;
+  return <CRMEngineeringConnection locationId={locationId} preview={preview} onChanged={onChanged} />;
+}
+
+function CRMEngineeringConnection({locationId,preview,onChanged}:Props) {
   const [data, setData] = useState<CRMConnections | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");

@@ -1,0 +1,96 @@
+"use client";
+import {useCallback,useEffect,useRef,useState} from "react";
+import type {MessagingState} from "@/lib/crm/messaging";
+import {mergeConversationHistory,type ConversationMessage} from "./conversation-history";
+type State=MessagingState & {
+  conversation?:{id:string;revision:number;email?:string;email_consent:boolean;timezone?:string;contact_kind?:string;identity_reviewed:boolean};
+  messages:ConversationMessage[];
+};
+export default function CRMNormalConversation({locationId,threadId,channel,onChanged,onSettings,hold,history=[]}:{
+  locationId:string;threadId:string;channel:"sms"|"email";onChanged:()=>void;onSettings:()=>void;hold?:string|null;history?:ConversationMessage[];
+}) {
+  const [data,setData]=useState<State|null>(null),[error,setError]=useState(""),[busy,setBusy]=useState(false);
+  const [text,setText]=useState(""),[subject,setSubject]=useState("Clubhouse conversation");
+  const [email,setEmail]=useState(""),[reason,setReason]=useState(""),[consent,setConsent]=useState(false);
+  const [notice,setNotice]=useState("");
+   const generation=useRef(0),readSequence=useRef(0),pending=useRef(new Map<string,string>());
+  const endpoint=`/api/crm/messaging?location_id=${encodeURIComponent(locationId)}&channel=${channel}&conversation_id=${encodeURIComponent(threadId)}`;
+  const load=useCallback(async()=>{
+    const identity=generation.current,sequence=++readSequence.current;
+    try{
+      const response=await fetch(endpoint,{credentials:"include",cache:"no-store"});
+      const result=await response.json();
+      if(identity!==generation.current || sequence!==readSequence.current)return;
+      if(!response.ok)throw new Error(result.error || "Messaging status is unavailable");
+      setData(result);setEmail(current=>current || result.conversation?.email || "");setError("");
+    }catch(e){if(identity===generation.current && sequence===readSequence.current)setError(e instanceof Error?e.message:"Messaging unavailable");}
+  },[endpoint]);
+  useEffect(()=>{
+    generation.current++;setData(null);setError("");setText("");setEmail("");setReason("");setConsent(false);setNotice("");setBusy(false);
+    pending.current.clear();void load();
+    // Metadata only: never triggers Gmail provider polling or grant refresh.
+    const timer=setInterval(()=>void load(),10_000);
+    return()=>{clearInterval(timer);generation.current++;};
+  },[load]);
+  async function act(action:string,extra:Record<string,unknown>={}) {
+    if(busy)return;
+    const identity=generation.current,fingerprint=JSON.stringify([endpoint,action,extra]);
+    const key=action==="reconcile"?String(extra.key):pending.current.get(fingerprint)||crypto.randomUUID();
+    pending.current.set(fingerprint,key);
+    setBusy(true);setError("");setNotice("");
+    try{
+      const response=await fetch(endpoint,{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({action,key,...extra})});
+      const result=await response.json();
+      if(identity!==generation.current)return;
+      if(!response.ok)throw new Error(result.error || "Action was not confirmed");
+      if(action==="send"){
+        setNotice(result.status==="accepted"?(channel==="email"?"Google accepted the email. Inbox delivery is not confirmed.":"Twilio accepted the text. Delivery is not yet confirmed."):
+          result.status==="unknown"||result.status==="attempting"?"The send outcome is uncertain. Recheck status; do not send it again.":`Message status: ${result.status}`);
+        if(!["queued"].includes(result.status))setText("");
+      }
+      if(action==="email_consent"){setReason("");setConsent(false);}
+      await load();onChanged();
+    }catch(e){if(identity===generation.current)setError(e instanceof Error?e.message:"Action was not confirmed");}
+    finally{if(identity===generation.current)setBusy(false);}
+  }
+  const active=!!data && ["test","live"].includes(data.mode) && data.connection_current &&
+    (!data.expires_at || Date.parse(data.expires_at)>Date.now());
+  const messages=mergeConversationHistory(history,data?.messages || []);
+  return <div className="cx-email-thread">
+    <p className="cx-muted">{channel==="email"?"Email":"SMS"} messaging · {data?.mode || "Unavailable"}{data?.sender?` · From ${data.sender}`:""}</p>
+    {hold==="STOP"&&<p className="cx-warning" role="status">This person opted out of SMS. Messaging remains suppressed.</p>}
+    {channel==="sms"&&!active&&<p className="cx-muted">SMS sending unavailable until current channel readiness is confirmed.</p>}
+    {error&&<p className="cx-warning" role="alert">{error}</p>}
+    {notice&&<p role="status">{notice}</p>}
+    <div className="cx-timeline" aria-label={`${channel==="email"?"Email":"Text"} messages`}>
+      {messages.map(m=><article key={m.id} className={`cx-bubble ${m.direction==="outbound"?"out":"in"}`}>
+        {m.subject&&<strong>{m.subject}</strong>}<p>{m.body}</p><small>{m.historical?"Historical · ":""}{m.status==="accepted"?"Provider accepted · delivery unconfirmed":m.status==="queued"&&m.historical?"Queued previously · requires fresh review":m.status==="unconfirmed"?"Status unavailable":m.status} · {new Date(m.created_at).toLocaleString()}</small>
+        {!m.historical&&["unknown","attempting"].includes(m.status)&&<button type="button" className="cx-btn" disabled={busy} onClick={()=>void act("reconcile",{key:m.id})}>Recheck status</button>}
+      </article>)}
+      {!messages.length&&<p className="cx-muted">No messages on this channel yet. Sending the first message does not require an inbound message.</p>}
+    </div>
+    {channel==="email"&&data?.conversation?.contact_kind!=="staff_test"&&!data?.conversation?.email_consent&&
+      <div className="cx-composer"><p>Record this contact’s email permission before sending. Review identity and timezone in Contact details first.</p>
+        <label>Recipient email<input type="email" value={email} onChange={e=>setEmail(e.target.value)} disabled={busy}/></label>
+        <label>Permission source<input value={reason} onChange={e=>setReason(e.target.value)} maxLength={500} disabled={busy}/></label>
+        <label><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)} disabled={busy}/>This person explicitly approved email contact at this address.</label>
+        <button className="cx-btn" disabled={busy||!consent||!email||!reason.trim()||!data?.conversation?.identity_reviewed}
+          onClick={()=>void act("email_consent",{thread_id:threadId,email:email.trim().toLowerCase(),reason,confirm_consent:true})}>Record email permission</button>
+      </div>}
+    <div className="cx-composer">
+      {channel==="email"&&<label>Subject<input value={subject} maxLength={200} disabled={busy} onChange={e=>setSubject(e.target.value)}/></label>}
+      <label>{channel==="email"?"Email message":"Text message"}<textarea disabled={busy} value={text} maxLength={channel==="sms"?1600:4000}
+        onChange={e=>setText(e.target.value)} placeholder="Review the recipient and write a new message…"/></label>
+      <p className="cx-muted">Each send is a real message with normal provider charges. Consent, STOP, local contact hours and limits are checked again when sending.</p>
+      <div className="cx-compose-footer">
+        {channel==="email"&&<button className="cx-btn" disabled={busy||!active} onClick={()=>void act("poll")}>Check for replies</button>}
+        <button className="cx-primary" disabled={busy||!!hold||!active||!text.trim()||!data?.conversation ||
+          channel==="email"&&(!subject.trim()||data.conversation.contact_kind!=="staff_test"&&!data.conversation.email_consent)}
+          onClick={()=>void act("send",{thread_id:threadId,thread_revision:data?.conversation?.revision,text,subject,confirm_send:true})}>
+          {busy?"Checking…":channel==="email"?"Send email":"Send SMS"}</button>
+      </div>
+      {!active&&<button className="cx-link" onClick={onSettings}>Review Communication Channels</button>}
+    </div>
+  </div>;
+}

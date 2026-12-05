@@ -6,6 +6,7 @@ require.extensions['.tsx'] = (m, f) => m._compile(ts.transpileModule(fs.readFile
   compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
 }).outputText, f);
 const React = require('react');
+require.extensions['.ts']=require.extensions['.tsx'];
 const { renderToStaticMarkup } = require('react-dom/server');
 const Inbox = require('../components/crm/CRMInboxExperience.tsx').default;
 const contact = {
@@ -46,6 +47,17 @@ test('approved live inbox retains STOP protection and the reviewed conversation 
   assert.match(html, /Internal note/);
   assert.doesNotMatch(html, /Queue SMS/);
 });
+test('normal SMS conversation retains read-only history and excludes notes from the channel timeline',()=>{
+ const html=render({...contact,events:[
+  {id:'old-reply',kind:'parent SMS',author:'parent',body:'Historical parent reply',at:'2026-11-28T12:00:00Z',status:'received',simulated:false},
+  {id:'old-queue',kind:'parent SMS',author:'staff',body:'Historical queued text',at:'2026-11-28T12:01:00Z',status:'queued',simulated:false},
+  {id:'note',kind:'private note',author:'staff',body:'Private note stays in note mode',at:'2026-11-28T12:02:00Z',status:'saved',simulated:false},
+ ]},false);
+ assert.match(html,/Historical parent reply/);assert.match(html,/Historical queued text/);assert.match(html,/Status unavailable/);
+ const timeline=html.match(/aria-label="Text messages">([\s\S]*?)<\/div>/)?.[1];
+ assert.ok(timeline);assert.doesNotMatch(timeline,/Private note stays in note mode/);
+ assert.doesNotMatch(html,/Cancel unsent message/);
+});
 test('unreviewed contacts have an explicit contact-only review path, not pretend family verification', () => {
   const html = render({ ...contact, parent: 'Guardian verification required', contact_reviewed: false, contact_kind: undefined, recipient_timezone: undefined });
   assert.match(html, /New contact/);
@@ -69,7 +81,7 @@ function emptyInbox({ connected = false, canManage = false, threads = [], select
 }
 test('missing setup is distinct from an empty inbox and setup actions respect manager capability', () => {
   const manager = emptyInbox({ canManage: true });
-  assert.match(manager, /SMS channel is not connected/);
+  assert.match(manager, /readiness is checked separately before each message/);
   assert.match(manager, />Set up communication channels<\/button>/);
   assert.match(manager, /No conversations yet/);
   assert.doesNotMatch(manager, /No filter matches/);

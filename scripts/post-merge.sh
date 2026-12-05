@@ -13,7 +13,9 @@ fi
 echo "[post-merge] npm install --legacy-peer-deps"
 npm install --legacy-peer-deps --no-audit --no-fund
 
-if [ -d "supabase/migrations" ] && ls supabase/migrations/*.sql >/dev/null 2>&1; then
+if [ -f "supabase/release-approvals/crm-channels.pending" ]; then
+  echo "[post-merge] shared database push skipped: channel release requires separate target/history review and approval"
+elif [ -d "supabase/migrations" ] && ls supabase/migrations/*.sql >/dev/null 2>&1; then
   echo "[post-merge] supabase db push (non-interactive, --include-all)"
   npx --yes supabase db push --yes --include-all || {
     echo "[post-merge] WARN: supabase db push failed (may be no new migrations or env not configured); continuing"

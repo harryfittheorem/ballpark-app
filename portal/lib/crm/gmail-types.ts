@@ -5,6 +5,7 @@ export type GmailMessage = {
 };
 export type GmailAttempt = { id: string; status: string; message_id: string; created_at: string };
 export type GmailStatus = {
+  readiness?: import('./channel-readiness').ChannelReadiness;
   setup_ready?: boolean;
   revocation_confirmed?: boolean;
   checked_at?: string;

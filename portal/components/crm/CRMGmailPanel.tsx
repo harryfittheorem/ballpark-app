@@ -37,6 +37,10 @@ function formatTime(value: number | string) {
 
 export default function CRMGmailPanel({ locationId, preview, customer = false }: Props) {
   if (customer) return <CRMCustomerGmail locationId={locationId} preview={preview} />;
+  return <CRMEngineeringGmail locationId={locationId} preview={preview} />;
+}
+
+function CRMEngineeringGmail({locationId,preview}:Props) {
   const [data, setData] = useState<GmailStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");

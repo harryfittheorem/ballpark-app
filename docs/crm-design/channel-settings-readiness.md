@@ -1,3 +1,13 @@
+# Current normal-location channel release
+
+The normal connection, bounded staff-test, activation and pause implementation
+extends the earlier settings release described below. Its current target
+blockers, separately approved engineering release steps, verification limits
+and owner checklist are in [Channel activation release](channel-activation-release.md).
+Do not interpret the older staging-only transport restrictions below as a
+requirement for normal mailbox connection, or as permission to start a legacy
+worker. Real-account use remains blocked pending the listed platform release.
+
 # Communication Channels readiness
 
 ## Scope and coordination

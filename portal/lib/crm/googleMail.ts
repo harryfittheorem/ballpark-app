@@ -198,3 +198,44 @@ export async function revokeGoogleGrant(refreshToken: string, request: Transport
     return response.status===200;
   } catch { return false; }
 }
+export function newMailEnvelope(mailbox: string, recipient: string, subject: string, text: string, operation: string) {
+  const from = staffEmail(mailbox), to = staffEmail(recipient);
+  if (to === from || !text.trim() || text.length > 4000 || !/^[a-f0-9-]{36}$/.test(operation) ||
+    !subject.trim() || /[\r\n]/.test(subject) || subject.length > 200) throw new GoogleMailError('invalid_message');
+  const rfc_message_id = `<clubhouse.${operation}@${from.split('@')[1]}>`;
+  const mime = [`From: ${from}`, `To: ${to}`, `Subject: =?UTF-8?B?${Buffer.from(subject).toString('base64')}?=`,
+    `Message-ID: ${rfc_message_id}`, 'MIME-Version: 1.0', 'Content-Type: text/plain; charset=UTF-8',
+    'Content-Transfer-Encoding: base64', '', Buffer.from(text).toString('base64').match(/.{1,76}/g)!.join('\r\n')].join('\r\n');
+  return { rfc_message_id, raw: Buffer.from(mime).toString('base64url') };
+}
+export async function sendNewMail(access: string, envelope: ReturnType<typeof newMailEnvelope>, request: Transport = fetch) {
+  try {
+    const response = await request(endpoint + '/messages/send', { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(15000),
+      headers: { Authorization: `Bearer ${access}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ raw: envelope.raw }) });
+    if (!response.ok) return { status: response.status < 500 ? 'failed' : 'unknown', authorization_required: [401,403].includes(response.status) };
+    const data = await boundedJSON(response, 16000);
+    return { status: 'accepted', id: opaque(String(data.id || '')), thread_id: opaque(String(data.threadId || '')) };
+  } catch { return { status: 'unknown' }; }
+}
+/** Enumerate only known outbound conversation threads, not mailbox history. */
+export async function listConversationReplies(access: string, thread: string, request: Transport = fetch) {
+  const result = await gmailGet(access, `/threads/${opaque(thread)}?format=metadata&metadataHeaders=From&metadataHeaders=Message-ID`, request);
+  if (result.id !== thread || !Array.isArray(result.messages) || result.messages.length > 100) throw new GoogleMailError('provider_unavailable');
+  return result.messages.map((message: {id?: string; threadId?: string; internalDate?: string; labelIds?: string[]; payload?: {headers?: {name:string;value:string}[]}}) => ({
+    id: opaque(String(message.id || '')), thread_id: opaque(String(message.threadId || '')),
+    after: Number(message.internalDate), inbox: message.labelIds?.includes('INBOX') === true,
+    from: message.payload?.headers?.filter(h=>h.name.toLowerCase()==='from').map(h=>h.value) || [],
+  }));
+}
+export async function reconcileNewMail(access: string, rfcId: string, request: Transport = fetch) {
+  const target = messageId(rfcId);
+  const result = await gmailGet(access, '/messages?' + new URLSearchParams({
+    q: `in:sent rfc822msgid:${JSON.stringify(target.slice(1,-1))}`, maxResults: '2',
+  }), request);
+  if (!Array.isArray(result.messages) || result.messages.length !== 1) return null;
+  const id = opaque(String(result.messages[0]?.id || ''));
+  const found = await gmailGet(access, `/messages/${id}?format=metadata&metadataHeaders=Message-ID`, request);
+  const headers = (found.payload as {headers?: {name:string;value:string}[]})?.headers?.filter(h=>h.name.toLowerCase()==='message-id') || [];
+  return found.id === id && headers.length === 1 && headers[0].value === target
+    ? { id, thread_id: opaque(String(found.threadId || '')) } : null;
+}

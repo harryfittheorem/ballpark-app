@@ -31,7 +31,9 @@ test('pending consent and reconnect requirements remain explicit',()=>{
   assert.equal(gmailCapability(true,true,'authorizing',false).state,'authorizing');
   assert.equal(gmailCapability(true,true,'authorization_required',true).state,'authorization_required');
 });
-test('platform setup and production restrictions cannot be bypassed by a stored state',()=>{
+test('normal connections require platform readiness and do not enable messaging',()=>{
   assert.equal(gmailCapability(true,false,'connected',true).state,'setup_required');
-  assert.equal(gmailCapability(false,true,'connected',true).state,'blocked');
+   assert.equal(gmailCapability(false,false,'connected',true).state,'setup_required');
+   assert.equal(gmailCapability(false,true,'connected',true).state,'connected');
+   assert.match(gmailCapability(false,true,'connected',true).message,/does not enable messaging/);
 });
