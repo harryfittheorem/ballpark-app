@@ -73,6 +73,280 @@ export type Database = {
         }
         Relationships: []
       }
+      agent_auth_codes: {
+        Row: {
+          client_id: string
+          code_challenge: string
+          code_hash: string
+          expires_at: string
+          grant_id: string
+          redirect_uri: string
+          resource: string
+          used_at: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          client_id: string
+          code_challenge: string
+          code_hash: string
+          expires_at: string
+          grant_id: string
+          redirect_uri: string
+          resource: string
+          used_at?: string | null
+        }
+        Update: {
+          client_id?: string
+          code_challenge?: string
+          code_hash?: string
+          expires_at?: string
+          grant_id?: string
+          redirect_uri?: string
+          resource?: string
+          used_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "agent_auth_codes_client_id_fkey"
+            columns: ["client_id"]
+            isOneToOne: false
+            referencedRelation: "agent_clients"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "agent_auth_codes_grant_id_fkey"
+            columns: ["grant_id"]
+            isOneToOne: false
+            referencedRelation: "agent_grants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      agent_clients: {
+        Row: {
+          client_name: string
+          created_at: string
+          id: string
+          redirect_uris: string[]
+          software_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          client_name: string
+          created_at?: string
+          id?: string
+          redirect_uris: string[]
+          software_id?: string | null
+        }
+        Update: {
+          client_name?: string
+          created_at?: string
+          id?: string
+          redirect_uris?: string[]
+          software_id?: string | null
+        }
+        Relationships: []
+      }
+      agent_grants: {
+        Row: {
+          capability_groups: string[] | null
+          client_id: string
+          created_at: string
+          expires_at: string
+          id: string
+          label: string
+          last_used_at: string | null
+          limits: NonNullable<Json>
+          location_ids: string[] | null
+          revoke_reason: string | null
+          revoked_at: string | null
+          revoked_by: string | null
+          stopped_at: string | null
+          stopped_by: string | null
+          tenant_id: string | null
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          capability_groups?: string[] | null
+          client_id: string
+          created_at?: string
+          expires_at?: string
+          id?: string
+          label: string
+          last_used_at?: string | null
+          limits?: NonNullable<Json>
+          location_ids?: string[] | null
+          revoke_reason?: string | null
+          revoked_at?: string | null
+          revoked_by?: string | null
+          stopped_at?: string | null
+          stopped_by?: string | null
+          tenant_id?: string | null
+          user_id: string
+        }
+        Update: {
+          capability_groups?: string[] | null
+          client_id?: string
+          created_at?: string
+          expires_at?: string
+          id?: string
+          label?: string
+          last_used_at?: string | null
+          limits?: NonNullable<Json>
+          location_ids?: string[] | null
+          revoke_reason?: string | null
+          revoked_at?: string | null
+          revoked_by?: string | null
+          stopped_at?: string | null
+          stopped_by?: string | null
+          tenant_id?: string | null
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "agent_grants_client_id_fkey"
+            columns: ["client_id"]
+            isOneToOne: false
+            referencedRelation: "agent_clients"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "agent_grants_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      agent_operations: {
+        Row: {
+          actor_user_id: string
+          attempts: number
+          authorization_basis: NonNullable<Json>
+          client_label: string | null
+          command: string
+          completed_at: string | null
+          created_at: string
+          error: string | null
+          grant_id: string | null
+          id: string
+          idempotency_key: string
+          lease_until: string | null
+          reported_approval: Json | null
+          request: NonNullable<Json>
+          result: Json | null
+          status: string
+          summary: NonNullable<Json>
+          target_key: string | null
+          tenant_id: string | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          actor_user_id: string
+          attempts?: number
+          authorization_basis?: NonNullable<Json>
+          client_label?: string | null
+          command: string
+          completed_at?: string | null
+          created_at?: string
+          error?: string | null
+          grant_id?: string | null
+          id?: string
+          idempotency_key: string
+          lease_until?: string | null
+          reported_approval?: Json | null
+          request?: NonNullable<Json>
+          result?: Json | null
+          status?: string
+          summary?: NonNullable<Json>
+          target_key?: string | null
+          tenant_id?: string | null
+          updated_at?: string
+        }
+        Update: {
+          actor_user_id?: string
+          attempts?: number
+          authorization_basis?: NonNullable<Json>
+          client_label?: string | null
+          command?: string
+          completed_at?: string | null
+          created_at?: string
+          error?: string | null
+          grant_id?: string | null
+          id?: string
+          idempotency_key?: string
+          lease_until?: string | null
+          reported_approval?: Json | null
+          request?: NonNullable<Json>
+          result?: Json | null
+          status?: string
+          summary?: NonNullable<Json>
+          target_key?: string | null
+          tenant_id?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "agent_operations_grant_id_fkey"
+            columns: ["grant_id"]
+            isOneToOne: false
+            referencedRelation: "agent_grants"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "agent_operations_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      agent_tokens: {
+        Row: {
+          audience: string
+          created_at: string
+          expires_at: string
+          grant_id: string
+          kind: string
+          replaced_at: string | null
+          revoked_at: string | null
+          token_hash: string
+        }
+        ComputedFields: never
+        Insert: {
+          audience: string
+          created_at?: string
+          expires_at: string
+          grant_id: string
+          kind: string
+          replaced_at?: string | null
+          revoked_at?: string | null
+          token_hash: string
+        }
+        Update: {
+          audience?: string
+          created_at?: string
+          expires_at?: string
+          grant_id?: string
+          kind?: string
+          replaced_at?: string | null
+          revoked_at?: string | null
+          token_hash?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "agent_tokens_grant_id_fkey"
+            columns: ["grant_id"]
+            isOneToOne: false
+            referencedRelation: "agent_grants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       assignments: {
         Row: {
           coach_user_id: string
