@@ -3860,6 +3860,80 @@ export type Database = {
           },
         ]
       }
+      marketing_report_snapshots: {
+        Row: {
+          account_id: string
+          attempts: number
+          cache_key: string
+          kind: string
+          last_error: string | null
+          last_requested_at: string | null
+          last_success_at: string | null
+          last_viewed_at: string
+          lease_token: string | null
+          lease_until: string | null
+          next_attempt_at: string
+          parent_id: string | null
+          payload: Json | null
+          range_from: string | null
+          range_to: string | null
+          state: string
+        }
+        ComputedFields: never
+        Insert: {
+          account_id: string
+          attempts?: number
+          cache_key: string
+          kind: string
+          last_error?: string | null
+          last_requested_at?: string | null
+          last_success_at?: string | null
+          last_viewed_at?: string
+          lease_token?: string | null
+          lease_until?: string | null
+          next_attempt_at?: string
+          parent_id?: string | null
+          payload?: Json | null
+          range_from?: string | null
+          range_to?: string | null
+          state?: string
+        }
+        Update: {
+          account_id?: string
+          attempts?: number
+          cache_key?: string
+          kind?: string
+          last_error?: string | null
+          last_requested_at?: string | null
+          last_success_at?: string | null
+          last_viewed_at?: string
+          lease_token?: string | null
+          lease_until?: string | null
+          next_attempt_at?: string
+          parent_id?: string | null
+          payload?: Json | null
+          range_from?: string | null
+          range_to?: string | null
+          state?: string
+        }
+        Relationships: []
+      }
+      marketing_sync_control: {
+        Row: {
+          id: boolean
+          pause_until: string
+        }
+        ComputedFields: never
+        Insert: {
+          id?: boolean
+          pause_until?: string
+        }
+        Update: {
+          id?: boolean
+          pause_until?: string
+        }
+        Relationships: []
+      }
       membership_admin_events: {
         Row: {
           created_at: string
@@ -6882,6 +6956,33 @@ export type Database = {
         Args: { p_kid_id: string; p_tenant_id: string }
         Returns: number
       }
+      claim_marketing_report: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          account_id: string
+          attempts: number
+          cache_key: string
+          kind: string
+          last_error: string | null
+          last_requested_at: string | null
+          last_success_at: string | null
+          last_viewed_at: string
+          lease_token: string | null
+          lease_until: string | null
+          next_attempt_at: string
+          parent_id: string | null
+          payload: Json | null
+          range_from: string | null
+          range_to: string | null
+          state: string
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "marketing_report_snapshots"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
       claim_waitlist_spot: { Args: { p_waitlist_id: string }; Returns: Json }
       complete_assignment_for_kid: {
         Args: { p_assignment_id: string }
@@ -7230,6 +7331,15 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: undefined
       }
+      finish_marketing_report: {
+        Args: {
+          p_error?: string
+          p_key: string
+          p_lease: string
+          p_payload: Json
+        }
+        Returns: boolean
+      }
       fulfill_confirmed_camp_purchase: {
         Args: { p_confirmation_id: string }
         Returns: Json
@@ -7500,6 +7610,7 @@ export type Database = {
         Returns: boolean
       }
       owns_coaching_athlete: { Args: { p_kid: string }; Returns: boolean }
+      pause_marketing_sync: { Args: { p_seconds: number }; Returns: undefined }
       pause_membership: {
         Args: { p_membership_id: string; p_pause_end: string }
         Returns: Json
@@ -7515,6 +7626,10 @@ export type Database = {
           new_id: string
           new_version: number
         }[]
+      }
+      queue_due_marketing_reports: {
+        Args: Record<PropertyKey, never>
+        Returns: number
       }
       rate_coaching_lesson: {
         Args: { p_booking: string; p_comment?: string; p_score: number }
@@ -7548,6 +7663,41 @@ export type Database = {
       remove_booking_capacity_override: {
         Args: { p_override_id: string; p_reason: string }
         Returns: undefined
+      }
+      request_marketing_report: {
+        Args: {
+          p_account: string
+          p_from?: string
+          p_key: string
+          p_kind: string
+          p_parent?: string
+          p_refresh?: boolean
+          p_to?: string
+        }
+        Returns: {
+          account_id: string
+          attempts: number
+          cache_key: string
+          kind: string
+          last_error: string | null
+          last_requested_at: string | null
+          last_success_at: string | null
+          last_viewed_at: string
+          lease_token: string | null
+          lease_until: string | null
+          next_attempt_at: string
+          parent_id: string | null
+          payload: Json | null
+          range_from: string | null
+          range_to: string | null
+          state: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "marketing_report_snapshots"
+          isOneToOne: true
+          isSetofReturn: false
+        }
       }
       restore_session_credit: {
         Args: { p_booking_id: string }
