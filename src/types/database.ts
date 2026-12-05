@@ -1983,6 +1983,25 @@ export type Database = {
           },
         ]
       }
+      crm_channel_connection_leases: {
+        Row: {
+          expires_at: string
+          lease_id: string
+          location_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          expires_at: string
+          lease_id: string
+          location_id: string
+        }
+        Update: {
+          expires_at?: string
+          lease_id?: string
+          location_id?: string
+        }
+        Relationships: []
+      }
       crm_channel_connections: {
         Row: {
           encrypted_credential: string
@@ -2025,6 +2044,55 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      crm_channel_diagnostics: {
+        Row: {
+          action: string
+          actor_id: string | null
+          category: string
+          channel: string
+          correlation_id: string
+          created_at: string
+          evidence_id: string | null
+          id: string
+          location_id: string
+          outcome: string
+          stage: string
+          system_identity: string | null
+          tenant_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          action: string
+          actor_id?: string | null
+          category: string
+          channel: string
+          correlation_id: string
+          created_at?: string
+          evidence_id?: string | null
+          id?: string
+          location_id: string
+          outcome: string
+          stage: string
+          system_identity?: string | null
+          tenant_id: string
+        }
+        Update: {
+          action?: string
+          actor_id?: string | null
+          category?: string
+          channel?: string
+          correlation_id?: string
+          created_at?: string
+          evidence_id?: string | null
+          id?: string
+          location_id?: string
+          outcome?: string
+          stage?: string
+          system_identity?: string | null
+          tenant_id?: string
+        }
+        Relationships: []
       }
       crm_contact_lists: {
         Row: {
@@ -2259,6 +2327,7 @@ export type Database = {
       crm_google_oauth_states: {
         Row: {
           actor_id: string
+          correlation_id: string
           encrypted_verifier: string
           expires_at: string
           id: string
@@ -2271,6 +2340,7 @@ export type Database = {
         ComputedFields: never
         Insert: {
           actor_id: string
+          correlation_id?: string
           encrypted_verifier: string
           expires_at?: string
           id: string
@@ -2282,6 +2352,7 @@ export type Database = {
         }
         Update: {
           actor_id?: string
+          correlation_id?: string
           encrypted_verifier?: string
           expires_at?: string
           id?: string
@@ -2552,6 +2623,37 @@ export type Database = {
           },
         ]
       }
+      crm_lead_booking_limits: {
+        Row: {
+          attempts: number
+          bucket: string
+          created_at: string
+          day: string
+          id: string
+          subject_hash: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          attempts?: number
+          bucket: string
+          created_at?: string
+          day: string
+          id?: string
+          subject_hash: string
+          updated_at?: string
+        }
+        Update: {
+          attempts?: number
+          bucket?: string
+          created_at?: string
+          day?: string
+          id?: string
+          subject_hash?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       crm_lead_calendars: {
         Row: {
           data: NonNullable<Json>
@@ -2679,6 +2781,269 @@ export type Database = {
             columns: ["tenant_id"]
             isOneToOne: false
             referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      crm_messaging_actions: {
+        Row: {
+          action: string
+          actor_id: string
+          channel: string
+          created_at: string
+          fingerprint: string
+          id: string
+          location_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          action: string
+          actor_id: string
+          channel: string
+          created_at?: string
+          fingerprint: string
+          id: string
+          location_id: string
+        }
+        Update: {
+          action?: string
+          actor_id?: string
+          channel?: string
+          created_at?: string
+          fingerprint?: string
+          id?: string
+          location_id?: string
+        }
+        Relationships: []
+      }
+      crm_messaging_attempts: {
+        Row: {
+          actor_id: string
+          attempted_at: string | null
+          body: string
+          callback_url: string | null
+          channel: string
+          created_at: string
+          endpoint: string
+          fingerprint: string
+          generation: string
+          id: string
+          lifecycle_revision: number
+          location_id: string
+          mode: string
+          provider_id: string | null
+          provider_thread: string | null
+          rfc_message_id: string | null
+          sender: string
+          status: string
+          subject: string | null
+          tenant_id: string
+          thread_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          actor_id: string
+          attempted_at?: string | null
+          body: string
+          callback_url?: string | null
+          channel: string
+          created_at?: string
+          endpoint: string
+          fingerprint: string
+          generation: string
+          id: string
+          lifecycle_revision: number
+          location_id: string
+          mode: string
+          provider_id?: string | null
+          provider_thread?: string | null
+          rfc_message_id?: string | null
+          sender: string
+          status: string
+          subject?: string | null
+          tenant_id: string
+          thread_id: string
+        }
+        Update: {
+          actor_id?: string
+          attempted_at?: string | null
+          body?: string
+          callback_url?: string | null
+          channel?: string
+          created_at?: string
+          endpoint?: string
+          fingerprint?: string
+          generation?: string
+          id?: string
+          lifecycle_revision?: number
+          location_id?: string
+          mode?: string
+          provider_id?: string | null
+          provider_thread?: string | null
+          rfc_message_id?: string | null
+          sender?: string
+          status?: string
+          subject?: string | null
+          tenant_id?: string
+          thread_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "crm_messaging_attempts_location_id_channel_fkey"
+            columns: ["location_id", "channel"]
+            isOneToOne: false
+            referencedRelation: "crm_messaging_channels"
+            referencedColumns: ["location_id", "channel"]
+          },
+          {
+            foreignKeyName: "crm_messaging_attempts_thread_id_fkey"
+            columns: ["thread_id"]
+            isOneToOne: false
+            referencedRelation: "crm_threads"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      crm_messaging_channels: {
+        Row: {
+          callback_url: string | null
+          channel: string
+          enabled_after: string
+          evidence_after: string
+          expires_at: string | null
+          generation: string
+          location_id: string
+          mode: string
+          number_sid: string | null
+          policy: NonNullable<Json>
+          resume_mode: string | null
+          revision: number
+          sender: string
+          tenant_id: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          callback_url?: string | null
+          channel: string
+          enabled_after?: string
+          evidence_after?: string
+          expires_at?: string | null
+          generation: string
+          location_id: string
+          mode?: string
+          number_sid?: string | null
+          policy?: NonNullable<Json>
+          resume_mode?: string | null
+          revision?: number
+          sender: string
+          tenant_id: string
+          updated_at?: string
+        }
+        Update: {
+          callback_url?: string | null
+          channel?: string
+          enabled_after?: string
+          evidence_after?: string
+          expires_at?: string | null
+          generation?: string
+          location_id?: string
+          mode?: string
+          number_sid?: string | null
+          policy?: NonNullable<Json>
+          resume_mode?: string | null
+          revision?: number
+          sender?: string
+          tenant_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "crm_messaging_channels_location_id_fkey"
+            columns: ["location_id"]
+            isOneToOne: false
+            referencedRelation: "crm_locations"
+            referencedColumns: ["location_id"]
+          },
+          {
+            foreignKeyName: "crm_messaging_channels_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      crm_messaging_receipts: {
+        Row: {
+          channel: string
+          created_at: string
+          event_kind: string
+          location_id: string
+          provider_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          channel: string
+          created_at?: string
+          event_kind: string
+          location_id: string
+          provider_id: string
+        }
+        Update: {
+          channel?: string
+          created_at?: string
+          event_kind?: string
+          location_id?: string
+          provider_id?: string
+        }
+        Relationships: []
+      }
+      crm_messaging_test_recipients: {
+        Row: {
+          approved_at: string
+          approved_by: string
+          channel: string
+          endpoint: string
+          generation: string
+          location_id: string
+          thread_id: string
+          timezone: string
+        }
+        ComputedFields: never
+        Insert: {
+          approved_at?: string
+          approved_by: string
+          channel: string
+          endpoint: string
+          generation: string
+          location_id: string
+          thread_id: string
+          timezone: string
+        }
+        Update: {
+          approved_at?: string
+          approved_by?: string
+          channel?: string
+          endpoint?: string
+          generation?: string
+          location_id?: string
+          thread_id?: string
+          timezone?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "crm_messaging_test_recipients_location_id_channel_fkey"
+            columns: ["location_id", "channel"]
+            isOneToOne: false
+            referencedRelation: "crm_messaging_channels"
+            referencedColumns: ["location_id", "channel"]
+          },
+          {
+            foreignKeyName: "crm_messaging_test_recipients_thread_id_fkey"
+            columns: ["thread_id"]
+            isOneToOne: false
+            referencedRelation: "crm_threads"
             referencedColumns: ["id"]
           },
         ]
@@ -6915,6 +7280,10 @@ export type Database = {
         }
         Returns: boolean
       }
+      calendar_events: {
+        Args: { p_end: string; p_location: string[]; p_start: string }
+        Returns: Json
+      }
       can_access_coaching_booking: {
         Args: { p_booking: string }
         Returns: boolean
@@ -7062,6 +7431,7 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: Json
       }
+      crm_calendar_booking_context: { Args: { p_slug: string }; Returns: Json }
       crm_calendar_hosts: {
         Args: { p_calendar: string; p_exclude?: string; p_start: string }
         Returns: string[]
@@ -7091,10 +7461,37 @@ export type Database = {
         Args: { p_data: Json; p_location: string }
         Returns: Json
       }
+      crm_calendar_set_evaluation_service: {
+        Args: { p_location: string; p_session_type: string }
+        Returns: Json
+      }
       crm_calendar_snapshot: { Args: { p_location: string }; Returns: Json }
       crm_can_access: {
         Args: { p_location: string; p_tenant: string }
         Returns: boolean
+      }
+      crm_channel_connection_lease: {
+        Args: { p_lease: string; p_location: string; p_release?: boolean }
+        Returns: boolean
+      }
+      crm_channel_diagnostics_cleanup: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
+      }
+      crm_channel_internal: {
+        Args: {
+          p_actor: string
+          p_args?: Json
+          p_location: string
+          p_operation: string
+          p_role: string
+          p_tenant: string
+        }
+        Returns: Json
+      }
+      crm_channel_release_readiness: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
       }
       crm_connection_operators: { Args: { p_location: string }; Returns: Json }
       crm_connection_setup: {
@@ -7185,6 +7582,10 @@ export type Database = {
         }
         Returns: Json
       }
+      crm_lead_booking_allow: {
+        Args: { p_phone: string; p_slug: string }
+        Returns: undefined
+      }
       crm_lead_execute: {
         Args: { p_cmd: Json; p_hash: string; p_slug: string }
         Returns: Json
@@ -7195,6 +7596,54 @@ export type Database = {
       }
       crm_lead_summary: { Args: { p_id: string }; Returns: Json }
       crm_message_status: { Args: { p_location: string }; Returns: Json }
+      crm_messaging_control: {
+        Args: {
+          p_action: string
+          p_actor: string
+          p_args?: Json
+          p_channel: string
+          p_location: string
+          p_role: string
+          p_tenant: string
+        }
+        Returns: Json
+      }
+      crm_messaging_generation: {
+        Args: { p_channel: string; p_location: string }
+        Returns: string
+      }
+      crm_messaging_policy_reason: {
+        Args: {
+          p_channel: string
+          p_endpoint: string
+          p_location: string
+          p_thread: string
+        }
+        Returns: string
+      }
+      crm_messaging_receive: {
+        Args: {
+          p_attempt: string
+          p_body: string
+          p_channel: string
+          p_endpoint: string
+          p_location: string
+          p_provider_id: string
+          p_status: string
+        }
+        Returns: Json
+      }
+      crm_normal_mailbox: {
+        Args: {
+          p_actor: string
+          p_args?: Json
+          p_location: string
+          p_operation: string
+          p_role: string
+          p_tenant: string
+        }
+        Returns: Json
+      }
       crm_pilot_begin: { Args: { p_attempt: string }; Returns: Json }
       crm_pilot_finish: {
         Args: { p_attempt: string; p_result: Json }
