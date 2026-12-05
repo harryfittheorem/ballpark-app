@@ -11,6 +11,7 @@ import { CapacitySettings } from './CapacitySettings';
 import { CapacityOverrides } from './CapacityOverrides';
 import { ResourceSettings } from './ResourceSettings';
 import { GlassInlineLoading } from '@/components/glass/GlassLoader';
+import type { FacilityLabels } from '@/lib/labels';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -88,22 +89,25 @@ function localHourLabel(iso: string): string {
 
 function cageLabel(cage: string | null): string { return cage ?? 'Unassigned'; }
 
-function slotsForDayHourCage(bookings: ScheduleBooking[], cage: string, hour: string): ScheduleBooking[] {
-  return bookings.filter(b => {
-    const lbl = localHourLabel(b.scheduledStart);
-    return cage === 'Unassigned'
-      ? lbl === hour && b.cage === null
-      : lbl === hour && b.cage === cage;
-  });
-}
-
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 type ViewMode = 'day' | 'week' | 'month';
 
 type Popover = { bookingId: string; currentCage: string | null; top: number; left: number };
 
-type Props = { data: OwnerScheduleData; tenantId: string; basePath?: string };
+type Props = {
+  data: OwnerScheduleData;
+  tenantId: string;
+  basePath?: string;
+  embedded?: boolean;
+  labels?: FacilityLabels;
+  locationId?: string;
+  staffFilter?: string;
+  roomFilter?: string;
+  kindFilter?: 'all' | 'member' | 'lead';
+  columnMode?: 'staff' | 'room';
+  onColumnMode?: (mode: 'staff' | 'room') => void;
+};
 
 // ── Style constants ───────────────────────────────────────────────────────────
 
@@ -127,7 +131,10 @@ const labelStyle: React.CSSProperties = {
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
-export function ScheduleContent({ data, tenantId, basePath = '/owner/schedule' }: Props) {
+export function ScheduleContent({
+  data, tenantId, basePath = '/owner/schedule', embedded = false, labels, locationId,
+  staffFilter = 'all', roomFilter = 'all', kindFilter = 'all', columnMode: columnModeProp, onColumnMode,
+}: Props) {
   const todayDate   = useMemo(() => new Date(), []);
 
   const [bookings,       setBookings]      = useState<ScheduleBooking[]>(data.bookings);
@@ -148,6 +155,9 @@ export function ScheduleContent({ data, tenantId, basePath = '/owner/schedule' }
   const [showResources, setShowResources] = useState(false);
   const [toast,          setToast]         = useState<string | null>(null);
   const [revision, setRevision] = useState(0);
+  const [localColumns, setLocalColumns] = useState<'staff' | 'room'>(columnModeProp ?? 'room');
+  const columnMode = columnModeProp ?? localColumns;
+  const setColumnMode = (mode: 'staff' | 'room') => { setLocalColumns(mode); onColumnMode?.(mode); };
   const [resources, setResources] = useState<{ location_id: string; cage_number: string; purpose: string }[]>([]);
   const [canSchedule, setCanSchedule] = useState(false);
   const [canSetCapacity, setCanSetCapacity] = useState(false);
@@ -194,6 +204,7 @@ export function ScheduleContent({ data, tenantId, basePath = '/owner/schedule' }
         const result = await fetchScheduleRange(
           rangeStart.toISOString(),
           rangeEnd.toISOString(),
+          locationId,
         );
         if (cancelled) return;
         setBookings(result.bookings);
@@ -206,7 +217,7 @@ export function ScheduleContent({ data, tenantId, basePath = '/owner/schedule' }
     })();
 
     return () => { cancelled = true; };
-  }, [tenantId, currentDate, viewMode, revision]);
+  }, [tenantId, currentDate, viewMode, revision, locationId]);
 
   useEffect(() => {
     const refresh = () => setRevision(n => n + 1);
@@ -250,6 +261,15 @@ export function ScheduleContent({ data, tenantId, basePath = '/owner/schedule' }
     () => Array.from(new Set(bookings.map(b => b.coachName).filter(Boolean))),
     [bookings],
   );
+  const sessionTypeOptions = useMemo(
+    () => Array.from(new Set(bookings.map(b => b.sessionType).filter(Boolean))).sort(),
+    [bookings],
+  );
+  const boardColumns = useMemo(() => {
+    if (columnMode !== 'staff') return CAGES;
+    const names = Array.from(new Set(bookings.map(b => (b.coachName && b.coachName !== '—' ? b.coachName : 'Unassigned'))));
+    return names.filter(name => name !== 'Unassigned').sort().concat('Unassigned');
+  }, [columnMode, CAGES, bookings]);
 
   const weekDays  = useMemo(() => getWeekDays(currentDate),  [currentDate]);
   const monthGrid = useMemo(() => getMonthGrid(currentDate), [currentDate]);
@@ -261,8 +281,12 @@ export function ScheduleContent({ data, tenantId, basePath = '/owner/schedule' }
   const filteredViewBookings = useMemo(() => viewBookings.filter(b => {
     if (filterType  !== 'all' && b.sessionType !== filterType)  return false;
     if (filterCoach !== 'all' && b.coachName   !== filterCoach) return false;
+    if (staffFilter !== 'all' && b.coachName !== staffFilter) return false;
+    if (roomFilter !== 'all' && (b.cage ?? 'Unassigned') !== roomFilter) return false;
+    if (kindFilter === 'lead' && !b.isLead) return false;
+    if (kindFilter === 'member' && b.isLead) return false;
     return true;
-  }), [viewBookings, filterType, filterCoach]);
+  }), [viewBookings, filterType, filterCoach, staffFilter, roomFilter, kindFilter]);
 
   const sessionTypeMap: Record<string, number> = {};
   for (const b of filteredViewBookings) {
@@ -372,7 +396,7 @@ export function ScheduleContent({ data, tenantId, basePath = '/owner/schedule' }
 
   return (
     <div onClick={() => setPopover(null)}>
-      <PageHeader
+      {!embedded && <PageHeader
         title="Schedule & Capacity"
         subtitle={`${navLabel(currentDate, viewMode)} · configured resources only`}
         actions={
@@ -385,21 +409,25 @@ export function ScheduleContent({ data, tenantId, basePath = '/owner/schedule' }
             {canSchedule && <OButton variant="gold" icon={Plus} onClick={() => setShowNewBooking(true)}>New Booking</OButton>}
           </>
         }
-      />
+      />}
 
-      <div style={{ padding: 24 }}>
+      <div style={{ padding: embedded ? '8px 0 24px' : 24 }}>
         <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
-          <OButton variant="secondary" onClick={() => setShowResources(true)}>Location cages</OButton>
+          <OButton variant="secondary" onClick={() => setShowResources(true)}>{labels ? labels.rooms : 'Location cages'}</OButton>
+          {labels && <>
+            <OButton variant={columnMode === 'room' ? 'gold' : 'ghost'} size="sm" onClick={() => setColumnMode('room')}>By {labels.room}</OButton>
+            <OButton variant={columnMode === 'staff' ? 'gold' : 'ghost'} size="sm" onClick={() => setColumnMode('staff')}>By {labels.staff}</OButton>
+          </>}
           <a href={`${basePath}/camps`} style={{ color: brand.goldDeep, alignSelf: 'center' }}>Camps & clinics</a>
         </div>
 
         {/* ── KPI row ───────────────────────────────────────────────────── */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 16, marginBottom: 24 }}>
+        {!embedded && <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 16, marginBottom: 24 }}>
           <KPICard label={isToday ? "Today's Sessions" : `${MONTH_NAMES[currentDate.getMonth()]} ${currentDate.getDate()} Sessions`} value={totalToday} deltaLabel="booked" icon={Calendar} color="gold" />
           <KPICard label="Occupancy" value="—" deltaLabel="varies by location and time" icon={Activity} color="success" />
           <KPICard label="Peak Hour"  value={peakHour ?? '—'} deltaLabel="busiest slot" icon={TrendingUp} color="warning" />
           <KPICard label="Open Slots" value="—" deltaLabel="varies by location and time" icon={Clock} />
-        </div>
+        </div>}
 
         {/* ── Filter panel ─────────────────────────────────────────────── */}
         {showFilter && (
@@ -408,12 +436,11 @@ export function ScheduleContent({ data, tenantId, basePath = '/owner/schedule' }
               <label style={labelStyle}>Session Type</label>
               <select style={{ ...inputStyle, appearance: 'auto' }} value={filterType} onChange={e => setFilterType(e.target.value)}>
                 <option value="all">All Types</option>
-                <option value="Hitting Lesson">Hitting Lesson</option>
-                <option value="Cage Rental">Cage Rental</option>
+                {sessionTypeOptions.map(type => <option key={type} value={type}>{type}</option>)}
               </select>
             </div>
             <div style={{ minWidth: 180 }}>
-              <label style={labelStyle}>Coach</label>
+              <label style={labelStyle}>{labels?.staff ?? 'Coach'}</label>
               <select style={{ ...inputStyle, appearance: 'auto' }} value={filterCoach} onChange={e => setFilterCoach(e.target.value)}>
                 <option value="all">All Coaches</option>
                 {coaches.map(c => <option key={c}>{c}</option>)}
@@ -479,9 +506,9 @@ export function ScheduleContent({ data, tenantId, basePath = '/owner/schedule' }
             <div style={{ overflow: 'auto' }}>
               <div style={{ minWidth: 900, padding: 16 }}>
                 {/* Cage column headers */}
-                <div style={{ display: 'grid', gridTemplateColumns: `60px repeat(${CAGES.length}, minmax(80px, 1fr))`, gap: 4, marginBottom: 8 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: `60px repeat(${boardColumns.length}, minmax(80px, 1fr))`, gap: 4, marginBottom: 8 }}>
                   <div />
-                  {CAGES.map(c => (
+                  {boardColumns.map(c => (
                     <div key={c} style={{ fontSize: 10, fontWeight: 700, color: c === 'Unassigned' ? brand.warning : brand.textMuted, textAlign: 'center', letterSpacing: 0.5, padding: '6px 0', background: brand.surfaceAlt, borderRadius: 4, fontStyle: c === 'Unassigned' ? 'italic' : 'normal' }}>
                       {c.toUpperCase()}
                     </div>
@@ -489,7 +516,7 @@ export function ScheduleContent({ data, tenantId, basePath = '/owner/schedule' }
                 </div>
                 {/* Hour rows */}
                 {HOURS.map((hr, hi) => (
-                  <div key={hi} style={{ display: 'grid', gridTemplateColumns: `60px repeat(${CAGES.length}, minmax(80px, 1fr))`, gap: 4, marginBottom: 4, minHeight: 48 }}>
+                  <div key={hi} style={{ display: 'grid', gridTemplateColumns: `60px repeat(${boardColumns.length}, minmax(80px, 1fr))`, gap: 4, marginBottom: 4, minHeight: 48 }}>
                     <div style={{ fontSize: 10, fontWeight: 700, color: brand.textMuted, padding: '14px 0', textAlign: 'right', paddingRight: 8 }}>
                       {hr}
                       {waitlistByHour.get(hr) ? (
@@ -498,8 +525,12 @@ export function ScheduleContent({ data, tenantId, basePath = '/owner/schedule' }
                         </div>
                       ) : null}
                     </div>
-                    {CAGES.map((cage, ci) => {
-                      const slot = slotsForDayHourCage(filteredViewBookings, cage, hr);
+                    {boardColumns.map((cage, ci) => {
+                      const slot = filteredViewBookings.filter(b => {
+                        if (localHourLabel(b.scheduledStart) !== hr) return false;
+                        if (columnMode === 'staff') return (b.coachName && b.coachName !== '—' ? b.coachName : 'Unassigned') === cage;
+                        return cage === 'Unassigned' ? b.cage === null : b.cage === cage;
+                      });
                       const statusColor = slot[0] ? (STATUS_COLOR[slot[0].status] ?? brand.info) : null;
                       return (
                         <div key={ci} style={{ background: statusColor ? `${withAlpha(statusColor, '22')}` : brand.surface, borderRadius: 6, padding: 6, border: `1px solid ${statusColor ?? brand.border}`, minHeight: 42 }}>
@@ -511,7 +542,8 @@ export function ScheduleContent({ data, tenantId, basePath = '/owner/schedule' }
                               style={{ fontSize: 9, fontWeight: 700, color: saving === b.id ? brand.textMuted : (STATUS_COLOR[b.status] ?? brand.info), lineHeight: 1.4, borderRadius: 3, padding: '1px 2px', cursor: 'pointer', userSelect: 'none' }}
                             >
                               {b.kidName}
-                              {cage === 'Unassigned' && <div style={{ fontSize: 8, color: brand.warning, fontWeight: 600, marginTop: 1 }}>tap to assign</div>}
+                              {b.attending && <div style={{ fontSize: 8, fontWeight: 500 }}>{b.attending}</div>}
+                              {cage === 'Unassigned' && columnMode !== 'staff' && <div style={{ fontSize: 8, color: brand.warning, fontWeight: 600, marginTop: 1 }}>tap to assign</div>}
                             </div>
                           ))}
                         </div>
@@ -568,6 +600,7 @@ export function ScheduleContent({ data, tenantId, basePath = '/owner/schedule' }
                           {slot.map((b, si) => (
                             <div key={si} style={{ fontSize: 9, fontWeight: 700, color: STATUS_COLOR[b.status] ?? brand.info, lineHeight: 1.4, padding: '1px 2px', userSelect: 'none' }}>
                               {b.kidName}
+                              {b.attending && <div style={{ fontSize: 8, fontWeight: 500 }}>{b.attending}</div>}
                             </div>
                           ))}
                         </div>
@@ -665,8 +698,23 @@ export function ScheduleContent({ data, tenantId, basePath = '/owner/schedule' }
           onClick={e => e.stopPropagation()}
           style={{ position: 'fixed', top: Math.min(popover.top, window.innerHeight - 320), left: Math.min(popover.left, window.innerWidth - 180), zIndex: 1000, background: brand.surface, border: `1px solid ${brand.border}`, borderRadius: 8, boxShadow: '0 8px 24px rgba(0,0,0,0.18)', padding: 8, minWidth: 160 }}
         >
+          {(() => {
+            const booking = bookings.find(item => item.id === popover.bookingId);
+            if (!booking) return null;
+            return <div style={{ padding: '6px 8px 8px', borderBottom: `1px solid ${brand.border}`, marginBottom: 4, maxWidth: 240 }}>
+              <div style={{ fontSize: 13, fontWeight: 700 }}>{booking.kidName}</div>
+              {booking.attending && <div style={{ fontSize: 11, color: brand.textMuted }}>{booking.attending}</div>}
+              {booking.contactPhone && <div style={{ fontSize: 11 }}>{booking.contactPhone}</div>}
+              {booking.contactEmail && <div style={{ fontSize: 11 }}>{booking.contactEmail}</div>}
+              <div style={{ fontSize: 11, color: brand.textMuted }}>{booking.sessionType} · {booking.coachName}{booking.cage ? ` · ${booking.cage}` : ''}</div>
+              <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
+                {booking.conversationHref && <a href={booking.conversationHref} style={{ fontSize: 11, color: brand.goldDeep }}>Open conversation</a>}
+                {booking.contactHref && <a href={booking.contactHref} style={{ fontSize: 11, color: brand.goldDeep }}>Open contact</a>}
+              </div>
+            </div>;
+          })()}
           <div style={{ fontSize: 10, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, textTransform: 'uppercase', padding: '4px 8px 6px', borderBottom: `1px solid ${brand.border}`, marginBottom: 4 }}>
-            Assign Cage
+            {`Assign ${labels?.room ?? 'Cage'}`}
           </div>
           {!canSchedule && <p style={{ padding: 8, fontSize: 12 }}>Only owners and location admins can reassign cages.</p>}
           {canSchedule && CAGES.map(cage => {

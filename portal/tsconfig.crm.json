@@ -3,7 +3,7 @@
   "compilerOptions": { "incremental": false },
   "include": [
     "next-env.d.ts", "lib/crm/**/*.ts", "components/crm/**/*.tsx",
-    "app/api/crm/**/*.ts", "app/crm-staging/**/*.tsx", "app/crm-staging/**/*.ts",
+    "app/api/crm/**/*.ts",
     "app/staff/crm/**/*.tsx", "app/inquire/**/*.tsx"
   ],
   "exclude": ["node_modules", ".next", ".next-build"]

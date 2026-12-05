@@ -332,7 +332,7 @@ export function gmailHandlers(resolve: (request: Request) => Promise<CRMContext>
   }
   async function callback(request: Request) {
     const origin=applicationOrigin(request);
-    const redirect=(state:string)=>new Response(null,{status:303,headers:{Location:`${origin}/crm-staging?view=settings&gmail=${state}`,'Cache-Control':'no-store','Referrer-Policy':'no-referrer'}});
+    const redirect=(state:string)=>new Response(null,{status:303,headers:{Location:`${origin}/owner/crm?view=settings&gmail=${state}`,'Cache-Control':'no-store','Referrer-Policy':'no-referrer'}});
     let correlationId:string=diagnosticReference();
     let eventScope:DiagnosticScope|undefined;
     let callbackStage:DiagnosticEvent['stage']='consent';
