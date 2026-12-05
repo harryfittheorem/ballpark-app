@@ -5,6 +5,7 @@ export type CRMNumber = {
   sms_application_sid: string; voice_application_sid: string; trunk_sid: string;
 };
 export type ConnectionInfo = {
+  generation?: string; sms_sender?: string; sms_number_sid?: string; sms_callback_url?: string; sms_routing_pending?: boolean;
   provider: 'twilio'; revision: number; state: string; account_name?: string;
   account_type?: string; account_status?: string; account_hint?: string;
   numbers?: CRMNumber[]; number_sid?: string; sender?: string; callback_url?: string;
@@ -12,6 +13,7 @@ export type ConnectionInfo = {
   policy?: { start_hour: number; end_hour: number; daily_cap: number; approval: string };
 };
 export type CRMConnections = {
+  readiness?: import('./channel-readiness').ChannelReadiness;
   setup_ready?: boolean;
   can_manage: boolean; operators: CRMOperator[]; connection: ConnectionInfo | null;
   actor_id: string; saved_operator_id: string | null;

@@ -25,13 +25,20 @@ export async function crmContext(request: Request): Promise<CRMContext> {
   const { data: { user }, error } = await client.auth.getUser();
   const { data: { session } } = await client.auth.getSession();
   const role = readAppRole(session), tenantId = readTenantId(session);
+  // A Supabase session id survives token refresh, but changes on a new login.
+  // getUser above verifies the token; an arbitrary browser cookie is not identity.
+  let sessionId: string | undefined;
+  try {
+    const claims = JSON.parse(Buffer.from(session?.access_token.split('.')[1] || '', 'base64url').toString('utf8'));
+    if (claims.sub === user?.id && /^[a-f0-9-]{36}$/.test(claims.session_id)) sessionId = claims.session_id;
+  } catch { /* Normal OAuth fails closed without a verified session binding. */ }
   if (error || !user || !tenantId || !['owner', 'admin', 'coach'].includes(role)) throw new Error('Staff sign-in required');
   const preview = new URL(request.url).searchParams.get('preview') === '1';
   if (role === 'coach') {
     if (preview) throw new Error('Staff sign-in required for isolated staging; real staff grants are not copied or changed');
     const { data, error: scopedError } = await client.rpc('crm_authorized_locations');
     if (scopedError || !data?.length) throw new Error('Explicit CRM staff capability and location grant required');
-    return { preview: false, userId: user.id, role, tenantId, client, locations: data };
+    return { preview: false, sessionId, userId: user.id, role, tenantId, client, locations: data };
   }
   if (preview) {
     if (!previewReady()) throw new Error('Isolated rehearsal not initialized');
@@ -72,5 +79,5 @@ export async function crmContext(request: Request): Promise<CRMContext> {
   const ids = (grants || []).map(g => g.location_id);
   const { data: locations, error: locationError } = await client.from('locations').select('id,name').eq('tenant_id', tenantId).in('id', ids);
   if (locationError) throw new Error('Could not load authorized locations');
-  return { preview, userId: user.id, role, tenantId, client, locations: locations || [] };
+  return { preview, sessionId, userId: user.id, role, tenantId, client, locations: locations || [] };
 }

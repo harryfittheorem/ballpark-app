@@ -1,0 +1,9 @@
+Shared CRM channel release is NOT approved.
+
+Do not automatically push these or other pending migrations to the linked
+shared Supabase project. Confirm applied history and actual objects, recover or
+provision the original encryption key, and review the exact additive SQL files
+with the owner before release. See docs/crm-design/channel-activation-release.md.
+
+Remove this marker only after an explicitly approved, target-verified release
+and migration-history reconciliation. Do not replace it with a blanket bypass.

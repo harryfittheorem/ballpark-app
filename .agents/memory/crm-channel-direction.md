@@ -70,6 +70,22 @@ For Frisco's staff pilot, the creator explicitly approved the connected
 **How to apply:** Keep testing staff-only with a separately approved dedicated sender and handsets. Account approval alone does not authorize shared production routing.
 
 ## Everyday CRM usability
+Normal-location account connection, bounded staff testing, and owner-controlled
+customer activation/pause are approved implementation scope, not staging-only
+features. Actual shared release, key provisioning/recovery, Google registration,
+real authorization, SMS routing and real messages remain separate approvals.
+
+**Why:** The creator requested a normal Communication Channels journey rather
+than engineering-run rehearsals, while explicitly withholding those external
+and shared-platform actions.
+
+**How to apply:** Do not restore a blanket staging-only guard or silently remove
+normal consent/dispatch protections. Code merge permission is not permission
+to push a mixed shared migration backlog or start a provider-enabled worker.
+Recover the original master key if ciphertext exists; never provision a
+replacement over existing encrypted accounts without recovery analysis and
+explicit approval.
+
 Communication Channels must stay minimal and location-scoped. Diagnostic history,
 worker controls and rehearsal recipient/operator mappings belong to restricted
 engineering tooling, not ordinary customer settings.

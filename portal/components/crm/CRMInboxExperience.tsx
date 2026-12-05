@@ -5,6 +5,7 @@ import { ArrowLeft, CalendarDays, CheckCheck, ChevronDown, Clock3, Mail, Message
 import type { CRMCommand, CRMState, CRMThread } from "@/lib/crm/types";
 import type { SuiteSnapshot } from "@/lib/crm/suite-types";
 import CRMEmailThread from "./CRMEmailThread";
+import CRMNormalConversation from "./CRMNormalConversation";
 
 type Message = { id: string; thread_id: string; purpose: string; body: string; status: string; reason: string | null; scheduled_at: string | null; created_at: string; attempted_at: string | null };
 type Pilot = { configured: boolean; active: boolean; paused: boolean; operator_id: string; approved_numbers?: string[] };
@@ -86,8 +87,10 @@ export default function CRMInboxExperience(props: Props) {
     const out = messages.filter(m => m.thread_id === thread.id);
     const events = thread.events.filter(e => !(e.author === "staff" && e.kind.toLowerCase().includes("sms") && out.some(m => m.body === e.body)));
     return [
-      ...events.map(e => ({ id: e.id, body: e.body, at: e.at, outgoing: e.author === "staff", note: e.kind === "private note", status: e.author === "staff" && e.status === "queued" ? "unconfirmed" : e.status, author: e.author, simulated: e.simulated, message: null as Message | null })),
-      ...out.map(m => ({ id: m.id, body: m.body, at: m.created_at, outgoing: true, note: false, status: m.status, author: "staff", simulated: location.simulated, message: m })),
+      ...events.map(e => ({ id: e.id, body: e.body, at: e.at, outgoing: e.author === "staff", note: e.kind === "private note", status: e.author === "staff" && e.status === "queued" ? "unconfirmed" : e.status, author: e.author, simulated: e.simulated, message: null as Message | null,
+        channel:e.kind.toLowerCase().includes("email")?"email":e.kind.toLowerCase().includes("sms")?"sms":null,
+        attemptId:(e as typeof e & {attempt_id?:string}).attempt_id })),
+      ...out.map(m => ({ id: m.id, body: m.body, at: m.created_at, outgoing: true, note: false, status: m.status, author: "staff", simulated: location.simulated, message: m,channel:"sms",attemptId:undefined })),
     ].sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());
   }, [thread, messages, location.simulated]);
   const draft = mode === "note" ? props.noteDraft : props.smsDraft;
@@ -145,8 +148,9 @@ export default function CRMInboxExperience(props: Props) {
   return <section className="cx-workspace" aria-label="Conversation workspace">
     <div className="cx-pagehead"><div><small>{location.name} · Shared inbox</small><h1>Conversations</h1><p>A good conversation starts with a thoughtful reply.</p></div><button className="cx-primary" onClick={props.onContacts}><Plus size={16} /> New conversation</button></div>
     {error && <div className="cx-alert" role="alert">{error} <button onClick={() => void reloadStatus()}>Retry</button></div>}
-    {!channelReady && <div className="cx-alert" role="status"><strong>SMS channel is not connected.</strong> SMS sending is unavailable; existing conversations and private notes remain available. {setupAction}</div>}
-    {transportPaused && <div className="cx-alert">Staff-only transport is paused. SMS sending is unavailable. {props.canManage ? <button onClick={() => props.onSettings("test")}>Open test connection</button> : <span>Ask a location manager to review the connection.</span>}</div>}
+    {preview && !channelReady && <div className="cx-alert" role="status"><strong>SMS channel is not connected.</strong> SMS sending is unavailable; existing conversations and private notes remain available. {setupAction}</div>}
+    {!preview && <div className="cx-notice" role="status">Text and email readiness is checked separately before each message. Existing conversations and private notes remain available. {setupAction}</div>}
+    {preview && transportPaused && <div className="cx-alert">Staff-only transport is paused. SMS sending is unavailable. {props.canManage ? <button onClick={() => props.onSettings("test")}>Open test connection</button> : <span>Ask a location manager to review the connection.</span>}</div>}
     {notice && <div className="cx-notice" role="status">{notice}<button aria-label="Dismiss" onClick={() => setNotice("")}><X size={14} /></button></div>}
     <div className={`cx-inbox cx-mobile-${mobile}`}>
       <aside className="cx-list" aria-label="Conversations">
@@ -167,7 +171,14 @@ export default function CRMInboxExperience(props: Props) {
           <header className="cx-thread-head"><button className="cx-icon cx-back" aria-label="Back to conversations" onClick={() => setMobile("list")}><ArrowLeft size={18} /></button><span className="cx-avatar">{initials(label(thread))}</span><div><strong>{label(thread)}</strong><small>{thread.phone} · {thread.owner === actorId ? "Assigned to you" : thread.owner ? "Assigned to a teammate" : "Unassigned"}</small></div><button className="cx-btn cx-contact-toggle" onClick={() => setMobile("contact")}><UserRound size={15} /> Contact</button></header>
           <div className="cx-context-strip"><ShieldCheck size={15} /><span>{thread.contact_kind === "staff_test" ? "Staff-test contact · no guardian forms" : "Contact conversation · no athlete details needed to reply"}</span></div>
           <div className="cx-modes" role="tablist" aria-label="Compose type">{(["sms", "email", "note"] as const).map(m => <button key={m} role="tab" aria-selected={mode === m} className={mode === m ? "active" : ""} onClick={() => setMode(m)}>{m === "sms" ? <MessageCircle size={14} /> : m === "email" ? <Mail size={14} /> : <Tag size={14} />}{m === "note" ? "Internal note" : m.toUpperCase()}</button>)}</div>
-          {mode === "email" ? <CRMEmailThread locationId={location.id} threadId={thread.id} actorId={actorId} preview={preview} onSettings={() => props.onSettings("email")} /> : <>
+          {!preview && mode !== "note" ? <CRMNormalConversation key={`${location.id}:${thread.id}:${mode}`} locationId={location.id} threadId={thread.id}
+            channel={mode} hold={thread.hold}
+            history={timeline.filter(item=>!item.note && item.channel===mode).map(item=>({
+              id:`legacy:${item.id}`,attemptId:item.attemptId,body:item.body,status:item.status,created_at:item.at,
+              direction:item.author==="staff"||item.author==="provider"?"outbound":"inbound",
+            }))}
+            onChanged={()=>void onRefresh()} onSettings={()=>props.onSettings(mode==="email"?"email":"channels")} />
+            : mode === "email" ? <CRMEmailThread locationId={location.id} threadId={thread.id} actorId={actorId} preview={preview} onSettings={() => props.onSettings("email")} /> : <>
             <div className="cx-messages" aria-live="polite">{timeline.map(item => <article className={`cx-message ${item.outgoing ? "out" : ""} ${item.note ? "note" : ""}`} key={item.id}>
               {item.note && <small>PRIVATE STAFF NOTE</small>}<div className="cx-bubble">{item.body}</div>
               <small>{item.author === "parent" ? "Contact" : item.author} · {time(item.at, location.timezone)} · {item.message?.scheduled_at && item.status === "queued" ? `Scheduled for ${time(item.message.scheduled_at, location.timezone)}` : statusLabel(item.status, item.message)}{item.simulated ? " · Simulated" : ""}{item.status === "delivered" && <CheckCheck size={13} />}</small>

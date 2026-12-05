@@ -42,7 +42,10 @@ async function mailbox(location: string): Promise<Mailbox | null> {
   return localSQL(`SELECT to_jsonb(m) FROM crm_google_mailboxes m WHERE location_id='${location}';`);
 }
 export function gmailCapability(preview: boolean, ready: boolean, state: string, hasGrant: boolean) {
-  if (!preview) return {state:'blocked',message:'Real Gmail is restricted to isolated staff-only staging. Production activation is not enabled.'};
+  if (!preview) return !ready
+    ? {state:'setup_required',message:'Platform encryption, database and Google callback readiness must be confirmed before connecting.'}
+    : {state:state==='connected'&&hasGrant?'connected':state==='connected'?'authorization_required':state,
+      message:'Saved mailbox authorization only. Message access, send eligibility and delivery are separate; connection does not enable messaging.'};
   if (!ready) return {state:'setup_required',message:'The Google application or private credential storage is not ready. Platform setup is required before mailbox authorization.'};
   if (state==='connected' && hasGrant) return {state:'connected',message:'This location has an authorized Gmail mailbox for the approved staff-only rehearsal. This is not evidence of email delivery.'};
   if (state==='authorizing') return {state,message:'Google authorization is pending. Complete it from Contacts → Gmail staff rehearsal using the approved mailbox.'};
@@ -51,7 +54,20 @@ export function gmailCapability(preview: boolean, ready: boolean, state: string,
 }
 /** Read local capability metadata only; never refresh a grant or read Gmail. */
 export async function gmailConnectionSummary(ctx: CRMContext, location: string, request: Request) {
-  if (!ctx.preview) return gmailCapability(false,false,'disconnected',false);
+  if (!ctx.preview) {
+    // Metadata only, never refresh or call Google on a status read.
+    const { channelReadiness } = await import('./channel-readiness');
+    const readiness = await channelReadiness(ctx, 'gmail');
+    if (!readiness.ready) return { state: 'setup_required', message: readiness.blockers.join(' ') };
+    try {
+      const { createServiceClient } = await import('../supabase/serviceClient');
+      const { data, error } = await createServiceClient().from('crm_google_mailboxes')
+        .select('info,encrypted_grant').eq('location_id', assertUUID(location)).eq('tenant_id', ctx.tenantId).maybeSingle();
+      if (error) throw new Error();
+      return { state: data?.info?.state === 'connected' && !data.encrypted_grant ? 'authorization_required' : data?.info?.state || 'disconnected',
+        message: 'Saved mailbox authorization only. Message access, sending and delivery are separate.' };
+    } catch { return { state: 'unavailable', message: 'Saved mailbox status could not be read. No Google request was made.' }; }
+  }
   let ready=false;
   try { newGoogleAuthorization(platformConfig(callbackURL(request))); ready=await vaultReady(true); } catch { /* Report setup separately from mailbox consent. */ }
   if (!ready) return gmailCapability(true,false,'disconnected',false);
@@ -172,7 +188,12 @@ export function gmailHandlers(resolve: (request: Request) => Promise<CRMContext>
       customer=customer || (!internal && !conversation);
       if (write && (request.headers.get('origin') !== applicationOrigin(request) ||
           !request.headers.get('content-type')?.includes('application/json'))) fail('Same-origin JSON action required');
-      const ctx = await resolve(request), location = assertUUID(new URL(request.url).searchParams.get('location_id') || '');
+      const ctx = await resolve(request);
+      if (!ctx.preview) {
+        const { normalMailbox } = await import('./normal-mailbox');
+        return normalMailbox({ request: options.request, config: options.config }).handle(request, ctx, write);
+      }
+      const location = assertUUID(new URL(request.url).searchParams.get('location_id') || '');
       const canManage = await access(ctx,location), callback = callbackURL(request);
       eventScope=diagnosticScope(ctx,location);
       const readStatus=()=>status(ctx,location,canManage,callback,getConfig,customer,conversation);
@@ -337,7 +358,12 @@ export function gmailHandlers(resolve: (request: Request) => Promise<CRMContext>
     let eventScope:DiagnosticScope|undefined;
     let callbackStage:DiagnosticEvent['stage']='consent';
     try {
-      const ctx=await resolve(request), url=new URL(request.url), state=url.searchParams.get('state') || '';
+      const ctx=await resolve(request);
+      if (!ctx.preview) {
+        const { normalMailbox } = await import('./normal-mailbox');
+        return normalMailbox({ request: options.request, config: options.config }).callback(request, ctx);
+      }
+      const url=new URL(request.url), state=url.searchParams.get('state') || '';
       if (!ctx.preview || !/^[a-f0-9]{64}$/.test(state)) return redirect('authorization_failed');
       const stateHash=hash(state), session=browserHash(request);
       const nonce=await localSQL(`DELETE FROM crm_google_oauth_states WHERE id='${stateHash}' AND actor_id='${assertUUID(ctx.userId)}'
