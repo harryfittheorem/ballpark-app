@@ -1,4 +1,21 @@
-export type LabelPreset = "standard" | "sports-academy" | "gym";
+/** Code-level facility words. Column names in the database stay as they are. */
+
+export type LabelPreset = 'standard' | 'sports-academy' | 'gym';
+/** Same union as LabelPreset. Kept so calendar-hub callers can use either name. */
+export type LabelPresetId = LabelPreset;
+
+export interface FacilityLabels {
+  preset: LabelPresetId;
+  presetName: string;
+  staff: string;
+  room: string;
+  rooms: string;
+  consultation: string;
+  appointment: string;
+  followUp: string;
+  followUpsDue: string;
+  attendee: string;
+}
 
 export interface PublicBookingCopy {
   preset: LabelPreset;
@@ -24,10 +41,43 @@ export interface PublicBookingCopy {
   who: string;
 }
 
-interface PresetWords {
-  staff: string;
-  room: string;
-  appointment: string;
+const FACILITY: Record<LabelPreset, Omit<FacilityLabels, 'preset'>> = {
+  standard: {
+    presetName: 'Standard',
+    staff: 'Staff',
+    room: 'Room',
+    rooms: 'Rooms',
+    consultation: 'Consultation',
+    appointment: 'Appointment',
+    followUp: 'Follow-up',
+    followUpsDue: 'Follow-ups due',
+    attendee: 'Attendee',
+  },
+  'sports-academy': {
+    presetName: 'Sports academy',
+    staff: 'Coach',
+    room: 'Cage',
+    rooms: 'Cages',
+    consultation: 'Evaluation',
+    appointment: 'Lesson',
+    followUp: 'Re-evaluation',
+    followUpsDue: 'Re-evaluations due',
+    attendee: 'Athlete',
+  },
+  gym: {
+    presetName: 'Gym',
+    staff: 'Trainer',
+    room: 'Studio',
+    rooms: 'Studios',
+    consultation: 'Intro session',
+    appointment: 'PT session',
+    followUp: 'Check-in session',
+    followUpsDue: 'Check-ins due',
+    attendee: 'Member',
+  },
+};
+
+interface BookingWords {
   attendeeTitle: string;
   attendeeName: string;
   attendeeAge: string;
@@ -37,73 +87,72 @@ interface PresetWords {
   who: string;
 }
 
-const PRESETS: Record<LabelPreset, PresetWords> = {
+const BOOKING: Record<LabelPreset, BookingWords> = {
   standard: {
-    staff: "Staff",
-    room: "Room",
-    appointment: "Consultation",
-    attendeeTitle: "Attending, if someone else",
-    attendeeName: "Name",
-    attendeeAge: "Age",
+    attendeeTitle: 'Attending, if someone else',
+    attendeeName: 'Name',
+    attendeeAge: 'Age',
     attendeeRequired: false,
-    contactHint: "",
-    intro: "Choose a time. Save the management link after you confirm. No email is sent.",
-    who: "Who is this for?",
+    contactHint: '',
+    intro: 'Choose a time. Save the management link after you confirm. No email is sent.',
+    who: 'Who is this for?',
   },
-  "sports-academy": {
-    staff: "Coach",
-    room: "Cage",
-    appointment: "Evaluation",
-    attendeeTitle: "Athlete",
-    attendeeName: "Athlete name",
-    attendeeAge: "Athlete age",
+  'sports-academy': {
+    attendeeTitle: 'Athlete',
+    attendeeName: 'Athlete name',
+    attendeeAge: 'Athlete age',
     attendeeRequired: true,
-    contactHint: "Parent or guardian",
-    intro: "Book an evaluation. Save the management link after you confirm. No email is sent.",
-    who: "Who is coming?",
+    contactHint: 'Parent or guardian',
+    intro: 'Book an evaluation. Save the management link after you confirm. No email is sent.',
+    who: 'Who is coming?',
   },
   gym: {
-    staff: "Trainer",
-    room: "Studio",
-    appointment: "Intro session",
-    attendeeTitle: "Attending, if someone else",
-    attendeeName: "Name",
-    attendeeAge: "Age",
+    attendeeTitle: 'Attending, if someone else',
+    attendeeName: 'Name',
+    attendeeAge: 'Age',
     attendeeRequired: false,
-    contactHint: "",
-    intro: "Choose a time. Save the management link after you confirm. No email is sent.",
-    who: "Who is this for?",
+    contactHint: '',
+    intro: 'Choose a time. Save the management link after you confirm. No email is sent.',
+    who: 'Who is this for?',
   },
 };
 
 /** Documented Infinite Hitting tenant. Other tenants stay on Standard until listed here. */
 const TENANT_PRESETS: Record<string, LabelPreset> = {
-  "00000000-0000-0000-0000-000000000001": "sports-academy",
+  '00000000-0000-0000-0000-000000000001': 'sports-academy',
 };
 
-const SLUG_PRESETS: Record<string, LabelPreset> = {
-  infinitehitting: "sports-academy",
-  "infinite-hitting": "sports-academy",
-};
+export type TenantLabelSource = { id?: string | null; slug?: string | null; name?: string | null } | null | undefined;
+
+export function labelsForPreset(preset: LabelPresetId): FacilityLabels {
+  return { preset, ...FACILITY[preset] };
+}
+
+/**
+ * Accepts a tenant id, slug, or name. Callers that only pass slug and name
+ * keep the calendar-hub match (both "infinite" and "hitting" anywhere in them).
+ */
+export function presetForTenant(tenant: TenantLabelSource): LabelPreset {
+  const id = tenant?.id ?? '';
+  if (TENANT_PRESETS[id]) return TENANT_PRESETS[id];
+  const blob = `${tenant?.slug ?? ''} ${tenant?.name ?? ''}`.toLowerCase();
+  if (blob.includes('infinite') && blob.includes('hitting')) return 'sports-academy';
+  return 'standard';
+}
+
+export function labelsForTenant(tenant: TenantLabelSource): FacilityLabels {
+  return labelsForPreset(presetForTenant(tenant));
+}
 
 export const LEAD_INTAKE_REQUIRES_ATTENDEE = true;
 
-export function presetForTenant(tenant: { id?: string | null; slug?: string | null; name?: string | null } | null | undefined): LabelPreset {
-  const id = tenant?.id ?? "";
-  if (TENANT_PRESETS[id]) return TENANT_PRESETS[id];
-  const slug = (tenant?.slug ?? "").trim().toLowerCase();
-  if (SLUG_PRESETS[slug]) return SLUG_PRESETS[slug];
-  const name = (tenant?.name ?? "").trim().toLowerCase();
-  if (name.includes("infinite hitting")) return "sports-academy";
-  return "standard";
-}
-
 export function publicBookingCopy(preset: LabelPreset): PublicBookingCopy {
-  const words = PRESETS[preset];
+  const facility = labelsForPreset(preset);
+  const words = BOOKING[preset];
   const fieldsRequired = words.attendeeRequired || LEAD_INTAKE_REQUIRES_ATTENDEE;
   return {
     preset,
-    contactName: "Contact name",
+    contactName: 'Contact name',
     contactHint: words.contactHint,
     attendeeTitle: words.attendeeTitle,
     attendeeName: words.attendeeName,
@@ -111,15 +160,15 @@ export function publicBookingCopy(preset: LabelPreset): PublicBookingCopy {
     attendeeRequired: words.attendeeRequired,
     intakeRequiresAttendee: LEAD_INTAKE_REQUIRES_ATTENDEE,
     fieldsRequired,
-    staff: words.staff,
-    room: words.room,
-    appointment: words.appointment,
+    staff: facility.staff,
+    room: facility.room,
+    appointment: facility.consultation,
     intro: words.intro,
     who: words.who,
   };
 }
 
-export function presetWords(preset: LabelPreset): Pick<PresetWords, "staff" | "room" | "appointment"> {
-  const words = PRESETS[preset];
-  return { staff: words.staff, room: words.room, appointment: words.appointment };
+export function presetWords(preset: LabelPreset): Pick<PublicBookingCopy, 'staff' | 'room' | 'appointment'> {
+  const copy = publicBookingCopy(preset);
+  return { staff: copy.staff, room: copy.room, appointment: copy.appointment };
 }

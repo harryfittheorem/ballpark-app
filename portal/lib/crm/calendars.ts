@@ -2,11 +2,20 @@ import { createHash, createHmac } from 'node:crypto';
 import { assertUUID, literal, localSQL, previewReady } from './local';
 import { localSigner } from './provider';
 import type { CRMContext } from './http';
-import { livePublicBooking, throttlePublicBooking, type PublicBookingClient } from './public-booking';
+import { BookingClosedError, bookingSigningKey, livePublicBooking, publicBookingEnabled, throttlePublicBooking, type PublicBookingClient } from './public-booking';
 
 const noStore = { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' };
 function enabled() {
   if (!previewReady()) throw new Error('Lead calendars are available only in isolated development staging.');
+}
+function setupError(error: { code?: string; message?: string } | null): Error | null {
+  if (!error) return null;
+  const code = error.code || '';
+  const message = error.message || '';
+  if (code === 'PGRST202' || message.includes('PGRST202') || /could not find the function/i.test(message)) {
+    return new Error('Lead calendars are not set up yet.');
+  }
+  return new Error(message || 'Calendar request failed');
 }
 function errorResponse(error: unknown) {
   const raw = error instanceof Error ? error.message : 'Calendar request failed';
@@ -24,30 +33,56 @@ async function body(request: Request) {
   if (text.length > 32000) throw new Error('Request too large');
   return JSON.parse(text);
 }
+async function liveSnapshot(ctx: CRMContext, loc: string, request: Request, write: boolean) {
+  if (!ctx.client) throw new Error('Calendar storage is unavailable. Please retry.');
+  let name = 'crm_calendar_snapshot';
+  let args: Record<string, unknown> = { p_location: loc };
+  if (write) {
+    const { command } = await body(request);
+    if (command?.kind === 'save') {
+      name = 'crm_calendar_save';
+      args = { p_location: loc, p_data: command.calendar };
+    } else if (command?.kind === 'reschedule') {
+      name = 'crm_calendar_reschedule';
+      args = { p_location: loc, p_id: assertUUID(command.id), p_start: command.starts_at, p_key: assertUUID(command.key) };
+    } else if (command?.kind === 'cancel' || command?.kind === 'outcome') {
+      name = 'crm_calendar_outcome';
+      args = { p_location: loc, p_id: assertUUID(command.id), p_status: command.kind === 'cancel' ? 'cancelled' : command.status };
+    } else throw new Error('Unknown calendar action');
+  }
+  const { data, error } = await ctx.client.rpc(name, args);
+  const setup = setupError(error);
+  if (setup) throw setup;
+  return data;
+}
+
 export function calendarHandlers(resolve: (r: Request) => Promise<CRMContext>) {
   async function handle(request: Request, write: boolean) {
     try {
-      enabled();
       const ctx = await resolve(request);
-      if (!ctx.preview) throw new Error('Use isolated staging for lead calendars.');
       const location = new URL(request.url).searchParams.get('location_id') || ctx.locations[0]?.id;
       if (!ctx.locations.some(l => l.id === location)) throw new Error('Location not authorized');
       const loc = assertUUID(location);
-      let query = `crm_calendar_snapshot('${loc}')`;
-      if (write) {
-        const { command } = await body(request);
-        if (command?.kind === 'save') query = `crm_calendar_save('${loc}',${literal(command.calendar)})`;
-        else if (command?.kind === 'reschedule') {
-          query = `crm_calendar_reschedule('${loc}','${assertUUID(command.id)}',
-            (${literal(command.starts_at)}#>>'{}')::timestamptz,'${assertUUID(command.key)}')`;
+      if (ctx.preview) {
+        enabled();
+        let query = `crm_calendar_snapshot('${loc}')`;
+        if (write) {
+          const { command } = await body(request);
+          if (command?.kind === 'save') query = `crm_calendar_save('${loc}',${literal(command.calendar)})`;
+          else if (command?.kind === 'reschedule') {
+            query = `crm_calendar_reschedule('${loc}','${assertUUID(command.id)}',
+              (${literal(command.starts_at)}#>>'{}')::timestamptz,'${assertUUID(command.key)}')`;
+          }
+          else if (['cancel', 'outcome'].includes(command?.kind)) {
+            const id = assertUUID(command.id);
+            query = `crm_calendar_outcome('${loc}','${id}',${literal(command.kind === 'cancel' ? 'cancelled' : command.status)}#>>'{}')`;
+          } else throw new Error('Unknown calendar action');
         }
-        else if (['cancel', 'outcome'].includes(command?.kind)) {
-          const id = assertUUID(command.id);
-          query = `crm_calendar_outcome('${loc}','${id}',${literal(command.kind === 'cancel' ? 'cancelled' : command.status)}#>>'{}')`;
-        } else throw new Error('Unknown calendar action');
+        const snapshot = await localSQL(`SELECT ${query};`, ctx);
+        return Response.json({ snapshot: { ...snapshot, viewer_id: ctx.userId } }, { headers: noStore });
       }
-      const snapshot = await localSQL(`SELECT ${query};`, ctx);
-      return Response.json({ snapshot: { ...snapshot, viewer_id: ctx.userId } }, { headers: noStore });
+      const snapshot = await liveSnapshot(ctx, loc, request, write);
+      return Response.json({ snapshot: { ...(snapshot ?? {}), viewer_id: ctx.userId } }, { headers: noStore });
     } catch (error) { return errorResponse(error); }
   }
   return { GET: (r: Request) => handle(r, false), POST: (r: Request) => handle(r, true) };
@@ -89,6 +124,10 @@ async function publicCalendarRehearsal(request: Request) {
 export async function publicCalendar(request: Request) {
   try {
     if (previewReady()) return await publicCalendarRehearsal(request);
+    // Fail closed before constructing a service client, so a missing flag or
+    // signing key never requires live credentials.
+    if (!publicBookingEnabled()) throw new BookingClosedError('Booking is temporarily unavailable.');
+    bookingSigningKey();
     const { createServiceClient } = await import('../supabase/serviceClient');
     const supabase = createServiceClient();
     const client: PublicBookingClient = {
@@ -98,5 +137,10 @@ export async function publicCalendar(request: Request) {
       },
     };
     return await livePublicBooking(request, client);
-  } catch (error) { return errorResponse(error); }
+  } catch (error) {
+    if (error instanceof BookingClosedError) {
+      return Response.json({ error: error.message.slice(0, 240) }, { status: 503, headers: noStore });
+    }
+    return errorResponse(error);
+  }
 }

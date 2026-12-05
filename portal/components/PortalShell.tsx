@@ -12,7 +12,7 @@ import { signOut } from '@/app/login/actions';
 import { PortalFollowupNavigation } from './navigation/PortalSectionNavigation';
 import { useNavigationSearch } from './navigation/useNavigationSearch';
 import { legacyPortalNavigation } from './navigation/legacyPortalNavigation';
-import { activeDestination, portalDestinations, portalSections } from './navigation/portalNavigation';
+import { activeDestination, portalDestinations, portalSectionList } from './navigation/portalNavigation';
 import type { GlassItem, GlassSector } from './navigation/GlassNavigation';
 import { AskOrJump, type JumpDestination } from './navigation/AskOrJump';
 import { GlassShellFrame, type Crumb } from './navigation/GlassShellFrame';
@@ -24,7 +24,7 @@ import { RouteProgress, startRouteProgress } from './glass/RouteProgress';
 import { FormSubmit } from "@/components/ui/FormSubmit";
 
 const SECTOR_ICONS: Record<string, React.ElementType> = {
-  Home, Leads: UserRound, Members: Users, Reports: BarChart3, Operations: ClipboardList, 'Training Playbook': BookOpen, Settings,
+  Home, Leads: UserRound, 'Front Desk': UserRound, Members: Users, Reports: BarChart3, Operations: ClipboardList, 'Training Playbook': BookOpen, Settings,
   Network, Analytics: TrendingUp, Revenue: BarChart3, Retention: ShieldCheck, Growth: Rocket, Config: Wrench,
 };
 
@@ -121,6 +121,8 @@ interface PortalShellProps {
   enableGroupedNavigation?: boolean;
   /** Staff access config from tenant settings — applied when role === 'coach' */
   staffAccessConfig?: { instructor?: string[]; staff?: string[] } | null;
+  /** Server-read CALENDAR_HUB_ENABLED. Default on. */
+  calendarHub?: boolean;
 }
 
 export function PortalShell({
@@ -133,6 +135,7 @@ export function PortalShell({
   paymentPausedCount = 0,
   enableGroupedNavigation = false,
   staffAccessConfig,
+  calendarHub = true,
 }: PortalShellProps) {
   const pathname = usePathname();
   const navigationSearch = useNavigationSearch();
@@ -154,10 +157,11 @@ export function PortalShell({
   const roleLabel = role === 'owner' ? (ownerSubRole === 'franchisor' ? 'Franchisor' : 'Owner') : role === 'coach' ? 'Coach' : 'Admin';
 
   // Gold Glass navigation: the same destinations as before, grouped into rail sectors.
-  const groupedItems = groupedNavigation ? portalDestinations(role as 'owner' | 'admin') : [];
+  const groupedItems = groupedNavigation ? portalDestinations(role as 'owner' | 'admin', { hub: calendarHub }) : [];
+  const sectionOrder = portalSectionList(calendarHub);
   const currentDestination = groupedNavigation ? activeDestination(groupedItems, pathname ?? '', navigationSearch) : undefined;
   const sectors: GlassSector[] = groupedNavigation
-    ? portalSections.map(section => {
+    ? sectionOrder.map(section => {
       const pages = groupedItems.filter(item => item.section === section && !item.secondary);
       const shown = role === 'owner' ? pages : pages.filter(item => !item.group || item.group === item.label || item.group === 'Automations');
       return {
@@ -165,7 +169,7 @@ export function PortalShell({
         label: section,
         icon: SECTOR_ICONS[section],
         items: shown.map(item => ({
-          label: item.label, href: item.href, group: item.group, staging: item.staging,
+          label: item.label, href: item.href, group: item.group,
           badge: item.label === 'Follow-up' ? paymentPausedCount : undefined,
         })),
       };
@@ -264,7 +268,7 @@ export function PortalShell({
           quickActions={quickActions}
           recentHrefs={recentHrefs}
           features={groupedNavigation
-            ? groupedItems.map(item => ({ label: item.label, href: item.href, section: item.section, group: item.group, staging: item.staging }))
+            ? groupedItems.map(item => ({ label: item.label, href: item.href, section: item.section, group: item.group }))
             : jumpDestinations}
           paymentPausedCount={paymentPausedCount}
           onNavigate={onNavigate}
@@ -281,11 +285,16 @@ export function PortalShell({
  * nothing is created or changed from the palette.
  */
 function portalQuickActions(role: 'coach' | 'admin' | 'owner', ownerSubRole: 'owner' | 'franchisor', destinations: JumpDestination[]): JumpDestination[] {
-  const find = (...labels: string[]) => destinations.find(item => labels.includes(item.label));
+  const find = (...labels: string[]) => {
+    for (const label of labels) {
+      const hit = destinations.find(item => item.label === label);
+      if (hit) return hit;
+    }
+  };
   const actions: JumpDestination[] = [];
   const add = (label: string, target: JumpDestination | undefined) => { if (target) actions.push({ label, href: target.href, section: target.section }); };
   if (role === 'owner' && ownerSubRole === 'owner') actions.push({ label: 'New family enrollment', href: '/owner/enroll', section: 'Members' });
-  add('Open schedule', find('Session Schedule', 'Schedule'));
+  add('Open schedule', find('Calendar', 'Session Schedule', 'Schedule'));
   add('Check in an athlete', find('Check-In'));
   add('Find a member', find('Member Directory', 'Members', 'Families'));
    add('Review failed payments', find('Failed payments', 'Failed Payments'));

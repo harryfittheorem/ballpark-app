@@ -1,8 +1,10 @@
 import { requireOwnerContext } from '@/lib/ownerAccess';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { AppointmentsContent } from './AppointmentsContent';
+import { redirectLegacyCalendar } from '@/lib/calendar/go';
 
-export default async function AppointmentsPage() {
+export default async function AppointmentsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  redirectLegacyCalendar('/owner/appointments', await searchParams, 'owner');
   const { tenantId } = await requireOwnerContext();
   const supabase = createServiceClient();
 
@@ -18,6 +20,7 @@ export default async function AppointmentsPage() {
     `)
     .eq('tenant_id', tenantId)
     .not('lead_appointment_id', 'is', null)
+    .gte('scheduled_start', new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString())
     .order('scheduled_start', { ascending: true })
     .limit(100);
 

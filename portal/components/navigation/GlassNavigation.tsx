@@ -141,7 +141,6 @@ export function GlassNavigation({
                     >
                       <i aria-hidden="true" />
                       <span>{item.label}</span>
-                      {item.staging && <small className="gx-staging">STAGING</small>}
                       {item.badge !== undefined && item.badge > 0 && <em className="gx-badge is-inline">{item.badge > 99 ? '99+' : item.badge}</em>}
                       {active && <ChevronRight size={11} aria-hidden="true" />}
                     </Link>

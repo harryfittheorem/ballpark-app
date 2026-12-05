@@ -228,6 +228,12 @@ export default function CRMWorkspace({ preview = false, portal = false, interfac
     setView("inbox");
   };
   useEffect(() => {
+    const threadId = new URLSearchParams(navigationSearch).get("thread");
+    if (!threadId) return;
+    setSelectedId(threadId);
+    setMobileThread(true);
+  }, [navigationSearch, state]);
+  useEffect(() => {
     if (contextOpen) contextRef.current?.focus();
     else if (wasContextOpen.current) contextButtonRef.current?.focus();
     wasContextOpen.current=contextOpen;
@@ -298,7 +304,6 @@ export default function CRMWorkspace({ preview = false, portal = false, interfac
         </>}
       </nav>}
       <div className={modern ? "crm-experience-content" : ""}>
-      {preview && <div className="cx-stage-badge" role="status">Staging · {state?.location.simulated ? "Simulated transport · no real messages" : state?.location.connection === "rehearsal" ? "Approved staff-only transport · real provider charges may apply" : "Transport not connected"} · No production rollout</div>}
       {view === "settings" && locationId && <section className="cx-settings">
         <h1>Communication Channels</h1><p>Connect the accounts your facility uses to communicate.</p>
         <CRMCustomerConnection key={`twilio:${preview}:${locationId}`} locationId={locationId} preview={preview} onChanged={() => void reload()} />
@@ -306,13 +311,7 @@ export default function CRMWorkspace({ preview = false, portal = false, interfac
       </section>}
       {loadError && <div className="crm-error" role="alert" style={{ marginBottom: 14 }}>Latest refresh failed: {loadError} <button className="crm-btn quiet" onClick={() => void reload()}>Retry</button></div>}
       {actionFeedback}
-      {preview && view === "calendars" && locationId && <CRMLeadCalendars key={locationId} locationId={locationId} onOpenThread={openThread}/>}
-      {!preview && view === "calendars" && <section className="cx-settings" aria-label="Lead calendar availability">
-        <h1>Appointment Calendars</h1>
-        <p>The redesigned lead calendars are available in isolated staging. Live calendar storage and public booking are not enabled for this workspace yet.</p>
-        <p>No live contacts, appointments or availability have been copied into staging.</p>
-        <a className="cx-btn" href="/crm-staging?view=calendars">Review staging calendars · separate staff login</a>
-      </section>}
+      {view === "calendars" && locationId && <CRMLeadCalendars key={`${locationId}:${preview}`} locationId={locationId} live={!preview} onOpenThread={openThread}/>}
       {state && (['contacts','journeys','audiences','reports','recovery','rollout'] as string[]).includes(view) &&
         <CRMSuitePanel key={`${actorId}:${locationId}:${view}`} portal={embedded} view={view as SuiteView} experience={modern && view === "contacts" ? "contacts" : undefined} locationId={locationId} preview={preview} state={state}
           actorId={actorId} grantedLocations={locations} onOpenThread={openThread} onRefresh={()=>void reload()}/>}

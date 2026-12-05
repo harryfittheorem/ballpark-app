@@ -265,7 +265,7 @@ export function AskOrJump({ open, onClose, role, destinations, quickActions = []
                         >
                           <LayoutDashboard size={16} aria-hidden="true" />
                           <span><strong>{item.label}</strong><small>{item.section}{item.group ? ` · ${item.group}` : ''}</small></span>
-                          {item.staging ? <span className="gx-feature-staging">Staging · separate login</span> : <ArrowUpRight size={13} aria-hidden="true" />}
+                          <ArrowUpRight size={13} aria-hidden="true" />
                         </button>
                       );
                     })}

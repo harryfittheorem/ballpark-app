@@ -114,7 +114,7 @@ export function MarketingContent({ preview = false }: { preview?: boolean }) {
   const hq = usePathname().startsWith('/admin');
 
   const tabs: Array<{ key: Tab; label: string; icon: React.ReactNode }> = [
-    { key: 'calendar', label: 'Calendar', icon: <Calendar size={13} /> },
+    { key: 'calendar', label: 'Campaign Calendar', icon: <Calendar size={13} /> },
     { key: 'ads', label: 'Ads Manager', icon: <Megaphone size={13} /> },
     { key: 'resources', label: 'Resources', icon: <BookOpen size={13} /> },
   ];

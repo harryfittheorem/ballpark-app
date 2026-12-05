@@ -2,6 +2,7 @@
 
 import { schedulingActor, requireSchedulingLocation } from '@/lib/scheduling';
 import type { ScheduleBooking } from '@/lib/supabase/ownerQueries';
+import { ageFromDateOfBirth, leadContact, memberContact } from '@/lib/calendar/contact';
 
 export type FetchScheduleResult = {
   bookings: ScheduleBooking[];
@@ -14,35 +15,56 @@ function localHourLabel(iso: string): string {
   return h === 0 ? '12 AM' : h < 12 ? `${h} AM` : h === 12 ? '12 PM' : `${h - 12} PM`;
 }
 
+const BOOKING_SELECT = `
+  id, location_id, scheduled_start, scheduled_end, cage_number, status,
+  session_types(name),
+  kids(id, first_name, last_name, date_of_birth, families(id, parent_first_name, parent_last_name, parent_phone, parent_email)),
+  coaches!bookings_coach_id_fkey(first_name, last_name),
+  booking_series_occurrences(series_id, occurrence_number),
+  camp_roster_entries(enrollment_id, camp_event_days(cage_number, camp_events(name)))
+`;
+
 export async function fetchScheduleRange(
   rangeStart: string,
   rangeEnd: string,
+  locationId?: string,
 ): Promise<FetchScheduleResult> {
-  const { client: supabase, tenantId } = await schedulingActor();
+  const { client: supabase, tenantId, role } = await schedulingActor();
   const start = Date.parse(rangeStart), end = Date.parse(rangeEnd);
   if (!Number.isFinite(start) || !Number.isFinite(end) || end < start || end - start > 43 * 86400000) {
     throw new Error('Invalid schedule date range.');
   }
   const { locations } = await getSchedulingOptions();
-  const locationIds = locations.map(location => location.id);
+  let locationIds = locations.map(location => location.id);
+  if (locationId) {
+    if (!locationIds.includes(locationId)) throw new Error('Location not authorized.');
+    locationIds = [locationId];
+  }
   if (locationIds.length === 0) return { bookings: [], waitlistByHour: {} };
+  const roleBase = role === 'admin' ? '/admin' : role === 'coach' ? null : '/owner';
 
-  const [bookingRes, waitlistRes] = await Promise.all([
-    supabase
+  const leadSelect = `crm_prospect_id, lead_appointment_id, ${BOOKING_SELECT}`;
+  let bookingQuery = await supabase
+    .from('bookings')
+    .select(leadSelect)
+    .eq('tenant_id', tenantId)
+    .in('location_id', locationIds)
+    .gte('scheduled_start', rangeStart)
+    .lte('scheduled_start', rangeEnd)
+    .order('scheduled_start');
+  if (bookingQuery.error) {
+    bookingQuery = await supabase
       .from('bookings')
-      .select(`
-        id, location_id, scheduled_start, scheduled_end, cage_number, status,
-        session_types(name),
-        kids(first_name, last_name),
-        coaches!bookings_coach_id_fkey(first_name, last_name),
-        booking_series_occurrences(series_id, occurrence_number),
-        camp_roster_entries(enrollment_id, camp_event_days(cage_number, camp_events(name)))
-      `)
+      .select(BOOKING_SELECT)
       .eq('tenant_id', tenantId)
       .in('location_id', locationIds)
       .gte('scheduled_start', rangeStart)
       .lte('scheduled_start', rangeEnd)
-      .order('scheduled_start'),
+      .order('scheduled_start') as typeof bookingQuery;
+  }
+
+  const [bookingRes, waitlistRes] = await Promise.all([
+    Promise.resolve(bookingQuery),
     supabase
       .from('booking_waitlist')
       .select('scheduled_start')
@@ -58,30 +80,111 @@ export async function fetchScheduleRange(
   }
   if (waitlistRes.error) throw new Error(waitlistRes.error.message);
 
-  const bookings: ScheduleBooking[] = (bookingRes.data ?? []).map(b => {
-    const kid   = b.kids as unknown as { first_name: string; last_name: string | null } | null;
-    const coach = b.coaches as unknown as { first_name: string; last_name: string | null } | null;
-    const st    = b.session_types as unknown as { name: string } | null;
-    const occurrence = (Array.isArray(b.booking_series_occurrences)
-      ? b.booking_series_occurrences[0] : b.booking_series_occurrences) as { series_id: string; occurrence_number: number } | null;
-    const camp = (Array.isArray(b.camp_roster_entries) ? b.camp_roster_entries[0] : b.camp_roster_entries) as unknown as {
-      enrollment_id: string; camp_event_days: { cage_number: string | null; camp_events: { name: string } | { name: string }[] } | { cage_number: string | null; camp_events: { name: string } | { name: string }[] }[];
+  type RawBooking = {
+    id: string;
+    location_id: string;
+    scheduled_start: string;
+    scheduled_end: string | null;
+    cage_number: string | null;
+    status: string;
+    crm_prospect_id?: string | null;
+    lead_appointment_id?: string | null;
+    session_types: { name: string } | { name: string }[] | null;
+    kids: {
+      id: string; first_name: string; last_name: string | null; date_of_birth: string | null;
+      families: { id: string; parent_first_name: string; parent_last_name: string; parent_phone: string | null; parent_email: string | null } | { id: string; parent_first_name: string; parent_last_name: string; parent_phone: string | null; parent_email: string | null }[] | null;
     } | null;
-    const campDay = Array.isArray(camp?.camp_event_days) ? camp.camp_event_days[0] : camp?.camp_event_days;
-    const campEvent = Array.isArray(campDay?.camp_events) ? campDay.camp_events[0] : campDay?.camp_events;
+    coaches: { first_name: string; last_name: string | null } | { first_name: string; last_name: string | null }[] | null;
+    booking_series_occurrences: { series_id: string; occurrence_number: number } | { series_id: string; occurrence_number: number }[] | null;
+    camp_roster_entries: {
+      enrollment_id: string;
+      camp_event_days: { cage_number: string | null; camp_events: { name: string } | { name: string }[] } | { cage_number: string | null; camp_events: { name: string } | { name: string }[] }[] | null;
+    } | null;
+  };
+  const one = <T,>(value: T | T[] | null | undefined): T | null => Array.isArray(value) ? value[0] ?? null : value ?? null;
+  const rows = (bookingRes.data ?? []) as unknown as RawBooking[];
+  const threadIds = [...new Set(rows.map(row => row.crm_prospect_id).filter((id): id is string => !!id))];
+  const appointmentIds = [...new Set(rows.map(row => row.lead_appointment_id).filter((id): id is string => !!id))];
+  const threads = new Map<string, { phone: string | null; data: Record<string, unknown> | null }>();
+  const appointments = new Map<string, { calendarId: string | null; calendarName: string | null; threadId: string | null }>();
+  if (threadIds.length) {
+    const threadRes = await supabase.from('crm_threads').select('id, phone, data').in('id', threadIds);
+    if (!threadRes.error) {
+      for (const thread of threadRes.data ?? []) {
+        threads.set(thread.id, { phone: thread.phone, data: thread.data as Record<string, unknown> | null });
+      }
+    }
+  }
+  if (appointmentIds.length) {
+    const appointmentRes = await supabase.from('crm_lead_appointments').select('id, thread_id, calendar_id, calendar_snapshot').in('id', appointmentIds);
+    if (!appointmentRes.error) {
+      for (const appointment of appointmentRes.data ?? []) {
+        const snapshot = appointment.calendar_snapshot as { name?: string } | null;
+        appointments.set(appointment.id, {
+          calendarId: appointment.calendar_id,
+          calendarName: snapshot?.name ?? null,
+          threadId: appointment.thread_id,
+        });
+      }
+    }
+  }
+
+  const bookings: ScheduleBooking[] = rows.map(b => {
+    const kid = one(b.kids);
+    const family = one(kid?.families);
+    const coach = one(b.coaches);
+    const st = one(b.session_types);
+    const occurrence = one(b.booking_series_occurrences);
+    const camp = one(b.camp_roster_entries);
+    const campDay = one(camp?.camp_event_days ?? null);
+    const campEvent = one(campDay?.camp_events ?? null);
     const cage = campDay?.cage_number ?? b.cage_number;
+    const appointment = b.lead_appointment_id ? appointments.get(b.lead_appointment_id) : undefined;
+    const threadId = b.crm_prospect_id || appointment?.threadId || null;
+    const thread = threadId ? threads.get(threadId) : undefined;
+    const isLead = !!(b.lead_appointment_id || b.crm_prospect_id);
+    const contact = isLead
+      ? leadContact({
+          parent: typeof thread?.data?.parent === 'string' ? thread.data.parent : null,
+          athlete: typeof thread?.data?.athlete === 'string' ? thread.data.athlete : null,
+          age: typeof thread?.data?.age === 'number' || typeof thread?.data?.age === 'string' ? thread.data.age : null,
+          phone: thread?.phone,
+          email: typeof thread?.data?.email === 'string' ? thread.data.email : null,
+          threadId,
+          roleBase,
+        })
+      : memberContact({
+          parentFirst: family?.parent_first_name,
+          parentLast: family?.parent_last_name,
+          parentPhone: family?.parent_phone,
+          parentEmail: family?.parent_email,
+          kidFirst: kid?.first_name,
+          kidLast: kid?.last_name,
+          kidId: kid?.id,
+          age: ageFromDateOfBirth(kid?.date_of_birth),
+          roleBase,
+        });
     return {
       id:             b.id,
       seriesId:       occurrence?.series_id,
       occurrenceNumber: occurrence?.occurrence_number,
       isCampBooking: !!camp?.enrollment_id,
       locationId:     b.location_id,
-      kidName:        kid   ? [kid.first_name,   kid.last_name].filter(Boolean).join(' ')   : 'Unknown',
+      kidName:        contact.title,
+      attending:      contact.attending,
+      contactPhone:   contact.phone,
+      contactEmail:   contact.email,
+      conversationHref: contact.conversationHref,
+      contactHref:    contact.contactHref,
+      isLead,
+      calendarId:     appointment?.calendarId ?? null,
+      calendarName:   appointment?.calendarName ?? null,
+      leadAppointmentId: b.lead_appointment_id ?? null,
       coachName:      coach ? [coach.first_name, coach.last_name].filter(Boolean).join(' ') : '—',
       scheduledStart: b.scheduled_start,
       scheduledEnd:   b.scheduled_end ?? b.scheduled_start,
       cage:           cage ? `Cage ${cage}` : null,
-      sessionType:    campEvent?.name ?? st?.name ?? 'Private',
+      sessionType:    campEvent?.name ?? st?.name ?? (isLead ? 'Appointment' : 'Private'),
       status:         b.status,
     };
   });
