@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useReportSync } from './useReportSync';
 import { useCampaignDrilldown } from './useCampaignDrilldown';
+import { useAdInspection, PREVIEW_OPTIONS } from './useAdInspection';
+import { SavedAdDetails } from './SavedAdDetails';
 import { loadedAdHierarchy, savedHierarchyEntities } from '@/lib/marketing/meta/hierarchy';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
@@ -144,15 +146,6 @@ function standingColor(standing: CplStanding): 'success' | 'warning' | 'default'
   return 'default';
 }
 
-const PREVIEW_OPTIONS: Array<{ id: 'feed' | 'instagram_feed' | 'reels' | 'stories'; label: string }> = [
-  { id: 'feed', label: 'Feed' },
-  { id: 'instagram_feed', label: 'Instagram feed' },
-  { id: 'reels', label: 'Reels' },
-  { id: 'stories', label: 'Stories' },
-];
-
-type PreviewPlacementId = (typeof PREVIEW_OPTIONS)[number]['id'];
-
 const VIEWS: Array<{ id: AdsManagerView; label: string }> = [
   { id: 'overview', label: 'Overview' },
   { id: 'creatives', label: 'Creatives' },
@@ -224,11 +217,7 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
   const [drill, setDrill] = useState<Drill>({ level: 'campaign' });
   const [drawer, setDrawer] = useState<EntityRow | null>(null);
   const [adSort, setAdSort] = useState<AdSortKey>('spend');
-  const [previewAd, setPreviewAd] = useState<AdCreativeSummary | null>(null);
-  const [previewPlacement, setPreviewPlacement] = useState<PreviewPlacementId>('feed');
-  const [previewSrc, setPreviewSrc] = useState<string | null>(null);
-  const [previewError, setPreviewError] = useState<string | null>(null);
-  const [previewLoading, setPreviewLoading] = useState(false);
+  const inspection = useAdInspection(locationId, preview);
   const [audience, setAudience] = useState<MarketingAudienceResponse | null>(null);
   const [audienceError, setAudienceError] = useState<string | null>(null);
   const [audienceLoading, setAudienceLoading] = useState(false);
@@ -243,7 +232,6 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
   const [portfolioErrors, setPortfolioErrors] = useState<Record<string, string>>({});
   const [portfolioPending, setPortfolioPending] = useState<string[]>([]);
   const [portfolioTick, setPortfolioTick] = useState(0);
-  const previewRequest = useRef(0);
   const imageRefresh = useRef(false);
   const appliedAudienceRefresh = useRef(0);
   const coverageRef = useRef(report?.coverage ?? null);
@@ -581,14 +569,6 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
     }
   }
 
-  function closePreview() {
-    previewRequest.current += 1;
-    setPreviewAd(null);
-    setPreviewSrc(null);
-    setPreviewError(null);
-    setPreviewLoading(false);
-  }
-
   function refreshCreativesOnce() {
     if (imageRefresh.current) return;
     imageRefresh.current = true;
@@ -627,37 +607,15 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
     };
   }
 
-  function openAdPreview(creative: AdCreativeSummary, nextPlacement: PreviewPlacementId = 'feed') {
-    const requestId = previewRequest.current + 1;
-    previewRequest.current = requestId;
-    setPreviewAd(creative);
-    setPreviewPlacement(nextPlacement);
-    setPreviewSrc(null);
-    setPreviewError(null);
-    setPreviewLoading(true);
-    const params = new URLSearchParams();
-    params.set('ad', creative.id);
-    params.set('placement', nextPlacement);
-    if (preview) params.set('preview', '1');
-    if (locationId) params.set('location', locationId);
-    fetch(`/api/owner/marketing/meta/preview?${params.toString()}`)
-      .then(async (response) => {
-        const body = await response.json() as { src?: string | null; error?: string };
-        if (!response.ok) throw new Error(body.error || 'Preview could not be loaded');
-        return typeof body.src === 'string' ? body.src : null;
-      })
-      .then((src) => {
-        if (previewRequest.current !== requestId) return;
-        setPreviewSrc(src);
-      })
-      .catch((cause: unknown) => {
-        if (previewRequest.current !== requestId) return;
-        setPreviewError(cause instanceof Error ? cause.message : 'Preview could not be loaded');
-      })
-      .finally(() => {
-        if (previewRequest.current === requestId) setPreviewLoading(false);
-      });
-  }
+  const currentAdData = outsideDaily
+    ? rangeAds?.coverage.from === rangeFrom && rangeAds.coverage.to === rangeTo ? rangeAds : null
+    : ads;
+  const inspectedAd = inspection.ad
+    ? currentAdData?.creatives.find(ad => ad.id === inspection.ad!.id) ?? inspection.ad : null;
+  const inspectedSlice = inspectedAd
+    ? measuredAds(currentAdData, rangeFrom, rangeTo, adSort).find(row => row.id === inspectedAd.id) ?? null : null;
+  const inspectedMetrics = inspectedSlice
+    ? { ...inspectedSlice, reach: null, frequency: rangeFrequency[inspectedSlice.id] ?? null } : null;
 
   return (
     <div className="mkt" style={{ ['--mkt-line' as string]: brand.border, ['--mkt-muted' as string]: brand.textMuted }}>
@@ -882,7 +840,7 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
               onSort={setAdSort}
               error={adsError}
               onRetry={() => setRefresh((value) => value + 1)}
-              onPreview={openAdPreview}
+              onPreview={inspection.open}
               onImageExpire={refreshCreativesOnce}
               onExport={(exported) => saveCsv('top-ads', topAdsCsv(exported, currency))}
             />
@@ -916,7 +874,7 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
                 title={drillLabel(drill.level === 'campaign' ? 'campaign' : drill.level)}
                 subtitle={childPending ? 'Importing saved details; this view updates automatically.'
                   : drill.level !== 'campaign' && childReport.refreshing ? 'Updating saved details…'
-                    : loading ? 'Loading…' : drill.level === 'ad' ? 'Select a row to preview the ad' : 'Select a row to open the next level'}
+                    : loading ? 'Loading…' : drill.level === 'ad' ? 'Select a row to view saved ad details' : 'Select a row to open the next level'}
                 action={rangeFrom && rangeTo && (!childPending && !childError || rows.length > 0) ? (
                   <ExportButton
                     label="Export CSV"
@@ -966,7 +924,7 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
                         key={row.id}
                         onClick={() => {
                           if (creative) {
-                            openAdPreview(creative);
+                            inspection.open(creative);
                             return;
                           }
                           openRow(row);
@@ -985,7 +943,7 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
                               className="mkt-entity-name"
                               onClick={(event) => {
                                 event.stopPropagation();
-                                if (creative) openAdPreview(creative);
+                                if (creative) inspection.open(creative);
                                 else goDeeper(row);
                               }}
                             >{row.name}</button>
@@ -1083,43 +1041,59 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
         </div>
       )}
 
-      {previewAd && (
+      {inspectedAd && (
         <div className="mkt-modal">
-          <button type="button" className="mkt-modal-backdrop" aria-label="Close preview" onClick={closePreview} />
-          <div className="mkt-modal-panel" role="dialog" aria-modal="true" aria-label={`${previewAd.name} preview`} style={{ background: brand.surface, color: brand.text, border: `1px solid ${brand.border}` }}>
+          <button type="button" className="mkt-modal-backdrop" aria-label="Close ad details" onClick={inspection.close} />
+          <div className="mkt-modal-panel mkt-ad-details-panel" role="dialog" aria-modal="true" aria-label={`${inspectedAd.name} ad details`} style={{ background: brand.surface, color: brand.text, border: `1px solid ${brand.border}` }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'center', marginBottom: 12 }}>
-              <h2 style={{ margin: 0, fontFamily: fonts.display, fontSize: 22 }}>{previewAd.name}</h2>
-              <button type="button" onClick={closePreview} style={{ ...controlStyle, cursor: 'pointer' }}>Close</button>
+              <h2 style={{ margin: 0, fontFamily: fonts.display, fontSize: 22 }}>Ad details</h2>
+              <button type="button" onClick={inspection.close} style={{ ...controlStyle, cursor: 'pointer' }}>Close</button>
             </div>
+            <div className="mkt-placements" role="group" aria-label="Ad detail view">
+              <button type="button" style={controlStyle} aria-pressed={inspection.mode === 'saved'} onClick={inspection.saved}>Saved details</button>
+              <button type="button" style={controlStyle} aria-pressed={inspection.mode === 'live'} onClick={() => inspection.live()}>Live Meta preview</button>
+            </div>
+            {inspection.mode === 'saved' ? (
+              <SavedAdDetails
+                creative={inspectedAd}
+                metrics={inspectedMetrics}
+                currency={currency}
+                from={rangeFrom} to={rangeTo}
+                savedAt={currentAdData?.creative_sync?.last_success_at ?? null}
+                importing={['importing', 'refreshing'].includes(currentAdData?.creative_sync?.state ?? '')}
+                error={currentAdData?.creative_sync?.message ?? null}
+              />
+            ) : <>
             <div className="mkt-placements" role="group" aria-label="Preview placement">
               {PREVIEW_OPTIONS.map((option) => (
                 <button
                   key={option.id}
                   type="button"
-                  aria-pressed={previewPlacement === option.id}
-                  onClick={() => openAdPreview(previewAd, option.id)}
+                  aria-pressed={inspection.placement === option.id}
+                  onClick={() => inspection.live(option.id)}
                   style={{
                     ...controlStyle,
                     cursor: 'pointer',
                     minHeight: 36,
-                    background: previewPlacement === option.id ? brand.goldDeep : brand.surface,
-                    color: previewPlacement === option.id ? brand.dark : brand.text,
-                    borderColor: previewPlacement === option.id ? brand.goldDeep : brand.border,
+                    background: inspection.placement === option.id ? brand.goldDeep : brand.surface,
+                    color: inspection.placement === option.id ? brand.dark : brand.text,
+                    borderColor: inspection.placement === option.id ? brand.goldDeep : brand.border,
                   }}
                 >
                   {option.label}
                 </button>
               ))}
             </div>
-            {flexibleLabel(previewAd) && <div style={{ margin: '8px 0 12px' }}><Chip size="sm">{flexibleLabel(previewAd)}</Chip></div>}
-            {previewLoading && <GlassInlineLoading label="Loading preview…" />}
-            {previewError && <div style={{ fontSize: 13, color: brand.text }}>{previewError}</div>}
-            {!previewLoading && !previewError && previewSrc && (
-              <iframe className="mkt-preview-frame" src={previewSrc} title={`${previewAd.name} preview`} />
+            <p style={{ color: brand.textMuted, fontSize: 12 }}>Live rendering supplied by Meta. This view contacts Facebook.</p>
+            {inspection.loading && <GlassInlineLoading label="Loading live preview…" />}
+            {inspection.error && <div role="alert" style={{ fontSize: 13, color: brand.text }}>{inspection.error}</div>}
+            {!inspection.loading && !inspection.error && inspection.src && (
+              <iframe className="mkt-preview-frame" src={inspection.src} title={`${inspectedAd.name} live preview`} />
             )}
-            {!previewLoading && !previewError && !previewSrc && (
+            {!inspection.loading && !inspection.error && !inspection.src && (
               <div style={{ fontSize: 13, color: brand.textMuted }}>Preview is unavailable.</div>
             )}
+            </>}
           </div>
         </div>
       )}
@@ -1231,7 +1205,7 @@ function TopAds({ ads, from, to, currency, averageCpl, frequencies, sort, onSort
                   {fatigued && <Chip size="sm" color="warning">Fatigue</Chip>}
                 </div>
                 <button type="button" className="mkt-ad-play" onClick={() => onPreview(creative)}>
-                  {creative.format === 'video' ? 'Play' : 'Preview'}
+                  View details
                 </button>
               </div>
               <h3 style={{ margin: '10px 0 4px', fontSize: 15, fontFamily: fonts.display, letterSpacing: 0.2 }}>{creative.name}</h3>

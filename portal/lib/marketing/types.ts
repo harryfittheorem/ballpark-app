@@ -132,8 +132,28 @@ export interface AdDailyPoint {
   frequency?: number | null;
 }
 
-/** Creative fields safe to send to the browser. Image URLs are not stored. */
+export interface SavedAdCreativeDetails {
+  version: 1;
+  primary_texts: string[];
+  headlines: string[];
+  descriptions: string[];
+  destination_urls: string[];
+  call_to_actions: string[];
+  images: string[];
+  carousel: Array<{
+    image_url: string | null;
+    headline: string | null;
+    description: string | null;
+    destination_url: string | null;
+    call_to_action: string | null;
+    video_id: string | null;
+  }>;
+  videos: Array<{ id: string; thumbnail_url: string | null }>;
+}
+
+/** Saved creative metadata. CDN image URLs can expire; media files are not mirrored. */
 export interface AdCreativeSummary {
+  details?: SavedAdCreativeDetails;
   id: string;
   name: string;
   status: string | null;
@@ -149,6 +169,7 @@ export interface AdCreativeSummary {
 }
 
 export interface MarketingAdsResponse {
+  creative_sync?: ReportSync;
   /** Parent relationships are complete for every saved daily row. */
   hierarchy_version?: number;
   sync?: ReportSync;

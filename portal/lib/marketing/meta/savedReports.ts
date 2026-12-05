@@ -1,7 +1,7 @@
 import 'server-only';
 import { createServiceClient } from '../../supabase/serviceClient';
 import { graphApiVersion } from './graphClient';
-import type { ReportSync } from '../types';
+import type { AdCreativeSummary, ReportSync } from '../types';
 import { hasAdHierarchy, type SavedAdHierarchy } from './hierarchy';
 
 export type ReportKind = 'profile' | 'series' | 'ads-daily' | 'ads-range' | 'children-ad' | 'children-adset' | 'audience' | 'creatives';
@@ -69,6 +69,26 @@ export async function loadSavedReport<T>(
 /** Reuse the canonical ad import for every campaign, ad set and date range.
  * Legacy snapshots get one cooldown-protected enrichment, not one job per
  * parent. Range expansion uses the same durable key and queue protections. */
+async function queueFormatUpgrade(account: string, kind: 'ads-daily' | 'creatives', lastSuccess: string | null) {
+  const now = new Date().toISOString();
+  const queued = await createServiceClient().from('marketing_report_snapshots')
+    .update({ state: 'queued', last_requested_at: now })
+    .eq('cache_key', savedReportKey(account, kind))
+    .eq('account_id', account).eq('state', 'idle')
+    .eq('last_success_at', lastSuccess)
+    .lte('next_attempt_at', now);
+  if (queued.error) throw new Error('Could not queue the saved reporting format upgrade');
+}
+
+export async function loadSavedCreatives(account: string) {
+  let saved = await loadSavedReport<AdCreativeSummary[]>(account, 'creatives');
+  if (saved.sync.state === 'ready' && saved.value?.some(ad => ad.details?.version !== 1)) {
+    await queueFormatUpgrade(account, 'creatives', saved.sync.last_success_at);
+    saved = await loadSavedReport<AdCreativeSummary[]>(account, 'creatives');
+  }
+  return saved;
+}
+
 export async function loadSavedAdHierarchy(
   account: string, input: { from: string; to: string; refresh?: boolean },
   initial?: Awaited<ReturnType<typeof loadSavedReport<SavedAdHierarchy>>>,
@@ -78,14 +98,7 @@ export async function loadSavedAdHierarchy(
     // A format upgrade must not wait for the manual-refresh cooldown. Compare
     // and swap only an idle legacy snapshot; never interrupt a lease or retry
     // backoff. Concurrent visits can queue this one-time import only once.
-    const now = new Date().toISOString();
-    const queued = await createServiceClient().from('marketing_report_snapshots')
-      .update({ state: 'queued', last_requested_at: now })
-      .eq('cache_key', savedReportKey(account, 'ads-daily'))
-      .eq('account_id', account).eq('state', 'idle')
-      .eq('last_success_at', saved.sync.last_success_at)
-      .lte('next_attempt_at', now);
-    if (queued.error) throw new Error('Could not queue the saved ad hierarchy upgrade');
+    await queueFormatUpgrade(account, 'ads-daily', saved.sync.last_success_at);
     saved = await loadSavedReport<SavedAdHierarchy>(account, 'ads-daily', input);
   }
   const covered = saved.coverage && saved.coverage.from <= input.from && saved.coverage.to >= input.to;

@@ -11,6 +11,10 @@ Campaign, ad-set and ad relationships should also be saved during the regular
 reporting import, so drilling into a campaign does not start a separate Facebook
 import for each level.
 
+Opening an ad should show saved details by default, with a separate explicit
+Live Meta preview action. The user approved this to avoid live calls during
+ordinary ad inspection.
+
 **Why:** The user is concerned about Facebook throttling or blocking excessive
 requests, as well as the delay caused by fetching reports while navigating.
 

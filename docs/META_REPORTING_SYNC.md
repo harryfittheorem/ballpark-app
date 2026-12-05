@@ -84,6 +84,20 @@ No new provider secret is required. The service-role token remains server-side.
 
 ## Operational checks
 
+Opening an ad shows saved creative details by default, with no preview API
+request. The existing daily creative import saves available copy/headline/
+description variants, destinations, CTAs, carousel assets and video IDs/posters.
+`creative_sync.last_success_at` is the creative import time, separate from
+performance reporting. Missing provider fields remain unavailable rather than
+being inferred. Legacy creative payloads receive one atomic, lease-safe format
+upgrade using the existing queue; no migration is required.
+
+Live Meta placement rendering is a separate explicit action. It retains normal
+account authorization and the existing temporary preview cache. Saved image
+URLs may expire: the details panel displays a local unavailable placeholder
+instead of initiating extra provider requests. Media files are not mirrored,
+and video playback remains available only through the live Meta preview.
+
 Campaign drill-down uses the canonical `ads-daily` snapshot rather than creating
 one Facebook import for every campaign/ad set/date combination. The normal ad
 Insights request includes campaign/ad-set IDs and names. Additive metrics for

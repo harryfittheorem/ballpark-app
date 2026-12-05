@@ -26,7 +26,7 @@ require.extensions['.ts'] = (module, filename) => {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
   }).outputText, filename);
 };
-const { savedReportKey, reportSync, loadSavedReport, loadSavedAdHierarchy } = require('../lib/marketing/meta/savedReports.ts');
+const { savedReportKey, reportSync, loadSavedReport, loadSavedAdHierarchy, loadSavedCreatives } = require('../lib/marketing/meta/savedReports.ts');
 const { hasAdHierarchy, loadedAdHierarchy, savedHierarchyEntities } = require('../lib/marketing/meta/hierarchy.ts');
 const { fetchAdDaily } = require('../lib/marketing/meta/insights.ts');
 const { replaceDays, incrementalWindow, safeSnapshot, providerCooldown, runReportingSync } = require('../lib/marketing/meta/syncWorker.ts');
@@ -404,5 +404,38 @@ test('local drill-down refuses another account/location, legacy data and uncover
     { coverage: { from: '2026-12-02', to: '2026-12-05' } },
   ]) {
     assert.equal(loadedAdHierarchy({ ...ads, ...change }, scope, '2026-12-01', '2026-12-02'), null);
+  }
+});
+
+test('legacy creatives are enriched once while existing saved content remains visible', async () => {
+  let reads = 0, updates = 0;
+  const legacy = [{ id: '123', name: 'Ad', copy: 'Saved text' }];
+  database = {
+    rpc: async (_name, args) => {
+      assert.equal(args.p_kind, 'creatives');
+      return { data: snapshot({
+        kind: 'creatives', state: reads++ === 0 ? 'idle' : 'queued',
+        payload: { value: legacy, from: null, to: null },
+      }), error: null };
+    },
+    from: () => ({
+      update() { updates++; return this; },
+      eq() { return this; }, lte: async () => ({ error: null }),
+    }),
+  };
+  const saved = await loadSavedCreatives(account);
+  assert.equal(updates, 1);
+  assert.equal(saved.sync.state, 'refreshing');
+  assert.equal(saved.value[0].copy, 'Saved text');
+});
+
+test('current creatives do not enqueue work and failed imports retain their retry backoff', async () => {
+  for (const state of ['idle', 'error']) {
+    database = { rpc: async () => ({ data: snapshot({
+      kind: 'creatives', state,
+      payload: { value: [{ id: '123', details: state === 'idle' ? { version: 1 } : undefined }], from: null, to: null },
+    }), error: null }) };
+    const saved = await loadSavedCreatives(account);
+    assert.equal(saved.sync.state, state === 'idle' ? 'ready' : 'error');
   }
 });

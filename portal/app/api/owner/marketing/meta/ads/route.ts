@@ -6,7 +6,7 @@ import { requireMarketingReporting } from '@/lib/marketing/meta/reportingAccount
 import { FIXTURE_TIMEZONE, fixtureAdsResponse } from '@/lib/marketing/meta/fixtures';
 import { MetaGraphError } from '@/lib/marketing/meta/graphClient';
 import type { AdDailyRow } from '@/lib/marketing/meta/insights';
-import { loadSavedAdHierarchy, loadSavedReport } from '@/lib/marketing/meta/savedReports';
+import { loadSavedAdHierarchy, loadSavedCreatives, loadSavedReport } from '@/lib/marketing/meta/savedReports';
 import { hasAdHierarchy } from '@/lib/marketing/meta/hierarchy';
 import type { AdCreativeSummary, MarketingAdsResponse } from '@/lib/marketing/types';
 
@@ -28,17 +28,16 @@ interface CachedAds {
 
 function scrub(body: MarketingAdsResponse): MarketingAdsResponse {
   const secret = process.env.META_SYSTEM_USER_TOKEN?.trim() ?? '';
-  const serialized = JSON.stringify(body);
-  if (!serialized.includes('access_token') && !(secret && serialized.includes(secret))) return body;
-  return {
-    ...body,
-    creatives: body.creatives.map((creative) => ({
-      ...creative,
-      copy: creative.copy && secret && creative.copy.includes(secret) ? null : creative.copy,
-      image_url: null,
-      instagram_url: null,
-    })),
-  };
+  function clean(value: unknown): unknown {
+    if (typeof value === 'string') return /access_token|appsecret_proof|client_secret/i.test(value)
+      || secret && value.includes(secret) ? null : value;
+    if (Array.isArray(value)) return value.map(clean);
+    if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value)
+      .filter(([key]) => !/access_token|appsecret_proof|client_secret/i.test(key))
+      .map(([key, entry]) => [key, clean(entry)]));
+    return value;
+  }
+  return clean(body) as MarketingAdsResponse;
 }
 
 export async function GET(request: Request) {
@@ -141,9 +140,10 @@ export async function GET(request: Request) {
     const loaded = saved.value ?? { rows: [], creatives: [], currency: null, incomplete: true };
     const dataSync = !aggregate && !hasAdHierarchy(saved.value) ? hierarchy.sync : saved.sync;
     const creativeSnapshot = saved.value
-      ? await loadSavedReport<AdCreativeSummary[]>(accountId, 'creatives')
+      ? await loadSavedCreatives(accountId)
       : null;
     return json(scrub({
+      creative_sync: creativeSnapshot?.sync,
       hierarchy_version: !aggregate && hasAdHierarchy(saved.value) ? saved.value.hierarchy_version : undefined,
       mode: 'live',
       location_id: location.id,
@@ -165,7 +165,7 @@ export async function GET(request: Request) {
       note: null,
       sync: creativeSnapshot && dataSync.state === 'ready' && creativeSnapshot.sync.state !== 'ready'
         ? { ...dataSync, state: creativeSnapshot.sync.state === 'error' ? 'error' : 'refreshing',
-          message: creativeSnapshot.sync.state === 'error' ? 'Ad thumbnails could not be refreshed. Performance results are still available.' : 'Ad thumbnails are importing separately.' }
+          message: creativeSnapshot.sync.state === 'error' ? 'Saved ad details could not be refreshed. Performance results are still available.' : 'Ad creative details are importing separately.' }
         : dataSync,
     }));
   } catch (error) {

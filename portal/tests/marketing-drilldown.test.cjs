@@ -16,6 +16,12 @@ const react = {
     const h = active, i = h.index++;
     return h.slots[i] ??= { current: value };
   },
+  useCallback(fn, deps) {
+    const h = active, i = h.index++, old = h.slots[i];
+    if (old && deps.every((value, index) => Object.is(value, old.deps[index]))) return old.fn;
+    h.slots[i] = { fn, deps };
+    return fn;
+  },
   useEffect(effect, deps) {
     const h = active, i = h.index++, old = h.slots[i];
     if (old && deps.every((value, index) => Object.is(value, old.deps[index]))) return;
@@ -31,8 +37,11 @@ require.extensions['.ts'] = (module, filename) => module._compile(ts.transpileMo
   fs.readFileSync(filename, 'utf8'),
   { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } },
 ).outputText, filename);
-let useCampaignDrilldown;
-try { ({ useCampaignDrilldown } = require('../app/owner/marketing/useCampaignDrilldown.ts')); }
+let useCampaignDrilldown, useAdInspection;
+try {
+  ({ useCampaignDrilldown } = require('../app/owner/marketing/useCampaignDrilldown.ts'));
+  ({ useAdInspection } = require('../app/owner/marketing/useAdInspection.ts'));
+}
 finally {
   Module._load = oldLoad;
   if (oldTs) require.extensions['.ts'] = oldTs;
@@ -44,7 +53,7 @@ const body = (state, entities = [], message = null) => ({
   entities, sync: { state, last_success_at: state === 'ready' ? '2026-12-05T17:00:00Z' : null, message },
 });
 const response = (data, ok = true) => ({ ok, json: async () => data });
-function mount(fetcher) {
+function mount(fetcher, hook = useCampaignDrilldown) {
   const oldWindow = global.window, oldFetch = global.fetch;
   const h = active = { slots: [], effects: [], index: 0, url: null, refresh: 0, timers: new Map(), requests: [], timerId: 0 };
   global.window = {
@@ -56,7 +65,7 @@ function mount(fetcher) {
   const screen = {
     render(url = h.url, refresh = h.refresh) {
       h.url = url; h.refresh = refresh; h.index = 0; active = h;
-      const value = useCampaignDrilldown(url, refresh);
+      const value = hook(url, refresh);
       h.effects.splice(0).forEach((effect) => effect());
       return value;
     },
@@ -154,5 +163,73 @@ test('returning to campaigns cancels child requests and scheduled polls', async 
     assert.equal(screen.timers, 0);
     assert.equal(screen.requests[0].signal.aborted, true);
     assert.equal(screen.requests.length, 1);
+  } finally { screen.close(); }
+});
+
+test('opening, reopening and switching saved ad details never requests a Meta preview', () => {
+  const screen = mount(() => { throw new Error('No preview requests for saved details'); }, useAdInspection);
+  try {
+    screen.render('frisco', false).open({ id: 'ad-1', name: 'Saved first ad' });
+    let current = screen.render();
+    assert.equal(current.mode, 'saved');
+    assert.equal(current.ad.id, 'ad-1');
+    current.open({ id: 'ad-2', name: 'Saved second ad' });
+    current = screen.render();
+    assert.equal(current.ad.id, 'ad-2');
+    assert.equal(current.src, null);
+    assert.equal(current.loading, false);
+    assert.equal(screen.requests.length, 0);
+  } finally { screen.close(); }
+});
+
+test('only the explicit live action fetches a correctly scoped placement preview', async () => {
+  const screen = mount(() => response({ src: 'https://www.facebook.com/preview/test' }), useAdInspection);
+  try {
+    screen.render('frisco', true).open({ id: '123', name: 'Saved ad' });
+    screen.render().live('stories');
+    assert.equal(screen.render().loading, true);
+    const live = await screen.settle();
+    assert.equal(live.mode, 'live');
+    assert.equal(live.src, 'https://www.facebook.com/preview/test');
+    const params = new URL(screen.requests[0].url, 'https://preview.example').searchParams;
+    assert.equal(params.get('ad'), '123');
+    assert.equal(params.get('location'), 'frisco');
+    assert.equal(params.get('placement'), 'stories');
+    assert.equal(params.get('preview'), '1');
+    live.live('stories');
+    assert.equal(screen.requests.length, 1, 'Selecting the current live placement again is not another Meta call');
+    live.saved();
+    assert.equal(screen.render().mode, 'saved');
+    assert.equal(screen.requests.length, 1);
+  } finally { screen.close(); }
+});
+
+test('switching back to saved details cancels a live request and ignores its late response', async () => {
+  let resolveLive;
+  const screen = mount(() => new Promise(resolve => { resolveLive = resolve; }), useAdInspection);
+  try {
+    screen.render('frisco', false).open({ id: '123', name: 'First' });
+    screen.render().live();
+    screen.render().open({ id: '456', name: 'Second' });
+    screen.render();
+    assert.equal(screen.requests[0].signal.aborted, true);
+    resolveLive(response({ src: 'https://www.facebook.com/old-preview' }));
+    const current = await screen.settle();
+    assert.equal(current.mode, 'saved');
+    assert.equal(current.ad.id, '456');
+    assert.equal(current.src, null);
+  } finally { screen.close(); }
+});
+
+test('live errors are visible and changing location closes the selected ad', async () => {
+  const screen = mount(() => response({ error: 'Meta preview unavailable' }, false), useAdInspection);
+  try {
+    screen.render('frisco', false).open({ id: '123', name: 'Ad' });
+    screen.render().live();
+    assert.equal((await screen.settle()).error, 'Meta preview unavailable');
+    screen.render().saved();
+    assert.equal(screen.render().error, null);
+    screen.render('other-location', false);
+    assert.equal((await screen.settle()).ad, null);
   } finally { screen.close(); }
 });

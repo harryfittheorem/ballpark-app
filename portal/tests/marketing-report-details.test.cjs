@@ -13,6 +13,7 @@ const originalResolve = Module._resolveFilename;
 const oldTs = require.extensions['.ts'];
 const oldTsx = require.extensions['.tsx'];
 Module._load = function (request) {
+  if (request.endsWith('.css')) return {};
   if (request === 'next/link') return ({ href, children, ...props }) => React.createElement('a', { href, ...props }, children);
   return originalLoad.apply(this, arguments);
 };
@@ -34,9 +35,10 @@ const compile = (module, filename) => module._compile(ts.transpileModule(fs.read
 }).outputText, filename);
 require.extensions['.ts'] = compile;
 require.extensions['.tsx'] = compile;
-let ReportDetails;
+let ReportDetails, SavedAdDetails;
 try {
   ({ ReportDetails } = require('../app/owner/marketing/ReportDetails.tsx'));
+  ({ SavedAdDetails } = require('../app/owner/marketing/SavedAdDetails.tsx'));
 } finally {
   Module._load = originalLoad;
   Module._resolveFilename = originalResolve;
@@ -45,6 +47,44 @@ try {
   if (oldTsx) require.extensions['.tsx'] = oldTsx;
   else delete require.extensions['.tsx'];
 }
+
+function renderAd(creative, extra = {}) {
+  return renderToStaticMarkup(React.createElement(SavedAdDetails, {
+    creative, metrics: null, currency: 'USD', from: '2026-12-01', to: '2026-12-04',
+    savedAt: '2026-12-05T17:00:00Z', importing: false, error: null, ...extra,
+  }));
+}
+
+test('saved ad details render creative variants, carousel, safe links and video metadata without embeds', () => {
+  const html = renderAd({
+    name: 'Winter baseball', format: 'carousel', status: 'ACTIVE', copy: 'Come train',
+    image_url: 'https://images.example/main.jpg', details: {
+      version: 1, primary_texts: ['Come train', 'Alternative text'], headlines: ['Book your assessment'],
+      descriptions: ['Winter season'], call_to_actions: ['SIGN_UP'], destination_urls: ['https://example.com/book'],
+      images: ['https://images.example/main.jpg'], videos: [{ id: '987', thumbnail_url: null }],
+      carousel: [{ headline: 'First card', description: 'More batting', image_url: null, destination_url: 'https://example.com/card', video_id: null }],
+    },
+  });
+  for (const text of ['Alternative text', 'Book your assessment', 'Winter season', 'SIGN_UP', 'First card', '987', 'Playback available in Live Meta preview']) assert.ok(html.includes(text));
+  assert.ok(html.includes('rel="noopener noreferrer"'));
+  assert.doesNotMatch(html, /<iframe|<video|src="javascript:/);
+});
+
+test('legacy saved creative data stays useful while rich details are importing', () => {
+  const html = renderAd({ name: 'Legacy', copy: 'Previously saved copy', image_url: null, format: null }, { importing: true });
+  assert.ok(html.includes('Previously saved copy'));
+  assert.ok(html.includes('still being imported'));
+  assert.ok(html.includes('No image saved'));
+  assert.doesNotMatch(html, /<iframe/);
+});
+
+test('saved ad details reject executable and credential-bearing destinations', () => {
+  const html = renderAd({ name: 'Safety', details: {
+    destination_urls: ['javascript:alert(1)', 'https://u:p@example.com/', 'https://example.com/?access_token=private'],
+  } });
+  assert.doesNotMatch(html, /href=/);
+  assert.doesNotMatch(html, /access_token|javascript:|u:p/);
+});
 
 const sync = {
   state: 'ready', last_success_at: '2026-12-05T17:03:00Z',
