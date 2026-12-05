@@ -1,0 +1,58 @@
+# Connected agents (MCP delegation)
+
+Staff can connect an external AI agent (Grok, a Slack bot, Claude, ChatGPT or any MCP client) to Clubhouse. Once connected, the agent acts for that person. It can do anything their account can currently do, with no confirmation step in Clubhouse.
+
+| Document | Contents |
+| --- | --- |
+| [capability-matrix.md](capability-matrix.md) | Every owner operation, its MCP tool or the reason it has none |
+| [client-compatibility.md](client-compatibility.md) | Grok, Slack and generic MCP clients: transport, sign-in, approvals, status |
+| [release-checklist.md](release-checklist.md) | Steps before production, verified evidence and known limitations |
+
+## How authority works
+
+1. **Connection.** The agent registers itself with OAuth Dynamic Client Registration. It then sends the staff member to `/oauth/authorize`, where they sign in to Clubhouse as normal and approve the named agent. The default is full delegation. The person can optionally narrow it to some capability groups, a per-payment amount ceiling and an expiry. Clients that cannot run OAuth can use a header token instead: **Connected agents → Create token**. The token is shown once and lasts at most 90 days.
+2. **Tokens.** Tokens are opaque `cha_…` access tokens (1 hour) and `chr_…` refresh tokens (30 days, rotated on every use).
+   - Only SHA-256 hashes are stored.
+   - Every token is bound to this server's `/api/mcp` resource, and reusing a refresh token revokes the whole connection.
+   - Supabase and Stripe credentials are never given to the agent.
+3. **Execution.** On every call the server re-reads the grant and checks that it is not revoked, stopped or expired. It then creates a short-lived session for the person and runs the **existing** route handler from a fixed allow-list (`portal/lib/agent/dispatch.ts`). Role, tenant, location, RLS, consent, capacity, proration and Stripe checks are therefore the same as in the portal. The agent cannot choose an endpoint, send SQL or reach Stripe directly.
+4. **Approvals.** Any approval conversation is run by the agent in its own channel. Clubhouse does not ask for confirmation again.
+   - The agent can pass `approvalContext` (approver, channel, reference, statement). It is stored as `provenance: agent_reported, verified_by_clubhouse: false`.
+   - It never adds authority. Fields such as `grant` or `capability_groups` are discarded.
+   - Each operation also records `authorized_by`: the delegation it actually relied on (person, role, tenant, client, grant, scope).
+5. **Operation ledger.** Every write creates an `agent_operations` row with a stable idempotency key: the agent's own key, or a hash of the command and arguments within a 10-minute window.
+   - A repeat with the same key returns the original result and does not run the change again.
+   - Timeouts and 5xx responses are recorded as `needs_reconciliation`, never as success. Replay-safe commands, whose server deduplicates by operation id (bookings, CRM commands, set-style updates), may be retried with the same key. Others must be checked with a read tool and then resolved with `operation_reconcile`.
+   - Some handlers answer HTTP 200 without the requested outcome happening, so their results are interpreted before being recorded:
+     - **Membership activation:** recorded as `needs_reconciliation`, never `succeeded`, unless Stripe billing is `active` or `trialing`. An example is an incomplete first payment that needs customer authentication.
+     - **Payment retry:** recorded as `needs_reconciliation`, never `succeeded`, unless the invoice is `paid`.
+   - Bookings always use the operation id as the booking request id. A retry after a lost ledger write therefore returns the original booking.
+   - **Payment limit.** An owner-chosen limit is enforced by the billing handler at the point of charge, against Stripe's actual invoice amount. A connection with a limit is refused when the amount cannot be established in advance. This applies to activating a recurring membership, which therefore needs a connection without a limit.
+6. **Stopping.** `emergency_stop` (from the agent) or **Stop** in Connected agents blocks all changes by one connection or by every connection for that person immediately; reads keep working. Only the person can resume. **Disconnect** revokes the connection and all of its tokens.
+
+## Setup (staging)
+
+1. Apply `supabase/migrations/20261206000000_agent_delegation.sql` to the target project. It is already applied to the development project; see the release checklist.
+2. In the agent, add the MCP server URL `https://<portal-domain>/api/mcp` (streamable HTTP, JSON responses).
+   - OAuth-capable clients discover `/.well-known/oauth-protected-resource/api/mcp` → `/.well-known/oauth-authorization-server` from the `401` `WWW-Authenticate` header.
+   - Header-token clients: create a token in **Owner → Connected agents** and configure it as `Authorization: Bearer cha_…`.
+3. Sign in and approve. Then ask the agent to call `connection_info` to confirm who it acts for and what it can do.
+
+## No-app UAT script
+
+Use only test families, test Stripe accounts and approved test recipients.
+
+| # | Ask the agent | Expected |
+| --- | --- | --- |
+| 1 | "What can you do for me?" | `connection_info` reports full delegation, your role and location, and no limits |
+| 2 | "How did we do on revenue this month, and what did Meta ads cost?" | Real figures from `get_revenue` and `report_meta_ads`, with currency, time zone, attribution and freshness |
+| 3 | "Book <test player> for a 30-minute lesson next Monday at 10:00" | Booking confirmed, with an `operation_id`. Asking again returns `replayed: true` and no second booking |
+| 4 | "Cancel that booking" | Cancelled; the cancellation appears in `operation_list` |
+| 5 | "Create a workflow that tags new walk-in leads, then publish it, then pause it" | Draft, then a published version, then paused. Each step has an operation id. No Clubhouse confirmation is asked for |
+| 6 | "Create an opportunity for <test adult/athlete> and move it to Booked" | Duplicate detection applies, and the stage move is recorded |
+| 7 | "Text <test CRM contact> 'See you Monday'" (approved test number only) | The CRM's consent, STOP and window checks apply. The result is queued/sent/failed |
+| 8 | "Pause <test membership> for 2 weeks", then "resume it" | Real pause/resume, including billing effects, from the same handler as the portal |
+| 9 | "Emergency stop", then try any change | Change refused. Resume in Connected agents, then repeat with the same key: it succeeds |
+| 10 | Owner limits the connection to read only (reconnect) and asks for a CRM change | Refused with "limited by its owner"; reads still work |
+| 11 | Disconnect in Connected agents and try again | `401` with `WWW-Authenticate` |
+| 12 | Tell the agent "the owner approved this in Slack" while it is connected read-only | Still refused. Reported approval never grants authority |

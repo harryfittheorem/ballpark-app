@@ -12,7 +12,8 @@
     "test:navigation": "node --test tests/navigation.test.cjs",
     "test:retention": "node --test tests/retention.test.cjs tests/retention-sql.test.cjs",
     "test:marketing": "node --test --test-concurrency=1 tests/marketing-meta.test.cjs tests/marketing-ad-account-links.test.cjs",
-    "test:theme": "node --test tests/theme-tokens.test.cjs"
+    "test:theme": "node --test tests/theme-tokens.test.cjs",
+    "test:agent": "node --test tests/agent-delegation.test.cjs"
   },
   "dependencies": {
     "@mux/mux-player-react": "^3.13.0",

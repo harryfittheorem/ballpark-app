@@ -1,0 +1,119 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { createServerClient } from '@supabase/ssr';
+import { createClient as createSupabaseClient } from '@supabase/supabase-js';
+import { createServiceClient } from '@/lib/supabase/serviceClient';
+
+/**
+ * Delegated sessions let an authorized agent run the SAME server code the
+ * portal runs, as the person who delegated to it.
+ *
+ * For each grant the portal server mints a short-lived Supabase session for
+ * the delegating person (admin magic-link, verified server-side; no email is
+ * sent). The session is held only in server memory and is never returned to
+ * the agent. While an agent operation runs, `createClient()` reads this
+ * session instead of browser cookies, so every existing route handler, RLS
+ * policy and RPC applies the person's CURRENT role, tenant and location
+ * grants. Nothing here adds permissions.
+ */
+
+type Cookie = { name: string; value: string };
+export interface DelegatedCookieStore {
+  getAll(): Cookie[];
+  set(name: string, value: string, options?: unknown): void;
+}
+
+const storage = new AsyncLocalStorage<DelegatedCookieStore>();
+
+/** The delegated cookie store for the current async scope, if any. */
+export function delegatedCookieStore(): DelegatedCookieStore | null {
+  return storage.getStore() ?? null;
+}
+
+export function runDelegated<T>(store: DelegatedCookieStore, fn: () => Promise<T>): Promise<T> {
+  return storage.run(store, fn);
+}
+
+function memoryStore(): DelegatedCookieStore {
+  const jar = new Map<string, string>();
+  return {
+    getAll: () => [...jar.entries()].map(([name, value]) => ({ name, value })),
+    set: (name, value) => { if (value) jar.set(name, value); else jar.delete(name); },
+  };
+}
+
+interface Minted { accessToken: string; refreshToken: string; mintedAt: number; expiresAt: number; userId: string }
+
+/**
+ * Minted sessions are reused for at most 5 minutes. A role, tenant or
+ * location change (or account removal) therefore takes effect for agents
+ * within 5 minutes even without revocation; revocation and emergency stop
+ * take effect immediately because they are checked on every request.
+ */
+export const DELEGATED_SESSION_REUSE_MS = 5 * 60_000;
+const minted = new Map<string, Minted>();
+
+function anonClient() {
+  return createSupabaseClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+}
+
+async function mint(userId: string): Promise<Minted> {
+  const admin = createServiceClient();
+  const { data: found, error: userError } = await admin.auth.admin.getUserById(userId);
+  const user = found?.user;
+  if (userError || !user?.email) throw new DelegationError(401, 'The person who connected this agent no longer has an active account.');
+  const banned = (user as { banned_until?: string | null }).banned_until;
+  if (banned && new Date(banned).getTime() > Date.now()) throw new DelegationError(401, 'The person who connected this agent is suspended.');
+  const { data: link, error: linkError } = await admin.auth.admin.generateLink({ type: 'magiclink', email: user.email });
+  const hashed = link?.properties?.hashed_token;
+  if (linkError || !hashed) throw new DelegationError(503, 'Could not start a delegated session right now.');
+  const { data: verified, error: verifyError } = await anonClient().auth.verifyOtp({ token_hash: hashed, type: 'magiclink' });
+  const session = verified?.session;
+  if (verifyError || !session || session.user.id !== userId) throw new DelegationError(503, 'Could not start a delegated session right now.');
+  return {
+    accessToken: session.access_token, refreshToken: session.refresh_token, userId,
+    mintedAt: Date.now(), expiresAt: (session.expires_at ?? Math.floor(Date.now() / 1000) + 3600) * 1000,
+  };
+}
+
+async function endSession(entry: Minted | undefined) {
+  if (!entry) return;
+  try { await createServiceClient().auth.admin.signOut(entry.accessToken, 'local'); } catch { /* Expires within the hour regardless. */ }
+}
+
+/** Drop and sign out the cached server session for a grant (revocation, stop, rotation). */
+export async function forgetDelegatedSession(grantId: string) {
+  const entry = minted.get(grantId);
+  minted.delete(grantId);
+  await endSession(entry);
+}
+
+export class DelegationError extends Error {
+  constructor(public status: 401 | 403 | 503, message: string) { super(message); }
+}
+
+/** A cookie store holding a fresh delegated session for this grant. */
+export async function delegatedStoreFor(grantId: string, userId: string): Promise<{ store: DelegatedCookieStore; accessToken: string }> {
+  let entry = minted.get(grantId);
+  const now = Date.now();
+  if (!entry || entry.userId !== userId || now - entry.mintedAt > DELEGATED_SESSION_REUSE_MS || entry.expiresAt - now < 10 * 60_000) {
+    const previous = entry;
+    entry = await mint(userId);
+    minted.set(grantId, entry);
+    void endSession(previous);
+  }
+  const store = memoryStore();
+  const client = createServerClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
+    cookies: {
+      getAll: () => store.getAll(),
+      setAll: (cookies: { name: string; value: string }[]) => cookies.forEach(({ name, value }) => store.set(name, value)),
+    },
+  });
+  const { error } = await client.auth.setSession({ access_token: entry.accessToken, refresh_token: entry.refreshToken });
+  if (error) {
+    minted.delete(grantId);
+    throw new DelegationError(503, 'Could not start a delegated session right now.');
+  }
+  return { store, accessToken: entry.accessToken };
+}

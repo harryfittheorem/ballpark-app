@@ -1,0 +1,50 @@
+/**
+ * Optional, owner-chosen narrowing of a delegation. A grant with
+ * `capability_groups = null` is a full delegation of the person's current
+ * authority; these groups exist only so an owner CAN choose less. They are
+ * not risk tiers and none is excluded by default.
+ */
+export const CAPABILITY_GROUPS = {
+  read: 'Look up reports, members, schedule, CRM and settings',
+  scheduling: 'Book, cancel and record attendance; capacity and cage changes',
+  memberships: 'Edit, pause and resume memberships; session packs',
+  payments: 'Retry or collect payments, waive balances, change billing dates',
+  messaging: 'Email families and text CRM contacts (consent rules still apply)',
+  crm: 'Opportunities, pipeline stages, workflows and enrollments',
+  admin: 'Staff invitations and access, location settings, alerts',
+} as const;
+
+export type CapabilityGroup = keyof typeof CAPABILITY_GROUPS;
+export const ALL_GROUPS = Object.keys(CAPABILITY_GROUPS) as CapabilityGroup[];
+
+export function isCapabilityGroup(value: unknown): value is CapabilityGroup {
+  return typeof value === 'string' && value in CAPABILITY_GROUPS;
+}
+
+export interface GrantLimits {
+  /** Owner-chosen ceiling for any single money movement, in cents. */
+  max_amount_cents?: number;
+}
+
+export interface GrantPolicy {
+  capability_groups: CapabilityGroup[] | null;
+  limits: GrantLimits;
+}
+
+/** Null result = allowed. Otherwise a plain reason the agent can relay. */
+export function policyDenial(policy: GrantPolicy, group: CapabilityGroup, amountCents?: number | null): string | null {
+  if (policy.capability_groups && !policy.capability_groups.includes(group)) {
+    return `This connection was limited by its owner and does not include "${CAPABILITY_GROUPS[group]}". The owner can reconnect with a wider grant.`;
+  }
+  const max = policy.limits.max_amount_cents;
+  if (typeof max === 'number' && typeof amountCents === 'number' && amountCents > max) {
+    return `This connection has an owner-chosen limit of $${(max / 100).toFixed(2)} per payment action.`;
+  }
+  return null;
+}
+
+export function parseLimits(value: unknown): GrantLimits {
+  const raw = value && typeof value === 'object' ? value as Record<string, unknown> : {};
+  const max = Number(raw.max_amount_cents);
+  return Number.isFinite(max) && max > 0 ? { max_amount_cents: Math.round(max) } : {};
+}
