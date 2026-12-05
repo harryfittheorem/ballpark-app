@@ -6,6 +6,7 @@
 - [HitTrax poll debugging](hittrax-poll-debugging.md) — cron auth, --use-api deploy, FullPlays field names (TS/Elv/SnId/Res/PV), partial index ON CONFLICT bug, historic backfill SQL.
 - [Per-business branded sender email](per-business-sender-email.md) — shared buildEmailSender/sendResendEmail helper (duplicated portal+edge fns) replaces raw Resend fetch + flat RESEND_FROM_EMAIL everywhere.
 - [Supabase target verification](supabase-cli-link.md) — treat the target as shared with production; post-merge auto-pushes migrations, so keep unapproved schemas isolated.
+- [Published environment status](published-environment-status.md) — owner says there are no users yet; the published environment is pre-production.
 - [JWT claims vs app_metadata](jwt-claims-app-metadata.md) — Custom Access Token Hook injects claims into JWT payload only, never into raw_app_meta_data; edge functions must decode the JWT to read tenant_id/app_role.
 - [Supabase auth callback locking](supabase-auth-callback-lock.md) — defer session-dependent work outside auth subscribers or permission refreshes can deadlock.
 - [Owner layout auth pattern](owner-layout-auth.md) — auth checks must use cookie-based createClient(), never createServiceClient() (no cookie adapter, always returns null user).
