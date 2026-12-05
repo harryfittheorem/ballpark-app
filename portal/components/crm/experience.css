@@ -10,6 +10,7 @@
    and do not add a second full-height background or shell. */
 .clubhouse-crm.crm-integrated.calendar-hub-calendars {
   min-height:0;background:transparent;color:var(--ui-text);font-family:inherit;
+  min-width:0;max-width:100%;overflow-x:clip;
 }
 .crm-integrated *{box-sizing:border-box}
 .crm-integrated button,.crm-integrated input,.crm-integrated textarea,.crm-integrated select{font:inherit}

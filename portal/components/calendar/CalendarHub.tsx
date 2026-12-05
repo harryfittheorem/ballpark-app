@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { usePathname } from 'next/navigation';
 import { StaffPage, StaffPageHeader } from '@/components/staff/StaffUI';
 import { useNavigationSearch, usePortalNavigate } from '@/components/navigation/useNavigationSearch';
@@ -42,6 +42,7 @@ export function CalendarHub({
   const columnMode = params.get('columns') === 'staff' ? 'staff' : 'room';
   const [locations, setLocations] = useState<{ id: string; name: string }[]>([]);
   const [locationId, setLocationId] = useState(params.get('location') || '');
+  const [copiedLink, setCopiedLink] = useState(false);
   const restored = useRef(false);
 
   useEffect(() => {
@@ -85,54 +86,58 @@ export function CalendarHub({
   const room = params.get('room') || 'all';
   const kind = params.get('cal') === 'members' ? 'member' : params.get('cal') && params.get('cal') !== 'all' ? 'lead' : 'all';
 
+  async function copyMemberLink() {
+    if (!memberBookingPath) return;
+    const url = memberBookingPath.startsWith('http') ? memberBookingPath : `${window.location.origin}${memberBookingPath}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedLink(true);
+      window.setTimeout(() => setCopiedLink(false), 2000);
+    } catch {
+      window.prompt('Copy this booking page link', url);
+    }
+  }
+
   return (
     <StaffPage>
       <StaffPageHeader
         eyebrow="Front Desk"
         title="Calendar"
         description={`${labels.presetName} · ${labels.staff}, ${labels.room}, ${labels.consultation}`}
-        actions={memberBookingPath ? <a className="ui-btn ui-btn--secondary ui-btn--sm" href={memberBookingPath}>Member booking page</a> : undefined}
+        actions={view !== 'calendars' && memberBookingPath ? <a className="ui-btn ui-btn--secondary ui-btn--sm" href={memberBookingPath}>Member booking page</a> : undefined}
       />
-      <div role="tablist" aria-label="Calendar sections" style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
+      <div role="tablist" aria-label="Calendar sections" className="cal-hub-tabs">
         {VIEWS.map(item => (
           <button key={item.id} type="button" role="tab" aria-selected={view === item.id} className="ui-btn ui-btn--secondary ui-btn--sm" onClick={() => update({ view: item.id })}>{item.label}</button>
         ))}
       </div>
-      <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
-        <label>Location
-          <select aria-label="Location" value={locationId} onChange={event => { setLocationId(event.target.value); update({ location: event.target.value }); }}>
-            {locations.map(location => <option key={location.id} value={location.id}>{location.name}</option>)}
-          </select>
-        </label>
+      <div className="cal-hub-filters">
+        <HubSelect label="Location" value={locationId} onChange={value => { setLocationId(value); update({ location: value }); }}>
+          {locations.map(location => <option key={location.id} value={location.id}>{location.name}</option>)}
+        </HubSelect>
         {view === 'calendar' && <>
-          <label>{labels.staff}
-            <select aria-label={labels.staff} value={staff} onChange={event => update({ staff: event.target.value === 'all' ? null : event.target.value })}>
-              <option value="all">All</option>
-              {[...new Set(initialBookings.map(booking => booking.coachName).filter(name => name && name !== '—'))].map(name => <option key={name}>{name}</option>)}
-            </select>
-          </label>
-          <label>{labels.room}
-            <select aria-label={labels.room} value={room} onChange={event => update({ room: event.target.value === 'all' ? null : event.target.value })}>
-              <option value="all">All</option>
-              <option value="Unassigned">Unassigned</option>
-              {[...new Set(initialBookings.map(booking => booking.cage).filter((cage): cage is string => !!cage))].map(cage => <option key={cage}>{cage}</option>)}
-            </select>
-          </label>
-          <label>Calendar
-            <select aria-label="Calendar" value={params.get('cal') || 'all'} onChange={event => update({ cal: event.target.value === 'all' ? null : event.target.value })}>
-              <option value="all">All</option>
-              <option value="members">Member sessions</option>
-              <option value="leads">Lead visits</option>
-            </select>
-          </label>
+          <HubSelect label={labels.staff} value={staff} onChange={value => update({ staff: value === 'all' ? null : value })}>
+            <option value="all">All</option>
+            {[...new Set(initialBookings.map(booking => booking.coachName).filter(name => name && name !== '—'))].map(name => <option key={name}>{name}</option>)}
+          </HubSelect>
+          <HubSelect label={labels.room} value={room} onChange={value => update({ room: value === 'all' ? null : value })}>
+            <option value="all">All</option>
+            <option value="Unassigned">Unassigned</option>
+            {[...new Set(initialBookings.map(booking => booking.cage).filter((cage): cage is string => !!cage))].map(cage => <option key={cage}>{cage}</option>)}
+          </HubSelect>
+          <HubSelect label="Calendar" value={params.get('cal') || 'all'} onChange={value => update({ cal: value === 'all' ? null : value })}>
+            <option value="all">All</option>
+            <option value="members">Member sessions</option>
+            <option value="leads">Lead visits</option>
+          </HubSelect>
         </>}
-        {view === 'upcoming' && <label>Type
-          <select aria-label="Type" value={typeFilter} onChange={event => update({ type: event.target.value === 'all' ? null : event.target.value })}>
+        {view === 'upcoming' && (
+          <HubSelect label="Type" value={typeFilter} onChange={value => update({ type: value === 'all' ? null : value })}>
             <option value="all">All</option>
             <option value="member">Member</option>
             <option value="lead">Lead</option>
-          </select>
-        </label>}
+          </HubSelect>
+        )}
       </div>
 
       {view === 'calendar' && (
@@ -166,14 +171,38 @@ export function CalendarHub({
 
       {view === 'calendars' && (
         <div className="clubhouse-crm crm-integrated calendar-hub-calendars">
-          <section style={{ marginBottom: 20 }}>
-            <h2>Member booking page</h2>
-            {memberBookingPath ? <p><a href={memberBookingPath}>{memberBookingPath}</a></p> : <p>No public member link is configured for this account.</p>}
-            <p>Scheduling settings — capacity, {labels.rooms.toLowerCase()}, and dated limits — stay on the Calendar tab.</p>
+          <section className="ui-card ui-card--solid ui-card-pad-md cal-hub-booking" aria-label="Member booking page">
+            <div>
+              <h2 className="ui-section-label">Member booking page</h2>
+              <p className="ui-helper">Scheduling settings — capacity, {labels.rooms.toLowerCase()}, and dated limits — stay on the Calendar tab.</p>
+            </div>
+            {memberBookingPath ? (
+              <div className="st-link-box">
+                <code>{memberBookingPath}</code>
+                <button type="button" className="ui-btn ui-btn--secondary ui-btn--sm" onClick={() => void copyMemberLink()}>{copiedLink ? 'Copied' : 'Copy'}</button>
+                <a className="ui-btn ui-btn--ghost ui-btn--sm" href={memberBookingPath} target="_blank" rel="noopener noreferrer">Open</a>
+              </div>
+            ) : <p className="ui-helper">No public member link is configured for this account.</p>}
           </section>
-          {locationId ? <CRMLeadCalendars live locationId={locationId} onOpenThread={id => navigate(`${roleBase}/crm?view=inbox&thread=${encodeURIComponent(id)}`)} /> : <p>Choose a location to load calendars.</p>}
+          {locationId ? <CRMLeadCalendars embedded labels={labels} live locationId={locationId} onOpenThread={id => navigate(`${roleBase}/crm?view=inbox&thread=${encodeURIComponent(id)}`)} /> : <p className="ui-helper">Choose a location to load calendars.</p>}
         </div>
       )}
     </StaffPage>
+  );
+}
+
+function HubSelect({ label, value, onChange, children }: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  children: ReactNode;
+}) {
+  return (
+    <label className="ui-field">
+      <span className="ui-label">{label}</span>
+      <select className="ui-input" aria-label={label} value={value} onChange={event => onChange(event.target.value)}>
+        {children}
+      </select>
+    </label>
   );
 }
