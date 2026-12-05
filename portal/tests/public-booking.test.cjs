@@ -174,6 +174,38 @@ test('evaluation service calls the manager RPC and maps a missing function', asy
   }, '44444444-4444-4444-8444-444444444444', '55555555-5555-4555-8555-555555555555'), /not available yet/);
 });
 
+test('pending migration versions are unique and diagnostics sorts before oauth correlation', () => {
+  const dir = path.join(root, 'supabase/migrations');
+  const files = fs.readdirSync(dir).filter(name => name.endsWith('.sql')).sort();
+  const versions = files.map(name => name.split('_')[0]);
+  const duplicates = versions.filter((version, index) => versions.indexOf(version) !== index);
+  assert.deepEqual(duplicates, []);
+  assert.equal(files.includes('20261205000000_marketing_ad_account_links.sql'), true);
+  assert.equal(files.includes('20261205000000_crm_channel_diagnostics.sql'), false);
+  const pending = [
+    '20261204235959_crm_channel_diagnostics.sql',
+    '20261205000001_crm_channel_oauth_correlation.sql',
+    '20261206000000_agent_delegation.sql',
+    '20261207000000_marketing_report_sync.sql',
+    '20261208000000_calendar_public_booking_grants.sql',
+    '20261208000001_calendar_evaluation_service.sql',
+    '20261208000002_calendar_events_read_model.sql',
+  ];
+  assert.deepEqual(files.filter(name => pending.includes(name)), pending);
+  const diagnostics = fs.readFileSync(path.join(dir, pending[0]), 'utf8');
+  const oauth = fs.readFileSync(path.join(dir, pending[1]), 'utf8');
+  const agents = fs.readFileSync(path.join(dir, pending[2]), 'utf8');
+  const reports = fs.readFileSync(path.join(dir, pending[3]), 'utf8');
+  assert.match(diagnostics, /CREATE TABLE IF NOT EXISTS public\.crm_channel_diagnostics/);
+  assert.match(diagnostics, /CREATE OR REPLACE FUNCTION public\.crm_channel_diagnostics_cleanup/);
+  assert.match(oauth, /IF NOT EXISTS/);
+  assert.match(oauth, /ADD COLUMN correlation_id uuid NOT NULL DEFAULT gen_random_uuid/);
+  assert.match(agents, /CREATE TABLE IF NOT EXISTS public\.agent_clients/);
+  assert.match(reports, /create table if not exists public\.marketing_report_snapshots/);
+  assert.match(reports, /on conflict \(id\) do nothing/i);
+  assert.match(reports, /create or replace function public\.claim_marketing_report/);
+});
+
 test('public booking migrations grant service_role only and stay additive', () => {
   const read = name => fs.readFileSync(path.join(root, 'supabase/migrations', name), 'utf8');
   const grants = read('20261208000000_calendar_public_booking_grants.sql');
