@@ -11,7 +11,7 @@
     "test:crm": "cd .. && node --test portal/tests/crm.test.cjs && node --test portal/tests/crm-pilot.test.cjs portal/tests/crm-context.test.cjs",
     "test:navigation": "node --test tests/navigation.test.cjs",
     "test:retention": "node --test tests/retention.test.cjs tests/retention-sql.test.cjs",
-    "test:marketing": "node --test --test-concurrency=1 tests/marketing-meta.test.cjs tests/marketing-ad-account-links.test.cjs tests/marketing-sync.test.cjs tests/marketing-sync-sql.test.cjs",
+    "test:marketing": "node --test --test-concurrency=1 tests/marketing-meta.test.cjs tests/marketing-ad-account-links.test.cjs tests/marketing-sync.test.cjs tests/marketing-sync-sql.test.cjs tests/marketing-range.test.cjs",
     "test:theme": "node --test tests/theme-tokens.test.cjs",
     "test:agent": "node --test tests/agent-delegation.test.cjs"
   },
