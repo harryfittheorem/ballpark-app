@@ -40,6 +40,10 @@ export interface GraphPage<T> {
 export type MetaCallKind = 'insights' | 'creatives' | 'images' | 'preview' | 'catalog';
 
 export interface GraphClientOptions {
+  signal?: AbortSignal;
+  /** Durable workers can enforce shared provider cooldowns between requests. */
+  beforeRequest?: () => Promise<void>;
+  onResponse?: (response: Response) => Promise<void>;
   maxPages?: number;
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
@@ -183,11 +187,17 @@ export async function metaGraphFetch(url: string, init: { method?: string } = {}
 
   let lastError: MetaGraphError | null = null;
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    await options.beforeRequest?.();
     await waitForTurn(minGapMs, sleepImpl);
+    if (options.signal?.aborted) throw new MetaGraphError('Reporting job was cancelled');
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      const response = await fetchImpl(url, { method: 'GET', signal: controller.signal });
+      const response = await fetchImpl(url, {
+        method: 'GET',
+        signal: options.signal ? AbortSignal.any([controller.signal, options.signal]) : controller.signal,
+      });
+      await options.onResponse?.(response);
       if (response.ok) return response;
       const { json } = await readBody(response);
       const fields = errorFields(json, response.status, options.call);

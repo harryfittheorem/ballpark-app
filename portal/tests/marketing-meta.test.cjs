@@ -886,15 +886,17 @@ test('ad creatives never call the deprecated ids query', () => {
   const creativeSource = fs.readFileSync(path.join(portalRoot, 'lib/marketing/meta/creatives.ts'), 'utf8');
   const insightSource = fs.readFileSync(path.join(portalRoot, 'lib/marketing/meta/insights.ts'), 'utf8');
   const routeSource = fs.readFileSync(path.join(portalRoot, 'app/api/owner/marketing/meta/ads/route.ts'), 'utf8');
-  for (const source of [creativeSource, insightSource, routeSource]) {
+  const workerSource = fs.readFileSync(path.join(portalRoot, 'lib/marketing/meta/syncWorker.ts'), 'utf8');
+  for (const source of [creativeSource, insightSource, routeSource, workerSource]) {
     assert.equal(source.includes('/?ids'), false);
     assert.equal(source.includes('?ids='), false);
     assert.equal(source.includes("searchParams.set('ids'"), false);
   }
   assert.equal(creativeSource.includes("field: 'ad.id'"), true);
   assert.equal(creativeSource.includes("field: 'effective_status'"), true);
-  assert.equal(routeSource.includes('fetchAdAggregate'), true);
-  assert.equal(routeSource.includes('incomplete: metrics.incomplete,'), true);
+  assert.equal(workerSource.includes('fetchAdAggregate'), true);
+  assert.equal(routeSource.includes('incomplete: loaded.incomplete,'), true);
+  assert.equal(routeSource.includes('loadSavedReport'), true);
   assert.equal(routeSource.includes('creatives.incomplete'), false);
   assert.equal(insightSource.includes("limit: '100'"), false);
   assert.equal(insightSource.includes("limit: '500'"), true);

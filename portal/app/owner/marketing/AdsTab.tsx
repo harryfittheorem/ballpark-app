@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { useReportSync } from './useReportSync';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Chip, KPICard, OCard, SectionHeader } from '@/components/owner/ui';
@@ -218,6 +219,7 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
   const [adsError, setAdsError] = useState<string | null>(null);
   const [refresh, setRefresh] = useState(0);
   const [locationId, setLocationId] = useState(initialReport?.location_id ?? '');
+  const watchSync = useReportSync(locationId);
   const [drill, setDrill] = useState<Drill>({ level: 'campaign' });
   const [drawer, setDrawer] = useState<EntityRow | null>(null);
   const [adSort, setAdSort] = useState<AdSortKey>('spend');
@@ -268,7 +270,7 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
       rangeId,
       from: customFrom,
       to: customTo,
-      refresh: refreshing,
+      refresh: refreshing || report?.sync?.state === 'importing',
     })) return undefined;
     if (refreshing) appliedRefresh.current = refresh;
     const params = new URLSearchParams();
@@ -291,6 +293,7 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
       .then((body) => {
         setReport(body);
         setLocationId((current) => current || body.location_id || '');
+        watchSync('report', `/api/owner/marketing/meta?${params.toString()}`, body, setReport);
       })
       .catch((cause: unknown) => {
         if (cause instanceof Error && cause.name === 'AbortError') return;
@@ -304,7 +307,7 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
 
   useEffect(() => {
     const refreshing = refresh !== appliedAdsRefresh.current;
-    if (!needsAdDailyFetch(adsCoverageRef.current, refreshing)) return undefined;
+    if (!needsAdDailyFetch(adsCoverageRef.current, refreshing || ads?.sync?.state === 'importing')) return undefined;
     if (refreshing) {
       appliedAdsRefresh.current = refresh;
       rangeCache.current.clear();
@@ -324,6 +327,10 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
       .then((body) => {
         adsCoverageRef.current = body.coverage ?? null;
         setAds(body);
+        watchSync('ads', `/api/owner/marketing/meta/ads?${params.toString()}`, body, (value) => {
+          adsCoverageRef.current = value.coverage;
+          setAds(value);
+        });
       })
       .catch((cause: unknown) => {
         if (cause instanceof Error && cause.name === 'AbortError') return;
@@ -349,16 +356,28 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
       cache: seriesCache.current,
       request,
       fetchReport: async (id) => {
-        const response = await fetch(seriesRequestUrl({
+        const url = seriesRequestUrl({
           locationId: id,
           preview,
           refresh: refreshing,
           rangeId,
           from: customFrom,
           to: customTo,
-        }), { signal: controller.signal });
+        });
+        const response = await fetch(url, { signal: controller.signal });
         const body = await response.json() as MarketingMetaResponse & { error?: string };
         if (!response.ok) throw new Error(body.error || 'Ads could not be loaded');
+        watchSync(`portfolio:${id}`, url, body, (value) => {
+          if (value.sync && !value.sync.last_success_at) return;
+          seriesCache.current.set(id, value);
+          setPortfolioErrors((current) => {
+            const next = { ...current };
+            delete next[id];
+            return next;
+          });
+          setPortfolioTick((tick) => tick + 1);
+        });
+        if (body.sync && !body.sync.last_success_at) throw new Error('Facebook reporting is importing; results are not yet available.');
         return body;
       },
     }).then((outcome) => {
@@ -432,6 +451,11 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
         rangeCache.current.set(key, body);
         if (outsideDaily) setRangeAds(body);
         setRangeFrequency(body.frequencies ?? {});
+        watchSync('range', `/api/owner/marketing/meta/ads?${params.toString()}`, body, (value) => {
+          rangeCache.current.set(key, value);
+          if (outsideDaily) setRangeAds(value);
+          setRangeFrequency(value.frequencies ?? {});
+        });
       })
       .catch((cause: unknown) => {
         if (cause instanceof Error && cause.name === 'AbortError') return;
@@ -455,6 +479,7 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
         const body = await response.json() as MarketingMetaResponse & { error?: string };
         if (!response.ok) throw new Error(body.error || 'Ads could not be loaded');
         setChildren(body.entities);
+        watchSync('children', `/api/owner/marketing/meta?${params.toString()}`, body, (value) => setChildren(value.entities));
       })
       .catch((cause: unknown) => {
         if (cause instanceof Error && cause.name === 'AbortError') return;
@@ -482,7 +507,10 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
         if (!response.ok) throw new Error(body.error || 'Audience could not be loaded');
         return body;
       })
-      .then((body) => setAudience(body))
+      .then((body) => {
+        setAudience(body);
+        watchSync('audience', `/api/owner/marketing/meta/audience?${params.toString()}`, body, setAudience);
+      })
       .catch((cause: unknown) => {
         if (cause instanceof Error && cause.name === 'AbortError') return;
         setAudienceError(cause instanceof Error ? cause.message : 'Audience could not be loaded');
@@ -709,6 +737,32 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
         );
       })()}
 
+      {report?.mode === 'live' && report.connection === 'connected' && (
+        <OCard style={{ marginBottom: 16 }}>
+          <div role="status" aria-live="polite" style={{ fontSize: 13, color: brand.textMuted }}>
+            <strong style={{ color: brand.text }}>
+              {report.sync?.state === 'importing' ? 'Importing Facebook reporting history…'
+                : report.sync?.state === 'refreshing' ? 'Refreshing saved Facebook results…'
+                : report.sync?.state === 'error' ? 'Facebook sync delayed'
+                : 'Showing saved Facebook results'}
+            </strong>
+            <div>
+              {report.sync?.last_success_at
+                ? `Last successful sync: ${formatSyncedAt(report.sync.last_success_at, report.timezone)}`
+                : 'Waiting for the first successful import. This is not zero performance.'}
+              {report.sync?.stale && report.sync.last_success_at ? ' · Results may be out of date.' : ''}
+            </div>
+            {report.sync?.next_refresh_at && (
+              <div>Next automatic refresh eligible: {formatSyncedAt(report.sync.next_refresh_at, report.timezone)}</div>
+            )}
+            {report.sync?.message && <div>{report.sync.message}</div>}
+            <div>Visits and date filters use stored results. Refresh requests are combined and have a five-minute cooldown.</div>
+            {ads?.sync?.state === 'importing' && <div>Ad details are still importing.</div>}
+            {ads?.sync?.message && <div>{ads.sync.message}</div>}
+          </div>
+        </OCard>
+      )}
+
       {error && (
         <OCard style={{ marginBottom: 16 }}>
           <div role="alert" style={{ fontSize: 13, color: brand.text }}>{error}</div>
@@ -720,7 +774,7 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
 
       {loading && !report && <GlassInlineLoading label="Loading ads…" />}
 
-      {report && (
+      {report && (!report.sync || report.sync.last_success_at) && (
         <>
           <div className="mkt-quality" style={{ fontSize: 12, color: brand.textMuted }}>
             <div>
@@ -1013,8 +1067,8 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
           {managerView === 'audience' && report.connection !== 'not_connected' && (
             <AudiencePanel
               audience={audience}
-              loading={audienceLoading}
-              error={audienceError}
+              loading={audienceLoading || audience?.sync?.state === 'importing'}
+              error={audienceError ?? audience?.sync?.message ?? null}
               currency={currency}
               onRetry={() => setRefresh((value) => value + 1)}
               onExport={() => {

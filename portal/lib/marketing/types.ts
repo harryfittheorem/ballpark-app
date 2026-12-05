@@ -8,6 +8,14 @@ export const SAMPLE_LABEL = 'Sample data, not provider-verified';
 export const DEFAULT_GRAPH_API_VERSION = 'v27.0';
 
 export type ReportingMode = 'sample' | 'live';
+export interface ReportSync {
+  state: 'importing' | 'refreshing' | 'ready' | 'error';
+  last_success_at: string | null;
+  next_refresh_at: string | null;
+  retry_at: string | null;
+  stale: boolean;
+  message: string | null;
+}
 export type LocationConnection = 'connected' | 'not_connected' | 'sample';
 export type EntityLevel = 'campaign' | 'adset' | 'ad';
 export type AdFormat = 'video' | 'image' | 'carousel';
@@ -70,6 +78,7 @@ export interface MarketingLocation {
 }
 
 export interface MarketingMetaResponse {
+  sync?: ReportSync;
   mode: ReportingMode;
   location_id: string | null;
   locations: MarketingLocation[];
@@ -136,6 +145,7 @@ export interface AdCreativeSummary {
 }
 
 export interface MarketingAdsResponse {
+  sync?: ReportSync;
   mode: ReportingMode;
   location_id: string | null;
   connection: LocationConnection;
@@ -183,6 +193,7 @@ export interface AudienceSegmentGroup {
 }
 
 export interface MarketingAudienceResponse {
+  sync?: ReportSync;
   mode: ReportingMode;
   location_id: string | null;
   connection: LocationConnection;

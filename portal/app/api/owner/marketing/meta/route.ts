@@ -8,10 +8,10 @@ import {
 import { coverageWindow, parseIsoDate, windowIncludesOpenDay, yesterdayInTimeZone } from '@/lib/marketing/metrics';
 import { FIXTURE_TIMEZONE, fixtureResponse } from '@/lib/marketing/meta/fixtures';
 import { MetaGraphError, graphApiVersion } from '@/lib/marketing/meta/graphClient';
-import { fetchAccountNode, fetchAccountSeries, fetchChildEntities } from '@/lib/marketing/meta/insights';
+import type { AccountSeries, fetchChildEntities } from '@/lib/marketing/meta/insights';
 import { MarketingAuthError } from '@/lib/marketing/meta/access';
 import { requireMarketingReporting } from '@/lib/marketing/meta/reportingAccount';
-import { readResponseCache, responseCacheKey, writeResponseCache } from '@/lib/marketing/meta/responseCache';
+import { loadSavedReport } from '@/lib/marketing/meta/savedReports';
 import {
   ATTRIBUTION_LABEL,
   ATTRIBUTION_WINDOWS,
@@ -25,39 +25,8 @@ export const dynamic = 'force-dynamic';
 
 const NO_STORE = { 'Cache-Control': 'no-store' };
 
-async function loadProfile(accountId: string, refresh: boolean) {
-  const key = responseCacheKey(accountId, '', '', 'profile');
-  if (!refresh) {
-    const cached = readResponseCache<Awaited<ReturnType<typeof fetchAccountNode>>>(key);
-    if (cached) return cached;
-  }
-  const profile = await fetchAccountNode(accountId);
-  writeResponseCache(key, profile);
-  return profile;
-}
-
-async function loadSeries(accountId: string, from: string, to: string, refresh: boolean) {
-  const key = responseCacheKey(accountId, from, to, 'series');
-  if (!refresh) {
-    const cached = readResponseCache<Awaited<ReturnType<typeof fetchAccountSeries>> & { fetched_at: string }>(key);
-    if (cached) return cached;
-  }
-  const series = await fetchAccountSeries(accountId, from, to);
-  const stored = { ...series, fetched_at: new Date().toISOString() };
-  writeResponseCache(key, stored);
-  return stored;
-}
-
-async function loadChildren(accountId: string, from: string, to: string, level: string, parent: string, refresh: boolean) {
-  const key = responseCacheKey(accountId, from, to, `${level}|${parent}`);
-  if (!refresh) {
-    const cached = readResponseCache<Awaited<ReturnType<typeof fetchChildEntities>> & { fetched_at: string }>(key);
-    if (cached) return cached;
-  }
-  const entities = await fetchChildEntities(accountId, from, to, level === 'ad' ? 'ad' : 'adset', parent);
-  const stored = { ...entities, fetched_at: new Date().toISOString() };
-  writeResponseCache(key, stored);
-  return stored;
+async function loadProfile(accountId: string) {
+  return loadSavedReport<{ timezone: string | null; currency: string | null; name: string | null }>(accountId, 'profile');
 }
 
 function json(body: unknown, status = 200) {
@@ -140,10 +109,22 @@ export async function GET(request: Request) {
 
   let profile: { timezone: string | null; currency: string | null; name: string | null };
   try {
-    profile = await loadProfile(accountId, refresh);
+    const saved = await loadProfile(accountId);
+    profile = saved.value ?? { timezone: null, currency: null, name: null };
+    if (!saved.value) {
+      const window = coverageWindow(location.timezone ?? 'UTC', now, custom);
+      if ('error' in window) return json({ error: window.error }, 400);
+      return json({
+        ...connectedResponse({ locations, location, accountId, map: accountMap,
+          from: window.from, to: window.to, level, profile, summary: null, daily: [],
+          campaignDaily: [], reach: null, entities: [], currency: null, incomplete: true,
+          fetchedAt: '', usedUtcFallback: true, now }),
+        sync: saved.sync,
+      });
+    }
   } catch (error) {
     if (error instanceof MetaGraphError) return json({ error: error.message }, 502);
-    profile = { timezone: null, currency: null, name: null };
+    return json({ error: error instanceof Error ? error.message : 'Stored reporting could not be loaded' }, 503);
   }
 
   const windowResult = coverageWindow(profile.timezone ?? 'UTC', now, custom ?? undefined);
@@ -153,14 +134,16 @@ export async function GET(request: Request) {
 
   try {
     if (level === 'campaign') {
-      const loaded = await loadSeries(accountId, windowResult.from, windowResult.to, refresh);
-      return json(connectedResponse({
+      const saved = await loadSavedReport<AccountSeries>(accountId, 'series', { ...windowResult, refresh });
+      const loaded = saved.value ?? { daily: [], campaignDaily: [], reach: null, currency: null, incomplete: true };
+      const coverage = saved.coverage ?? windowResult;
+      return json({ ...connectedResponse({
         locations,
         location,
         accountId,
         map: accountMap,
-        from: windowResult.from,
-        to: windowResult.to,
+        from: coverage.from,
+        to: coverage.to,
         level,
         profile,
         summary: null,
@@ -170,13 +153,16 @@ export async function GET(request: Request) {
         entities: [],
         currency: loaded.currency ?? profile.currency,
         incomplete: loaded.incomplete,
-        fetchedAt: loaded.fetched_at,
+        fetchedAt: saved.sync.last_success_at ?? '',
         usedUtcFallback: !profile.timezone,
         now,
-      }));
+      }), sync: saved.sync });
     }
-    const loaded = await loadChildren(accountId, childFrom, childTo, level, parent ?? '', refresh);
-    return json(connectedResponse({
+    const saved = await loadSavedReport<Awaited<ReturnType<typeof fetchChildEntities>>>(accountId,
+      level === 'ad' ? 'children-ad' : 'children-adset',
+      { from: childFrom, to: childTo, parent: parent ?? '', refresh });
+    const loaded = saved.value ?? { entities: [], currency: null, incomplete: true };
+    return json({ ...connectedResponse({
       locations,
       location,
       accountId,
@@ -192,10 +178,10 @@ export async function GET(request: Request) {
       entities: loaded.entities,
       currency: loaded.currency ?? profile.currency,
       incomplete: loaded.incomplete,
-      fetchedAt: loaded.fetched_at,
+      fetchedAt: saved.sync.last_success_at ?? '',
       usedUtcFallback: !profile.timezone,
       now,
-    }));
+    }), sync: saved.sync });
   } catch (error) {
     if (error instanceof MetaGraphError) return json({ error: error.message }, 502);
     return json({ error: 'Meta Insights could not be loaded' }, 502);
