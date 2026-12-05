@@ -21,13 +21,6 @@ async function approvedPreviewScope(): Promise<{ location_id: string; operator_i
 
 /** Cookie identity only. No service role can act as the caller. */
 export async function crmContext(request: Request): Promise<CRMContext> {
-  const isPreview = new URL(request.url).searchParams.get('preview') === '1';
-  if (isPreview && request.headers.get('cookie')?.includes('crm_staging_session=')) {
-    const { stagingContext } = await import('./staging');
-    const staged = await stagingContext(request);
-    if (!staged) throw new Error('Staging staff sign-in required');
-    return staged;
-  }
   const client = await createClient();
   const { data: { user }, error } = await client.auth.getUser();
   const { data: { session } } = await client.auth.getSession();

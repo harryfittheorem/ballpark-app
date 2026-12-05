@@ -14,13 +14,14 @@ const snapshot = {
   services: [{ id: 'assessment', duration: 45 }], resources: [{ cage: 'Cage A' }],
 };
 const complete = () => ({
-  ...blankCalendar(snapshot.timezone), name: 'Morning assessments', hosts: ['coach-a'],
+  ...blankCalendar(snapshot.timezone), active: true, name: 'Morning assessments', hosts: ['coach-a'],
   service_id: 'assessment', duration: '45', cage: 'Cage A',
   before: '0', after: '0', notice: '0', horizon: '30',
   weekly: Array.from({ length: 7 }, (_, day) => ({ day, windows: day === 1 ? [{ start: '09:00', end: '12:00' }] : [] })),
 });
 test('new calendar uses the configured timezone but assumes no booking policy', () => {
   const form = blankCalendar(snapshot.timezone);
+  assert.equal(form.active, false);
   assert.equal(form.timezone, snapshot.timezone);
   for (const key of ['before', 'after', 'notice', 'horizon']) assert.equal(form[key], '');
   assert.equal(calendarDetailsErrors(form, snapshot).timezone, undefined);

@@ -97,7 +97,7 @@ function staffFeatures(role: 'owner' | 'admin'): Feature[] {
   const seen = new Set<string>();
   const out: Feature[] = [];
   const add = (item: Feature) => { if (!seen.has(item.href)) { seen.add(item.href); out.push(item); } };
-  portalDestinations(role).filter(item => !item.staging).forEach(({ label, href, section }) => add({ label, href, section }));
+  portalDestinations(role).forEach(({ label, href, section }) => add({ label, href, section }));
   legacyPortalNavigation(role).forEach(group => group.items.forEach(item => add({ label: item.label, href: item.href, section: group.label ?? 'Workspace' })));
   return out;
 }
@@ -107,7 +107,14 @@ export function featuresFor(ctx: AssistantContext): Feature[] {
   const base = ctx.role === 'hq' ? HQ
     : ctx.role === 'coach' ? coachFeatures(ctx)
     : staffFeatures(ctx.role);
-  return base.map(item => ({ ...item, about: ABOUT[item.label] }));
+  return base.map(item => ({
+    ...item,
+    about: item.href.includes('view=overview')
+      ? 'Front desk today: conversations, callbacks and visits that need a person.'
+      : item.href.includes('/calendar')
+        ? 'Calendar, upcoming visits and the calendars families book on.'
+        : ABOUT[item.label],
+  }));
 }
 
 /** Only links to pages in the person's own catalogue (or player profiles for owners) may be shown. */

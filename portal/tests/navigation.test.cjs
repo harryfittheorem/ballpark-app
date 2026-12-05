@@ -300,7 +300,7 @@ test('MarketingContent defaults to ads and keeps explicit tabs and URL history w
         dom.window.history.replaceState(null, '', `/${role}/marketing?range=last_30&nav_section=Reports`);
         dom.window.dispatchEvent(new dom.window.Event('popstate'));
       });
-      const calendar = [...dom.window.document.querySelectorAll('button')].find(button => button.textContent.trim() === 'Calendar');
+      const calendar = [...dom.window.document.querySelectorAll('button')].find(button => button.textContent.trim() === 'Campaign Calendar');
       await act(async () => calendar.click());
       assert.equal(dom.window.location.pathname, `/${role}/marketing`);
       assert.equal(new URLSearchParams(dom.window.location.search).get('tab'), 'calendar');
@@ -322,17 +322,23 @@ test('approved portal navigation retains original owner destinations and newer s
   const items = portalDestinations('owner');
   const paths = new Set(items.map(item => item.href.split('?')[0]));
   assert.deepEqual(items.filter(item => item.section === 'Home').map(item => [item.label, item.href]), [['Dashboard', '/owner'], ['Today', '/owner/dashboard']]);
-  for (const route of ['','/members','/billing','/failed-payments','/packs','/appointments','/evaluations','/schedule','/coaches','/revenue-reports','/coach-hours','/retention','/missing-in-action','/at-risk','/churn-analysis','/cancellations','/expiring-packs','/low-balance-packs','/marketing','/engagement','/points-rewards','/payments','/settings','/crm']) {
+  for (const route of ['','/members','/billing','/failed-payments','/packs','/calendar','/coaches','/revenue-reports','/coach-hours','/retention','/missing-in-action','/at-risk','/churn-analysis','/cancellations','/expiring-packs','/low-balance-packs','/marketing','/engagement','/points-rewards','/payments','/settings','/crm']) {
     assert.ok(paths.has(`/owner${route}`), `missing owner route ${route}`);
   }
-  for (const route of ['/training','/admin/check-in','/admin/memberships/plans','/admin/promo-codes']) assert.ok(paths.has(route));
-  for (const route of ['/admin/redemptions','/admin/waivers','/admin/messages','/admin/training-videos']) assert.equal(paths.has(route), false, `Do not link an owner to restricted admin tooling: ${route}`);
-  assert.deepEqual(items.filter(item => item.section === 'Leads' && !item.secondary).map(item => item.label), ['Overview','Conversations','Contacts','Pipeline']);
+  for (const route of ['/training','/admin/memberships/plans','/admin/promo-codes']) assert.ok(paths.has(route));
+  for (const route of ['/admin/redemptions','/admin/waivers','/admin/messages','/admin/training-videos','/admin/check-in']) assert.equal(paths.has(route), false, `Do not link an owner to restricted admin tooling: ${route}`);
+  assert.deepEqual(items.filter(item => item.section === 'Front Desk' && !item.secondary).map(item => item.label), ['Today','Conversations','Calendar','Contacts','Pipeline']);
   assert.deepEqual(items.filter(item => item.group === 'Automations').map(item => item.label), ['Workflows','Journey builder','Tags & audiences']);
   assert.deepEqual(items.filter(item => item.section === 'Members' && !item.secondary).map(item => item.label), ['Member Directory','Memberships & Billing','Follow-up','Session Packs']);
   assert.equal(items.find(item => item.label === 'Training Playbook').section, 'Training Playbook');
   assert.equal(items.find(item => item.label === 'Membership Plans').section, 'Settings');
-  for (const label of ['Appointments', 'Evaluations Due', 'Lead Calendars']) assert.equal(items.find(item => item.label === label).section, 'Operations');
+  for (const label of ['Session Schedule', 'Appointments', 'Check-In', 'Evaluations Due', 'Lead Calendars']) {
+    assert.equal(items.find(item => item.label === label && !item.secondary), undefined, `${label} leaves the rail`);
+    assert.equal(items.find(item => item.label === label)?.section, 'Front Desk');
+  }
+  const parked = portalDestinations('owner', { hub: false });
+  for (const label of ['Appointments', 'Evaluations Due', 'Lead Calendars', 'Session Schedule']) assert.equal(parked.find(item => item.label === label).section, 'Operations');
+  assert.equal(parked.find(item => item.label === 'Check-In').href, '/admin/check-in');
 });
 
 test('manager navigation does not grant owner-only destinations and retains existing admin tools', () => {
@@ -340,7 +346,9 @@ test('manager navigation does not grant owner-only destinations and retains exis
   const items = portalDestinations('admin');
   assert.ok(items.every(item => !item.href.startsWith('/owner')));
   const paths = new Set(items.map(item => item.href.split('?')[0]));
-  for (const route of ['/training','/admin','/admin/check-in','/admin/marketing','/admin/schedule','/admin/redemptions','/admin/training-videos','/admin/messages','/admin/crm','/admin/promo-codes','/admin/settings']) assert.ok(paths.has(route), route);
+  for (const route of ['/training','/admin','/admin/calendar','/admin/marketing','/admin/redemptions','/admin/training-videos','/admin/messages','/admin/crm','/admin/promo-codes','/admin/settings']) assert.ok(paths.has(route), route);
+  assert.equal(paths.has('/admin/check-in'), false);
+  assert.equal(paths.has('/admin/schedule'), false);
 });
 
 test('active sections follow CRM views, marketing tabs, legacy Home and player links', () => {
@@ -350,16 +358,16 @@ test('active sections follow CRM views, marketing tabs, legacy Home and player l
     ['/owner', '', 'Home', 'Dashboard'],
     ['/owner/dashboard', '', 'Home', 'Today'],
     ['/owner/today', '', 'Home', 'Today'],
-    ['/owner/crm', '', 'Leads', 'Overview'],
-    ['/owner/crm', '?view=contacts', 'Leads', 'Contacts'],
+    ['/owner/crm', '', 'Front Desk', 'Today'],
+    ['/owner/crm', '?view=contacts', 'Front Desk', 'Contacts'],
     ['/owner/crm', '?view=workflows', 'Settings', 'Workflows'],
     ['/owner/crm', '?view=reports', 'Reports', 'Lead Conversion'],
     ['/owner/marketing', '?tab=resources', 'Reports', 'Marketing'],
     ['/owner/marketing', '?tab=ads', 'Reports', 'Marketing'],
     ['/owner/marketing', '?tab=ads&nav_section=Reports', 'Reports', 'Marketing'],
-    ['/owner/crm', '?view=calendars', 'Operations', 'Lead Calendars'],
+    ['/owner/crm', '?view=calendars', 'Front Desk', 'Calendar'],
     ['/owner/crm', '?view=settings', 'Settings', 'Communication Channels'],
-    ['/owner/crm', '?view=conversation-tools', 'Leads', 'Conversation tools'],
+    ['/owner/crm', '?view=conversation-tools', 'Front Desk', 'Conversation tools'],
     ['/training/courses/example', '', 'Training Playbook', 'Training Playbook'],
     ['/owner/players/123', '', 'Members', 'Member Directory'],
   ]) {
@@ -376,6 +384,7 @@ test('follow-up hub keeps all six original screens as secondary destinations', (
   assert.equal(items.filter(item => item.group === 'Follow-up' && !item.secondary).length, 1);
   assert.equal(items.some(item => item.label === 'Appointment Calendars'), false);
   assert.equal(items.some(item => item.href.startsWith('/crm-staging') || item.staging), false);
+  assert.equal(portalDestinations('owner', { hub: false }).some(item => item.href.startsWith('/crm-staging') || item.staging), false);
 });
 
 test('every grouped menu destination is an existing page and a supported tab rather than a staging placeholder', () => {
@@ -389,6 +398,7 @@ test('every grouped menu destination is an existing page and a supported tab rat
       assert.equal(url.origin, 'https://portal.example.test');
       assert.ok(fs.existsSync(path.join(root, 'app', url.pathname, 'page.tsx')), `Missing page: ${item.href}`);
       assert.equal(item.staging, undefined, `Staging item must be omitted: ${item.label}`);
+      assert.equal(item.href.includes('/crm-staging'), false);
       assert.notEqual(url.pathname, '/crm-staging');
       if (url.pathname.endsWith('/crm')) {
         assert.ok(existingCRMViews.has(url.searchParams.get('view')), `Missing CRM tab: ${item.href}`);
@@ -425,7 +435,7 @@ test('coaches and staff retain their existing permission-filtered menus even wit
 test('owners can expand all seven sections and see every existing owner destination, including follow-up links', () => {
   const { JSDOM } = require('jsdom');
   const { portalSections, portalDestinations } = load('components/navigation/portalNavigation.ts');
-  assert.deepEqual(portalSections, ['Home', 'Members', 'Leads', 'Reports', 'Operations', 'Training Playbook', 'Settings']);
+  assert.deepEqual(portalSections, ['Home', 'Members', 'Front Desk', 'Reports', 'Operations', 'Training Playbook', 'Settings']);
   const items = portalDestinations('owner');
   for (const section of portalSections) {
     const pages = items.filter(item => item.section === section && !item.secondary);
@@ -533,17 +543,10 @@ test('coach navigation stays unchanged and manager navigation does not pretend t
   assert.match(admin, /Ask or jump/);
 });
 
-test('staging shortcut preserves an allowlisted view through sign-in without accepting arbitrary return URLs', async () => {
-  const { default: StagingPage } = load('app/crm-staging/page.tsx', {
-    'next/headers': { cookies: async () => ({ get() { return undefined; } }) },
-    'next/navigation': navigation,
-    '@/lib/crm/staging': { stagingCookie: 'test', stagingContext: async () => null },
-    '@/lib/crm/local': { previewReady: () => true },
-    '@/components/crm/CRMWorkspace': { __esModule: true, default: () => null },
-    '@/components/crm/CorporateWorkspace': { __esModule: true, default: () => null },
-  });
-  await assert.rejects(StagingPage({ searchParams: Promise.resolve({ view: 'calendars' }) }), /redirect:\/crm-staging\/login\?view=calendars/);
-  await assert.rejects(StagingPage({ searchParams: Promise.resolve({ view: 'https://untrusted.example/' }) }), error => error.message === 'redirect:/crm-staging/login');
+test('staff staging login is removed and old calendar urls are not granted new access by themselves', () => {
+  assert.equal(fs.existsSync(path.join(root, 'app/crm-staging/page.tsx')), false);
+  assert.equal(fs.existsSync(path.join(root, 'app/api/crm/staging-auth/route.ts')), false);
+  assert.equal(fs.existsSync(path.join(root, 'lib/crm/staging.ts')), false);
 });
 
 test('unlinked players have an explicit unavailable state rather than a name lookup', () => {

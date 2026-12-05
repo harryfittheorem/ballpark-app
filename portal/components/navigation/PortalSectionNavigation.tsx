@@ -3,10 +3,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { Home, Users, UserRound, BookOpen, BarChart3, ClipboardList, Settings, ChevronDown, Search, X } from 'lucide-react';
-import { activeDestination, portalDestinations, portalSections, type PortalSection } from './portalNavigation';
+import { activeDestination, portalDestinations, portalSectionList, type PortalSection } from './portalNavigation';
 import { useNavigationSearch, usePortalNavigate } from './useNavigationSearch';
 
-const icons = { Home, Leads: UserRound, Members: Users, 'Training Playbook': BookOpen, Reports: BarChart3, Operations: ClipboardList, Settings };
+const icons = { Home, Leads: UserRound, 'Front Desk': UserRound, Members: Users, 'Training Playbook': BookOpen, Reports: BarChart3, Operations: ClipboardList, Settings };
 
 export function PortalSectionNavigation({ role, collapsed, onExpand, paymentPausedCount = 0 }: {
   role: 'owner' | 'admin'; collapsed: boolean; onExpand: () => void; paymentPausedCount?: number;
@@ -15,11 +15,12 @@ export function PortalSectionNavigation({ role, collapsed, onExpand, paymentPaus
   const search = useNavigationSearch();
   const navigate = usePortalNavigate();
   const items = portalDestinations(role);
+  const sections = portalSectionList(true);
   const current = activeDestination(items, pathname, search);
   const [expanded, setExpanded] = useState<PortalSection>(current?.section ?? 'Home');
   useEffect(() => { if (current) setExpanded(current.section); }, [current?.section, current?.href]);
   return <nav aria-label="Primary navigation" className="flex-1 overflow-y-auto overflow-x-hidden min-h-0 py-3 px-2">
-    {portalSections.map(section => {
+    {sections.map(section => {
       const pages = items.filter(item => item.section === section && !item.secondary);
       if (!pages.length) return null;
       const Icon = icons[section];
@@ -42,7 +43,6 @@ export function PortalSectionNavigation({ role, collapsed, onExpand, paymentPaus
               <button type="button" onClick={() => navigate(item.href)} aria-current={active ? 'page' : undefined}
                 className={`flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs ${item.group === 'Automations' ? 'pl-4' : ''} ${active ? 'bg-gold/10 text-gold font-bold' : 'text-text-light hover:bg-darkest hover:text-cream-light'}`}>
                 <span className="flex-1">{item.label}</span>
-                {item.staging && <span className="text-[9px] text-gold">STAGING</span>}
                 {item.label === 'Follow-up' && paymentPausedCount > 0 && <span className="rounded-full bg-red-700 px-1.5 text-[10px] text-white">{paymentPausedCount}</span>}
               </button>
             </div>;
@@ -86,7 +86,6 @@ export function PortalFeatureSearch({ role }: { role: 'owner' | 'admin' }) {
         <div className="overflow-y-auto px-3 pb-3">
           {results.map(item => <button type="button" key={`${item.section}:${item.label}`} onClick={() => { close(); navigate(item.href); }} className="flex w-full items-center justify-between gap-3 rounded-lg p-3 text-left hover:bg-gold/10">
             <span className="text-sm">{item.label}<small className="block text-xs text-text-light">{item.section}{item.group ? ` · ${item.group}` : ''}</small></span>
-            {item.staging && <span className="text-[10px] text-gold">Staging · separate login</span>}
           </button>)}
           {!results.length && <p className="p-4 text-sm text-text-light">No matching features.</p>}
         </div>

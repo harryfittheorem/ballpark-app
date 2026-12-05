@@ -265,7 +265,7 @@ export function gmailHandlers(resolve: (request: Request) => Promise<CRMContext>
   }
   async function callback(request: Request) {
     const origin=applicationOrigin(request);
-    const redirect=(state:string)=>new Response(null,{status:303,headers:{Location:`${origin}/crm-staging?gmail=${state}`,'Cache-Control':'no-store','Referrer-Policy':'no-referrer'}});
+    const redirect=(state:string)=>new Response(null,{status:303,headers:{Location:`${origin}/owner/crm?view=settings&gmail=${state}`,'Cache-Control':'no-store','Referrer-Policy':'no-referrer'}});
     try {
       const ctx=await resolve(request), url=new URL(request.url), state=url.searchParams.get('state') || '';
       if (!ctx.preview || !/^[a-f0-9]{64}$/.test(state)) return redirect('authorization_failed');

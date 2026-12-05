@@ -101,13 +101,12 @@ for (const view of ['contacts', 'pipeline', 'workflows']) test(`regular ${view} 
     assert.ok(requests.every(({ url }) => !url.includes('preview=1')));
   } finally { await perform(() => renderer.unmount()); }
 });
-test('regular calendars show an explicit availability boundary without mounting the staging calendar client', async () => {
+test('regular calendars mount the live calendar client without a separate staff login', async () => {
   const renderer = await mount('calendars');
   try {
-    assert.equal(renderer.root.findAllByType(Calendars).length, 0);
-    assert.equal(renderer.root.findByProps({ 'aria-label': 'Lead calendar availability' }).type, 'section');
-    assert.equal(renderer.root.findByProps({ href: '/crm-staging?view=calendars' }).type, 'a');
-    assert.ok(requests.every(({ url }) => !url.includes('/calendars')));
+    assert.equal(renderer.root.findByType(Calendars).props.live, true);
+    assert.equal(renderer.root.findAllByProps({ href: '/crm-staging?view=calendars' }).length, 0);
+    assert.ok(requests.every(({ url }) => !url.includes('preview=1')));
   } finally { await perform(() => renderer.unmount()); }
 });
 test('staging keeps its own transport and data mode after presentation is separated', async () => {

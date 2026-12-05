@@ -12,7 +12,7 @@ import {
   calendarPayload, calendarDraftKey, readCalendarDraft, type CalendarForm,
 } from "../../lib/crm/calendar-form";
 
-type Props = { locationId: string; onOpenThread: (id: string) => void };
+type Props = { locationId: string; onOpenThread: (id: string) => void; live?: boolean };
 type Screen = "directory" | "editor";
 const initials = (name: string) => name.trim().split(/\s+/).map(part => part[0] ?? "").join("").slice(0, 2).toUpperCase();
 const dateTime = (value: string, timezone: string) => new Intl.DateTimeFormat(undefined, { timeZone: timezone || undefined, weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(value));
@@ -22,7 +22,12 @@ function apiMessage(body: unknown, fallback: string) {
   return fallback;
 }
 
-export default function CRMLeadCalendars({ locationId, onOpenThread }: Props) {
+export default function CRMLeadCalendars({ locationId, onOpenThread, live = false }: Props) {
+  const calendarUrl = (location: string) => {
+    const params = new URLSearchParams({ location_id: location });
+    if (!live) params.set('preview', '1');
+    return `/api/crm/calendars?${params}`;
+  };
   const [snapshot, setSnapshot] = useState<CalendarSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
@@ -46,7 +51,8 @@ export default function CRMLeadCalendars({ locationId, onOpenThread }: Props) {
     const version = ++loadVersion.current;
     setLoading(true); setLoadError("");
     try {
-      const params = new URLSearchParams({ preview: "1", location_id: locationId });
+      const params = new URLSearchParams({ location_id: locationId });
+      if (!live) params.set("preview", "1");
       const response = await fetch(`/api/crm/calendars?${params}`, { credentials: "include", cache: "no-store" });
       const body = await response.json().catch(() => null);
       if (!response.ok) throw new Error(apiMessage(body, `Calendar service unavailable (${response.status}).`));
@@ -55,7 +61,7 @@ export default function CRMLeadCalendars({ locationId, onOpenThread }: Props) {
     } catch (cause) {
       if (version === loadVersion.current) setLoadError(cause instanceof Error ? cause.message : "Could not load calendars. Retry the request.");
     } finally { if (version === loadVersion.current) setLoading(false); }
-  }, [locationId]);
+  }, [locationId, live]);
   useEffect(() => {
     setSnapshot(null); setDraft(null); setScreen("directory"); setError(""); setBusy(false);
     void load();
@@ -111,7 +117,7 @@ export default function CRMLeadCalendars({ locationId, onOpenThread }: Props) {
     const version = loadVersion.current;
     setBusy(true); setError("");
     try {
-      const response = await fetch(`/api/crm/calendars?preview=1&location_id=${encodeURIComponent(locationId)}`, {
+      const response = await fetch(calendarUrl(locationId), {
         method: "POST", credentials: "include", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ command: { kind: "save", calendar } })
       });
@@ -132,7 +138,7 @@ export default function CRMLeadCalendars({ locationId, onOpenThread }: Props) {
     const version = loadVersion.current;
     setBusy(true); setError("");
     try {
-      const response = await fetch(`/api/crm/calendars?preview=1&location_id=${encodeURIComponent(locationId)}`, {
+      const response = await fetch(calendarUrl(locationId), {
         method: "POST", credentials: "include", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ command: { kind, id: appointment.id, status } })
       });
@@ -203,7 +209,7 @@ export default function CRMLeadCalendars({ locationId, onOpenThread }: Props) {
       </div>
       {error && <div className="clc-alert" role="alert">{error}<button className="clc-link-button" onClick={() => setError("")}>Dismiss</button></div>}
       <section className="crm-card clc-section">
-        {upcoming.length ? <div className="clc-appointments">{upcoming.map(appointment => <div key={appointment.id}><AppointmentRow appointment={appointment} timezone={snapshot?.timezone ?? ""} manageable={!!snapshot} busy={busy} onThread={() => appointment.thread_id && onOpenThread(appointment.thread_id)} onAction={(kind, status) => void updateAppointment(appointment, kind, status)} />{snapshot && <CRMAppointmentReschedule appointment={appointment} snapshot={snapshot} locationId={locationId} onSaved={setSnapshot}/>}</div>)}</div>
+        {upcoming.length ? <div className="clc-appointments">{upcoming.map(appointment => <div key={appointment.id}><AppointmentRow appointment={appointment} timezone={snapshot?.timezone ?? ""} manageable={!!snapshot} busy={busy} onThread={() => appointment.thread_id && onOpenThread(appointment.thread_id)} onAction={(kind, status) => void updateAppointment(appointment, kind, status)} />{snapshot && <CRMAppointmentReschedule appointment={appointment} snapshot={snapshot} locationId={locationId} live={live} onSaved={setSnapshot}/>}</div>)}</div>
           : <div className="clc-empty"><strong>No appointments in this view</strong><p>New public lead bookings will appear here when the calendar service is connected.</p></div>}
       </section>
     </> : draft && snapshot && <CRMCalendarEditor key={editorSession}
