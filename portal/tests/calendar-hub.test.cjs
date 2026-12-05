@@ -1,6 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const path = require('node:path');
 const ts = require('typescript');
 require.extensions['.ts'] = (module, file) => module._compile(ts.transpileModule(fs.readFileSync(file, 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
@@ -50,13 +51,25 @@ test('staff calendar adapter calls Supabase and public booking fails closed with
 
   const preview = calendarHandlers(async () => ({ ...ctx, preview: true }));
   const staged = await preview.GET(new Request(`http://fixture/api/crm/calendars?location_id=${L}`));
-  assert.match((await staged.json()).error, /isolated development staging/);
+  const stagedBody = await staged.json();
+  assert.match(stagedBody.error, /Online booking is not open yet/);
+  assert.doesNotMatch(stagedBody.error, /staging/i);
 
   const pub = await publicCalendar(new Request('http://fixture/api/crm/lead-booking?slug=front-desk&date=2030-01-02'));
   assert.equal(pub.status, 503);
   const pubBody = await pub.json();
-  assert.match(pubBody.error, /temporarily unavailable/);
+  assert.match(pubBody.error, /Online booking is not open yet/);
+  assert.doesNotMatch(pubBody.error, /staging/i);
   assert.equal(JSON.stringify(pubBody).includes('SUPABASE'), false);
+
+  ctx.client.rpc = async () => ({ data: null, error: { message: 'ERROR: duplicate key value violates unique constraint "crm_lead_calendars_pkey"\nDETAIL: Key (id) already exists.' } });
+  const raw = await handlers.POST(new Request(`http://fixture/api/crm/calendars?location_id=${L}`, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ command: { kind: 'save', calendar: { name: 'Front desk', active: false } } }),
+  }));
+  const rawBody = await raw.json();
+  assert.equal(rawBody.error, 'Calendar request failed. Please retry.');
+  assert.doesNotMatch(rawBody.error, /duplicate key|DETAIL|crm_lead_calendars/);
 });
 
 test('legacy calendar redirects keep query strings and do not widen coach or camp routes', () => {
@@ -106,6 +119,68 @@ test('a booking shows one contact and an attendee line only when the names diffe
   assert.equal(bookingOutcomeRoute({ leadAppointmentId: 'appt' }), 'crm_calendar_outcome');
   assert.equal(bookingOutcomeRoute({ leadAppointmentId: null }), 'record_booking_attendance');
   assert.equal(bookingOutcomeRoute({}), 'record_booking_attendance');
+});
+
+test('the Calendars tab renders inside the CRM wrapper without a second page shell', () => {
+  const React = require('react');
+  const { renderToStaticMarkup } = require('react-dom/server');
+  const root = path.resolve(__dirname, '..');
+  function load(file, mocks) {
+    const filename = path.join(root, file);
+    const source = ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true },
+    }).outputText;
+    const mod = { exports: {} };
+    function scopedRequire(id) {
+      if (Object.hasOwn(mocks, id)) return mocks[id];
+      if (id.endsWith('.css')) return {};
+      if (id.startsWith('@/') || id.startsWith('.')) {
+        const target = id.startsWith('@/') ? path.join(root, id.slice(2)) : path.resolve(path.dirname(filename), id);
+        const found = [target, `${target}.ts`, `${target}.tsx`].find(candidate => fs.existsSync(candidate) && fs.statSync(candidate).isFile());
+        if (found) return load(path.relative(root, found), mocks);
+      }
+      return require(id);
+    }
+    new Function('require', 'exports', 'module', source)(scopedRequire, mod.exports, mod);
+    return mod.exports;
+  }
+  const navigation = search => ({
+    usePathname: () => '/owner/calendar',
+    useRouter: () => ({ push() {}, refresh() {} }),
+    useSearchParams: () => new URLSearchParams(search),
+  });
+  const labels = { presetName: 'Standard', staff: 'Staff', room: 'Room', rooms: 'Rooms', consultation: 'Visit', followUpsDue: 'Follow-ups' };
+  const props = {
+    roleBase: '/owner', tenantId: '10000000-0000-0000-0000-000000000001', labels,
+    memberBookingPath: '/book/example', followUpsAllowed: true, initialBookings: [],
+  };
+  const mocks = search => ({
+    'next/navigation': navigation(search),
+    'next/link': { __esModule: true, default: ({ href, children, ...rest }) => React.createElement('a', { href, ...rest }, children) },
+    '@/app/owner/schedule/ScheduleContent': { ScheduleContent: () => React.createElement('div', null, 'Schedule grid') },
+    '@/app/owner/schedule/actions': { getSchedulingOptions: async () => ({ locations: [] }) },
+    '@/components/crm/CRMLeadCalendars': { __esModule: true, default: () => React.createElement('section', { className: 'clc' }, 'Lead calendars') },
+    './UpcomingPanel': { UpcomingPanel: () => React.createElement('div', null, 'Upcoming list') },
+  });
+  const calendars = renderToStaticMarkup(React.createElement(load('components/calendar/CalendarHub.tsx', mocks('view=calendars&location=20000000-0000-0000-0000-000000000001')).CalendarHub, props));
+  const open = calendars.indexOf('class="clubhouse-crm crm-integrated calendar-hub-calendars"');
+  const lead = calendars.indexOf('class="clc"');
+  assert.ok(open !== -1 && lead > open, calendars);
+  assert.equal(calendars.slice(open, lead).includes('crm-shell'), false);
+  assert.doesNotMatch(calendars, /crm-nav|crm-top|crm-brand/);
+  const schedule = renderToStaticMarkup(React.createElement(load('components/calendar/CalendarHub.tsx', mocks('view=calendar')).CalendarHub, props));
+  assert.equal(schedule.includes('clubhouse-crm'), false);
+  assert.match(schedule, /Schedule grid/);
+  const source = fs.readFileSync(path.join(root, 'components/calendar/CalendarHub.tsx'), 'utf8');
+  const crm = fs.readFileSync(path.join(root, 'components/crm/crm.css'), 'utf8');
+  const experience = fs.readFileSync(path.join(root, 'components/crm/experience.css'), 'utf8');
+  assert.match(source, /import '@\/components\/crm\/crm\.css'/);
+  assert.match(source, /import '@\/components\/crm\/experience\.css'/);
+  assert.match(crm, /\.crm-btn \{/);
+  assert.match(crm, /\.crm-error \{/);
+  assert.match(crm, /\.crm-eyebrow \{/);
+  assert.match(experience, /\.clubhouse-crm\.crm-integrated\.calendar-hub-calendars \{[^}]*min-height:0;background:transparent/);
+  assert.match(experience, /\.crm-integrated :is\(\.crm-field,\.crm-row,\.crm-btn/);
 });
 
 test('label presets stay neutral unless the tenant is Infinite Hitting', () => {

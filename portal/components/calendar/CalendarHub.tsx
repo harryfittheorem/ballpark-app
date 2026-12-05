@@ -10,6 +10,8 @@ import { ScheduleContent } from '@/app/owner/schedule/ScheduleContent';
 import { getSchedulingOptions } from '@/app/owner/schedule/actions';
 import CRMLeadCalendars from '@/components/crm/CRMLeadCalendars';
 import { UpcomingPanel, type UpcomingList } from './UpcomingPanel';
+import '@/components/crm/crm.css';
+import '@/components/crm/experience.css';
 
 const VIEWS = [
   { id: 'calendar', label: 'Calendar' },
@@ -163,7 +165,7 @@ export function CalendarHub({
       )}
 
       {view === 'calendars' && (
-        <div>
+        <div className="clubhouse-crm crm-integrated calendar-hub-calendars">
           <section style={{ marginBottom: 20 }}>
             <h2>Member booking page</h2>
             {memberBookingPath ? <p><a href={memberBookingPath}>{memberBookingPath}</a></p> : <p>No public member link is configured for this account.</p>}

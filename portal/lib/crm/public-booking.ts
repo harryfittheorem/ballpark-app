@@ -176,7 +176,7 @@ function assertAttendee(copy: PublicBookingCopy, athlete: string, age: string) {
  */
 export async function livePublicBooking(request: Request, client: PublicBookingClient, env: NodeJS.ProcessEnv = process.env) {
   try {
-    if (!publicBookingEnabled(env)) throw new BookingClosedError("Booking is temporarily unavailable.");
+    if (!publicBookingEnabled(env)) throw new BookingClosedError("Online booking is not open yet.");
     const signingKey = bookingSigningKey(env);
     throttlePublicBooking(request);
     if (request.method === "GET") {

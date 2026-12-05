@@ -6,6 +6,11 @@
  --crm-gold:var(--cx-green);--crm-muted:var(--cx-muted);--crm-cream:var(--cx-ink);
  background:var(--cx-paper);color:var(--cx-ink);font-family:var(--font-body);min-height:100dvh;
 }
+/* Front Desk Calendar hub already supplies the page. Keep the CRM controls,
+   and do not add a second full-height background or shell. */
+.clubhouse-crm.crm-integrated.calendar-hub-calendars {
+  min-height:0;background:transparent;color:var(--ui-text);font-family:inherit;
+}
 .crm-integrated *{box-sizing:border-box}
 .crm-integrated button,.crm-integrated input,.crm-integrated textarea,.crm-integrated select{font:inherit}
 .crm-integrated button{cursor:pointer}

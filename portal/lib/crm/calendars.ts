@@ -6,7 +6,7 @@ import { BookingClosedError, bookingSigningKey, livePublicBooking, publicBooking
 
 const noStore = { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' };
 function enabled() {
-  if (!previewReady()) throw new Error('Lead calendars are available only in isolated development staging.');
+  if (!previewReady()) throw new Error('Online booking is not open yet.');
 }
 function setupError(error: { code?: string; message?: string } | null): Error | null {
   if (!error) return null;
@@ -17,13 +17,25 @@ function setupError(error: { code?: string; message?: string } | null): Error | 
   }
   return new Error(message || 'Calendar request failed');
 }
+function plainCalendarMessage(raw: string): string {
+  const extracted = raw.includes('ERROR:') ? raw.split('ERROR:')[1].split('\n')[0].trim()
+    : raw.startsWith('Command failed:') ? 'Calendar storage is unavailable. Please retry.' : raw.trim();
+  if (/not set up yet/i.test(extracted)) return 'Lead calendars are not set up yet.';
+  if (/online booking is not open yet/i.test(extracted)) return 'Online booking is not open yet.';
+  if (/location not authorized|permission denied/i.test(extracted)) return 'You do not have access to calendars at this location.';
+  if (/manager permission/i.test(extracted)) return 'You do not have permission to change calendars at this location.';
+  if (/sqlstate|syntax error|relation |column |null value|duplicate key|pgrst|violates|schema cache|could not find the function/i.test(extracted)
+    || extracted.includes('\n') || extracted.length > 180) {
+    return 'Calendar request failed. Please retry.';
+  }
+  return extracted.slice(0, 240);
+}
 function errorResponse(error: unknown) {
   const raw = error instanceof Error ? error.message : 'Calendar request failed';
-  const message = raw.includes('ERROR:') ? raw.split('ERROR:')[1].split('\n')[0].trim()
-    : raw.startsWith('Command failed:') ? 'Calendar storage is unavailable. Please retry.' : raw;
+  const message = plainCalendarMessage(raw);
   // Do not expose SQL text, tokens, request bodies or internal PostgreSQL detail.
-  return Response.json({ error: message.slice(0, 240) }, {
-    status: /authorized|permission|sign-in/i.test(message) ? 403 : 409, headers: noStore,
+  return Response.json({ error: message }, {
+    status: /authorized|permission|sign-in|do not have access/i.test(message) ? 403 : 409, headers: noStore,
   });
 }
 async function body(request: Request) {
@@ -126,7 +138,7 @@ export async function publicCalendar(request: Request) {
     if (previewReady()) return await publicCalendarRehearsal(request);
     // Fail closed before constructing a service client, so a missing flag or
     // signing key never requires live credentials.
-    if (!publicBookingEnabled()) throw new BookingClosedError('Booking is temporarily unavailable.');
+    if (!publicBookingEnabled()) throw new BookingClosedError('Online booking is not open yet.');
     bookingSigningKey();
     const { createServiceClient } = await import('../supabase/serviceClient');
     const supabase = createServiceClient();
