@@ -100,6 +100,41 @@
  .clc-appointment { grid-template-columns:1fr 1fr; }
  .clc-appointment-actions { grid-column:1/-1; justify-content:flex-start; }
 }
+/* Front Desk hub: one toolbar, one table, settings in a drawer. */
+.calendar-hub-calendars { display: grid; gap: 16px; align-content: start; }
+.clubhouse-crm.crm-integrated.calendar-hub-calendars .ui-card {
+  min-width: 0; max-width: 100%;
+  background: var(--ui-wash), var(--ui-glass);
+  border-color: var(--ui-line-gold);
+  box-shadow: var(--ui-shadow-glass);
+  color: var(--ui-text);
+}
+.cal-hub-toolbar { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 16px; min-width: 0; }
+.cal-hub-toolbar-location { flex: 1 1 200px; max-width: 280px; min-width: min(100%, 180px); }
+.cal-hub-toolbar-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; margin-left: auto; }
+.clc--hub { min-width: 0; max-width: 100%; display: grid; gap: 16px; }
+.clc--hub .clc-table-wrap { display: block; width: 100%; max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; }
+.clc--hub .clc-table--simple { min-width: 640px; }
+.clc--hub .clc-name { min-width: 0; }
+.clc--hub .cal-hub-empty { display: grid; justify-items: center; gap: 12px; }
+.clc--hub .cal-hub-empty p { margin: 0; }
+.clc--hub .cal-hub-search { max-width: 320px; }
+.clc--hub .cal-service { display: grid; grid-template-columns: 1fr; gap: 12px; align-items: start; margin: 0; }
+.clc--hub .cal-service .ui-btn { justify-self: start; }
+.clc--hub .clc-summary-mark { border-color: var(--ui-line-gold); background: linear-gradient(140deg, rgb(var(--ui-gold-deep-rgb) / 0.28), rgb(var(--ui-gold-deep-rgb) / 0.05)); color: var(--ui-accent); }
+.cal-hub-search { position: relative; display: block; }
+.clc--hub .cal-hub-search svg { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--ui-text-3); pointer-events: none; }
+.cal-hub-search .ui-input { padding-left: 36px; }
+.cal-type-pick { display: grid; gap: 12px; justify-items: start; min-width: 0; }
+.cal-type-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; width: 100%; }
+.cal-type-card { display: grid; width: 100%; justify-items: start; gap: 8px; text-align: left; color: var(--ui-text); font: inherit; cursor: pointer; }
+.cal-type-card strong { font-size: 15px; }
+.cal-type-card span:last-child { color: var(--ui-text-2); font-size: 13px; line-height: 1.45; }
+.cal-settings { display: grid; gap: 18px; }
+.cal-settings .ui-helper { margin-top: 8px; }
+.cal-menu-pop { position: fixed; z-index: 90; display: grid; min-width: 188px; padding: 6px; border: 1px solid var(--ui-line-gold); border-radius: 12px; background: var(--ui-solid); box-shadow: var(--ui-shadow-pop); }
+.cal-menu-pop button, .cal-menu-pop a { display: flex; align-items: center; min-height: 36px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; color: var(--ui-text); font-size: 13px; text-align: left; text-decoration: none; }
+.cal-menu-pop button:hover, .cal-menu-pop a:hover { background: var(--ui-raised); color: var(--ui-accent); }
 @media(max-width:620px) {
  .clc-head { align-items:flex-start; flex-direction:column; }
  .clc-head .clc-actions { width:100%; }

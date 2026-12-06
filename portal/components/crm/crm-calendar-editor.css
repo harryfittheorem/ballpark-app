@@ -163,6 +163,23 @@
   .ccp-exception-summary > .ccp-inline { grid-column: 2; grid-row: 1; }
   .ccp-success { margin: 24px auto; padding: 22px 16px; }
 }
+/* Inside the Front Desk hub the editor is a section, not a second page. */
+.ccp.ccp--hub { min-height: 0; max-width: 100%; padding: 0; background: transparent; }
+.ccp.ccp--hub .ccp-shell { max-width: 100%; }
+.ccp.ccp--hub .ccp-shell-head { flex-wrap: wrap; align-items: flex-start; padding-top: 0; }
+.ccp.ccp--hub .ccp-shell-head > div { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
+.ccp.ccp--hub .st-section-title { margin-top: 2px; }
+.ccp.ccp--hub .ccp-layout { grid-template-columns: minmax(0, 1fr); }
+.ccp.ccp--hub .ccp-sidebar { grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+.ccp.ccp--hub .ccp-main-card,
+.ccp.ccp--hub .ccp-form-grid,
+.ccp.ccp--hub .ccp-review-grid,
+.ccp.ccp--hub .ccp-steps { min-width: 0; }
+.ccp.ccp--hub .ccp-rule-grid { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+.ccp.ccp--hub .ccp-link-box,
+.ccp.ccp--hub .ccp-inline,
+.ccp.ccp--hub .ccp-form-footer,
+.ccp.ccp--hub .ccp-footer-right { flex-wrap: wrap; }
 @media (prefers-reduced-motion: reduce) {
   .ccp *, .ccp *::before, .ccp *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
