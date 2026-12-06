@@ -45,6 +45,8 @@
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { buildEmailSender, sendResendEmail as sendBrandedEmail } from '../_shared/email.ts';
+import { billingWebhook } from '../_shared/billing-reconciliation.ts';
+import { provider } from '../_shared/billing-safety.ts';
 
 const REPLAY_TOLERANCE_SECONDS = 300;
 
@@ -522,6 +524,17 @@ Deno.serve(async (req) => {
   const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
   const supabase = createClient(supabaseUrl, serviceKey);
 
+  if (Deno.env.get('BILLING_SAFETY_ENABLED') === 'true') {
+    try {
+      const key = Deno.env.get('STRIPE_SECRET_KEY');
+      if (!key) throw new Error('Billing provider not configured');
+      if (await billingWebhook(supabase, provider(key), event)) return json({ ok: true });
+    } catch {
+      // Retry delivery; never acknowledge an unpersisted adjustment/collection.
+      return json({ error: { code: 'billing_reconciliation_required', message: 'Billing event was not safely reconciled' } }, 503);
+    }
+  }
+
   console.log(`[stripe-webhook] event=${event.type}`);
 
   // ── account.updated ───────────────────────────────────────────────────────
@@ -799,7 +812,7 @@ Deno.serve(async (req) => {
       .eq('id', membershipId)
       .maybeSingle();
 
-    if (memForVerify && eventAccount) {
+    if (memForVerify && eventAccount && Deno.env.get('BILLING_SAFETY_ENABLED') !== 'true') {
       const famVerify = memForVerify.families as unknown as { primary_location_id: string };
       const { data: locVerify } = await supabase
         .from('locations')
@@ -903,7 +916,7 @@ Deno.serve(async (req) => {
     }
 
     // Verify the event's connected account matches the membership's location's Stripe account.
-    if (eventAccount) {
+    if (eventAccount && Deno.env.get('BILLING_SAFETY_ENABLED') !== 'true') {
       const famSucc = mem.families as unknown as { primary_location_id: string };
       const { data: locSucc } = await supabase
         .from('locations')
@@ -928,7 +941,9 @@ Deno.serve(async (req) => {
 
     // If a paid row already exists, skip the INSERT but still run full recovery —
     // the original delivery may have inserted the row then died before completing DB/Stripe updates.
-    if (!existingPaid) {
+    // Safety-enabled reconciliation above is the sole cash-ledger writer.
+    // The legacy path must never create a second invoice-only receipt.
+    if (!existingPaid && Deno.env.get('BILLING_SAFETY_ENABLED') !== 'true') {
       const { error: insertErr } = await supabase
         .from('payment_events')
         .insert({
@@ -990,7 +1005,7 @@ Deno.serve(async (req) => {
           await stripeRemovePause(
             mem.stripe_subscription_id as string,
             stripeKey,
-            (locSucc2?.stripe_account_id as string | null) ?? undefined,
+            Deno.env.get('BILLING_SAFETY_ENABLED') === 'true' ? eventAccount! : (locSucc2?.stripe_account_id as string | null) ?? undefined,
           );
           console.log(`[stripe-webhook] invoice.payment_succeeded: removed Stripe pause for membership=${mem.id}`);
         }
@@ -1017,7 +1032,8 @@ Deno.serve(async (req) => {
     await supabase
       .from('memberships')
       .update(recoveryUpdate)
-      .eq('id', mem.id);
+      .eq('id', mem.id)
+      .in('status', wasPaymentPaused ? ['active','payment_overdue','paused'] : ['active','payment_overdue']);
 
     // ── One-time billing date revert (Task #553) ────────────────────────────
     // If a staff member made a one-time billing date shift (change_type='one_time'),
@@ -1047,7 +1063,8 @@ Deno.serve(async (req) => {
         // stripe_subscription_id is now on mem directly (no second fetch needed)
         const subId = mem.stripe_subscription_id as string | null;
 
-        if (stripeKey && locRevert?.stripe_account_id && subId) {
+        const revertAccount = Deno.env.get('BILLING_SAFETY_ENABLED') === 'true' ? eventAccount : locRevert?.stripe_account_id;
+        if (stripeKey && revertAccount && subId) {
           const oldDay = pendingChange.old_anchor_day as number;
           const now = new Date();
           const revertDate = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), oldDay));
@@ -1071,7 +1088,7 @@ Deno.serve(async (req) => {
                 Authorization: `Bearer ${stripeKey}`,
                 'Content-Type': 'application/x-www-form-urlencoded',
                 'Stripe-Version': '2024-06-20',
-                'Stripe-Account': locRevert.stripe_account_id as string,
+                'Stripe-Account': revertAccount as string,
               },
               body: enc('trial_end', revertTs),
             },
@@ -1199,7 +1216,7 @@ Deno.serve(async (req) => {
     }
 
     // Verify the event's connected account matches the membership's location's Stripe account.
-    if (eventAccount) {
+    if (eventAccount && Deno.env.get('BILLING_SAFETY_ENABLED') !== 'true') {
       const famFail = mem.families as unknown as { primary_location_id: string };
       const { data: locFail } = await supabase
         .from('locations')
@@ -1374,7 +1391,7 @@ Deno.serve(async (req) => {
     }
 
     // Verify the event's connected account matches the membership's location's Stripe account.
-    if (eventAccount) {
+    if (eventAccount && Deno.env.get('BILLING_SAFETY_ENABLED') !== 'true') {
       const famDel = mem.families as unknown as { primary_location_id: string };
       const { data: locDel } = await supabase
         .from('locations')

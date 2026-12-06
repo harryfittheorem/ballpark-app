@@ -140,6 +140,10 @@ function load(relative) {
     if (name === '@/lib/supabase') return { supabase: callerClient() };
     if (name === '@/lib/email') return { buildEmailSender: () => ({}), sendResendEmail: async args => { calls.emails.push(args); return { ok: true }; } };
     if (name.startsWith('@/')) return load(`portal/${name.slice(2)}.ts`);
+    if (name.startsWith('.')) {
+      const resolved = path.resolve(path.dirname(file), name.endsWith('.ts') ? name : `${name}.ts`);
+      return load(path.relative(path.resolve(__dirname, '..'), resolved));
+    }
     return require(name);
   };
   const compiled = ts.transpileModule(fs.readFileSync(file, 'utf8'), {

@@ -1,6 +1,8 @@
 # Stripe Payment System — Architecture & Validation Report
 
-**Status:** Production-ready (see [Production Readiness](#4-production-readiness))
+**Status:** Historical test evidence only — NOT a current production-readiness certification.
+**Current release gate:** [Billing release evidence](billing-release-evidence.md). Concurrency, merchant ownership,
+refunds and reconciliation require the new approval-gated safety path and fresh environment acceptance.
 **Scope:** Consolidates Task #572 (one-time / split / scheduled charges, onboarding, initial-payment reporting) and Task #573 (recurring subscription/EFT billing, renewals, retries, webhooks, cancellation, MRR).
 **Validated against:** Frisco Academy, `acct_1TqDTKJ6oe1KFrG9` (Stripe Connect, test mode).
 **Last updated:** 2026-07-10

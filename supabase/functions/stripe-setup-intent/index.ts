@@ -28,6 +28,7 @@
 // =============================================================================
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import { familyMerchant, provider, ready } from '../_shared/billing-safety.ts';
 
 const STRIPE_API_VERSION = '2024-06-20';
 
@@ -182,14 +183,25 @@ async function handleRequest(req: Request): Promise<Response> {
     return json({ error: { code: 'family_not_found', message: 'Family record not found' } }, 404);
   }
 
+  if (Deno.env.get('BILLING_SAFETY_ENABLED') === 'true') {
+    const a = await familyMerchant(supabase, family.id);
+    await ready(provider(stripeKey), a.stripe_account_id);
+    const ephemeral = await stripePost('ephemeral_keys', stripeKey, { customer: a.stripe_customer_id }, a.stripe_account_id);
+    const setup = await stripePost('setup_intents', stripeKey, {
+      customer: a.stripe_customer_id, payment_method_types: ['card'], usage: 'off_session',
+      metadata: { family_id: family.id, tenant_id: a.tenant_id },
+    }, a.stripe_account_id);
+    return json({ setup_intent_client_secret: setup.client_secret, customer_id: a.stripe_customer_id,
+      ephemeral_key_secret: ephemeral.secret, stripe_account_id: a.stripe_account_id });
+  }
+
   const { data: location } = await supabase
     .from('locations')
     .select('id, stripe_account_id, stripe_onboarding_status')
     .eq('id', family.primary_location_id)
     .single();
 
-  // Use connected account when fully onboarded; fall back to platform account
-  // for dev/test environments where Stripe Connect hasn't been configured.
+  // No environment may silently store a membership card on the platform.
   const useConnected = !!(
     location?.stripe_account_id &&
     location?.stripe_onboarding_status === 'connected'
@@ -197,6 +209,7 @@ async function handleRequest(req: Request): Promise<Response> {
   const connectedAccountId: string | undefined = useConnected
     ? (location!.stripe_account_id as string)
     : undefined;
+  if (!connectedAccountId) return json({ error: { code: 'merchant_unavailable', message: 'Location merchant is unavailable. No card was saved.' } }, 409);
 
   // Pick the right stored customer ID column
   const familyAny = family as unknown as Record<string, unknown>;

@@ -13,6 +13,7 @@
 // =============================================================================
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import { agreement } from '../_shared/billing-safety.ts';
 
 const STRIPE_API_VERSION = '2024-06-20';
 
@@ -104,9 +105,12 @@ Deno.serve(async (req) => {
     return json({ error: { code: 'unauthorized', message: 'Invalid token' } }, 401);
   }
 
-  const userRole = (user.app_metadata?.app_role as string | undefined)
-    ?? (user.user_metadata?.app_role as string | undefined)
-    ?? '';
+  let claims: Record<string, unknown> = {};
+  try {
+    const b64 = callerToken.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+    claims = JSON.parse(atob(b64.padEnd(Math.ceil(b64.length / 4) * 4, '=')));
+  } catch { /* verified claims required */ }
+  const userRole = claims.app_role;
   if (userRole !== 'admin' && userRole !== 'owner') {
     return json({ error: { code: 'forbidden', message: 'Admin or owner role required' } }, 403);
   }
@@ -180,7 +184,12 @@ Deno.serve(async (req) => {
     .eq('id', fam.primary_location_id)
     .single();
 
-  const connectedAccountId = location?.stripe_account_id as string | null;
+  let connectedAccountId = location?.stripe_account_id as string | null;
+  if (Deno.env.get('BILLING_SAFETY_ENABLED') === 'true') {
+    try { connectedAccountId = (await agreement(supabase, membership_id, callerTenantId)).stripe_account_id; }
+    catch { return json({ error: { code: 'merchant_unverified', message: 'Cancellation needs verified original merchant ownership. No subscription was changed.' } }, 409); }
+  }
+  if (!connectedAccountId) return json({ error: { code: 'merchant_unverified', message: 'Originating merchant required' } }, 409);
 
   try {
     // Cancel at period end (family keeps access until the end of the period paid for)
@@ -213,6 +222,7 @@ Deno.serve(async (req) => {
   } catch (err) {
     const e = err as Error & { code?: string };
     if (e.code === 'resource_missing') {
+      if (Deno.env.get('BILLING_SAFETY_ENABLED') === 'true') return json({ error: { code: 'reconcile_required', message: 'Stripe subscription missing on the bound merchant. Reconcile before changing local status.' } }, 409);
       // Subscription already gone — clean up DB (tenant-scoped)
       await supabase
         .from('memberships')

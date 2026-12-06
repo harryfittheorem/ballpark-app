@@ -45,6 +45,8 @@ function clientErr(status: number, message: string) {
 
 export async function POST(req: NextRequest) {
   const supabase = await createClient();
+  const { data: { user }, error: authError } = await supabase.auth.getUser();
+  if (authError || !user) return clientErr(401, 'Unauthorized');
   const { data: { session } } = await supabase.auth.getSession();
 
   if (!session) return clientErr(401, 'Unauthorized');
@@ -93,7 +95,7 @@ export async function POST(req: NextRequest) {
     // succeed on the connected account regardless of onboarding completion.
     const createRes = await fetch('https://api.stripe.com/v1/accounts', {
       method: 'POST',
-      headers: stripeHeaders,
+      headers: { ...stripeHeaders, 'Idempotency-Key': `location-connect:${tenantId}:${locationId}` },
       body: new URLSearchParams({
         type: 'express',
         'capabilities[card_payments][requested]': 'true',

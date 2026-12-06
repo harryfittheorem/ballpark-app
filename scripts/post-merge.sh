@@ -3,6 +3,12 @@
 # Runs automatically after every task merge. Idempotent + non-interactive.
 set -e
 
+# Merging billing source is not authorization to activate shared infrastructure.
+if [ -f "supabase/release-approvals/billing-safety.pending" ]; then
+  echo "[post-merge] stopped: billing safety activation requires separate approval"
+  exit 0
+fi
+
 # Reconcile the already-running private staging schema before restarting web
 # workflows. Never initialize/reset/reseed staging or use a Supabase target here.
 if [ -f generated-artifacts/crm-staging/ready ] && [ -S /tmp/crm-staging-pg/.s.PGSQL.15439 ]; then

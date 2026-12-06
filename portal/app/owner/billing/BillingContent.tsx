@@ -9,6 +9,7 @@ import { DollarSign, CheckCircle2, Activity, AlertCircle, Download, FileText, Tr
 import type { BillingData, RecentTransaction, MembershipPackage } from '@/lib/supabase/ownerQueries';
 import { exportCsv } from '@/lib/exportCsv';
 import { PlayerLink } from '@/components/owner/PlayerLink';
+import { BillingSafetyPanel } from './BillingSafetyPanel';
 
 type Props = { data: BillingData };
 
@@ -129,6 +130,7 @@ export function BillingContent({ data }: Props) {
       />
 
       <div style={{ padding: 24 }}>
+        <BillingSafetyPanel />
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 16, marginBottom: 24 }}>
           <KPICard label="MRR"                  value={`$${kpis.mrr.toLocaleString()}`}             icon={DollarSign}   color="gold" />
           <KPICard label="Annual Projection"    value={`$${(kpis.mrr * 12).toLocaleString()}`}       icon={TrendingUp}   color="gold" />

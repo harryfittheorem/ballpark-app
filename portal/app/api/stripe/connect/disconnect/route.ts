@@ -1,14 +1,14 @@
 /**
  * POST /api/stripe/connect/disconnect
  *
- * Clears the Stripe connection for a location (for testing / re-onboarding).
- * Does NOT call Stripe's deauthorize endpoint — the operator must do that
- * manually in the Stripe Dashboard if they want to fully revoke access.
+ * Removes a connection only after an atomic dependency check. Never cancels
+ * subscriptions or deauthorizes the merchant at Stripe.
  */
 import { type NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { readAppRole, readTenantId } from '@/lib/auth';
+import { billingSafetyEnabled, rpc, provider } from '@/lib/stripe/billingSafety';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -19,6 +19,8 @@ function err(status: number, message: string) {
 
 export async function POST(req: NextRequest) {
   const supabase = await createClient();
+  const { data: { user }, error: authError } = await supabase.auth.getUser();
+  if (authError || !user) return err(401, 'Unauthorized');
   const { data: { session } } = await supabase.auth.getSession();
 
   if (!session) return err(401, 'Unauthorized');
@@ -36,7 +38,7 @@ export async function POST(req: NextRequest) {
   // Verify the location belongs to the owner's tenant using the user client
   const { data: location, error: locErr } = await supabase
     .from('locations')
-    .select('id, tenant_id')
+    .select('id, tenant_id, stripe_account_id')
     .eq('id', locationId)
     .eq('tenant_id', tenantId)
     .single();
@@ -45,18 +47,30 @@ export async function POST(req: NextRequest) {
 
   // Clear Stripe fields using service-role client
   const svc = createServiceClient();
-  const { error: dbErr } = await svc
-    .from('locations')
-    .update({
-      stripe_account_id: null,
-      stripe_onboarding_status: 'not_connected',
-      stripe_account_name: null,
-      stripe_payout_interval: null,
-      updated_at: new Date().toISOString(),
-    })
-    .eq('id', locationId);
-
-  if (dbErr) return err(500, `Database update failed: ${dbErr.message}`);
-
-  return NextResponse.json({ ok: true });
+  if (!billingSafetyEnabled()) return err(409, 'Disconnect is release-blocked until billing dependencies can be verified. No subscriptions were cancelled.');
+  try {
+    const key = process.env.STRIPE_SECRET_KEY;
+    if (!key) return err(409, 'Cannot verify provider dependencies; disconnect blocked.');
+    if (location.stripe_account_id) {
+      const stripe = provider(key);
+      let after = '';
+      do {
+        const page = await stripe(`subscriptions?status=all&limit=100${after ? `&starting_after=${after}` : ''}`, location.stripe_account_id);
+        if ((page.data ?? []).some((s: { status: string }) => !['canceled','incomplete_expired'].includes(s.status))) {
+          return err(409, 'Disconnect blocked: Stripe still has subscriptions on this merchant. No subscriptions were cancelled.');
+        }
+        if (!page.has_more) break;
+        if (!page.data?.length) return err(409, 'Provider dependency listing incomplete; disconnect blocked.');
+        after = page.data[page.data.length - 1].id;
+      } while (true);
+      for (const status of ['open','draft']) {
+        const invoices = await stripe(`invoices?status=${status}&limit=1`, location.stripe_account_id);
+        if (invoices.data?.length) return err(409, 'Disconnect blocked: unresolved Stripe invoices require finance review.');
+      }
+      const payments = await stripe('payment_intents?limit=1', location.stripe_account_id);
+      if (payments.data?.length) return err(409, 'Disconnect blocked: merchant payment history requires an approved retention and reconciliation plan.');
+    }
+    await rpc(svc, 'billing_disconnect', { p_location: locationId, p_tenant: tenantId });
+    return NextResponse.json({ ok: true });
+  } catch (e) { return err(409, e instanceof Error ? e.message : 'Billing dependencies prevent disconnect'); }
 }

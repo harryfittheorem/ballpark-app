@@ -165,7 +165,7 @@ function FailedPaymentCard({ f, onToast }: { f: FailedPayment; onToast: (msg: st
   const [waived, setWaived] = useState(false);
 
   const handleWaive = async () => {
-    if (!confirm(`Waive the failed $${f.amount} payment for ${f.member}? This marks it as resolved and removes it from the failed list.`)) return;
+    if (!confirm(`Review the failed $${f.amount} payment for ${f.member}? Local waivers are blocked because they do not stop Stripe collection.`)) return;
     setWaiving(true);
     try {
       const res = await fetch('/api/owner/payments/waive', {
@@ -297,7 +297,7 @@ function FailedPaymentCard({ f, onToast }: { f: FailedPayment; onToast: (msg: st
               <OButton variant="secondary" size="sm" icon={Phone} onClick={() => onToast(`Copied ${f.parent}'s phone number`)}>Call</OButton>
               <OButton variant="ghost" size="sm" icon={MessageCircle} onClick={() => onToast(`Opening message thread with ${f.parent}…`)}>Message</OButton>
               <OButton variant="ghost" size="sm" icon={waiving ? undefined : CheckCircle2} onClick={() => void handleWaive()} disabled={waiving}>
-                {waiving ? 'Waiving…' : 'Waive Fee'}
+                {waiving ? 'Checking…' : 'Review resolution'}
               </OButton>
             </div>
           </div>

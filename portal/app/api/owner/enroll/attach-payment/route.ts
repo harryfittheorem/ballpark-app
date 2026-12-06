@@ -40,6 +40,7 @@ import { POST as activateMembership } from '@/app/api/memberships/activate/route
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { readAppRole, readTenantId } from '@/lib/auth';
 import { buildEmailSender, sendResendEmail } from '@/lib/email';
+import { agreement, billingSafetyEnabled, checked, provider, ready, recordCollection } from '@/lib/stripe/billingSafety';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -326,6 +327,14 @@ export async function POST(req: NextRequest) {
     .single();
   const businessName = (tenantRow as { name?: string } | null)?.name ?? 'Your facility';
 
+  let boundMerchant: Awaited<ReturnType<typeof agreement>> | null = null;
+  if (billingSafetyEnabled()) {
+    try {
+      boundMerchant = await agreement(serviceClient, membership_id, tenantId);
+      connectedAccountId = boundMerchant.stripe_account_id;
+      await ready(provider(stripeKey), connectedAccountId);
+    } catch (e) { return err(409, e instanceof Error ? e.message : 'Merchant ownership could not be verified'); }
+  }
   if (!connectedAccountId) {
     return err(422, 'Stripe account not configured for this location. Complete Stripe Connect onboarding before enrolling members.');
   }
@@ -412,12 +421,13 @@ export async function POST(req: NextRequest) {
     custParams.append('metadata[family_id]', family_id);
     custParams.append('metadata[membership_id]', membership_id);
 
-    const savedCustomer = isMobileEnrollment(req) ? familyRow.stripe_connected_customer_id as string | null : null;
+    const savedCustomer = boundMerchant ? boundMerchant.stripe_customer_id
+      : isMobileEnrollment(req) ? familyRow.stripe_connected_customer_id as string | null : null;
     const custRes = savedCustomer ? null : await fetch('https://api.stripe.com/v1/customers', {
       method: 'POST',
       headers: {
         ...stripeHeaders, 'Content-Type': 'application/x-www-form-urlencoded',
-        ...(isMobileEnrollment(req) ? { 'Idempotency-Key': `mobile-enroll-customer-${membership_id}` } : {}),
+        ...(isMobileEnrollment(req) || billingSafetyEnabled() ? { 'Idempotency-Key': `mobile-enroll-customer-${membership_id}` } : {}),
       },
       body: custParams.toString(),
     });
@@ -428,6 +438,13 @@ export async function POST(req: NextRequest) {
       return err(502, msg);
     }
     const customerId = custData.id;
+
+    if (boundMerchant) {
+      try {
+        await checked(serviceClient.from('billing_agreements').update({ stripe_customer_id: customerId })
+          .eq('id', boundMerchant.id).eq('tenant_id', tenantId));
+      } catch { return err(503, 'Could not persist merchant customer. Retry the same enrollment.'); }
+    }
 
     // Attach payment method to customer
     const attachParams = new URLSearchParams({ customer: customerId });
@@ -595,7 +612,9 @@ export async function POST(req: NextRequest) {
     otcCustParams.append('metadata[family_id]', family_id);
     otcCustParams.append('metadata[membership_id]', membership_id);
 
-    const otcCustRes = await fetch('https://api.stripe.com/v1/customers', {
+    const otcCustRes = boundMerchant?.stripe_customer_id
+      ? Response.json({ id: boundMerchant.stripe_customer_id })
+      : await fetch('https://api.stripe.com/v1/customers', {
       method: 'POST',
       headers: {
         ...stripeHeaders, 'Content-Type': 'application/x-www-form-urlencoded',
@@ -607,6 +626,14 @@ export async function POST(req: NextRequest) {
 
     if (otcCustRes.ok && otcCustData.id) {
       otcCustomerId = otcCustData.id;
+      if (boundMerchant) {
+        try {
+          await checked(serviceClient.from('billing_agreements').update({ stripe_customer_id: otcCustomerId })
+            .eq('id', boundMerchant.id).eq('tenant_id', tenantId));
+          const confirmed = await provider(stripeKey)(`payment_intents/${stripe_intent_id}`, connectedAccountId);
+          await recordCollection(serviceClient, provider(stripeKey), { ...boundMerchant, stripe_customer_id: otcCustomerId }, confirmed);
+        } catch { return err(503, 'Payment exists; ledger confirmation needs recovery. Retry this same enrollment, not another payment.'); }
+      }
 
       // Attach the card as default so collect-scheduled-charges can charge off-session.
       // For split payments this is REQUIRED — fail the enrollment if it doesn't work.

@@ -35,6 +35,7 @@
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { buildEmailSender, sendResendEmail as sendBrandedEmail } from '../_shared/email.ts';
+import { provider, runCollection } from '../_shared/billing-safety.ts';
 
 const STRIPE_VERSION = '2024-06-20';
 
@@ -191,6 +192,11 @@ Deno.serve(async (req) => {
   }
 
   const supabase = createClient(supabaseUrl, serviceKey);
+
+  if (Deno.env.get('BILLING_SAFETY_ENABLED') === 'true') {
+    try { return json({ ok: true, ...await runCollection(supabase, provider(stripeKey)) }); }
+    catch { return json({ error: 'Billing claim failed; collection was not started' }, 503); }
+  }
 
   const today = new Date().toISOString().slice(0, 10); // YYYY-MM-DD
   const twoDaysOut = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);

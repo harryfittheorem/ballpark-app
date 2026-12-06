@@ -1,24 +1,9 @@
-import { NextRequest, NextResponse } from 'next/server';
-import { createServiceClient } from '@/lib/supabase/serviceClient';
+import { NextResponse } from 'next/server';
 import { requireOwnerContext } from '@/lib/ownerAccess';
 
-export async function POST(req: NextRequest) {
-  try {
-    const { tenantId, user } = await requireOwnerContext();
-    const { paymentEventId } = await req.json() as { paymentEventId: string };
-    if (!paymentEventId) return NextResponse.json({ error: 'paymentEventId required' }, { status: 400 });
-
-    const supabase = createServiceClient();
-    const { error } = await (supabase as unknown as import('@supabase/supabase-js').SupabaseClient)
-      .from('payment_events')
-      .update({ status: 'waived', waived_at: new Date().toISOString(), waived_by: user.email ?? 'staff' })
-      .eq('id', paymentEventId)
-      .eq('tenant_id', tenantId)
-      .eq('status', 'failed');
-
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-    return NextResponse.json({ ok: true });
-  } catch (err) {
-    return NextResponse.json({ error: err instanceof Error ? err.message : 'Unknown error' }, { status: 500 });
-  }
+export async function POST() {
+  await requireOwnerContext();
+  return NextResponse.json({
+    error: 'Waiving a failed attempt does not stop Stripe collection. Invoice void, write-off, credit and refund have different financial effects. No waiver policy is approved; finance review is required. Nothing was changed or cancelled.',
+  }, { status: 409 });
 }

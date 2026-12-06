@@ -32,6 +32,7 @@
 // =============================================================================
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import { familyMerchant } from '../_shared/billing-safety.ts';
 
 const STRIPE_API_VERSION = '2024-06-20';
 
@@ -185,6 +186,7 @@ async function handleRequest(req: Request): Promise<Response> {
     console.error('[save-payment-method] family lookup failed:', famErr?.message, 'user_id:', user.id);
     return json({ error: { code: 'family_not_found', message: 'Family record not found' } }, 404);
   }
+  const merchant = Deno.env.get('BILLING_SAFETY_ENABLED') === 'true' ? await familyMerchant(supabase, family.id) : null;
 
   // Load location to determine connected vs platform account
   const { data: location } = await supabase
@@ -197,14 +199,15 @@ async function handleRequest(req: Request): Promise<Response> {
     location?.stripe_account_id &&
     location?.stripe_onboarding_status === 'connected'
   );
-  const connectedAccountId: string | undefined = useConnected
+  const connectedAccountId: string | undefined = merchant?.stripe_account_id ?? (useConnected
     ? (location!.stripe_account_id as string)
-    : undefined;
+    : undefined);
+  if (!connectedAccountId) return json({ error: { code: 'merchant_unavailable', message: 'Originating merchant is required. No card was changed.' } }, 409);
 
   const familyAny = family as unknown as Record<string, unknown>;
-  const customerId = useConnected
+  const customerId = merchant?.stripe_customer_id ?? (useConnected
     ? (familyAny.stripe_connected_customer_id as string | null ?? null)
-    : (familyAny.stripe_customer_id as string | null ?? null);
+    : (familyAny.stripe_customer_id as string | null ?? null));
 
   if (!customerId) {
     return json({ error: { code: 'no_customer', message: 'No Stripe customer on file — complete the card setup first' } }, 422);

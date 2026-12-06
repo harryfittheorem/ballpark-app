@@ -1,0 +1,6 @@
+Billing safety activation is NOT approved.
+
+Keep supabase/operations/billing-safety.sql outside automatic migrations.
+Do not push schemas, deploy functions, change secrets, register schedulers,
+remove this lock, or enable BILLING_SAFETY_ENABLED without separate approval.
+The linked database is shared. See docs/billing-release-evidence.md.

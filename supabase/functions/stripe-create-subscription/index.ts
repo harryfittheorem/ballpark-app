@@ -20,6 +20,7 @@
 // =============================================================================
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import { agreement, ready, provider, durableCreate, type Merchant } from '../_shared/billing-safety.ts';
 
 const STRIPE_API_VERSION = '2024-06-20';
 
@@ -216,6 +217,13 @@ async function handleRequest(req: Request): Promise<Response> {
   // stripe_customer_id which is the platform-account customer for store checkout).
   const fam = mem.families as unknown as { id: string; stripe_connected_customer_id: string | null; primary_location_id: string };
   const kid = mem.kids as unknown as { first_name: string; last_name: string | null };
+  let merchant: Merchant | null = null;
+  if (Deno.env.get('BILLING_SAFETY_ENABLED') === 'true') {
+    merchant = await agreement(supabase, membership_id, callerTenantId);
+    fam.primary_location_id = merchant.location_id;
+    fam.stripe_connected_customer_id = merchant.stripe_customer_id;
+    await ready(provider(stripeKey), merchant.stripe_account_id);
+  }
 
   if (!fam.stripe_connected_customer_id) {
     return json({ error: { code: 'no_payment_method', message: 'Family has no saved payment method on the connected account. Use stripe-setup-intent first.' } }, 422);
@@ -240,7 +248,7 @@ async function handleRequest(req: Request): Promise<Response> {
     return json({ error: { code: 'location_not_connected', message: 'Location Stripe account not fully set up' } }, 422);
   }
 
-  const connectedAccountId = location.stripe_account_id as string;
+  const connectedAccountId = merchant?.stripe_account_id ?? location.stripe_account_id as string;
 
   // ── Verify customer has at least one usable payment method ─────────────────
   // stripe_connected_customer_id is created during setup-intent flow but the
@@ -288,8 +296,9 @@ async function handleRequest(req: Request): Promise<Response> {
           current_period_end: existing.current_period_end,
         });
       }
-      if (mem.staff_enrollment_request_id) existingMobileSubscription = existing;
-    } catch {
+      if (mem.staff_enrollment_request_id || merchant) existingMobileSubscription = existing;
+    } catch (e) {
+      if (merchant) throw e; // missing/unknown does not authorize replacement billing
       // Subscription doesn't exist on Stripe; fall through to create a new one
     }
   }
@@ -405,6 +414,7 @@ async function handleRequest(req: Request): Promise<Response> {
     'metadata[kid_name]': [kid.first_name, kid.last_name].filter(Boolean).join(' '),
     'expand[0]': 'latest_invoice.payment_intent',
   };
+  if (merchant) delete subParams.off_session; // confirmation belongs to the invoice PaymentIntent
   if (mem.staff_enrollment_request_id) {
     subParams['payment_settings[save_default_payment_method]'] = 'on_subscription';
   }
@@ -444,10 +454,13 @@ async function handleRequest(req: Request): Promise<Response> {
       );
     }
   }
-  let subscription = recoveredSubscription ?? await stripePost(
+  let subscription = recoveredSubscription ?? (merchant
+    ? await durableCreate(supabase, provider(stripeKey), merchant, 'subscriptions',
+      Object.fromEntries(new URLSearchParams(encodeFormBody(subParams))))
+    : await stripePost(
     'subscriptions', stripeKey, subParams, connectedAccountId,
-    mem.staff_enrollment_request_id ? `mobile-enroll-subscription-${mem.id}` : undefined,
-  );
+    mem.staff_enrollment_request_id || merchant ? `mobile-enroll-subscription-${mem.id}` : undefined,
+  ));
 
   // ── Confirm the first invoice's PaymentIntent (off-session) ────────────────
   // `payment_behavior: 'default_incomplete'` intentionally does NOT auto-charge —
@@ -547,7 +560,7 @@ async function handleRequest(req: Request): Promise<Response> {
 
   if (updateErr) {
     console.error(`[stripe-create-subscription] DB update failed: ${updateErr.message}`);
-    // Don't fail — subscription was created, just log
+    if (merchant) throw new Error('Subscription exists at the originating merchant; retry the same membership to recover persistence');
   }
 
   console.log(`[stripe-create-subscription] created sub=${subscription.id} membership=${membership_id} tenant=${callerTenantId}`);
