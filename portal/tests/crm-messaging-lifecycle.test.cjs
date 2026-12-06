@@ -153,3 +153,42 @@ test('revoked-grant recovery requires fresh consent to the same mailbox and neve
  assert.equal(after.attempts.find(row=>row.id===attempt.id).status,'unknown');
  await assert.rejects(rpc('email','begin',{key:attempt.id}));
 });
+test('simple enable needs no test or reply, but preserves grants, consent, pause and uncertain-send guards',async()=>{
+ await localSQL(fs.readFileSync('supabase/migrations/20261209000000_crm_simple_channel_onboarding.sql','utf8'));
+ await localSQL(`DELETE FROM crm_messaging_receipts; DELETE FROM crm_messaging_attempts; DELETE FROM crm_messaging_actions;
+  DELETE FROM crm_messaging_test_recipients; DELETE FROM crm_messaging_channels;
+  UPDATE crm_channel_connections SET info=info||'{"generation":"fixture-connection","sms_sender":"+15005550006",
+   "sms_number_sid":"PNaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","sms_callback_url":"https://portal.test/callback","sms_routing_pending":false}'
+   WHERE location_id='${L}';
+  UPDATE crm_google_mailboxes SET epoch='90000000-0000-0000-0000-000000000099',info='{"state":"connected","mailbox":"mailbox@clubhouse.test"}',
+   encrypted_grant='synthetic-encrypted',lease_id=NULL,busy_until=NULL WHERE location_id='${L}'; SELECT true;`);
+ const simple=(channel,args,ctx=actor)=>localSQL(`SELECT crm_messaging_enable('${ctx.tenantId}','${ctx.userId}','${ctx.role}',
+  '${L}','${channel}',${literal(args)});`);
+ for(const channel of ['sms','email']){
+  const args={key:randomUUID(),revision:0,generation:channel==='sms'?'fixture-connection':'90000000-0000-0000-0000-000000000099',
+   sender:channel==='sms'?'+15005550006':'mailbox@clubhouse.test',number_sid:'PN'+'a'.repeat(32),
+   callback_url:'https://portal.test/callback',confirm_enable:true,confirm_live:true,confirm_consent:true,
+   confirm_charges:true,confirm_restrictions:true,confirm_dedicated:true,confirm_sms_callback:true};
+  await assert.rejects(simple(channel,{...args,confirm_enable:false}));
+  await assert.rejects(simple(channel,{...args,confirm_consent:false}));
+  await assert.rejects(simple(channel,{...args,generation:'stale'}));
+  await assert.rejects(simple(channel,args,{...actor,userId:randomUUID()}));
+  assert.deepEqual(await simple(channel,args),{saved:true});
+  assert.deepEqual(await simple(channel,args),{replayed:true});
+  let state=await rpc(channel,'read');
+  assert.equal(state.mode,'live');assert.equal(state.test_passed,false);assert.equal(state.connection_current,true);
+  assert.deepEqual(state.recipients,[]);assert.deepEqual(state.attempts,[]);
+  assert.deepEqual(state.policy,{start_hour:9,end_hour:18,daily_cap:3});
+  await rpc(channel,'pause',{key:randomUUID(),revision:state.revision});
+  state=await rpc(channel,'read');assert.equal(state.mode,'paused');
+  await simple(channel,{...args,key:randomUUID(),revision:state.revision});
+  assert.equal((await rpc(channel,'read')).mode,'live');
+ }
+ await assert.rejects(localSQL(`SET ROLE authenticated; SELECT crm_messaging_onboarding_version();`));
+ await assert.rejects(localSQL(`SET ROLE anon; SELECT crm_messaging_enable('${T}','${actor.userId}','admin','${L}','sms','{}');`));
+ const table=await localSQL(`SELECT to_jsonb(t) FROM crm_threads t WHERE id='70000000-0000-0000-0000-000000000099';`);
+ // Opt-out enforcement remains at the existing dispatch boundary.
+ await localSQL(`UPDATE crm_threads SET data=data||'{"hold":"STOP","consent":false}' WHERE id='${table.id}'; SELECT true;`);
+ const denied=await localSQL(`SELECT to_jsonb(crm_messaging_policy_reason('${L}','sms','${table.id}',${literal(table.phone)}#>>'{}'));`);
+ assert.ok(denied);
+});

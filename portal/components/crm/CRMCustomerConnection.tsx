@@ -15,13 +15,13 @@ const EMPTY_CHECKS: Checks = { ownership: false, routing: false, consent: false,
 function safeReadinessCopy(readiness?: Readiness) {
   if (!readiness || readiness.ready) return [];
   const copy: string[] = [];
-  if (readiness.encryption === false) copy.push("Secure credential storage is not ready.");
-  if (readiness.database === false) copy.push("Facility connection storage is not ready.");
-  if (readiness.oauth === false) copy.push("The account authorization service is not ready.");
+  if (readiness.encryption === false) copy.push("Clubhouse secure connection storage is not ready.");
+  if (readiness.database === false) copy.push("Clubhouse facility connection setup is not ready.");
+  if (readiness.oauth === false) copy.push("Clubhouse account verification is not ready.");
   const knownBlockers: Record<string, string> = {
-    encryption: "Secure credential storage is not ready.",
-    database: "Facility connection storage is not ready.",
-    oauth: "The account authorization service is not ready.",
+    encryption: "Clubhouse secure connection storage is not ready.",
+    database: "Clubhouse facility connection setup is not ready.",
+    oauth: "Clubhouse account verification is not ready.",
   };
   for (const blocker of readiness.blockers || []) {
     const normalized = blocker.toLowerCase().replace(/[^a-z]/g, "");
@@ -181,7 +181,7 @@ export default function CRMCustomerConnection({ locationId, preview, onChanged }
     {preview && <p className="cc-stage-note">Staff-only staging preview. Do not use this setup for customer communications.</p>}
     {(loadError || actionError) && <div className="cc-alert" role="alert"><span>{loadError || actionError}</span>{loadError && <button type="button" onClick={() => void reload()}>Retry</button>}</div>}
     {message && <p className="cc-success" role="status">{message}</p>}
-    {readinessBlocked && <div className="cc-readiness" role="status"><strong>Connection setup is temporarily unavailable</strong><ul>{readinessCopy.map(item => <li key={item}>{item}</li>)}</ul></div>}
+    {readinessBlocked && <div className="cc-readiness" role="status"><strong>Connection setup is temporarily unavailable</strong><ul>{readinessCopy.map(item => <li key={item}>{item}</li>)}</ul><p>These are Clubhouse platform setup checks. Contact Clubhouse support if they persist.</p></div>}
     {connection && <div className="cc-account-row">
       <div><span className="cc-kicker">{connection.state === "disconnected" ? "PREVIOUS TWILIO ACCOUNT" : "TWILIO ACCOUNT"}</span><strong>{connection.account_name || "Saved account"}</strong><small>{connection.sender || connection.account_hint || "Account details available"}</small></div>
       <small className={`cc-checked ${checkedFresh ? "fresh" : "stale"}`}>{checkedFresh ? "Checked" : "Health check missing or stale"}{connection.checked_at ? ` · ${new Date(connection.checked_at).toLocaleString()}` : ""}</small>

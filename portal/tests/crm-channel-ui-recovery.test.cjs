@@ -25,6 +25,73 @@ test('schema failures have a stable release code; ordinary policy conflicts do n
   assert.equal(response.status,expected);assert.equal((await response.json()).code,error.code);
  }
 });
+test('SMS enables with one review and no mandatory test or reply; sender changes invalidate approval',async()=>{
+ let current={...state(),mode:'off',revision:0,sender:null,policy:null,recipients:[],expires_at:null};
+ const calls=[],numbers=[{sid:'PN-one',phone:'+15005550006',sms:true},{sid:'PN-two',phone:'+15005550007',sms:true}];
+ const ui=harness('portal/components/crm/CRMChannelMessaging.tsx',{locationId:L,channel:'sms',connected:true,numbers},async(_url,init={})=>{
+  if(init.method!=='POST')return Response.json(current);
+  const body=JSON.parse(init.body);calls.push(body);
+  assert.equal(body.action,'enable');assert.equal(body.number_sid,'PN-two');
+  assert.equal(body.confirm_consent,true);assert.equal(body.confirm_sms_callback,true);
+  current={...current,mode:'live',revision:1,sender:numbers[1].phone};return Response.json(current);
+ });
+ try{
+  await ui.flush();ui.button('Enable texting').props.onClick();await ui.flush();
+  assert.match(ui.text(),/GoHighLevel/);assert.match(ui.text(),/09:00–18:00/);
+  assert.equal(ui.button('Confirm and enable texting').props.disabled,true);
+  ui.all().find(n=>n.type==='select').props.onChange({target:{value:'PN-one'}});
+  await ui.flush();ui.all().find(n=>n.type==='input'&&n.props.type==='checkbox').props.onChange({target:{checked:true}});
+  await ui.flush();assert.equal(ui.button('Confirm and enable texting').props.disabled,false);
+  ui.all().find(n=>n.type==='select').props.onChange({target:{value:'PN-two'}});
+  await ui.flush();assert.equal(ui.button('Confirm and enable texting').props.disabled,true);
+  ui.all().find(n=>n.type==='input'&&n.props.type==='checkbox').props.onChange({target:{checked:true}});
+  await ui.flush();ui.button('Confirm and enable texting').props.onClick();await ui.flush();
+  assert.deepEqual(calls.map(c=>c.action),['enable']);
+  assert.ok(ui.button('Open Conversations'));assert.ok(ui.button('Pause messaging'));
+ }finally{ui.dispose();}
+});
+test('Gmail enables without a staff-test form, and an unreleased enable path preserves existing controls',async()=>{
+ let current={...state(),mode:'off',revision:0,policy:null,recipients:[],expires_at:null};
+ const calls=[];
+ const ui=harness('portal/components/crm/CRMChannelMessaging.tsx',{locationId:L,channel:'email',connected:true},async(_url,init={})=>{
+  if(init.method!=='POST')return Response.json(current);
+  const body=JSON.parse(init.body);calls.push(body);
+  return Response.json({code:'CHANNEL_RELEASE_REQUIRED',error:'Simplified messaging setup needs a platform update.'},{status:503});
+ });
+ try{
+  await ui.flush();assert.equal(ui.all().filter(n=>n.type==='textarea').length,0);
+  ui.button('Enable email').props.onClick();await ui.flush();
+  ui.all().find(n=>n.type==='input'&&n.props.type==='checkbox').props.onChange({target:{checked:true}});
+  await ui.flush();ui.button('Confirm and enable email').props.onClick();await ui.flush();
+  assert.equal(calls.length,1);assert.equal(calls[0].action,'enable');assert.equal(calls[0].number_sid,undefined);
+  assert.match(ui.text(),/platform update/);assert.ok(ui.button('Refresh'));
+  assert.ok(ui.button('Optional: send yourself a test'));
+ }finally{ui.dispose();}
+});
+test('enable fails closed before provider changes when approval or the database release is missing',async()=>{
+ const file=require.resolve('../lib/supabase/serviceClient.ts'),previous=require.cache[file],fake=new Module(file);
+ const calls=[];
+ fake.loaded=true;fake.exports={createServiceClient:()=>({
+  rpc:async(name)=>{calls.push(name);return name==='crm_messaging_control'
+   ?{data:{mode:'off',revision:0}}:{error:{code:'PGRST202'}};},
+  from:()=>{throw new Error('No storage or provider change may run before release approval');},
+ })};
+ require.cache[file]=fake;
+ const ctx={preview:false,tenantId:L,userId:T,role:'admin',locations:[{id:L}],
+  client:{rpc:async()=>({data:true})}};
+ const api=messagingHandlers(async()=>ctx,async()=>{throw new Error('No provider request expected');});
+ const body={action:'enable',key:require('node:crypto').randomUUID(),revision:0,confirm_enable:true,
+  confirm_live:true,confirm_charges:true,confirm_consent:true,confirm_restrictions:true};
+ const post=args=>api.POST(new Request(`https://portal.test/api/crm/messaging?location_id=${L}&channel=sms`,{
+  method:'POST',headers:{Origin:'https://portal.test','Content-Type':'application/json'},body:JSON.stringify(args)}));
+ try{
+  let response=await post({...body,confirm_consent:false});assert.equal(response.status,409);
+  assert.deepEqual(calls,['crm_messaging_control']);
+  response=await post(body);assert.equal(response.status,503);
+  assert.equal((await response.json()).code,'CHANNEL_RELEASE_REQUIRED');
+  assert.deepEqual(calls,['crm_messaging_control','crm_messaging_control','crm_messaging_onboarding_version']);
+ }finally{if(previous)require.cache[file]=previous;else delete require.cache[file];}
+});
 test('a policy-denied send retains controls and refreshes the revision before pause',async()=>{
  let current=state();const calls=[];
  const ui=harness('portal/components/crm/CRMChannelMessaging.tsx',{locationId:L,channel:'sms',connected:true},async(_url,init={})=>{

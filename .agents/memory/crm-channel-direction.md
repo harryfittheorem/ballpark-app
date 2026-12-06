@@ -70,6 +70,19 @@ For Frisco's staff pilot, the creator explicitly approved the connected
 **How to apply:** Keep testing staff-only with a separately approved dedicated sender and handsets. Account approval alone does not authorize shared production routing.
 
 ## Everyday CRM usability
+Normal channel onboarding should be connect account, select a sender where needed,
+then enable with one clear review. Sending a test and receiving a reply are
+optional diagnostics, not prerequisites for enabling customer messaging.
+
+**Why:** The creator tested as an end user, found the mandatory test workflow too
+complicated, and approved a simpler GoHighLevel-like setup.
+
+**How to apply:** Keep consent, opt-outs, location access, provider restrictions
+and uncertain-send protection at the actual action boundary. Explain SMS routing
+impact before changing it; keep platform key and OAuth registration work out of
+facility onboarding. Shared database releases and real outreach still need their
+own approval.
+
 Normal-location account connection, bounded staff testing, and owner-controlled
 customer activation/pause are approved implementation scope, not staging-only
 features. Actual shared release, key provisioning/recovery, Google registration,

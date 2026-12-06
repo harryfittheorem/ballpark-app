@@ -18,11 +18,11 @@ function safeReadinessCopy(readiness?: Readiness) {
   const copy: string[] = [];
   if (readiness.encryption === false) copy.push("Secure credential storage is not ready.");
   if (readiness.database === false) copy.push("Facility connection storage is not ready.");
-  if (readiness.oauth === false) copy.push("Google authorization is not ready.");
+  if (readiness.oauth === false) copy.push("Clubhouse’s Google connection is not ready. Ask Clubhouse support to finish platform setup; you do not need to configure Google credentials.");
   const knownBlockers: Record<string, string> = {
     encryption: "Secure credential storage is not ready.",
     database: "Facility connection storage is not ready.",
-    oauth: "Google authorization is not ready.",
+    oauth: "Clubhouse’s Google connection is not ready. Ask Clubhouse support to finish platform setup; you do not need to configure Google credentials.",
   };
   for (const blocker of readiness.blockers || []) {
     const normalizedBlocker = blocker.toLowerCase().replace(/[^a-z]/g, "");
@@ -177,7 +177,7 @@ export default function CRMCustomerGmail({ locationId, preview }: Props) {
       <span className={`cc-status ${status.tone}`}><i aria-hidden="true" />{status.label}</span>
     </header>
     {preview && <p className="cc-stage-note">Staff-only staging preview. Mailbox contents and message activity are not shown here.</p>}
-    {readinessBlocked && <div className="cc-readiness" role="status"><strong>Connection setup is temporarily unavailable</strong><ul>{readinessCopy.map(item => <li key={item}>{item}</li>)}</ul></div>}
+     {readinessBlocked && <div className="cc-readiness" role="status"><strong>Connection setup is temporarily unavailable</strong><ul>{readinessCopy.map(item => <li key={item}>{item}</li>)}</ul><p>These are Clubhouse platform setup checks, not steps for your facility to configure.</p></div>}
     {loadError && <div className="cc-alert" role="alert"><span>{loadError}</span><button type="button" disabled={busy} onClick={() => void reload()}>Retry</button></div>}
     {actionError && <p className="cc-alert" role="alert">{actionError}</p>}
     {notice && <p className="cc-success" role="status">{notice}</p>}

@@ -86,6 +86,12 @@ These are not steps for a facility owner to perform.
    Only after verifying registration, record
    `CRM_GOOGLE_NORMAL_CALLBACK_APPROVED=true`. This records engineering review;
    it is not a substitute for successful real mailbox authorization.
+   The simplified customer setup also requires the separately approved
+   `20261209000000_crm_simple_channel_onboarding.sql` release. It adds a
+   service-only enable action without requiring a test/reply, retains existing
+   dispatch and consent guards, and does not activate any channel by itself.
+   The server checks its release marker before making any SMS routing change.
+   Existing test/pause/off controls remain available while that update is pending.
 6. Verify scoped access to the new service RPCs and catalog-readiness result.
    Confirm unauthenticated/authenticated direct table and service RPC access
    remains denied. `crmContext` validates the normal Supabase user/session and
