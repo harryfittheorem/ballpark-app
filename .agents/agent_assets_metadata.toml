@@ -494,3 +494,17 @@ mtime_ms = 1796494186931
 storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/33b17b6d-188f-4b37-b923-91e426b1de19/f38db82e-9a4b-4f4a-b289-51de51dd9959"
 storage_version_token = "1796494466813520"
 content_type = "text/markdown"
+
+[[outputs]]
+id = "Ol0ut6_CWPE2gt9djgQIK"
+uri = "file://docs/crm-design/highlevel-feature-gap-review.md"
+type = "text"
+title = "GoHighLevel CRM comparison and implementation plan"
+description = "Current capabilities, confirmed gaps, proposed behavior, Google review constraints and official sources."
+logical_id = "76915318-ff91-42c7-afcb-482b72cb8257"
+content_hash = "sha256:d36168badc752c0f1aff3cbbec0ff836d79a381cfed7aa874fcbd7ff47f35620"
+size = 13810
+mtime_ms = 1796660704758
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/76915318-ff91-42c7-afcb-482b72cb8257/ea22587a-ad3a-45be-8c27-ae32ea194ca7"
+storage_version_token = "1796660724296126"
+content_type = "text/markdown"

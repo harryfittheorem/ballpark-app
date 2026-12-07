@@ -5,6 +5,8 @@
 .cc-mode select{max-width:100%;padding:0 8px}
 .cc-options-toggle{padding:0 9px;background:transparent}
 .cc-status{margin:6px 0 0;color:var(--ui-text-2);font-size:10px;line-height:1.45}
+.cc-control .cc-status{display:block;white-space:normal;overflow-wrap:anywhere;max-width:100%;margin:6px 0 0;padding:0;border:0;border-radius:0;background:none}
+.cc-control .cc-inline-refresh{display:inline;white-space:normal;max-width:100%}
 .cc-inline-refresh{border:0;background:none;color:var(--ui-accent);font:inherit;text-decoration:underline;cursor:pointer}
 .cc-options{display:grid;gap:6px;margin-top:8px;padding:9px;background:var(--ui-surface-2);border-radius:7px;font-size:10px}
 .cc-options>label,.cc-consent label{display:grid;gap:5px}

@@ -53,6 +53,8 @@ def execute(command):
     return preview.sql(f"SET request.jwt.claims='{CLAIMS}'; SET ROLE authenticated; SELECT crm_execute('{LOCATION}','{encoded}'::jsonb);")
 while True:
     try:
+        # Expiry removes encrypted Google content even with no page visits.
+        preview.sql("SELECT crm_reviews_purge();")
         enabled = preview.sql(f"SELECT connection='simulated' FROM crm_locations WHERE location_id='{LOCATION}';").strip()
         real_staging = preview.sql(f"""SELECT EXISTS(SELECT 1 FROM crm_channel_connections c JOIN crm_locations l USING(location_id)
           WHERE c.location_id='{LOCATION}' AND c.info->>'state'='routed' AND l.connection='rehearsal'

@@ -14,6 +14,7 @@ import CRMInboxExperience from "./CRMInboxExperience";
 import CRMCallingProvider, { CRMContactCalling } from "./CRMContactCalling";
 import CRMCustomerConnection from "./CRMCustomerConnection";
 import CRMCustomerGmail from "./CRMCustomerGmail";
+import CRMReviews from "./CRMReviews";
 import CRMSuitePanel from "./CRMSuitePanel";
 import CRMLeadCalendars from "./CRMLeadCalendars";
 import { shareSuite } from "./suitePrefetch";
@@ -29,6 +30,7 @@ const VIEWS: { id: CRMView; label: string }[] = [
   { id: "workflows", label: "Workflows" },
   { id: "contacts", label: "Contacts" },
   { id: "calendars", label: "Calendars" },
+  { id: "reviews", label: "Google reviews" },
   { id: "journeys", label: "Journey builder" },
   { id: "audiences", label: "Tags & audiences" },
   { id: "reports", label: "Reports" },
@@ -59,24 +61,35 @@ export default function CRMWorkspace({ preview = false, portal = false, interfac
       setViewState(preview && !embedded ? "inbox" : "overview");
     }
   }, [navigationSearch, preview, embedded]);
-  const setView = (next: CRMView) => {
+  const setView = (next: CRMView, exactThread?: string) => {
     setViewState(next);
     const url = new URL(window.location.href);
     url.searchParams.set("view", next);
+    if (exactThread) {
+      url.searchParams.set("thread", exactThread);
+      if (locationId) url.searchParams.set("location_id", locationId);
+    }
     window.history.pushState(null, "", url.pathname + url.search);
     window.dispatchEvent(new Event("portal-navigation"));
   };
   const [state, setState] = useState<CRMState | null>(null);
   const [locations, setLocations] = useState<LocationOption[]>([]);
   const [locationId, setLocationId] = useState<string>(initialLocation || (preview ? PREVIEW_LOCATION : ""));
+  const activeLocation = useRef(locationId);
+  activeLocation.current = locationId;
+  const loadSequence = useRef(0);
   const [actorId,setActorId]=useState(initialActor);
   const [selectedId, setSelectedId] = useState("");
+  const [threadNavigation, setThreadNavigation] = useState({ threadId: "", token: 0 });
+  const navigationSequence = useRef(0);
+  const [selectedContactId, setSelectedContactId] = useState("");
   const [mobileThread, setMobileThread] = useState(false);
   const [contextOpen, setContextOpen] = useState(false);
   const contextRef = useRef<HTMLElement>(null);
   const contextButtonRef = useRef<HTMLButtonElement>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
+  const [navigationError, setNavigationError] = useState("");
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState("");
   const [search, setSearch] = useState("");
@@ -110,34 +123,55 @@ export default function CRMWorkspace({ preview = false, portal = false, interfac
   const wasContextOpen=useRef(false);
 
   const reload = useCallback(async (id?: string) => {
+    const chosen = id ?? locationId;
+    // An old Inbox timer/response must not replace a newly selected facility.
+    if (chosen !== activeLocation.current) return;
+    const sequence = ++loadSequence.current;
     setLoading(true);
     setLoadError("");
     try {
-      const chosen = id ?? locationId;
       const query = new URLSearchParams();
       if (preview) query.set("preview", "1");
       if (chosen) query.set("location_id", chosen);
       const response = await fetch(`/api/crm${query.size ? `?${query.toString()}` : ""}`, { credentials: "include", headers: { Accept: "application/json" } });
       const payload = await response.json() as CRMResponse;
+      if (sequence !== loadSequence.current || chosen !== activeLocation.current) return;
       if (!response.ok || payload.error || !payload.state) throw new Error(payload.error || `Could not load CRM (${response.status}).`);
+      const loadedLocation = payload.state.location.id;
+      if ((chosen && loadedLocation !== chosen) || (payload.location_id && payload.location_id !== loadedLocation)) {
+        throw new Error("The CRM response did not match the requested facility. No conversation was selected.");
+      }
+      activeLocation.current = loadedLocation;
       setState(payload.state);
       setActorId(payload.actor_id || initialActor);
       setLocations(payload.locations ?? []);
       setLocationId(payload.location_id ?? payload.state.location.id);
-      setSelectedId((current) => payload.state.threads.some((thread) => thread.id === current) ? current : (payload.state.threads[0]?.id ?? ""));
+      const route = new URL(window.location.href).searchParams;
+      const exactThread = route.get("thread"), routeLocation = route.get("location_id");
+      setSelectedId((current) => exactThread
+        ? ((!routeLocation || routeLocation === loadedLocation) && payload.state.threads.some(thread => thread.id === exactThread) ? exactThread : "")
+        : payload.state.threads.some(thread => thread.id === current) ? current : (payload.state.threads[0]?.id ?? ""));
       setWorkflowText(payload.state.workflow.wording);
       setDelay(String(payload.state.workflow.delay_minutes));
       setAuthority(payload.state.workflow.authority);
       setWorkflowEnabled(payload.state.workflow.enabled);
     } catch (error) {
+      if (sequence !== loadSequence.current || chosen !== activeLocation.current) return;
       setLoadError(error instanceof Error ? error.message : "The CRM connection could not be reached.");
     } finally {
-      setLoading(false);
+      if (sequence === loadSequence.current) setLoading(false);
     }
   }, [locationId, preview,initialActor]);
 
   useEffect(() => { void reload(); }, [reload]);
   useEffect(() => { setLocationWorkflowOpen(false); }, [view, locationId]);
+  useEffect(() => { setSelectedContactId(""); }, [actorId, locationId]);
+  const previousView = useRef(view);
+  useEffect(() => {
+    const prior = previousView.current;
+    previousView.current = view;
+    if (view === "inbox" && prior !== "inbox") void reload();
+  }, [view, reload]);
 
   const thread = useMemo(() => state?.threads.find((item) => item.id === selectedId) ?? null, [state, selectedId]);
   const savedSMS = thread?.sms_draft ?? "", savedNote = thread?.note_draft ?? "", savedSelection = thread?.selection ?? "";
@@ -213,27 +247,80 @@ export default function CRMWorkspace({ preview = false, portal = false, interfac
     }
   }, [locationId, preview, thread,actorId,canManage]);
 
-  const updateLocation = (id: string) => {
+  const switchLocationScope = useCallback((id: string) => {
+    activeLocation.current = id;
+    ++loadSequence.current;
     setLocationId(id);
     setSelectedId("");
     setMobileThread(false);
     setSmsDraft("");
     setNoteDraft("");
     setState(null);
-    void reload(id);
+    setLoading(true);
+    setLoadError("");
+    setNavigationError("");
+    setThreadNavigation({ threadId: "", token: ++navigationSequence.current });
+  }, []);
+  const updateLocation = (id: string) => {
+    if (id === locationId || !locations.some(location => location.id === id)) return;
+    const url = new URL(window.location.href);
+    url.searchParams.set("location_id", id);
+    url.searchParams.delete("thread");
+    window.history.pushState(null, "", url.pathname + url.search);
+    window.dispatchEvent(new Event("portal-navigation"));
+    switchLocationScope(id);
   };
   const openThread = (id: string) => {
+    if (locationId !== activeLocation.current) return;
     setSelectedId(id);
+    if (state?.location.id === locationId && state.threads.some(thread => thread.id === id)) {
+      setThreadNavigation({ threadId: id, token: ++navigationSequence.current });
+    }
     setMobileThread(true);
     setContextOpen(false);
-    setView("inbox");
+    setView("inbox", id);
+    if (!state?.threads.some(item => item.id === id)) void reload();
+  };
+  const openExactContact = (id: string) => {
+    if (locationId !== activeLocation.current) return;
+    setSelectedContactId(id);
+    setView("contacts");
   };
   useEffect(() => {
-    const threadId = new URLSearchParams(navigationSearch).get("thread");
-    if (!threadId) return;
+    const routeLocation = new URLSearchParams(navigationSearch).get("location_id");
+    if (!routeLocation || routeLocation === locationId || (!state && !locations.length)) return;
+    if (!locations.some(location => location.id === routeLocation)) {
+      setNavigationError("This facility link is not available to your session. Choose an authorized facility or conversation.");
+      setSelectedId("");
+      setThreadNavigation(current => !current.threadId ? current : { threadId: "", token: ++navigationSequence.current });
+      setMobileThread(false);
+      return;
+    }
+    // Browser back/forward may cross facilities, but only through caller grants.
+    switchLocationScope(routeLocation);
+  }, [navigationSearch, locationId, locations, state, switchLocationScope]);
+  useEffect(() => {
+    const route = new URLSearchParams(navigationSearch);
+    if (!state || loading || state.location.id !== locationId || (route.get("location_id") && route.get("location_id") !== locationId)) return;
+    const threadId = route.get("thread");
+    if (!threadId) {
+      setNavigationError("");
+      setThreadNavigation(current => !current.threadId ? current : { threadId: "", token: ++navigationSequence.current });
+      setMobileThread(false);
+      return;
+    }
+    if (!state.threads.some(thread => thread.id === threadId)) {
+      setNavigationError("This exact conversation is unavailable in this facility. Choose a conversation from this facility's Inbox.");
+      setSelectedId("");
+      setThreadNavigation(current => !current.threadId ? current : { threadId: "", token: ++navigationSequence.current });
+      setMobileThread(false);
+      return;
+    }
+    setNavigationError("");
     setSelectedId(threadId);
+    setThreadNavigation(current => current?.threadId === threadId ? current : { threadId, token: ++navigationSequence.current });
     setMobileThread(true);
-  }, [navigationSearch, state]);
+  }, [navigationSearch, state, locationId, loading]);
   useEffect(() => {
     if (contextOpen) contextRef.current?.focus();
     else if (wasContextOpen.current) contextButtonRef.current?.focus();
@@ -275,6 +362,7 @@ export default function CRMWorkspace({ preview = false, portal = false, interfac
 
    const heading = (title: string, subtitle: string) => <div className="crm-heading"><div>{!embedded && <span className="crm-eyebrow">Infinite Hitting · Staff workspace</span>}<h1>{title}</h1><p>{subtitle}</p></div></div>;
   const actionFeedback = actionError ? <div className="crm-error" role="alert"><strong>Action not confirmed.</strong> {actionError}<div className="crm-actions" style={{ marginTop: 10 }}><button className="crm-btn quiet" onClick={() => void reload()}>Refresh state</button></div></div> : null;
+  const suiteRouteIds: SuiteView[] = ["contacts", "journeys", "audiences", "reports", "recovery", "rollout"];
   const selectSlot = async (slot: CRMSlot) => {
     setSelectedSlot(slot.id);
     if (preview) await withThread("select_slot", { slot_id: slot.id });
@@ -317,15 +405,31 @@ export default function CRMWorkspace({ preview = false, portal = false, interfac
       <div className={modern ? "crm-experience-content" : ""}>
       {view === "settings" && locationId && <section className="cx-settings">
         <h1>Communication Channels</h1><p>Connect the accounts your facility uses to communicate.</p>
+        <button className="crm-btn quiet" onClick={() => setView("reviews")}>Manage Google Business Profile reviews</button>
         <CRMCustomerConnection key={`twilio:${preview}:${locationId}`} locationId={locationId} preview={preview} onChanged={() => void reload()} />
         <CRMCustomerGmail key={`gmail:${preview}:${locationId}`} locationId={locationId} preview={preview} />
       </section>}
       {loadError && <div className="crm-error" role="alert" style={{ marginBottom: 14 }}>Latest refresh failed: {loadError} <button className="crm-btn quiet" onClick={() => void reload()}>Retry</button></div>}
+      {navigationError && <div className="crm-error" role="alert" style={{ marginBottom: 14 }}>{navigationError}</div>}
       {actionFeedback}
       {view === "calendars" && locationId && <CRMLeadCalendars key={`${locationId}:${preview}`} locationId={locationId} live={!preview} onOpenThread={openThread}/>}
-      {state && (['contacts','journeys','audiences','reports','recovery','rollout'] as string[]).includes(view) &&
-        <CRMSuitePanel key={`${actorId}:${locationId}:${view}`} portal={embedded} view={view as SuiteView} experience={modern && view === "contacts" ? "contacts" : undefined} locationId={locationId} preview={preview} state={state}
-          actorId={actorId} grantedLocations={locations} onOpenThread={openThread} onRefresh={()=>void reload()}/>}
+      {view === "reviews" && locationId && <CRMReviews key={`reviews:${locationId}:${preview}`} locationId={locationId} preview={preview} />}
+      {modern && state && <div hidden={view !== "contacts"} aria-hidden={view !== "contacts"}>
+        <CRMSuitePanel key={`${actorId}:${locationId}:persistent-contacts`} portal={embedded} view="contacts" experience="contacts"
+          contactsActive={view === "contacts"} locationId={locationId} preview={preview} state={state}
+          actorId={actorId} grantedLocations={locations} onOpenThread={openThread} onRefresh={() => void reload()}
+          selectedContactId={selectedContactId} onContactHandled={() => setSelectedContactId("")}/>
+      </div>}
+      {state && !modern && suiteRouteIds.includes(view as SuiteView) && <CRMSuitePanel
+        key={`${actorId}:${locationId}:${view}`} portal={embedded} view={view as SuiteView} locationId={locationId} preview={preview} state={state}
+        actorId={actorId} grantedLocations={locations} onOpenThread={openThread} onRefresh={() => void reload()}/>}
+      {modern && state && suiteRouteIds.includes(view as SuiteView) && view !== "contacts" && <CRMSuitePanel
+        key={`${actorId}:${locationId}:${view}`} portal={embedded} view={view as SuiteView} locationId={locationId} preview={preview} state={state}
+        actorId={actorId} grantedLocations={locations} onOpenThread={openThread} onRefresh={() => void reload()}/>}
+      {modern && state && (view === "pipeline" || view === "workflows") && <CRMSuitePanel
+        key={`${actorId}:${locationId}:${view}`} portal={embedded} view={view === "pipeline" ? "contacts" : "journeys"}
+        experience={view} locationId={locationId} actorId={actorId} grantedLocations={locations} preview={preview} state={state}
+        onOpenThread={openThread} onRefresh={() => void reload()} onOpenLocationWorkflow={() => setLocationWorkflowOpen(true)}/>}
 
       {view === "overview" && <>
         {heading("Today, in the dugout", "The conversations, callbacks and evaluation bookings that need a person.")}
@@ -356,10 +460,10 @@ export default function CRMWorkspace({ preview = false, portal = false, interfac
         </div>
       </>}
 
-      {modern && view === "inbox" && state && <CRMInboxExperience key={`${preview}:${locationId}`} state={state} actorId={actorId}
-        selectedId={selectedId} canManage={canManage} preview={preview} busy={busy} smsDraft={smsDraft} noteDraft={noteDraft}
-        onDraft={editDraft} onSelect={setSelectedId} onCommand={sendCommand} onRefresh={reload}
-        onSettings={() => setView("settings")} onTools={() => setView("conversation-tools")} onContacts={() => setView("contacts")} />}
+      {modern && state && <div hidden={view !== "inbox"} aria-hidden={view !== "inbox"}><CRMInboxExperience key={`${actorId}:${preview}:${locationId}`} state={state} actorId={actorId}
+        selectedId={selectedId} navigationTarget={threadNavigation} active={view === "inbox"} canManage={canManage} preview={preview} busy={busy} smsDraft={smsDraft} noteDraft={noteDraft}
+        onDraft={editDraft} onSelect={openThread} onCommand={sendCommand} onRefresh={reload}
+        onSettings={() => setView("settings")} onTools={() => setView("conversation-tools")} onContacts={() => setView("contacts")} onOpenContact={openExactContact}/></div>}
       {(view === "conversation-tools" || (!modern && view === "inbox")) && <>
         {modern && <button className="cx-btn" onClick={() => setView("inbox")}>Back to conversation</button>}
         {heading("Conversations", "One accountable adult conversation, with the next action always visible.")}
@@ -410,13 +514,6 @@ export default function CRMWorkspace({ preview = false, portal = false, interfac
         </section>
       </>}
 
-      {modern && state && (view === "pipeline" || view === "workflows" && !locationWorkflowOpen) && <CRMSuitePanel
-        portal={embedded}
-        key={`${actorId}:${locationId}:${view}`} view={view === "pipeline" ? "contacts" : "journeys"} experience={view === "pipeline" ? "pipeline" : "workflows"}
-        locationId={locationId} actorId={actorId} grantedLocations={locations} preview={preview} state={state}
-        onOpenThread={id => { setView("inbox"); openThread(id); }} onRefresh={() => void reload()}
-        onOpenLocationWorkflow={() => setLocationWorkflowOpen(true)}
-      />}
       {view === "pipeline" && !modern && <>
         {heading("Evaluation pipeline", "Move the work forward by opening the conversation. Stage labels reflect persisted thread state.")}
         <div className="crm-pipeline">{STAGES.map((stage) => {

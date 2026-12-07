@@ -42,11 +42,13 @@ BEGIN
   PERFORM crm_contacts_snapshot(l); RAISE EXCEPTION 'TEST FAILURE: corporate read accepted';
  EXCEPTION WHEN raise_exception THEN IF SQLERRM LIKE 'TEST FAILURE:%' THEN RAISE; END IF; END;
  PERFORM set_config('request.jwt.claims','{"sub":"90000000-0000-0000-0000-000000000011","tenant_id":"10000000-0000-0000-0000-000000000001","app_role":"coach","role":"authenticated"}',true);
- s:=crm_contacts_snapshot(l);
- v:=s->'contacts'->0;
+ creation:=jsonb_build_object('kind','contact_create','id',created,'name','Contact without athlete','phone','+15005550992','email','contact@example.test','source','Manual');
+ PERFORM crm_contacts_execute(l,creation);
+ v:=crm_workspace_profile(l,'thread:'||created::text)->'contact';
  IF v IS NULL THEN RAISE EXCEPTION 'Expected existing synthetic contacts'; END IF;
- PERFORM crm_contacts_execute(l,jsonb_build_object('kind','contact_save','contact_id',v->>'id','version',v->'version',
-  'data',jsonb_build_object('name','Rollback-only contact name','email','test@example.test','note','Rollback-only profile','source','','owner','')));
+ PERFORM crm_workspace_execute(l,jsonb_build_object('kind','profile_save','contact_id',v->>'id','version',v->'version',
+  'data',jsonb_build_object('name','Rollback-only contact name','email',v->>'email','phone',v->>'phone',
+   'timezone','America/Chicago','note','Rollback-only profile','source','','owner','')));
  s:=crm_contacts_snapshot(l);
  IF NOT EXISTS(SELECT 1 FROM jsonb_array_elements(s->'contacts') x WHERE x->>'id'=v->>'id' AND x->>'name'='Rollback-only contact name' AND x->>'phone'=v->>'phone') THEN RAISE EXCEPTION 'Profile edit changed identity or did not persist'; END IF;
  BEGIN

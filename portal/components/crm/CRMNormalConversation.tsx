@@ -6,13 +6,16 @@ type State=MessagingState & {
   conversation?:{id:string;revision:number;email?:string;email_consent:boolean;timezone?:string;contact_kind?:string;identity_reviewed:boolean};
   messages:ConversationMessage[];
 };
-export default function CRMNormalConversation({locationId,threadId,channel,onChanged,onSettings,hold,history=[]}:{
+export default function CRMNormalConversation({locationId,threadId,channel,onChanged,onSettings,hold,history=[],actorId="",active:isVisible=true}:{
   locationId:string;threadId:string;channel:"sms"|"email";onChanged:()=>void;onSettings:()=>void;hold?:string|null;history?:ConversationMessage[];
+  actorId?:string;active?:boolean;
 }) {
   const [data,setData]=useState<State|null>(null),[error,setError]=useState(""),[busy,setBusy]=useState(false);
   const [text,setText]=useState(""),[subject,setSubject]=useState("Clubhouse conversation");
   const [email,setEmail]=useState(""),[reason,setReason]=useState(""),[consent,setConsent]=useState(false);
   const [notice,setNotice]=useState("");
+  const [hydratedDraft,setHydratedDraft]=useState("");
+  const draftKey=actorId?`crm-normal-draft:${actorId}:${locationId}:${threadId}:${channel}`:"";
    const generation=useRef(0),readSequence=useRef(0),pending=useRef(new Map<string,string>());
   const endpoint=`/api/crm/messaging?location_id=${encodeURIComponent(locationId)}&channel=${channel}&conversation_id=${encodeURIComponent(threadId)}`;
   const load=useCallback(async()=>{
@@ -26,12 +29,27 @@ export default function CRMNormalConversation({locationId,threadId,channel,onCha
     }catch(e){if(identity===generation.current && sequence===readSequence.current)setError(e instanceof Error?e.message:"Messaging unavailable");}
   },[endpoint]);
   useEffect(()=>{
-    generation.current++;setData(null);setError("");setText("");setEmail("");setReason("");setConsent(false);setNotice("");setBusy(false);
-    pending.current.clear();void load();
+    generation.current++;setData(null);setError("");setEmail("");setReason("");setConsent(false);setNotice("");setBusy(false);
+    let restored:{text?:string;subject?:string}|null=null;
+    try {const raw=draftKey?sessionStorage.getItem(draftKey):null;if(raw)restored=JSON.parse(raw);}
+    catch {setError("Browser draft storage is unavailable. Keep this conversation open until your draft is saved.");}
+    setText(typeof restored?.text==="string"?restored.text:"");
+    setSubject(typeof restored?.subject==="string"?restored.subject:"Clubhouse conversation");
+    setHydratedDraft(draftKey);pending.current.clear();
+    return()=>{generation.current++;};
+  },[load,draftKey]);
+  useEffect(()=>{
+    if(!draftKey || hydratedDraft!==draftKey)return;
+    try {if(text)sessionStorage.setItem(draftKey,JSON.stringify({text,subject}));else sessionStorage.removeItem(draftKey);}
+    catch {setError("Draft kept in this page only. Browser draft storage is unavailable.");}
+  },[draftKey,hydratedDraft,text,subject]);
+  useEffect(()=>{
+    if(!isVisible)return;
+    void load();
     // Metadata only: never triggers Gmail provider polling or grant refresh.
     const timer=setInterval(()=>void load(),10_000);
-    return()=>{clearInterval(timer);generation.current++;};
-  },[load]);
+    return()=>{clearInterval(timer);};
+  },[load,isVisible]);
   async function act(action:string,extra:Record<string,unknown>={}) {
     if(busy)return;
     const identity=generation.current,fingerprint=JSON.stringify([endpoint,action,extra]);

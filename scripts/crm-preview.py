@@ -164,6 +164,11 @@ def start():
             sql((ROOT/'supabase/migrations'/name).read_text())
     upgrade_calendars()
     upgrade_calling()
+    # Private-only feature schema. Intentionally excluded from shared auto-push.
+    sql((ROOT/'docs/crm-design/sql/google-reviews.sql').read_text())
+    # This fixture is intentionally outside shared migrations. The private
+    # socket/data-directory checks above must pass before it can be installed.
+    sql((ROOT/'scripts/fixtures/crm-contact-workspace.sql').read_text())
     sql(f"SET crm.fixture_profile='{PROFILE}';"+(ROOT/'scripts/fixtures/crm-suite.sql').read_text())
     if PROFILE == 'staging' and sql("SELECT EXISTS(SELECT 1 FROM crm_suite_records WHERE kind='stage' AND external_key='fixture-timezone');").strip() == 'f':
         sql("""BEGIN;

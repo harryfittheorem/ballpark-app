@@ -38,3 +38,9 @@ Keep Dashboard and Today as separate, visible destinations under Home; do not co
 **Why:** The creator corrected the navigation: “They were separate earlier” and “I don't want to lose any of the screens we had existing. I don't see Today.”
 
 **How to apply:** Retain each original screen and its distinct active state when reorganizing navigation.
+
+The creator wants editable phone/email from Contact information in Conversations, easy two-way Contacts/Conversations navigation and an Activity section, similar to standard GoHighLevel. They also requested user-managed custom fields/values, configurable pipelines/opportunities and stage-rule workflows, plus Google review reading/replies.
+
+**Why:** Staff should be able to manage contact details and customize their process inside the application rather than navigating disconnected profiles.
+
+**How to apply:** Use these as the requested feature direction, preserving existing customer-status filters and identity/consent boundaries. A feature review or draft is not shared database, provider activation, public-reply or outreach approval.

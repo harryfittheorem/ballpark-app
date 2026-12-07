@@ -1,0 +1,282 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ArrowUpRight, Clock3, MessageCircle, RefreshCw, Save } from "lucide-react";
+import type { CRMContact } from "@/lib/crm/contacts-model";
+import "./contact-workspace.css";
+
+type Thread = { id: string; parent: string; athlete: string; stage: string; phone: string; preview?: string; created_at?: string | null };
+type ActivityItem = { id: string; type: string; at: string; actor: string | null; actor_label?: string | null; source: string; outcome: string; summary: string };
+type Workspace = { contact: CRMContact; threads: Thread[]; activity: { items: ActivityItem[]; next_cursor: string | null }; version: 1; recipient_review_required?: boolean; can_review_recipient?: boolean; destination_sync_required?: boolean };
+type Payload = { workspace?: Workspace; thread_id?: string; error?: string };
+type Draft = { name: string; email: string; phone: string; timezone: string; note: string; source: string; owner: string };
+type Props = {
+  locationId: string; actorId?: string; preview: boolean; contactId?: string; threadId?: string; locationTimezone?: string;
+  refreshToken?: string;
+  onOpenThread?: (id: string) => void; onOpenContact?: (id: string) => void; onClose?: () => void; onProfileSaved?: (contact: CRMContact) => void;
+};
+const asDraft = (c: CRMContact): Draft => ({
+  name: c.name || "", email: c.email || "", phone: c.phone || "", timezone: c.timezone || "",
+  note: c.note || "", source: c.source || "", owner: c.owner || "",
+});
+const fmt = (value: string) => {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "Date unavailable" : new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(date);
+};
+
+export default function CRMContactWorkspace({ locationId, actorId = "staff", preview, contactId, threadId, locationTimezone, refreshToken, onOpenThread, onOpenContact, onClose, onProfileSaved }: Props) {
+  const locator = contactId ? `contact_id=${encodeURIComponent(contactId)}` : threadId ? `thread_id=${encodeURIComponent(threadId)}` : "";
+  const draftStorageKey = `crm-contact-draft:${actorId}:${locationId}:${preview ? "preview" : "live"}:${contactId || threadId || "missing"}`;
+  const url = `/api/crm/contact-workspace?location_id=${encodeURIComponent(locationId)}${preview ? "&preview=1" : ""}&${locator}`;
+  const [workspace, setWorkspace] = useState<Workspace | null>(null);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const editVersion = useRef<number | null>(null);
+  const scope = `${actorId}:${locationId}:${preview}:${locator}`;
+  const currentScope = useRef(scope);
+  currentScope.current = scope;
+  const hydratedScope = useRef("");
+  const currentProfile = useRef({ draft, workspace });
+  currentProfile.current = { draft, workspace };
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [acknowledge, setAcknowledge] = useState(false);
+  const [conflict, setConflict] = useState(false);
+  const [latest, setLatest] = useState<Workspace | null>(null);
+  const [filter, setFilter] = useState({ type: "", date_from: "", date_to: "", actor: "" });
+  const [moreItems, setMoreItems] = useState<ActivityItem[]>([]);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [reviewReason, setReviewReason] = useState("");
+  const [reviewConfirmed, setReviewConfirmed] = useState(false);
+  const [reviewSaving, setReviewSaving] = useState(false);
+  const request = useRef(0);
+  const filterReady = useRef(false);
+  const destinationChanged = !!workspace && !!draft &&
+    (workspace.destination_sync_required || draft.email.trim() !== (workspace.contact.email || "").trim() || draft.phone.trim() !== (workspace.contact.phone || "").trim());
+  const queryUrl = useMemo(() => {
+    const params = new URLSearchParams({ location_id: locationId, ...(preview ? { preview: "1" } : {}), ...(contactId ? { contact_id: contactId } : {}), ...(threadId ? { thread_id: threadId } : {}) });
+    if (filter.type) params.set("type", filter.type);
+    if (filter.date_from) params.set("date_from", filter.date_from);
+    if (filter.date_to) params.set("date_to", filter.date_to);
+    if (filter.actor) params.set("actor", filter.actor);
+    return `/api/crm/contact-workspace?${params.toString()}`;
+  }, [locationId, preview, contactId, threadId, filter]);
+  const load = useCallback(async (preserveDraft = false) => {
+    if (!locator) { setError("A contact or conversation ID is required."); setLoading(false); return null; }
+    const id = ++request.current;
+    setLoading(true); setError("");
+    try {
+      const response = await fetch(queryUrl, { credentials: "include", cache: "no-store", headers: { Accept: "application/json" } });
+      const payload = await response.json() as Payload;
+      if (!response.ok || !payload.workspace) throw new Error(payload.error || `Contact workspace unavailable (${response.status}).`);
+      if (id !== request.current) return null;
+      let cached: { draft?: Draft; version?: number } | null = null;
+      try { const raw = sessionStorage.getItem(`crm-contact-draft:${actorId}:${locationId}:${preview ? "preview" : "live"}:${payload.workspace.contact.id}`); if (raw) cached = JSON.parse(raw) as { draft?: Draft; version?: number }; } catch { /* Keep the page draft if storage is unavailable. */ }
+      const cachedDraft = cached?.draft && typeof cached.draft.name === "string" ? cached.draft : null;
+      const prior = currentProfile.current;
+      const keepEdits = preserveDraft && !!prior.draft && !!prior.workspace &&
+        JSON.stringify(prior.draft) !== JSON.stringify(asDraft(prior.workspace.contact));
+      const baseline = keepEdits && editVersion.current !== null ? editVersion.current
+        : cachedDraft ? cached?.version ?? payload.workspace.contact.version : payload.workspace.contact.version;
+      const freshConflict = baseline !== payload.workspace.contact.version;
+      editVersion.current = baseline;
+      hydratedScope.current = scope;
+      setWorkspace(payload.workspace);
+      setDraft(current => keepEdits && current ? current : cachedDraft || asDraft(payload.workspace!.contact));
+      setConflict(freshConflict); setLatest(freshConflict ? payload.workspace : null); setAcknowledge(false);
+      if (freshConflict) setError("An unsaved draft was restored, but this contact changed since it was last loaded. Compare the latest values before saving.");
+      if (!preserveDraft) setMoreItems([]);
+      return payload.workspace;
+    } catch (e) {
+      if (id === request.current) setError(e instanceof Error ? e.message : "Contact workspace unavailable.");
+      return null;
+    } finally { if (id === request.current) setLoading(false); }
+  }, [locator, queryUrl, draftStorageKey, actorId, locationId, preview, scope]);
+  useEffect(() => {
+    setWorkspace(null); setDraft(null); setLatest(null); setConflict(false); setError("");
+    setFilter({ type: "", date_from: "", date_to: "", actor: "" }); setMoreItems([]);
+    setReviewReason(""); setReviewConfirmed(false);
+    editVersion.current = null;
+    hydratedScope.current = "";
+    filterReady.current = false;
+    void load();
+    return () => { request.current++; };
+  // Identity/scope changes clear the workspace; activity filters do not clear profile drafts.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [locator, locationId, preview, actorId]);
+  useEffect(() => {
+    if (currentProfile.current.workspace && hydratedScope.current === scope) void load(true);
+    // A parent refresh must not silently replace unsaved edits or their revision.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [refreshToken]);
+  useEffect(() => {
+    if (!filterReady.current) { filterReady.current = true; return; }
+    if (workspace) void load(true);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filter.type, filter.date_from, filter.date_to, filter.actor]);
+  useEffect(() => {
+    if (!draft || !workspace || hydratedScope.current !== scope) return;
+    try {
+      const key = `crm-contact-draft:${actorId}:${locationId}:${preview ? "preview" : "live"}:${workspace.contact.id}`;
+      if (JSON.stringify(draft) === JSON.stringify(asDraft(workspace.contact))) sessionStorage.removeItem(key);
+      else sessionStorage.setItem(key, JSON.stringify({ draft, version: editVersion.current }));
+    }
+    catch { setError("Your draft remains available while this workspace is open, but browser draft storage is unavailable."); }
+  }, [draft, workspace, draftStorageKey, actorId, locationId, preview, scope]);
+  const profileChanged = !!workspace && !!draft && (workspace.destination_sync_required || JSON.stringify(draft) !== JSON.stringify(asDraft(workspace.contact)));
+  async function save() {
+    if (!workspace || !draft || saving || conflict) return;
+    setSaving(true); setError("");
+    const targetScope = scope;
+    try {
+      const response = await fetch(url, { method: "POST", credentials: "include", headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ location_id: locationId, command: { kind: "profile_save", contact_id: workspace.contact.id, version: editVersion.current, data: draft, ...(destinationChanged ? { acknowledge_destination_change: true } : {}) } }) });
+      const payload = await response.json() as Payload;
+      if (currentScope.current !== targetScope) return;
+      if (response.status === 409) {
+        setConflict(true);
+        setError(payload.error || "This contact changed elsewhere. Your draft is still here; load the latest version, then reapply your draft.");
+        return;
+      }
+      if (!response.ok || !payload.workspace) throw new Error(payload.error || `Contact changes were not saved (${response.status}).`);
+      editVersion.current = payload.workspace.contact.version;
+      setWorkspace(payload.workspace); setDraft(asDraft(payload.workspace.contact)); setAcknowledge(false); setConflict(false);
+      onProfileSaved?.(payload.workspace.contact);
+      try { sessionStorage.removeItem(`crm-contact-draft:${actorId}:${locationId}:${preview ? "preview" : "live"}:${workspace.contact.id}`); } catch { /* Saved profile remains confirmed by the server response. */ }
+      setError("");
+    } catch (e) { setError(e instanceof Error ? e.message : "Contact changes were not saved."); }
+    finally { setSaving(false); }
+  }
+  async function loadLatestAndReapply() {
+    const preserved = draft;
+    const fresh = await load(true);
+    if (!fresh || !preserved) return;
+    setLatest(fresh);
+    setDraft(preserved);
+    setConflict(true);
+    setError("Latest contact values loaded. Compare them below, then choose Reapply my draft.");
+  }
+  async function loadLatestValues() {
+    const fresh = await load(true);
+    if (!fresh) return;
+    editVersion.current = fresh.contact.version;
+    setWorkspace(fresh); setDraft(asDraft(fresh.contact)); setConflict(false); setLatest(null); setAcknowledge(false); setError("");
+  }
+  function applyLatest() {
+    if (!latest) { void loadLatestValues(); return; }
+    editVersion.current = latest.contact.version;
+    setDraft(asDraft(latest.contact)); setWorkspace(latest); setConflict(false); setLatest(null); setAcknowledge(false); setError("");
+  }
+  async function loadMore() {
+    if (!workspace?.activity.next_cursor || loadingMore) return;
+    setLoadingMore(true);
+    const targetScope = scope, targetRequest = request.current;
+    try {
+      const params = new URLSearchParams({ location_id: locationId, ...(preview ? { preview: "1" } : {}), ...(contactId ? { contact_id: contactId } : {}), ...(threadId ? { thread_id: threadId } : {}), cursor: workspace.activity.next_cursor });
+      Object.entries(filter).forEach(([key, value]) => { if (value) params.set(key, value); });
+      const response = await fetch(`/api/crm/contact-workspace?${params}`, { credentials: "include", cache: "no-store" });
+      const payload = await response.json() as Payload;
+      if (currentScope.current !== targetScope || targetRequest !== request.current) return;
+      if (!response.ok || !payload.workspace) throw new Error(payload.error || "More activity could not be loaded.");
+      setWorkspace(current => current ? { ...current, activity: { ...current.activity, next_cursor: payload.workspace!.activity.next_cursor } } : current);
+      setMoreItems(items => [...items, ...payload.workspace!.activity.items]);
+    } catch (e) { setError(e instanceof Error ? e.message : "More activity could not be loaded."); }
+    finally { setLoadingMore(false); }
+  }
+  async function startConversation() {
+    if (!workspace || saving) return;
+    setSaving(true); setError("");
+    const targetScope = scope;
+    try {
+      const response = await fetch(url, { method: "POST", credentials: "include", headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ location_id: locationId, command: { kind: "conversation_start", contact_id: workspace.contact.id, version: workspace.contact.version } }) });
+      const payload = await response.json() as Payload;
+      if (currentScope.current !== targetScope) return;
+      if (!response.ok || !payload.workspace || !payload.thread_id) throw new Error(payload.error || `Conversation could not be started (${response.status}).`);
+      setWorkspace(payload.workspace);
+      onOpenThread?.(payload.thread_id);
+    } catch (e) { setError(e instanceof Error ? e.message : "Conversation could not be started."); }
+    finally { setSaving(false); }
+  }
+  async function reviewRecipient() {
+    if (!workspace || !reviewReason.trim() || !reviewConfirmed || reviewSaving) return;
+    setReviewSaving(true); setError("");
+    const targetScope = scope;
+    try {
+      const response = await fetch(url, { method: "POST", credentials: "include", headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ location_id: locationId, command: { kind: "recipient_review", contact_id: workspace.contact.id, version: workspace.contact.version, reason: reviewReason.trim(), confirmed: true } }) });
+      const payload = await response.json() as Payload;
+      if (currentScope.current !== targetScope) return;
+      if (!response.ok || !payload.workspace) throw new Error(payload.error || `Destination review was not confirmed (${response.status}).`);
+      if (!profileChanged) {
+        editVersion.current = payload.workspace.contact.version;
+        setDraft(asDraft(payload.workspace.contact));
+      } else {
+        setLatest(payload.workspace); setConflict(true);
+      }
+      setWorkspace(payload.workspace); setReviewReason(""); setReviewConfirmed(false);
+    } catch (e) { setError(e instanceof Error ? e.message : "Destination review was not confirmed."); }
+    finally { setReviewSaving(false); }
+  }
+  const items = [...(workspace?.activity.items || []), ...moreItems];
+  const actors = [...new Set([...items.map(item => item.actor), filter.actor].filter((actor): actor is string => !!actor))];
+  if (loading && !workspace) return <div className="contact-workspace-loading" role="status"><div/><strong>Loading exact contact record…</strong><span>Resolving by server-issued ID within this location.</span></div>;
+  return <div className="contact-workspace">
+    {error && <div className="cw-alert" role="alert"><span>{error}</span><button type="button" onClick={() => void load(!!draft)}>Retry</button></div>}
+    {loading && workspace && <p className="cw-subtle" role="status">Refreshing contact details…</p>}
+    {workspace && draft && <>
+      <header className="cw-head"><div><span className="cw-kicker">CONTACT DESTINATIONS</span><h2>{workspace.contact.name || "Contact record"}</h2><p>Email and phone are CRM contact destinations, not login or billing details.</p></div>
+        {onClose && <button type="button" className="cw-quiet" onClick={onClose}>Close</button>}</header>
+      <form onSubmit={e => { e.preventDefault(); void save(); }}>
+        {workspace.threads.length > 1 && <p className="cw-subtle">This exact contact has {workspace.threads.length} linked conversations. Saved CRM destinations apply to all of them; each conversation keeps its original communication history.</p>}
+        {workspace.destination_sync_required && <p className="cw-destination-note">An older display profile differs from the conversation destinations. Review and save these CRM destinations before sending; this is not a login or billing update.</p>}
+        <div className="cw-form-grid">
+          <label>Name<input required maxLength={120} value={draft.name} onChange={e => setDraft({ ...draft, name: e.target.value })}/></label>
+          <label>CRM email<input type="email" maxLength={254} value={draft.email} onChange={e => setDraft({ ...draft, email: e.target.value })}/></label>
+          <label>CRM phone<input type="tel" maxLength={40} value={draft.phone} onChange={e => setDraft({ ...draft, phone: e.target.value })}/></label>
+          <label>Timezone<input required maxLength={80} placeholder={locationTimezone || "America/Chicago"} value={draft.timezone} onChange={e => setDraft({ ...draft, timezone: e.target.value })}/></label>
+          <label>Source<input maxLength={120} value={draft.source} onChange={e => setDraft({ ...draft, source: e.target.value })}/></label>
+          <label>Owner label<input maxLength={120} value={draft.owner} onChange={e => setDraft({ ...draft, owner: e.target.value })}/></label>
+          <label className="cw-wide">Private CRM notes<textarea maxLength={2000} value={draft.note} onChange={e => setDraft({ ...draft, note: e.target.value })}/></label>
+        </div>
+        {destinationChanged && <><label className="cw-ack"><input type="checkbox" checked={acknowledge} onChange={e => setAcknowledge(e.target.checked)}/><span> I understand pending sends will be held or cancelled for review when these destinations change.</span></label>
+          <p className="cw-destination-note">Old messages stay tied to the prior destination. Cancel any held message and compose a new one only after destination permission review; no message is rerouted.</p></>}
+        {conflict && <div className="cw-conflict"><strong>Draft retained · latest version available</strong><p>Review the latest server values, then explicitly reapply your draft before saving again.</p>
+          {latest && <dl>{(["name", "email", "phone", "timezone", "source", "owner", "note"] as const).map(field => <div key={field}><dt>Latest {field}</dt><dd>{latest.contact[field] || "Not recorded"}</dd></div>)}</dl>}
+          <button type="button" className="cw-quiet" onClick={applyLatest}>Load latest values</button>
+          <button type="button" className="cw-quiet" onClick={() => void loadLatestAndReapply()}>Load latest, keep my draft</button>
+          {latest && <button type="button" className="cw-quiet" onClick={() => { editVersion.current = latest.contact.version; setConflict(false); setLatest(null); setAcknowledge(false); setError(""); }}>Reapply my draft</button>}
+        </div>}
+        <div className="cw-actions"><span>Profile edits never change consent, billing or identity links.</span><button type="submit" disabled={saving || conflict || !profileChanged || !draft.name.trim() || !draft.timezone.trim() || (destinationChanged && !acknowledge)}><Save size={14}/>{saving ? "Saving…" : "Save profile"}</button></div>
+      </form>
+      <div className="cw-thread-box"><div><span className="cw-kicker">CONVERSATIONS</span><p>{workspace.threads.length ? `${workspace.threads.length} exact linked conversation${workspace.threads.length === 1 ? "" : "s"}` : "No conversation is linked yet."}</p></div>
+        {workspace.threads.length > 1 && <label>Open a conversation<select defaultValue="" onChange={e => { if (e.target.value) onOpenThread?.(e.target.value); }}><option value="">Choose thread…</option>{workspace.threads.map(t => <option key={t.id} value={t.id}>{t.athlete || "Contact only"} · {t.stage} · {t.preview || "No recorded messages"} · Ref {t.id.slice(-8)}</option>)}</select></label>}
+        {workspace.threads.length === 1 && <button type="button" className="cw-quiet" onClick={() => onOpenThread?.(workspace.threads[0].id)}><MessageCircle size={14}/> Open conversation · {workspace.threads[0].athlete || "No athlete linked"}</button>}
+        {!workspace.threads.length && <button type="button" className="cw-quiet" disabled={saving} onClick={() => void startConversation()}><MessageCircle size={14}/> Start conversation</button>}
+        {onOpenContact && <button type="button" className="cw-quiet" onClick={() => onOpenContact(workspace.contact.id)}><ArrowUpRight size={14}/> Open exact contact in Contacts</button>}
+      </div>
+      {workspace.recipient_review_required && <section className="cw-recipient-review" aria-label="Destination permission review">
+        <span className="cw-kicker">DESTINATION CHANGED · REVIEW REQUIRED</span>
+        <strong>Pending sends are held or cancelled for review.</strong>
+        <p>Previously prepared messages stay tied to the old destination. Do not review or resend them. Cancel any held item, then compose a new message after the corrected destination is verified.</p>
+        {workspace.can_review_recipient && <div className="cw-review-fields">
+          <label>Documented permission source<input value={reviewReason} maxLength={500} onChange={e => setReviewReason(e.target.value)} placeholder="Where was permission for this corrected destination confirmed?"/></label>
+          <label className="cw-review-check"><input type="checkbox" checked={reviewConfirmed} onChange={e => setReviewConfirmed(e.target.checked)}/><span>Verify permission for corrected destinations</span></label>
+          <button type="button" className="cw-review-button" disabled={reviewSaving || !reviewReason.trim() || !reviewConfirmed} onClick={() => void reviewRecipient()}>{reviewSaving ? "Recording review…" : "Record destination review"}</button>
+        </div>}
+        {!workspace.can_review_recipient && <p>Ask a location manager to verify permission for the corrected destination. This action does not change consent, STOP status or guardian verification.</p>}
+      </section>}
+      <section className="cw-activity"><div className="cw-activity-head"><div><span className="cw-kicker">ACTIVITY</span><h3>Recorded history</h3></div><Clock3 size={17}/></div>
+        <div className="cw-filters"><select aria-label="Filter activity type" value={filter.type} onChange={e => { setFilter({ ...filter, type: e.target.value }); setMoreItems([]); }}><option value="">All activity</option>{["profile", "note", "tag", "task", "opportunity", "booking", "communication", "conversation"].map(type => <option key={type} value={type}>{type}</option>)}</select>
+          <input aria-label="Activity from date" type="date" value={filter.date_from} onChange={e => { setFilter({ ...filter, date_from: e.target.value }); setMoreItems([]); }}/>
+          <input aria-label="Activity through date" type="date" value={filter.date_to} onChange={e => { setFilter({ ...filter, date_to: e.target.value }); setMoreItems([]); }}/>
+          <select aria-label="Filter activity actor" value={filter.actor} onChange={e => { setFilter({ ...filter, actor: e.target.value }); setMoreItems([]); }}><option value="">All actors</option><option value="unknown">Unknown actor</option>{actors.filter(actor => actor !== "unknown").map(actor => <option key={actor} value={actor}>{items.find(item => item.actor === actor)?.actor_label || actor}</option>)}</select>
+        </div>
+        <p className="cw-subtle">Date filters use UTC. Event times use your device timezone. Up to 50 records per page.</p>
+        {items.length ? <ol className="cw-timeline">{items.map(item => <li key={item.id}><span className="cw-dot"/><div><strong>{item.summary || item.type}</strong><p>{item.type} · {item.actor_label || item.actor || "Unknown actor"} · {item.source || "Source unknown"}</p><small>{fmt(item.at)}{item.outcome ? ` · ${item.outcome}` : ""}</small></div></li>)}</ol>
+          : <div className="cw-empty"><strong>No historical evidence recorded</strong><p>This does not mean no contact took place. Only recorded activity is shown.</p></div>}
+        {workspace.activity.next_cursor && <button type="button" className="cw-load-more" disabled={loadingMore} onClick={() => void loadMore()}><RefreshCw size={14}/>{loadingMore ? "Loading…" : "Load earlier activity"}</button>}
+      </section>
+    </>}
+  </div>;
+}

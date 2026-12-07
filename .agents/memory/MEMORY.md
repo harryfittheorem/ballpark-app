@@ -22,6 +22,7 @@
 - [Subscription.create off_session bug pattern](stripe-subscription-create-confirm.md) — passing off_session to Subscription.create doesn't confirm the invoice PaymentIntent; must explicitly confirm when status=requires_confirmation or new subs never activate.
 - [invoice.lines period vs invoice.period_end](stripe-invoice-period-fields.md) — on renewal invoices invoice.period_end is the just-elapsed period, not the new one; use invoice.lines.data[0].period.end for next_billing_at.
 - [CRM channel direction](crm-channel-direction.md) — facility-owned Twilio and Google Workspace/Gmail via UI; real account authorization, routing and outreach remain gated.
+- [Google reviews boundaries](google-reviews-boundaries.md) — separate from Gmail; human-authorized replies only, temporary content and real-provider approval gates.
 - [CRM theme isolation](crm-theme-isolation.md) — light-theme overrides must survive either global CSS chunk order; preserve the legacy production theme.
 - [CRM implementation scope](crm-design-first.md) — all seven overnight phases are approved in isolated staging; live outreach, real grants, provider activation and cutover remain gated.
 - [CRM adoption and filters](crm-adoption-ux.md) — familiar GHL patterns reduce retraining; preserve original Contacts filters and add optional advanced Smart Lists.
@@ -46,3 +47,4 @@
 - [Agent delegation (MCP)](agent-delegation.md) — agents reuse handlers with owner authority; map domain outcomes, durable dedupe keys, limits at billing boundary.
 - [Meta reporting priorities](meta-reporting-priorities.md) — minimize Facebook calls; page visits reuse saved reports and disclose the last successful sync.
 - [Supervised CRM calling](crm-supervised-calling.md) — review designs first; optional voice agent reuses MCP, with real audio and provider activation separately approved.
+- [CRM recipient corrections](crm-recipient-corrections.md) — corrected endpoints need fresh authority; never transfer protected identity or silently redirect pending sends.
