@@ -69,6 +69,13 @@ export default function CRMContactsExperience(props: Props) {
     void reload();
     return () => { serial.current++; };
   }, [reload, props.refreshToken, props.active]);
+  useEffect(() => {
+    const changed = (event: Event) => {
+      if ((event as CustomEvent<{ locationId: string }>).detail?.locationId === props.locationId) void reload();
+    };
+    window.addEventListener("crm-custom-value-saved", changed);
+    return () => window.removeEventListener("crm-custom-value-saved", changed);
+  }, [props.locationId, reload]);
   async function command(value: Record<string, unknown>) {
     if (writing.current) return false;
     writing.current = true; setSaving(true); setError(""); setNotice("");
@@ -168,7 +175,7 @@ export default function CRMContactsExperience(props: Props) {
     </div>
     <div className="ghc-advanced-entry"><span>Need more conditions? Refine these filters and save another Smart List.</span>
       <button className="ghc-btn" aria-expanded={advancedOpen} onClick={() => setAdvancedOpen(v => !v)}><SlidersHorizontal size={14}/>{advancedOpen ? "Hide advanced filters" : "Advanced filters"}{advancedCount(filters.advanced) > 0 && <small>{advancedCount(filters.advanced)}</small>}</button></div>
-    {advancedOpen && <ContactAdvancedFilters value={filters.advanced || emptyAdvanced()} tags={tags} busy={busy} count={visible.length}
+    {advancedOpen && <ContactAdvancedFilters value={filters.advanced || emptyAdvanced()} tags={tags} busy={busy} count={visible.length} definitions={snapshot?.custom_definitions}
       options={{ plan: unique(contacts.flatMap(c => c.athletes.flatMap(a => a.memberships.map(m => m.plan)))), stage: unique(contacts.flatMap(c => c.opportunities.map(o => o.stage))), owner: unique(contacts.flatMap(contactOwners)), source: unique(contacts.flatMap(contactSources)) }}
       onChange={advanced => setFilters(f => ({ ...f, advanced }))} onClose={() => setAdvancedOpen(false)}
       onApply={() => void command({ kind: "filter_preview", filters }).then(ok => { if (ok) setNotice("Advanced filters applied to the current authorized contacts."); })}

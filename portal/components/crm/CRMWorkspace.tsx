@@ -17,6 +17,7 @@ import CRMCustomerGmail from "./CRMCustomerGmail";
 import CRMReviews from "./CRMReviews";
 import CRMSuitePanel from "./CRMSuitePanel";
 import CRMLeadCalendars from "./CRMLeadCalendars";
+import CRMCustomDataSettings from "./CRMCustomDataSettings";
 import { shareSuite } from "./suitePrefetch";
 import type { SuiteView } from "@/lib/crm/suite-types";
 import { useNavigationSearch } from "@/components/navigation/useNavigationSearch";
@@ -408,6 +409,7 @@ export default function CRMWorkspace({ preview = false, portal = false, interfac
         <button className="crm-btn quiet" onClick={() => setView("reviews")}>Manage Google Business Profile reviews</button>
         <CRMCustomerConnection key={`twilio:${preview}:${locationId}`} locationId={locationId} preview={preview} onChanged={() => void reload()} />
         <CRMCustomerGmail key={`gmail:${preview}:${locationId}`} locationId={locationId} preview={preview} />
+        <CRMCustomDataSettings key={`custom-data:${locationId}:${preview}`} locationId={locationId} preview={preview} />
       </section>}
       {loadError && <div className="crm-error" role="alert" style={{ marginBottom: 14 }}>Latest refresh failed: {loadError} <button className="crm-btn quiet" onClick={() => void reload()}>Retry</button></div>}
       {navigationError && <div className="crm-error" role="alert" style={{ marginBottom: 14 }}>{navigationError}</div>}

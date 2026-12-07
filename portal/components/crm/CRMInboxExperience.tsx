@@ -9,6 +9,7 @@ import CRMNormalConversation from "./CRMNormalConversation";
 import { CRMContactCalling } from "./CRMContactCalling";
 import CRMContactWorkspace from "./CRMContactWorkspace";
 import CRMExperienceDialog from "./CRMExperienceDialog";
+import CRMCustomMerge from "./CRMCustomMerge";
 
 type Message = { id: string; thread_id: string; purpose: string; body: string; status: string; reason: string | null; scheduled_at: string | null; created_at: string; attempted_at: string | null };
 type Pilot = { configured: boolean; active: boolean; paused: boolean; operator_id: string; approved_numbers?: string[] };
@@ -185,6 +186,7 @@ export default function CRMInboxExperience(props: Props) {
               <div className="cx-compose-top"><small>{mode === "note" ? "Only your team can see this" : `From ${location.name} · ${location.sender || "No connected SMS sender"}`}</small><button className="cx-link" onClick={() => setTemplateOpen(!templateOpen)}>Templates <ChevronDown size={13} /></button></div>
               {templateOpen && <div className="cx-template-list">{templates.length ? templates.map(t => <button key={t.id} onClick={() => { props.onDraft(mode === "note" ? "note" : "sms", String(t.data.wording)); setTemplateOpen(false); }}>{String(t.data.name)}</button>) : <p>No saved templates. Manage them in Workflows.</p>}</div>}
               <textarea aria-label={mode === "note" ? "Private staff note" : "SMS reply"} placeholder={mode === "note" ? "Add a private note for your team…" : "Write a helpful reply…"} value={draft} onChange={e => props.onDraft(mode === "note" ? "note" : "sms", e.target.value)} />
+              {mode === "sms" && <details><summary>Insert or preview custom data</summary><CRMCustomMerge key={`${location.id}:${thread.id}`} locationId={location.id} preview={preview} threadId={thread.id} text={draft} onChange={value => props.onDraft("sms", value)}/><p className="cx-muted">References are preview-only. Unresolved wording is rejected by the sending service.</p></details>}
               {mode === "sms" && (!thread.consent || !thread.recipient_timezone || (!thread.contact_reviewed && !thread.verified)) && <div className="cx-inline-alert">
                 {!thread.contact_reviewed && !thread.verified ? <button onClick={openReview}>Review contact name and timezone</button> : !thread.recipient_timezone ? <button onClick={openReview}>Set recipient timezone</button> : <button onClick={() => setPermission(true)}>Record SMS inquiry permission</button>}
               </div>}

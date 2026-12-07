@@ -1,6 +1,7 @@
 import { membershipKind, type CRMContact, type ContactAthlete, type ContactMembership } from "./contacts-model";
+import { compareCustom, type CustomType, customOperators } from "./custom-data";
 
-export type RuleField = "status" | "plan" | "remaining" | "expiry" | "stage" | "source" | "owner" | "name" | "permission" | "created" | "updated" | "activity";
+export type RuleField = "status" | "plan" | "remaining" | "expiry" | "stage" | "source" | "owner" | "name" | "permission" | "created" | "updated" | "activity" | `custom:${string}`;
 export type RuleOperator = "eq" | "ne" | "contains" | "lte" | "gt" | "before" | "after";
 export type ContactRule = { id: string; field: RuleField; op: RuleOperator; value: string };
 export type ContactRuleGroup = { id: string; join: "AND" | "OR"; rules: ContactRule[] };
@@ -21,7 +22,7 @@ export const RULE_OPERATORS: Record<RuleOperator, string> = {
 const dates = new Set<RuleField>(["expiry", "created", "updated", "activity"]);
 const athleteFields = new Set<RuleField>(["status", "plan", "remaining", "expiry", "stage"]);
 export const isDateRule = (field: RuleField) => dates.has(field);
-export const ruleOperators = (field: RuleField): RuleOperator[] => dates.has(field) ? ["eq", "before", "after"]
+export const ruleOperators = (field: RuleField, customType?: CustomType): RuleOperator[] => customType ? customOperators(customType) : dates.has(field) ? ["eq", "before", "after"]
   : field === "remaining" ? ["eq", "ne", "lte", "gt"] : ["eq", "ne", "contains"];
 export const emptyAdvanced = (): ContactAdvanced => ({
   version: 1, join: "AND", groups: [], tagScope: "contact", tagMode: "any", tagIds: [],
@@ -47,6 +48,11 @@ export function matchesContactRules(contact: CRMContact, advanced: ContactAdvanc
   const hasAthlete = !!quickPlan || advanced.tagScope === "athlete" && advanced.tagIds.length > 0
     || advanced.groups.some(g => g.rules.some(r => athleteFields.has(r.field)));
   const test = (rule: ContactRule, athlete?: ContactAthlete, membership?: ContactMembership): boolean => {
+    if (rule.field.startsWith("custom:")) {
+      const id = rule.field.slice(7);
+      return compareCustom(contact.custom_definitions?.find(d => d.id === id && d.scope === "contact"),
+        contact.custom_values?.find(v => v.definition_id === id && v.subject_id === contact.id), rule.op, rule.value);
+    }
     let values: (string | number | null | undefined)[];
     switch (rule.field) {
       case "status": values = [membership ? membershipKind(membership, now) : athlete && contact.family_id ? "lead" : undefined]; break;
@@ -61,6 +67,7 @@ export function matchesContactRules(contact: CRMContact, advanced: ContactAdvanc
       case "created": values = [dateKey(contact.created_at)]; break;
       case "updated": values = [dateKey(contact.updated_at)]; break;
       case "activity": values = [dateKey(contact.last_activity_at)]; break;
+      default: return false;
     }
     if (rule.field === "status" && values[0] === "review" && (rule.value !== "review" || rule.op !== "eq")) return false;
     if (rule.field === "permission" && values[0] === "unknown" && (rule.value !== "unknown" || rule.op !== "eq")) return false;

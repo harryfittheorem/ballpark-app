@@ -12,6 +12,8 @@ import CRMPipelineExperience from "./CRMPipelineExperience";
 import CRMWorkflowExperience from "./CRMWorkflowExperience";
 import CRMContactsExperience from "./CRMContactsExperience";
 import { CRMContactCalling } from "./CRMContactCalling";
+import CRMCustomFields from "./CRMCustomFields";
+import CRMCustomMerge from "./CRMCustomMerge";
 
 type GrantedLocation = { id: string; name: string };
 type Props = { view: SuiteView; locationId: string; actorId: string; grantedLocations?: GrantedLocation[]; preview: boolean; state: CRMState; onOpenThread: (id: string) => void; onRefresh: () => void; experience?: "pipeline" | "workflows" | "contacts"; onOpenLocationWorkflow?: () => void; portal?: boolean; selectedContactId?: string; onContactHandled?: () => void; contactsActive?: boolean };
@@ -257,6 +259,14 @@ export default function CRMSuitePanel({ view, locationId, actorId, grantedLocati
   const canonicalStageLabels = stageConfigLabels.length === DEFAULT_STAGES.length && stageConfigLabels.every((label,index)=>label.length>0&&label.length<=80&&(!DEFAULT_STAGES.includes(label)||label===DEFAULT_STAGES[index])) && new Set(stageConfigLabels).size === DEFAULT_STAGES.length;
   const stagePreviewMatches = Boolean(stagePreview && stagePreview.actorId === actorId && canonicalStageLabels && stagePreview.reason === val("stage_reason") && stagePreview.stages.length === stageConfigLabels.length && stagePreview.stages.every((label, index) => label === stageConfigLabels[index]) && Date.now() - stagePreview.createdAt < 5 * 60 * 1000);
   const threads = corporatePrivate ? [] : state.threads;
+  const mergeContactOptions = Array.from(new Map(threads.map((thread) => {
+    const id = thread.family_id ? `family:${thread.family_id}` : `thread:${thread.id}`;
+    return [id, { id, label: `${thread.parent || "Contact"}${thread.athlete ? ` · ${thread.athlete}` : ""}` }] as const;
+  })).values());
+  const mergeOpportunityOptions = opportunities.map((opportunity) => ({
+    id: opportunity.id,
+    label: `${opportunity.athlete} · ${opportunity.adult}`,
+  }));
   const tags = records.filter((record) => isKind(record, "tag"));
   const templates = records.filter((record) => isKind(record, "template"));
   const proposals = records.filter((record) => isKind(record, "proposal"));
@@ -321,7 +331,7 @@ export default function CRMSuitePanel({ view, locationId, actorId, grantedLocati
     <td>{item.next_action || "No next action"}<span className="suite-small" style={{ display: "block" }}>{dateLabel(item.due_at, snapshot?.timezone)}</span></td>
     <td><button className="suite-btn" onClick={() => { setSelectedOpportunityId(item.id); setVal("move_stage", item.stage); setVal("move_reason", ""); setVal("move_next", item.next_action); setVal("move_due", facilityDateInput(item.due_at, snapshot?.timezone ?? state.location.timezone)); }}>Move stage</button></td>
   </tr>;
-  const stageForm = currentOpportunity ? <form className="suite-panel" onSubmit={(event) => {
+  const stageForm = currentOpportunity ? <><form className="suite-panel" onSubmit={(event) => {
     event.preventDefault();
     const due = facilityDateISO(val("move_due"), snapshot?.timezone ?? state.location.timezone);
     void send("move_stage", { thread_id: currentOpportunity.thread_id, stage: val("move_stage", currentOpportunity.stage), reason: val("move_reason"), next_action: val("move_next"), due_at: due, ...(val("move_owner") ? { owner: val("move_owner") } : {}) });
@@ -336,7 +346,7 @@ export default function CRMSuitePanel({ view, locationId, actorId, grantedLocati
       <label className="suite-field" style={{ gridColumn: "1 / -1" }}><span>Reason for stage change</span><textarea aria-label="Reason for stage change" value={val("move_reason")} onChange={(event) => setVal("move_reason", event.target.value)} required /></label>
     </div>
     <div className="suite-actions" style={{ marginTop: 10 }}><button className="suite-btn primary" disabled={busy || !val("move_next").trim() || !val("move_due") || !val("move_reason").trim()}>Save stage & next action</button></div>
-  </form> : null;
+  </form><CRMCustomFields key={`custom-opportunity:${locationId}:${preview}:${currentOpportunity.id}`} locationId={locationId} preview={preview} scope="opportunity" subjectId={currentOpportunity.id} title={`Opportunity custom fields · ${currentOpportunity.athlete}`} /></> : null;
 
   const intakeForm = <section className="suite-panel">
       <div className="suite-record-head"><div><span className="suite-kicker">New opportunity</span><h3>Walk-in or native inquiry</h3></div><span className="suite-status muted">One athlete · staff entered</span></div>
@@ -427,7 +437,7 @@ export default function CRMSuitePanel({ view, locationId, actorId, grantedLocati
     <section className="suite-panel"><div className="suite-record-head"><div><span className="suite-kicker">Pinned runs</span><h3>Run inspection</h3></div></div><p className="suite-note">Resume and cancel always require a reason. The server preserves STOP and human holds; these controls cannot clear them without eligible explicit resolution.</p>{runs.length ? <div className="suite-table-wrap"><table className="suite-table"><thead><tr><th>Run</th><th>Workflow / version</th><th>Thread</th><th>Status / cursor</th><th>Next at</th><th>Snapshot / history</th><th>Run action</th></tr></thead><tbody>{runs.map((run) => { const runStatus = dataString(run, "status").toLowerCase(); const canResume = runStatus === "held"; const canCancel = ["active", "waiting", "held"].includes(runStatus); const reasonKey = `run_reason_${run.id}`; return <tr key={run.id}><td>{run.id}</td><td>{dataString(run, "workflow_id")} · v{dataString(run, "version", "?")}</td><td><button className="suite-btn quiet" onClick={() => dataString(run, "thread_id") && onOpenThread(dataString(run, "thread_id"))}>{dataString(run, "thread_id", "No thread")}</button></td><td>{status(dataString(run, "status"))}<div>{dataString(run, "cursor")}</div></td><td>{dateLabel(dataString(run, "next_at"), snapshot?.timezone)}</td><td className="suite-small">{safeJson({ snapshot: recordValue(run, "snapshot"), history: recordValue(run, "history") })}</td><td><label className="suite-field"><span>Reason</span><input aria-label={`Reason for run ${run.id}`} required value={val(reasonKey)} onChange={(event) => setVal(reasonKey, event.target.value)} /></label><div className="suite-actions"><button className="suite-btn" disabled={busy || readOnly || !canResume || !val(reasonKey).trim()} onClick={() => void send("run_resume", { id: run.id, reason: val(reasonKey) })}>Resume</button><button className="suite-btn danger" disabled={busy || readOnly || !canCancel || !val(reasonKey).trim()} onClick={() => void send("run_cancel", { id: run.id, reason: val(reasonKey) })}>Cancel</button></div></td></tr>; })}</tbody></table></div> : empty("No workflow runs", "Pinned run history appears after a journey is enrolled or triggered.")}</section>
     <section className="suite-panel"><span className="suite-kicker">Draft template wording</span><h3>Template library</h3><p className="suite-small">Templates are editable drafts. No wording is sent by saving or proposing.</p>
       {snapshot?.capabilities.corporate && <label className="suite-field" style={{ marginTop: 9, maxWidth: 480 }}><span>Proposal target · explicitly granted location</span><select aria-label="Template proposal target location" value={val("template_target_location", proposalTargets[0] ?? "")} onChange={(event) => setVal("template_target_location", event.target.value)}><option value="">No granted target available</option>{proposalTargets.map((id) => <option key={id} value={id}>{proposalTargetName(id)} · {id}</option>)}</select><small className="suite-note">Only the current authorized location and IDs supplied in the granted-locations list are selectable; arbitrary UUIDs are not accepted here.</small></label>}
-      <div className="suite-grid-2" style={{ marginTop: 10 }}>{control("Template name", "template_name", undefined, "text", "New inquiry")}</div><label className="suite-field" style={{ marginTop: 8 }}><span>Wording</span><textarea value={val("template_wording")} onChange={(event) => setVal("template_wording", event.target.value)} /></label><div className="suite-actions" style={{ marginTop: 8 }}><button className="suite-btn primary" disabled={busy || (!snapshot?.capabilities.manage&&!snapshot?.capabilities.corporate) || !val("template_name").trim()} onClick={() => void send("template_save", { ...(val("template_id")?{id:val("template_id")}:{}),name: val("template_name"), wording: val("template_wording") })}>Save template draft</button><button className="suite-btn quiet" onClick={()=>{setVal("template_id","");setVal("template_name","");setVal("template_wording","");}}>New template</button></div>
+      <div className="suite-grid-2" style={{ marginTop: 10 }}>{control("Template name", "template_name", undefined, "text", "New inquiry")}</div><CRMCustomMerge locationId={locationId} preview={preview} text={val("template_wording")} onChange={value=>setVal("template_wording",value)} contactOptions={mergeContactOptions} opportunityOptions={mergeOpportunityOptions} /><div className="suite-actions" style={{ marginTop: 8 }}><button className="suite-btn primary" disabled={busy || (!snapshot?.capabilities.manage&&!snapshot?.capabilities.corporate) || !val("template_name").trim()} onClick={() => void send("template_save", { ...(val("template_id")?{id:val("template_id")}:{}),name: val("template_name"), wording: val("template_wording") })}>Save template draft</button><button className="suite-btn quiet" onClick={()=>{setVal("template_id","");setVal("template_name","");setVal("template_wording","");}}>New template</button></div>
       {templates.map((template) => {
         const versions = templateVersions(template);
         const priorVersions = versions.filter((version) => stringValue(version.version) !== dataString(template, "version"));

@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { assertResolvedCustomWording } from './custom-data';
 import type { CRMContext } from './http';
 import type { ConnectionInfo } from './connection-types';
 import { applicationOrigin, connectionCredential } from './connections';
@@ -99,6 +100,7 @@ async function requireReady(ctx:CRMContext,channel:MessagingChannel) {
 }
 export async function explicitMessage(ctx:CRMContext,location:string,channel:MessagingChannel,body:Record<string,unknown>,request:Request) {
   if(body.confirm_send!==true || body.source==='agent')throw new Error('Explicit staff send confirmation required');
+  assertResolvedCustomWording(String(body.text || ''),String(body.subject || ''));
   await requireReady(ctx,channel);
   const key=assertUUID(String(body.key)),text=String(body.text || ''),subject=String(body.subject || 'Clubhouse conversation');
   if(!text.trim() || text.length>(channel==='sms'?1600:4000) || channel==='email'&&(!subject.trim() || subject.length>200 || /[\r\n]/.test(subject)))

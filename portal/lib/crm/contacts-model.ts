@@ -4,6 +4,7 @@ export type ContactMembership = {
   expires_at: string | null; expiry_known: boolean; started_at: string | null; subscription: boolean; ending: boolean;
 };
 import { matchesContactRules, type ContactAdvanced } from "./contact-rules";
+import type { CustomDefinition, CustomValue } from "./custom-data";
 export type ContactTag = { id: string; name: string; entity: "adult" | "family" | "athlete" };
 export type ContactAthlete = { id: string; name: string; memberships: ContactMembership[]; tags?: ContactTag[] };
 export type ContactOpportunity = {
@@ -16,10 +17,11 @@ export type CRMContact = Omit<ContactProfile, "timezone"> & {
   athletes: ContactAthlete[]; opportunities: ContactOpportunity[]; tags?: ContactTag[];
   created_at?: string | null; last_activity_at?: string | null; sms_permission?: string;
   tag_scopes?: { family: boolean; adult: boolean };
+  custom_definitions?: CustomDefinition[]; custom_values?: CustomValue[];
 };
 export type ContactFilters = { segment: string; owner: string; source: string; stage: string; plan: string; query: string; sort: string; advanced?: ContactAdvanced };
 export type ContactList = { id: string; name: string; filters: ContactFilters; version: number; scope?: "private" | "location"; can_edit?: boolean };
-export type ContactsSnapshot = { contacts: CRMContact[]; lists: ContactList[]; generated_at: string; tags?: ContactTag[]; permissions?: { manage_tags: boolean; bulk_tags: boolean; share_lists: boolean }; list_counts?: Record<string,number>; matching_ids?: string[] };
+export type ContactsSnapshot = { contacts: CRMContact[]; lists: ContactList[]; generated_at: string; custom_definitions?: CustomDefinition[]; tags?: ContactTag[]; permissions?: { manage_tags: boolean; bulk_tags: boolean; share_lists: boolean }; list_counts?: Record<string,number>; matching_ids?: string[] };
 export const EMPTY_FILTERS: ContactFilters = { segment: "all", owner: "", source: "", stage: "", plan: "", query: "", sort: "recent" };
 export const CONTACT_SEGMENTS = [
   ["all", "All contacts"], ["lead", "Leads only"], ["paying", "Paying customers"],
