@@ -98,3 +98,16 @@ test("A contact without a saved timezone pre-fills the location timezone so Save
     assert.equal(posts[0].data.timezone, "America/Chicago");
   } finally { await perform(() => r.unmount()); }
 });
+test("Inline profile and activity modes render focused sections without duplicate headers", async () => {
+  let r;
+  await perform(() => { r = create(React.createElement(Editor, { ...props(cid(1)), sections: "profile", hideHeader: true, compact: true })); });
+  try {
+    assert.equal(r.root.findAllByProps({ className: "cw-head" }).length, 0);
+    assert.equal(r.root.findAllByType("form").length, 1);
+    assert.equal(r.root.findAllByProps({ "aria-label": "Filter activity type" }).length, 0);
+    await perform(() => r.update(React.createElement(Editor, { ...props(cid(1)), sections: "activity", hideHeader: true, compact: true })));
+    assert.equal(r.root.findAllByProps({ className: "cw-head" }).length, 0);
+    assert.equal(r.root.findAllByType("form").length, 0);
+    assert.equal(r.root.findAllByProps({ "aria-label": "Filter activity type" }).length, 1);
+  } finally { await perform(() => r.unmount()); }
+});

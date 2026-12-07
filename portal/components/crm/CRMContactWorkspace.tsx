@@ -14,6 +14,7 @@ type Draft = { name: string; email: string; phone: string; timezone: string; not
 type Props = {
   locationId: string; actorId?: string; preview: boolean; contactId?: string; threadId?: string; locationTimezone?: string;
   refreshToken?: string;
+  sections?: "all" | "profile" | "activity"; hideHeader?: boolean; compact?: boolean;
   onOpenThread?: (id: string) => void; onOpenContact?: (id: string) => void; onClose?: () => void; onProfileSaved?: (contact: CRMContact) => void;
 };
 const asDraft = (c: CRMContact, fallbackTimezone = "America/Chicago"): Draft => ({
@@ -42,7 +43,7 @@ const formatActor = (item: ActivityItem) => {
   return UUID_RE.test(item.actor) ? "Staff" : item.actor;
 };
 
-export default function CRMContactWorkspace({ locationId, actorId = "staff", preview, contactId, threadId, locationTimezone, refreshToken, onOpenThread, onOpenContact, onClose, onProfileSaved }: Props) {
+export default function CRMContactWorkspace({ locationId, actorId = "staff", preview, contactId, threadId, locationTimezone, refreshToken, sections = "all", hideHeader = false, compact = false, onOpenThread, onOpenContact, onClose, onProfileSaved }: Props) {
   const defaultTimezone = locationTimezone || "America/Chicago";
   const locator = contactId ? `contact_id=${encodeURIComponent(contactId)}` : threadId ? `thread_id=${encodeURIComponent(threadId)}` : "";
   const draftStorageKey = `crm-contact-draft:${actorId}:${locationId}:${preview ? "preview" : "live"}:${contactId || threadId || "missing"}`;
@@ -241,12 +242,14 @@ export default function CRMContactWorkspace({ locationId, actorId = "staff", pre
   }
   const items = [...(workspace?.activity.items || []), ...moreItems];
   const actors = [...new Set([...items.map(item => item.actor), filter.actor].filter((actor): actor is string => !!actor))];
+  const showProfile = sections === "all" || sections === "profile";
+  const showActivity = sections === "all" || sections === "activity";
   if (loading && !workspace) return <div className="contact-workspace-loading" role="status"><div/><strong>Loading exact contact record…</strong><span>Resolving by server-issued ID within this location.</span></div>;
-  return <div className="contact-workspace">
+  return <div className={`contact-workspace${compact ? " cw-compact" : ""}`}>
     {error && <div className="cw-alert" role="alert"><span>{error}</span><button type="button" onClick={() => void load(!!draft)}>Retry</button></div>}
     {loading && workspace && <p className="cw-subtle" role="status">Refreshing contact details…</p>}
     {workspace && draft && <>
-      <header className="cw-head">
+      {!hideHeader && <header className="cw-head">
         <div>
           <span className="cw-kicker">CONTACT</span>
           <h2>{workspace.contact.name || "Contact record"}</h2>
@@ -258,8 +261,8 @@ export default function CRMContactWorkspace({ locationId, actorId = "staff", pre
           {onOpenContact && <button type="button" className="cw-quiet" onClick={() => onOpenContact(workspace.contact.id)}><ArrowUpRight size={14}/> Contacts</button>}
           {onClose && <button type="button" className="cw-quiet" onClick={onClose}>Close</button>}
         </div>
-      </header>
-      <form onSubmit={e => { e.preventDefault(); void save(); }}>
+      </header>}
+      {showProfile && <><form onSubmit={e => { e.preventDefault(); void save(); }}>
         {workspace.threads.length > 1 && <p className="cw-subtle">This exact contact has {workspace.threads.length} linked conversations. Saved CRM destinations apply to all of them; each conversation keeps its original communication history.</p>}
         {workspace.destination_sync_required && <p className="cw-destination-note">An older display profile differs from the conversation destinations. Review and save these CRM destinations before sending; this is not a login or billing update.</p>}
         <div className="cw-form-grid">
@@ -292,8 +295,8 @@ export default function CRMContactWorkspace({ locationId, actorId = "staff", pre
           <button type="button" className="cw-review-button" disabled={reviewSaving || !reviewReason.trim() || !reviewConfirmed} onClick={() => void reviewRecipient()}>{reviewSaving ? "Recording review…" : "Record destination review"}</button>
         </div>}
         {!workspace.can_review_recipient && <p>Ask a location manager to verify permission for the corrected destination. This action does not change consent, STOP status or guardian verification.</p>}
-      </section>}
-      <section className="cw-activity">
+      </section>}</>}
+      {showActivity && <section className="cw-activity">
         <div className="cw-activity-head">
           <div className="cw-activity-title"><Clock3 size={14}/><h3>Activity</h3></div>
           <select className="cw-type-filter" aria-label="Filter activity type" value={filter.type} onChange={e => { setFilter({ ...filter, type: e.target.value }); setMoreItems([]); }}><option value="">All activity</option>{["profile", "note", "tag", "task", "opportunity", "booking", "communication", "conversation"].map(type => <option key={type} value={type}>{type}</option>)}</select>
@@ -309,7 +312,7 @@ export default function CRMContactWorkspace({ locationId, actorId = "staff", pre
         {items.length ? <ol className="cw-timeline">{items.map(item => { const actor = formatActor(item); return <li key={item.id}><span className="cw-dot"/><div><strong>{formatSummary(item.summary, item.type)}</strong><small>{fmt(item.at)}{actor ? ` · ${actor}` : ""}</small></div></li>; })}</ol>
           : <div className="cw-empty"><strong>No activity yet</strong><p>Updates, notes, and messages for this contact will appear here.</p></div>}
         {workspace.activity.next_cursor && <button type="button" className="cw-load-more" disabled={loadingMore} onClick={() => void loadMore()}><RefreshCw size={14}/>{loadingMore ? "Loading…" : "Load earlier activity"}</button>}
-      </section>
+      </section>}
     </>}
   </div>;
 }

@@ -215,6 +215,7 @@ export default function CRMContactsExperience(props: Props) {
               {conversationOptions.map(o => <option key={o.thread_id} value={o.thread_id}>{o.athlete || "Contact only"} · {o.stage} · {o.program || o.source || "No program recorded"} · Ref {o.thread_id.slice(-8)}</option>)}
             </select>
           </label>}
+          {callThread && <button type="button" className="cw-primary-btn" onClick={() => props.onOpenThread(callThread)}>Open conversation</button>}
           {callThread && <props.CallControl key={callThread} threadId={callThread} contactName={selected.name} phone={selected.phone}/>}
         </div>
           : <p className="cc-no-thread">No conversation is linked yet. Start a contact-only conversation from the workspace when the destination is ready; calls are never matched by name or phone.</p>}
@@ -223,6 +224,7 @@ export default function CRMContactsExperience(props: Props) {
       {contactTab === "overview" && <>
         {selected.id.startsWith("sales:") ? <section className="ghc-section"><h3>Contact information</h3><p>{selected.name} · {selected.phone || "Phone not recorded"} · {selected.email || "Email not recorded"}</p><p>Contact-only sales record. No family, athlete or messaging permission is assumed.</p></section> : <CRMContactWorkspace locationId={props.locationId} actorId={props.actorId} preview={props.preview}
           refreshToken={snapshot?.generated_at}
+          hideHeader={conversationOptions.length > 0}
           contactId={selected.family_id ? `family:${selected.family_id}` : selected.opportunities[0]?.thread_id ? `thread:${selected.opportunities[0].thread_id}` : selected.id}
           locationTimezone={props.locationTimezone} onOpenThread={props.onOpenThread} onProfileSaved={updateContactFromWorkspace}/>}
         {selected.id.startsWith("sales:") && snapshot?.custom_definitions && <CRMCustomFields locationId={props.locationId} preview={props.preview} scope="contact" subjectId={selected.id} title="Contact custom fields"/>}

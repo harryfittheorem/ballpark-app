@@ -7,13 +7,19 @@ type State=MessagingState & {
   conversation?:{id:string;revision:number;email?:string;email_consent:boolean;timezone?:string;contact_kind?:string;identity_reviewed:boolean};
   messages:ConversationMessage[];
 };
-export default function CRMNormalConversation({locationId,threadId,channel,onChanged,onSettings,hold,history=[],actorId="",active:isVisible=true}:{
+export default function CRMNormalConversation({locationId,threadId,channel,onChanged,onSettings,hold,history=[],actorId="",active:isVisible=true,smsConsent,contactReviewed,recipientTimezone,contactName,defaultTimezone="America/Chicago",onConfirmContact,onRecordSmsConsent,onOpenContactPanel}:{
   locationId:string;threadId:string;channel:"sms"|"email";onChanged:()=>void;onSettings:()=>void;hold?:string|null;history?:ConversationMessage[];
-  actorId?:string;active?:boolean;
+  actorId?:string;active?:boolean;smsConsent?:boolean;contactReviewed?:boolean;recipientTimezone?:string|null;contactName?:string;defaultTimezone?:string;
+  onConfirmContact?:(note:string,timezone:string)=>Promise<boolean>;onRecordSmsConsent?:(source:string)=>Promise<boolean>;onOpenContactPanel?:()=>void;
 }) {
   const [data,setData]=useState<State|null>(null),[error,setError]=useState(""),[busy,setBusy]=useState(false);
   const [text,setText]=useState(""),[subject,setSubject]=useState("Clubhouse conversation");
   const [email,setEmail]=useState(""),[reason,setReason]=useState(""),[consent,setConsent]=useState(false);
+  const [smsPermissionOpen,setSmsPermissionOpen]=useState(false);
+  const [smsPermissionSource,setSmsPermissionSource]=useState("");
+  const [reviewOpen,setReviewOpen]=useState(false);
+  const [reviewNote,setReviewNote]=useState("Confirmed contact details");
+  const [reviewTz,setReviewTz]=useState(recipientTimezone || defaultTimezone);
   const [notice,setNotice]=useState("");
   const [customPreview,setCustomPreview]=useState(false);
   const [hydratedDraft,setHydratedDraft]=useState("");
@@ -80,6 +86,45 @@ export default function CRMNormalConversation({locationId,threadId,channel,onCha
   return <div className="cx-email-thread">
     <p className="cx-muted">{channel==="email"?"Email":"SMS"} messaging · {data?.mode || "Unavailable"}{data?.sender?` · From ${data.sender}`:""}</p>
     {hold==="STOP"&&<p className="cx-warning" role="status">This person opted out of SMS. Messaging remains suppressed.</p>}
+    {channel==="sms"&&hold&&hold!=="STOP"&&<div className="cx-inline-alert" role="status">
+      <strong>Sending paused: {hold}</strong>
+      <div className="cx-inline-actions">
+        {onConfirmContact&&<button type="button" onClick={()=>{setReviewTz(recipientTimezone||defaultTimezone);setReviewOpen(v=>!v);}}>{reviewOpen?"Hide contact confirmation":"Confirm contact & timezone"}</button>}
+        {onOpenContactPanel&&<button type="button" onClick={onOpenContactPanel}>Edit contact details</button>}
+      </div>
+    </div>}
+    {channel==="sms"&&hold!=="STOP"&&(!contactReviewed||!recipientTimezone)&&!hold&&<div className="cx-inline-alert" role="status">
+      <strong>Contact name and timezone need confirmation before sending SMS.</strong>
+      <div className="cx-inline-actions">
+        {onConfirmContact&&<button type="button" onClick={()=>{setReviewTz(recipientTimezone||defaultTimezone);setReviewOpen(v=>!v);}}>{reviewOpen?"Hide confirmation":"Confirm contact & timezone"}</button>}
+        {onOpenContactPanel&&<button type="button" onClick={onOpenContactPanel}>Edit contact details</button>}
+      </div>
+    </div>}
+    {channel==="sms"&&hold!=="STOP"&&reviewOpen&&onConfirmContact&&<div className="cx-inline-permission">
+      <p>Confirm <strong>{contactName||"this contact"}</strong> and their timezone for SMS replies.</p>
+      <input aria-label="Recipient timezone" value={reviewTz} onChange={e=>setReviewTz(e.target.value)} placeholder={defaultTimezone} disabled={busy}/>
+      <input aria-label="Review note" value={reviewNote} onChange={e=>setReviewNote(e.target.value)} placeholder="How was this contact verified?" disabled={busy}/>
+      <button type="button" className="cx-btn" disabled={busy||!reviewTz.trim()||!reviewNote.trim()} onClick={async()=>{
+        setBusy(true);
+        try{if(await onConfirmContact(reviewNote.trim(),reviewTz.trim())){setReviewOpen(false);setNotice("Contact confirmed.");await load();onChanged();}}
+        finally{setBusy(false);}
+      }}>Confirm contact</button>
+    </div>}
+    {channel==="sms"&&hold!=="STOP"&&smsConsent===false&&<div className="cx-inline-alert" role="status">
+      <strong>SMS permission not recorded yet.</strong>
+      <div className="cx-inline-actions">
+        {onRecordSmsConsent&&<button type="button" onClick={()=>setSmsPermissionOpen(v=>!v)}>{smsPermissionOpen?"Hide SMS permission":"Record SMS permission"}</button>}
+      </div>
+      {smsPermissionOpen&&onRecordSmsConsent&&<div className="cx-inline-permission">
+        <p>Record only permission you have confirmed for inquiry SMS. This does not authorize marketing.</p>
+        <input aria-label="SMS permission source" placeholder="How did this contact approve SMS replies?" value={smsPermissionSource} onChange={e=>setSmsPermissionSource(e.target.value)} disabled={busy}/>
+        <button type="button" className="cx-btn" disabled={busy||!smsPermissionSource.trim()} onClick={async()=>{
+          setBusy(true);
+          try{if(await onRecordSmsConsent(smsPermissionSource.trim())){setSmsPermissionOpen(false);setSmsPermissionSource("");setNotice("SMS permission recorded.");await load();onChanged();}}
+          finally{setBusy(false);}
+        }}>Save SMS permission</button>
+      </div>}
+    </div>}
     {channel==="sms"&&!active&&<p className="cx-muted">SMS sending unavailable until current channel readiness is confirmed.</p>}
     {error&&<p className="cx-warning" role="alert">{error}</p>}
     {notice&&<p role="status">{notice}</p>}
