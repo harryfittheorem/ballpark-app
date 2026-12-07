@@ -1,0 +1,2639 @@
+{
+  "evidence_kind": "repository-only; no database inspected",
+  "sources": [
+    {
+      "path": "scripts/fixtures/crm-contact-workspace.sql",
+      "sha256": "1cc5aa97ec3c328dc0f86124c24ddeb35ecf8c0c0b225029468895738a735f7d"
+    },
+    {
+      "path": "scripts/fixtures/crm-custom-data.sql",
+      "sha256": "2d35030917f3182f437135a1734beccb5ec95230ba94a41ad99d515403ac29d5"
+    },
+    {
+      "path": "scripts/fixtures/crm-sales.sql",
+      "sha256": "1c30e7374689efd05ae582510683198f2feafb51e1796f8c8c9d021d8310187e"
+    }
+  ],
+  "required_existing_tables": [
+    "crm_locations",
+    "locations",
+    "tenants",
+    "coaches",
+    "super_admins",
+    "families",
+    "kids",
+    "memberships",
+    "bookings",
+    "staff_locations",
+    "crm_operators",
+    "crm_threads",
+    "crm_outbox",
+    "crm_actions",
+    "crm_activity",
+    "crm_suite_records",
+    "crm_contact_lists",
+    "crm_contact_profiles",
+    "crm_google_send_attempts",
+    "crm_messaging_attempts",
+    "crm_evaluation_services",
+    "auth.users"
+  ],
+  "required_existing_function_signatures": [
+    "auth.uid()",
+    "auth.jwt()",
+    "public.custom_access_token_hook(jsonb)",
+    "public.crm_can_access(uuid,uuid)",
+    "public.crm_suite_manager(uuid)",
+    "public.crm_pilot_operator_allowed(uuid,uuid,uuid)",
+    "public.crm_contacts_snapshot(uuid)",
+    "public.crm_contacts_execute(uuid,jsonb)",
+    "public.crm_contacts_validate_filters(jsonb)",
+    "public.crm_contacts_timestamp(text)",
+    "public.crm_contacts_tag_target(uuid,jsonb,text,uuid)",
+    "public.crm_google_reply_reason(uuid,uuid,text,jsonb)",
+    "public.crm_execute_core(uuid,jsonb)",
+    "public.crm_event(text,text,text,text,boolean)",
+    "public.crm_suite_record(uuid,text,text,jsonb)",
+    "public.crm_suite_emit(uuid,text,uuid,text)"
+  ],
+  "created_tables": [
+    "crm_contact_workspace_events",
+    "crm_custom_catalog",
+    "crm_custom_values",
+    "crm_custom_history",
+    "crm_sales_pipelines",
+    "crm_sales_stages",
+    "crm_sales_contacts",
+    "crm_sales_opportunities",
+    "crm_sales_events",
+    "crm_sales_commands"
+  ],
+  "source_function_declarations": [
+    "crm_workspace_contact_id(p_location uuid,p_thread uuid)",
+    "crm_workspace_profile(p_location uuid,p_contact text)",
+    "crm_workspace_outbox_guard()",
+    "crm_workspace_execute(p_location uuid,p_command jsonb)",
+    "crm_workspace_activity(p_location uuid,p_contact text,p_filters jsonb DEFAULT '{}')",
+    "crm_contacts_snapshot(p_location uuid)",
+    "crm_contacts_execute(p_location uuid,p_command jsonb)",
+    "crm_reply_identity_allowed(d jsonb)",
+    "crm_google_reply_reason(p_location uuid,p_thread uuid,p_email text,p_policy jsonb)",
+    "crm_workspace_attempt_guard()",
+    "crm_custom_access(p_location uuid)",
+    "crm_custom_subject(p_location uuid,p_scope text,p_subject text)",
+    "crm_custom_validate(d jsonb,v jsonb)",
+    "crm_custom_snapshot(p_location uuid,p_scope text DEFAULT 'location',p_subject text DEFAULT NULL)",
+    "crm_custom_dependencies(p_location uuid,p_id uuid)",
+    "crm_custom_execute(p_location uuid,p_command jsonb)",
+    "crm_contacts_validate_filters(f jsonb)",
+    "crm_contacts_snapshot(p_location uuid)",
+    "crm_contacts_execute(p_location uuid,p_command jsonb)",
+    "crm_custom_outbound_wording()",
+    "crm_sales_contact_ref(p_location uuid,p_thread uuid)",
+    "crm_contacts_snapshot_before_sales(p_location uuid)",
+    "crm_sales_list_references()",
+    "crm_sales_contacts_for(p_location uuid)",
+    "crm_sales_snapshot(p_location uuid)",
+    "crm_sales_event()",
+    "crm_sales_map_local(p_location uuid)",
+    "crm_sales_thread_sync()",
+    "crm_sales_legacy_details()",
+    "crm_sales_event_feed(p_location uuid,p_after timestamptz DEFAULT '1970-01-01',p_after_id uuid DEFAULT '00000000-0000-0000-0000-000000000000')",
+    "crm_sales_impact(p_location uuid,p_entity text,p_id uuid)",
+    "crm_sales_execute(p_location uuid,p_command jsonb)",
+    "crm_contacts_snapshot(p_location uuid)",
+    "crm_custom_subject(p_location uuid,p_scope text,p_subject text)"
+  ],
+  "candidate_function_declarations": [
+    "crm_workspace_contact_id(p_location uuid,p_thread uuid)",
+    "crm_workspace_profile(p_location uuid,p_contact text)",
+    "crm_workspace_outbox_guard()",
+    "crm_workspace_execute(p_location uuid,p_command jsonb)",
+    "crm_workspace_activity(p_location uuid,p_contact text,p_filters jsonb DEFAULT '{}')",
+    "crm_contacts_snapshot(p_location uuid)",
+    "crm_contacts_execute(p_location uuid,p_command jsonb)",
+    "crm_reply_identity_allowed(d jsonb)",
+    "crm_google_reply_reason(p_location uuid,p_thread uuid,p_email text,p_policy jsonb)",
+    "crm_workspace_attempt_guard()",
+    "crm_custom_access(p_location uuid)",
+    "crm_custom_subject(p_location uuid,p_scope text,p_subject text)",
+    "crm_custom_validate(d jsonb,v jsonb)",
+    "crm_custom_snapshot(p_location uuid,p_scope text DEFAULT 'location',p_subject text DEFAULT NULL)",
+    "crm_custom_dependencies(p_location uuid,p_id uuid)",
+    "crm_custom_execute(p_location uuid,p_command jsonb)",
+    "crm_contacts_validate_filters(f jsonb)",
+    "crm_contacts_snapshot(p_location uuid)",
+    "crm_contacts_execute(p_location uuid,p_command jsonb)",
+    "crm_custom_outbound_wording()",
+    "crm_sales_contact_ref(p_location uuid,p_thread uuid)",
+    "crm_contacts_snapshot_before_sales(p_location uuid)",
+    "crm_sales_list_references()",
+    "crm_sales_contacts_for(p_location uuid)",
+    "crm_sales_snapshot(p_location uuid)",
+    "crm_sales_event()",
+    "crm_sales_thread_sync()",
+    "crm_sales_legacy_details()",
+    "crm_sales_event_feed(p_location uuid,p_after timestamptz DEFAULT '1970-01-01',p_after_id uuid DEFAULT '00000000-0000-0000-0000-000000000000')",
+    "crm_sales_impact(p_location uuid,p_entity text,p_id uuid)",
+    "crm_sales_execute(p_location uuid,p_command jsonb)",
+    "crm_contacts_snapshot(p_location uuid)",
+    "crm_custom_subject(p_location uuid,p_scope text,p_subject text)"
+  ],
+  "crm_call_names_including_dynamic_and_internal": [
+    "crm_can_access",
+    "crm_contact_profiles",
+    "crm_contact_workspace_events",
+    "crm_contacts_execute",
+    "crm_contacts_execute_before_custom",
+    "crm_contacts_execute_before_workspace",
+    "crm_contacts_snapshot",
+    "crm_contacts_snapshot_before_custom",
+    "crm_contacts_snapshot_before_sales",
+    "crm_contacts_snapshot_before_workspace",
+    "crm_contacts_tag_target",
+    "crm_contacts_timestamp",
+    "crm_contacts_validate_filters",
+    "crm_contacts_validate_filters_before_custom",
+    "crm_custom_access",
+    "crm_custom_catalog",
+    "crm_custom_dependencies",
+    "crm_custom_execute",
+    "crm_custom_history",
+    "crm_custom_outbound_wording",
+    "crm_custom_snapshot",
+    "crm_custom_subject",
+    "crm_custom_validate",
+    "crm_custom_values",
+    "crm_event",
+    "crm_execute_core",
+    "crm_google_reply_reason",
+    "crm_google_reply_reason_before_workspace",
+    "crm_locations",
+    "crm_pilot_operator_allowed",
+    "crm_reply_identity_allowed",
+    "crm_sales_commands",
+    "crm_sales_contact_ref",
+    "crm_sales_contacts",
+    "crm_sales_contacts_for",
+    "crm_sales_event",
+    "crm_sales_event_feed",
+    "crm_sales_events",
+    "crm_sales_execute",
+    "crm_sales_impact",
+    "crm_sales_legacy_details",
+    "crm_sales_list_references",
+    "crm_sales_opportunities",
+    "crm_sales_pipelines",
+    "crm_sales_snapshot",
+    "crm_sales_stages",
+    "crm_sales_thread_sync",
+    "crm_suite_emit",
+    "crm_suite_manager",
+    "crm_suite_record",
+    "crm_threads",
+    "crm_workspace_activity",
+    "crm_workspace_attempt_guard",
+    "crm_workspace_contact_id",
+    "crm_workspace_execute",
+    "crm_workspace_outbox_guard",
+    "crm_workspace_profile"
+  ],
+  "conservative_transitive_crm_call_names": [
+    "booking_capacity_has_room",
+    "crm_can_access",
+    "crm_contact_attempt_count",
+    "crm_contact_workspace_events",
+    "crm_contacts_execute",
+    "crm_contacts_execute_base",
+    "crm_contacts_execute_before_custom",
+    "crm_contacts_execute_before_workspace",
+    "crm_contacts_snapshot",
+    "crm_contacts_snapshot_base",
+    "crm_contacts_snapshot_before_custom",
+    "crm_contacts_snapshot_before_sales",
+    "crm_contacts_snapshot_before_workspace",
+    "crm_contacts_tag_target",
+    "crm_contacts_timestamp",
+    "crm_contacts_validate_filters",
+    "crm_contacts_validate_filters_before_custom",
+    "crm_custom_access",
+    "crm_custom_catalog",
+    "crm_custom_dependencies",
+    "crm_custom_execute",
+    "crm_custom_history",
+    "crm_custom_outbound_wording",
+    "crm_custom_snapshot",
+    "crm_custom_subject",
+    "crm_custom_validate",
+    "crm_custom_values",
+    "crm_event",
+    "crm_execute_core",
+    "crm_google_reply_reason",
+    "crm_google_reply_reason_before_workspace",
+    "crm_pilot_attempts",
+    "crm_pilot_operator_allowed",
+    "crm_pilot_prepare",
+    "crm_pilot_reason",
+    "crm_reply_identity_allowed",
+    "crm_sales_commands",
+    "crm_sales_contact_ref",
+    "crm_sales_contacts",
+    "crm_sales_contacts_for",
+    "crm_sales_event",
+    "crm_sales_event_feed",
+    "crm_sales_events",
+    "crm_sales_execute",
+    "crm_sales_impact",
+    "crm_sales_legacy_details",
+    "crm_sales_list_references",
+    "crm_sales_opportunities",
+    "crm_sales_pipelines",
+    "crm_sales_snapshot",
+    "crm_sales_stages",
+    "crm_sales_thread_sync",
+    "crm_snapshot",
+    "crm_suite_emit",
+    "crm_suite_enroll",
+    "crm_suite_manager",
+    "crm_suite_record",
+    "crm_workspace_activity",
+    "crm_workspace_attempt_guard",
+    "crm_workspace_contact_id",
+    "crm_workspace_execute",
+    "crm_workspace_outbox_guard",
+    "crm_workspace_profile",
+    "custom_access_token_hook"
+  ],
+  "historical_source_call_graph_not_verified_runtime": {
+    "booking_capacity_has_room": [],
+    "crm_can_access": [],
+    "crm_contact_attempt_count": [],
+    "crm_contacts_execute": [
+      "crm_actions",
+      "crm_can_access",
+      "crm_contact_lists",
+      "crm_contact_profiles",
+      "crm_contacts_execute_base",
+      "crm_contacts_snapshot",
+      "crm_contacts_tag_target",
+      "crm_contacts_validate_filters",
+      "crm_event",
+      "crm_suite_manager",
+      "crm_suite_record",
+      "crm_threads"
+    ],
+    "crm_contacts_execute_base": [
+      "crm_actions",
+      "crm_can_access",
+      "crm_contact_lists",
+      "crm_contact_profiles",
+      "crm_contacts_execute_base",
+      "crm_contacts_snapshot",
+      "crm_contacts_tag_target",
+      "crm_contacts_validate_filters",
+      "crm_event",
+      "crm_suite_manager",
+      "crm_suite_record",
+      "crm_threads"
+    ],
+    "crm_contacts_snapshot": [
+      "crm_can_access",
+      "crm_contacts_snapshot_base",
+      "crm_contacts_tag_target",
+      "crm_contacts_timestamp",
+      "crm_suite_manager"
+    ],
+    "crm_contacts_snapshot_base": [
+      "crm_can_access",
+      "crm_contacts_snapshot_base",
+      "crm_contacts_tag_target",
+      "crm_contacts_timestamp",
+      "crm_suite_manager"
+    ],
+    "crm_contacts_tag_target": [],
+    "crm_contacts_timestamp": [],
+    "crm_contacts_validate_filters": [],
+    "crm_event": [],
+    "crm_execute_core": [
+      "bookings",
+      "crm_actions",
+      "crm_activity",
+      "crm_can_access",
+      "crm_event",
+      "crm_execute_core",
+      "crm_outbox",
+      "crm_pilot_prepare",
+      "crm_snapshot"
+    ],
+    "crm_google_reply_reason": [
+      "crm_contact_attempt_count"
+    ],
+    "crm_pilot_operator_allowed": [
+      "custom_access_token_hook"
+    ],
+    "crm_pilot_prepare": [
+      "crm_can_access",
+      "crm_pilot_attempts",
+      "crm_pilot_reason"
+    ],
+    "crm_pilot_reason": [
+      "crm_pilot_operator_allowed"
+    ],
+    "crm_reply_identity_allowed": [],
+    "crm_snapshot": [
+      "booking_capacity_has_room",
+      "crm_can_access"
+    ],
+    "crm_suite_emit": [
+      "crm_suite_enroll",
+      "crm_suite_record"
+    ],
+    "crm_suite_enroll": [
+      "crm_suite_record"
+    ],
+    "crm_suite_manager": [
+      "crm_can_access"
+    ],
+    "crm_suite_record": [
+      "crm_suite_records"
+    ],
+    "custom_access_token_hook": []
+  },
+  "historical_transitive_function_signatures_not_current_catalog": {
+    "booking_capacity_has_room": [
+      {
+        "source": "supabase/migrations/20261120000019_dated_capacity_guards.sql",
+        "declaration": "booking_capacity_has_room(\n  p_tenant uuid,p_location uuid,p_rental boolean,p_start timestamptz,p_end timestamptz,\n  p_exclude uuid DEFAULT NULL,p_add integer DEFAULT 1\n)"
+      }
+    ],
+    "crm_can_access": [
+      {
+        "source": "supabase/migrations/20261121000000_crm_inquiry_journey.sql",
+        "declaration": "crm_can_access(p_tenant uuid,p_location uuid)"
+      },
+      {
+        "source": "supabase/migrations/20261126000000_crm_suite_core.sql",
+        "declaration": "crm_can_access(p_tenant uuid,p_location uuid)"
+      },
+      {
+        "source": "supabase/migrations/20261208000003_calendar_owner_location_access.sql",
+        "declaration": "crm_can_access(p_tenant uuid, p_location uuid)"
+      }
+    ],
+    "crm_contact_attempt_count": [
+      {
+        "source": "supabase/migrations/20261127000001_crm_google_mailbox.sql",
+        "declaration": "crm_contact_attempt_count(p_location uuid,p_thread uuid,p_phone text,p_email text DEFAULT NULL)"
+      }
+    ],
+    "crm_contacts_execute": [
+      {
+        "source": "supabase/migrations/20261129000000_crm_contacts_lists.sql",
+        "declaration": "crm_contacts_execute(p_location uuid,p_command jsonb)"
+      },
+      {
+        "source": "supabase/migrations/20261129000001_crm_contact_smart_lists.sql",
+        "declaration": "crm_contacts_execute(p_location uuid,p_command jsonb)"
+      }
+    ],
+    "crm_contacts_execute_base": [
+      {
+        "source": "supabase/migrations/20261129000001_crm_contact_smart_lists.sql",
+        "declaration": "crm_contacts_execute_base(p_location uuid,p_command jsonb)",
+        "renamed_from": "crm_contacts_execute",
+        "body_source": "supabase/migrations/20261129000000_crm_contacts_lists.sql"
+      },
+      {
+        "source": "supabase/migrations/20261129000001_crm_contact_smart_lists.sql",
+        "declaration": "crm_contacts_execute_base(p_location uuid,p_command jsonb)",
+        "renamed_from": "crm_contacts_execute",
+        "body_source": "supabase/migrations/20261129000001_crm_contact_smart_lists.sql"
+      }
+    ],
+    "crm_contacts_snapshot": [
+      {
+        "source": "supabase/migrations/20261129000000_crm_contacts_lists.sql",
+        "declaration": "crm_contacts_snapshot(p_location uuid)"
+      },
+      {
+        "source": "supabase/migrations/20261129000001_crm_contact_smart_lists.sql",
+        "declaration": "crm_contacts_snapshot(p_location uuid)"
+      }
+    ],
+    "crm_contacts_snapshot_base": [
+      {
+        "source": "supabase/migrations/20261129000001_crm_contact_smart_lists.sql",
+        "declaration": "crm_contacts_snapshot_base(p_location uuid)",
+        "renamed_from": "crm_contacts_snapshot",
+        "body_source": "supabase/migrations/20261129000000_crm_contacts_lists.sql"
+      },
+      {
+        "source": "supabase/migrations/20261129000001_crm_contact_smart_lists.sql",
+        "declaration": "crm_contacts_snapshot_base(p_location uuid)",
+        "renamed_from": "crm_contacts_snapshot",
+        "body_source": "supabase/migrations/20261129000001_crm_contact_smart_lists.sql"
+      }
+    ],
+    "crm_contacts_tag_target": [
+      {
+        "source": "supabase/migrations/20261129000001_crm_contact_smart_lists.sql",
+        "declaration": "crm_contacts_tag_target(p_location uuid,c jsonb,p_scope text,p_kid uuid DEFAULT NULL)"
+      }
+    ],
+    "crm_contacts_timestamp": [
+      {
+        "source": "supabase/migrations/20261129000001_crm_contact_smart_lists.sql",
+        "declaration": "crm_contacts_timestamp(value text)"
+      }
+    ],
+    "crm_contacts_validate_filters": [
+      {
+        "source": "supabase/migrations/20261129000001_crm_contact_smart_lists.sql",
+        "declaration": "crm_contacts_validate_filters(f jsonb)"
+      }
+    ],
+    "crm_event": [
+      {
+        "source": "supabase/migrations/20261121000000_crm_inquiry_journey.sql",
+        "declaration": "crm_event(p_kind text,p_author text,p_body text,p_status text,p_sim boolean)"
+      }
+    ],
+    "crm_execute_core": [
+      {
+        "source": "supabase/migrations/20261122000000_crm_staff_pilot.sql",
+        "declaration": "crm_execute_core(p_location uuid,p_command jsonb)",
+        "renamed_from": "crm_execute",
+        "body_source": "supabase/migrations/20261121000000_crm_inquiry_journey.sql"
+      },
+      {
+        "source": "supabase/migrations/20261122000000_crm_staff_pilot.sql",
+        "declaration": "crm_execute_core(p_location uuid,p_command jsonb)",
+        "renamed_from": "crm_execute",
+        "body_source": "supabase/migrations/20261122000000_crm_staff_pilot.sql"
+      }
+    ],
+    "crm_google_reply_reason": [
+      {
+        "source": "supabase/migrations/20261127000001_crm_google_mailbox.sql",
+        "declaration": "crm_google_reply_reason(p_location uuid,p_thread uuid,p_email text,p_policy jsonb)"
+      }
+    ],
+    "crm_pilot_operator_allowed": [
+      {
+        "source": "supabase/migrations/20261122000000_crm_staff_pilot.sql",
+        "declaration": "crm_pilot_operator_allowed(p_operator uuid,p_tenant uuid,p_location uuid)"
+      },
+      {
+        "source": "supabase/migrations/20261126000000_crm_suite_core.sql",
+        "declaration": "crm_pilot_operator_allowed(p_operator uuid,p_tenant uuid,p_location uuid)"
+      }
+    ],
+    "crm_pilot_prepare": [
+      {
+        "source": "supabase/migrations/20261122000000_crm_staff_pilot.sql",
+        "declaration": "crm_pilot_prepare(p_location uuid,p_thread uuid DEFAULT NULL,p_worker boolean DEFAULT false)"
+      }
+    ],
+    "crm_pilot_reason": [
+      {
+        "source": "supabase/migrations/20261122000000_crm_staff_pilot.sql",
+        "declaration": "crm_pilot_reason(\n l crm_locations,t crm_threads,o crm_outbox,p crm_pilot_config\n)"
+      }
+    ],
+    "crm_reply_identity_allowed": [
+      {
+        "source": "supabase/migrations/20261128000000_crm_contact_experience.sql",
+        "declaration": "crm_reply_identity_allowed(d jsonb)"
+      }
+    ],
+    "crm_snapshot": [
+      {
+        "source": "supabase/migrations/20261121000000_crm_inquiry_journey.sql",
+        "declaration": "crm_snapshot(p_location uuid)"
+      }
+    ],
+    "crm_suite_emit": [
+      {
+        "source": "supabase/migrations/20261126000001_crm_suite_workflows.sql",
+        "declaration": "crm_suite_emit(p_location uuid,p_event text,p_thread uuid,p_key text)"
+      }
+    ],
+    "crm_suite_enroll": [
+      {
+        "source": "supabase/migrations/20261126000001_crm_suite_workflows.sql",
+        "declaration": "crm_suite_enroll(p_location uuid,p_workflow uuid,p_thread uuid,p_event text)"
+      }
+    ],
+    "crm_suite_manager": [
+      {
+        "source": "supabase/migrations/20261126000000_crm_suite_core.sql",
+        "declaration": "crm_suite_manager(p_location uuid)"
+      },
+      {
+        "source": "supabase/migrations/20261208000003_calendar_owner_location_access.sql",
+        "declaration": "crm_suite_manager(p_location uuid)"
+      }
+    ],
+    "crm_suite_record": [
+      {
+        "source": "supabase/migrations/20261126000000_crm_suite_core.sql",
+        "declaration": "crm_suite_record(p_location uuid,p_kind text,p_key text,p_data jsonb)"
+      }
+    ],
+    "custom_access_token_hook": [
+      {
+        "source": "supabase/migrations/20260505014743_initial_schema.sql",
+        "declaration": "custom_access_token_hook(event jsonb)"
+      },
+      {
+        "source": "supabase/migrations/20260505040800_rename_role_to_app_role_in_jwt.sql",
+        "declaration": "custom_access_token_hook(event jsonb)"
+      },
+      {
+        "source": "supabase/migrations/20260509000003_fix_hook_owner_role.sql",
+        "declaration": "custom_access_token_hook(event jsonb)"
+      },
+      {
+        "source": "supabase/migrations/20260514000003_super_admin.sql",
+        "declaration": "custom_access_token_hook(event jsonb)"
+      },
+      {
+        "source": "supabase/migrations/20260601000004_phase2_jwt_location_claim.sql",
+        "declaration": "custom_access_token_hook(event jsonb)"
+      },
+      {
+        "source": "supabase/migrations/20260601000005_fix_hook_super_admins_guard.sql",
+        "declaration": "custom_access_token_hook(event jsonb)"
+      },
+      {
+        "source": "supabase/migrations/20260707000000_fix_custom_access_token_hook.sql",
+        "declaration": "custom_access_token_hook(event jsonb)"
+      },
+      {
+        "source": "supabase/migrations/20260707120000_fix_hook_role_claim.sql",
+        "declaration": "custom_access_token_hook(event jsonb)"
+      },
+      {
+        "source": "supabase/migrations/20260715000001_fix_hook_super_admin_branch.sql",
+        "declaration": "custom_access_token_hook(event jsonb)"
+      },
+      {
+        "source": "supabase/migrations/20261204000002_fix_super_admin_tenant_id_in_jwt.sql",
+        "declaration": "custom_access_token_hook(event jsonb)"
+      }
+    ]
+  },
+  "authenticated_execute_allowlist": [
+    "crm_workspace_contact_id(uuid,uuid)",
+    "crm_workspace_profile(uuid,text)",
+    "crm_workspace_execute(uuid,jsonb)",
+    "crm_workspace_activity(uuid,text,jsonb)",
+    "crm_contacts_snapshot(uuid)",
+    "crm_contacts_execute(uuid,jsonb)",
+    "crm_custom_snapshot(uuid,text,text)",
+    "crm_custom_execute(uuid,jsonb)",
+    "crm_sales_event_feed(uuid,timestamptz,uuid)",
+    "crm_sales_execute(uuid,jsonb)",
+    "crm_sales_snapshot(uuid)"
+  ],
+  "service_role_execute_allowlist": [
+    "crm_google_reply_reason(uuid,uuid,text,jsonb)"
+  ],
+  "forbidden_prior_wrapper_names": [
+    "crm_contacts_execute_before_custom",
+    "crm_contacts_execute_before_workspace",
+    "crm_contacts_snapshot_before_custom",
+    "crm_contacts_snapshot_before_sales",
+    "crm_contacts_snapshot_before_workspace",
+    "crm_contacts_validate_filters_before_custom",
+    "crm_google_reply_reason_before_workspace"
+  ],
+  "prerequisite_migration_evidence_not_an_apply_list": [
+    {
+      "path": "supabase/migrations/20260505014743_initial_schema.sql",
+      "names": [
+        "coaches",
+        "custom_access_token_hook",
+        "families",
+        "kids",
+        "locations",
+        "tenants"
+      ],
+      "sha256": "4e576b2f077f1477f47113340cf595dc740ae693938508f6e662a97e826f7223"
+    },
+    {
+      "path": "supabase/migrations/20260505015552_harden_update_policies_tenant_pin.sql",
+      "names": [
+        "coaches",
+        "custom_access_token_hook",
+        "families",
+        "tenants"
+      ],
+      "sha256": "e0cfddda2053be2e2c6764a24fc6cd8feedc9894cecac7dcd117778e738f981e"
+    },
+    {
+      "path": "supabase/migrations/20260505015720_revoke_handle_new_user_execute.sql",
+      "names": [
+        "families"
+      ],
+      "sha256": "f50e1e77cd6933ac93e56844d4d8d3e8d13cb9bf76879670ac091b4cd1897c6b"
+    },
+    {
+      "path": "supabase/migrations/20260505040800_rename_role_to_app_role_in_jwt.sql",
+      "names": [
+        "coaches",
+        "custom_access_token_hook",
+        "families",
+        "kids"
+      ],
+      "sha256": "deef61f0d9864104d8d65870bfbdcbd8856052cd41676a19127bf2c444fe827f"
+    },
+    {
+      "path": "supabase/migrations/20260505041500_grant_table_privileges_to_authenticated.sql",
+      "names": [
+        "coaches",
+        "families",
+        "kids",
+        "locations",
+        "tenants"
+      ],
+      "sha256": "4f19a02162b03dd9156e2e4f6afe9f3485baafd1b5345ee26d9b868db3e10ceb"
+    },
+    {
+      "path": "supabase/migrations/20260505050000_v03_bookings_schema.sql",
+      "names": [
+        "bookings",
+        "coaches",
+        "families",
+        "kids",
+        "locations",
+        "tenants"
+      ],
+      "sha256": "6c5d717aa6976549bbac9ec1458476d657372dcfacdb36a933a8c153d73735eb"
+    },
+    {
+      "path": "supabase/migrations/20260505051000_harden_bookings_fk_tenant_pin.sql",
+      "names": [
+        "bookings",
+        "coaches",
+        "families",
+        "kids",
+        "locations"
+      ],
+      "sha256": "5dc718fa64e1a293821ae3e3050722e27926aa975b1a659f56d28bc7fb7f6a4c"
+    },
+    {
+      "path": "supabase/migrations/20260505060000_v03_bookings_seed.sql",
+      "names": [
+        "bookings",
+        "coaches",
+        "locations"
+      ],
+      "sha256": "0a7bd77e41cc1bf77265d3c36ecd128f68321d0483e570b34b0a5aaba3b7c965"
+    },
+    {
+      "path": "supabase/migrations/20260505070000_v03_default_primary_location.sql",
+      "names": [
+        "families",
+        "locations",
+        "tenants"
+      ],
+      "sha256": "0ddc6fea755269beafeacf0c2499d41c55309ac0e003e3e79e5f6b1c3a304bb4"
+    },
+    {
+      "path": "supabase/migrations/20260505080000_v04_videos_coach_messages.sql",
+      "names": [
+        "coaches",
+        "families",
+        "kids",
+        "tenants"
+      ],
+      "sha256": "1bfe4ed286c955c337cdb8abc4c061d409a2067829afa2f7bd8b3dc0b23c8ce3"
+    },
+    {
+      "path": "supabase/migrations/20260505090000_v04_handle_new_user_coach_branch.sql",
+      "names": [
+        "coaches",
+        "custom_access_token_hook",
+        "families",
+        "locations",
+        "tenants"
+      ],
+      "sha256": "d1005ca54cd49e2a8f50aeae825a19b51f537b6eae43a925e366ecb528f5987d"
+    },
+    {
+      "path": "supabase/migrations/20260506000000_v05_earn_schema.sql",
+      "names": [
+        "bookings",
+        "families",
+        "kids",
+        "tenants"
+      ],
+      "sha256": "775790f8530a01e18a36488dc0f615ea23d869d2dc72473f6290caa347d9ff94"
+    },
+    {
+      "path": "supabase/migrations/20260506100000_v06_assignments_schema.sql",
+      "names": [
+        "families",
+        "kids",
+        "tenants"
+      ],
+      "sha256": "bd8b02637d748d0f302602a694a3bc1d406403668d23d950059f900a41927aa2"
+    },
+    {
+      "path": "supabase/migrations/20260506100100_v06_assignments_rls_tenant_pin.sql",
+      "names": [
+        "families",
+        "tenants"
+      ],
+      "sha256": "870c78a9a6e9b5f619f6463a018bb51b15e44411563cf58d1754466f7c43d567"
+    },
+    {
+      "path": "supabase/migrations/20260506100300_v06_review_assignment_owning_coach_fix.sql",
+      "names": [
+        "coaches"
+      ],
+      "sha256": "45b11d3c0ea4bc6c966a32369ffe57e6dadc1f1b0722457e334c69b837449dfb"
+    },
+    {
+      "path": "supabase/migrations/20260506100400_v06_complete_assignment_kid_family_check.sql",
+      "names": [
+        "families",
+        "kids"
+      ],
+      "sha256": "c18195477c5001c7fb0b8682d24ca37a55443c5fd65c318e354fb708fe673913"
+    },
+    {
+      "path": "supabase/migrations/20260507233000_fix_rls_recursion_videos.sql",
+      "names": [
+        "families",
+        "kids"
+      ],
+      "sha256": "d064302376ed5cab3288c3ba462078bba06e4aae3133fffe5e22c1eb60cd4994"
+    },
+    {
+      "path": "supabase/migrations/20260508000000_v06_test_tenant_two.sql",
+      "names": [
+        "locations",
+        "tenants"
+      ],
+      "sha256": "5b1f1edb5ead5ba48ec7275a66bb95cf7568f941fef9cfe8b52ba87699967c2d"
+    },
+    {
+      "path": "supabase/migrations/20260508010000_v06_grant_public_to_service_role.sql",
+      "names": [
+        "families"
+      ],
+      "sha256": "344cea6924d0d1c0cdde12fb27346c42dc26f1b3022faa50ad9465d96550395c"
+    },
+    {
+      "path": "supabase/migrations/20260508020000_v06_kids_policy_tenant_join.sql",
+      "names": [
+        "families",
+        "kids"
+      ],
+      "sha256": "718d03bac677fe3fdd14e96b86bfb00b6e3e3b051f01f3d2437e7f0ff648374c"
+    },
+    {
+      "path": "supabase/migrations/20260508030000_v07_device_tokens.sql",
+      "names": [
+        "tenants"
+      ],
+      "sha256": "dd45dc5c74e50a23b74ca7c4807903d04a6c95df25ca61373ae155c8daeca1b1"
+    },
+    {
+      "path": "supabase/migrations/20260508060000_v07_hittrax_capture_pipeline.sql",
+      "names": [
+        "coaches",
+        "families",
+        "kids",
+        "tenants"
+      ],
+      "sha256": "7b5eb12947a9b89d5d067d1ba5a2effeeb1bbf16865e8ba4c326a79157576512"
+    },
+    {
+      "path": "supabase/migrations/20260508080000_v07_kid_swing_favorites.sql",
+      "names": [
+        "families",
+        "kids",
+        "tenants"
+      ],
+      "sha256": "4f3da9118fc8c97059e8b69a983be69aaa0d86c18d06e6ea8e7d899bbcbac976"
+    },
+    {
+      "path": "supabase/migrations/20260509000000_v07_parent_to_coach_messages.sql",
+      "names": [
+        "coaches",
+        "families",
+        "kids"
+      ],
+      "sha256": "417d703213b5bc65b0265df33895cd30bc11857cd90b2b25ab471ca149bc1522"
+    },
+    {
+      "path": "supabase/migrations/20260509000003_fix_hook_owner_role.sql",
+      "names": [
+        "coaches",
+        "custom_access_token_hook",
+        "families",
+        "tenants"
+      ],
+      "sha256": "889af7143ba782b8367ee9be92a1ad2a141d2318c228bd9209c2e41ef37e4481"
+    },
+    {
+      "path": "supabase/migrations/20260510000000_v07_training_videos.sql",
+      "names": [
+        "coaches",
+        "families",
+        "kids",
+        "tenants"
+      ],
+      "sha256": "78f72b00097c24958eaf08b34d93deec5880e3b8c166b3540cc6b4d3ce551fc8"
+    },
+    {
+      "path": "supabase/migrations/20260510000001_v07_training_videos_followup.sql",
+      "names": [
+        "families",
+        "kids"
+      ],
+      "sha256": "70f142544487f9906ccad2fdb0a2e32a0c22997ab4f608d131cc4e77ef8fb575"
+    },
+    {
+      "path": "supabase/migrations/20260511000000_v07_achievements_and_fulfillment.sql",
+      "names": [
+        "families",
+        "kids",
+        "tenants"
+      ],
+      "sha256": "f41fdd57bf26e9c7743fda26122d62dab17634d9d174e168338dc38570d95976"
+    },
+    {
+      "path": "supabase/migrations/20260511000001_fix_handle_new_user_owner_admin.sql",
+      "names": [
+        "coaches",
+        "custom_access_token_hook",
+        "families",
+        "locations",
+        "tenants"
+      ],
+      "sha256": "f2f81fe7b26c1fb614184fd1b717886775aa1e4d8c39b9a0fb53b1ff0e1c750b"
+    },
+    {
+      "path": "supabase/migrations/20260511000002_memberships_payment_events_owner_rls.sql",
+      "names": [
+        "bookings",
+        "coaches",
+        "families",
+        "kids",
+        "memberships",
+        "tenants"
+      ],
+      "sha256": "057e82b83e6ca614c703a138d4908885c0c1deb6ebd2609fb996aae60a9a149a"
+    },
+    {
+      "path": "supabase/migrations/20260511000003_owner_rls_extended_and_seed.sql",
+      "names": [
+        "families",
+        "kids",
+        "locations",
+        "memberships"
+      ],
+      "sha256": "f4b18826f40cd5eaef4573da7c671fa0d8ba6914874f100e6b0264f8ad946005"
+    },
+    {
+      "path": "supabase/migrations/20260511000004_fix_owner_rls_least_privilege.sql",
+      "names": [
+        "memberships"
+      ],
+      "sha256": "1befb14ab99583d73eab61a82edc9c43deac4bab895fc16617342d2eb5c2ae9d"
+    },
+    {
+      "path": "supabase/migrations/20260514000000_add_hittrax_facility_id_to_tenants.sql",
+      "names": [
+        "tenants"
+      ],
+      "sha256": "be70d0d6cc377a8c10630e75b0e74917285336efa569cc589b6cc2951ddad70f"
+    },
+    {
+      "path": "supabase/migrations/20260514000001_tenants_admin_update_policy.sql",
+      "names": [
+        "tenants"
+      ],
+      "sha256": "f733dd5f2dedf5875de5093a3a585ed512d831d58cb4ee6a40b85a0334db130f"
+    },
+    {
+      "path": "supabase/migrations/20260514000002_stripe_connect_locations.sql",
+      "names": [
+        "locations",
+        "tenants"
+      ],
+      "sha256": "b3d057a6b00d7c4d266da1161bb2abf1951bdcaf8b8fa327f4f043401ebfa511"
+    },
+    {
+      "path": "supabase/migrations/20260514000003_super_admin.sql",
+      "names": [
+        "coaches",
+        "custom_access_token_hook",
+        "families",
+        "locations",
+        "memberships",
+        "super_admins",
+        "tenants"
+      ],
+      "sha256": "d08306d4952980f586ed0234ef3a38eae776a7e17aefd6b00d1dda21daa093f7"
+    },
+    {
+      "path": "supabase/migrations/20260514000012_fix_parent_video_rls.sql",
+      "names": [
+        "coaches",
+        "families",
+        "kids"
+      ],
+      "sha256": "5f20c46a0e1731ea33302a727b599b0be3ff6720331e416c2500fe8367addb47"
+    },
+    {
+      "path": "supabase/migrations/20260515000000_subscription_billing_phase3.sql",
+      "names": [
+        "families",
+        "memberships"
+      ],
+      "sha256": "7ebc92e6b001bcaab53ca677f9d912d956a9dfceb7eb75bf929703fcef7968bc"
+    },
+    {
+      "path": "supabase/migrations/20260521000000_seed_infinite_hitting_location.sql",
+      "names": [
+        "bookings",
+        "coaches",
+        "families",
+        "locations"
+      ],
+      "sha256": "bc605e5253432edded2f0cd764d85a1850d94d51c7d3433b2b3b1ea2cde4bf49"
+    },
+    {
+      "path": "supabase/migrations/20260521000001_coach_locations.sql",
+      "names": [
+        "coaches",
+        "locations"
+      ],
+      "sha256": "b4b273fdd97e2559583514f1708e3468dea796591a6977be6b751ecdaa686072"
+    },
+    {
+      "path": "supabase/migrations/20260522000000_fix_handle_new_user_location.sql",
+      "names": [
+        "coaches",
+        "families",
+        "locations",
+        "tenants"
+      ],
+      "sha256": "56713487dab1d1ab54632af06453c1c99d67961e7887f14f864a67133a1b90f8"
+    },
+    {
+      "path": "supabase/migrations/20260523000001_get_coach_hours_rpc.sql",
+      "names": [
+        "bookings",
+        "coaches"
+      ],
+      "sha256": "bf18f98ae19eed992691a60bd30d32b9d1bde84b833d11345e29fc3ba3e98118"
+    },
+    {
+      "path": "supabase/migrations/20260524000000_membership_pause.sql",
+      "names": [
+        "families",
+        "memberships"
+      ],
+      "sha256": "02cf33f64d4d31ecadc7303db495d53dc9caf4fadfde6961b4d1edd2746493b9"
+    },
+    {
+      "path": "supabase/migrations/20260525000000_bookings_owner_update_policy.sql",
+      "names": [
+        "bookings"
+      ],
+      "sha256": "5efab671b85b0b4257c29f1129721a6a910f1e85a1e19cb59fda449901fbbdd8"
+    },
+    {
+      "path": "supabase/migrations/20260525000001_fix_coaches_rls_recursion.sql",
+      "names": [
+        "bookings",
+        "coaches"
+      ],
+      "sha256": "91e824cf27f7871ec4e2166b45d8bf1d2f01793986ba365eae27b5b9979dc419"
+    },
+    {
+      "path": "supabase/migrations/20260525000002_fix_checkin_rpcs_service_role.sql",
+      "names": [
+        "bookings",
+        "coaches",
+        "kids",
+        "staff_locations"
+      ],
+      "sha256": "fc572e3e7651520414e83518c00e8e1d764accc81de5c77dc3193b3914d57c7b"
+    },
+    {
+      "path": "supabase/migrations/20260525000003_fix_memberships_parent_rls.sql",
+      "names": [
+        "families",
+        "memberships"
+      ],
+      "sha256": "c9b03b06acfc1e1949ddef900e19710d82dee8d66faaac55f395dc4e591c9efd"
+    },
+    {
+      "path": "supabase/migrations/20260525000004_fix_pause_resume_rpc_role_fallback.sql",
+      "names": [
+        "families",
+        "memberships"
+      ],
+      "sha256": "c04c533444e686810eecdd6eff86ab89a7b23b1597c1427a9e334a09297aa07d"
+    },
+    {
+      "path": "supabase/migrations/20260525000005_fix_pause_rpc_min_days_tz.sql",
+      "names": [
+        "families",
+        "memberships"
+      ],
+      "sha256": "a678891439c9a3bff3aa2bba6456a049f161b167727c1d5bdf6c6382bc817ec1"
+    },
+    {
+      "path": "supabase/migrations/20260527000000_grant_anon_select_tenants.sql",
+      "names": [
+        "tenants"
+      ],
+      "sha256": "0d4407df917aedfcc861cf816dc1b6abdd63389d7521681e3099b2be17101eac"
+    },
+    {
+      "path": "supabase/migrations/20260527000001_tenants_anon_select_policy.sql",
+      "names": [
+        "tenants"
+      ],
+      "sha256": "dd0a7f453449dc7d6bca46db60268599e9c64ea0040db667506cc930fc46790a"
+    },
+    {
+      "path": "supabase/migrations/20260527000002_grant_anon_select_locations.sql",
+      "names": [
+        "locations"
+      ],
+      "sha256": "8348a1621bb5529f0c20e6a5c0e2bfb80505cc21f01ff8c4d9c314f227973f5e"
+    },
+    {
+      "path": "supabase/migrations/20260527000003_fix_handle_new_user_no_is_active.sql",
+      "names": [
+        "coaches",
+        "families",
+        "locations",
+        "tenants"
+      ],
+      "sha256": "d825e459a9241e521fc981bf9ef0d95901e09297d450569f92b369fc6436630c"
+    },
+    {
+      "path": "supabase/migrations/20260601000000_phase2_staff_locations.sql",
+      "names": [
+        "locations",
+        "staff_locations",
+        "tenants"
+      ],
+      "sha256": "41a7a745ab6bf497c4242d5b3b4d62a55382fe586f7e82fcdc6cbd8dcd4cc4a4"
+    },
+    {
+      "path": "supabase/migrations/20260601000001_phase2_tenant_config.sql",
+      "names": [
+        "tenants"
+      ],
+      "sha256": "4ca3b611018280309388e132ac83dbcbbbacfe8f3280b2908c893e7adeae7dc6"
+    },
+    {
+      "path": "supabase/migrations/20260601000002_phase2_booking_location_trigger.sql",
+      "names": [
+        "bookings",
+        "families",
+        "kids"
+      ],
+      "sha256": "647a8df988aea9807634e7dcfdd10e9ca753821894065f34f2cf325742405e3f"
+    },
+    {
+      "path": "supabase/migrations/20260601000003_phase2_admin_rls_staff_locations.sql",
+      "names": [
+        "bookings",
+        "coaches",
+        "families",
+        "locations",
+        "staff_locations"
+      ],
+      "sha256": "2f77df1af64d1a76df74fbb476a9ccde1a8379b215915ab63fea9ef545e996e6"
+    },
+    {
+      "path": "supabase/migrations/20260601000004_phase2_jwt_location_claim.sql",
+      "names": [
+        "coaches",
+        "custom_access_token_hook",
+        "families",
+        "staff_locations",
+        "super_admins",
+        "tenants"
+      ],
+      "sha256": "81cfe6c112af12723a341dae936ed1986578fc34e3eeee90caedf113716fce7c"
+    },
+    {
+      "path": "supabase/migrations/20260601000005_fix_hook_super_admins_guard.sql",
+      "names": [
+        "coaches",
+        "custom_access_token_hook",
+        "families",
+        "super_admins",
+        "tenants"
+      ],
+      "sha256": "358007cb83fb5c8c32b4f81cb24a60b1629449a1bafced98aaf0b1682a2f27ac"
+    },
+    {
+      "path": "supabase/migrations/20260601000006_booking_reminder_log.sql",
+      "names": [
+        "bookings"
+      ],
+      "sha256": "32ea1cdf25c92afc05a3290c75143cb2cb9454d0cd2ce023ebfde5304fe80045"
+    },
+    {
+      "path": "supabase/migrations/20260602000000_check_in_rpcs.sql",
+      "names": [
+        "bookings",
+        "coaches",
+        "kids",
+        "staff_locations"
+      ],
+      "sha256": "a80605004877e9f7ebf073177b6ba73315bb7e445996e57ce02ec324c052ead2"
+    },
+    {
+      "path": "supabase/migrations/20260602000002_hq_settings.sql",
+      "names": [
+        "tenants"
+      ],
+      "sha256": "27cc8e8ce58fdd6da8c26824d50f9d509f958553f6130aa6b58d0855952e588f"
+    },
+    {
+      "path": "supabase/migrations/20260602000003_v08_waivers.sql",
+      "names": [
+        "coaches",
+        "families",
+        "tenants"
+      ],
+      "sha256": "c74b80401f7f403013668e11408ba77f64e464d9edfef91920fc07ef1f694fe1"
+    },
+    {
+      "path": "supabase/migrations/20260602000004_cancellation_policy.sql",
+      "names": [
+        "bookings",
+        "families",
+        "kids",
+        "memberships"
+      ],
+      "sha256": "ee8cb3a8c4bc213f349faf44ec15493e95d485bcc8bb01ce186a55011d367c04"
+    },
+    {
+      "path": "supabase/migrations/20260602000005_payment_method_shadow_columns.sql",
+      "names": [
+        "families"
+      ],
+      "sha256": "9a1e01ff73d5a9ef974bed7ff3d00f1eff5b61bbebd90b964da2a580451f9ed0"
+    },
+    {
+      "path": "supabase/migrations/20260602000010_session_packs_credit_tracking.sql",
+      "names": [
+        "bookings",
+        "families",
+        "kids",
+        "memberships"
+      ],
+      "sha256": "42f778752ab19329de54711cf6debc55bb3bf34b246c7b3f6fb21b81c617d140"
+    },
+    {
+      "path": "supabase/migrations/20260602000011_promo_codes.sql",
+      "names": [
+        "tenants"
+      ],
+      "sha256": "e27264d201bd0eab3a736996e641a0d35341a8d6fa9de975157b3a37b3f1a32e"
+    },
+    {
+      "path": "supabase/migrations/20260603000000_booking_waitlist.sql",
+      "names": [
+        "bookings",
+        "coaches",
+        "families",
+        "kids",
+        "locations",
+        "tenants"
+      ],
+      "sha256": "fd8ac5897fab0c0e5ddd5d28c2b7e953fbb6ad559248cb65a3b79471a6e51662"
+    },
+    {
+      "path": "supabase/migrations/20260603000011_public_booking_page.sql",
+      "names": [
+        "bookings",
+        "coaches",
+        "locations",
+        "tenants"
+      ],
+      "sha256": "e05557a6356c605398a591a997c08dadfc980786977d571787f7f728659299eb"
+    },
+    {
+      "path": "supabase/migrations/20260603000012_public_booking_rpc_rework.sql",
+      "names": [
+        "bookings",
+        "coaches",
+        "families",
+        "kids",
+        "locations",
+        "tenants"
+      ],
+      "sha256": "ceab9bc2c01cb96dd95e1461f53f845075b1163ce5b35f8f82a939d0fd349a20"
+    },
+    {
+      "path": "supabase/migrations/20260603000013_harden_create_public_booking.sql",
+      "names": [
+        "bookings",
+        "coaches",
+        "families",
+        "kids",
+        "locations",
+        "tenants"
+      ],
+      "sha256": "3fc7c512c97c9ed0ad64b220ff6df71e7cb3d43b634e7a68b1b30ce737f81bd8"
+    },
+    {
+      "path": "supabase/migrations/20260604000000_coach_locations_parent_select.sql",
+      "names": [
+        "bookings",
+        "coaches",
+        "locations"
+      ],
+      "sha256": "c0db2f1926fcdf2800b203a2522368af1fbb3ffe0626b6da40d530ca2415d8b3"
+    },
+    {
+      "path": "supabase/migrations/20260604000001_add_next_billing_at_to_memberships.sql",
+      "names": [
+        "memberships"
+      ],
+      "sha256": "dd25b08d4307ee2c6f206265563496e9442007a7384cd7a2ced925a260623f72"
+    },
+    {
+      "path": "supabase/migrations/20260605000000_coach_capabilities.sql",
+      "names": [
+        "coaches"
+      ],
+      "sha256": "c7484f213121a37ee28f2aeee0fe9b0f3d70fb498eacab82d4050cdc1af53fc6"
+    },
+    {
+      "path": "supabase/migrations/20260605000001_staff_coach_db_access.sql",
+      "names": [
+        "bookings",
+        "coaches",
+        "kids",
+        "staff_locations"
+      ],
+      "sha256": "d0d2c81d41021684a83c9097ffe9e093d2d36242feccb86621f31745c0d3a1d0"
+    },
+    {
+      "path": "supabase/migrations/20260605000004_fix_redeem_reward_ambiguous_col.sql",
+      "names": [
+        "families",
+        "kids"
+      ],
+      "sha256": "51f7a446bf03be95e47249fd5e33e567a16af4f80ba92c3ad049f864d3abc02f"
+    },
+    {
+      "path": "supabase/migrations/20260606000000_booking_flow_overhaul.sql",
+      "names": [
+        "bookings",
+        "families",
+        "kids",
+        "locations",
+        "memberships"
+      ],
+      "sha256": "96ebd16e223ba08ed92b7bef0a8a0a1eb086db336072a9096d7cb9fc6b75d4e7"
+    },
+    {
+      "path": "supabase/migrations/20260606000001_book_with_friend_rpc.sql",
+      "names": [
+        "bookings",
+        "coaches",
+        "families",
+        "kids",
+        "locations",
+        "memberships"
+      ],
+      "sha256": "c3ae613edb50f7302e7c9992a077822077cd81697e79ac0d2a2045f075d25c4b"
+    },
+    {
+      "path": "supabase/migrations/20260606000003_fix_baf_rpc_balance_after.sql",
+      "names": [
+        "bookings",
+        "coaches",
+        "families",
+        "kids",
+        "locations",
+        "memberships"
+      ],
+      "sha256": "636d3e0e634b7bebd9a11609824ac66f74511e4be29635fe94d5d39a9b076c27"
+    },
+    {
+      "path": "supabase/migrations/20260606000004_baf_rpc_update_kid_points_balance.sql",
+      "names": [
+        "bookings",
+        "coaches",
+        "families",
+        "kids",
+        "locations",
+        "memberships"
+      ],
+      "sha256": "f9564197b6b9c57c573ca789a02a68a243b1dc7296453aae7679c992b2251d6d"
+    },
+    {
+      "path": "supabase/migrations/20260607000000_gamification_points_rules.sql",
+      "names": [
+        "bookings",
+        "coaches",
+        "families",
+        "kids",
+        "locations",
+        "memberships",
+        "staff_locations",
+        "tenants"
+      ],
+      "sha256": "d3be775871d7e0f31db8a7b380fbdc92d5b24483cafbd1f1ed3a257e7b7cc74c"
+    },
+    {
+      "path": "supabase/migrations/20260610000000_coach_can_fulfill_redemptions.sql",
+      "names": [
+        "coaches"
+      ],
+      "sha256": "5a97e0d7f8fdf03fc1fa6bfdcbab582e4c4e3d878e62d62ed4a3c9c962429cd1"
+    },
+    {
+      "path": "supabase/migrations/20260611000000_sync_sessions_per_week_on_enrolment.sql",
+      "names": [
+        "memberships"
+      ],
+      "sha256": "10c366497c69c2b2bb0779c98eb49101c6987947b6e9c38158cedf2f78b53f94"
+    },
+    {
+      "path": "supabase/migrations/20260612000000_kids_admin_role_rls.sql",
+      "names": [
+        "families",
+        "kids"
+      ],
+      "sha256": "2247269dbb085841ca60bf5f71b5fa0c8e6de652f5f9df9a9e6c0581ef234df0"
+    },
+    {
+      "path": "supabase/migrations/20260613000000_fix_kids_admin_rls.sql",
+      "names": [
+        "families",
+        "kids",
+        "staff_locations"
+      ],
+      "sha256": "fda82aa4100be31f58a7b6ec8101306bb43e22bf2a93db6680265ba7ecc000b6"
+    },
+    {
+      "path": "supabase/migrations/20260614000000_fix_families_kids_admin_owner_rls.sql",
+      "names": [
+        "families",
+        "kids",
+        "staff_locations"
+      ],
+      "sha256": "fb596084912db1d11f8018a6f9d1c7ab51d5147eaaf7f38edb20f02fc89020a5"
+    },
+    {
+      "path": "supabase/migrations/20260614000001_widen_insert_policies_staff_roles.sql",
+      "names": [
+        "coaches",
+        "families",
+        "kids"
+      ],
+      "sha256": "7335d09b116f1cce00ee292d10169a4b27bfcd453f60142b159f55c59616ed7f"
+    },
+    {
+      "path": "supabase/migrations/20260614000002_fix_coach_messages_insert_rls_recursion.sql",
+      "names": [
+        "families",
+        "kids"
+      ],
+      "sha256": "67b917658516e385476adfaa5752a47dfb4eadf15817d0f1f75ab43c8b968d43"
+    },
+    {
+      "path": "supabase/migrations/20260615000000_fix_baf_balance_after_regression.sql",
+      "names": [
+        "bookings",
+        "coaches",
+        "families",
+        "kids",
+        "locations",
+        "memberships"
+      ],
+      "sha256": "b5cb924b7f9d924331b4cc93b70f48c37ad33021b750c4d13e33ab59433324bf"
+    },
+    {
+      "path": "supabase/migrations/20260616000000_fix_checkin_rpcs_owner_role.sql",
+      "names": [
+        "bookings",
+        "coaches",
+        "kids",
+        "staff_locations"
+      ],
+      "sha256": "86a48f8f45d257f9d26d725f2fe26c84905165be85af6165dc8a6bfa4465c197"
+    },
+    {
+      "path": "supabase/migrations/20260616000001_fix_checkin_rpcs_service_role_bypass.sql",
+      "names": [
+        "bookings",
+        "coaches",
+        "kids",
+        "staff_locations"
+      ],
+      "sha256": "1a33797344cb20d1cd9f9aa716acb97d1b3c52075981adf33e0e5420f05e802d"
+    },
+    {
+      "path": "supabase/migrations/20260616000002_leaderboard_expansion.sql",
+      "names": [
+        "bookings",
+        "families",
+        "kids",
+        "locations",
+        "memberships"
+      ],
+      "sha256": "bab18ce425d3a8bdb5b371715111da0cf8d2c4871f3f5456ae12201d74d02bce"
+    },
+    {
+      "path": "supabase/migrations/20260616000003_membership_upgrade.sql",
+      "names": [
+        "families",
+        "memberships",
+        "tenants"
+      ],
+      "sha256": "6b99daae7fe10eff1375c0e15f824605e298ba2c3d52d74532dfee8648428b22"
+    },
+    {
+      "path": "supabase/migrations/20260616000004_eft_weekly_credits.sql",
+      "names": [
+        "bookings",
+        "coaches",
+        "families",
+        "kids",
+        "locations",
+        "memberships"
+      ],
+      "sha256": "46cf319b730dc3c4fcab8f92bd3f9e44ac42af861ccebfcdf51c6e63d52f7416"
+    },
+    {
+      "path": "supabase/migrations/20260616000005_restore_undo_check_in.sql",
+      "names": [
+        "bookings",
+        "coaches",
+        "kids",
+        "staff_locations"
+      ],
+      "sha256": "076c19654432b6a086494a631cf93025bfcb13cc9b415204cb3d061c96bf4e03"
+    },
+    {
+      "path": "supabase/migrations/20260617000000_fix_baf_points_ledger_balance_after.sql",
+      "names": [
+        "bookings",
+        "coaches",
+        "families",
+        "kids",
+        "locations",
+        "memberships"
+      ],
+      "sha256": "dc4f1afd064309a4f58f21bf1775d20ff2249bcd3f3802643a1f5c8518fe3d04"
+    },
+    {
+      "path": "supabase/migrations/20260701000000_payment_failed_at.sql",
+      "names": [
+        "memberships"
+      ],
+      "sha256": "86511ebf157935a4ff4227acf55340bbc53635dcbef8eb27db688b70fa706fe3"
+    },
+    {
+      "path": "supabase/migrations/20260702000001_rewire_pause_resume_cron.sql",
+      "names": [
+        "memberships"
+      ],
+      "sha256": "5fda8f6e1bc96a3da6378ec00654b693a36a585a32fc0449ad14d2324ba66f4d"
+    },
+    {
+      "path": "supabase/migrations/20260703000000_notify_cancel_requested_trigger.sql",
+      "names": [
+        "memberships"
+      ],
+      "sha256": "d688f3aea16c09f4951d8edbdf46b996e87b2c46d8f62bc737483fa670ade811"
+    },
+    {
+      "path": "supabase/migrations/20260707000000_fix_custom_access_token_hook.sql",
+      "names": [
+        "coaches",
+        "custom_access_token_hook",
+        "families",
+        "tenants"
+      ],
+      "sha256": "cc6050b7c06975b48ec9f99fa60a3644b3ce53cfc30c4333b52cc8611bb36fc4"
+    },
+    {
+      "path": "supabase/migrations/20260707120000_fix_hook_role_claim.sql",
+      "names": [
+        "coaches",
+        "custom_access_token_hook",
+        "families",
+        "kids",
+        "tenants"
+      ],
+      "sha256": "de452a1e4d22b6da2884c662167704804a71d7095460fc42ba09cfd0bcd6bf7d"
+    },
+    {
+      "path": "supabase/migrations/20260708000000_payment_decline_recovery.sql",
+      "names": [
+        "memberships"
+      ],
+      "sha256": "e1e25e9e87298da9d903f7b5b0cb01f3a8ebf9de4cb76d38b8144d8cb3c3232f"
+    },
+    {
+      "path": "supabase/migrations/20260708000001_scheduled_charges.sql",
+      "names": [
+        "families",
+        "memberships",
+        "tenants"
+      ],
+      "sha256": "27b85bff4d779b5c51e5012fa87fc47618264b7cd902c5f311e227db0e2c26b0"
+    },
+    {
+      "path": "supabase/migrations/20260708000002_activate_with_scheduled_charge_rpc.sql",
+      "names": [
+        "memberships"
+      ],
+      "sha256": "59283d2185038af1c61c2ba959f2a92cc0734c98c4427101a36228ac984ab2c7"
+    },
+    {
+      "path": "supabase/migrations/20260708000004_membership_admin_events_fix.sql",
+      "names": [
+        "memberships",
+        "tenants"
+      ],
+      "sha256": "defafb3b2371d7074201a4271df4e41562c4c5a7c115837f99c0501c74398c25"
+    },
+    {
+      "path": "supabase/migrations/20260708120000_membership_billing_date_changes.sql",
+      "names": [
+        "memberships"
+      ],
+      "sha256": "59b4010197d1c7f7aa5c4437246bdb00c8d0f5798462cce0821c8754db1a015d"
+    },
+    {
+      "path": "supabase/migrations/20260708120001_membership_admin_events.sql",
+      "names": [
+        "memberships",
+        "tenants"
+      ],
+      "sha256": "f95a323495e8d055eb5b3765ca7cac59c768ea7c5d5bd90c8be5721baa9d8c61"
+    },
+    {
+      "path": "supabase/migrations/20260708130000_add_expires_at_to_memberships.sql",
+      "names": [
+        "memberships"
+      ],
+      "sha256": "7d2c01ae859a9a8a5a513db6d9a7655c4fdd2c44751b63ba08d1768f23e85b2f"
+    },
+    {
+      "path": "supabase/migrations/20260709120000_fix_memberships_status_check_payment_overdue.sql",
+      "names": [
+        "memberships"
+      ],
+      "sha256": "f762adad1da35f777a9e5c616e6f89fcf6a96dc8db83368cdae53cbcb7c76947"
+    },
+    {
+      "path": "supabase/migrations/20260714000000_make_kids_last_name_nullable.sql",
+      "names": [
+        "kids"
+      ],
+      "sha256": "e507d05518456ab6930e7fc3b59f9f6b77cfd3f294129f4c3fd7aa12a0e036aa"
+    },
+    {
+      "path": "supabase/migrations/20260715000001_fix_hook_super_admin_branch.sql",
+      "names": [
+        "coaches",
+        "custom_access_token_hook",
+        "families",
+        "super_admins",
+        "tenants"
+      ],
+      "sha256": "4537cc9df6089f9810cb541d873089bdce2841e8a344fb8b0deea777f0e58da0"
+    },
+    {
+      "path": "supabase/migrations/20260715000002_apply_missing_20260514_schema.sql",
+      "names": [
+        "coaches",
+        "families",
+        "locations",
+        "memberships",
+        "super_admins",
+        "tenants"
+      ],
+      "sha256": "8d7f381c9ddb8c5356400eb7e8f5b4ef1d778f24e3da0a6e38b97502027c1976"
+    },
+    {
+      "path": "supabase/migrations/20261120000000_training_module.sql",
+      "names": [
+        "coaches",
+        "tenants"
+      ],
+      "sha256": "b4041328d939291219dd2ff887fe4c5546a647e850a55089cd801353cdb03a37"
+    },
+    {
+      "path": "supabase/migrations/20261120000010_scheduling_integrity.sql",
+      "names": [
+        "bookings",
+        "coaches",
+        "families",
+        "kids",
+        "locations",
+        "staff_locations",
+        "tenants"
+      ],
+      "sha256": "f40b395cfff6c7fd449e64ccfc3ec8a039956e1afd26786cd5d918ce6ca79c55"
+    },
+    {
+      "path": "supabase/migrations/20261120000011_actual_instructors.sql",
+      "names": [
+        "bookings",
+        "coaches",
+        "kids",
+        "locations",
+        "memberships",
+        "tenants"
+      ],
+      "sha256": "9974a17caf2e02d9b05e0093455901003f64f794edd71cef5d6f6976c24c145f"
+    },
+    {
+      "path": "supabase/migrations/20261120000012_customer_booking_contract.sql",
+      "names": [
+        "bookings",
+        "coaches",
+        "families",
+        "kids",
+        "locations",
+        "tenants"
+      ],
+      "sha256": "edd3aef6c59c3ca62ddcc2bd572307aeabdabe9f83d728468b0b2e7ea6c7a25c"
+    },
+    {
+      "path": "supabase/migrations/20261120000013_scope_booking_cancellation.sql",
+      "names": [
+        "bookings",
+        "coaches"
+      ],
+      "sha256": "56aac0e15e547bf8496bb7173c9d7ce5bdfbda3f8ea376ad88b3856d21c4fb37"
+    },
+    {
+      "path": "supabase/migrations/20261120000014_friend_booking_retries.sql",
+      "names": [
+        "families",
+        "kids",
+        "tenants"
+      ],
+      "sha256": "a44796967461bb5004a50e8fe9cbedbb264cf82436c94479a284bdae9d8b83d7"
+    },
+    {
+      "path": "supabase/migrations/20261120000015_manual_location_capacity.sql",
+      "names": [
+        "bookings",
+        "coaches",
+        "locations",
+        "tenants"
+      ],
+      "sha256": "61900a53daa212272809ff95bff70a541df2606896e854646883944250603287"
+    },
+    {
+      "path": "supabase/migrations/20261120000016_staff_walkins.sql",
+      "names": [
+        "bookings"
+      ],
+      "sha256": "53b5b2e4b4f34f3f2edbeeb481359266eb27f71bd67569b936e0701615dd40a9"
+    },
+    {
+      "path": "supabase/migrations/20261120000017_instructor_correction_permissions.sql",
+      "names": [
+        "bookings",
+        "coaches",
+        "kids"
+      ],
+      "sha256": "5204ed38c5be06b592915ff460ef6d302811cefb6680b3fec1906f4a9b96b5e4"
+    },
+    {
+      "path": "supabase/migrations/20261120000018_recurring_booking_series.sql",
+      "names": [
+        "bookings",
+        "kids",
+        "locations",
+        "tenants"
+      ],
+      "sha256": "1e7ce6d11c2f00d62172fecbd5949ccd47fd79d3cb6bfce929a82b00e08e7fc9"
+    },
+    {
+      "path": "supabase/migrations/20261120000019_dated_capacity_guards.sql",
+      "names": [
+        "booking_capacity_has_room",
+        "bookings",
+        "coaches",
+        "families",
+        "kids",
+        "locations",
+        "tenants"
+      ],
+      "sha256": "eb6f9d59f37a0ea43b7b9fd61cfe94768a70549cb8b7698dafd607fd331e02af"
+    },
+    {
+      "path": "supabase/migrations/20261120000020_dated_capacity_actions.sql",
+      "names": [
+        "booking_capacity_has_room",
+        "bookings"
+      ],
+      "sha256": "6cb816ee7d6f55564128fa8108247b81ff1593102cccc9482ceec596927e0029"
+    },
+    {
+      "path": "supabase/migrations/20261120000021_location_resources.sql",
+      "names": [
+        "bookings",
+        "locations",
+        "tenants"
+      ],
+      "sha256": "55eb47fa793553d688b9d2d6ff52fd3c3bc46ef28cbccc2130314ebd1853ba72"
+    },
+    {
+      "path": "supabase/migrations/20261120000022_customer_rental_resources.sql",
+      "names": [
+        "bookings",
+        "coaches",
+        "families",
+        "kids",
+        "locations"
+      ],
+      "sha256": "b5fe5f2a1c867968a208f794bdbd0c2b615ac3cccb44fe923a3ddd235da328cc"
+    },
+    {
+      "path": "supabase/migrations/20261120000023_camp_event_drafts.sql",
+      "names": [
+        "bookings",
+        "kids",
+        "locations",
+        "tenants"
+      ],
+      "sha256": "2df152ce25dcf93d998d05e6320468898a82830efde0fd381848f4276e3f1137"
+    },
+    {
+      "path": "supabase/migrations/20261120000024_camp_roster_fulfillment.sql",
+      "names": [
+        "bookings",
+        "families",
+        "kids"
+      ],
+      "sha256": "5856a22d3a05998289c70a2bd80d8bddfe0b3692b8f314212e51d7d17592ebd7"
+    },
+    {
+      "path": "supabase/migrations/20261120000025_camp_guards_and_checkin.sql",
+      "names": [
+        "bookings"
+      ],
+      "sha256": "f4de5831237fa22c229c06521ade0fc784e68bb309dd58bac0e3f9b09f85d1f1"
+    },
+    {
+      "path": "supabase/migrations/20261120000026_booking_write_cutover.sql",
+      "names": [
+        "bookings"
+      ],
+      "sha256": "8e58959aa21fa572d66d254e753f6fe8296a86b321c41803fe86c7b98cf48967"
+    },
+    {
+      "path": "supabase/migrations/20261120000027_waitlist_booking_contract.sql",
+      "names": [
+        "bookings",
+        "families",
+        "kids"
+      ],
+      "sha256": "0db1049946edea72a2a0eca6756b03972f91c75c3a596b843ca62e72231760d6"
+    },
+    {
+      "path": "supabase/migrations/20261120000028_publish_booking_roster_changes.sql",
+      "names": [
+        "bookings"
+      ],
+      "sha256": "12d2050be7ee47eef4e691b93d5c8a1a332b50c7751437c2d9546fa602c3c08e"
+    },
+    {
+      "path": "supabase/migrations/20261120000029_preserve_attendance_points_undo.sql",
+      "names": [
+        "bookings",
+        "coaches",
+        "kids"
+      ],
+      "sha256": "41b1a5167538d7937f30d7d63206fbbdaa41e48fe21a722ab447464d7158abcc"
+    },
+    {
+      "path": "supabase/migrations/20261120000030_friend_rental_resources.sql",
+      "names": [
+        "families",
+        "kids"
+      ],
+      "sha256": "0736a3b1de2f2a67864f4926b265e31050b842b30ef00b432844bc7978334a16"
+    },
+    {
+      "path": "supabase/migrations/20261120110000_mobile_staff_enrollment.sql",
+      "names": [
+        "memberships",
+        "tenants"
+      ],
+      "sha256": "205270aea00fa23367c1f0ee717fd519efcc589c315fe61b118c20cb7917ed12"
+    },
+    {
+      "path": "supabase/migrations/20261120120000_coaching_phone_records.sql",
+      "names": [
+        "bookings",
+        "coaches",
+        "families",
+        "kids",
+        "locations",
+        "tenants"
+      ],
+      "sha256": "a66d0b7fbb336974a69ac652b263eddfe2e720a9966d05421b13de626f982ac3"
+    },
+    {
+      "path": "supabase/migrations/20261120120001_coaching_reports.sql",
+      "names": [
+        "bookings",
+        "coaches",
+        "kids",
+        "locations"
+      ],
+      "sha256": "2d3195a636ab99c8fabd24b4667d7a21396a0b300042d1f44af41fa304768ca1"
+    },
+    {
+      "path": "supabase/migrations/20261120120002_coaching_messaging_boundary.sql",
+      "names": [
+        "families",
+        "kids"
+      ],
+      "sha256": "b96cfbafbf66a50a0d9ce9788a4a2553650e5f4a3222976a04f8e8e61616d25f"
+    },
+    {
+      "path": "supabase/migrations/20261120120005_player_lesson_drilldown.sql",
+      "names": [
+        "bookings",
+        "coaches",
+        "families",
+        "kids"
+      ],
+      "sha256": "c6e92132f91549d802d1608f1aa2290da688a08e34ad94fc2679a09c0b3664df"
+    },
+    {
+      "path": "supabase/migrations/20261120160000_retention_evidence.sql",
+      "names": [
+        "families",
+        "kids",
+        "locations",
+        "memberships",
+        "super_admins",
+        "tenants"
+      ],
+      "sha256": "669d27813d1af5ebda23f0df1058252aaa882de8cb2a52bed6806dde26d3b8b7"
+    },
+    {
+      "path": "supabase/migrations/20261121000000_crm_inquiry_journey.sql",
+      "names": [
+        "booking_capacity_has_room",
+        "bookings",
+        "coaches",
+        "crm_actions",
+        "crm_activity",
+        "crm_can_access",
+        "crm_evaluation_services",
+        "crm_event",
+        "crm_locations",
+        "crm_outbox",
+        "crm_snapshot",
+        "crm_threads",
+        "families",
+        "kids",
+        "locations",
+        "memberships",
+        "staff_locations",
+        "tenants"
+      ],
+      "sha256": "1b07325cc39008629aa169b705b111dfd75047b1cc6cb1532c70fad3ec03ffc2"
+    },
+    {
+      "path": "supabase/migrations/20261121000001_crm_provider_events.sql",
+      "names": [
+        "bookings",
+        "crm_activity",
+        "crm_can_access",
+        "crm_event",
+        "crm_locations",
+        "crm_outbox",
+        "crm_threads",
+        "kids",
+        "memberships"
+      ],
+      "sha256": "ef11cdf79f06a68cbf866c853cabba33ebad53a42ab52a3680056f5b0359e757"
+    },
+    {
+      "path": "supabase/migrations/20261122000000_crm_staff_pilot.sql",
+      "names": [
+        "crm_actions",
+        "crm_activity",
+        "crm_can_access",
+        "crm_event",
+        "crm_execute_core",
+        "crm_locations",
+        "crm_outbox",
+        "crm_pilot_attempts",
+        "crm_pilot_operator_allowed",
+        "crm_pilot_prepare",
+        "crm_pilot_reason",
+        "crm_snapshot",
+        "crm_threads",
+        "custom_access_token_hook",
+        "staff_locations"
+      ],
+      "sha256": "1fe417d666a108b58f0fcb409e8c714fe75c106a23ebc9d6154c542f0310b765"
+    },
+    {
+      "path": "supabase/migrations/20261122000001_crm_pilot_provider_evidence.sql",
+      "names": [
+        "crm_event",
+        "crm_locations",
+        "crm_outbox",
+        "crm_pilot_attempts",
+        "crm_threads"
+      ],
+      "sha256": "a64c99dd2740850703f5667ed0bcaed65e78677596ad00a29879208526c78a2d"
+    },
+    {
+      "path": "supabase/migrations/20261123000000_kid_engagement_tracking.sql",
+      "names": [
+        "kids",
+        "tenants"
+      ],
+      "sha256": "b4cf26b7b8923fd3630d158d4aa1ee4297987f26d08fc436c3edb3e22090708e"
+    },
+    {
+      "path": "supabase/migrations/20261123000001_cancellation_exit_reason.sql",
+      "names": [
+        "memberships"
+      ],
+      "sha256": "c6c812a9b64339eb6ee54aa3dba6613b24f796950b23c97168b29a71dfde762a"
+    },
+    {
+      "path": "supabase/migrations/20261123000002_cancellation_competitor_name.sql",
+      "names": [
+        "memberships"
+      ],
+      "sha256": "1b93cbc5dc8abb386294925feb43a4de0b4f20471992cf9ddd9552d356e13f09"
+    },
+    {
+      "path": "supabase/migrations/20261123000003_kids_competition_level.sql",
+      "names": [
+        "kids"
+      ],
+      "sha256": "77f935efcceda2c08f3b309cf271f8dd55cce16f8d209bc457c7e828919042eb"
+    },
+    {
+      "path": "supabase/migrations/20261123000004_staff_access_config.sql",
+      "names": [
+        "tenants"
+      ],
+      "sha256": "255443d0430318d6667713f63e6a9a09324cebe0de1a65e82be3ecc526035eec"
+    },
+    {
+      "path": "supabase/migrations/20261123000005_membership_exit_interview.sql",
+      "names": [
+        "memberships"
+      ],
+      "sha256": "278116af818508282038d770541a7b0b119de18615112a289b84a28535514cf7"
+    },
+    {
+      "path": "supabase/migrations/20261123000006_owner_notifications.sql",
+      "names": [
+        "tenants"
+      ],
+      "sha256": "b75e9400f171897fce1c40bb8278bfb7e009818a7766541756258fbe691636e2"
+    },
+    {
+      "path": "supabase/migrations/20261123000007_self_reported_games.sql",
+      "names": [
+        "coaches",
+        "kids",
+        "tenants"
+      ],
+      "sha256": "a73d7e380bafa02c6050bcdf758fe377a3ef9b6a5aef96cf6ce442e22025561f"
+    },
+    {
+      "path": "supabase/migrations/20261123000008_kids_birthday_sport_type.sql",
+      "names": [
+        "kids"
+      ],
+      "sha256": "2a2c87ac4ff59ddb2b9930f5cab07b634aeaf48640fa4cab6f946c025e4bae59"
+    },
+    {
+      "path": "supabase/migrations/20261124000001_fix_self_reported_games_hits.sql",
+      "names": [
+        "kids",
+        "tenants"
+      ],
+      "sha256": "be43957cd86d0bcae9c78b9424f13df6ab3f39772c932952fe6ae9e4a15e3065"
+    },
+    {
+      "path": "supabase/migrations/20261124000003_demo_seed_lesson_exit.sql",
+      "names": [
+        "bookings",
+        "families",
+        "kids",
+        "memberships"
+      ],
+      "sha256": "5e90a1d951b87a47892a770f5fe6d5da380e37123f9c1021e2574edbb2cc733c"
+    },
+    {
+      "path": "supabase/migrations/20261124000004_demo_seed_all_features.sql",
+      "names": [
+        "families",
+        "kids",
+        "memberships"
+      ],
+      "sha256": "ae2a0b967da8756beef0d50398de0c46f0e2c372a7a0246b9585c8aa6e9b0109"
+    },
+    {
+      "path": "supabase/migrations/20261125000001_demo_seed_kid_birthdays.sql",
+      "names": [
+        "families",
+        "kids"
+      ],
+      "sha256": "e6ed0ed277fd8935962a1a30900dd699f3047a8f32948b299fa6c24a250e82db"
+    },
+    {
+      "path": "supabase/migrations/20261125000002_demo_seed_cancellation_date.sql",
+      "names": [
+        "families",
+        "memberships"
+      ],
+      "sha256": "cd53b25f5cf2e2879de4542107d283a9fe8544931e1eef6518a8789efcf20746"
+    },
+    {
+      "path": "supabase/migrations/20261126000000_crm_suite_core.sql",
+      "names": [
+        "crm_can_access",
+        "crm_event",
+        "crm_execute_core",
+        "crm_locations",
+        "crm_operators",
+        "crm_outbox",
+        "crm_pilot_operator_allowed",
+        "crm_pilot_reason",
+        "crm_suite_manager",
+        "crm_suite_record",
+        "crm_suite_records",
+        "crm_threads",
+        "custom_access_token_hook",
+        "locations",
+        "staff_locations",
+        "tenants"
+      ],
+      "sha256": "89256590be0541b5501dc2bb381206087b3f400585b69dd26f701c406d209564"
+    },
+    {
+      "path": "supabase/migrations/20261126000001_crm_suite_workflows.sql",
+      "names": [
+        "bookings",
+        "crm_evaluation_services",
+        "crm_event",
+        "crm_outbox",
+        "crm_suite_emit",
+        "crm_suite_enroll",
+        "crm_suite_record",
+        "crm_suite_records",
+        "crm_threads",
+        "memberships"
+      ],
+      "sha256": "4689cdba18e9f6d42e4b475a2d734a3b89a1f031058d72ff0424521e914436d7"
+    },
+    {
+      "path": "supabase/migrations/20261126000002_crm_suite_actions.sql",
+      "names": [
+        "bookings",
+        "crm_actions",
+        "crm_can_access",
+        "crm_event",
+        "crm_locations",
+        "crm_outbox",
+        "crm_pilot_operator_allowed",
+        "crm_suite_emit",
+        "crm_suite_enroll",
+        "crm_suite_manager",
+        "crm_suite_record",
+        "crm_suite_records",
+        "crm_threads",
+        "families",
+        "memberships"
+      ],
+      "sha256": "d363187f05d36d7f68d69caff27e2639436cd314f40f42bdbcf50823d8a62f62"
+    },
+    {
+      "path": "supabase/migrations/20261126000003_crm_suite_reports.sql",
+      "names": [
+        "bookings",
+        "crm_can_access",
+        "crm_locations",
+        "crm_operators",
+        "crm_outbox",
+        "crm_suite_manager",
+        "crm_suite_records",
+        "crm_threads",
+        "memberships"
+      ],
+      "sha256": "f6f4f17433afbb738f04fd4c2c5d9ccfff76373810b0cd2f5257eeb455f4c311"
+    },
+    {
+      "path": "supabase/migrations/20261126000004_crm_ingress.sql",
+      "names": [
+        "crm_locations",
+        "crm_suite_emit",
+        "crm_suite_record",
+        "crm_suite_records",
+        "crm_threads"
+      ],
+      "sha256": "7bb2eff962d4b42bdd036af52dc689ac7d2e13f47341293a79ddc09eddc7e5b9"
+    },
+    {
+      "path": "supabase/migrations/20261126000005_crm_import_details.sql",
+      "names": [
+        "crm_event",
+        "crm_pilot_operator_allowed",
+        "crm_suite_manager",
+        "crm_suite_record",
+        "crm_suite_records",
+        "crm_threads"
+      ],
+      "sha256": "54d905d6091dcc641c6900b7cb9d818debad47ab38b51287f9872f160a69e637"
+    },
+    {
+      "path": "supabase/migrations/20261126000006_crm_native_projection.sql",
+      "names": [
+        "bookings",
+        "crm_evaluation_services",
+        "crm_threads"
+      ],
+      "sha256": "98a381a6d5501dd1c11db0c8ab761ec11ff8482e6c4814933d9ec81b1a1ddcee"
+    },
+    {
+      "path": "supabase/migrations/20261127000000_crm_self_service_connections.sql",
+      "names": [
+        "coaches",
+        "crm_activity",
+        "crm_locations",
+        "crm_operators",
+        "crm_outbox",
+        "crm_pilot_attempts",
+        "crm_pilot_operator_allowed",
+        "crm_suite_manager",
+        "staff_locations",
+        "tenants"
+      ],
+      "sha256": "0b4a31bfb607494990b44b58e0c961883f3ac880e4a957cea1f6a9673a672b06"
+    },
+    {
+      "path": "supabase/migrations/20261127000001_crm_google_mailbox.sql",
+      "names": [
+        "crm_contact_attempt_count",
+        "crm_execute_core",
+        "crm_google_reply_reason",
+        "crm_google_send_attempts",
+        "crm_locations",
+        "crm_outbox",
+        "crm_pilot_reason",
+        "crm_suite_records",
+        "crm_threads",
+        "tenants"
+      ],
+      "sha256": "2340a04d67ae842b30236b7c01a5def2c4df6d81bc7eee71875bf100bee1f469"
+    },
+    {
+      "path": "supabase/migrations/20261128000000_crm_contact_experience.sql",
+      "names": [
+        "crm_actions",
+        "crm_can_access",
+        "crm_event",
+        "crm_execute_core",
+        "crm_google_reply_reason",
+        "crm_locations",
+        "crm_outbox",
+        "crm_pilot_attempts",
+        "crm_pilot_prepare",
+        "crm_pilot_reason",
+        "crm_reply_identity_allowed",
+        "crm_snapshot",
+        "crm_suite_manager",
+        "crm_threads"
+      ],
+      "sha256": "616d9c6550f7b36a7640e6131dcce22c07cb821b477e238c0327c854afd95097"
+    },
+    {
+      "path": "supabase/migrations/20261129000000_crm_contacts_lists.sql",
+      "names": [
+        "crm_actions",
+        "crm_can_access",
+        "crm_contact_lists",
+        "crm_contact_profiles",
+        "crm_contacts_execute",
+        "crm_contacts_snapshot",
+        "crm_event",
+        "crm_locations",
+        "crm_suite_records",
+        "crm_threads",
+        "families",
+        "kids",
+        "memberships",
+        "tenants"
+      ],
+      "sha256": "2231e2e2c225684fe78ef3888beb9e3b62cdd5a7eb40f623109dc49839f77a33"
+    },
+    {
+      "path": "supabase/migrations/20261129000001_crm_contact_smart_lists.sql",
+      "names": [
+        "crm_actions",
+        "crm_can_access",
+        "crm_contact_lists",
+        "crm_contacts_execute",
+        "crm_contacts_execute_base",
+        "crm_contacts_snapshot",
+        "crm_contacts_snapshot_base",
+        "crm_contacts_tag_target",
+        "crm_contacts_timestamp",
+        "crm_contacts_validate_filters",
+        "crm_locations",
+        "crm_suite_manager",
+        "crm_suite_record",
+        "crm_suite_records",
+        "crm_threads",
+        "families"
+      ],
+      "sha256": "a84698642895d1a0a17ac4fb9d77476134a208b775c77a71b67627e6a8e3c56a"
+    },
+    {
+      "path": "supabase/migrations/20261129000002_crm_lead_calendars.sql",
+      "names": [
+        "booking_capacity_has_room",
+        "bookings",
+        "coaches",
+        "crm_activity",
+        "crm_can_access",
+        "crm_evaluation_services",
+        "crm_locations",
+        "crm_suite_manager",
+        "crm_threads",
+        "locations",
+        "tenants"
+      ],
+      "sha256": "291bc2c1643fb89f6f5bc660c2de442d6e40dcbd9d0fc75b5d281cedd114b25d"
+    },
+    {
+      "path": "supabase/migrations/20261129000003_crm_calendar_staff_reschedule.sql",
+      "names": [
+        "crm_activity",
+        "crm_can_access"
+      ],
+      "sha256": "d3af3e485855c33e33ed7988563b968b2c7d6455ab3ad068e8ff3e6d2c9e978b"
+    },
+    {
+      "path": "supabase/migrations/20261129000004_crm_lead_cancellation_contract.sql",
+      "names": [
+        "bookings"
+      ],
+      "sha256": "844c8636dd0f23e65222a1f83801f8d9b9eecf3db12f83748a555f3db7b943df"
+    },
+    {
+      "path": "supabase/migrations/20261129000005_crm_lead_resource_buffers.sql",
+      "names": [
+        "bookings"
+      ],
+      "sha256": "d68b4151caf657e8a501c0eda0d65458fe228e36d16ca8f6ad7703263d7e02e1"
+    },
+    {
+      "path": "supabase/migrations/20261129000007_crm_lead_management_duration.sql",
+      "names": [
+        "bookings",
+        "coaches",
+        "locations"
+      ],
+      "sha256": "82dc13f95a62b135b14323fbe959a73d9621bce6117dc5dce06bf844a39fdd1a"
+    },
+    {
+      "path": "supabase/migrations/20261130000001_families_last_active_at.sql",
+      "names": [
+        "families"
+      ],
+      "sha256": "b3dacb1977cc17fa871e98b55ba0ca5c850dc2a8d01c47c86af6c3bb2800ff88"
+    },
+    {
+      "path": "supabase/migrations/20261130000002_seed_ih_reward_products.sql",
+      "names": [
+        "tenants"
+      ],
+      "sha256": "f604466d370cad89ed0bf4f8dfeba9b36bd8ff1458af5a4d205d001b4b8fe824"
+    },
+    {
+      "path": "supabase/migrations/20261201000003_families_parent_user_id_nullable.sql",
+      "names": [
+        "families"
+      ],
+      "sha256": "73ba5db654c28b65b2a40733643a83bfd2b0ddfecb57cc455241f49e8a622843"
+    },
+    {
+      "path": "supabase/migrations/20261201000004_handle_new_user_staff_roles.sql",
+      "names": [
+        "coaches",
+        "custom_access_token_hook",
+        "families",
+        "locations",
+        "tenants"
+      ],
+      "sha256": "a96d44895fb1638958afb768edb0e50794524c2ec170c447f30a687d49fea042"
+    },
+    {
+      "path": "supabase/migrations/20261203000001_leaderboard_sport_filter.sql",
+      "names": [
+        "families",
+        "kids"
+      ],
+      "sha256": "9fa6c6b160fc57f87d9db7692e190b16dab4c525f778b2bd968dad4edcb8e0e3"
+    },
+    {
+      "path": "supabase/migrations/20261203000002_fix_game_stats_functions.sql",
+      "names": [
+        "bookings",
+        "coaches",
+        "families",
+        "kids"
+      ],
+      "sha256": "4f3852fdc6df33ce41cdd5aef527241f1e938618845fef165387c8f582e7f7fc"
+    },
+    {
+      "path": "supabase/migrations/20261203000003_fix_assignments_insert_rls_recursion.sql",
+      "names": [
+        "families",
+        "kids"
+      ],
+      "sha256": "9829ad441b009cfb562cebc4cac022755c57379a9b7875b62560aa6fdeab3d0d"
+    },
+    {
+      "path": "supabase/migrations/20261204000002_fix_super_admin_tenant_id_in_jwt.sql",
+      "names": [
+        "coaches",
+        "custom_access_token_hook",
+        "families",
+        "super_admins",
+        "tenants"
+      ],
+      "sha256": "9db829daa45859265a2d4302abfc64b4312cbb23edf0c74a96442f5453e8fa3e"
+    },
+    {
+      "path": "supabase/migrations/20261204000003_assistant_learning.sql",
+      "names": [
+        "tenants"
+      ],
+      "sha256": "8f3f596dd0e928c64ffbbb1106308f8920d0699975ccaf8a98df280a7ea50cdf"
+    },
+    {
+      "path": "supabase/migrations/20261204235959_crm_channel_diagnostics.sql",
+      "names": [
+        "crm_can_access",
+        "crm_locations"
+      ],
+      "sha256": "e735d753ad82b7a57ef7f6196f61de3fbcd88d31b44652be4c2efde85b08488c"
+    },
+    {
+      "path": "supabase/migrations/20261205000000_marketing_ad_account_links.sql",
+      "names": [
+        "locations",
+        "staff_locations"
+      ],
+      "sha256": "1b672c95f98e43047eb146de9a9adf8fd76d3c6150a9bceabbabc959912dfaa7"
+    },
+    {
+      "path": "supabase/migrations/20261205120000_crm_channel_release_repair.sql",
+      "names": [
+        "crm_can_access",
+        "crm_locations"
+      ],
+      "sha256": "1119857b7507c8fdb1361a50bd111222084895d1e7d98fcf571171f539a92b42"
+    },
+    {
+      "path": "supabase/migrations/20261205120100_crm_normal_mailbox.sql",
+      "names": [
+        "crm_can_access",
+        "crm_google_send_attempts",
+        "crm_locations",
+        "crm_messaging_attempts",
+        "crm_suite_manager"
+      ],
+      "sha256": "b6151a764ec8702137b5e9d64437b5dc1b2db86f5ecaff3c14ef8a730e4d05a7"
+    },
+    {
+      "path": "supabase/migrations/20261205120200_crm_messaging_lifecycle.sql",
+      "names": [
+        "crm_can_access",
+        "crm_contact_attempt_count",
+        "crm_event",
+        "crm_locations",
+        "crm_messaging_attempts",
+        "crm_outbox",
+        "crm_reply_identity_allowed",
+        "crm_suite_manager",
+        "crm_threads",
+        "tenants"
+      ],
+      "sha256": "244978e4ea6e3dd9095986508f390c8340a9a9f6088c429ebba4dd3820724250"
+    },
+    {
+      "path": "supabase/migrations/20261206000000_agent_delegation.sql",
+      "names": [
+        "tenants"
+      ],
+      "sha256": "3c19528e2c2809445aad5a54dabbe0c4a9d3821d35c3a46edd6c9af55709aa3a"
+    },
+    {
+      "path": "supabase/migrations/20261208000000_calendar_public_booking_grants.sql",
+      "names": [
+        "bookings",
+        "tenants"
+      ],
+      "sha256": "48c5741fdbe9de49b99cc878e60b2c0c73ebad93ccf86ec81b0a8d5ef059bf03"
+    },
+    {
+      "path": "supabase/migrations/20261208000001_calendar_evaluation_service.sql",
+      "names": [
+        "crm_can_access",
+        "crm_evaluation_services",
+        "crm_locations",
+        "crm_suite_manager",
+        "locations"
+      ],
+      "sha256": "14cfe60d2fa7cce3a92ce3f852d7998edff1164cfb98e77cd9c8190c24848d91"
+    },
+    {
+      "path": "supabase/migrations/20261208000002_calendar_events_read_model.sql",
+      "names": [
+        "bookings",
+        "coaches",
+        "crm_threads",
+        "families",
+        "kids",
+        "locations",
+        "staff_locations"
+      ],
+      "sha256": "4880767802c14f0534d7655743e73d91ca8ec96c64678f23ad6f985ceb24762e"
+    },
+    {
+      "path": "supabase/migrations/20261208000003_calendar_owner_location_access.sql",
+      "names": [
+        "bookings",
+        "coaches",
+        "crm_can_access",
+        "crm_locations",
+        "crm_operators",
+        "crm_suite_manager",
+        "crm_threads",
+        "families",
+        "kids",
+        "locations",
+        "staff_locations",
+        "super_admins"
+      ],
+      "sha256": "3cfa3fb65e4268277e0f6cb5e4ffa9d001de0eb45cb0cb2146d403267f1ecf4d"
+    },
+    {
+      "path": "supabase/migrations/20261209000000_crm_simple_channel_onboarding.sql",
+      "names": [
+        "crm_can_access",
+        "crm_locations",
+        "crm_messaging_attempts",
+        "crm_suite_manager"
+      ],
+      "sha256": "ae24d9f5b276c9711dff3a74f1bd9bc41fa537ef65537ba9093906602453cf9d"
+    }
+  ],
+  "base_table_declarations_not_current_catalog": [
+    {
+      "table": "tenants",
+      "source": "supabase/migrations/20260505014743_initial_schema.sql",
+      "declaration": "CREATE TABLE public.tenants (\n  id                 uuid        PRIMARY KEY DEFAULT gen_random_uuid(),\n  name               text        NOT NULL,\n  slug               text        NOT NULL UNIQUE,\n  brand_colors       jsonb       NOT NULL DEFAULT '{}'::jsonb,\n  brand_logo_url     text,\n  stripe_account_id  text,\n  created_at         timestamptz NOT NULL DEFAULT now(),\n  updated_at         timestamptz NOT NULL DEFAULT now()\n);"
+    },
+    {
+      "table": "locations",
+      "source": "supabase/migrations/20260505014743_initial_schema.sql",
+      "declaration": "CREATE TABLE public.locations (\n  id                 uuid        PRIMARY KEY DEFAULT gen_random_uuid(),\n  tenant_id          uuid        NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,\n  name               text        NOT NULL,\n  address            text,\n  city               text,\n  state              text,\n  zip                text,\n  phone              text,\n  email              text,\n  timezone           text        NOT NULL DEFAULT 'America/Chicago',\n  stripe_account_id  text,\n  created_at         timestamptz NOT NULL DEFAULT now(),\n  updated_at         timestamptz NOT NULL DEFAULT now()\n);"
+    },
+    {
+      "table": "families",
+      "source": "supabase/migrations/20260505014743_initial_schema.sql",
+      "declaration": "CREATE TABLE public.families (\n  id                   uuid        PRIMARY KEY DEFAULT gen_random_uuid(),\n  tenant_id            uuid        NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,\n  primary_location_id  uuid        REFERENCES public.locations(id) ON DELETE SET NULL,\n  parent_user_id       uuid        NOT NULL UNIQUE REFERENCES auth.users(id) ON DELETE CASCADE,\n  parent_first_name    text        NOT NULL,\n  parent_last_name     text        NOT NULL,\n  parent_phone         text,\n  parent_email         text        NOT NULL,\n  stripe_customer_id   text,\n  role                 text        NOT NULL DEFAULT 'parent' CHECK (role IN ('parent')),\n  created_at           timestamptz NOT NULL DEFAULT now(),\n  updated_at           timestamptz NOT NULL DEFAULT now()\n);"
+    },
+    {
+      "table": "kids",
+      "source": "supabase/migrations/20260505014743_initial_schema.sql",
+      "declaration": "CREATE TABLE public.kids (\n  id                   uuid        PRIMARY KEY DEFAULT gen_random_uuid(),\n  family_id            uuid        NOT NULL REFERENCES public.families(id) ON DELETE CASCADE,\n  first_name           text        NOT NULL,\n  last_name            text        NOT NULL,\n  date_of_birth        date,\n  age_group            text        CHECK (age_group IN ('9U','10U','11U','12U','13U','14U','15U+')),\n  primary_position     text,\n  jersey_number        int,\n  avatar_url           text,\n  points_balance       int         NOT NULL DEFAULT 0 CHECK (points_balance >= 0),\n  current_streak_days  int         NOT NULL DEFAULT 0 CHECK (current_streak_days >= 0),\n  created_at           timestamptz NOT NULL DEFAULT now(),\n  updated_at           timestamptz NOT NULL DEFAULT now()\n);"
+    },
+    {
+      "table": "coaches",
+      "source": "supabase/migrations/20260505014743_initial_schema.sql",
+      "declaration": "CREATE TABLE public.coaches (\n  id                   uuid        PRIMARY KEY DEFAULT gen_random_uuid(),\n  tenant_id            uuid        NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,\n  primary_location_id  uuid        REFERENCES public.locations(id) ON DELETE SET NULL,\n  user_id              uuid        NOT NULL UNIQUE REFERENCES auth.users(id) ON DELETE CASCADE,\n  first_name           text        NOT NULL,\n  last_name            text        NOT NULL,\n  specialty            text,\n  bio                  text,\n  avatar_url           text,\n  is_active            boolean     NOT NULL DEFAULT true,\n  created_at           timestamptz NOT NULL DEFAULT now(),\n  updated_at           timestamptz NOT NULL DEFAULT now()\n);"
+    },
+    {
+      "table": "bookings",
+      "source": "supabase/migrations/20260505050000_v03_bookings_schema.sql",
+      "declaration": "CREATE TABLE public.bookings (\n  id                  uuid        PRIMARY KEY DEFAULT gen_random_uuid(),\n  tenant_id           uuid        NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,\n  location_id         uuid        NOT NULL REFERENCES public.locations(id) ON DELETE RESTRICT,\n  kid_id              uuid        NOT NULL REFERENCES public.kids(id) ON DELETE CASCADE,\n  coach_id            uuid        NOT NULL REFERENCES public.coaches(id) ON DELETE RESTRICT,\n  session_type_id     uuid        NOT NULL REFERENCES public.session_types(id) ON DELETE RESTRICT,\n  scheduled_start     timestamptz NOT NULL,\n  scheduled_end       timestamptz NOT NULL,\n  cage_number         text,\n  status              text        NOT NULL DEFAULT 'pending'\n                                  CHECK (status IN ('pending', 'confirmed', 'completed', 'cancelled', 'no_show')),\n  attended_at         timestamptz,\n  cancelled_at        timestamptz,\n  cancellation_reason text,\n  notes               text,\n  created_at          timestamptz NOT NULL DEFAULT now(),\n  updated_at          timestamptz NOT NULL DEFAULT now(),\n  CONSTRAINT bookings_time_order CHECK (scheduled_end > scheduled_start)\n);"
+    },
+    {
+      "table": "memberships",
+      "source": "supabase/migrations/20260511000002_memberships_payment_events_owner_rls.sql",
+      "declaration": "CREATE TABLE IF NOT EXISTS public.memberships (\n  id                     uuid        DEFAULT gen_random_uuid() PRIMARY KEY,\n  tenant_id              uuid        NOT NULL REFERENCES public.tenants(id)  ON DELETE CASCADE,\n  family_id              uuid        NOT NULL REFERENCES public.families(id) ON DELETE CASCADE,\n  kid_id                 uuid        NOT NULL REFERENCES public.kids(id)     ON DELETE CASCADE,\n  plan_name              text        NOT NULL,\n  plan_type              text        NOT NULL CHECK (plan_type IN ('eft','otc')),\n  status                 text        NOT NULL DEFAULT 'active'\n                                     CHECK (status IN ('active','paused','cancelled')),\n  amount_cents           integer     NOT NULL CHECK (amount_cents >= 0),\n  billing_anchor_day     smallint    CHECK (billing_anchor_day BETWEEN 1 AND 28),\n  stripe_subscription_id text,\n  started_at             timestamptz NOT NULL DEFAULT now(),\n  cancelled_at           timestamptz,\n  created_at             timestamptz NOT NULL DEFAULT now(),\n  updated_at             timestamptz NOT NULL DEFAULT now()\n);"
+    },
+    {
+      "table": "super_admins",
+      "source": "supabase/migrations/20260514000003_super_admin.sql",
+      "declaration": "CREATE TABLE IF NOT EXISTS public.super_admins (\n  id         uuid        PRIMARY KEY DEFAULT gen_random_uuid(),\n  user_id    uuid        NOT NULL UNIQUE REFERENCES auth.users(id) ON DELETE CASCADE,\n  name       text        NOT NULL,\n  email      text        NOT NULL,\n  created_at timestamptz NOT NULL DEFAULT now()\n);"
+    },
+    {
+      "table": "staff_locations",
+      "source": "supabase/migrations/20260601000000_phase2_staff_locations.sql",
+      "declaration": "CREATE TABLE public.staff_locations (\n  id          uuid        PRIMARY KEY DEFAULT gen_random_uuid(),\n  user_id     uuid        NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,\n  tenant_id   uuid        NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,\n  location_id uuid        NOT NULL REFERENCES public.locations(id) ON DELETE CASCADE,\n  created_at  timestamptz NOT NULL DEFAULT now(),\n  CONSTRAINT staff_locations_unique_pair UNIQUE (user_id, location_id)\n);"
+    },
+    {
+      "table": "crm_locations",
+      "source": "supabase/migrations/20261121000000_crm_inquiry_journey.sql",
+      "declaration": "CREATE TABLE public.crm_locations (\n location_id uuid PRIMARY KEY REFERENCES public.locations(id),tenant_id uuid NOT NULL REFERENCES public.tenants(id),\n timezone text NOT NULL, sender text, account_sid text UNIQUE, credential_ref text,webhook_url text,\n callback_owner uuid REFERENCES auth.users(id),\n dispatch_policy jsonb CHECK(dispatch_policy IS NULL OR COALESCE(\n  (dispatch_policy->>'start_hour')::int BETWEEN 0 AND 23\n  AND (dispatch_policy->>'end_hour')::int BETWEEN 1 AND 24\n  AND (dispatch_policy->>'start_hour')::int<(dispatch_policy->>'end_hour')::int\n  AND (dispatch_policy->>'daily_cap')::int BETWEEN 1 AND 100\n  AND NULLIF(dispatch_policy->>'approval','') IS NOT NULL,false)),\n connection text NOT NULL DEFAULT 'missing' CHECK(connection IN ('missing','simulated','rehearsal')),\n workflow jsonb NOT NULL DEFAULT '{\"version\":1,\"enabled\":false,\"delay_minutes\":1440,\"wording\":\"Would you like help finding an evaluation time?\",\"authority\":\"draft\",\"knowledge\":\"Only offer configured evaluation openings. No pricing, discounts or guarantees are approved.\",\"history\":[]}',\n CHECK (connection='missing' OR (sender IS NOT NULL AND account_sid IS NOT NULL AND credential_ref IS NOT NULL))\n);"
+    },
+    {
+      "table": "crm_threads",
+      "source": "supabase/migrations/20261121000000_crm_inquiry_journey.sql",
+      "declaration": "CREATE TABLE public.crm_threads (\n id uuid PRIMARY KEY DEFAULT gen_random_uuid(),tenant_id uuid NOT NULL REFERENCES public.tenants(id),\n location_id uuid NOT NULL REFERENCES public.crm_locations(location_id),\n phone text NOT NULL, family_id uuid REFERENCES public.families(id),kid_id uuid REFERENCES public.kids(id),\n data jsonb NOT NULL, UNIQUE(location_id,phone)\n);"
+    },
+    {
+      "table": "crm_actions",
+      "source": "supabase/migrations/20261121000000_crm_inquiry_journey.sql",
+      "declaration": "CREATE TABLE public.crm_actions (\n tenant_id uuid NOT NULL,location_id uuid NOT NULL REFERENCES public.crm_locations(location_id),\n key text NOT NULL,thread_id uuid REFERENCES public.crm_threads(id),payload jsonb NOT NULL,\n state text NOT NULL DEFAULT 'committed',result jsonb,actor uuid,created_at timestamptz NOT NULL DEFAULT now(),\n PRIMARY KEY(location_id,key)\n);"
+    },
+    {
+      "table": "crm_activity",
+      "source": "supabase/migrations/20261121000000_crm_inquiry_journey.sql",
+      "declaration": "CREATE TABLE public.crm_activity (\n id uuid PRIMARY KEY DEFAULT gen_random_uuid(),tenant_id uuid NOT NULL,location_id uuid NOT NULL,\n thread_id uuid REFERENCES public.crm_threads(id),actor uuid,kind text NOT NULL,evidence jsonb NOT NULL,\n created_at timestamptz NOT NULL DEFAULT now()\n);"
+    },
+    {
+      "table": "crm_outbox",
+      "source": "supabase/migrations/20261121000000_crm_inquiry_journey.sql",
+      "declaration": "CREATE TABLE public.crm_outbox (\n id uuid PRIMARY KEY DEFAULT gen_random_uuid(),tenant_id uuid NOT NULL,location_id uuid NOT NULL,\n thread_id uuid NOT NULL REFERENCES public.crm_threads(id),logical_key text NOT NULL,\n revision int NOT NULL,author text NOT NULL,purpose text NOT NULL DEFAULT 'inquiry',body text NOT NULL,\n status text NOT NULL DEFAULT 'queued',reason text,provider_sid text,attempted_at timestamptz,\n created_at timestamptz NOT NULL DEFAULT now(),UNIQUE(location_id,logical_key)\n);"
+    },
+    {
+      "table": "crm_evaluation_services",
+      "source": "supabase/migrations/20261121000000_crm_inquiry_journey.sql",
+      "declaration": "CREATE TABLE public.crm_evaluation_services (\n location_id uuid NOT NULL REFERENCES public.crm_locations(location_id),tenant_id uuid NOT NULL,\n session_type_id uuid NOT NULL REFERENCES public.session_types(id),PRIMARY KEY(location_id,session_type_id)\n);"
+    },
+    {
+      "table": "crm_operators",
+      "source": "supabase/migrations/20261126000000_crm_suite_core.sql",
+      "declaration": "CREATE TABLE public.crm_operators (\n user_id uuid NOT NULL REFERENCES auth.users(id),tenant_id uuid NOT NULL REFERENCES tenants(id),\n location_id uuid NOT NULL REFERENCES crm_locations(location_id),\n access_role text NOT NULL CHECK(access_role IN ('front_desk','manager','corporate')),\n can_export boolean NOT NULL DEFAULT false,PRIMARY KEY(user_id,location_id)\n);"
+    },
+    {
+      "table": "crm_suite_records",
+      "source": "supabase/migrations/20261126000000_crm_suite_core.sql",
+      "declaration": "CREATE TABLE public.crm_suite_records (\n id uuid PRIMARY KEY DEFAULT gen_random_uuid(),tenant_id uuid NOT NULL REFERENCES tenants(id),\n location_id uuid NOT NULL REFERENCES crm_locations(location_id),\n  kind text NOT NULL CHECK(kind IN ('opportunity','workflow','run','tag','tagging','template','proposal','import','import_task','policy','source','mailbox','email','match','audit','stage','lead_event','assistant_draft')),\n external_key text,data jsonb NOT NULL CHECK(jsonb_typeof(data)='object'),\n created_at timestamptz NOT NULL DEFAULT now(),updated_at timestamptz NOT NULL DEFAULT now(),\n UNIQUE(location_id,kind,external_key)\n);"
+    },
+    {
+      "table": "crm_google_send_attempts",
+      "source": "supabase/migrations/20261127000001_crm_google_mailbox.sql",
+      "declaration": "CREATE TABLE public.crm_google_send_attempts (\n id uuid PRIMARY KEY,\n location_id uuid NOT NULL REFERENCES crm_google_mailboxes(location_id),\n tenant_id uuid NOT NULL REFERENCES tenants(id),\n epoch uuid NOT NULL, actor_id uuid NOT NULL, message_id uuid NOT NULL REFERENCES crm_suite_records(id),\n payload_hash text NOT NULL, rfc_message_id text NOT NULL,\n status text NOT NULL CHECK(status IN ('attempting','accepted','rejected','unknown')),\n provider_id text, created_at timestamptz NOT NULL DEFAULT now()\n);"
+    },
+    {
+      "table": "crm_contact_lists",
+      "source": "supabase/migrations/20261129000000_crm_contacts_lists.sql",
+      "declaration": "CREATE TABLE public.crm_contact_lists (\n id uuid PRIMARY KEY,\n tenant_id uuid NOT NULL REFERENCES tenants(id),\n location_id uuid NOT NULL REFERENCES crm_locations(location_id),\n user_id uuid NOT NULL REFERENCES auth.users(id),\n name text NOT NULL CHECK(length(trim(name)) BETWEEN 1 AND 80),\n filters jsonb NOT NULL CHECK(jsonb_typeof(filters)='object'),\n version integer NOT NULL DEFAULT 1,\n updated_at timestamptz NOT NULL DEFAULT now()\n);"
+    },
+    {
+      "table": "crm_contact_profiles",
+      "source": "supabase/migrations/20261129000000_crm_contacts_lists.sql",
+      "declaration": "CREATE TABLE public.crm_contact_profiles (\n location_id uuid NOT NULL REFERENCES crm_locations(location_id),\n contact_id text NOT NULL,\n data jsonb NOT NULL DEFAULT '{}',\n version integer NOT NULL DEFAULT 1,\n updated_by uuid REFERENCES auth.users(id),\n updated_at timestamptz NOT NULL DEFAULT now(),\n PRIMARY KEY(location_id,contact_id)\n);"
+    },
+    {
+      "table": "crm_messaging_attempts",
+      "source": "supabase/migrations/20261205120200_crm_messaging_lifecycle.sql",
+      "declaration": "CREATE TABLE public.crm_messaging_attempts (\n id uuid PRIMARY KEY, tenant_id uuid NOT NULL, location_id uuid NOT NULL, channel text NOT NULL,\n generation text NOT NULL, lifecycle_revision integer NOT NULL, thread_id uuid NOT NULL REFERENCES crm_threads(id),\n actor_id uuid NOT NULL, mode text NOT NULL CHECK(mode IN ('test','live')), endpoint text NOT NULL,\n fingerprint text NOT NULL, body text NOT NULL, subject text, rfc_message_id text, sender text NOT NULL, callback_url text,\n provider_id text, provider_thread text, created_at timestamptz NOT NULL DEFAULT now(), attempted_at timestamptz,\n status text NOT NULL CHECK(status IN ('queued','attempting','accepted','delivered','failed','unknown','received')),\n FOREIGN KEY(location_id,channel) REFERENCES crm_messaging_channels(location_id,channel)\n);"
+    }
+  ],
+  "candidate_sha256": "fdd04f0f911d3c46aabbfdddca68a4b1ff28cf9450b6331ef0181bf5ad575a2d",
+  "review_support_sha256": {
+    "build_package.py": "d3a298a4ab0da804b33ceaa737053b38862cb2bc109ca75a138e90d7cbb4d747",
+    "mapping-body.sql": "0ffd8318926b946fc0545a39b83a9ffd59655c082029f449253b48bbfb1fa5c1",
+    "fingerprint.sql": "21447b4d13bc4af0ba027966b36593f36ed7f55c3666cee677863fbc1cb42797",
+    "source-fingerprint.sql": "fc4e58c47ae582df94caed7ca308b3ff5f87068dd277133c09629cdd3a61d86a",
+    "inspect.sql": "dadbc8df9665698fa68c6cb38b26697c281f47375b97a7e5eb09db70e37e29df",
+    "verify.sql": "6f960e8aca82e3cc20fabe60cb3e16f8262cbef53ac23e58b02907a28e3e257a",
+    "fingerprint-regression.sql": "3697bc85a4b8db147b8d77798ab3e2c91997b55805a3f0fd30af0221c2e3072b"
+  }
+}
