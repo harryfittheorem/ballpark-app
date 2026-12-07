@@ -1,5 +1,5 @@
 "use client";
-import {useCallback,useEffect,useRef,useState} from "react";
+import {useCallback,useEffect,useRef,useState,type ReactNode} from "react";
 import CRMCustomMerge from "./CRMCustomMerge";
 import type {MessagingState} from "@/lib/crm/messaging";
 import {mergeConversationHistory,type ConversationMessage} from "./conversation-history";
@@ -7,10 +7,11 @@ type State=MessagingState & {
   conversation?:{id:string;revision:number;email?:string;email_consent:boolean;timezone?:string;contact_kind?:string;identity_reviewed:boolean};
   messages:ConversationMessage[];
 };
-export default function CRMNormalConversation({locationId,threadId,channel,onChanged,onSettings,hold,history=[],actorId="",active:isVisible=true,smsConsent,contactReviewed,recipientTimezone,contactName,defaultTimezone="America/Chicago",onConfirmContact,onRecordSmsConsent,onOpenContactPanel}:{
+export default function CRMNormalConversation({locationId,threadId,channel,onChanged,onSettings,hold,history=[],actorId="",active:isVisible=true,smsConsent,contactReviewed,recipientTimezone,contactName,defaultTimezone="America/Chicago",onConfirmContact,onRecordSmsConsent,onOpenContactPanel,composerTabs}:{
   locationId:string;threadId:string;channel:"sms"|"email";onChanged:()=>void;onSettings:()=>void;hold?:string|null;history?:ConversationMessage[];
   actorId?:string;active?:boolean;smsConsent?:boolean;contactReviewed?:boolean;recipientTimezone?:string|null;contactName?:string;defaultTimezone?:string;
   onConfirmContact?:(note:string,timezone:string)=>Promise<boolean>;onRecordSmsConsent?:(source:string)=>Promise<boolean>;onOpenContactPanel?:()=>void;
+  composerTabs?:ReactNode;
 }) {
   const [data,setData]=useState<State|null>(null),[error,setError]=useState(""),[busy,setBusy]=useState(false);
   const [text,setText]=useState(""),[subject,setSubject]=useState("Clubhouse conversation");
@@ -82,10 +83,22 @@ export default function CRMNormalConversation({locationId,threadId,channel,onCha
   }
   const active=!!data && ["test","live"].includes(data.mode) && data.connection_current &&
     (!data.expires_at || Date.parse(data.expires_at)>Date.now());
-  const messages=mergeConversationHistory(history,data?.messages || []);
+  const messages=mergeConversationHistory(history,data?.messages || []).filter(m=>!/^(Message status|Provider status)$/i.test((m.body||"").trim()));
+  const fmtTime=(v:string)=>{const d=new Date(v);return Number.isNaN(d.getTime())?"":new Intl.DateTimeFormat(undefined,{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}).format(d);};
+  const fmtStatus=(m:ConversationMessage)=>m.status==="delivered"?"Delivered":m.status==="accepted"?"Sent · awaiting delivery":m.status==="queued"&&m.historical?"Queued previously":m.status==="unconfirmed"?"Status unavailable":m.status;
   return <div className="cx-email-thread">
-    <p className="cx-muted">{channel==="email"?"Email":"SMS"} messaging · {data?.mode || "Unavailable"}{data?.sender?` · From ${data.sender}`:""}</p>
-    {hold==="STOP"&&<p className="cx-warning" role="status">This person opted out of SMS. Messaging remains suppressed.</p>}
+    <div className="cx-timeline" aria-label={`${channel==="email"?"Email":"Text"} messages`}>
+      {messages.map(m=><article key={m.id} className={`cx-msg-row ${m.direction==="outbound"?"out":"in"}`}>
+        <div className="cx-msg-bubble">
+          {channel==="email"&&m.subject&&<strong className="cx-msg-subject">{m.subject}</strong>}
+          <p>{m.body}</p>
+        </div>
+        <small className="cx-msg-meta">{m.direction==="outbound"?"You":"Contact"} · {fmtStatus(m)} · {fmtTime(m.created_at)}</small>
+        {!m.historical&&["unknown","attempting"].includes(m.status)&&<button type="button" className="cx-btn" disabled={busy} onClick={()=>void act("reconcile",{key:m.id})}>Recheck status</button>}
+      </article>)}
+      {!messages.length&&<div className="cx-empty-chat"><p>No {channel==="email"?"emails":"texts"} yet. Write your first message below.</p></div>}
+    </div>
+    {hold==="STOP"&&<p className="cx-alert" role="status">This person opted out of SMS. Messaging remains suppressed.</p>}
     {channel==="sms"&&hold&&hold!=="STOP"&&<div className="cx-inline-alert" role="status">
       <strong>Sending paused: {hold}</strong>
       <div className="cx-inline-actions">
@@ -125,16 +138,9 @@ export default function CRMNormalConversation({locationId,threadId,channel,onCha
         }}>Save SMS permission</button>
       </div>}
     </div>}
-    {channel==="sms"&&!active&&<p className="cx-muted">SMS sending unavailable until current channel readiness is confirmed.</p>}
-    {error&&<p className="cx-warning" role="alert">{error}</p>}
-    {notice&&<p role="status">{notice}</p>}
-    <div className="cx-timeline" aria-label={`${channel==="email"?"Email":"Text"} messages`}>
-      {messages.map(m=><article key={m.id} className={`cx-bubble ${m.direction==="outbound"?"out":"in"}`}>
-        {m.subject&&<strong>{m.subject}</strong>}<p>{m.body}</p><small>{m.historical?"Historical · ":""}{m.status==="accepted"?"Provider accepted · delivery unconfirmed":m.status==="queued"&&m.historical?"Queued previously · requires fresh review":m.status==="unconfirmed"?"Status unavailable":m.status} · {new Date(m.created_at).toLocaleString()}</small>
-        {!m.historical&&["unknown","attempting"].includes(m.status)&&<button type="button" className="cx-btn" disabled={busy} onClick={()=>void act("reconcile",{key:m.id})}>Recheck status</button>}
-      </article>)}
-      {!messages.length&&<p className="cx-muted">No messages on this channel yet. Sending the first message does not require an inbound message.</p>}
-    </div>
+    {channel==="sms"&&!active&&<p className="cx-inline-alert">SMS sending unavailable until channel readiness is confirmed. <button type="button" onClick={onSettings}>Communication Channels</button></p>}
+    {error&&<p className="cx-alert" role="alert">{error}</p>}
+    {notice&&<div className="cx-status-pill" role="status">{notice}</div>}
     {channel==="email"&&data?.conversation?.contact_kind!=="staff_test"&&!data?.conversation?.email_consent&&
       <div className="cx-composer"><p>Record this contact’s email permission before sending. Review identity and timezone in Contact details first.</p>
         <label>Recipient email<input type="email" value={email} onChange={e=>setEmail(e.target.value)} disabled={busy}/></label>
@@ -144,24 +150,25 @@ export default function CRMNormalConversation({locationId,threadId,channel,onCha
           onClick={()=>void act("email_consent",{thread_id:threadId,email:email.trim().toLowerCase(),reason,confirm_consent:true})}>Record email permission</button>
       </div>}
     <div className="cx-composer">
-      {channel==="email"&&<label>Subject<input value={subject} maxLength={200} disabled={busy} onChange={e=>setSubject(e.target.value)}/></label>}
-      <div className="cx-compose-top">
-        <small>{channel==="email"?"Email message":"Text message"}</small>
-        <button type="button" className="cx-link" disabled={busy} onClick={()=>setCustomPreview(v=>!v)}>{customPreview?"Hide custom-data preview":"Insert or preview custom data"}</button>
+      <div className="cx-composer-bar">
+        {composerTabs}
+        <span className="cx-sender-pill">{channel==="email"?"Email":"SMS"}{data?.mode?` · ${data.mode}`:""}{data?.sender?` · ${data.sender}`:""}</span>
       </div>
+      {channel==="email"&&<label className="cx-subject-field">Subject<input value={subject} maxLength={200} disabled={busy} onChange={e=>setSubject(e.target.value)}/></label>}
       {customPreview?<CRMCustomMerge key={`${locationId}:${threadId}:${channel}`} locationId={locationId} preview={false} threadId={threadId} text={text} onChange={setText}/>:
         <textarea aria-label={channel==="email"?"Email message":"Text message"} disabled={busy} value={text} maxLength={channel==="sms"?1600:4000}
-          onChange={e=>setText(e.target.value)} placeholder="Review the recipient and write a new message…"/>}
+          onChange={e=>setText(e.target.value)} placeholder={channel==="email"?"Write an email…":"Write a text message…"}/>}
       {/\{\{|\}\}/.test(text+subject)&&<p role="alert">Merge references are preview-only. Unresolved wording cannot be sent.</p>}
-      <p className="cx-muted">Each send is a real message with normal provider charges. Consent, STOP, local contact hours and limits are checked again when sending.</p>
       <div className="cx-compose-footer">
-        {channel==="email"&&<button className="cx-btn" disabled={busy||!active} onClick={()=>void act("poll")}>Check for replies</button>}
-        <button className="cx-primary" disabled={busy||!!hold||!active||!text.trim()||!data?.conversation || /\{\{|\}\}/.test(text+subject) ||
-          channel==="email"&&(!subject.trim()||data.conversation.contact_kind!=="staff_test"&&!data.conversation.email_consent)}
-          onClick={()=>void act("send",{thread_id:threadId,thread_revision:data?.conversation?.revision,text,subject,confirm_send:true})}>
-          {busy?"Checking…":channel==="email"?"Send email":"Send SMS"}</button>
+        <button type="button" className="cx-link" disabled={busy} onClick={()=>setCustomPreview(v=>!v)}>{customPreview?"Hide custom data":"Insert custom data"}</button>
+        <div>
+          {channel==="email"&&<button className="cx-btn" disabled={busy||!active} onClick={()=>void act("poll")}>Check for replies</button>}
+          <button className="cx-primary" disabled={busy||!!hold||!active||!text.trim()||!data?.conversation || /\{\{|\}\}/.test(text+subject) ||
+            channel==="email"&&(!subject.trim()||data.conversation.contact_kind!=="staff_test"&&!data.conversation.email_consent)}
+            onClick={()=>void act("send",{thread_id:threadId,thread_revision:data?.conversation?.revision,text,subject,confirm_send:true})}>
+            {busy?"Sending…":channel==="email"?"Send email":"Send SMS"}</button>
+        </div>
       </div>
-      {!active&&<button className="cx-link" onClick={onSettings}>Review Communication Channels</button>}
     </div>
   </div>;
 }

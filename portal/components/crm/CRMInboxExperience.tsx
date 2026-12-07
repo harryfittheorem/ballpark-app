@@ -19,7 +19,7 @@ type Props = {
   active?: boolean; navigationTarget?: { threadId: string; token: number };
   smsDraft: string; noteDraft: string; onDraft: (kind: "sms" | "note", text: string) => void;
   onSelect: (id: string) => void; onCommand: (kind: string, options?: Partial<CRMCommand>) => Promise<boolean>;
-  onRefresh: () => Promise<void>; onSettings: (tab?: "channels" | "email" | "test") => void; onTools: () => void; onContacts: () => void;
+  onRefresh: () => Promise<void>; onSettings: (tab?: "channels" | "email" | "test") => void; onTools: () => void; onContacts: () => void; onCalendars?: () => void;
   onOpenContact: (contactId: string) => void;
 };
 const label = (t: CRMThread) => /^(Guardian verification required|Unverified parent)$/i.test(t.parent) ? "New contact" : t.parent;
@@ -53,6 +53,15 @@ export default function CRMInboxExperience(props: Props) {
   const [rightTab, setRightTab] = useState<"contact" | "appointments" | "activity">("contact");
   const [calendars, setCalendars] = useState<LeadCalendar[]>([]);
   const [calendarsLoading, setCalendarsLoading] = useState(false);
+  const [selectedCalSlug, setSelectedCalSlug] = useState("");
+  const [bookingDate, setBookingDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [calSlots, setCalSlots] = useState<{ starts_at: string; ends_at: string }[]>([]);
+  const [calSlotsLoading, setCalSlotsLoading] = useState(false);
+  const [calSlotsError, setCalSlotsError] = useState("");
+  const [pickedSlot, setPickedSlot] = useState("");
+  const [bookAthlete, setBookAthlete] = useState("");
+  const [bookAge, setBookAge] = useState("12");
+  const [bookingBusy, setBookingBusy] = useState(false);
   const [permission, setPermission] = useState(false);
   const [permissionSource, setPermissionSource] = useState("");
   const [templateOpen, setTemplateOpen] = useState(false);
@@ -60,7 +69,7 @@ export default function CRMInboxExperience(props: Props) {
   const [scheduledAt, setScheduledAt] = useState("");
   const [pending, setPending] = useState(false);
   const query = `location_id=${encodeURIComponent(location.id)}${preview ? "&preview=1" : ""}`;
-  const latest = (t: CRMThread) => t.events[t.events.length - 1];
+  const latest = (t: CRMThread) => [...t.events].reverse().find(e => !/^(Provider status|Message status)$/i.test((e.body || "").trim())) || t.events[t.events.length - 1];
   const needsReply = (t: CRMThread) => [...t.events].reverse().find(e => e.kind.toLowerCase().includes("sms"))?.author === "parent";
   const needsAttention = (t: CRMThread) => !!t.hold || messages.some(m => m.thread_id === t.id && ["held", "unknown", "failed", "undelivered"].includes(m.status));
   const visible = state.threads.filter(t => `${label(t)} ${t.phone} ${t.athlete}`.toLowerCase().includes(search.toLowerCase()) &&
@@ -95,11 +104,53 @@ export default function CRMInboxExperience(props: Props) {
     setCalendarsLoading(true);
     void fetch(`/api/crm/calendars?${query}`, { credentials: "include", cache: "no-store" })
       .then(r => r.ok ? r.json() : null)
-      .then(r => { if (active) setCalendars((r?.snapshot?.calendars || []).filter((c: LeadCalendar) => c.active)); })
+      .then(r => {
+        if (!active) return;
+        const list = (r?.snapshot?.calendars || []).filter((c: LeadCalendar) => c.active);
+        setCalendars(list);
+        setSelectedCalSlug(prev => (prev && list.some((c: LeadCalendar) => c.slug === prev) ? prev : list[0]?.slug || ""));
+      })
       .catch(() => { if (active) setCalendars([]); })
       .finally(() => { if (active) setCalendarsLoading(false); });
     return () => { active = false; };
   }, [props.active, rightTab, query]);
+  useEffect(() => {
+    if (props.active === false || rightTab !== "appointments" || !selectedCalSlug || !bookingDate) {
+      setCalSlots([]); setCalSlotsError(""); return;
+    }
+    let active = true;
+    setCalSlotsLoading(true); setCalSlotsError(""); setPickedSlot("");
+    void fetch(`/api/crm/lead-booking?slug=${encodeURIComponent(selectedCalSlug)}&date=${encodeURIComponent(bookingDate)}`, { credentials: "include", cache: "no-store" })
+      .then(async r => ({ ok: r.ok, body: await r.json().catch(() => null) }))
+      .then(({ ok, body }) => {
+        if (!active) return;
+        if (!ok) { setCalSlots([]); setCalSlotsError(body?.error || "Slots unavailable for this date."); return; }
+        setCalSlots(body?.calendar?.slots || []);
+      })
+      .catch(() => { if (active) { setCalSlots([]); setCalSlotsError("Could not load calendar slots."); } })
+      .finally(() => { if (active) setCalSlotsLoading(false); });
+    return () => { active = false; };
+  }, [props.active, rightTab, selectedCalSlug, bookingDate]);
+  async function bookCalendarSlot() {
+    if (!thread || !selectedCalSlug || !pickedSlot || bookingBusy) return;
+    setBookingBusy(true); setError("");
+    try {
+      const response = await fetch("/api/crm/lead-booking", {
+        method: "POST", credentials: "include", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          slug: selectedCalSlug, kind: "book", key: crypto.randomUUID(), starts_at: pickedSlot,
+          adult_name: label(thread), athlete_name: (bookAthlete || thread.athlete || label(thread)).trim(),
+          age: Math.max(1, Math.min(120, Number(bookAge) || thread.age || 12)),
+          phone: thread.phone,
+        }),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(result?.error || "Could not book this slot.");
+      setPickedSlot(""); setNotice(`Appointment booked for ${time(pickedSlot, location.timezone)}.`);
+      await onRefresh();
+    } catch (e) { setError(e instanceof Error ? e.message : "Could not book this slot."); }
+    finally { setBookingBusy(false); }
+  }
   const templates = suite?.records.filter(r => r.kind === "template" && typeof r.data.wording === "string") || [];
   const tags = suite?.records.filter(r => r.kind === "tag" && r.data.entity === "adult" && !r.data.archived) || [];
   const appliedTags = suite?.records.filter(r => r.kind === "tagging" && !r.data.removed && r.data.entity_type === "adult" &&
@@ -163,7 +214,6 @@ export default function CRMInboxExperience(props: Props) {
     <div className="cx-pagehead"><div><small>{location.name} · Shared inbox</small><h1>Conversations</h1><p>A good conversation starts with a thoughtful reply.</p></div><button className="cx-primary" onClick={props.onContacts}><Plus size={16} /> New conversation</button></div>
     {error && <div className="cx-alert" role="alert">{error} <button onClick={() => void reloadStatus()}>Retry</button></div>}
     {preview && !channelReady && <div className="cx-alert" role="status"><strong>SMS channel is not connected.</strong> SMS sending is unavailable; existing conversations and private notes remain available. {setupAction}</div>}
-    {!preview && <div className="cx-notice" role="status">Text and email readiness is checked separately before each message. Existing conversations and private notes remain available. {setupAction}</div>}
     {preview && transportPaused && <div className="cx-alert">Staff-only transport is paused. SMS sending is unavailable. {props.canManage ? <button onClick={() => props.onSettings("test")}>Open test connection</button> : <span>Ask a location manager to review the connection.</span>}</div>}
     {notice && <div className="cx-notice" role="status">{notice}<button aria-label="Dismiss" onClick={() => setNotice("")}><X size={14} /></button></div>}
     <div className={`cx-inbox cx-mobile-${mobile}`}>
@@ -182,10 +232,10 @@ export default function CRMInboxExperience(props: Props) {
       </aside>
       <section className="cx-conversation" aria-label="Selected conversation">
         {!thread ? <div className="cx-empty"><strong>No conversation selected.</strong><p>{state.threads.length ? "Choose a conversation from the inbox to view its history and reply." : "A conversation will be available to select once one is created."}</p></div> : <>
-          <header className="cx-thread-head"><button className="cx-icon cx-back" aria-label="Back to conversations" onClick={() => setMobile("list")}><ArrowLeft size={18} /></button><span className="cx-avatar">{initials(label(thread))}</span><div className="cx-header-identity"><strong>{label(thread)}</strong><small>{thread.phone} · {thread.owner === actorId ? "Assigned to you" : thread.owner ? "Assigned to a teammate" : "Unassigned"}</small></div>{exactContactId && <button className="cx-btn cx-open-contact-btn" onClick={() => props.onOpenContact(exactContactId)}><ArrowUpRight size={14} /> Contacts</button>}<button className="cx-btn cx-contact-toggle" onClick={() => setMobile("contact")}><UserRound size={15} /> Contact</button><div className="cx-header-call"><CRMContactCalling threadId={thread.id} contactName={label(thread)} phone={thread.phone}/></div></header>
-          <div className="cx-context-strip"><ShieldCheck size={15} /><span>{thread.contact_kind === "staff_test" ? "Staff-test contact · no guardian forms" : "Contact conversation · no athlete details needed to reply"}</span></div>
-          <div className="cx-modes" role="tablist" aria-label="Compose type">{(["sms", "email", "note"] as const).map(m => <button key={m} role="tab" aria-selected={mode === m} className={mode === m ? "active" : ""} onClick={() => setMode(m)}>{m === "sms" ? <MessageCircle size={14} /> : m === "email" ? <Mail size={14} /> : <Tag size={14} />}{m === "note" ? "Internal note" : m.toUpperCase()}</button>)}</div>
-          {!preview && mode !== "note" ? <CRMNormalConversation key={`${location.id}:${thread.id}:${mode}`} locationId={location.id} threadId={thread.id}
+          <header className="cx-thread-head"><button className="cx-icon cx-back" aria-label="Back to conversations" onClick={() => setMobile("list")}><ArrowLeft size={18} /></button><span className="cx-avatar">{initials(label(thread))}</span><div className="cx-header-identity"><strong>{label(thread)}</strong><small>{thread.phone} · {thread.owner === actorId ? "Assigned to you" : thread.owner ? "Assigned to a teammate" : "Unassigned"}</small></div>{exactContactId && <button className="cx-btn cx-open-contact-btn" onClick={() => props.onOpenContact(exactContactId)}><ArrowUpRight size={14} /> Contacts</button>}<button className="cx-btn cx-contact-toggle" onClick={() => setMobile("contact")}><UserRound size={15} /> Contact</button><div className="cx-header-call"><CRMContactCalling compact threadId={thread.id} contactName={label(thread)} phone={thread.phone}/></div></header>
+          {(() => {
+            const channelTabs = <div className="cx-modes" role="tablist" aria-label="Compose type">{(["sms", "email", "note"] as const).map(m => <button key={m} type="button" role="tab" aria-selected={mode === m} className={mode === m ? "active" : ""} onClick={() => setMode(m)}>{m === "sms" ? <MessageCircle size={13} /> : m === "email" ? <Mail size={13} /> : <Tag size={13} />}{m === "note" ? "Internal note" : m.toUpperCase()}</button>)}</div>;
+            return !preview && mode !== "note" ? <CRMNormalConversation key={`${location.id}:${thread.id}:${mode}`} locationId={location.id} threadId={thread.id}
              actorId={actorId} active={props.active !== false}
             channel={mode} hold={thread.hold}
             smsConsent={thread.consent}
@@ -193,15 +243,16 @@ export default function CRMInboxExperience(props: Props) {
             recipientTimezone={thread.recipient_timezone}
             contactName={label(thread)}
             defaultTimezone={location.timezone}
+            composerTabs={channelTabs}
             onConfirmContact={(note, timezone) => action("contact_review", { contact_name: label(thread), recipient_timezone: timezone, text: note })}
             onRecordSmsConsent={(source) => action("consent", { text: source, channel: "sms" })}
             onOpenContactPanel={openReview}
-            history={timeline.filter(item=>!item.note && item.channel===mode).map(item=>({
+            history={timeline.filter(item=>!item.note && item.channel===mode && !/^(Provider status|Message status)$/i.test((item.body||"").trim())).map(item=>({
               id:`legacy:${item.id}`,attemptId:item.attemptId,body:item.body,status:item.status,created_at:item.at,
               direction:item.author==="staff"||item.author==="provider"?"outbound":"inbound",
             }))}
             onChanged={()=>void onRefresh()} onSettings={()=>props.onSettings(mode==="email"?"email":"channels")} />
-            : mode === "email" ? <CRMEmailThread locationId={location.id} threadId={thread.id} actorId={actorId} preview={preview} onSettings={() => props.onSettings("email")} /> : <>
+            : mode === "email" ? <>{channelTabs}<CRMEmailThread locationId={location.id} threadId={thread.id} actorId={actorId} preview={preview} onSettings={() => props.onSettings("email")} /></> : <>
             <div className="cx-messages" aria-live="polite">{timeline.map(item => <article className={`cx-message ${item.outgoing ? "out" : ""} ${item.note ? "note" : ""}`} key={item.id}>
               {item.note && <small>PRIVATE STAFF NOTE</small>}<div className="cx-bubble">{item.body}</div>
               <small>{item.author === "parent" ? "Contact" : item.author} · {time(item.at, location.timezone)} · {item.message?.scheduled_at && item.status === "queued" ? `Scheduled for ${time(item.message.scheduled_at, location.timezone)}` : statusLabel(item.status, item.message)}{item.simulated ? " · Simulated" : ""}{item.status === "delivered" && <CheckCheck size={13} />}</small>
@@ -213,7 +264,7 @@ export default function CRMInboxExperience(props: Props) {
               </div>}
             </article>)}</div>
             <div className="cx-composer">
-              <div className="cx-compose-top"><small>{mode === "note" ? "Only your team can see this" : `From ${location.name} · ${location.sender || "No connected SMS sender"}`}</small><button className="cx-link" onClick={() => setTemplateOpen(!templateOpen)}>Templates <ChevronDown size={13} /></button></div>
+              <div className="cx-composer-bar">{channelTabs}<button className="cx-link" onClick={() => setTemplateOpen(!templateOpen)}>Templates <ChevronDown size={13} /></button></div>
               {templateOpen && <div className="cx-template-list">{templates.length ? templates.map(t => <button key={t.id} onClick={() => { props.onDraft(mode === "note" ? "note" : "sms", String(t.data.wording)); setTemplateOpen(false); }}>{String(t.data.name)}</button>) : <p>No saved templates. Manage them in Workflows.</p>}</div>}
               <textarea aria-label={mode === "note" ? "Private staff note" : "SMS reply"} placeholder={mode === "note" ? "Add a private note for your team…" : "Write a helpful reply…"} value={draft} onChange={e => props.onDraft(mode === "note" ? "note" : "sms", e.target.value)} />
               {mode === "sms" && <details><summary>Insert or preview custom data</summary><CRMCustomMerge key={`${location.id}:${thread.id}`} locationId={location.id} preview={preview} threadId={thread.id} text={draft} onChange={value => props.onDraft("sms", value)}/><p className="cx-muted">References are preview-only. Unresolved wording is rejected by the sending service.</p></details>}
@@ -223,9 +274,10 @@ export default function CRMInboxExperience(props: Props) {
               {permission && !thread.consent && <div className="cx-inline-permission"><p>Record only permission you have confirmed for inquiry SMS. This does not authorize marketing.</p><input aria-label="SMS permission source" placeholder="How did this contact approve SMS replies?" value={permissionSource} onChange={e => setPermissionSource(e.target.value)} /><button className="cx-btn" disabled={disabled || !permissionSource.trim()} onClick={async () => { if (await action("consent", { text: permissionSource.trim(), channel: "sms" })) { setPermission(false); setPermissionSource(""); } }}>Save SMS permission</button></div>}
               {thread.hold === "STOP" && <p className="cx-alert">This contact opted out of SMS. You can still add private notes.</p>}
               {scheduleOpen && <label className="cx-schedule">Schedule time (your device timezone)<input type="datetime-local" aria-label="Scheduled send time" value={scheduledAt} onChange={e => setScheduledAt(e.target.value)} /><button className="cx-btn" disabled={disabled || !sendingAvailable || thread.hold === "STOP" || !thread.consent || (!thread.contact_reviewed && !thread.verified) || !thread.recipient_timezone || !draft.trim() || !scheduledAt || new Date(scheduledAt).getTime() <= Date.now()} onClick={() => void send(true)}>Schedule SMS</button></label>}
-              <div className="cx-compose-footer"><small>{mode === "note" ? "Never sent to the contact" : !sendingAvailable ? "SMS sending unavailable" : "SMS · No read receipts"}</small><div>{mode === "sms" && pilot?.configured && <button className="cx-icon" aria-label="Schedule SMS" disabled={disabled || !sendingAvailable || !draft.trim() || thread.hold === "STOP"} onClick={() => setScheduleOpen(!scheduleOpen)}><Clock3 size={17} /></button>}<button className="cx-primary" disabled={disabled || !draft.trim() || (mode === "sms" && (!sendingAvailable || thread.hold === "STOP" || !thread.consent || (!thread.contact_reviewed && !thread.verified) || !thread.recipient_timezone))} onClick={() => void send()}><Send size={15} />{disabled ? "Saving…" : mode === "note" ? "Save note" : "Send"}</button></div></div>
+              <div className="cx-compose-footer"><small>{mode === "note" ? "Private note · only your team sees this" : !sendingAvailable ? "SMS sending unavailable" : "SMS · No read receipts"}</small><div>{mode === "sms" && pilot?.configured && <button className="cx-icon" aria-label="Schedule SMS" disabled={disabled || !sendingAvailable || !draft.trim() || thread.hold === "STOP"} onClick={() => setScheduleOpen(!scheduleOpen)}><Clock3 size={17} /></button>}<button className="cx-primary" disabled={disabled || !draft.trim() || (mode === "sms" && (!sendingAvailable || thread.hold === "STOP" || !thread.consent || (!thread.contact_reviewed && !thread.verified) || !thread.recipient_timezone))} onClick={() => void send()}><Send size={15} />{disabled ? "Saving…" : mode === "note" ? "Save note" : "Send"}</button></div></div>
             </div>
-          </>}
+          </>;
+          })()}
         </>}
       </section>
       <aside className="cx-contact" aria-label="Contact details">{thread && <>
@@ -279,21 +331,37 @@ export default function CRMInboxExperience(props: Props) {
             </div>)}</div>
           </div>}
           <div className="cx-detail">
-            <small>Lead calendars · self-booking links</small>
-            {calendarsLoading ? <p>Loading calendars…</p> : calendars.length ? <div className="cx-slot-list">
-              {calendars.map(cal => <div className="cx-cal-card" key={cal.id}>
-                <strong>{cal.name}</strong>
-                <span>{cal.duration} min{cal.slug ? ` · /book/${cal.slug}` : ""}</span>
-                {cal.slug && <div className="cx-quick-bar" style={{ marginTop: 6 }}>
-                  <button type="button" className="cx-btn" onClick={() => void copyBookingLink(cal.slug!, cal.name)}><Copy size={12} /> Copy link</button>
-                  <button type="button" className="cx-btn" onClick={() => {
-                    const link = `${window.location.origin}/book/${cal.slug}`;
-                    props.onDraft("sms", `${props.smsDraft ? `${props.smsDraft.trim()} ` : ""}Book a time here: ${link}`);
-                    setNotice(`Added ${cal.name} booking link to your draft.`);
-                  }}>Insert in reply</button>
-                </div>}
-              </div>)}
-            </div> : <p>No active lead calendars yet. Set them up in Calendars.</p>}
+            <small>Book on a lead calendar</small>
+            {calendarsLoading ? <p>Loading calendars…</p> : calendars.length ? <>
+              <select aria-label="Select calendar" value={selectedCalSlug} onChange={e => setSelectedCalSlug(e.target.value)}>
+                {calendars.map(cal => <option key={cal.id} value={cal.slug}>{cal.name} ({cal.duration} min)</option>)}
+              </select>
+              <input className="cx-date-input" type="date" aria-label="Appointment date" value={bookingDate} onChange={e => setBookingDate(e.target.value)} />
+              {calSlotsLoading ? <p>Checking open times…</p> : calSlotsError ? <p className="cx-muted">{calSlotsError}</p> : calSlots.length ? <div className="cx-slot-pills">
+                {calSlots.slice(0, 12).map(slot => <button key={slot.starts_at} type="button" className={`cx-slot-pill${pickedSlot === slot.starts_at ? " active" : ""}`} onClick={() => setPickedSlot(slot.starts_at)}>
+                  {new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit", timeZone: location.timezone }).format(new Date(slot.starts_at))}
+                </button>)}
+              </div> : <p>No open times on this date. Try another date.</p>}
+              {pickedSlot && <div className="cx-inline-permission">
+                <input aria-label="Athlete name" placeholder="Athlete name" value={bookAthlete || thread.athlete || ""} onChange={e => setBookAthlete(e.target.value)} />
+                <input aria-label="Athlete age" type="number" min={1} max={120} placeholder="Age" value={bookAge} onChange={e => setBookAge(e.target.value)} />
+                <button type="button" className="cx-primary" disabled={bookingBusy} onClick={() => void bookCalendarSlot()}>
+                  {bookingBusy ? "Booking…" : `Book ${new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit", timeZone: location.timezone }).format(new Date(pickedSlot))}`}
+                </button>
+              </div>}
+              {selectedCalSlug && <div className="cx-quick-bar" style={{ marginTop: 10 }}>
+                <button type="button" className="cx-btn" onClick={() => void copyBookingLink(selectedCalSlug, calendars.find(c => c.slug === selectedCalSlug)?.name || "calendar")}><Copy size={12} /> Copy link</button>
+                <button type="button" className="cx-btn" onClick={() => {
+                  const calName = calendars.find(c => c.slug === selectedCalSlug)?.name || "our calendar";
+                  const link = `${window.location.origin}/book/${selectedCalSlug}`;
+                  props.onDraft("sms", `${props.smsDraft ? `${props.smsDraft.trim()} ` : ""}Book a time here: ${link}`);
+                  setNotice(`Added ${calName} booking link to your draft.`);
+                }}>Insert in reply</button>
+              </div>}
+            </> : <>
+              <p>No active lead calendars are set up for <strong>{location.name}</strong> yet.</p>
+              {props.onCalendars && <button type="button" className="cx-primary" style={{ marginTop: 8, width: "100%" }} onClick={props.onCalendars}><CalendarDays size={14} /> Set up calendars</button>}
+            </>}
           </div>
         </div>}
         {rightTab === "activity" && <div className="cx-inline-workspace">

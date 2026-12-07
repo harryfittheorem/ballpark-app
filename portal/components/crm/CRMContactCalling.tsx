@@ -615,7 +615,7 @@ function useCalling() {
   return value;
 }
 
-export function CRMContactCalling({ threadId, contactName, phone }: { threadId: string; contactName: string; phone: string }) {
+export function CRMContactCalling({ threadId, contactName, phone, compact = false }: { threadId: string; contactName: string; phone: string; compact?: boolean }) {
   const calling = useCalling();
   const [modeSelection, setModeSelection] = useState<{ threadId: string; mode: CallAgentMode }>({ threadId, mode: "off" });
   const mode = modeSelection.threadId === threadId ? modeSelection.mode : "off";
@@ -651,6 +651,7 @@ export function CRMContactCalling({ threadId, contactName, phone }: { threadId: 
     preview: calling.preview,
     hangup: () => void calling.control("hangup", voiceCall),
   } : null;
+  if (compact && calling.readiness === "error" && !snapshot && !calling.pending && !calls.length) return null;
   return <section className="cc-control" aria-label={`Call ${contactName}`}>
     <div className="cc-row">
       <button type="button" className="cc-call" aria-label={`Call ${contactName} at ${phone || "phone not recorded"}`} disabled={busy || !methodReady || !thread} title={!methodReady ? (method === "phone" ? snapshot?.methods.phone?.reason : snapshot?.methods.browser?.reason) || "Calling is not ready" : undefined} onClick={() => { void calling.start(threadId, mode, method, requestRecording, requestTranscript); setModeSelection({ threadId, mode: "off" }); }}><Phone size={15}/>Call</button>

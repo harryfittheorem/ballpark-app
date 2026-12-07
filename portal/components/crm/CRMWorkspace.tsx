@@ -465,7 +465,7 @@ export default function CRMWorkspace({ preview = false, portal = false, interfac
       {modern && state && <div hidden={view !== "inbox"} aria-hidden={view !== "inbox"}><CRMInboxExperience key={`${actorId}:${preview}:${locationId}`} state={state} actorId={actorId}
         selectedId={selectedId} navigationTarget={threadNavigation} active={view === "inbox"} canManage={canManage} preview={preview} busy={busy} smsDraft={smsDraft} noteDraft={noteDraft}
         onDraft={editDraft} onSelect={openThread} onCommand={sendCommand} onRefresh={reload}
-        onSettings={() => setView("settings")} onTools={() => setView("conversation-tools")} onContacts={() => setView("contacts")} onOpenContact={openExactContact}/></div>}
+        onSettings={() => setView("settings")} onTools={() => setView("conversation-tools")} onContacts={() => setView("contacts")} onCalendars={() => setView("calendars")} onOpenContact={openExactContact}/></div>}
       {(view === "conversation-tools" || (!modern && view === "inbox")) && <>
         {modern && <button className="cx-btn" onClick={() => setView("inbox")}>Back to conversation</button>}
         {heading("Conversations", "One accountable adult conversation, with the next action always visible.")}
