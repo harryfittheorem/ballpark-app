@@ -4,6 +4,9 @@ import { readAppRole, type AppRole } from "@/lib/auth";
 import { PortalShell } from "@/components/PortalShell";
 import { navigationEnabledForRole } from "@/lib/navigationFlags";
 import { calendarHubEnabled } from "@/lib/calendar/flags";
+import { cookies } from "next/headers";
+import { pickPortalLocation, PORTAL_LOCATION_COOKIE } from "@/lib/portalLocation";
+import { listPortalLocations } from "@/lib/portalLocations";
 
 export default async function AdminLayout({
   children,
@@ -29,8 +32,11 @@ export default async function AdminLayout({
     redirect("/logout?reason=parent");
   }
 
+  const locations = await listPortalLocations().catch(() => []);
+  const selectedLocation = pickPortalLocation(locations, (await cookies()).get(PORTAL_LOCATION_COOKIE)?.value);
+
   return (
-    <PortalShell role={role === "owner" ? "owner" : "admin"} email={user.email ?? null} enableGroupedNavigation={navigationEnabledForRole(role)} calendarHub={calendarHubEnabled()}>
+    <PortalShell role={role === "owner" ? "owner" : "admin"} email={user.email ?? null} locations={locations} locationId={selectedLocation} enableGroupedNavigation={navigationEnabledForRole(role)} calendarHub={calendarHubEnabled()}>
       <div className="mx-auto max-w-5xl px-6 py-8">{children}</div>
     </PortalShell>
   );

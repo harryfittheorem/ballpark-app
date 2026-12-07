@@ -6,7 +6,7 @@ require.extensions['.ts'] = (module, file) => module._compile(ts.transpileModule
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText, file);
 const {
-  blankCalendar, calendarToForm, calendarDetailsErrors, calendarHoursErrors,
+  applyCalendarDefaults, blankCalendar, calendarToForm, calendarDetailsErrors, calendarHoursErrors,
   calendarLinkErrors, calendarPayload, calendarDraftKey, readCalendarDraft,
 } = require('../lib/crm/calendar-form.ts');
 const snapshot = {
@@ -28,14 +28,21 @@ test('new calendar uses the configured timezone but assumes no booking policy', 
   assert.ok(calendarHoursErrors(form).horizon);
   assert.ok(calendarDetailsErrors({ ...form, timezone: '' }, snapshot).timezone);
 });
-test('valid details respect service duration, resource and available coach assignments', () => {
+test('valid details respect duration, resource and available staff assignments', () => {
   const form = complete();
   assert.deepEqual(calendarDetailsErrors(form, snapshot), {});
-  assert.ok(calendarDetailsErrors({ ...form, duration: '30' }, snapshot).service_id);
-  assert.ok(calendarDetailsErrors({ ...form, hosts: ['coach-a', 'coach-b'] }, snapshot).hosts);
+  assert.match(calendarDetailsErrors({ ...form, duration: '30' }, snapshot).duration, /already offers: 45/);
+  assert.equal(calendarDetailsErrors({ ...form, duration: '30' }, snapshot).service_id, undefined);
+  assert.match(calendarDetailsErrors({ ...form, hosts: ['coach-a', 'coach-b'] }, snapshot).hosts, /one staff member/);
   assert.equal(calendarDetailsErrors({ ...form, mode: 'Shared pool', hosts: ['coach-a', 'coach-b'] }, snapshot).hosts, undefined);
   assert.ok(calendarDetailsErrors({ ...form, hosts: ['other-location'] }, snapshot).hosts);
-  assert.ok(calendarDetailsErrors({ ...form, cage: 'unavailable' }, snapshot).cage);
+  assert.equal(calendarDetailsErrors({ ...form, cage: 'unavailable' }, snapshot).cage, undefined);
+  assert.match(calendarDetailsErrors({ ...form, cage: '' }, { ...snapshot, resources: [] }).cage, /bookable resource/);
+  const prepared = applyCalendarDefaults({ ...form, service_id: '', cage: 'unavailable', before: '', after: '' }, snapshot);
+  assert.equal(prepared.service_id, 'assessment');
+  assert.equal(prepared.cage, 'Cage A');
+  assert.equal(prepared.before, '0');
+  assert.equal(prepared.after, '0');
 });
 test('weekly windows reject backwards and overlapping times but allow adjacent windows', () => {
   const form = complete();

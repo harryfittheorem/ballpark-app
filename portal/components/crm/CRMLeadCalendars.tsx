@@ -13,7 +13,7 @@ import CRMAppointmentReschedule from "./CRMAppointmentReschedule";
 import CRMCalendarEditor from "./CRMCalendarEditor";
 import { EvaluationServiceSettings } from "./EvaluationServiceSettings";
 import {
-  blankCalendar, calendarToForm, calendarDetailsErrors, calendarHoursErrors, calendarLinkErrors,
+  applyCalendarDefaults, blankCalendar, calendarToForm, calendarDetailsErrors, calendarHoursErrors, calendarLinkErrors,
   calendarPayload, calendarDraftKey, readCalendarDraft, type CalendarForm,
 } from "../../lib/crm/calendar-form";
 
@@ -27,6 +27,7 @@ type Props = {
   labels?: CalendarWords;
   locationSlot?: ReactNode;
   memberBookingPath?: string | null;
+  staffHref?: string;
 };
 type ActionTone = "primary" | "secondary" | "ghost" | "danger";
 
@@ -49,7 +50,7 @@ function apiMessage(body: unknown, fallback: string) {
   return fallback;
 }
 
-export default function CRMLeadCalendars({ locationId, onOpenThread, live = false, embedded = false, labels, locationSlot, memberBookingPath = null }: Props) {
+export default function CRMLeadCalendars({ locationId, onOpenThread, live = false, embedded = false, labels, locationSlot, memberBookingPath = null, staffHref }: Props) {
   const calendarUrl = (location: string) => {
     const params = new URLSearchParams({ location_id: location });
     if (!live) params.set('preview', '1');
@@ -149,9 +150,10 @@ export default function CRMLeadCalendars({ locationId, onOpenThread, live = fals
 
   const persistCalendar = async (form: CalendarForm): Promise<LeadCalendar | null> => {
     if (!snapshot) return null;
-    const validation = { ...calendarDetailsErrors(form, snapshot), ...calendarHoursErrors(form), ...calendarLinkErrors(form) };
+    const prepared = applyCalendarDefaults(form, snapshot);
+    const validation = { ...calendarDetailsErrors(form, snapshot), ...calendarHoursErrors(prepared), ...calendarLinkErrors(prepared) };
     if (Object.keys(validation).length) { setError(Object.values(validation)[0]); return null; }
-    const calendar = calendarPayload(form);
+    const calendar = calendarPayload(prepared);
     const version = loadVersion.current;
     setBusy(true); setError("");
     try {
@@ -361,7 +363,7 @@ export default function CRMLeadCalendars({ locationId, onOpenThread, live = fals
     </> : draft && snapshot && <CRMCalendarEditor key={editorSession}
       form={draft} snapshot={snapshot} busy={busy} error={error} onPatch={patch}
       onExit={leaveEditor} onSaveDraft={saveDraft} onSave={saveCalendar} onCopy={copyBookingUrl} onCreate={beginCreate}
-      embedded={hub} labels={labels}
+      embedded={hub} labels={labels} staffHref={staffHref}
     />}
     {toast && <div className="clc-toast" role="status">{toast}</div>}
   </div>;

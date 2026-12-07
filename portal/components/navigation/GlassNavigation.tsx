@@ -33,6 +33,7 @@ interface GlassNavigationProps {
   onNavigate: (href: string, label?: string) => void;
   onAsk: () => void;
   brandHref: string;
+  leading?: React.ReactNode;
   header?: React.ReactNode;
   footerLabel: string;
 }
@@ -43,7 +44,7 @@ interface GlassNavigationProps {
  */
 export function GlassNavigation({
   sectors, currentSector, isItemActive, isItemPending, collapsed, onToggleCollapsed, onExpand,
-  onNavigate, onAsk, brandHref, header, footerLabel,
+  onNavigate, onAsk, brandHref, leading, header, footerLabel,
 }: GlassNavigationProps) {
   const [open, setOpen] = useState<string>(currentSector ?? sectors[0]?.key ?? '');
   useEffect(() => { if (currentSector) setOpen(currentSector); }, [currentSector]);
@@ -83,6 +84,7 @@ export function GlassNavigation({
         {!collapsed && <><span>Ask or jump</span><kbd>⌘ K</kbd></>}
       </button>
 
+      {!collapsed && leading}
       {!collapsed && header}
 
       <div className={`gx-nav-body ${singleSector ? 'is-single' : ''}`}>

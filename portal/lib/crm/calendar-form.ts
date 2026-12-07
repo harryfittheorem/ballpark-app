@@ -23,16 +23,44 @@ export function calendarToForm(calendar: LeadCalendar): CalendarForm {
     })),
   };
 }
+export function matchingService(form: CalendarForm, snapshot: CalendarSnapshot) {
+  const duration = Number(form.duration);
+  return snapshot.services.find(service => service.id === form.service_id && service.duration === duration)
+    ?? snapshot.services.find(service => service.duration === duration);
+}
+
+/** Fills the service and resource the existing save API still requires. */
+export function applyCalendarDefaults(form: CalendarForm, snapshot: CalendarSnapshot): CalendarForm {
+  const service = matchingService(form, snapshot);
+  const resource = snapshot.resources.find(item => item.cage === form.cage) ?? snapshot.resources[0];
+  return {
+    ...form,
+    service_id: service?.id ?? "",
+    cage: resource?.cage ?? "",
+    before: form.before === "" ? "0" : form.before,
+    after: form.after === "" ? "0" : form.after,
+  };
+}
+
 export function calendarDetailsErrors(form: CalendarForm, snapshot: CalendarSnapshot): CalendarErrors {
   const errors: CalendarErrors = {};
   if (!form.name.trim() || form.name.trim().length > 120) errors.name = "Enter a calendar name of 1–120 characters.";
-  const service = snapshot.services.find(s => s.id === form.service_id);
-  if (!service || String(service.duration) !== form.duration) errors.service_id = "Choose an available appointment service.";
-  if (!snapshot.resources.some(r => r.cage === form.cage)) errors.cage = "Choose an available cage.";
+  const duration = Number(form.duration);
+  if (!/^\d+$/.test(form.duration) || !Number.isSafeInteger(duration) || duration <= 0) {
+    errors.duration = "Enter the appointment length in minutes.";
+  } else if (!snapshot.services.some(service => service.duration === duration)) {
+    const lengths = [...new Set(snapshot.services.map(service => service.duration))].sort((a, b) => a - b);
+    errors.duration = lengths.length
+      ? `Choose a length this location already offers: ${lengths.join(", ")} minutes.`
+      : "This location has no appointment length configured yet.";
+  }
+  if (!snapshot.resources.length) errors.cage = "This location has no bookable resource yet, so this calendar cannot be saved.";
   if (!form.hosts.length || (form.mode === "Personal" && form.hosts.length !== 1) ||
     form.hosts.some(id => !snapshot.hosts.some(h => h.id === id)) ||
     new Set(form.hosts).size !== form.hosts.length) {
-    errors.hosts = form.mode === "Personal" ? "Choose exactly one available coach." : "Choose at least one available coach.";
+    errors.hosts = form.mode === "Personal"
+      ? "Choose one staff member. Add staff for this location if nobody is listed."
+      : "Choose at least one staff member.";
   }
   try {
     if (!form.timezone) throw new Error("missing");
@@ -63,9 +91,9 @@ export function calendarHoursErrors(form: CalendarForm): CalendarErrors {
     const parsed = new Date(`${exception.date}T12:00:00Z`);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(exception.date) || Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== exception.date)
       errors.exceptions = "Choose a valid date for every special-hours entry.";
-    if (exception.host_id && !form.hosts.includes(exception.host_id)) errors.exceptions = "A special-hours coach must be assigned to this calendar.";
+    if (exception.host_id && !form.hosts.includes(exception.host_id)) errors.exceptions = "A special-hours staff member must be assigned to this calendar.";
     const key = `${exception.date}:${exception.host_id || ""}`;
-    if (exceptions.has(key)) errors.exceptions = "There is already an entry for this date and coach selection.";
+    if (exceptions.has(key)) errors.exceptions = "There is already an entry for this date and staff selection.";
     exceptions.add(key);
   }
   return errors;

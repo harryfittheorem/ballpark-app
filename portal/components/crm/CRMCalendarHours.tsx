@@ -51,10 +51,10 @@ export default function CRMCalendarHours({ form, snapshot, errors, onPatch, onEr
   const setExceptionWindow = (index: number, patch: Partial<CalendarWindow>) => setWindows(current => current.map((w, i) => i === index ? { ...w, ...patch } : w));
   const staffLower = staffLabel?.toLowerCase();
   const staffPlural = staffLabel ? pluralWord(staffLabel) : "";
-  const allHosts = staffPlural ? `All selected ${staffPlural}` : "All selected coaches";
-  const missingHost = staffLower ? `Unavailable ${staffLower}` : "Unavailable coach";
+  const allHosts = staffPlural ? `All selected ${staffPlural}` : "All selected staff";
+  const missingHost = staffLower ? `Unavailable ${staffLower}` : "Unavailable staff";
   const ruleFields = [
-    ["before", "Before each visit · minutes"], ["after", "After each visit · minutes"],
+    ["before", "Buffer before · minutes"], ["after", "Buffer after · minutes"],
     ["notice", "How much notice is needed? · hours"], ["horizon", "How far ahead can people book? · days"],
   ] as const;
   return <>
@@ -74,7 +74,7 @@ export default function CRMCalendarHours({ form, snapshot, errors, onPatch, onEr
       </div>)}<button className="ccp-add-window" onClick={() => patchDay(day.day, [...day.windows, { start: "", end: "" }])}><Plus size={13} /> Add another time</button></> : <span className="ccp-hint">Closed</span>}</div>
     </div>)}</div>
     <div className="ccp-rule-box" style={{ marginTop: 16 }} data-field="exceptions" tabIndex={-1}>
-      <button className="ccp-rule-toggle" aria-expanded={exceptionsOpen} aria-controls="ccp-exceptions" onClick={() => setExceptionsOpen(!exceptionsOpen)}><span><strong>Time off & special hours · optional</strong><small>{staffLower && staffPlural ? `Close a date or change hours for all ${staffPlural} or one ${staffLower}.` : "Close a date or change hours for all coaches or one coach."}</small></span><ChevronDown size={16} /></button>
+      <button className="ccp-rule-toggle" aria-expanded={exceptionsOpen} aria-controls="ccp-exceptions" onClick={() => setExceptionsOpen(!exceptionsOpen)}><span><strong>Time off & special hours · optional</strong><small>{staffLower && staffPlural ? `Close a date or change hours for all ${staffPlural} or one ${staffLower}.` : "Close a date or change hours for all staff or one staff member."}</small></span><ChevronDown size={16} /></button>
       {exceptionsOpen && <div className="ccp-rule-content ccp-exceptions" id="ccp-exceptions">
         {errors.exceptions && <p className="ccp-hint error" role="alert">{errors.exceptions}</p>}
         {form.exceptions.map((e, index) => <div className="ccp-exception-summary" key={index}><div><strong>{e.date}</strong><span className="ccp-exception-host">{e.host_id ? snapshot.hosts.find(h => h.id === e.host_id)?.name || missingHost : allHosts}</span></div><span className="ccp-hint">{hoursSummary(e.windows)}</span>
@@ -90,7 +90,7 @@ export default function CRMCalendarHours({ form, snapshot, errors, onPatch, onEr
       </div>}
     </div>
     <div className="ccp-rule-box" id="ccp-booking-rules" style={{ marginTop: 14 }}>
-      <button className="ccp-rule-toggle" aria-expanded={rulesOpen} aria-controls="ccp-rule-fields" onClick={() => setRulesOpen(!rulesOpen)}><span><strong><SlidersHorizontal size={13} /> Booking rules</strong><small>{ruleFields.some(([key]) => form[key] === "") ? "Set these required rules before activating. No sample defaults are used." : "Buffers, notice and how far ahead families can book."}</small></span><ChevronDown size={16} /></button>
+      <button className="ccp-rule-toggle" aria-expanded={rulesOpen} aria-controls="ccp-rule-fields" onClick={() => setRulesOpen(!rulesOpen)}><span><strong><SlidersHorizontal size={13} /> Booking rules</strong><small>{ruleFields.some(([key]) => form[key] === "") ? "Set these required rules before activating. No sample defaults are used." : "Buffers, notice and how far ahead people can book."}</small></span><ChevronDown size={16} /></button>
       {rulesOpen && <div className="ccp-rule-content" id="ccp-rule-fields"><div className="ccp-rule-grid">{ruleFields.map(([key, label]) => <CalendarField key={key} label={label} field={`rule-${key}`} errors={{ [`rule-${key}`]: errors[key] }}><input id={`ccp-rule-${key}`} data-field={key} aria-invalid={!!errors[key]} aria-describedby={`ccp-error-rule-${key}`} className="ccp-control" type="number" step="1" min={key === "horizon" ? "1" : "0"} value={form[key]} onChange={e => onPatch({ [key]: e.target.value })} placeholder="Required" /></CalendarField>)}</div></div>}
     </div>
     <label className="ccp-day-toggle" style={{ marginTop: 16 }}><input type="checkbox" checked={!form.active} onChange={e => onPatch({ active: !e.target.checked })} />Keep this calendar inactive until it is ready</label>
