@@ -8,6 +8,7 @@ import path from "node:path";
 import { contactsHandlers } from "../../lib/crm/contacts-http";
 import { contactWorkspaceHandlers } from "../../lib/crm/contact-workspace-http";
 import { suiteHandlers } from "../../lib/crm/suite";
+import { pipelineHandlers } from "../../lib/crm/pipeline-http";
 import { localSQL, literal, root, rehearsalBase } from "../../lib/crm/local";
 import type { CRMContext } from "../../lib/crm/http";
 const L = "20000000-0000-0000-0000-000000000001", T = "10000000-0000-0000-0000-000000000001";
@@ -23,7 +24,7 @@ async function handle(req: Request) {
   if (pathname === "/test-login") {
     const actor = url.searchParams.get("actor");
     if (actor && actors.includes(actor)) {
-      const destination = new URLSearchParams({ view: url.searchParams.get("view") === "inbox" ? "inbox" : "contacts",
+      const destination = new URLSearchParams({ view: ["inbox", "pipeline"].includes(url.searchParams.get("view") || "") ? url.searchParams.get("view")! : "contacts",
         theme: url.searchParams.get("theme") === "light" ? "light" : "dark" });
       const thread = url.searchParams.get("thread");
       if (thread && /^[0-9a-f-]{36}$/.test(thread)) destination.set("thread", thread);
@@ -35,10 +36,12 @@ async function handle(req: Request) {
     const ctx = await context(req);
     if (req.method === "POST") {
       const body = await req.clone().json();
-      if (!["profile_save", "recipient_review", "conversation_start", "contact_create", "list_save", "list_delete", "filter_preview", "tag_update", "tag_define", "save_sms", "save_note", "note"].includes(body.command?.kind))
+      const sales = pathname === "/api/crm/pipelines" && ["pipeline_save", "stage_save", "archive_preview", "archive_apply", "opportunity_save", "opportunity_move"].includes(body.command?.kind);
+      if (!sales && !["profile_save", "recipient_review", "conversation_start", "contact_create", "list_save", "list_delete", "filter_preview", "tag_update", "tag_define", "save_sms", "save_note", "note"].includes(body.command?.kind))
         return Response.json({ error: "External actions are blocked in acceptance" }, { status: 403 });
     }
     const key = req.method === "POST" ? "POST" : "GET";
+    if (pathname === "/api/crm/pipelines") return pipelineHandlers(context)[key](req);
     if (pathname === "/api/crm/contact-workspace") return contactWorkspaceHandlers(context)[key](req);
     if (pathname === "/api/crm/contacts") return contactsHandlers(context)[key](req);
     if (pathname === "/api/crm/suite") return suiteHandlers(context)[key](req);

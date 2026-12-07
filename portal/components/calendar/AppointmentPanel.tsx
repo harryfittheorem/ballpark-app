@@ -68,6 +68,7 @@ export function AppointmentPanel({
   if (mode === 'detail' && event) {
     return (
       <Detail
+        key={`${locationId}:${event.id}:${event.status}`}
         event={event}
         locationId={locationId}
         snapshot={snapshot}
@@ -195,7 +196,6 @@ function Create({ locationId, start, calendars, staff, snapshot, fixtures, onClo
   const receipt = useRef({ intent: '', key: '' });
   const calendar = calendars.find(item => item.id === calendarId) ?? calendars[0];
   const lead = calendar?.kind === 'lead';
-  const staffChoices = calendar && lead ? calendar.hosts : staff;
   const selectedType = types.find(type => type.id === typeId);
 
   useEffect(() => {
@@ -352,7 +352,7 @@ function Create({ locationId, start, calendars, staff, snapshot, fixtures, onClo
         <h2>New appointment</h2>
         <button type="button" className="ui-btn ui-btn--ghost ui-btn--sm" onClick={onClose}>Close</button>
       </div>
-      <p className="ui-helper">One contact. Choose the calendar, staff, and time.</p>
+      <p className="ui-helper">{lead ? 'One contact. Choose the calendar and time. The calendar automatically assigns available staff.' : 'One contact. Choose the calendar, staff, and time.'}</p>
       {!locationId && <p role="status">Choose a location first.</p>}
       {error && <p role="alert">{error}</p>}
       <form onSubmit={lead ? saveLead : saveMember}>
@@ -392,13 +392,13 @@ function Create({ locationId, start, calendars, staff, snapshot, fixtures, onClo
           <label className="ui-field"><span className="ui-label">Phone</span><input className="ui-input" aria-label="Phone" value={phone} onChange={change => setPhone(change.target.value)} placeholder="+12125550123" /></label>
           <label className="ui-field"><span className="ui-label">Age</span><input className="ui-input" aria-label="Age" inputMode="numeric" value={age} onChange={change => setAge(change.target.value)} /></label>
         </>}
-        <label className="ui-field">
+        {!lead && <label className="ui-field">
           <span className="ui-label">Staff</span>
           <select className="ui-input" aria-label="Staff" value={staffId} onChange={change => setStaffId(change.target.value)}>
-            <option value="">{lead && calendar?.mode === 'Shared pool' ? 'Assigned by this calendar' : 'Select staff'}</option>
-            {staffChoices.map(person => <option key={person.id} value={person.id}>{person.name}</option>)}
+            <option value="">Select staff</option>
+            {staff.map(person => <option key={person.id} value={person.id}>{person.name}</option>)}
           </select>
-        </label>
+        </label>}
         {!lead && types.length > 0 && (
           <label className="ui-field">
             <span className="ui-label">Appointment type</span>
@@ -426,7 +426,7 @@ function Create({ locationId, start, calendars, staff, snapshot, fixtures, onClo
         )}
         {!lead && !loadingOptions && locationId && !capacityReady && <p className="ui-helper" role="status">Set capacity in Settings before saving this appointment.</p>}
         <div className="cal-sheet-actions">
-          <button type="submit" className="ui-btn ui-btn--primary ui-btn--sm" disabled={busy || !locationId || (!lead && (!member || !typeId || !capacityReady || (staffChoices.length > 0 && !staffId))) || (lead && !slot)}>
+          <button type="submit" className="ui-btn ui-btn--primary ui-btn--sm" disabled={busy || !locationId || (!lead && (!member || !typeId || !capacityReady || (staff.length > 0 && !staffId))) || (lead && !slot)}>
             {busy ? 'Saving…' : 'Save appointment'}
           </button>
         </div>

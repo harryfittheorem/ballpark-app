@@ -20,7 +20,13 @@ const { portalDestinations } = require('../components/navigation/portalNavigatio
 
 const L = '20000000-0000-0000-0000-000000000001';
 
-test('staff calendar adapter calls Supabase and public booking fails closed without its key', async () => {
+test('staff calendar adapter calls Supabase and public booking fails closed when disabled', async t => {
+  const local = require('../lib/crm/local.ts');
+  const booking = require('../lib/crm/public-booking.ts');
+  const ready = local.previewReady, enabled = booking.publicBookingEnabled;
+  local.previewReady = () => false;
+  booking.publicBookingEnabled = () => false;
+  t.after(() => { local.previewReady = ready; booking.publicBookingEnabled = enabled; });
   const calls = [];
   const ctx = {
     preview: false,
