@@ -1,8 +1,6 @@
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 
 import AddKidScreen from '@/screens/Auth/AddKidScreen';
-import ConnectHitTraxOnboardingScreen from '@/screens/Auth/ConnectHitTraxOnboardingScreen';
-import CreateHitTraxAccountScreen from '@/screens/Me/CreateHitTraxAccountScreen';
 import HomeScreen from '@/screens/Home/HomeScreen';
 import VideoPlaybackScreen from '@/screens/VideoPlayback/VideoPlaybackScreen';
 import { colors, fontFamilies, fontSizes } from '@/theme';
@@ -46,19 +44,6 @@ export default function HomeStackNavigator() {
           // (signed-in parent with no kid yet).
           headerShown: false,
         }}
-      />
-      <Stack.Screen
-        name="ConnectHitTraxOnboarding"
-        component={ConnectHitTraxOnboardingScreen}
-        options={{
-          headerShown: false,
-          gestureEnabled: false,
-        }}
-      />
-      <Stack.Screen
-        name="CreateHitTraxAccount"
-        component={CreateHitTraxAccountScreen}
-        options={{ headerShown: false }}
       />
     </Stack.Navigator>
   );

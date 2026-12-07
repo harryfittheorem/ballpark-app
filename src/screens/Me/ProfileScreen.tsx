@@ -47,7 +47,6 @@ import {
 } from '@/hooks/useAchievements';
 import { usePersonalBestsForKid, useSwingsForKid } from '@/hooks/useSwings';
 import { useSelectedKid } from '@/hooks/useSelectedKid';
-import { useHitTraxLink } from '@/hooks/useHitTraxLink';
 import type { MeStackScreenProps } from '@/navigation/types';
 import { usePrimaryLocation } from '@/screens/Book/hooks/usePrimaryLocation';
 import { colors, fontFamilies, fontSizes, radius, spacing, tracking } from '@/theme';
@@ -108,15 +107,7 @@ export default function ProfileScreen({ navigation }: Props) {
 
   const { data: primaryLocation } = usePrimaryLocation();
 
-  const { data: hittraxLink } = useHitTraxLink(kid?.id);
-  const hittraxStatus =
-    hittraxLink?.association_status === 'active'
-      ? 'Connected'
-      : hittraxLink?.association_status === 'pending'
-        ? 'Pending'
-        : hittraxLink?.association_status === 'declined'
-          ? 'Declined'
-          : 'Not connected';
+
 
   const { data: activeMembership } = useActiveMembership();
 
@@ -173,7 +164,7 @@ export default function ProfileScreen({ navigation }: Props) {
     Alert.alert(
       'Delete account?',
       "This permanently deletes your family, your kid's stats, bookings, " +
-        'orders, and HitTrax connection. This cannot be undone.',
+        'orders, and performance history. This cannot be undone.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -238,7 +229,7 @@ export default function ProfileScreen({ navigation }: Props) {
                   }
                   Alert.alert(
                     `Delete ${k.first_name}?`,
-                    'This will permanently remove all of this athlete\u2019s data including stats, bookings, and HitTrax history. This cannot be undone.',
+                    'This will permanently remove all of this athlete\u2019s data including stats and bookings. This cannot be undone.',
                     [
                       { text: 'Cancel', style: 'cancel' },
                       {
@@ -407,21 +398,6 @@ export default function ProfileScreen({ navigation }: Props) {
           label="My Location"
           subtitle={primaryLocation?.name ?? '—'}
           subtitleTone="muted"
-        />
-        <Row
-          icon={Activity}
-          label="HitTrax"
-          subtitle={hittraxStatus}
-          subtitleTone={
-            hittraxStatus === 'Connected'
-              ? 'success'
-              : hittraxStatus === 'Pending'
-                ? 'gold'
-                : hittraxStatus === 'Declined'
-                  ? 'light'
-                  : 'muted'
-          }
-          onPress={() => navigation.navigate('ConnectHitTrax')}
         />
         <TouchableOpacity onPress={handleSignOut} style={styles.signOutBtn}>
           <LogOut size={16} color={colors.gold} />

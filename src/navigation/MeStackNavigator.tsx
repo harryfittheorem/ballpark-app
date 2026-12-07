@@ -4,9 +4,6 @@ import AddKidScreen from '@/screens/Auth/AddKidScreen';
 import BookingDetailScreen from '@/screens/Me/BookingDetailScreen';
 import EditKidScreen from '@/screens/Me/EditKidScreen';
 import BookingsListScreen from '@/screens/Me/BookingsListScreen';
-import ConnectHitTraxScreen from '@/screens/Me/ConnectHitTraxScreen';
-import CreateHitTraxAccountScreen from '@/screens/Me/CreateHitTraxAccountScreen';
-import KioskScanScreen from '@/screens/Me/KioskScanScreen';
 import MembershipDetailsScreen from '@/screens/Me/MembershipDetailsScreen';
 import OrdersListScreen from '@/screens/Me/OrdersListScreen';
 import PaymentMethodScreen from '@/screens/Me/PaymentMethodScreen';
@@ -54,21 +51,6 @@ export default function MeStackNavigator() {
         name="Orders"
         component={OrdersListScreen}
         options={{ title: 'Orders' }}
-      />
-      <Stack.Screen
-        name="ConnectHitTrax"
-        component={ConnectHitTraxScreen}
-        options={{ title: 'HitTrax' }}
-      />
-      <Stack.Screen
-        name="CreateHitTraxAccount"
-        component={CreateHitTraxAccountScreen}
-        options={{ headerShown: false }}
-      />
-      <Stack.Screen
-        name="KioskScan"
-        component={KioskScanScreen}
-        options={{ headerShown: false }}
       />
       <Stack.Screen
         name="PaymentMethod"
