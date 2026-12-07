@@ -14,6 +14,7 @@ import CRMInboxExperience from "./CRMInboxExperience";
 import CRMCallingProvider, { CRMContactCalling } from "./CRMContactCalling";
 import CRMCustomerConnection from "./CRMCustomerConnection";
 import CRMCustomerGmail from "./CRMCustomerGmail";
+import CRMReviews from "./CRMReviews";
 import CRMSuitePanel from "./CRMSuitePanel";
 import CRMLeadCalendars from "./CRMLeadCalendars";
 import { shareSuite } from "./suitePrefetch";
@@ -29,6 +30,7 @@ const VIEWS: { id: CRMView; label: string }[] = [
   { id: "workflows", label: "Workflows" },
   { id: "contacts", label: "Contacts" },
   { id: "calendars", label: "Calendars" },
+  { id: "reviews", label: "Google reviews" },
   { id: "journeys", label: "Journey builder" },
   { id: "audiences", label: "Tags & audiences" },
   { id: "reports", label: "Reports" },
@@ -317,12 +319,14 @@ export default function CRMWorkspace({ preview = false, portal = false, interfac
       <div className={modern ? "crm-experience-content" : ""}>
       {view === "settings" && locationId && <section className="cx-settings">
         <h1>Communication Channels</h1><p>Connect the accounts your facility uses to communicate.</p>
+        <button className="crm-btn quiet" onClick={() => setView("reviews")}>Manage Google Business Profile reviews</button>
         <CRMCustomerConnection key={`twilio:${preview}:${locationId}`} locationId={locationId} preview={preview} onChanged={() => void reload()} />
         <CRMCustomerGmail key={`gmail:${preview}:${locationId}`} locationId={locationId} preview={preview} />
       </section>}
       {loadError && <div className="crm-error" role="alert" style={{ marginBottom: 14 }}>Latest refresh failed: {loadError} <button className="crm-btn quiet" onClick={() => void reload()}>Retry</button></div>}
       {actionFeedback}
       {view === "calendars" && locationId && <CRMLeadCalendars key={`${locationId}:${preview}`} locationId={locationId} live={!preview} onOpenThread={openThread}/>}
+      {view === "reviews" && locationId && <CRMReviews key={`reviews:${locationId}:${preview}`} locationId={locationId} preview={preview} />}
       {state && (['contacts','journeys','audiences','reports','recovery','rollout'] as string[]).includes(view) &&
         <CRMSuitePanel key={`${actorId}:${locationId}:${view}`} portal={embedded} view={view as SuiteView} experience={modern && view === "contacts" ? "contacts" : undefined} locationId={locationId} preview={preview} state={state}
           actorId={actorId} grantedLocations={locations} onOpenThread={openThread} onRefresh={()=>void reload()}/>}

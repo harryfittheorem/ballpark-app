@@ -73,7 +73,7 @@ export async function crmContext(request: Request): Promise<CRMContext> {
     }
     // Keep the verified existing actor/role, but map the development-only
     // database scope to its synthetic tenant. Never reuse this for live RPCs.
-    return { preview, userId: id, role, tenantId: fixtureTenant, locations: [{ id: fixtureLocation,
+    return { preview, sessionId, userId: id, role, tenantId: fixtureTenant, locations: [{ id: fixtureLocation,
       name: scope ? `${candidates[0].name} • Isolated staff pilot` : 'Clearwater • Rehearsal' }] };
   }
   // Same rule as can_manage_booking_location: an owner or super_admin may use
