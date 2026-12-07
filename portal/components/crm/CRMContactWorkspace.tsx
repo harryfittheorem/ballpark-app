@@ -16,8 +16,8 @@ type Props = {
   refreshToken?: string;
   onOpenThread?: (id: string) => void; onOpenContact?: (id: string) => void; onClose?: () => void; onProfileSaved?: (contact: CRMContact) => void;
 };
-const asDraft = (c: CRMContact): Draft => ({
-  name: c.name || "", email: c.email || "", phone: c.phone || "", timezone: c.timezone || "",
+const asDraft = (c: CRMContact, fallbackTimezone = "America/Chicago"): Draft => ({
+  name: c.name || "", email: c.email || "", phone: c.phone || "", timezone: c.timezone || fallbackTimezone || "America/Chicago",
   note: c.note || "", source: c.source || "", owner: c.owner || "",
 });
 const fmt = (value: string) => {
@@ -26,6 +26,7 @@ const fmt = (value: string) => {
 };
 
 export default function CRMContactWorkspace({ locationId, actorId = "staff", preview, contactId, threadId, locationTimezone, refreshToken, onOpenThread, onOpenContact, onClose, onProfileSaved }: Props) {
+  const defaultTimezone = locationTimezone || "America/Chicago";
   const locator = contactId ? `contact_id=${encodeURIComponent(contactId)}` : threadId ? `thread_id=${encodeURIComponent(threadId)}` : "";
   const draftStorageKey = `crm-contact-draft:${actorId}:${locationId}:${preview ? "preview" : "live"}:${contactId || threadId || "missing"}`;
   const url = `/api/crm/contact-workspace?location_id=${encodeURIComponent(locationId)}${preview ? "&preview=1" : ""}&${locator}`;
@@ -76,14 +77,14 @@ export default function CRMContactWorkspace({ locationId, actorId = "staff", pre
       const cachedDraft = cached?.draft && typeof cached.draft.name === "string" ? cached.draft : null;
       const prior = currentProfile.current;
       const keepEdits = preserveDraft && !!prior.draft && !!prior.workspace &&
-        JSON.stringify(prior.draft) !== JSON.stringify(asDraft(prior.workspace.contact));
+        JSON.stringify(prior.draft) !== JSON.stringify(asDraft(prior.workspace.contact, defaultTimezone));
       const baseline = keepEdits && editVersion.current !== null ? editVersion.current
         : cachedDraft ? cached?.version ?? payload.workspace.contact.version : payload.workspace.contact.version;
       const freshConflict = baseline !== payload.workspace.contact.version;
       editVersion.current = baseline;
       hydratedScope.current = scope;
       setWorkspace(payload.workspace);
-      setDraft(current => keepEdits && current ? current : cachedDraft || asDraft(payload.workspace!.contact));
+      setDraft(current => keepEdits && current ? current : cachedDraft || asDraft(payload.workspace!.contact, defaultTimezone));
       setConflict(freshConflict); setLatest(freshConflict ? payload.workspace : null); setAcknowledge(false);
       if (freshConflict) setError("An unsaved draft was restored, but this contact changed since it was last loaded. Compare the latest values before saving.");
       if (!preserveDraft) setMoreItems([]);
@@ -92,7 +93,7 @@ export default function CRMContactWorkspace({ locationId, actorId = "staff", pre
       if (id === request.current) setError(e instanceof Error ? e.message : "Contact workspace unavailable.");
       return null;
     } finally { if (id === request.current) setLoading(false); }
-  }, [locator, queryUrl, draftStorageKey, actorId, locationId, preview, scope]);
+  }, [locator, queryUrl, draftStorageKey, actorId, locationId, preview, scope, defaultTimezone]);
   useEffect(() => {
     setWorkspace(null); setDraft(null); setLatest(null); setConflict(false); setError("");
     setFilter({ type: "", date_from: "", date_to: "", actor: "" }); setMoreItems([]);
@@ -119,12 +120,12 @@ export default function CRMContactWorkspace({ locationId, actorId = "staff", pre
     if (!draft || !workspace || hydratedScope.current !== scope) return;
     try {
       const key = `crm-contact-draft:${actorId}:${locationId}:${preview ? "preview" : "live"}:${workspace.contact.id}`;
-      if (JSON.stringify(draft) === JSON.stringify(asDraft(workspace.contact))) sessionStorage.removeItem(key);
+      if (JSON.stringify(draft) === JSON.stringify(asDraft(workspace.contact, defaultTimezone))) sessionStorage.removeItem(key);
       else sessionStorage.setItem(key, JSON.stringify({ draft, version: editVersion.current }));
     }
     catch { setError("Your draft remains available while this workspace is open, but browser draft storage is unavailable."); }
-  }, [draft, workspace, draftStorageKey, actorId, locationId, preview, scope]);
-  const profileChanged = !!workspace && !!draft && (workspace.destination_sync_required || JSON.stringify(draft) !== JSON.stringify(asDraft(workspace.contact)));
+  }, [draft, workspace, draftStorageKey, actorId, locationId, preview, scope, defaultTimezone]);
+  const profileChanged = !!workspace && !!draft && (workspace.destination_sync_required || !workspace.contact.timezone?.trim() || JSON.stringify(draft) !== JSON.stringify(asDraft(workspace.contact, defaultTimezone)));
   async function save() {
     if (!workspace || !draft || saving || conflict) return;
     setSaving(true); setError("");
@@ -141,7 +142,7 @@ export default function CRMContactWorkspace({ locationId, actorId = "staff", pre
       }
       if (!response.ok || !payload.workspace) throw new Error(payload.error || `Contact changes were not saved (${response.status}).`);
       editVersion.current = payload.workspace.contact.version;
-      setWorkspace(payload.workspace); setDraft(asDraft(payload.workspace.contact)); setAcknowledge(false); setConflict(false);
+      setWorkspace(payload.workspace); setDraft(asDraft(payload.workspace.contact, defaultTimezone)); setAcknowledge(false); setConflict(false);
       onProfileSaved?.(payload.workspace.contact);
       try { sessionStorage.removeItem(`crm-contact-draft:${actorId}:${locationId}:${preview ? "preview" : "live"}:${workspace.contact.id}`); } catch { /* Saved profile remains confirmed by the server response. */ }
       setError("");
@@ -161,12 +162,12 @@ export default function CRMContactWorkspace({ locationId, actorId = "staff", pre
     const fresh = await load(true);
     if (!fresh) return;
     editVersion.current = fresh.contact.version;
-    setWorkspace(fresh); setDraft(asDraft(fresh.contact)); setConflict(false); setLatest(null); setAcknowledge(false); setError("");
+    setWorkspace(fresh); setDraft(asDraft(fresh.contact, defaultTimezone)); setConflict(false); setLatest(null); setAcknowledge(false); setError("");
   }
   function applyLatest() {
     if (!latest) { void loadLatestValues(); return; }
     editVersion.current = latest.contact.version;
-    setDraft(asDraft(latest.contact)); setWorkspace(latest); setConflict(false); setLatest(null); setAcknowledge(false); setError("");
+    setDraft(asDraft(latest.contact, defaultTimezone)); setWorkspace(latest); setConflict(false); setLatest(null); setAcknowledge(false); setError("");
   }
   async function loadMore() {
     if (!workspace?.activity.next_cursor || loadingMore) return;
@@ -211,7 +212,7 @@ export default function CRMContactWorkspace({ locationId, actorId = "staff", pre
       if (!response.ok || !payload.workspace) throw new Error(payload.error || `Destination review was not confirmed (${response.status}).`);
       if (!profileChanged) {
         editVersion.current = payload.workspace.contact.version;
-        setDraft(asDraft(payload.workspace.contact));
+        setDraft(asDraft(payload.workspace.contact, defaultTimezone));
       } else {
         setLatest(payload.workspace); setConflict(true);
       }

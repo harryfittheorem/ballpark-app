@@ -5,7 +5,8 @@ const sandbox = createRequire(path.resolve(__dirname, "../../artifacts/mockup-sa
 const React = sandbox("react"), { act, create } = sandbox("react-test-renderer");
 require.extensions[".tsx"] = require.extensions[".ts"] = (m, file) => {
   const original = m.require.bind(m);
-  m.require = id => id === "react" || id.startsWith("react/") || id === "lucide-react" ? sandbox(id) : original(id);
+  m.require = id => id === "react" || id.startsWith("react/") || id === "lucide-react" ? sandbox(id)
+    : id.startsWith("@/") ? original(path.resolve(__dirname, "..", id.slice(2))) : original(id);
   m._compile(ts.transpileModule(fs.readFileSync(file, "utf8"), { compilerOptions: {
     module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022, esModuleInterop: true,
   } }).outputText, file);
@@ -71,5 +72,29 @@ test("A delayed save response cannot overwrite another exact contact or its stor
     assert.equal(input(r, "Name").props.value, "Contact 2");
     assert.equal(saved.length, 0);
     for (const [key, value] of memory) if (key.endsWith(cid(2))) assert.doesNotMatch(value, /First contact unsaved/);
+  } finally { await perform(() => r.unmount()); }
+});
+test("A contact without a saved timezone pre-fills the location timezone so Save profile is enabled", async () => {
+  records.get(cid(1)).timezone = "";
+  const origFetch = global.fetch;
+  global.fetch = async (url, options = {}) => {
+    const res = await origFetch(url, options);
+    if (!options.method || options.method === "GET") {
+      const payload = await res.json();
+      payload.workspace.destination_sync_required = true;
+      return { ok: true, status: 200, json: async () => payload };
+    }
+    return res;
+  };
+  let r;
+  await perform(() => { r = create(React.createElement(Editor, { ...props(cid(1)), locationTimezone: "America/Chicago" })); });
+  try {
+    assert.equal(input(r, "Timezone").props.value, "America/Chicago");
+    assert.equal(button(r, "Save profile").props.disabled, true);
+    const ack = r.root.findAllByType("input").find(i => i.props.type === "checkbox");
+    await perform(() => ack.props.onChange({ target: { checked: true } }));
+    assert.equal(button(r, "Save profile").props.disabled, false);
+    await perform(() => r.root.findByType("form").props.onSubmit({ preventDefault() {} }));
+    assert.equal(posts[0].data.timezone, "America/Chicago");
   } finally { await perform(() => r.unmount()); }
 });
