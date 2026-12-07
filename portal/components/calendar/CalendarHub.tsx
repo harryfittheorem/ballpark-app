@@ -1,15 +1,23 @@
 'use client';
 
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { usePathname } from 'next/navigation';
 import { StaffPage, StaffPageHeader } from '@/components/staff/StaffUI';
 import { useNavigationSearch, usePortalNavigate } from '@/components/navigation/useNavigationSearch';
-import type { FacilityLabels } from '@/lib/labels';
+import { fetchCheckInInstructors } from '@/app/admin/check-in/actions';
+import { fetchScheduleRange, getSchedulingOptions } from '@/app/owner/schedule/actions';
+import { labelsForPreset } from '@/lib/labels';
 import type { ScheduleBooking } from '@/lib/supabase/ownerQueries';
-import { ScheduleContent } from '@/app/owner/schedule/ScheduleContent';
-import { getSchedulingOptions } from '@/app/owner/schedule/actions';
+import {
+  MEMBER_CALENDAR_ID, appointmentToEvent, bookingToEvent, calendarHue, eventMatches,
+  formatDay, mergeStaff, parseDay, visibleRange, type CalendarSpan, type GridEvent, type StaffChoice, type UpcomingList,
+} from '@/lib/calendar/grid';
+import type { CalendarSnapshot, LeadCalendar } from '@/lib/crm/calendar-types';
 import CRMLeadCalendars from '@/components/crm/CRMLeadCalendars';
-import { UpcomingPanel, type UpcomingList } from './UpcomingPanel';
+import { AppointmentPanel, type BookableCalendar } from './AppointmentPanel';
+import { CalendarGrid } from './CalendarGrid';
+import { UpcomingPanel } from './UpcomingPanel';
+import './calendar-grid.css';
 import '@/components/crm/crm.css';
 import '@/components/crm/experience.css';
 
@@ -18,18 +26,20 @@ const VIEWS = [
   { id: 'upcoming', label: 'Upcoming' },
   { id: 'calendars', label: 'Calendars' },
 ] as const;
-
-const LISTS: UpcomingList[] = ['today', 'next7', 'needs-outcome', 'cancelled', 'evals-due'];
+const LISTS: UpcomingList[] = ['today', 'next7', 'needs-outcome', 'cancelled'];
 const MEMORY = 'ballpark.calendarHub';
+const labels = labelsForPreset('generic');
+
+type Sheet =
+  | { mode: 'create'; start: Date }
+  | { mode: 'detail'; event: GridEvent };
 
 export function CalendarHub({
-  roleBase, tenantId, labels, memberBookingPath, followUpsAllowed, initialBookings,
+  roleBase, tenantId, memberBookingPath, initialBookings,
 }: {
   roleBase: '/owner' | '/admin';
   tenantId: string;
-  labels: FacilityLabels;
   memberBookingPath: string | null;
-  followUpsAllowed: boolean;
   initialBookings: ScheduleBooking[];
 }) {
   const pathname = usePathname();
@@ -38,10 +48,19 @@ export function CalendarHub({
   const params = new URLSearchParams(search.startsWith('?') ? search.slice(1) : search);
   const view = VIEWS.some(item => item.id === params.get('view')) ? params.get('view')! : 'calendar';
   const list = LISTS.includes(params.get('list') as UpcomingList) ? params.get('list') as UpcomingList : 'today';
-  const typeFilter = params.get('type') === 'lead' || params.get('type') === 'member' ? params.get('type') as 'lead' | 'member' : 'all';
-  const columnMode = params.get('columns') === 'staff' ? 'staff' : 'room';
+  const spanParam = params.get('span');
+  const span: CalendarSpan = spanParam === 'day' || spanParam === 'month' ? spanParam : 'week';
+  const dateKey = params.get('date') || formatDay(new Date());
+  const cursor = useMemo(() => parseDay(dateKey), [dateKey]);
   const [locations, setLocations] = useState<{ id: string; name: string }[]>([]);
   const [locationId, setLocationId] = useState(params.get('location') || '');
+  const [bookings, setBookings] = useState(initialBookings);
+  const [snapshot, setSnapshot] = useState<CalendarSnapshot | null>(null);
+  const [locationStaff, setLocationStaff] = useState<StaffChoice[]>([]);
+  const [scheduleError, setScheduleError] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const [sheet, setSheet] = useState<Sheet | null>(null);
   const restored = useRef(false);
 
   useEffect(() => {
@@ -55,6 +74,16 @@ export function CalendarHub({
   }, [tenantId]);
 
   useEffect(() => {
+    if (!locationId) { setLocationStaff([]); return; }
+    let active = true;
+    fetchCheckInInstructors(locationId).then(rows => {
+      if (!active) return;
+      setLocationStaff(rows.map(row => ({ id: row.id, name: [row.first_name, row.last_name].filter(Boolean).join(' ') })));
+    }).catch(() => { if (active) setLocationStaff([]); });
+    return () => { active = false; };
+  }, [locationId]);
+
+  useEffect(() => {
     if (restored.current) return;
     restored.current = true;
     const current = new URLSearchParams(window.location.search);
@@ -62,7 +91,7 @@ export function CalendarHub({
     let stored: URLSearchParams | null = null;
     try { stored = new URLSearchParams(window.localStorage.getItem(MEMORY) || ''); } catch { stored = null; }
     if (!hadView) {
-      for (const key of ['location', 'staff', 'room', 'columns', 'cal']) {
+      for (const key of ['location', 'staff', 'cals', 'span', 'date']) {
         if (!current.get(key) && stored?.get(key)) current.set(key, stored.get(key)!);
       }
       current.set('view', stored?.get('view') || 'calendar');
@@ -81,82 +110,149 @@ export function CalendarHub({
     navigate(`${pathname}?${next.toString()}`);
   }
 
-  const staff = params.get('staff') || 'all';
-  const room = params.get('room') || 'all';
-  const kind = params.get('cal') === 'members' ? 'member' : params.get('cal') && params.get('cal') !== 'all' ? 'lead' : 'all';
-  const locationSelect = (
+  useEffect(() => {
+    if (view === 'calendars') return;
+    let cancelled = false;
+    const range = view === 'upcoming' ? upcomingWindow(list) : visibleRange(span, cursor);
+    setLoading(true);
+    setScheduleError('');
+    fetchScheduleRange(range.start.toISOString(), range.end.toISOString(), locationId || undefined).then(result => {
+      if (!cancelled) setBookings(result.bookings);
+    }).catch(cause => {
+      if (!cancelled) setScheduleError(cause instanceof Error ? cause.message : 'Appointments could not be loaded.');
+    }).finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [view, span, cursor, locationId, list, revision]);
+
+  useEffect(() => {
+    if (!locationId) { setSnapshot(null); return; }
+    let cancelled = false;
+    fetch(`/api/crm/calendars?${new URLSearchParams({ location_id: locationId })}`, { cache: 'no-store' }).then(async response => {
+      const body = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(body?.error || 'Calendars could not be loaded.');
+      if (!cancelled) setSnapshot(body?.snapshot as CalendarSnapshot);
+    }).catch(() => { if (!cancelled) setSnapshot(null); });
+    return () => { cancelled = true; };
+  }, [locationId, revision]);
+
+  const staff = useMemo(
+    () => mergeStaff(snapshot?.hosts ?? [], locationStaff),
+    [snapshot?.hosts, locationStaff],
+  );
+  const bookable = useMemo(() => bookableCalendars(snapshot?.calendars ?? [], staff), [snapshot?.calendars, staff]);
+  const selectedIds = calendarSelection(params.get('cals'), bookable.map(item => item.id));
+  const staffName = params.get('staff') || 'all';
+  const range = view === 'upcoming' ? upcomingWindow(list) : visibleRange(span, cursor);
+  const rangeKey = `${range.start.getTime()}:${range.end.getTime()}`;
+  const calendarKey = selectedIds.join(',');
+  const events = useMemo(() => {
+    const [start, end] = rangeKey.split(':').map(Number);
+    const rows = bookings.map(bookingToEvent);
+    const known = new Set(rows.map(row => row.leadAppointmentId).filter(Boolean));
+    for (const appointment of snapshot?.appointments ?? []) {
+      if (known.has(appointment.id)) continue;
+      const when = new Date(appointment.starts_at).getTime();
+      if (when < start || when > end) continue;
+      rows.push(appointmentToEvent(appointment, roleBase));
+    }
+    return rows.filter(event => eventMatches(event, calendarKey ? calendarKey.split(',') : [], staffName));
+  }, [bookings, snapshot?.appointments, rangeKey, roleBase, calendarKey, staffName]);
+  const legend = bookable.filter(item => selectedIds.length === 0 || selectedIds.includes(item.id));
+
+  const locationSelect = locations.length > 1 ? (
     <HubSelect label="Location" value={locationId} onChange={value => { setLocationId(value); update({ location: value }); }}>
       {locations.map(location => <option key={location.id} value={location.id}>{location.name}</option>)}
     </HubSelect>
-  );
+  ) : null;
 
   return (
     <StaffPage>
       <StaffPageHeader
         eyebrow="Front Desk"
         title="Calendar"
-        description={`${labels.presetName} · ${labels.staff}, ${labels.room}, ${labels.consultation}`}
-        actions={view !== 'calendars' && memberBookingPath ? <a className="ui-btn ui-btn--secondary ui-btn--sm" href={memberBookingPath}>Member booking page</a> : undefined}
+        description="Appointments across your calendars and staff"
+        actions={view === 'calendar' ? (
+          <>
+            <button type="button" className="ui-btn ui-btn--primary ui-btn--sm" onClick={() => setSheet({ mode: 'create', start: new Date() })}>+ New appointment</button>
+            {memberBookingPath ? <a className="ui-btn ui-btn--secondary ui-btn--sm" href={memberBookingPath}>Member booking page</a> : null}
+          </>
+        ) : undefined}
       />
       <div role="tablist" aria-label="Calendar sections" className="cal-hub-tabs">
         {VIEWS.map(item => (
           <button key={item.id} type="button" role="tab" aria-selected={view === item.id} className="ui-btn ui-btn--secondary ui-btn--sm" onClick={() => update({ view: item.id })}>{item.label}</button>
         ))}
       </div>
-      {view !== 'calendars' && <div className="cal-hub-filters">
-        {locationSelect}
-        {view === 'calendar' && <>
-          <HubSelect label={labels.staff} value={staff} onChange={value => update({ staff: value === 'all' ? null : value })}>
-            <option value="all">All</option>
-            {[...new Set(initialBookings.map(booking => booking.coachName).filter(name => name && name !== '—'))].map(name => <option key={name}>{name}</option>)}
+      {view !== 'calendars' && (
+        <div className="cal-hub-filters">
+          {locationSelect}
+          <CalendarMultiSelect
+            options={bookable}
+            selected={selectedIds}
+            onChange={ids => update({ cals: ids.length === 0 ? null : ids.join(',') })}
+          />
+          <HubSelect label="Staff" value={staffName} onChange={value => update({ staff: value === 'all' ? null : value })}>
+            <option value="all">All staff</option>
+            {staff.map(person => <option key={person.id} value={person.name}>{person.name}</option>)}
           </HubSelect>
-          <HubSelect label={labels.room} value={room} onChange={value => update({ room: value === 'all' ? null : value })}>
-            <option value="all">All</option>
-            <option value="Unassigned">Unassigned</option>
-            {[...new Set(initialBookings.map(booking => booking.cage).filter((cage): cage is string => !!cage))].map(cage => <option key={cage}>{cage}</option>)}
-          </HubSelect>
-          <HubSelect label="Calendar" value={params.get('cal') || 'all'} onChange={value => update({ cal: value === 'all' ? null : value })}>
-            <option value="all">All</option>
-            <option value="members">Member sessions</option>
-            <option value="leads">Lead visits</option>
-          </HubSelect>
-        </>}
-        {view === 'upcoming' && (
-          <HubSelect label="Type" value={typeFilter} onChange={value => update({ type: value === 'all' ? null : value })}>
-            <option value="all">All</option>
-            <option value="member">Member</option>
-            <option value="lead">Lead</option>
-          </HubSelect>
-        )}
-      </div>}
+          {view === 'upcoming' && (
+            <HubSelect label="Status" value={params.get('status') || 'all'} onChange={value => update({ status: value === 'all' ? null : value })}>
+              <option value="all">All statuses</option>
+              <option value="confirmed">Confirmed</option>
+              <option value="pending">Pending</option>
+              <option value="showed">Showed</option>
+              <option value="cancelled">Cancelled</option>
+              <option value="no_show">No-show</option>
+            </HubSelect>
+          )}
+        </div>
+      )}
+      {scheduleError && <p role="alert">{scheduleError}</p>}
 
       {view === 'calendar' && (
-        <ScheduleContent
-          embedded
-          labels={labels}
-          data={{ bookings: initialBookings, totalToday: initialBookings.length, occupancyPct: 0, openSlots: 0 }}
-          tenantId={tenantId}
-          basePath={`${roleBase}/schedule`}
-          locationId={locationId || undefined}
-          staffFilter={staff}
-          roomFilter={room}
-          kindFilter={kind}
-          columnMode={columnMode}
-          onColumnMode={mode => update({ columns: mode === 'room' ? null : mode })}
-        />
+        <div className={sheet ? 'cal-stage cal-stage--open' : 'cal-stage'}>
+          <CalendarGrid
+            events={events}
+            span={span}
+            cursor={cursor}
+            legend={legend}
+            loading={loading}
+            onSpan={next => update({ span: next === 'week' ? null : next })}
+            onCursor={next => update({ date: formatDay(next) })}
+            onOpenDay={next => update({ date: formatDay(next), span: 'day' })}
+            onSelectEvent={item => setSheet({ mode: 'detail', event: item })}
+            onSelectSlot={start => setSheet({ mode: 'create', start })}
+          />
+          {sheet && (
+            <AppointmentPanel
+              mode={sheet.mode}
+              locationId={locationId}
+              event={sheet.mode === 'detail' ? sheet.event : null}
+              start={sheet.mode === 'create' ? sheet.start : null}
+              calendars={bookable}
+              staff={staff}
+              snapshot={snapshot}
+              onClose={() => setSheet(null)}
+              onSaved={() => setRevision(value => value + 1)}
+              onSnapshot={setSnapshot}
+            />
+          )}
+        </div>
       )}
 
       {view === 'upcoming' && (
-        <>
-          <div role="group" aria-label="Lists" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 16 }}>
-            {LISTS.filter(item => item !== 'evals-due' || followUpsAllowed).map(item => (
-              <button key={item} type="button" aria-pressed={list === item} className="ui-btn ui-btn--secondary ui-btn--sm" onClick={() => update({ view: 'upcoming', list: item })}>
-                {item === 'today' ? 'Today' : item === 'next7' ? 'Next 7 days' : item === 'needs-outcome' ? 'Needs outcome' : item === 'cancelled' ? 'Cancelled / no-shows' : labels.followUpsDue}
-              </button>
-            ))}
-          </div>
-          <UpcomingPanel roleBase={roleBase} labels={labels} locationId={locationId} list={list} typeFilter={typeFilter} followUpsAllowed={followUpsAllowed} />
-        </>
+        <UpcomingPanel
+          locationId={locationId}
+          list={list}
+          events={events}
+          calendars={bookable}
+          staff={staff}
+          snapshot={snapshot}
+          status={params.get('status') || 'all'}
+          onList={next => update({ view: 'upcoming', list: next })}
+          onSaved={() => setRevision(value => value + 1)}
+          onSnapshot={setSnapshot}
+        />
       )}
 
       {view === 'calendars' && (
@@ -180,6 +276,79 @@ export function CalendarHub({
         </div>
       )}
     </StaffPage>
+  );
+}
+
+function bookableCalendars(calendars: LeadCalendar[], staff: StaffChoice[]): BookableCalendar[] {
+  const byId = new Map(staff.map(person => [person.id, person]));
+  return [
+    { id: MEMBER_CALENDAR_ID, name: 'Member sessions', kind: 'member', slug: '', mode: 'Shared pool', hosts: staff },
+    ...calendars.map(calendar => ({
+      id: calendar.id,
+      name: calendar.name,
+      kind: 'lead' as const,
+      slug: calendar.slug,
+      mode: calendar.mode,
+      hosts: calendar.hosts.flatMap(id => {
+        const person = byId.get(id);
+        return person ? [person] : [];
+      }),
+    })),
+  ];
+}
+
+function calendarSelection(raw: string | null, ids: string[]): string[] {
+  if (!raw || raw === 'all') return [];
+  const picked = raw.split(',').filter(id => ids.includes(id) || id === MEMBER_CALENDAR_ID);
+  return picked;
+}
+
+function upcomingWindow(list: UpcomingList): { start: Date; end: Date } {
+  const start = new Date();
+  const end = new Date();
+  if (list === 'today') {
+    start.setHours(0, 0, 0, 0);
+    end.setHours(23, 59, 59, 999);
+  } else if (list === 'next7') {
+    start.setHours(0, 0, 0, 0);
+    end.setDate(end.getDate() + 7);
+    end.setHours(23, 59, 59, 999);
+  } else {
+    start.setDate(start.getDate() - 30);
+    start.setHours(0, 0, 0, 0);
+    end.setHours(23, 59, 59, 999);
+  }
+  return { start, end };
+}
+
+function CalendarMultiSelect({ options, selected, onChange }: {
+  options: { id: string; name: string }[];
+  selected: string[];
+  onChange: (ids: string[]) => void;
+}) {
+  const all = selected.length === 0;
+  const label = all ? 'All calendars' : selected.length === 1
+    ? options.find(option => option.id === selected[0])?.name ?? '1 calendar'
+    : `${selected.length} calendars`;
+  function toggle(id: string) {
+    const current = all ? options.map(option => option.id) : selected;
+    const next = current.includes(id) ? current.filter(item => item !== id) : [...current, id];
+    onChange(next.length === 0 || next.length === options.length ? [] : next);
+  }
+  return (
+    <details className="cal-multi">
+      <summary className="ui-input" aria-label="Calendars">{label}</summary>
+      <div className="cal-multi-menu">
+        <label className="cal-multi-row"><input type="checkbox" checked={all} onChange={() => onChange([])} /> All calendars</label>
+        {options.map(option => (
+          <label key={option.id} className="cal-multi-row">
+            <input type="checkbox" checked={all || selected.includes(option.id)} onChange={() => toggle(option.id)} />
+            <i style={{ ['--cal-h' as string]: String(calendarHue(option.id)) }} />
+            {option.name}
+          </label>
+        ))}
+      </div>
+    </details>
   );
 }
 

@@ -1,8 +1,11 @@
 /** Code-level facility words. Column names in the database stay as they are. */
 
 export type LabelPreset = 'standard' | 'sports-academy' | 'gym';
-/** Same union as LabelPreset. Kept so calendar-hub callers can use either name. */
-export type LabelPresetId = LabelPreset;
+/**
+ * Facility words plus a front-desk-only generic preset.
+ * Public booking stays on LabelPreset and never receives 'generic'.
+ */
+export type LabelPresetId = LabelPreset | 'generic';
 
 export interface FacilityLabels {
   preset: LabelPresetId;
@@ -41,7 +44,7 @@ export interface PublicBookingCopy {
   who: string;
 }
 
-const FACILITY: Record<LabelPreset, Omit<FacilityLabels, 'preset'>> = {
+const FACILITY: Record<LabelPresetId, Omit<FacilityLabels, 'preset'>> = {
   standard: {
     presetName: 'Standard',
     staff: 'Staff',
@@ -74,6 +77,17 @@ const FACILITY: Record<LabelPreset, Omit<FacilityLabels, 'preset'>> = {
     followUp: 'Check-in session',
     followUpsDue: 'Check-ins due',
     attendee: 'Member',
+  },
+  generic: {
+    presetName: 'Calendar',
+    staff: 'Staff',
+    room: 'Calendar',
+    rooms: 'Calendars',
+    consultation: 'Appointment',
+    appointment: 'Appointment',
+    followUp: 'Follow-up',
+    followUpsDue: 'Follow-ups due',
+    attendee: 'Contact',
   },
 };
 

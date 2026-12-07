@@ -3,9 +3,9 @@
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft, ArrowRight, CalendarDays, Check, Clock3, Copy, Eye, Info,
-  Link2, MapPin, Plus, UserRound, Users,
+  Link2, Plus, UserRound, Users,
 } from "lucide-react";
-import type { CalendarSnapshot, LeadCalendar } from "../../lib/crm/calendar-types";
+import { calendarKindLabel, type CalendarSnapshot, type LeadCalendar } from "../../lib/crm/calendar-types";
 import type { FacilityLabels } from "../../lib/labels";
 import {
   CALENDAR_DAYS, calendarDetailsErrors, calendarHoursErrors, calendarLinkErrors, makeCalendarSlug,
@@ -44,10 +44,10 @@ export default function CRMCalendarEditor({ form, snapshot, busy, error, onPatch
   const isDirty = !saved && original.current !== JSON.stringify(form);
   const service = snapshot.services.find(s => s.id === form.service_id);
   const staffLower = labels?.staff.toLowerCase();
-  const staffPlural = labels ? pluralWord(labels.staff) : "";
-  const roomLower = labels?.room.toLowerCase();
-  const roomsLower = labels?.rooms.toLowerCase();
-  const unavailableHost = staffLower ? `Unavailable ${staffLower}` : "Unavailable coach";
+  const staffPlural = labels ? pluralWord(labels.staff) : "staff";
+  const person = !staffLower || staffLower === "staff" ? "staff member" : staffLower;
+  const cageSeed = useRef(false);
+  const unavailableHost = staffLower ? `Unavailable ${staffLower}` : "Unavailable staff";
   const names = form.hosts.map(id => snapshot.hosts.find(h => h.id === id)?.name || unavailableHost);
   const slug = form.slug.trim() || makeCalendarSlug(form.name);
   const openDays = form.weekly.filter(d => d.windows.length);
@@ -63,6 +63,16 @@ export default function CRMCalendarEditor({ form, snapshot, busy, error, onPatch
   };
 
   useEffect(() => { title.current?.focus(); }, [step, saved]);
+  useEffect(() => {
+    if (cageSeed.current) return;
+    const fallback = snapshot.resources[0]?.cage;
+    if (!fallback) return;
+    cageSeed.current = true;
+    if (!form.cage) {
+      savePatch({ cage: fallback });
+      original.current = JSON.stringify({ ...form, cage: fallback });
+    }
+  }, [form, snapshot.resources, savePatch]);
   useEffect(() => {
     if (!isDirty) return;
     const prevent = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
@@ -134,18 +144,18 @@ export default function CRMCalendarEditor({ form, snapshot, busy, error, onPatch
           <div className="ccp-card-heading"><div><h2>{step === 1 ? "Appointment details" : step === 2 ? "Available hours" : "Review your calendar"}</h2>
             <p>{step === 1 ? "Set the visit families are booking and who will meet them." : step === 2 ? "Apply hours to several days, then adjust anything that differs." : "Nothing changes until you save. Confirm the details below."}</p></div><span className="ccp-badge">Step {step} of 3</span></div>
           {step === 1 && <div className="ccp-form-grid">
-            <CalendarField field="name" label="Calendar name" errors={errors} full><input id="ccp-name" data-field="name" className="ccp-control" maxLength={120} value={form.name} {...invalid("name")} onChange={e => onPatch({ name: e.target.value })} placeholder={labels ? `For example, ${labels.consultation}` : "For example, Hitting assessment"} /></CalendarField>
-            <CalendarField field="kind" label="Appointment type"><select id="ccp-kind" className="ccp-control" value={form.kind} onChange={e => onPatch({ kind: e.target.value as LeadCalendar["kind"] })}><option>Assessment</option><option>Reassessment</option><option>Custom</option></select></CalendarField>
+            <CalendarField field="name" label="Calendar name" errors={errors} full><input id="ccp-name" data-field="name" className="ccp-control" maxLength={120} value={form.name} {...invalid("name")} onChange={e => onPatch({ name: e.target.value })} placeholder={labels ? `For example, ${labels.consultation}` : "For example, Intro appointment"} /></CalendarField>
+            <CalendarField field="kind" label="Appointment type"><select id="ccp-kind" className="ccp-control" value={form.kind} onChange={e => onPatch({ kind: e.target.value as LeadCalendar["kind"] })}><option value="Assessment">{calendarKindLabel("Assessment")}</option><option value="Reassessment">{calendarKindLabel("Reassessment")}</option><option value="Custom">{calendarKindLabel("Custom")}</option></select></CalendarField>
             <CalendarField field="service_id" label="Service" errors={errors} hint="The service sets the visit length."><select id="ccp-service_id" data-field="service_id" className="ccp-control" {...invalid("service_id")} value={form.service_id} onChange={e => { const selected = snapshot.services.find(s => s.id === e.target.value); onPatch({ service_id: e.target.value, duration: selected ? String(selected.duration) : "" }); }}><option value="">Choose a service</option>{snapshot.services.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select></CalendarField>
             {service && <div className="ccp-info-strip full"><Clock3 size={15} /><span><strong>{service.duration} minute visit</strong> · Duration follows “{service.name}”.</span></div>}
             <div className="ccp-field full"><span className="ccp-label">Who can be booked?</span><div className="ccp-choice-row">
-              {(["Personal", "Shared pool"] as const).map(mode => <button className={`ccp-choice ${form.mode === mode ? "selected" : ""}`} aria-pressed={form.mode === mode} key={mode} onClick={() => onPatch({ mode, hosts: mode === "Personal" ? form.hosts.slice(0, 1) : form.hosts })}>{mode === "Personal" ? <UserRound size={17} /> : <Users size={17} />}<span><strong>{mode === "Personal" ? (staffLower ? `One ${staffLower}` : "One coach") : (staffLower ? `Available ${staffLower}` : "Available coach")}</strong><small>{mode === "Personal" ? (staffLower ? `Families book this specific ${staffLower}.` : "Families book this specific coach.") : (staffLower ? `One available ${staffLower} from this group is assigned.` : "One available coach from this group is assigned.")}</small></span></button>)}
+              {(["Personal", "Shared pool"] as const).map(mode => <button className={`ccp-choice ${form.mode === mode ? "selected" : ""}`} aria-pressed={form.mode === mode} key={mode} onClick={() => onPatch({ mode, hosts: mode === "Personal" ? form.hosts.slice(0, 1) : form.hosts })}>{mode === "Personal" ? <UserRound size={17} /> : <Users size={17} />}<span><strong>{mode === "Personal" ? `One ${person}` : `Available ${staffPlural}`}</strong><small>{mode === "Personal" ? `Families book this specific ${person}.` : `One available ${person} from this group is assigned.`}</small></span></button>)}
             </div></div>
-            <div className="ccp-field full"><span className="ccp-label">{form.mode === "Personal" ? (staffLower ? `Choose the ${staffLower}` : "Choose the coach") : "Choose who is in this shared group"}</span>
+            <div className="ccp-field full"><span className="ccp-label">{form.mode === "Personal" ? `Choose the ${person}` : "Choose who is in this shared group"}</span>
               <div className="ccp-hosts" data-field="hosts" tabIndex={-1}>{snapshot.hosts.map(host => <button className={`ccp-host ${form.hosts.includes(host.id) ? "selected" : ""}`} key={host.id} aria-pressed={form.hosts.includes(host.id)} onClick={() => toggleHost(host.id)}><span className="ccp-avatar">{initials(host.name)}</span>{host.name}{form.hosts.includes(host.id) && <Check size={13} />}</button>)}</div>
-              {errors.hosts && <small className="ccp-hint error">{errors.hosts}</small>}{!snapshot.hosts.length && <small className="ccp-hint">{staffPlural ? `No active ${staffPlural} are assigned to this location. Add one before activating a calendar.` : "No active coaches are assigned to this location. Add one before activating a calendar."}</small>}
+              {errors.hosts && <small className="ccp-hint error">{errors.hosts}</small>}{!snapshot.hosts.length && <small className="ccp-hint">{`No active ${staffPlural} are assigned to this location. Add one before activating a calendar.`}</small>}
             </div>
-            <CalendarField field="cage" label={roomLower ? `Required ${roomLower}` : "Required cage"} errors={errors}><select id="ccp-cage" data-field="cage" className="ccp-control" value={form.cage} {...invalid("cage")} onChange={e => onPatch({ cage: e.target.value })}><option value="">{roomLower ? `Choose a ${roomLower}` : "Choose a cage"}</option>{snapshot.resources.map(r => <option key={r.cage}>{r.cage}</option>)}</select></CalendarField>
+            {!snapshot.resources.length && <p className="ccp-hint">This location has no scheduling resource on file. Add one in Settings before saving.</p>}
             <div className="ccp-field"><span className="ccp-label">Timezone</span><div className="ccp-info-strip" tabIndex={-1} data-field="timezone"><Clock3 size={15} /><span><strong>{form.timezone || "Not configured"}</strong><br />{form.id && form.timezone !== snapshot.timezone ? "Existing calendar timezone · kept unchanged" : "From account settings"}</span></div>
               {errors.timezone && <small className="ccp-hint error">{errors.timezone}</small>}
             </div>
@@ -154,12 +164,12 @@ export default function CRMCalendarEditor({ form, snapshot, busy, error, onPatch
           {step === 2 && <CRMCalendarHours form={form} onPatch={onPatch} snapshot={snapshot} errors={errors} onErrors={setErrors} staffLabel={labels?.staff} />}
           {step === 3 && <>
             <div className="ccp-review-grid">
-              <div className="ccp-review-box"><h3><CalendarDays size={15} /> Appointment</h3><strong>{form.name}</strong><p>{form.kind} · {service?.name} · {form.duration} minutes</p><p>{form.mode === "Personal" ? "Personal calendar" : (staffLower ? `One available ${staffLower} from a shared group` : "One available coach from a shared group")}</p><p>{names.join(", ")}</p><p><MapPin size={12} /> {form.cage} · {form.timezone}</p>{form.description && <p>{form.description}</p>}<button className="ccp-back" onClick={() => setStep(1)}>Edit details</button></div>
+              <div className="ccp-review-box"><h3><CalendarDays size={15} /> Appointment</h3><strong>{form.name}</strong><p>{calendarKindLabel(form.kind)} · {service?.name} · {form.duration} minutes</p><p>{form.mode === "Personal" ? "Personal calendar" : (staffLower ? `One available ${staffLower} from a shared group` : "One available staff member from a shared group")}</p><p>{names.join(", ")}</p><p><Clock3 size={12} /> {form.timezone}</p>{form.description && <p>{form.description}</p>}<button className="ccp-back" onClick={() => setStep(1)}>Edit details</button></div>
               <div className="ccp-review-box"><h3><Clock3 size={15} /> Weekly hours</h3>{form.weekly.map(day => <div className="ccp-review-week" key={day.day}><b>{CALENDAR_DAYS[day.day].slice(0, 3)}</b><span>{hoursSummary(day.windows)}</span></div>)}<button className="ccp-back" onClick={() => setStep(2)}>Edit hours</button></div>
               <div className="ccp-review-box"><h3>Booking rules</h3><p>Before / after each visit: <strong>{form.before} / {form.after} minutes</strong></p><p>Minimum notice: <strong>{form.notice} hours</strong></p><p>Book up to <strong>{form.horizon} {Number(form.horizon) === 1 ? "day" : "days"} ahead</strong></p><button className="ccp-back" onClick={() => setStep(2)}>Review booking rules</button></div>
-              <div className="ccp-review-box"><h3>Time off & special hours</h3>{form.exceptions.length ? form.exceptions.map((e, i) => <p key={i}><strong>{e.date}</strong><br />{e.host_id ? snapshot.hosts.find(h => h.id === e.host_id)?.name : (staffPlural ? `All selected ${staffPlural}` : "All selected coaches")} · {hoursSummary(e.windows)}</p>) : <p>No date exceptions.</p>}</div>
+              <div className="ccp-review-box"><h3>Time off & special hours</h3>{form.exceptions.length ? form.exceptions.map((e, i) => <p key={i}><strong>{e.date}</strong><br />{e.host_id ? snapshot.hosts.find(h => h.id === e.host_id)?.name : `All selected ${staffPlural || "staff"}`} · {hoursSummary(e.windows)}</p>) : <p>No date exceptions.</p>}</div>
             </div>
-            <div className="ccp-info-strip" style={{ marginTop: 14 }}><Info size={15} /><span>{staffLower && roomsLower ? `Slots also respect each ${staffLower}’s availability, existing member and lead bookings, ${roomsLower} and buffers. Public lead booking does not replace member class booking.` : "Slots also respect each coach’s availability, existing member and lead bookings, cages and buffers. Public lead booking does not replace member class booking."}</span></div>
+            <div className="ccp-info-strip" style={{ marginTop: 14 }}><Info size={15} /><span>{staffLower ? `Slots also respect each ${staffLower}’s availability, existing appointments, and buffers. Public booking does not replace member sessions.` : "Slots also respect each staff member’s availability, existing appointments, and buffers. Public booking does not replace member sessions."}</span></div>
             <div className="ccp-form-grid" style={{ marginTop: 18 }}>
               <CalendarField field="active" label="Calendar status"><select className="ccp-control" id="ccp-active" value={form.active ? "active" : "inactive"} onChange={e => onPatch({ active: e.target.value === "active" })}><option value="active">Active · allow lead bookings</option><option value="inactive">Inactive · do not allow bookings</option></select></CalendarField>
               <CalendarField field="slug" label="Public booking link" errors={errors} hint={form.id ? "Existing links are fixed to protect shared and management links." : "Generated from the name; customize if needed."}><input id="ccp-slug" data-field="slug" className="ccp-control" value={slug} readOnly={!!form.id} onChange={e => onPatch({ slug: e.target.value.toLowerCase() })} {...invalid("slug")} /></CalendarField>
@@ -172,7 +182,7 @@ export default function CRMCalendarEditor({ form, snapshot, busy, error, onPatch
         </fieldset>
       </section><aside className="ccp-sidebar">
         <section className="ccp-card ccp-side-card"><h3 className="ccp-side-title"><CalendarDays size={15} /> Calendar at a glance</h3><strong>{form.name || "Your new calendar"}</strong>
-          <dl className="ccp-glance"><div><dt>Visit</dt><dd>{service ? `${service.duration} minutes` : "Choose a service"}</dd></div><div><dt>{labels?.staff ?? "Coach"}</dt><dd>{names.join(", ") || "Not selected"}</dd></div><div><dt>{labels?.room ?? "Cage"}</dt><dd>{form.cage || "Not selected"}</dd></div><div><dt>Hours</dt><dd>{openDays.length ? `${openDays.length} days a week` : "Not set yet"}</dd></div><div><dt>Timezone</dt><dd>{form.timezone || "Not configured"}</dd></div></dl><p className="ccp-side-note">Public lead appointments stay separate from members’ signed-in classes and credits.</p></section>
+          <dl className="ccp-glance"><div><dt>Visit</dt><dd>{service ? `${service.duration} minutes` : "Choose a service"}</dd></div><div><dt>{labels?.staff ?? "Staff"}</dt><dd>{names.join(", ") || "Not selected"}</dd></div><div><dt>Hours</dt><dd>{openDays.length ? `${openDays.length} days a week` : "Not set yet"}</dd></div><div><dt>Timezone</dt><dd>{form.timezone || "Not configured"}</dd></div></dl><p className="ccp-side-note">Public appointments stay separate from member sessions.</p></section>
         <section className="ccp-card ccp-side-card"><h3 className="ccp-side-title"><Info size={15} /> Good to know</h3><p className="ccp-hint">Timezone comes from the configured account location, not your browser. Existing calendars keep their saved timezone.</p><p className="ccp-hint">No booking policy is assumed. Confirm buffers, notice and advance-booking rules before activation.</p><button className="ccp-btn small" onClick={() => setDialog("exit")} disabled={busy}>Save draft or leave</button></section>
       </aside></div>
     </>}
@@ -184,7 +194,7 @@ export default function CRMCalendarEditor({ form, snapshot, busy, error, onPatch
         <div className="ccp-modal-actions"><button className="ccp-btn" onClick={() => setDialog(null)}>Keep editing</button><button className="ccp-btn danger" onClick={onExit}>Discard current changes</button><button className="ccp-btn primary" onClick={() => { if (onSaveDraft()) setDialog(null); }} disabled={!snapshot.viewer_id}>Save draft in this tab</button></div>
       </> : <>
         <p>Preview of these unsaved details. Live dates and availability are calculated on the public page after saving.</p>
-        <div className="ccp-visitor"><h3>{form.name}</h3><p>{form.description || form.kind}</p><p>{service?.duration} minute visit · {form.timezone}</p><p>{form.mode === "Personal" ? names[0] : (staffLower ? `One available ${staffLower} from the team` : "One available coach from the team")} · {form.cage}</p>
+        <div className="ccp-visitor"><h3>{form.name}</h3><p>{form.description || calendarKindLabel(form.kind)}</p><p>{service?.duration} minute visit · {form.timezone}</p><p>{form.mode === "Personal" ? names[0] : (staffLower ? `One available ${staffLower} from the team` : "One available staff member from the team")}</p>
           <p>Families choose an available time and provide their contact details. No member login is required.</p></div>
         <div className="ccp-modal-actions"><button className="ccp-btn primary" onClick={() => setDialog(null)}>Close preview</button></div>
       </>}
