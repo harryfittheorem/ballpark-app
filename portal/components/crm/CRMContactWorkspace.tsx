@@ -91,7 +91,9 @@ export default function CRMContactWorkspace({ locationId, actorId = "staff", pre
       if (id !== request.current) return null;
       let cached: { draft?: Draft; version?: number } | null = null;
       try { const raw = sessionStorage.getItem(`crm-contact-draft:${actorId}:${locationId}:${preview ? "preview" : "live"}:${payload.workspace.contact.id}`); if (raw) cached = JSON.parse(raw) as { draft?: Draft; version?: number }; } catch { /* Keep the page draft if storage is unavailable. */ }
-      const cachedDraft = cached?.draft && typeof cached.draft.name === "string" ? cached.draft : null;
+      const cachedDraft = cached?.draft && typeof cached.draft.name === "string"
+        ? { ...cached.draft, timezone: cached.draft.timezone?.trim() || defaultTimezone }
+        : null;
       const prior = currentProfile.current;
       const keepEdits = preserveDraft && !!prior.draft && !!prior.workspace &&
         JSON.stringify(prior.draft) !== JSON.stringify(asDraft(prior.workspace.contact, defaultTimezone));
