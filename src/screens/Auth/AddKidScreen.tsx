@@ -125,8 +125,8 @@ export default function AddKidScreen() {
         // Opened from the Me tab — just pop back to profile.
         navigation.goBack();
       } else {
-        // Onboarding flow — proceed to HitTrax linking gate.
-        navigation.navigate('ConnectHitTraxOnboarding', { kidId: created.id });
+        // Onboarding complete — go to Home.
+        navigation.navigate('HomeMain');
       }
     } catch (err) {
       console.error('addKid failed', err);

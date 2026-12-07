@@ -40,8 +40,6 @@ export type HomeStackParamList = {
   HomeMain: undefined;
   VideoPlayback: { messageId: string };
   AddKid: { fromMe?: boolean } | undefined;
-  ConnectHitTraxOnboarding: { kidId: string } | undefined;
-  CreateHitTraxAccount: { kidId?: string } | undefined;
 };
 
 export type HomeStackScreenProps<T extends keyof HomeStackParamList> = CompositeScreenProps<
@@ -142,9 +140,6 @@ export type MeStackParamList = {
   BookingDetail: { bookingId: string };
   WaitlistClaim: { waitlistId: string };
   Orders: undefined;
-  ConnectHitTrax: undefined;
-  CreateHitTraxAccount: undefined;
-  KioskScan: { kidId: string };
   PaymentMethod: undefined;
   MembershipDetails: undefined;
   UpgradeMembership: undefined;
