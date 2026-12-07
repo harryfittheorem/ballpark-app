@@ -46,7 +46,6 @@ export default function CRMCalendarEditor({ form, snapshot, busy, error, onPatch
   const staffLower = labels?.staff.toLowerCase();
   const staffPlural = labels ? pluralWord(labels.staff) : "staff";
   const person = !staffLower || staffLower === "staff" ? "staff member" : staffLower;
-  const cageSeed = useRef(false);
   const unavailableHost = staffLower ? `Unavailable ${staffLower}` : "Unavailable staff";
   const names = form.hosts.map(id => snapshot.hosts.find(h => h.id === id)?.name || unavailableHost);
   const slug = form.slug.trim() || makeCalendarSlug(form.name);
@@ -63,16 +62,6 @@ export default function CRMCalendarEditor({ form, snapshot, busy, error, onPatch
   };
 
   useEffect(() => { title.current?.focus(); }, [step, saved]);
-  useEffect(() => {
-    if (cageSeed.current) return;
-    const fallback = snapshot.resources[0]?.cage;
-    if (!fallback) return;
-    cageSeed.current = true;
-    if (!form.cage) {
-      savePatch({ cage: fallback });
-      original.current = JSON.stringify({ ...form, cage: fallback });
-    }
-  }, [form, snapshot.resources, savePatch]);
   useEffect(() => {
     if (!isDirty) return;
     const prevent = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
@@ -151,7 +140,7 @@ export default function CRMCalendarEditor({ form, snapshot, busy, error, onPatch
           {step === 1 && <div className="ccp-form-grid">
             <CalendarField field="name" label="Calendar name" errors={errors} full><input id="ccp-name" data-field="name" className="ccp-control" maxLength={120} value={form.name} {...invalid("name")} onChange={e => onPatch({ name: e.target.value })} placeholder={labels ? `For example, ${labels.consultation}` : "For example, Intro appointment"} /></CalendarField>
             <CalendarField field="kind" label="Appointment type"><select id="ccp-kind" className="ccp-control" value={form.kind} onChange={e => onPatch({ kind: e.target.value as LeadCalendar["kind"] })}><option value="Assessment">{calendarKindLabel("Assessment")}</option><option value="Reassessment">{calendarKindLabel("Reassessment")}</option><option value="Custom">{calendarKindLabel("Custom")}</option></select></CalendarField>
-            <CalendarField field="duration" label="Duration" errors={errors} hint={snapshot.services.length ? `Minutes. Available lengths: ${[...new Set(snapshot.services.map(item => item.duration))].sort((a, b) => a - b).join(", ")}.` : "No appointment lengths are configured for this location."}><input id="ccp-duration" data-field="duration" className="ccp-control" type="number" min={1} step={1} value={form.duration} {...invalid("duration")} onChange={e => onPatch({ duration: e.target.value })} /></CalendarField>
+            <CalendarField field="duration" label="Duration" errors={errors} hint="Any length in minutes. This calendar keeps its own duration."><input id="ccp-duration" data-field="duration" className="ccp-control" type="number" min={1} step={1} value={form.duration} {...invalid("duration")} onChange={e => onPatch({ duration: e.target.value })} /></CalendarField>
             <CalendarField field="before" label="Buffer before" hint="Optional minutes. Saved as 0 when left blank."><input id="ccp-before" className="ccp-control" type="number" min={0} step={1} value={form.before} onChange={e => onPatch({ before: e.target.value })} /></CalendarField>
             <CalendarField field="after" label="Buffer after" hint="Optional minutes. Saved as 0 when left blank."><input id="ccp-after" className="ccp-control" type="number" min={0} step={1} value={form.after} onChange={e => onPatch({ after: e.target.value })} /></CalendarField>
             <div className="ccp-field full"><span className="ccp-label">Who can be booked?</span><div className="ccp-choice-row">
@@ -162,7 +151,6 @@ export default function CRMCalendarEditor({ form, snapshot, busy, error, onPatch
               {errors.hosts && <small className="ccp-hint error">{errors.hosts}</small>}
               {!snapshot.hosts.length && <p className="ccp-hint">No active staff are assigned to this location yet. {staffHref ? <a href={staffHref}>Add staff</a> : "Add staff"} before this calendar can name who will meet the contact.</p>}
             </div>
-            {errors.cage && <p className="ccp-hint error" role="alert">{errors.cage}</p>}
             <div className="ccp-field"><span className="ccp-label">Timezone</span><div className="ccp-info-strip" tabIndex={-1} data-field="timezone"><Clock3 size={15} /><span><strong>{form.timezone || "Not configured"}</strong><br />{form.id && form.timezone !== snapshot.timezone ? "Existing calendar timezone · kept unchanged" : "From account settings"}</span></div>
               {errors.timezone && <small className="ccp-hint error">{errors.timezone}</small>}
             </div>
