@@ -1,0 +1,302 @@
+import { leadContact } from './contact';
+
+export const MEMBER_CALENDAR_ID = 'members';
+export const GRID_START_HOUR = 7;
+export const GRID_END_HOUR = 20;
+export const CALENDAR_HUES = [24, 199, 152, 262, 330, 46, 174, 12];
+
+export type CalendarSpan = 'day' | 'week' | 'month';
+export type UpcomingList = 'today' | 'next7' | 'needs-outcome' | 'cancelled';
+
+export interface GridEvent {
+  id: string;
+  title: string;
+  calendarId: string;
+  calendarName: string;
+  staff: string;
+  start: string;
+  end: string;
+  status: string;
+  phone: string | null;
+  email: string | null;
+  attending: string | null;
+  conversationHref: string | null;
+  contactHref: string | null;
+  leadAppointmentId: string | null;
+  bookingId: string | null;
+}
+
+export interface StaffChoice {
+  id: string;
+  name: string;
+}
+
+interface BookingSource {
+  id: string;
+  kidName: string;
+  attending?: string | null;
+  contactPhone?: string | null;
+  contactEmail?: string | null;
+  conversationHref?: string | null;
+  contactHref?: string | null;
+  isLead?: boolean;
+  calendarId?: string | null;
+  calendarName?: string | null;
+  leadAppointmentId?: string | null;
+  coachName: string;
+  scheduledStart: string;
+  scheduledEnd: string;
+  status: string;
+}
+
+interface AppointmentSource {
+  id: string;
+  calendar_id: string;
+  calendar_name: string;
+  thread_id: string;
+  parent: string;
+  athlete: string;
+  starts_at: string;
+  ends_at: string;
+  host: string;
+  status: string;
+}
+
+export function calendarHue(id: string): number {
+  let hash = 2166136261;
+  for (let index = 0; index < id.length; index += 1) {
+    hash ^= id.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return CALENDAR_HUES[(hash >>> 0) % CALENDAR_HUES.length];
+}
+
+export function statusLabel(status: string): string {
+  switch (status.toLowerCase()) {
+    case 'no_show': return 'No-show';
+    case 'confirmed': return 'Confirmed';
+    case 'pending': return 'Pending';
+    case 'cancelled': return 'Cancelled';
+    case 'completed': return 'Showed';
+    default: return status.replaceAll('_', ' ');
+  }
+}
+
+export function isCancelled(status: string): boolean {
+  return status.toLowerCase() === 'cancelled';
+}
+
+export function displayStaff(name: string): string {
+  return name.trim() || '—';
+}
+
+export function startOfDay(date: Date): Date {
+  const next = new Date(date);
+  next.setHours(0, 0, 0, 0);
+  return next;
+}
+
+export function addDays(date: Date, days: number): Date {
+  const next = new Date(date);
+  next.setDate(next.getDate() + days);
+  return next;
+}
+
+/** Monday-start week, matching the existing schedule week. */
+export function weekStart(date: Date): Date {
+  const next = startOfDay(date);
+  const day = next.getDay();
+  next.setDate(next.getDate() + (day === 0 ? -6 : 1 - day));
+  return next;
+}
+
+export function formatDay(date: Date): string {
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+export function parseDay(value: string | null): Date {
+  if (value && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    const [year, month, day] = value.split('-').map(Number);
+    const date = new Date(year, month - 1, day);
+    if (!Number.isNaN(date.getTime())) return date;
+  }
+  return startOfDay(new Date());
+}
+
+export function isSameDay(left: Date, right: Date): boolean {
+  return left.getFullYear() === right.getFullYear()
+    && left.getMonth() === right.getMonth()
+    && left.getDate() === right.getDate();
+}
+
+export function visibleRange(span: CalendarSpan, cursor: Date): { start: Date; end: Date } {
+  if (span === 'day') {
+    const start = startOfDay(cursor);
+    const end = new Date(start);
+    end.setHours(23, 59, 59, 999);
+    return { start, end };
+  }
+  if (span === 'week') {
+    const start = weekStart(cursor);
+    const end = addDays(start, 6);
+    end.setHours(23, 59, 59, 999);
+    return { start, end };
+  }
+  const start = weekStart(new Date(cursor.getFullYear(), cursor.getMonth(), 1));
+  const end = addDays(weekStart(new Date(cursor.getFullYear(), cursor.getMonth() + 1, 0)), 6);
+  end.setHours(23, 59, 59, 999);
+  return { start, end };
+}
+
+export function daysInView(span: CalendarSpan, cursor: Date): Date[] {
+  if (span === 'day') return [startOfDay(cursor)];
+  const { start, end } = visibleRange(span === 'month' ? 'month' : 'week', cursor);
+  const days: Date[] = [];
+  for (let day = startOfDay(start); day.getTime() <= end.getTime(); day = addDays(day, 1)) days.push(day);
+  return days;
+}
+
+export function shiftCursor(span: CalendarSpan, cursor: Date, direction: number): Date {
+  const next = new Date(cursor);
+  if (span === 'month') next.setMonth(next.getMonth() + direction);
+  else next.setDate(next.getDate() + direction * (span === 'week' ? 7 : 1));
+  return next;
+}
+
+export function gridHours(events: { start: string; end: string }[]): { start: number; end: number } {
+  let start = GRID_START_HOUR;
+  let end = GRID_END_HOUR;
+  for (const event of events) {
+    const startDate = new Date(event.start);
+    const endDate = new Date(event.end);
+    if (Number.isNaN(startDate.getTime())) continue;
+    const startHour = startDate.getHours();
+    const endHour = Number.isNaN(endDate.getTime())
+      ? startHour + 1
+      : endDate.getMinutes() > 0 ? endDate.getHours() + 1 : Math.max(endDate.getHours(), startHour + 1);
+    start = Math.min(start, startHour);
+    end = Math.max(end, Math.min(24, endHour));
+  }
+  if (end <= start) end = start + 1;
+  return { start, end };
+}
+
+export function positionOverlaps<T extends { start: string; end: string }>(events: T[]): { event: T; column: number; columnCount: number }[] {
+  const items = events.map(event => {
+    const start = Date.parse(event.start);
+    const end = Date.parse(event.end);
+    return { event, start, end: Number.isFinite(end) && end > start ? end : start + 30 * 60 * 1000 };
+  }).filter(item => Number.isFinite(item.start)).sort((a, b) => a.start - b.start || a.end - b.end);
+
+  const groups: typeof items[] = [];
+  let group: typeof items = [];
+  let groupEnd = -Infinity;
+  for (const item of items) {
+    if (group.length && item.start >= groupEnd) {
+      groups.push(group);
+      group = [];
+      groupEnd = -Infinity;
+    }
+    group.push(item);
+    groupEnd = Math.max(groupEnd, item.end);
+  }
+  if (group.length) groups.push(group);
+
+  const placed: { event: T; column: number; columnCount: number }[] = [];
+  for (const cluster of groups) {
+    const columnEnds: number[] = [];
+    const assigned: { event: T; column: number }[] = [];
+    for (const item of cluster) {
+      let column = columnEnds.findIndex(end => end <= item.start);
+      if (column < 0) {
+        column = columnEnds.length;
+        columnEnds.push(item.end);
+      } else columnEnds[column] = item.end;
+      assigned.push({ event: item.event, column });
+    }
+    for (const item of assigned) placed.push({ ...item, columnCount: columnEnds.length });
+  }
+  return placed;
+}
+
+export function bookingToEvent(booking: BookingSource): GridEvent {
+  const lead = !!(booking.isLead || booking.leadAppointmentId);
+  const staff = booking.coachName && booking.coachName !== '—' ? booking.coachName : '';
+  return {
+    id: booking.leadAppointmentId || booking.id,
+    title: booking.kidName || 'Contact',
+    calendarId: booking.calendarId || (lead ? 'leads' : MEMBER_CALENDAR_ID),
+    calendarName: booking.calendarName || (lead ? 'Lead calendar' : 'Member sessions'),
+    staff,
+    start: booking.scheduledStart,
+    end: booking.scheduledEnd || booking.scheduledStart,
+    status: booking.status,
+    phone: booking.contactPhone ?? null,
+    email: booking.contactEmail ?? null,
+    attending: booking.attending ?? null,
+    conversationHref: booking.conversationHref ?? null,
+    contactHref: booking.contactHref ?? null,
+    leadAppointmentId: booking.leadAppointmentId ?? null,
+    bookingId: booking.id,
+  };
+}
+
+export function appointmentToEvent(appointment: AppointmentSource, roleBase: string): GridEvent {
+  const contact = leadContact({
+    parent: appointment.parent,
+    athlete: appointment.athlete,
+    threadId: appointment.thread_id,
+    roleBase,
+  });
+  return {
+    id: appointment.id,
+    title: contact.title,
+    calendarId: appointment.calendar_id || 'leads',
+    calendarName: appointment.calendar_name || 'Lead calendar',
+    staff: appointment.host || '',
+    start: appointment.starts_at,
+    end: appointment.ends_at || appointment.starts_at,
+    status: appointment.status,
+    phone: contact.phone,
+    email: contact.email,
+    attending: contact.attending,
+    conversationHref: contact.conversationHref,
+    contactHref: contact.contactHref,
+    leadAppointmentId: appointment.id,
+    bookingId: null,
+  };
+}
+
+export function mergeStaff(hosts: StaffChoice[], locationStaff: StaffChoice[]): StaffChoice[] {
+  const byName = new Map<string, StaffChoice>();
+  for (const person of hosts) {
+    const key = person.name.trim().toLowerCase();
+    if (person.id && key) byName.set(key, person);
+  }
+  for (const person of locationStaff) {
+    const key = person.name.trim().toLowerCase();
+    if (person.id && key) byName.set(key, person);
+  }
+  return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export function eventMatches(event: GridEvent, calendarIds: string[], staffName: string): boolean {
+  if (calendarIds.length > 0 && !calendarIds.includes(event.calendarId)) return false;
+  if (staffName && staffName !== 'all' && event.staff !== staffName) return false;
+  return true;
+}
+
+export function statusMatches(status: string, filter: string): boolean {
+  if (!filter || filter === 'all') return true;
+  if (filter === 'showed') return status === 'completed';
+  return status === filter;
+}
+
+export function inUpcomingList(list: UpcomingList, status: string, when: string, now = new Date()): boolean {
+  const time = new Date(when).getTime();
+  if (list === 'cancelled') return status === 'cancelled' || status === 'no_show';
+  if (status === 'cancelled' || status === 'no_show') return false;
+  if (list === 'needs-outcome') return time < now.getTime() && (status === 'confirmed' || status === 'pending');
+  return Number.isFinite(time);
+}

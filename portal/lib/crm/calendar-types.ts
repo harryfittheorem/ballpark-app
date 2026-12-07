@@ -21,6 +21,14 @@ export type CalendarSnapshot = {
   manage: boolean; timezone: string;
   viewer_id?: string;
 };
+/** UI labels only. Stored kind values stay Assessment, Reassessment, and Custom. */
+export function calendarKindLabel(kind: string): string {
+  if (kind === 'Assessment') return 'Appointment';
+  if (kind === 'Reassessment') return 'Follow-up';
+  if (kind === 'Custom') return 'Custom';
+  return kind;
+}
+
 export type PublicCalendar = Pick<LeadCalendar, 'name' | 'description' | 'kind' | 'timezone' | 'duration' | 'active'> & {
   location: string; slots: { starts_at: string; ends_at: string }[];
   preset?: string;

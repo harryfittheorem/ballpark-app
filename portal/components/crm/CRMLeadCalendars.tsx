@@ -6,7 +6,7 @@ import { Switch } from "@/components/ui/Switch";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { CalendarDays, ExternalLink, Link2, MoreHorizontal, Plus, Search, Settings2, Users, UserRound } from "lucide-react";
-import type { CalendarAppointment, CalendarSnapshot, LeadCalendar } from "../../lib/crm/calendar-types";
+import { calendarKindLabel, type CalendarAppointment, type CalendarSnapshot, type LeadCalendar } from "../../lib/crm/calendar-types";
 import type { FacilityLabels } from "../../lib/labels";
 import "./crm-lead-calendars.css";
 import CRMAppointmentReschedule from "./CRMAppointmentReschedule";
@@ -205,7 +205,6 @@ export default function CRMLeadCalendars({ locationId, onOpenThread, live = fals
   const staffWord = labels?.staff ?? "Staff";
   const staffLower = staffWord.toLowerCase();
   const oneStaff = staffLower === "staff" ? "One staff member" : `One ${staffLower}`;
-  const roomsWord = (labels?.rooms ?? "rooms").toLowerCase();
   const cardClass = "crm-card";
   const tagClass = (off = false) => `clc-tag${off ? " off" : ""}`;
   const clearFilters = () => { setQuery(""); setKindFilter("All types"); setModeFilter("All calendars"); };
@@ -228,7 +227,7 @@ export default function CRMLeadCalendars({ locationId, onOpenThread, live = fals
               <a className="ui-btn ui-btn--ghost ui-btn--sm" href={memberBookingPath} target="_blank" rel="noopener noreferrer">Open</a>
             </div>
           ) : <p className="ui-helper">No public member link is configured for this account.</p>}
-          <p className="ui-helper">Scheduling settings — capacity, {roomsWord}, and dated limits — stay on the Calendar tab.</p>
+          <p className="ui-helper">Capacity, resources, and camps are in Settings.</p>
         </section>
         {snapshot?.manage && <EvaluationServiceSettings locationId={locationId} embedded />}
       </div>
@@ -294,7 +293,7 @@ export default function CRMLeadCalendars({ locationId, onOpenThread, live = fals
               <tbody>{visible.map(record => {
                 const people = record.hosts.map(id => snapshot?.hosts.find(host => host.id === id)?.name ?? id);
                 return <tr key={record.id}>
-                  <td><div className="clc-name"><span><b>{record.name}</b><small>{record.kind}</small></span></div></td>
+                  <td><div className="clc-name"><span><b>{record.name}</b><small>{calendarKindLabel(record.kind)}</small></span></div></td>
                   <td><span className="ui-badge ui-badge--pill ui-badge--accent">{record.mode === "Shared pool" ? <><Users size={13} /> Shared pool</> : <><UserRound size={13} /> Personal</>}</span></td>
                   <td><div className="clc-person">{record.mode === "Shared pool" ? <span>{people.length} available</span> : <><span className="clc-avatar" title={people[0] ?? ""}>{initials(people[0] ?? "?")}</span><span>{people[0] ?? "—"}</span></>}</div></td>
                   <td><Switch checked={record.active} disabled={!snapshot?.manage || busy} aria-label={`${record.active ? "Deactivate" : "Activate"} ${record.name}`} onCheckedChange={checked => void toggleActive(record, checked)} /></td>
@@ -308,7 +307,7 @@ export default function CRMLeadCalendars({ locationId, onOpenThread, live = fals
       </section>
     </> : screen === "directory" ? <>
       <div className="clc-head">
-        <div><div className="crm-eyebrow">LEAD SCHEDULING · CALENDARS</div><h1>Lead calendars</h1><p>One clear workspace for assessments, coaches, availability, and upcoming visits.</p></div>
+        <div><div className="crm-eyebrow">CALENDARS</div><h1>Calendars</h1><p>One workspace for calendars, staff, availability, and upcoming appointments.</p></div>
         <div className="clc-actions">
           <button className={toneClass(false, "ghost")} onClick={() => void load()} disabled={loading}>Refresh</button>
           {snapshot?.manage && <button className={toneClass(false, "primary")} onClick={beginCreate}><Plus size={15} /> New calendar</button>}
@@ -320,15 +319,14 @@ export default function CRMLeadCalendars({ locationId, onOpenThread, live = fals
         <button className={toneClass(false, "ghost")} onClick={() => { if (window.confirm("Discard the saved draft in this tab? Published calendars will not change.")) removeSavedDraft(); }}>Discard saved draft</button>
       </div>}
       <section className="crm-card clc-summary">
-        <div className="clc-summary-lead"><span className="clc-summary-mark"><CalendarDays size={17} /></span><span><b>Appointments built for your front desk</b><small>Personal books one coach; a shared pool assigns one available host.</small></span></div>
+        <div className="clc-summary-lead"><span className="clc-summary-mark"><CalendarDays size={17} /></span><span><b>Appointments for your front desk</b><small>Personal books one staff member; a shared pool assigns one available staff member.</small></span></div>
         <div className="clc-stat"><strong>{calendars.filter(item => item.active).length}</strong><span>active calendars</span></div>
-        <div className="clc-stat"><strong>{calendars.filter(item => item.kind === "Assessment").length}</strong><span>assessments</span></div>
-        <div className="clc-stat"><strong>{calendars.filter(item => item.kind === "Reassessment").length}</strong><span>reassessments</span></div>
+        <div className="clc-stat"><strong>{calendars.length}</strong><span>calendars</span></div>
       </section>
       {snapshot?.manage && <EvaluationServiceSettings locationId={locationId} />}
       <div className="clc-toolbar">
         <label className="clc-search"><Search size={15} /><input className="clc-field" placeholder="Search calendars or hosts" aria-label="Search calendars" value={query} onChange={event => setQuery(event.target.value)} /></label>
-        <select className="clc-field" aria-label="Filter appointment type" value={kindFilter} onChange={event => setKindFilter(event.target.value)}><option>All types</option><option>Assessment</option><option>Reassessment</option><option>Custom</option></select>
+        <select className="clc-field" aria-label="Filter appointment type" value={kindFilter} onChange={event => setKindFilter(event.target.value)}><option value="All types">All types</option><option value="Assessment">{calendarKindLabel("Assessment")}</option><option value="Reassessment">{calendarKindLabel("Reassessment")}</option><option value="Custom">{calendarKindLabel("Custom")}</option></select>
         <select className="clc-field" aria-label="Filter calendar mode" value={modeFilter} onChange={event => setModeFilter(event.target.value)}><option>All calendars</option><option>Personal</option><option>Shared pool</option></select>
       </div>
       <section className={cardClass}>
@@ -337,8 +335,8 @@ export default function CRMLeadCalendars({ locationId, onOpenThread, live = fals
             const people = record.hosts.map(id => snapshot?.hosts.find(host => host.id === id)?.name ?? id);
             const serviceName = snapshot?.services.find(service => service.id === record.service_id)?.name ?? record.service_id;
             return <tr key={record.id}>
-              <td><div className="clc-name"><span className="clc-icon"><CalendarDays size={16} /></span><span><b>{record.name}</b><small>{record.kind} · {record.cage}</small></span></div></td>
-              <td><span className={tagClass()}>{record.kind}</span></td>
+              <td><div className="clc-name"><span className="clc-icon"><CalendarDays size={16} /></span><span><b>{record.name}</b><small>{calendarKindLabel(record.kind)}</small></span></div></td>
+              <td><span className={tagClass()}>{calendarKindLabel(record.kind)}</span></td>
               <td><span className={tagClass()}>{record.mode === "Shared pool" ? <Users size={13} /> : <UserRound size={13} />}{record.mode}</span></td>
               <td><div className="clc-person"><span className="clc-avatar" title={people.join(", ")}>{people.length > 1 ? people.length : initials(people[0] ?? "?")}</span><span>{record.mode === "Shared pool" ? `${people.length} available` : people[0] ?? "—"}</span></div></td>
               <td>{serviceName}<small className="clc-subline">{record.duration} min</small></td>
@@ -411,7 +409,7 @@ function AppointmentRow({ appointment, timezone, manageable, busy, onThread, onA
   const outcomeReady = new Date(appointment.starts_at).getTime() <= Date.now();
   const badge = embedded ? `ui-badge ui-badge--pill ${pending ? "ui-badge--accent" : "ui-badge--neutral"}` : `clc-tag ${pending ? "" : "off"}`;
   return <article className="clc-appointment">
-    <div><strong>{appointment.parent || "Lead"} · {appointment.athlete || "Athlete"}</strong><small>{appointment.calendar_name} · {dateTime(appointment.starts_at, timezone)}</small></div>
+    <div><strong>{appointment.parent || appointment.athlete || "Contact"}</strong><small>{appointment.calendar_name} · {dateTime(appointment.starts_at, timezone)}</small></div>
     <div><strong>{appointment.host || "Host not assigned"}</strong><small><span className={badge}>{appointment.status}</span></small></div>
     <div className="clc-appointment-actions">
       {appointment.thread_id && <button className={toneClass(embedded, "ghost")} onClick={onThread}>Open thread</button>}

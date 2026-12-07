@@ -12,6 +12,8 @@ const { legacyCalendarTarget } = require('../lib/calendar/redirects.ts');
 const { calendarHubEnabled } = require('../lib/calendar/flags.ts');
 const { leadContact, memberContact, bookingOutcomeRoute, attendingLine } = require('../lib/calendar/contact.ts');
 const { labelsForTenant, labelsForPreset } = require('../lib/labels.ts');
+const { calendarKindLabel } = require('../lib/crm/calendar-types.ts');
+const { calendarHue, positionOverlaps, bookingToEvent, inUpcomingList, CALENDAR_HUES } = require('../lib/calendar/grid.ts');
 const { blankCalendar } = require('../lib/crm/calendar-form.ts');
 const { portalDestinations } = require('../components/navigation/portalNavigation.ts');
 
@@ -149,7 +151,7 @@ test('the Calendars tab renders inside the CRM wrapper without a second page she
     useRouter: () => ({ push() {}, refresh() {} }),
     useSearchParams: () => new URLSearchParams(search),
   });
-  const labels = { presetName: 'Standard', staff: 'Staff', room: 'Room', rooms: 'Rooms', consultation: 'Visit', followUpsDue: 'Follow-ups' };
+  const labels = { presetName: 'Sports academy', staff: 'Coach', room: 'Cage', rooms: 'Cages', consultation: 'Evaluation', followUpsDue: 'Re-evaluations due' };
   const props = {
     roleBase: '/owner', tenantId: '10000000-0000-0000-0000-000000000001', labels,
     memberBookingPath: '/book/example', followUpsAllowed: true, initialBookings: [],
@@ -157,8 +159,16 @@ test('the Calendars tab renders inside the CRM wrapper without a second page she
   const mocks = search => ({
     'next/navigation': navigation(search),
     'next/link': { __esModule: true, default: ({ href, children, ...rest }) => React.createElement('a', { href, ...rest }, children) },
-    '@/app/owner/schedule/ScheduleContent': { ScheduleContent: () => React.createElement('div', null, 'Schedule grid') },
-    '@/app/owner/schedule/actions': { getSchedulingOptions: async () => ({ locations: [] }) },
+    '@/app/owner/schedule/actions': {
+      getSchedulingOptions: async () => ({ locations: [], types: [], capacities: [] }),
+      fetchScheduleRange: async () => ({ bookings: [], waitlistByHour: {} }),
+      searchSchedulingAthletes: async () => [],
+    },
+    '@/app/admin/check-in/actions': {
+      fetchCheckInInstructors: async () => [],
+      checkInBookingAction: async () => ({ ok: true }),
+      markNoShowAction: async () => ({ ok: true }),
+    },
     '@/components/crm/CRMLeadCalendars': { __esModule: true, default: () => React.createElement('section', { className: 'clc' }, 'Lead calendars') },
     './UpcomingPanel': { UpcomingPanel: () => React.createElement('div', null, 'Upcoming list') },
   });
@@ -170,7 +180,28 @@ test('the Calendars tab renders inside the CRM wrapper without a second page she
   assert.doesNotMatch(calendars, /crm-nav|crm-top|crm-brand/);
   const schedule = renderToStaticMarkup(React.createElement(load('components/calendar/CalendarHub.tsx', mocks('view=calendar')).CalendarHub, props));
   assert.equal(schedule.includes('clubhouse-crm'), false);
-  assert.match(schedule, /Schedule grid/);
+  assert.match(schedule, /Appointments across your calendars and staff/);
+  assert.match(schedule, /\+ New appointment/);
+  assert.match(schedule, /Day/);
+  assert.match(schedule, /Week/);
+  assert.match(schedule, /Month/);
+  assert.match(schedule, /All staff/);
+  assert.match(schedule, /All calendars/);
+  assert.doesNotMatch(schedule, /Sports academy|Cage|Unassigned|Camps & clinics|By Coach|By Cage|Evaluation|Schedule grid/);
+  const upcomingSource = fs.readFileSync(path.join(root, 'components/calendar/UpcomingPanel.tsx'), 'utf8');
+  const hubSource = fs.readFileSync(path.join(root, 'components/calendar/CalendarHub.tsx'), 'utf8');
+  assert.doesNotMatch(hubSource, /ScheduleContent/);
+  assert.doesNotMatch(upcomingSource, /evals-due|Offer a time|kidName/);
+  const upcoming = renderToStaticMarkup(React.createElement(load('components/calendar/UpcomingPanel.tsx', mocks('')).UpcomingPanel, {
+    locationId: L, list: 'today', status: 'all', events: [], calendars: [], staff: [], snapshot: null,
+    onList() {}, onSaved() {}, onSnapshot() {},
+  }));
+  assert.match(upcoming, /Today/);
+  assert.match(upcoming, /Next 7 days/);
+  assert.match(upcoming, /Needs outcome/);
+  assert.match(upcoming, /Cancelled/);
+  assert.match(upcoming, /Staff/);
+  assert.doesNotMatch(upcoming, /evals-due|Re-evaluation|Athlete|Cage/);
   const source = fs.readFileSync(path.join(root, 'components/calendar/CalendarHub.tsx'), 'utf8');
   const crm = fs.readFileSync(path.join(root, 'components/crm/crm.css'), 'utf8');
   const experience = fs.readFileSync(path.join(root, 'components/crm/experience.css'), 'utf8');
@@ -189,5 +220,34 @@ test('label presets stay neutral unless the tenant is Infinite Hitting', () => {
   assert.equal(labelsForTenant({ slug: 'north-gym', name: 'North Gym' }).preset, 'standard');
   assert.equal(labelsForTenant(null).staff, 'Staff');
   assert.deepEqual([labelsForPreset('standard').room, labelsForPreset('sports-academy').staff, labelsForPreset('gym').consultation], ['Room', 'Coach', 'Intro session']);
+  assert.equal(labelsForPreset('generic').staff, 'Staff');
+  assert.equal(labelsForPreset('generic').appointment, 'Appointment');
+  assert.equal(labelsForPreset('generic').consultation, 'Appointment');
+  assert.equal(labelsForPreset('sports-academy').room, 'Cage');
+  assert.equal(calendarKindLabel('Assessment'), 'Appointment');
+  assert.equal(calendarKindLabel('Reassessment'), 'Follow-up');
   assert.equal(blankCalendar('America/Chicago').active, false);
+});
+
+test('calendar events share a stable color and overlapping appointments sit side by side', () => {
+  assert.equal(calendarHue('members'), calendarHue('members'));
+  assert.ok(CALENDAR_HUES.includes(calendarHue('members')));
+  const start = '2026-12-07T15:00:00.000Z';
+  const placed = positionOverlaps([
+    { id: 'a', start, end: '2026-12-07T16:00:00.000Z' },
+    { id: 'b', start: '2026-12-07T15:30:00.000Z', end: '2026-12-07T16:30:00.000Z' },
+  ]);
+  assert.equal(placed.length, 2);
+  assert.equal(placed[0].columnCount, 2);
+  assert.notEqual(placed[0].column, placed[1].column);
+  const event = bookingToEvent({
+    id: 'booking-1', kidName: 'Sam Lee', coachName: 'Alex', scheduledStart: start, scheduledEnd: start,
+    status: 'confirmed', cage: 'Cage 2', isCampBooking: true, sessionType: 'Camp roster',
+  });
+  assert.equal(event.title, 'Sam Lee');
+  assert.equal(event.calendarName, 'Member sessions');
+  assert.equal('cage' in event, false);
+  assert.equal(inUpcomingList('cancelled', 'no_show', start), true);
+  assert.equal(inUpcomingList('today', 'cancelled', start), false);
+  assert.equal(inUpcomingList('needs-outcome', 'confirmed', '2020-01-01T15:00:00.000Z', new Date('2026-12-07T12:00:00.000Z')), true);
 });

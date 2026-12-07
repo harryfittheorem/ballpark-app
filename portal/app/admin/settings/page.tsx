@@ -163,6 +163,14 @@ export default async function AdminSettingsPage({
         </Card>
       )}
       <Card padding="lg" accent>
+        <CardHeader title="Scheduling" subtitle="Cage setup, capacity, and camps stay available from Settings." />
+        <nav aria-label="Scheduling tools" className="mt-4 flex flex-wrap gap-4">
+          <a className="text-gold" href="/admin/settings/cages">Cages</a>
+          <a className="text-gold" href="/admin/settings/capacity">Capacity</a>
+          <a className="text-gold" href="/admin/schedule/camps">Camps & clinics</a>
+        </nav>
+      </Card>
+      <Card padding="lg" accent>
         <CardHeader title="Ad account" />
         <div className="mt-4">
           <LocationAdAccountPanel />

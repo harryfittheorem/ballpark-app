@@ -581,6 +581,21 @@ export function SettingsContent() {
       <div style={{ padding: '28px 32px' }}>
         <OCard>
           <div style={{ padding: '4px 4px 8px' }}>
+            <div style={{ fontSize: 14, fontWeight: 700, fontFamily: fonts.display, color: brand.text, letterSpacing: 0.5, textTransform: 'uppercase', marginBottom: 4 }}>
+              Scheduling
+            </div>
+            <p style={{ fontSize: 12, color: brand.textMuted, marginBottom: 12 }}>
+              Cage setup, capacity, and camps stay available here.
+            </p>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16 }}>
+              <a href="/owner/settings/cages" style={{ color: brand.goldDeep }}>Cages</a>
+              <a href="/owner/settings/capacity" style={{ color: brand.goldDeep }}>Capacity</a>
+              <a href="/owner/schedule/camps" style={{ color: brand.goldDeep }}>Camps & clinics</a>
+            </div>
+          </div>
+        </OCard>
+        <OCard style={{ marginTop: 24 }}>
+          <div style={{ padding: '4px 4px 8px' }}>
             <div
               style={{
                 fontSize: 14,
