@@ -24,6 +24,23 @@ const fmt = (value: string) => {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? "Date unavailable" : new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(date);
 };
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const ACTIVITY_LABELS: Record<string, string> = {
+  contact_create: "Contact created",
+  profile_save: "Profile updated",
+  conversation_start: "Conversation started",
+  recipient_review: "Destination verified",
+};
+const formatSummary = (summary: string, type: string) => {
+  const raw = (summary || type || "Activity").trim();
+  if (ACTIVITY_LABELS[raw]) return ACTIVITY_LABELS[raw];
+  return /^[a-z]+_[a-z_]+$/.test(raw) ? raw.replace(/_/g, " ").replace(/^\w/, c => c.toUpperCase()) : raw;
+};
+const formatActor = (item: ActivityItem) => {
+  if (item.actor_label) return item.actor_label;
+  if (!item.actor || item.actor === "unknown") return "";
+  return UUID_RE.test(item.actor) ? "Staff" : item.actor;
+};
 
 export default function CRMContactWorkspace({ locationId, actorId = "staff", preview, contactId, threadId, locationTimezone, refreshToken, onOpenThread, onOpenContact, onClose, onProfileSaved }: Props) {
   const defaultTimezone = locationTimezone || "America/Chicago";
@@ -227,8 +244,19 @@ export default function CRMContactWorkspace({ locationId, actorId = "staff", pre
     {error && <div className="cw-alert" role="alert"><span>{error}</span><button type="button" onClick={() => void load(!!draft)}>Retry</button></div>}
     {loading && workspace && <p className="cw-subtle" role="status">Refreshing contact details…</p>}
     {workspace && draft && <>
-      <header className="cw-head"><div><span className="cw-kicker">CONTACT DESTINATIONS</span><h2>{workspace.contact.name || "Contact record"}</h2><p>Email and phone are CRM contact destinations, not login or billing details.</p></div>
-        {onClose && <button type="button" className="cw-quiet" onClick={onClose}>Close</button>}</header>
+      <header className="cw-head">
+        <div>
+          <span className="cw-kicker">CONTACT</span>
+          <h2>{workspace.contact.name || "Contact record"}</h2>
+        </div>
+        <div className="cw-head-actions">
+          {workspace.threads.length === 1 && <button type="button" className="cw-primary-btn" onClick={() => onOpenThread?.(workspace.threads[0].id)}><MessageCircle size={14}/> Open conversation</button>}
+          {!workspace.threads.length && <button type="button" className="cw-primary-btn" disabled={saving} onClick={() => void startConversation()}><MessageCircle size={14}/> Start conversation</button>}
+          {workspace.threads.length > 1 && <select className="cw-thread-select" aria-label="Open a conversation" defaultValue="" onChange={e => { if (e.target.value) onOpenThread?.(e.target.value); }}><option value="">Open conversation ({workspace.threads.length})…</option>{workspace.threads.map(t => <option key={t.id} value={t.id}>{t.athlete || "Contact only"} · {t.stage}</option>)}</select>}
+          {onOpenContact && <button type="button" className="cw-quiet" onClick={() => onOpenContact(workspace.contact.id)}><ArrowUpRight size={14}/> Contacts</button>}
+          {onClose && <button type="button" className="cw-quiet" onClick={onClose}>Close</button>}
+        </div>
+      </header>
       <form onSubmit={e => { e.preventDefault(); void save(); }}>
         {workspace.threads.length > 1 && <p className="cw-subtle">This exact contact has {workspace.threads.length} linked conversations. Saved CRM destinations apply to all of them; each conversation keeps its original communication history.</p>}
         {workspace.destination_sync_required && <p className="cw-destination-note">An older display profile differs from the conversation destinations. Review and save these CRM destinations before sending; this is not a login or billing update.</p>}
@@ -251,13 +279,7 @@ export default function CRMContactWorkspace({ locationId, actorId = "staff", pre
         </div>}
         <div className="cw-actions"><span>Profile edits never change consent, billing or identity links.</span><button type="submit" disabled={saving || conflict || !profileChanged || !draft.name.trim() || !draft.timezone.trim() || (destinationChanged && !acknowledge)}><Save size={14}/>{saving ? "Saving…" : "Save profile"}</button></div>
       </form>
-      <CRMCustomFields key={`custom-contact:${locationId}:${preview}:${workspace.contact.id}`} locationId={locationId} preview={preview} scope="contact" subjectId={workspace.contact.id} title="Contact custom fields" />
-      <div className="cw-thread-box"><div><span className="cw-kicker">CONVERSATIONS</span><p>{workspace.threads.length ? `${workspace.threads.length} exact linked conversation${workspace.threads.length === 1 ? "" : "s"}` : "No conversation is linked yet."}</p></div>
-        {workspace.threads.length > 1 && <label>Open a conversation<select defaultValue="" onChange={e => { if (e.target.value) onOpenThread?.(e.target.value); }}><option value="">Choose thread…</option>{workspace.threads.map(t => <option key={t.id} value={t.id}>{t.athlete || "Contact only"} · {t.stage} · {t.preview || "No recorded messages"} · Ref {t.id.slice(-8)}</option>)}</select></label>}
-        {workspace.threads.length === 1 && <button type="button" className="cw-quiet" onClick={() => onOpenThread?.(workspace.threads[0].id)}><MessageCircle size={14}/> Open conversation · {workspace.threads[0].athlete || "No athlete linked"}</button>}
-        {!workspace.threads.length && <button type="button" className="cw-quiet" disabled={saving} onClick={() => void startConversation()}><MessageCircle size={14}/> Start conversation</button>}
-        {onOpenContact && <button type="button" className="cw-quiet" onClick={() => onOpenContact(workspace.contact.id)}><ArrowUpRight size={14}/> Open exact contact in Contacts</button>}
-      </div>
+      <CRMCustomFields key={`custom-contact:${locationId}:${preview}:${workspace.contact.id}`} locationId={locationId} preview={preview} scope="contact" subjectId={workspace.contact.id} title="Custom fields" />
       {workspace.recipient_review_required && <section className="cw-recipient-review" aria-label="Destination permission review">
         <span className="cw-kicker">DESTINATION CHANGED · REVIEW REQUIRED</span>
         <strong>Pending sends are held or cancelled for review.</strong>
@@ -269,15 +291,21 @@ export default function CRMContactWorkspace({ locationId, actorId = "staff", pre
         </div>}
         {!workspace.can_review_recipient && <p>Ask a location manager to verify permission for the corrected destination. This action does not change consent, STOP status or guardian verification.</p>}
       </section>}
-      <section className="cw-activity"><div className="cw-activity-head"><div><span className="cw-kicker">ACTIVITY</span><h3>Recorded history</h3></div><Clock3 size={17}/></div>
-        <div className="cw-filters"><select aria-label="Filter activity type" value={filter.type} onChange={e => { setFilter({ ...filter, type: e.target.value }); setMoreItems([]); }}><option value="">All activity</option>{["profile", "note", "tag", "task", "opportunity", "booking", "communication", "conversation"].map(type => <option key={type} value={type}>{type}</option>)}</select>
-          <input aria-label="Activity from date" type="date" value={filter.date_from} onChange={e => { setFilter({ ...filter, date_from: e.target.value }); setMoreItems([]); }}/>
-          <input aria-label="Activity through date" type="date" value={filter.date_to} onChange={e => { setFilter({ ...filter, date_to: e.target.value }); setMoreItems([]); }}/>
-          <select aria-label="Filter activity actor" value={filter.actor} onChange={e => { setFilter({ ...filter, actor: e.target.value }); setMoreItems([]); }}><option value="">All actors</option><option value="unknown">Unknown actor</option>{actors.filter(actor => actor !== "unknown").map(actor => <option key={actor} value={actor}>{items.find(item => item.actor === actor)?.actor_label || actor}</option>)}</select>
+      <section className="cw-activity">
+        <div className="cw-activity-head">
+          <div className="cw-activity-title"><Clock3 size={14}/><h3>Activity</h3></div>
+          <select className="cw-type-filter" aria-label="Filter activity type" value={filter.type} onChange={e => { setFilter({ ...filter, type: e.target.value }); setMoreItems([]); }}><option value="">All activity</option>{["profile", "note", "tag", "task", "opportunity", "booking", "communication", "conversation"].map(type => <option key={type} value={type}>{type}</option>)}</select>
         </div>
-        <p className="cw-subtle">Date filters use UTC. Event times use your device timezone. Up to 50 records per page.</p>
-        {items.length ? <ol className="cw-timeline">{items.map(item => <li key={item.id}><span className="cw-dot"/><div><strong>{item.summary || item.type}</strong><p>{item.type} · {item.actor_label || item.actor || "Unknown actor"} · {item.source || "Source unknown"}</p><small>{fmt(item.at)}{item.outcome ? ` · ${item.outcome}` : ""}</small></div></li>)}</ol>
-          : <div className="cw-empty"><strong>No historical evidence recorded</strong><p>This does not mean no contact took place. Only recorded activity is shown.</p></div>}
+        <details className="cw-more-filters">
+          <summary>More filters{filter.date_from || filter.date_to || filter.actor ? " (active)" : ""}</summary>
+          <div className="cw-filters">
+            <input aria-label="Activity from date" type="date" value={filter.date_from} onChange={e => { setFilter({ ...filter, date_from: e.target.value }); setMoreItems([]); }}/>
+            <input aria-label="Activity through date" type="date" value={filter.date_to} onChange={e => { setFilter({ ...filter, date_to: e.target.value }); setMoreItems([]); }}/>
+            <select className="cw-wide" aria-label="Filter activity actor" value={filter.actor} onChange={e => { setFilter({ ...filter, actor: e.target.value }); setMoreItems([]); }}><option value="">All actors</option><option value="unknown">Unknown actor</option>{actors.filter(actor => actor !== "unknown").map(actor => <option key={actor} value={actor}>{items.find(item => item.actor === actor)?.actor_label || (UUID_RE.test(actor) ? "Staff" : actor)}</option>)}</select>
+          </div>
+        </details>
+        {items.length ? <ol className="cw-timeline">{items.map(item => { const actor = formatActor(item); return <li key={item.id}><span className="cw-dot"/><div><strong>{formatSummary(item.summary, item.type)}</strong><small>{fmt(item.at)}{actor ? ` · ${actor}` : ""}</small></div></li>; })}</ol>
+          : <div className="cw-empty"><strong>No activity yet</strong><p>Updates, notes, and messages for this contact will appear here.</p></div>}
         {workspace.activity.next_cursor && <button type="button" className="cw-load-more" disabled={loadingMore} onClick={() => void loadMore()}><RefreshCw size={14}/>{loadingMore ? "Loading…" : "Load earlier activity"}</button>}
       </section>
     </>}

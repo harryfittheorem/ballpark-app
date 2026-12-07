@@ -106,11 +106,11 @@ export default function CRMCustomFields({ locationId, preview, scope, subjectId,
     return <input className="cd-input" disabled={!!saving} aria-label={definition.label} type={inputType} step={inputType === "number" ? "any" : undefined} value={typeof current.value === "string" || typeof current.value === "number" ? current.value : ""} onChange={e=>update(inputType === "number" && e.target.value !== "" ? Number(e.target.value) : e.target.value)} />;
   };
   return <section className="cd-shell cd-panel" aria-label={`${scope} custom fields`}>
-    <header className="cd-head"><div><span className="cd-kicker">{scope.toUpperCase()} DATA</span><h3>{title}</h3><p>These values are CRM-only and do not change authoritative membership or recipient evidence.</p></div></header>
+    <header className="cd-head"><div><h3>{title}</h3>{activeDefinitions.length > 0 && <p>CRM-only values; does not change membership or billing records.</p>}</div></header>
     {error && <div className="cd-alert" role="alert">{error} <button type="button" className="cd-button" onClick={()=>void reload()}>Retry</button></div>}
     {actionError && <div className="cd-alert" role="alert">{actionError}</div>}{notice&&<p className="cd-success" role="status">{notice}</p>}
     {conflict&&<div className="cd-editor"><strong>Concurrent edit detected</strong><p className="cd-muted">Your values remain in the editor. Refresh and compare, then load the latest values or reapply your draft explicitly.</p><div className="cd-row-actions"><button type="button" className="cd-button" onClick={()=>void refreshKeepingDraft()}>Refresh and keep draft</button><button type="button" className="cd-button" onClick={loadLatest}>Load latest values</button>{reapply&&<button type="button" className="cd-button primary" onClick={reapplyDraft}>Reapply my draft</button>}</div></div>}
-    {loading&&!catalog?<><div className="cd-loading"/><div className="cd-loading"/></>:!activeDefinitions.length?<div className="cd-empty">No active {scope} fields are configured for this location.</div>:activeDefinitions.map(definition=>{
+    {loading&&!catalog?<><div className="cd-loading"/><div className="cd-loading"/></>:!activeDefinitions.length?<div className="cd-empty">No {scope} custom fields configured yet.</div>:activeDefinitions.map(definition=>{
       const current = draft[definition.id] ?? { set:false, value:undefined };
       const saved = valuesById.get(definition.id);
       return <div className="cd-field-row" key={definition.id}>

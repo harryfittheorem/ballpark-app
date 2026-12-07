@@ -1,8 +1,12 @@
 .contact-workspace{color:var(--ui-text);font:13px var(--font-body);min-width:0}
 .contact-workspace *{box-sizing:border-box}
-.cw-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;border-bottom:1px solid var(--ui-border);padding:0 0 14px;margin-bottom:14px}
+.cw-head{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;border-bottom:1px solid var(--ui-border);padding:0 0 12px;margin-bottom:12px}
+.cw-head-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.cw-primary-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:34px;border:1px solid var(--ui-accent);border-radius:6px;padding:0 12px;background:var(--ui-accent);color:var(--ui-on-accent);font:700 11px var(--font-body);cursor:pointer;white-space:nowrap}
+.cw-primary-btn:disabled{opacity:.5;cursor:not-allowed}
+.cw-thread-select{width:auto!important;min-height:34px!important;font-size:11px!important}
 .cw-kicker{display:block;color:var(--ui-text-2);font-size:9px;font-weight:800;letter-spacing:1.2px}
-.cw-head h2{font:750 20px/1.2 var(--font-display);margin:5px 0}
+.cw-head h2{font:750 18px/1.2 var(--font-display);margin:3px 0 0}
 .cw-head p,.cw-thread-box p,.cw-conflict p{color:var(--ui-text-2);font-size:11px;line-height:1.5;margin:4px 0}
 .cw-form-grid{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
 .contact-workspace label{display:grid;gap:5px;color:var(--ui-text-2);font-size:10px;font-weight:750;margin:9px 0}
@@ -19,11 +23,22 @@
 .cw-thread-box{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:12px;border:1px solid var(--ui-border);border-radius:8px;background:var(--ui-surface-2);margin-bottom:18px}
 .cw-thread-box>div:first-child{margin-right:auto}
 .cw-thread-box label{min-width:200px;margin:0}
-.cw-activity{border-top:1px solid var(--ui-border);padding-top:14px}
-.cw-activity-head{display:flex;align-items:center;justify-content:space-between;color:var(--ui-text-2)}
-.cw-activity-head h3{font:750 15px var(--font-display);color:var(--ui-text);margin:4px 0 10px}
-.cw-filters{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin:5px 0 12px}
+.cw-activity{border-top:1px solid var(--ui-border);padding-top:14px;margin-top:14px}
+.cw-activity-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}
+.cw-activity-title{display:inline-flex;align-items:center;gap:7px;color:var(--ui-text-2)}
+.cw-activity-head h3{font:700 14px var(--font-display);color:var(--ui-text);margin:0}
+.cw-type-filter{width:auto!important;min-height:30px!important;padding:4px 8px!important;font-size:11px!important}
+.cw-more-filters{margin:0 0 10px}
+.cw-more-filters>summary{color:var(--ui-text-2);font-size:11px;cursor:pointer;user-select:none;padding:2px 0}
+.cw-filters{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin:8px 0 4px}
 .cw-filters :is(select,input){min-width:0!important;font-size:10px!important}
+.contact-workspace .cd-shell{--cd-ink:var(--ui-text);--cd-muted:var(--ui-text-2);--cd-line:var(--ui-border);--cd-paper:var(--ui-surface-1);--cd-accent:var(--ui-accent);color:var(--ui-text)}
+.contact-workspace .cd-panel{background:var(--ui-surface-2);border:1px solid var(--ui-border);border-radius:8px;padding:12px;margin:12px 0;box-shadow:none}
+.contact-workspace .cd-head h3{font-size:13px;margin:0}
+.contact-workspace .cd-empty{padding:10px 12px;font-size:11px;border-color:var(--ui-border);background:transparent;color:var(--ui-text-2)}
+.contact-workspace .cd-field-row{background:var(--ui-surface-1);border-color:var(--ui-border)}
+.contact-workspace .cd-button{background:var(--ui-surface-1);border-color:var(--ui-border);color:var(--ui-text)}
+.contact-workspace .cd-button.primary{background:var(--ui-accent);border-color:var(--ui-accent);color:var(--ui-on-accent)}
 .cw-timeline{list-style:none;margin:0;padding:0 0 0 6px}
 .cw-timeline li{position:relative;display:grid;grid-template-columns:15px 1fr;gap:8px;padding:0 0 14px;border-left:1px solid var(--ui-border);margin-left:5px}
 .cw-timeline li:last-child{border-color:transparent}

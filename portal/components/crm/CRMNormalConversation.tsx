@@ -100,10 +100,13 @@ export default function CRMNormalConversation({locationId,threadId,channel,onCha
       </div>}
     <div className="cx-composer">
       {channel==="email"&&<label>Subject<input value={subject} maxLength={200} disabled={busy} onChange={e=>setSubject(e.target.value)}/></label>}
-      <button type="button" className="cx-link" disabled={busy} onClick={()=>setCustomPreview(v=>!v)}>{customPreview?"Hide custom-data preview":"Insert or preview custom data"}</button>
+      <div className="cx-compose-top">
+        <small>{channel==="email"?"Email message":"Text message"}</small>
+        <button type="button" className="cx-link" disabled={busy} onClick={()=>setCustomPreview(v=>!v)}>{customPreview?"Hide custom-data preview":"Insert or preview custom data"}</button>
+      </div>
       {customPreview?<CRMCustomMerge key={`${locationId}:${threadId}:${channel}`} locationId={locationId} preview={false} threadId={threadId} text={text} onChange={setText}/>:
-        <label>{channel==="email"?"Email message":"Text message"}<textarea disabled={busy} value={text} maxLength={channel==="sms"?1600:4000}
-          onChange={e=>setText(e.target.value)} placeholder="Review the recipient and write a new message…"/></label>}
+        <textarea aria-label={channel==="email"?"Email message":"Text message"} disabled={busy} value={text} maxLength={channel==="sms"?1600:4000}
+          onChange={e=>setText(e.target.value)} placeholder="Review the recipient and write a new message…"/>}
       {/\{\{|\}\}/.test(text+subject)&&<p role="alert">Merge references are preview-only. Unresolved wording cannot be sent.</p>}
       <p className="cx-muted">Each send is a real message with normal provider charges. Consent, STOP, local contact hours and limits are checked again when sending.</p>
       <div className="cx-compose-footer">
