@@ -18,7 +18,7 @@ const model = require("../lib/crm/contacts-model.ts");
 const rules = require("../lib/crm/contact-rules.ts");
 const Contacts = require("../components/crm/CRMContactsExperience.tsx").default;
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-globalThis.window = { confirm: () => false };
+globalThis.window = { confirm: () => false, addEventListener: () => {}, removeEventListener: () => {} };
 const now = Date.parse("2026-11-29T12:00:00Z");
 const member = changes => ({ id: "m1", plan: "Ten lessons", type: "otc", status: "active", remaining: 4, expires_at: null, expiry_known: true, started_at: "2026-11-01T00:00:00Z", subscription: false, ending: false, ...changes });
 const contact = changes => ({

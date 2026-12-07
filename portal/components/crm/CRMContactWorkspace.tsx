@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowUpRight, Clock3, MessageCircle, RefreshCw, Save } from "lucide-react";
 import type { CRMContact } from "@/lib/crm/contacts-model";
 import "./contact-workspace.css";
+import CRMCustomFields from "./CRMCustomFields";
 
 type Thread = { id: string; parent: string; athlete: string; stage: string; phone: string; preview?: string; created_at?: string | null };
 type ActivityItem = { id: string; type: string; at: string; actor: string | null; actor_label?: string | null; source: string; outcome: string; summary: string };
@@ -249,6 +250,7 @@ export default function CRMContactWorkspace({ locationId, actorId = "staff", pre
         </div>}
         <div className="cw-actions"><span>Profile edits never change consent, billing or identity links.</span><button type="submit" disabled={saving || conflict || !profileChanged || !draft.name.trim() || !draft.timezone.trim() || (destinationChanged && !acknowledge)}><Save size={14}/>{saving ? "Saving…" : "Save profile"}</button></div>
       </form>
+      <CRMCustomFields key={`custom-contact:${locationId}:${preview}:${workspace.contact.id}`} locationId={locationId} preview={preview} scope="contact" subjectId={workspace.contact.id} title="Contact custom fields" />
       <div className="cw-thread-box"><div><span className="cw-kicker">CONVERSATIONS</span><p>{workspace.threads.length ? `${workspace.threads.length} exact linked conversation${workspace.threads.length === 1 ? "" : "s"}` : "No conversation is linked yet."}</p></div>
         {workspace.threads.length > 1 && <label>Open a conversation<select defaultValue="" onChange={e => { if (e.target.value) onOpenThread?.(e.target.value); }}><option value="">Choose thread…</option>{workspace.threads.map(t => <option key={t.id} value={t.id}>{t.athlete || "Contact only"} · {t.stage} · {t.preview || "No recorded messages"} · Ref {t.id.slice(-8)}</option>)}</select></label>}
         {workspace.threads.length === 1 && <button type="button" className="cw-quiet" onClick={() => onOpenThread?.(workspace.threads[0].id)}><MessageCircle size={14}/> Open conversation · {workspace.threads[0].athlete || "No athlete linked"}</button>}

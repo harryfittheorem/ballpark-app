@@ -1,25 +1,30 @@
 "use client";
 import { Plus, Trash2, X } from "lucide-react";
 import { CUSTOMER_LABELS, type ContactTag } from "@/lib/crm/contacts-model";
+import type { CustomDefinition } from "@/lib/crm/custom-data";
 import {
   RULE_FIELDS, RULE_OPERATORS, emptyAdvanced, isDateRule, ruleOperators,
   type ContactAdvanced, type ContactRule, type RuleField,
 } from "@/lib/crm/contact-rules";
 
-export default function ContactAdvancedFilters({ value, onChange, tags, options, count, busy, onApply, onSave, onClose }: {
+export default function ContactAdvancedFilters({ value, onChange, tags, options, count, busy, onApply, onSave, onClose, definitions = [] }: {
   value: ContactAdvanced; onChange: (value: ContactAdvanced) => void; tags: ContactTag[];
   options: Partial<Record<RuleField, string[]>>; count: number; busy: boolean;
   onApply: () => void; onSave: () => void; onClose: () => void;
+  definitions?: CustomDefinition[];
 }) {
   const edit = (group: string, id: string, patch: Partial<ContactRule>) => onChange({
     ...value, groups: value.groups.map(g => g.id === group ? { ...g, rules: g.rules.map(r => r.id === id ? { ...r, ...patch } : r) } : g),
   });
   const newRule = (): ContactRule => ({ id: crypto.randomUUID(), field: "status", op: "eq", value: "former" });
   const addGroup = () => onChange({ ...value, groups: [...value.groups, { id: crypto.randomUUID(), join: "OR", rules: [newRule()] }] });
-  const choices = (field: RuleField) => field === "status" ? Object.keys(CUSTOMER_LABELS)
+  const definition = (field: RuleField) => definitions.find(d => `custom:${d.id}` === field && d.scope === "contact");
+  const choices = (field: RuleField) => definition(field)?.type === "boolean" ? ["true", "false"]
+    : ["single_select", "multi_select"].includes(definition(field)?.type || "") ? definition(field)!.options.filter(o => !o.archived).map(o => o.id)
+    : field === "status" ? Object.keys(CUSTOMER_LABELS)
     : field === "permission" ? ["recorded", "not_recorded", "unknown"] : options[field];
   const label = (field: RuleField, choice: string) => field === "status" ? CUSTOMER_LABELS[choice as keyof typeof CUSTOMER_LABELS] || choice
-    : field === "permission" ? ({ recorded: "Recorded", not_recorded: "Not recorded", unknown: "Unknown" })[choice] || choice : choice;
+    : field === "permission" ? ({ recorded: "Recorded", not_recorded: "Not recorded", unknown: "Unknown" })[choice] || choice : definition(field)?.options.find(o => o.id === choice)?.label || choice;
   return <section className="ghc-advanced" aria-label="Advanced contact filters">
     <header><div><h2>Advanced Filters</h2><p>Add conditions to the existing status and everyday filters. Dates use UTC calendar days.</p></div>
       <button className="ghc-btn" aria-label="Close advanced filters" onClick={onClose}><X size={16}/></button></header>
@@ -33,12 +38,14 @@ export default function ContactAdvancedFilters({ value, onChange, tags, options,
           <select aria-label={`Group ${index + 1} condition ${r + 1} field`} value={rule.field} onChange={e => {
             const field = e.target.value as RuleField;
             edit(group.id, rule.id, { field, op: "eq", value: "" });
-          }}>{RULE_FIELDS.map(([field, name]) => <option key={field} value={field}>{name}</option>)}</select>
+          }}>{RULE_FIELDS.map(([field, name]) => <option key={field} value={field}>{name}</option>)}
+            {definitions.filter(d => d.scope === "contact" && !d.archived).map(d => <option key={d.id} value={`custom:${d.id}`}>Custom · {d.label}</option>)}
+            {rule.field.startsWith("custom:") && !definitions.some(d => `custom:${d.id}` === rule.field && !d.archived) && <option value={rule.field}>Unavailable custom field</option>}</select>
           <select aria-label={`Group ${index + 1} condition ${r + 1} comparison`} value={rule.op} onChange={e => edit(group.id, rule.id, { op: e.target.value as ContactRule["op"] })}>
-            {ruleOperators(rule.field).map(op => <option key={op} value={op}>{isDateRule(rule.field) && op === "eq" ? "on date" : RULE_OPERATORS[op]}</option>)}</select>
+            {ruleOperators(rule.field, definition(rule.field)?.type).map(op => <option key={op} value={op}>{isDateRule(rule.field) && op === "eq" ? "on date" : RULE_OPERATORS[op]}</option>)}</select>
           {choices(rule.field) ? <select aria-label={`Group ${index + 1} condition ${r + 1} value`} value={rule.value} onChange={e => edit(group.id, rule.id, { value: e.target.value })}>
             <option value="">Choose value</option>{[...new Set([...choices(rule.field)!, ...(rule.value ? [rule.value] : [])])].map(choice => <option key={choice} value={choice}>{label(rule.field, choice)}</option>)}</select>
-            : <input aria-label={`Group ${index + 1} condition ${r + 1} value`} type={isDateRule(rule.field) ? "date" : rule.field === "remaining" ? "number" : "text"}
+            : <input aria-label={`Group ${index + 1} condition ${r + 1} value`} type={isDateRule(rule.field) || definition(rule.field)?.type === "date" ? "date" : rule.field === "remaining" || definition(rule.field)?.type === "number" ? "number" : "text"}
               min={rule.field === "remaining" ? 0 : undefined} maxLength={200} value={rule.value} onChange={e => edit(group.id, rule.id, { value: e.target.value })}/>}
           <button className="ghc-btn" aria-label={`Remove group ${index + 1} condition ${r + 1}`} onClick={() => onChange({
             ...value, groups: value.groups.map(g => g.id === group.id ? { ...g, rules: g.rules.filter(item => item.id !== rule.id) } : g).filter(g => g.rules.length),
