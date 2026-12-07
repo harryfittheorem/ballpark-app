@@ -17,6 +17,7 @@ type Pilot = { configured: boolean; active: boolean; paused: boolean; operator_i
 type Props = {
   state: CRMState; actorId: string; selectedId: string; canManage: boolean; preview: boolean; busy: boolean;
   active?: boolean; navigationTarget?: { threadId: string; token: number };
+  grantedLocations?: { id: string; name: string }[];
   smsDraft: string; noteDraft: string; onDraft: (kind: "sms" | "note", text: string) => void;
   onSelect: (id: string) => void; onCommand: (kind: string, options?: Partial<CRMCommand>) => Promise<boolean>;
   onRefresh: () => Promise<void>; onSettings: (tab?: "channels" | "email" | "test") => void; onTools: () => void; onContacts: () => void; onCalendars?: () => void;
@@ -51,7 +52,7 @@ export default function CRMInboxExperience(props: Props) {
   const [notice, setNotice] = useState("");
   const [contactWorkspaceOpen, setContactWorkspaceOpen] = useState(false);
   const [rightTab, setRightTab] = useState<"contact" | "appointments" | "activity">("contact");
-  const [calendars, setCalendars] = useState<LeadCalendar[]>([]);
+  const [calendars, setCalendars] = useState<(LeadCalendar & { locationName?: string })[]>([]);
   const [calendarsLoading, setCalendarsLoading] = useState(false);
   const [selectedCalSlug, setSelectedCalSlug] = useState("");
   const [bookingDate, setBookingDate] = useState(() => new Date().toISOString().slice(0, 10));
@@ -102,18 +103,38 @@ export default function CRMInboxExperience(props: Props) {
     if (props.active === false || rightTab !== "appointments") return;
     let active = true;
     setCalendarsLoading(true);
-    void fetch(`/api/crm/calendars?${query}`, { credentials: "include", cache: "no-store" })
-      .then(r => r.ok ? r.json() : null)
-      .then(r => {
+    const scopes = [
+      { id: location.id, name: location.name },
+      ...(props.grantedLocations || []).filter(l => l.id !== location.id),
+    ];
+    void Promise.all(scopes.map(async scope => {
+      const q = `location_id=${encodeURIComponent(scope.id)}${preview ? "&preview=1" : ""}`;
+      try {
+        const r = await fetch(`/api/crm/calendars?${q}`, { credentials: "include", cache: "no-store" });
+        if (!r.ok) return [] as (LeadCalendar & { locationName?: string })[];
+        const data = await r.json();
+        return ((data?.snapshot?.calendars || []) as LeadCalendar[])
+          .filter(c => c.active)
+          .map(c => ({ ...c, locationName: scope.id === location.id ? undefined : scope.name }));
+      } catch {
+        return [] as (LeadCalendar & { locationName?: string })[];
+      }
+    }))
+      .then(groups => {
         if (!active) return;
-        const list = (r?.snapshot?.calendars || []).filter((c: LeadCalendar) => c.active);
+        const seen = new Set<string>();
+        const list = groups.flat().filter(c => {
+          if (seen.has(c.id)) return false;
+          seen.add(c.id);
+          return true;
+        });
         setCalendars(list);
-        setSelectedCalSlug(prev => (prev && list.some((c: LeadCalendar) => c.slug === prev) ? prev : list[0]?.slug || ""));
+        setSelectedCalSlug(prev => (prev && list.some(c => c.slug === prev) ? prev : list[0]?.slug || ""));
       })
       .catch(() => { if (active) setCalendars([]); })
       .finally(() => { if (active) setCalendarsLoading(false); });
     return () => { active = false; };
-  }, [props.active, rightTab, query]);
+  }, [props.active, rightTab, location.id, location.name, preview, props.grantedLocations]);
   useEffect(() => {
     if (props.active === false || rightTab !== "appointments" || !selectedCalSlug || !bookingDate) {
       setCalSlots([]); setCalSlotsError(""); return;
@@ -334,7 +355,7 @@ export default function CRMInboxExperience(props: Props) {
             <small>Book on a lead calendar</small>
             {calendarsLoading ? <p>Loading calendars…</p> : calendars.length ? <>
               <select aria-label="Select calendar" value={selectedCalSlug} onChange={e => setSelectedCalSlug(e.target.value)}>
-                {calendars.map(cal => <option key={cal.id} value={cal.slug}>{cal.name} ({cal.duration} min)</option>)}
+                {calendars.map(cal => <option key={cal.id} value={cal.slug}>{cal.name}{cal.locationName ? ` · ${cal.locationName}` : ""} ({cal.duration} min)</option>)}
               </select>
               <input className="cx-date-input" type="date" aria-label="Appointment date" value={bookingDate} onChange={e => setBookingDate(e.target.value)} />
               {calSlotsLoading ? <p>Checking open times…</p> : calSlotsError ? <p className="cx-muted">{calSlotsError}</p> : calSlots.length ? <div className="cx-slot-pills">

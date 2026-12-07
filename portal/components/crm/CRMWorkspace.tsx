@@ -463,6 +463,7 @@ export default function CRMWorkspace({ preview = false, portal = false, interfac
       </>}
 
       {modern && state && <div hidden={view !== "inbox"} aria-hidden={view !== "inbox"}><CRMInboxExperience key={`${actorId}:${preview}:${locationId}`} state={state} actorId={actorId}
+        grantedLocations={locations}
         selectedId={selectedId} navigationTarget={threadNavigation} active={view === "inbox"} canManage={canManage} preview={preview} busy={busy} smsDraft={smsDraft} noteDraft={noteDraft}
         onDraft={editDraft} onSelect={openThread} onCommand={sendCommand} onRefresh={reload}
         onSettings={() => setView("settings")} onTools={() => setView("conversation-tools")} onContacts={() => setView("contacts")} onCalendars={() => setView("calendars")} onOpenContact={openExactContact}/></div>}
