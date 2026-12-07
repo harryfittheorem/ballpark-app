@@ -1,11 +1,13 @@
 import { schedulingActor } from '@/lib/scheduling';
 import { fetchScheduleRange } from '@/app/owner/schedule/actions';
 import { CalendarHub } from '@/components/calendar/CalendarHub';
+import { readPortalLocation } from '@/lib/portalLocations';
 
 export const dynamic = 'force-dynamic';
 
 export default async function OwnerCalendarPage() {
   const { client, tenantId } = await schedulingActor();
+  const locationId = await readPortalLocation().catch(() => '');
   const tenant = await client.from('tenants').select('slug').eq('id', tenantId).maybeSingle();
   const start = new Date();
   start.setHours(0, 0, 0, 0);
@@ -13,7 +15,7 @@ export default async function OwnerCalendarPage() {
   end.setHours(23, 59, 59, 999);
   let bookings: Awaited<ReturnType<typeof fetchScheduleRange>>['bookings'] = [];
   try {
-    bookings = (await fetchScheduleRange(start.toISOString(), end.toISOString())).bookings;
+    bookings = (await fetchScheduleRange(start.toISOString(), end.toISOString(), locationId || undefined)).bookings;
   } catch {
     bookings = [];
   }
@@ -21,6 +23,7 @@ export default async function OwnerCalendarPage() {
     <CalendarHub
       roleBase="/owner"
       tenantId={tenantId}
+      locationId={locationId}
       memberBookingPath={tenant.data?.slug ? `/book/${tenant.data.slug}` : null}
       initialBookings={bookings}
     />

@@ -14,6 +14,7 @@ const { leadContact, memberContact, bookingOutcomeRoute, attendingLine } = requi
 const { labelsForTenant, labelsForPreset } = require('../lib/labels.ts');
 const { calendarKindLabel } = require('../lib/crm/calendar-types.ts');
 const { calendarHue, positionOverlaps, bookingToEvent, inUpcomingList, CALENDAR_HUES } = require('../lib/calendar/grid.ts');
+const { pickPortalLocation } = require('../lib/portalLocation.ts');
 const { blankCalendar } = require('../lib/crm/calendar-form.ts');
 const { portalDestinations } = require('../components/navigation/portalNavigation.ts');
 
@@ -95,7 +96,7 @@ test('navigation per role keeps the coach menu off the owner calendar and parks 
   const owner = portalDestinations('owner');
   const admin = portalDestinations('admin');
   const parked = portalDestinations('admin', { hub: false });
-  assert.deepEqual(owner.filter(item => item.section === 'Front Desk' && !item.secondary).map(item => item.label), ['Today', 'Conversations', 'Calendar', 'Contacts', 'Pipeline']);
+  assert.deepEqual(owner.filter(item => item.section === 'Front Desk' && !item.secondary).map(item => item.label), ['Today', 'Conversations', 'Calendar', 'Contacts', 'Google reviews', 'Pipeline']);
   assert.ok(admin.every(item => !item.href.startsWith('/owner')));
   assert.equal(admin.find(item => item.label === 'Calendar' && !item.secondary).href, '/admin/calendar');
   assert.equal(parked.find(item => item.label === 'Session Schedule').href, '/admin/schedule');
@@ -153,7 +154,7 @@ test('the Calendars tab renders inside the CRM wrapper without a second page she
   });
   const labels = { presetName: 'Sports academy', staff: 'Coach', room: 'Cage', rooms: 'Cages', consultation: 'Evaluation', followUpsDue: 'Re-evaluations due' };
   const props = {
-    roleBase: '/owner', tenantId: '10000000-0000-0000-0000-000000000001', labels,
+    roleBase: '/owner', tenantId: '10000000-0000-0000-0000-000000000001', locationId: L, labels,
     memberBookingPath: '/book/example', followUpsAllowed: true, initialBookings: [],
   };
   const mocks = search => ({
@@ -187,7 +188,7 @@ test('the Calendars tab renders inside the CRM wrapper without a second page she
   assert.match(schedule, /Month/);
   assert.match(schedule, /All staff/);
   assert.match(schedule, /All calendars/);
-  assert.doesNotMatch(schedule, /Sports academy|Cage|Unassigned|Camps & clinics|By Coach|By Cage|Evaluation|Schedule grid/);
+  assert.doesNotMatch(schedule, /Sports academy|Cage|Unassigned|Camps & clinics|By Coach|By Cage|Evaluation|Schedule grid|aria-label="Location"/);
   const upcomingSource = fs.readFileSync(path.join(root, 'components/calendar/UpcomingPanel.tsx'), 'utf8');
   const hubSource = fs.readFileSync(path.join(root, 'components/calendar/CalendarHub.tsx'), 'utf8');
   assert.doesNotMatch(hubSource, /ScheduleContent/);
@@ -250,4 +251,8 @@ test('calendar events share a stable color and overlapping appointments sit side
   assert.equal(inUpcomingList('cancelled', 'no_show', start), true);
   assert.equal(inUpcomingList('today', 'cancelled', start), false);
   assert.equal(inUpcomingList('needs-outcome', 'confirmed', '2020-01-01T15:00:00.000Z', new Date('2026-12-07T12:00:00.000Z')), true);
+  const places = [{ id: 'a', name: 'North' }, { id: 'b', name: 'South' }];
+  assert.equal(pickPortalLocation(places, 'b'), 'b');
+  assert.equal(pickPortalLocation(places, 'missing'), 'a');
+  assert.equal(pickPortalLocation(places, null), 'a');
 });

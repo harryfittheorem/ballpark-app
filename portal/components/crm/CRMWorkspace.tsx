@@ -389,7 +389,7 @@ export default function CRMWorkspace({ preview = false, portal = false, interfac
         {!embedded && <div className="crm-brand"><div className="crm-mark" aria-hidden="true">IH</div><div><small>INFINITE HITTING</small><strong>CLUBHOUSE</strong></div></div>}
         <div className="crm-top-controls">
           <div className="crm-connection"><span className={`crm-dot ${["connected","rehearsal","simulated"].includes(state?.location.connection?.toLowerCase() || "") ? "" : "off"}`} />{state?.location.sender || "Location sender"} · {state?.location.connection || "connection unknown"}</div>
-          {!preview && locations.length > 1 ? <Select aria-label="Select facility" value={locationId} onChange={(event) => updateLocation(event.target.value)} className="!min-h-[44px] !w-auto !py-2">{locations.map((loc) => <option key={loc.id} value={loc.id}>{loc.name}</option>)}</Select> : <span className="crm-pill soft">{state?.location.name}</span>}
+          {!preview && !portal && locations.length > 1 ? <Select aria-label="Select facility" value={locationId} onChange={(event) => updateLocation(event.target.value)} className="!min-h-[44px] !w-auto !py-2">{locations.map((loc) => <option key={loc.id} value={loc.id}>{loc.name}</option>)}</Select> : <span className="crm-pill soft">{state?.location.name}</span>}
         </div>
       </header>
       {!embedded && <nav className="crm-nav" aria-label="CRM sections">

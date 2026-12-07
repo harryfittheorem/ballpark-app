@@ -5,7 +5,7 @@ import { usePathname } from 'next/navigation';
 import { StaffPage, StaffPageHeader } from '@/components/staff/StaffUI';
 import { useNavigationSearch, usePortalNavigate } from '@/components/navigation/useNavigationSearch';
 import { fetchCheckInInstructors } from '@/app/admin/check-in/actions';
-import { fetchScheduleRange, getSchedulingOptions } from '@/app/owner/schedule/actions';
+import { fetchScheduleRange } from '@/app/owner/schedule/actions';
 import { labelsForPreset } from '@/lib/labels';
 import type { ScheduleBooking } from '@/lib/supabase/ownerQueries';
 import {
@@ -35,10 +35,11 @@ type Sheet =
   | { mode: 'detail'; event: GridEvent };
 
 export function CalendarHub({
-  roleBase, tenantId, memberBookingPath, initialBookings,
+  roleBase, tenantId, locationId, memberBookingPath, initialBookings,
 }: {
   roleBase: '/owner' | '/admin';
   tenantId: string;
+  locationId: string;
   memberBookingPath: string | null;
   initialBookings: ScheduleBooking[];
 }) {
@@ -52,8 +53,6 @@ export function CalendarHub({
   const span: CalendarSpan = spanParam === 'day' || spanParam === 'month' ? spanParam : 'week';
   const dateKey = params.get('date') || formatDay(new Date());
   const cursor = useMemo(() => parseDay(dateKey), [dateKey]);
-  const [locations, setLocations] = useState<{ id: string; name: string }[]>([]);
-  const [locationId, setLocationId] = useState(params.get('location') || '');
   const [bookings, setBookings] = useState(initialBookings);
   const [snapshot, setSnapshot] = useState<CalendarSnapshot | null>(null);
   const [locationStaff, setLocationStaff] = useState<StaffChoice[]>([]);
@@ -62,16 +61,6 @@ export function CalendarHub({
   const [revision, setRevision] = useState(0);
   const [sheet, setSheet] = useState<Sheet | null>(null);
   const restored = useRef(false);
-
-  useEffect(() => {
-    let active = true;
-    getSchedulingOptions().then(result => {
-      if (!active) return;
-      setLocations(result.locations);
-      setLocationId(current => current || new URLSearchParams(window.location.search).get('location') || result.locations[0]?.id || '');
-    }).catch(() => undefined);
-    return () => { active = false; };
-  }, [tenantId]);
 
   useEffect(() => {
     if (!locationId) { setLocationStaff([]); return; }
@@ -91,7 +80,7 @@ export function CalendarHub({
     let stored: URLSearchParams | null = null;
     try { stored = new URLSearchParams(window.localStorage.getItem(MEMORY) || ''); } catch { stored = null; }
     if (!hadView) {
-      for (const key of ['location', 'staff', 'cals', 'span', 'date']) {
+      for (const key of ['staff', 'cals', 'span', 'date']) {
         if (!current.get(key) && stored?.get(key)) current.set(key, stored.get(key)!);
       }
       current.set('view', stored?.get('view') || 'calendar');
@@ -122,7 +111,7 @@ export function CalendarHub({
       if (!cancelled) setScheduleError(cause instanceof Error ? cause.message : 'Appointments could not be loaded.');
     }).finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [view, span, cursor, locationId, list, revision]);
+  }, [view, span, cursor, locationId, list, revision, tenantId]);
 
   useEffect(() => {
     if (!locationId) { setSnapshot(null); return; }
@@ -159,12 +148,6 @@ export function CalendarHub({
   }, [bookings, snapshot?.appointments, rangeKey, roleBase, calendarKey, staffName]);
   const legend = bookable.filter(item => selectedIds.length === 0 || selectedIds.includes(item.id));
 
-  const locationSelect = locations.length > 1 ? (
-    <HubSelect label="Location" value={locationId} onChange={value => { setLocationId(value); update({ location: value }); }}>
-      {locations.map(location => <option key={location.id} value={location.id}>{location.name}</option>)}
-    </HubSelect>
-  ) : null;
-
   return (
     <StaffPage>
       <StaffPageHeader
@@ -185,7 +168,6 @@ export function CalendarHub({
       </div>
       {view !== 'calendars' && (
         <div className="cal-hub-filters">
-          {locationSelect}
           <CalendarMultiSelect
             options={bookable}
             selected={selectedIds}
@@ -264,13 +246,12 @@ export function CalendarHub({
               live
               locationId={locationId}
               memberBookingPath={memberBookingPath}
-              locationSlot={locationSelect}
+              staffHref={`${roleBase}/coaches`}
               onOpenThread={id => navigate(`${roleBase}/crm?view=inbox&thread=${encodeURIComponent(id)}`)}
             />
           ) : (
             <div className="cal-hub-toolbar">
-              {locationSelect}
-              <p className="ui-helper">Choose a location to load calendars.</p>
+              <p className="ui-helper">Choose a location from the sidebar to load calendars.</p>
             </div>
           )}
         </div>

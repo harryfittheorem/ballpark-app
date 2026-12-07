@@ -26,6 +26,7 @@ interface GlassShellFrameProps {
   currentSector?: string;
   isItemActive: (item: GlassItem) => boolean;
   brandHref: string;
+  railLeading?: ReactNode;
   railHeader?: ReactNode;
   footerLabel: string;
   breadcrumbs: Crumb[];
@@ -48,7 +49,7 @@ type Pending = { href: string; label?: string };
  * every destination keeps its own permissions.
  */
 export function GlassShellFrame({
-  scope, sectors, currentSector, isItemActive, brandHref, railHeader, footerLabel,
+  scope, sectors, currentSector, isItemActive, brandHref, railLeading, railHeader, footerLabel,
   breadcrumbs, contextLabel, topbarEnd, palette, beforeContent, navigateRef, children,
 }: GlassShellFrameProps) {
   const pathname = usePathname();
@@ -179,6 +180,7 @@ export function GlassShellFrame({
       onNavigate={navigate}
       onAsk={() => { setMobileOpen(false); setAskOpen(true); }}
       brandHref={brandHref}
+      leading={railLeading}
       header={railHeader}
       footerLabel={footerLabel}
     />

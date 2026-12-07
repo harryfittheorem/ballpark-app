@@ -18,6 +18,8 @@ import { AskOrJump, type JumpDestination } from './navigation/AskOrJump';
 import { GlassShellFrame, type Crumb } from './navigation/GlassShellFrame';
 import { UserMenu } from './navigation/UserMenu';
 import { ThemeToggle } from './theme/ThemeToggle';
+import { LocationSwitcher } from './navigation/LocationSwitcher';
+import type { PortalLocation } from '@/lib/portalLocation';
 
 import Link from 'next/link';
 import { RouteProgress, startRouteProgress } from './glass/RouteProgress';
@@ -115,6 +117,8 @@ interface PortalShellProps {
   email?: string | null;
   userName?: string;
   locationName?: string;
+  locations?: PortalLocation[];
+  locationId?: string;
   isStaff?: boolean;
   paymentPausedCount?: number;
   /** Server-controlled navigation selection only; never changes page permissions. */
@@ -131,6 +135,8 @@ export function PortalShell({
   email,
   userName,
   locationName,
+  locations = [],
+  locationId = '',
   isStaff = false,
   paymentPausedCount = 0,
   enableGroupedNavigation = false,
@@ -208,6 +214,12 @@ export function PortalShell({
     : sectors.flatMap(sector => sector.items.map(item => ({ label: item.label, href: item.href, section: sector.label })));
   const quickActions = portalQuickActions(role, ownerSubRole, jumpDestinations);
 
+  const activeLocation = locations.find(location => location.id === locationId) ?? locations[0];
+  const locationSwitcher = (role === 'owner' || role === 'admin') && locations.length > 1
+    ? <LocationSwitcher locations={locations} value={activeLocation?.id ?? ''} />
+    : null;
+  const placeName = activeLocation?.name || locationName;
+
   const roleSwitcher = role === 'owner' ? (
     <div className="gx-role-switch" role="group" aria-label="Portal view">
       {(['owner', 'franchisor'] as const).map((r) => (
@@ -236,17 +248,18 @@ export function PortalShell({
       currentSector={currentSector}
       isItemActive={isItemActive}
       brandHref={homeHref}
+      railLeading={locationSwitcher}
       railHeader={roleSwitcher}
-      footerLabel={locationName ? locationName.toUpperCase() : `${role.toUpperCase()} PORTAL`}
+      footerLabel={placeName ? placeName.toUpperCase() : `${role.toUpperCase()} PORTAL`}
       breadcrumbs={breadcrumbs}
-      contextLabel={locationName}
+      contextLabel={placeName}
       navigateRef={navigateRef}
       topbarEnd={<>
         <span className="hidden sm:block"><ThemeToggle compact /></span>
         <UserMenu
           displayName={displayName}
           email={email}
-          locationName={locationName}
+          locationName={placeName}
           roleLabel={roleLabel}
           signOut={(
             <form action={signOut}>

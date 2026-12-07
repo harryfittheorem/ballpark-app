@@ -73,6 +73,11 @@
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; color: var(--gx-muted);
 }
 
+.gx-location-switch { display: grid; gap: 6px; margin: 0 4px 12px; }
+.gx-location-switch span { display: inline-flex; align-items: center; gap: 6px; font-size: 10px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--gx-gold); }
+.gx-location-switch select { width: 100%; min-height: 38px; padding: 0 12px; border: 1px solid var(--gx-line); border-radius: 10px; background: var(--gx-solid); color: var(--gx-text); font-size: 13px; }
+.gx-location-switch select:focus { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
+.gx-location-switch small { color: var(--ui-danger-text, #b91c1c); font-size: 11px; }
 .gx-role-switch { display: flex; gap: 3px; padding: 3px; margin-bottom: 12px; border: 1px solid var(--gx-line); border-radius: 11px; }
 .gx-role-switch button { flex: 1; min-height: 34px; border-radius: 8px; font-size: 11px; font-weight: 600; letter-spacing: 0.6px; text-transform: uppercase; color: var(--gx-muted); transition: background var(--gx-fast) ease, color var(--gx-fast) ease; }
 .gx-role-switch button:hover { color: var(--gx-text); }
