@@ -127,7 +127,9 @@
 .cx-compose-top{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 8px}
 .cx-compose-top small,.cx-compose-footer small,.cx-muted{font-size:10px;color:var(--cx-muted)}
 .cx-composer textarea{resize:vertical;display:block;width:100%;min-height:74px;max-height:180px;padding:11px 12px;border:1px solid var(--cx-line);border-radius:8px;background:var(--ui-surface-2);color:var(--cx-ink);font-size:13px;line-height:1.45}
-.cx-date-input{width:100%;min-height:36px;margin-top:8px;padding:6px 10px;border:1px solid var(--cx-line);border-radius:6px;background:var(--ui-surface-1);color:var(--cx-ink);font-size:12px}
+.cx-date-row{display:flex;align-items:center;gap:6px;margin-top:8px}
+.cx-date-row .cx-btn{min-height:36px;padding:0 10px;font-size:15px;flex:none}
+.cx-date-input{flex:1;min-width:0;min-height:36px;padding:6px 10px;border:1px solid var(--cx-line);border-radius:6px;background:var(--ui-surface-1);color:var(--cx-ink);font-size:12px}
 .cx-slot-pills{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:10px}
 .cx-slot-pill{min-height:32px;border:1px solid var(--cx-line);border-radius:6px;background:var(--ui-surface-2);color:var(--cx-ink);font-size:11px;font-weight:600;padding:4px 6px}
 .cx-slot-pill.active{background:var(--ui-accent);border-color:var(--ui-accent);color:#111111;font-weight:750}

@@ -56,6 +56,7 @@ export default function CRMInboxExperience(props: Props) {
   const [calendarsLoading, setCalendarsLoading] = useState(false);
   const [selectedCalSlug, setSelectedCalSlug] = useState("");
   const [bookingDate, setBookingDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [bookingDateManual, setBookingDateManual] = useState(false);
   const [calSlots, setCalSlots] = useState<{ starts_at: string; ends_at: string }[]>([]);
   const [calSlotsLoading, setCalSlotsLoading] = useState(false);
   const [calSlotsError, setCalSlotsError] = useState("");
@@ -148,18 +149,44 @@ export default function CRMInboxExperience(props: Props) {
     }
     let active = true;
     setCalSlotsLoading(true); setCalSlotsError(""); setPickedSlot("");
-    const q = `location_id=${encodeURIComponent(selectedCalendarLocId)}&slug=${encodeURIComponent(selectedCalSlug)}&date=${encodeURIComponent(bookingDate)}${preview ? "&preview=1" : ""}`;
-    void fetch(`/api/crm/calendars?${q}`, { credentials: "include", cache: "no-store" })
-      .then(async r => ({ ok: r.ok, body: await r.json().catch(() => null) }))
-      .then(({ ok, body }) => {
+    const fetchDay = async (day: string) => {
+      const q = `location_id=${encodeURIComponent(selectedCalendarLocId)}&slug=${encodeURIComponent(selectedCalSlug)}&date=${encodeURIComponent(day)}${preview ? "&preview=1" : ""}`;
+      const r = await fetch(`/api/crm/calendars?${q}`, { credentials: "include", cache: "no-store" });
+      const body = await r.json().catch(() => null);
+      return { ok: r.ok, body, day, slots: (body?.calendar?.slots || []) as { starts_at: string; ends_at: string }[] };
+    };
+    void (async () => {
+      try {
+        const first = await fetchDay(bookingDate);
         if (!active) return;
-        if (!ok) { setCalSlots([]); setCalSlotsError(body?.error || "Slots unavailable for this date."); return; }
-        setCalSlots(body?.calendar?.slots || []);
-      })
-      .catch(() => { if (active) { setCalSlots([]); setCalSlotsError("Could not load calendar slots."); } })
-      .finally(() => { if (active) setCalSlotsLoading(false); });
+        if (!first.ok) { setCalSlots([]); setCalSlotsError(first.body?.error || "Slots unavailable for this date."); return; }
+        if (first.slots.length > 0 || bookingDateManual) {
+          setCalSlots(first.slots);
+          return;
+        }
+        // Auto-advance up to 7 days ahead when today has no remaining slots (e.g. after business hours or closed weekday).
+        const base = new Date(`${bookingDate}T12:00:00Z`);
+        const nextDays = Array.from({ length: 7 }, (_, i) => {
+          const d = new Date(base.getTime() + (i + 1) * 86400000);
+          return d.toISOString().slice(0, 10);
+        });
+        const checks = await Promise.all(nextDays.map(fetchDay));
+        if (!active) return;
+        const found = checks.find(c => c.ok && c.slots.length > 0);
+        if (found) {
+          setBookingDate(found.day);
+          setCalSlots(found.slots);
+        } else {
+          setCalSlots([]);
+        }
+      } catch {
+        if (active) { setCalSlots([]); setCalSlotsError("Could not load calendar slots."); }
+      } finally {
+        if (active) setCalSlotsLoading(false);
+      }
+    })();
     return () => { active = false; };
-  }, [props.active, rightTab, selectedCalSlug, selectedCalendarLocId, bookingDate, preview]);
+  }, [props.active, rightTab, selectedCalSlug, selectedCalendarLocId, bookingDate, bookingDateManual, preview]);
   async function bookCalendarSlot() {
     if (!thread || !selectedCalSlug || !pickedSlot || bookingBusy) return;
     setBookingBusy(true); setError("");
@@ -365,15 +392,34 @@ export default function CRMInboxExperience(props: Props) {
           <div className="cx-detail">
             <small>Book on a lead calendar</small>
             {calendarsLoading ? <p>Loading calendars…</p> : calendars.length ? <>
-              <select aria-label="Select calendar" value={selectedCalSlug} onChange={e => setSelectedCalSlug(e.target.value)}>
+              <select aria-label="Select calendar" value={selectedCalSlug} onChange={e => { setBookingDateManual(false); setBookingDate(new Date().toISOString().slice(0, 10)); setSelectedCalSlug(e.target.value); }}>
                 {calendars.map(cal => <option key={cal.id} value={cal.slug}>{cal.name}{cal.locationName ? ` · ${cal.locationName}` : ""} ({cal.duration} min)</option>)}
               </select>
-              <input className="cx-date-input" type="date" aria-label="Appointment date" value={bookingDate} onChange={e => setBookingDate(e.target.value)} />
+              {selectedCalendar?.weekly && (() => {
+                const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+                const openDays = selectedCalendar.weekly.filter(d => d.windows?.length).map(d => days[d.day]).filter(Boolean);
+                return openDays.length ? <p className="cx-muted" style={{ marginTop: 6 }}>Open: {openDays.join(", ")}</p> : null;
+              })()}
+              <div className="cx-date-row">
+                <button type="button" className="cx-btn" aria-label="Previous day" onClick={() => {
+                  const d = new Date(`${bookingDate}T12:00:00Z`);
+                  d.setUTCDate(d.getUTCDate() - 1);
+                  setBookingDateManual(true);
+                  setBookingDate(d.toISOString().slice(0, 10));
+                }}>‹</button>
+                <input className="cx-date-input" type="date" aria-label="Appointment date" value={bookingDate} onChange={e => { setBookingDateManual(true); setBookingDate(e.target.value); }} />
+                <button type="button" className="cx-btn" aria-label="Next day" onClick={() => {
+                  const d = new Date(`${bookingDate}T12:00:00Z`);
+                  d.setUTCDate(d.getUTCDate() + 1);
+                  setBookingDateManual(true);
+                  setBookingDate(d.toISOString().slice(0, 10));
+                }}>›</button>
+              </div>
               {calSlotsLoading ? <p>Checking open times…</p> : calSlotsError ? <p className="cx-muted">{calSlotsError}</p> : calSlots.length ? <div className="cx-slot-pills">
-                {calSlots.slice(0, 12).map(slot => <button key={slot.starts_at} type="button" className={`cx-slot-pill${pickedSlot === slot.starts_at ? " active" : ""}`} onClick={() => setPickedSlot(slot.starts_at)}>
-                  {new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit", timeZone: location.timezone }).format(new Date(slot.starts_at))}
+                {calSlots.slice(0, 18).map(slot => <button key={slot.starts_at} type="button" className={`cx-slot-pill${pickedSlot === slot.starts_at ? " active" : ""}`} onClick={() => setPickedSlot(slot.starts_at)}>
+                  {new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit", timeZone: selectedCalendar?.timezone || location.timezone }).format(new Date(slot.starts_at))}
                 </button>)}
-              </div> : <p>No open times on this date. Try another date.</p>}
+              </div> : <p>No open times on this date. Use ‹ › to check another day.</p>}
               {pickedSlot && <div className="cx-inline-permission">
                 <input aria-label="Athlete name" placeholder="Athlete name" value={bookAthlete || thread.athlete || ""} onChange={e => setBookAthlete(e.target.value)} />
                 <input aria-label="Athlete age" type="number" min={1} max={120} placeholder="Age" value={bookAge} onChange={e => setBookAge(e.target.value)} />
