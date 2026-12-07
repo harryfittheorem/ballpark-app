@@ -512,9 +512,11 @@ BEGIN
 END $$;
 
 -- Exact-ID opportunity projection in Contacts, including multiple deals per thread.
+-- Lead stages stay on the contact. New-board deals are added beside them.
+-- A thread mapped by crm_sales_map_local (legacy=true) is shown once, as that deal.
 CREATE OR REPLACE FUNCTION crm_contacts_snapshot(p_location uuid) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=public,pg_temp AS $$
-DECLARE snap jsonb:=crm_contacts_snapshot_before_sales(p_location); c jsonb; items jsonb:='[]'; linked jsonb; custom_values jsonb;
+DECLARE snap jsonb:=crm_contacts_snapshot_before_sales(p_location); c jsonb; items jsonb:='[]'; linked jsonb; leads jsonb; custom_values jsonb;
 BEGIN
  FOR c IN SELECT * FROM jsonb_array_elements(crm_sales_contacts_for(p_location)) LOOP
   IF c->>'id' LIKE 'sales:%' AND to_regclass('crm_custom_values') IS NOT NULL THEN
@@ -523,12 +525,18 @@ BEGIN
     INTO custom_values USING p_location,c->>'id';
    c:=c||jsonb_build_object('custom_definitions',COALESCE(snap->'custom_definitions','[]'::jsonb),'custom_values',custom_values);
   END IF;
+  SELECT COALESCE(jsonb_agg(lead ORDER BY lead->>'thread_id'),'[]') INTO leads
+   FROM jsonb_array_elements(COALESCE(c->'opportunities','[]')) lead
+   WHERE COALESCE(lead->>'thread_id','')='' OR NOT EXISTS (
+    SELECT 1 FROM crm_sales_opportunities o
+    WHERE o.location_id=p_location AND o.legacy AND o.thread_id::text=lead->>'thread_id');
   SELECT COALESCE(jsonb_agg(jsonb_build_object('id',o.id,'name',o.name,'thread_id',COALESCE(o.thread_id::text,''),
    'kid_id',o.kid_id,'athlete',COALESCE((SELECT concat_ws(' ',first_name,last_name) FROM kids WHERE id=o.kid_id),''),
    'stage',s.name,'stage_keys',to_jsonb(array_remove(ARRAY[s.id::text,s.name,s.semantic]||s.aliases,NULL)),
    'pipeline_id',o.pipeline_id,'stage_id',o.stage_id,'status',o.status,
    'owner',o.owner_id,'source',o.source,'program',o.name,'next_action',o.next_action,'updated_at',o.updated_at) ORDER BY o.created_at,o.id),'[]') INTO linked
    FROM crm_sales_opportunities o JOIN crm_sales_stages s ON s.id=o.stage_id WHERE o.location_id=p_location AND o.contact_id=c->>'id';
+  linked:=leads||linked;
   items:=items||jsonb_build_array(jsonb_build_object('family_id',NULL,'version',0,'note','','owner','','source','','email','',
    'updated_at',NULL,'created_at',NULL,'last_activity_at',NULL,'tags','[]'::jsonb)||c||jsonb_build_object('opportunities',linked));
  END LOOP;

@@ -2,6 +2,12 @@
 -- Does not drop pre-existing tables or delete rows that were not created by these migrations.
 -- Restores the contact, calendar, and dispatch functions those migrations replaced.
 -- Apply only with the same approval as the forward migrations. Not run by the agent.
+--
+-- Fail loudly. This file is one transaction. Run it with psql ON_ERROR_STOP so the
+-- first error aborts the script and the transaction is not committed:
+--   psql -v ON_ERROR_STOP=1 -f supabase/rollbacks/20261210_crm_full_database_setup.sql
+-- The setting below enforces that when the file is executed by psql.
+\set ON_ERROR_STOP on
 BEGIN;
 
 -- Calendar functions, restored from 20261129000002_crm_lead_calendars.sql.
@@ -145,7 +151,10 @@ REVOKE ALL ON FUNCTION public.crm_calendar_save(uuid,jsonb), public.crm_calendar
 GRANT EXECUTE ON FUNCTION public.crm_calendar_save(uuid,jsonb) TO authenticated;
 REVOKE ALL ON FUNCTION public.crm_calendar_hosts(uuid,timestamptz,uuid) FROM authenticated;
 
--- Triggers added on tables that already existed.
+-- Drop every trigger that calls a function removed below, including the one on
+-- the new opportunities table. Dropping that table later is too late: the
+-- function drop fails while the trigger still depends on it.
+DROP TRIGGER IF EXISTS crm_sales_event ON crm_sales_opportunities;
 DROP TRIGGER IF EXISTS crm_sales_list_reference_guard ON crm_contact_lists;
 DROP TRIGGER IF EXISTS crm_sales_thread_sync ON crm_threads;
 DROP TRIGGER IF EXISTS crm_sales_legacy_details ON crm_suite_records;
