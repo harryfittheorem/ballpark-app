@@ -68,7 +68,15 @@ test('staff-only pilot guards and durable provider evidence',async t=>{
     assert.equal((await signed(data)).status,200);
     assert.equal(await localSQL(`SELECT count(*) FROM crm_threads WHERE phone='${phone(1)}';`),1);
     assert.equal((await signed({...data,From:'+15005550999',MessageSid:'DENIED'})).status,403);
-    await localSQL(`DELETE FROM crm_threads WHERE phone='${phone(1)}'; SELECT true;`);
+    await localSQL(`DO $$ BEGIN
+      IF to_regclass('public.crm_sales_opportunities') IS NOT NULL THEN
+        -- Explicit test-fixture cleanup; production retains restricted FKs so
+        -- deleting a conversation can never silently delete independent deals.
+        DELETE FROM crm_sales_events WHERE opportunity_id IN
+          (SELECT id FROM crm_sales_opportunities WHERE thread_id IN (SELECT id FROM crm_threads WHERE phone='${phone(1)}'));
+        DELETE FROM crm_sales_opportunities WHERE thread_id IN (SELECT id FROM crm_threads WHERE phone='${phone(1)}');
+      END IF;
+    END $$; DELETE FROM crm_threads WHERE phone='${phone(1)}'; SELECT true;`);
   });
   await t.test('pause/restart-safe prepared work rechecks eligibility and never begins twice',async()=>{
     const id=await thread(1);

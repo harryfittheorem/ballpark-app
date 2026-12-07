@@ -209,6 +209,8 @@ def start():
         if label:
             sql(f"UPDATE auth.users SET raw_user_meta_data=COALESCE(raw_user_meta_data,'{{}}'::jsonb)||jsonb_build_object('full_name','{label}') WHERE id='{uid}' AND NULLIF(raw_user_meta_data->>'full_name','') IS NULL; SELECT true;")
     (BASE/'suite-ready').write_text('isolated-suite-ready\n')
+    # Private sales schema and explicit synthetic-data mapping. Never db-push.
+    run(sys.executable, str(ROOT/'scripts/crm-sales-upgrade.py'))
     print('Private CRM PostgreSQL ready. Simulation is the default; real staff-only transport requires an approved UI binding. Portal: /crm-staging/login')
 
 if __name__ == '__main__':

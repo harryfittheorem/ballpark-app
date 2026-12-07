@@ -1,5 +1,5 @@
-import { membershipKind, type CRMContact, type ContactAthlete, type ContactMembership } from "./contacts-model";
 import { compareCustom, type CustomType, customOperators } from "./custom-data";
+import { membershipKind, opportunityInStage, type CRMContact, type ContactAthlete, type ContactMembership } from "./contacts-model";
 
 export type RuleField = "status" | "plan" | "remaining" | "expiry" | "stage" | "source" | "owner" | "name" | "permission" | "created" | "updated" | "activity" | `custom:${string}`;
 export type RuleOperator = "eq" | "ne" | "contains" | "lte" | "gt" | "before" | "after";
@@ -59,7 +59,7 @@ export function matchesContactRules(contact: CRMContact, advanced: ContactAdvanc
       case "plan": values = [membership?.plan]; break;
       case "remaining": values = [membership?.remaining]; break;
       case "expiry": values = [membership?.expiry_known ? dateKey(membership.expires_at) : undefined]; break;
-      case "stage": values = contact.opportunities.filter(o => !athlete || o.kid_id === athlete.id).map(o => o.stage); break;
+      case "stage": values = contact.opportunities.filter(o => !athlete || o.kid_id === athlete.id).flatMap(o => o.stage_keys || [o.stage_id, o.stage]); break;
       case "source": values = contact.source ? [contact.source] : contact.opportunities.map(o => o.source); break;
       case "owner": values = contact.owner ? [contact.owner] : contact.opportunities.map(o => o.owner); break;
       case "name": values = [contact.name]; break;
@@ -85,7 +85,7 @@ export function matchesContactRules(contact: CRMContact, advanced: ContactAdvanc
   };
   const candidate = (athlete?: ContactAthlete, membership?: ContactMembership) =>
     (!quickPlan || membership?.plan === quickPlan)
-    && (!quickStage || !athlete || contact.opportunities.some(o => o.kid_id === athlete.id && o.stage === quickStage))
+    && (!quickStage || !athlete || contact.opportunities.some(o => o.kid_id === athlete.id && opportunityInStage(o, quickStage)))
     && (advanced.tagScope !== "athlete" || (!advanced.tagIds.length || !!athlete) && matchTags(athlete?.tags))
     && combine(advanced.groups.map(g => combine(g.rules.map(r => test(r, athlete, membership)), g.join)), advanced.join);
   if (advanced.tagScope === "contact" && !matchTags(contact.tags)) return false;

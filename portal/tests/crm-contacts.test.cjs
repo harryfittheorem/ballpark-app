@@ -50,6 +50,15 @@ test("mixed households retain athlete status, paid tabs overlap, unlinked identi
   assert.equal(model.inContactSegment(contact({ family_id: null, athletes: [] }), "lead", now), false);
   assert.equal(model.inContactSegment(contact({ family_id: null, athletes: [] }), "review", now), true);
 });
+test("stable stage IDs and historical names survive opportunity stage renames", () => {
+  const c = contact({});
+  c.opportunities[0] = { ...c.opportunities[0], stage_id: "stable-stage-id", stage: "New display label",
+    stage_keys: ["stable-stage-id", "New display label", "Enrolled", "Old display label"] };
+  for (const stage of ["stable-stage-id", "Old display label", "Enrolled"]) {
+    assert.equal(model.filterContacts([c], { ...model.EMPTY_FILTERS, stage }, now).length, 1);
+  }
+  assert.equal(model.filterContacts([c], { ...model.EMPTY_FILTERS, stage: "Unrelated" }, now).length, 0);
+});
 test("plan and stage conditions cannot accidentally match different siblings", () => {
   const c = contact({ athletes: [{ id: "kid1", name: "Paid athlete", memberships: [member({})] }, { id: "kid2", name: "Lead athlete", memberships: [] }],
     opportunities: [...contact({}).opportunities, { ...contact({}).opportunities[0], thread_id: "t2", kid_id: "kid2", stage: "New inquiry" }] });

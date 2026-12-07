@@ -8,6 +8,7 @@ import type { CustomDefinition, CustomValue } from "./custom-data";
 export type ContactTag = { id: string; name: string; entity: "adult" | "family" | "athlete" };
 export type ContactAthlete = { id: string; name: string; memberships: ContactMembership[]; tags?: ContactTag[] };
 export type ContactOpportunity = {
+  id?: string; name?: string; status?: string; pipeline_id?: string; stage_id?: string; stage_keys?: string[];
   thread_id: string; kid_id: string | null; athlete: string; stage: string;
   owner: string | null; source: string; program: string; next_action: string; updated_at: string | null;
 };
@@ -61,14 +62,15 @@ export function inContactSegment(contact: CRMContact, segment: string, now: numb
 }
 export const contactOwners = (c: CRMContact) => c.owner ? [c.owner] : c.opportunities.map(o => o.owner || "");
 export const contactSources = (c: CRMContact) => c.source ? [c.source] : c.opportunities.map(o => o.source);
+export const opportunityInStage = (o: ContactOpportunity, stage: string) => (o.stage_keys || [o.stage_id, o.stage]).includes(stage);
 export function filterContacts(contacts: CRMContact[], f: ContactFilters, now: number): CRMContact[] {
   return contacts.filter(c => inContactSegment(c, f.segment, now)
     && (!f.owner || contactOwners(c).includes(f.owner))
     && (!f.source || contactSources(c).includes(f.source))
     // A plan and stage filter must match the SAME athlete, not different siblings.
     && (!f.plan || c.athletes.some(a => a.memberships.some(m => m.plan === f.plan)
-      && (!f.stage || c.opportunities.some(o => o.kid_id === a.id && o.stage === f.stage))))
-    && (!f.stage || f.plan || c.opportunities.some(o => o.stage === f.stage))
+      && (!f.stage || c.opportunities.some(o => o.kid_id === a.id && opportunityInStage(o, f.stage)))))
+    && (!f.stage || f.plan || c.opportunities.some(o => opportunityInStage(o, f.stage)))
     && `${c.name} ${c.phone} ${c.email} ${contactOwners(c)} ${contactSources(c)} ${(c.tags || []).map(t => t.name)} ${c.athletes.map(a => `${a.name} ${a.memberships.map(m => m.plan)} ${(a.tags || []).map(t => t.name)}`)} ${c.opportunities.map(o => `${o.athlete} ${o.program} ${o.next_action}`)}`.toLowerCase().includes(f.query.trim().toLowerCase())
     && matchesContactRules(c, f.advanced, now, f.plan, f.stage)
   ).sort((a, b) => f.sort === "name" ? a.name.localeCompare(b.name) : f.sort === "owner"

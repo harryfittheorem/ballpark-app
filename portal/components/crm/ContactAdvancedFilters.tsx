@@ -7,9 +7,10 @@ import {
   type ContactAdvanced, type ContactRule, type RuleField,
 } from "@/lib/crm/contact-rules";
 
-export default function ContactAdvancedFilters({ value, onChange, tags, options, count, busy, onApply, onSave, onClose, definitions = [] }: {
+export default function ContactAdvancedFilters({ value, onChange, tags, options, count, busy, onApply, onSave, onClose, definitions = [], stageLabels }: {
   value: ContactAdvanced; onChange: (value: ContactAdvanced) => void; tags: ContactTag[];
   options: Partial<Record<RuleField, string[]>>; count: number; busy: boolean;
+  stageLabels?: Record<string, string>;
   onApply: () => void; onSave: () => void; onClose: () => void;
   definitions?: CustomDefinition[];
 }) {
@@ -44,7 +45,7 @@ export default function ContactAdvancedFilters({ value, onChange, tags, options,
           <select aria-label={`Group ${index + 1} condition ${r + 1} comparison`} value={rule.op} onChange={e => edit(group.id, rule.id, { op: e.target.value as ContactRule["op"] })}>
             {ruleOperators(rule.field, definition(rule.field)?.type).map(op => <option key={op} value={op}>{isDateRule(rule.field) && op === "eq" ? "on date" : RULE_OPERATORS[op]}</option>)}</select>
           {choices(rule.field) ? <select aria-label={`Group ${index + 1} condition ${r + 1} value`} value={rule.value} onChange={e => edit(group.id, rule.id, { value: e.target.value })}>
-            <option value="">Choose value</option>{[...new Set([...choices(rule.field)!, ...(rule.value ? [rule.value] : [])])].map(choice => <option key={choice} value={choice}>{label(rule.field, choice)}</option>)}</select>
+            <option value="">Choose value</option>{[...new Set([...choices(rule.field)!, ...(rule.value ? [rule.value] : [])])].map(choice => <option key={choice} value={choice}>{rule.field === "stage" ? stageLabels?.[choice] || choice : label(rule.field, choice)}</option>)}</select>
             : <input aria-label={`Group ${index + 1} condition ${r + 1} value`} type={isDateRule(rule.field) || definition(rule.field)?.type === "date" ? "date" : rule.field === "remaining" || definition(rule.field)?.type === "number" ? "number" : "text"}
               min={rule.field === "remaining" ? 0 : undefined} maxLength={200} value={rule.value} onChange={e => edit(group.id, rule.id, { value: e.target.value })}/>}
           <button className="ghc-btn" aria-label={`Remove group ${index + 1} condition ${r + 1}`} onClick={() => onChange({

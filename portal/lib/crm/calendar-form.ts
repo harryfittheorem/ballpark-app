@@ -29,10 +29,10 @@ export function matchingService(form: CalendarForm, snapshot: CalendarSnapshot) 
     ?? snapshot.services.find(service => service.duration === duration);
 }
 
-/** Fills the service and resource the existing save API still requires. */
+/** Keeps a matching service or a chosen cage when the location already has one. Neither is required. */
 export function applyCalendarDefaults(form: CalendarForm, snapshot: CalendarSnapshot): CalendarForm {
   const service = matchingService(form, snapshot);
-  const resource = snapshot.resources.find(item => item.cage === form.cage) ?? snapshot.resources[0];
+  const resource = snapshot.resources.find(item => item.cage === form.cage);
   return {
     ...form,
     service_id: service?.id ?? "",
@@ -48,13 +48,7 @@ export function calendarDetailsErrors(form: CalendarForm, snapshot: CalendarSnap
   const duration = Number(form.duration);
   if (!/^\d+$/.test(form.duration) || !Number.isSafeInteger(duration) || duration <= 0) {
     errors.duration = "Enter the appointment length in minutes.";
-  } else if (!snapshot.services.some(service => service.duration === duration)) {
-    const lengths = [...new Set(snapshot.services.map(service => service.duration))].sort((a, b) => a - b);
-    errors.duration = lengths.length
-      ? `Choose a length this location already offers: ${lengths.join(", ")} minutes.`
-      : "This location has no appointment length configured yet.";
   }
-  if (!snapshot.resources.length) errors.cage = "This location has no bookable resource yet, so this calendar cannot be saved.";
   if (!form.hosts.length || (form.mode === "Personal" && form.hosts.length !== 1) ||
     form.hosts.some(id => !snapshot.hosts.some(h => h.id === id)) ||
     new Set(form.hosts).size !== form.hosts.length) {

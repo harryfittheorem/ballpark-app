@@ -6,6 +6,7 @@ import CRMExperienceDialog from "./CRMExperienceDialog";
 import ContactAdvancedFilters from "./ContactAdvancedFilters";
 import ContactTagsEditor, { tagScopeLabel } from "./ContactTagsEditor";
 import CRMContactWorkspace from "./CRMContactWorkspace";
+import CRMCustomFields from "./CRMCustomFields";
 import { advancedCount, emptyAdvanced } from "@/lib/crm/contact-rules";
 import {
   CONTACT_SEGMENTS, CUSTOMER_LABELS, EMPTY_FILTERS, contactKinds, contactOwners, contactSources,
@@ -22,6 +23,7 @@ type Props = {
   intake: ReactNode; detail: ReactNode; feedback: ReactNode;
   onOpenThread: (id: string) => void; onEditOpportunity: (id: string) => void;
   onCreated?: () => void;
+  opportunityEditor?: (id: string, onClose: () => void) => ReactNode;
   selectedContactId?: string; onContactHandled?: () => void;
   CallControl: ComponentType<{ threadId: string; contactName: string; phone: string }>;
 };
@@ -39,6 +41,7 @@ export default function CRMContactsExperience(props: Props) {
   const [directContactId, setDirectContactId] = useState("");
   const [callSelection, setCallSelection] = useState({ contactId: "", threadId: "" });
   const [addOpen, setAddOpen] = useState(false), [opportunityOpen, setOpportunityOpen] = useState(false);
+  const [editingDealId, setEditingDealId] = useState("");
   const [intakeMode, setIntakeMode] = useState(false), [creationId, setCreationId] = useState("");
   const [newContact, setNewContact] = useState({ name: "", phone: "", email: "", source: "Manual" });
   const [listDialog, setListDialog] = useState<"new" | "update" | "delete" | null>(null);
@@ -91,6 +94,7 @@ export default function CRMContactsExperience(props: Props) {
     finally { writing.current = false; setSaving(false); setLoading(false); }
   }
   const contacts = snapshot?.contacts ?? [], lists = snapshot?.lists ?? [];
+  const stageLabels = Object.fromEntries(contacts.flatMap(c => c.opportunities.map(o => [o.stage_id || o.stage, o.stage])));
   const tags = snapshot?.tags ?? [];
   const canBulk = snapshot?.permissions?.bulk_tags === true;
   useEffect(() => { setChecked([]); }, [filters, props.locationId]);
@@ -117,7 +121,8 @@ export default function CRMContactsExperience(props: Props) {
   const now = Date.parse(snapshot?.generated_at || "") || 0;
   const visible = useMemo(() => filterContacts(contacts, filters, now), [contacts, filters, now]);
   const selected = contacts.find(c => c.id === selectedId);
-  const callThread = selected?.opportunities.length === 1 ? selected.opportunities[0].thread_id
+  const conversationOptions = selected ? [...new Map(selected.opportunities.filter(o => o.thread_id).map(o => [o.thread_id, o])).values()] : [];
+  const callThread = conversationOptions.length === 1 ? conversationOptions[0].thread_id
     : selected?.id === callSelection.contactId && selected.opportunities.some(o => o.thread_id === callSelection.threadId)
       ? callSelection.threadId : "";
   const selectedList = lists.find(l => l.id === activeList);
@@ -164,10 +169,10 @@ export default function CRMContactsExperience(props: Props) {
       {([
         ["owner", "All owners", unique(contacts.flatMap(contactOwners))],
         ["source", "All sources", unique(contacts.flatMap(contactSources))],
-        ["stage", "All stages", unique(contacts.flatMap(c => c.opportunities.map(o => o.stage)))],
+        ["stage", "All stages", Object.keys(stageLabels)],
         ["plan", "All plans", unique(contacts.flatMap(c => c.athletes.flatMap(a => a.memberships.map(m => m.plan))))],
       ] as [Exclude<keyof ContactFilters, "advanced">, string, string[]][]).map(([key, label, options]) => <select key={key} aria-label={`Filter contacts by ${key}`} value={filters[key]} onChange={e => setFilter(key, e.target.value)}>
-        <option value="">{label}</option>{unique([...options, filters[key]]).map(o => <option key={o} value={o}>{o}</option>)}
+        <option value="">{label}</option>{unique([...options, filters[key]]).map(o => <option key={o} value={o}>{key === "stage" ? stageLabels[o] || o : o}</option>)}
       </select>)}
       <select aria-label="Sort contacts" value={filters.sort} onChange={e => setFilter("sort", e.target.value)}><option value="recent">Recently updated</option><option value="name">Name A–Z</option><option value="owner">Owner</option></select>
       <button className="ghc-btn" disabled={busy || !snapshot} onClick={() => startListDialog("new")}>Save current filters</button>
@@ -175,8 +180,8 @@ export default function CRMContactsExperience(props: Props) {
     </div>
     <div className="ghc-advanced-entry"><span>Need more conditions? Refine these filters and save another Smart List.</span>
       <button className="ghc-btn" aria-expanded={advancedOpen} onClick={() => setAdvancedOpen(v => !v)}><SlidersHorizontal size={14}/>{advancedOpen ? "Hide advanced filters" : "Advanced filters"}{advancedCount(filters.advanced) > 0 && <small>{advancedCount(filters.advanced)}</small>}</button></div>
-    {advancedOpen && <ContactAdvancedFilters value={filters.advanced || emptyAdvanced()} tags={tags} busy={busy} count={visible.length} definitions={snapshot?.custom_definitions}
-      options={{ plan: unique(contacts.flatMap(c => c.athletes.flatMap(a => a.memberships.map(m => m.plan)))), stage: unique(contacts.flatMap(c => c.opportunities.map(o => o.stage))), owner: unique(contacts.flatMap(contactOwners)), source: unique(contacts.flatMap(contactSources)) }}
+    {advancedOpen && <ContactAdvancedFilters value={filters.advanced || emptyAdvanced()} tags={tags} busy={busy} count={visible.length} stageLabels={stageLabels} definitions={snapshot?.custom_definitions}
+      options={{ plan: unique(contacts.flatMap(c => c.athletes.flatMap(a => a.memberships.map(m => m.plan)))), stage: Object.keys(stageLabels), owner: unique(contacts.flatMap(contactOwners)), source: unique(contacts.flatMap(contactSources)) }}
       onChange={advanced => setFilters(f => ({ ...f, advanced }))} onClose={() => setAdvancedOpen(false)}
       onApply={() => void command({ kind: "filter_preview", filters }).then(ok => { if (ok) setNotice("Advanced filters applied to the current authorized contacts."); })}
       onSave={() => startListDialog("new")}/>}
@@ -190,7 +195,7 @@ export default function CRMContactsExperience(props: Props) {
     {loading && <p role="status">Refreshing Contacts…</p>}
     <div className="ghc-list"><table className="ghc-table"><thead><tr>{canBulk && <th><input type="checkbox" aria-label="Select visible contacts" disabled={busy || !visible.length || visible.length > 100} checked={visible.length > 0 && visible.every(c => checked.includes(c.id))} onChange={e => setChecked(e.target.checked ? visible.map(c => c.id) : [])}/></th>}<th>Contact name</th><th>Phone</th><th>Linked athletes · opportunities</th><th>Customer status / plan</th><th>Tags</th><th>Source</th><th>Owner</th><th>Contact dates</th></tr></thead><tbody>
       {visible.map(c => <tr key={c.id}>{canBulk && <td><input type="checkbox" aria-label={`Select ${c.name}`} disabled={busy || checked.length >= 100 && !checked.includes(c.id)} checked={checked.includes(c.id)} onChange={e => setChecked(ids => e.target.checked ? [...ids, c.id] : ids.filter(id => id !== c.id))}/></td>}<td><div className="ghc-contact-cell"><span className="ghc-contact-avatar">{initial(c.name)}</span><button className="ghc-name-button" onClick={() => open(c)}><span className="ghc-person-name">{c.name}</span><span className="ghc-subline">{c.email || (c.family_id ? "Native family linked" : "Identity link not verified")}</span></button></div></td>
-        <td>{c.phone || "Not recorded"}</td><td>{c.athletes.map(a => <div className="ghc-opp-line" key={a.id}><strong>{a.name}</strong></div>)}{c.opportunities.filter(o => !o.kid_id || !c.athletes.some(a => a.id === o.kid_id)).map(o => <div key={o.thread_id}>{o.athlete || "Athlete not linked"}</div>)}</td>
+        <td>{c.phone || "Not recorded"}</td><td>{c.athletes.map(a => <div className="ghc-opp-line" key={a.id}><strong>{a.name}</strong></div>)}{c.opportunities.filter(o => !o.kid_id || !c.athletes.some(a => a.id === o.kid_id)).map(o => <div key={o.id || o.thread_id}>{o.name || o.athlete || "Athlete not linked"}</div>)}</td>
         <td><div className="ghc-level-stack">{[...contactKinds(c, now)].map(kind => <span key={kind} className={`ghc-customer-tag ${kind}`}>{CUSTOMER_LABELS[kind]}</span>)}{c.athletes.flatMap(a => a.memberships.map(m => <span className="ghc-subline" key={m.id}>{a.name} · {m.plan || "Unnamed plan"}{m.type === "otc" ? ` · ${m.remaining ?? "Unknown"} sessions · ${m.expiry_known ? m.expires_at ? `expires ${date(m.expires_at)}` : "No expiry" : "Expiry unavailable"}` : ""}</span>))}</div></td>
         <td><div className="ghc-tags">{(c.tags || []).map(tag => <button key={tag.id} className="ghc-tag" title={tagScopeLabel(tag.entity)} onClick={() => open(c, "tags")}>{tag.name}</button>)}
           {c.athletes.flatMap(a => (a.tags || []).map(tag => <button key={`${a.id}:${tag.id}`} className="ghc-tag" title={`${a.name} · athlete tag`} onClick={() => open(c, "tags", a.id)}>{tag.name} · {a.name}</button>))}
@@ -202,11 +207,11 @@ export default function CRMContactsExperience(props: Props) {
     <p className="ghc-banner">Private lists belong to your login; managers may share lists within this location. Status counts are households and may overlap. Unknown membership evidence stays under Needs review. Dates use UTC; last activity is the latest recorded conversation event or email, not attendance. Tags do not change consent or activate workflows.</p>
     {selected && <CRMExperienceDialog label="Contact details" drawer busy={busy} onClose={requestClose}>
       <header className="ghc-drawer-head"><div><div className="ghc-eyebrow">CONTACT PROFILE</div><h2>{selected.name}</h2><p>{selected.phone || "Phone not recorded"}</p>
-        {selected.opportunities.length ? <div className="cc-contact-calls">
-          {selected.opportunities.length > 1 && <label className="ghc-field">Conversation
+        {conversationOptions.length ? <div className="cc-contact-calls">
+          {conversationOptions.length > 1 && <label className="ghc-field">Conversation
             <select value={callThread} onChange={e => setCallSelection({ contactId: selected.id, threadId: e.target.value })}>
               <option value="">Choose a conversation</option>
-              {selected.opportunities.map(o => <option key={o.thread_id} value={o.thread_id}>{o.athlete || "Contact only"} · {o.stage} · {o.program || o.source || "No program recorded"} · Ref {o.thread_id.slice(-8)}</option>)}
+              {conversationOptions.map(o => <option key={o.thread_id} value={o.thread_id}>{o.athlete || "Contact only"} · {o.stage} · {o.program || o.source || "No program recorded"} · Ref {o.thread_id.slice(-8)}</option>)}
             </select>
           </label>}
           {callThread && <props.CallControl key={callThread} threadId={callThread} contactName={selected.name} phone={selected.phone}/>}
@@ -215,12 +220,13 @@ export default function CRMContactsExperience(props: Props) {
       </div></header>{feedback}
       <div className="ghc-contact-tabs"><button className="ghc-btn" aria-pressed={contactTab === "overview"} onClick={() => setContactTab("overview")}>Overview</button><button className="ghc-btn" aria-pressed={contactTab === "tags"} onClick={() => setContactTab("tags")}>Tags</button></div>
       {contactTab === "overview" && <>
-        <CRMContactWorkspace locationId={props.locationId} actorId={props.actorId} preview={props.preview}
+        {selected.id.startsWith("sales:") ? <section className="ghc-section"><h3>Contact information</h3><p>{selected.name} · {selected.phone || "Phone not recorded"} · {selected.email || "Email not recorded"}</p><p>Contact-only sales record. No family, athlete or messaging permission is assumed.</p></section> : <CRMContactWorkspace locationId={props.locationId} actorId={props.actorId} preview={props.preview}
           refreshToken={snapshot?.generated_at}
           contactId={selected.family_id ? `family:${selected.family_id}` : selected.opportunities[0]?.thread_id ? `thread:${selected.opportunities[0].thread_id}` : selected.id}
-          locationTimezone={props.locationTimezone} onOpenThread={props.onOpenThread} onProfileSaved={updateContactFromWorkspace}/>
+          locationTimezone={props.locationTimezone} onOpenThread={props.onOpenThread} onProfileSaved={updateContactFromWorkspace}/>}
+        {selected.id.startsWith("sales:") && snapshot?.custom_definitions && <CRMCustomFields locationId={props.locationId} preview={props.preview} scope="contact" subjectId={selected.id} title="Contact custom fields"/>}
         <section className="ghc-section"><h3>Memberships & packages</h3>{selected.athletes.map(a => <div className="ghc-linked-card" key={a.id}><strong>{a.name}</strong>{a.memberships.length ? a.memberships.map(m => <div key={m.id}><span className={`ghc-customer-tag ${membershipKind(m, now)}`}>{CUSTOMER_LABELS[membershipKind(m, now)]}</span><p>{m.plan} · {m.status}{m.type === "otc" ? ` · ${m.remaining ?? "Unknown"} sessions remaining · ${m.expiry_known ? m.expires_at ? `expires ${date(m.expires_at)}` : "No expiry" : "Expiry unavailable"}` : ""}</p></div>) : <p>No membership recorded for this athlete.</p>}</div>)}{!selected.family_id && <p>Native family identity is not linked. Membership status cannot be inferred from a name or phone number.</p>}</section>
-        <section className="ghc-section"><h3>Linked opportunities</h3>{selected.opportunities.map(o => <div className="ghc-linked-card" key={o.thread_id}><strong>{o.athlete}</strong><p>{o.program} · {o.stage}</p><p>{o.next_action || "No next action recorded"}</p><div className="ghc-view-actions"><button type="button" className="ghc-btn" onClick={() => props.onOpenThread(o.thread_id)}>Open conversation</button><button type="button" className="ghc-btn" disabled={props.busy} onClick={() => { props.onEditOpportunity(o.thread_id); setOpportunityOpen(true); }}>Edit opportunity</button></div></div>)}{!selected.opportunities.length && <p>No CRM conversation linked. This contact comes from the native family records.</p>}</section>
+        <section className="ghc-section"><h3>Linked opportunities</h3>{selected.opportunities.map(o => <div className="ghc-linked-card" key={o.id || o.thread_id}><strong>{o.name || o.athlete || "Opportunity"}</strong><p>{o.stage}{o.status ? ` · ${o.status}` : ""}</p><p>{o.next_action || "No next action recorded"}</p><div className="ghc-view-actions">{o.thread_id ? <button type="button" className="ghc-btn" onClick={() => props.onOpenThread(o.thread_id)}>Open conversation</button> : <span>No conversation linked</span>}<button type="button" className="ghc-btn" disabled={props.busy} onClick={() => { const id = o.id || o.thread_id; if (props.opportunityEditor) { setEditingDealId(id); setSelectedId(""); } else { props.onEditOpportunity(id); setOpportunityOpen(true); } }}>Edit opportunity</button></div></div>)}{!selected.opportunities.length && <p>No sales opportunities recorded for this contact.</p>}</section>
       </>}
       {contactTab === "tags" && <ContactTagsEditor key={`${selected.id}:${tagAthlete}`} initialAthlete={tagAthlete} contact={selected} tags={tags} busy={busy} canCreate={snapshot?.permissions?.manage_tags === true} onCommand={async value => {
         const ok = await command(value); if (ok) setNotice("Tags updated. No message was sent and no workflow was started."); return ok;
@@ -252,6 +258,7 @@ export default function CRMContactsExperience(props: Props) {
       </fieldset></form>}
     </CRMExperienceDialog>}
     {opportunityOpen && <CRMExperienceDialog label="Edit contact opportunity" busy={busy} onClose={() => setOpportunityOpen(false)}>{props.feedback}{props.detail}</CRMExperienceDialog>}
+    {editingDealId && props.opportunityEditor?.(editingDealId, () => { setEditingDealId(""); void reload(); props.onCreated?.(); })}
     {listDialog && <CRMExperienceDialog label={listDialog === "delete" ? "Delete saved list" : "Save contact list"} busy={saving} onClose={() => setListDialog(null)}>{feedback}
       <form onSubmit={async e => {
         e.preventDefault();

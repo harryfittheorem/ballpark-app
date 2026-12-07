@@ -28,21 +28,26 @@ test('new calendar uses the configured timezone but assumes no booking policy', 
   assert.ok(calendarHoursErrors(form).horizon);
   assert.ok(calendarDetailsErrors({ ...form, timezone: '' }, snapshot).timezone);
 });
-test('valid details respect duration, resource and available staff assignments', () => {
+test('valid details accept any duration and one or more staff without a resource', () => {
   const form = complete();
   assert.deepEqual(calendarDetailsErrors(form, snapshot), {});
-  assert.match(calendarDetailsErrors({ ...form, duration: '30' }, snapshot).duration, /already offers: 45/);
+  assert.equal(calendarDetailsErrors({ ...form, duration: '30' }, snapshot).duration, undefined);
+  assert.equal(calendarDetailsErrors({ ...form, duration: '30' }, { ...snapshot, services: [] }).duration, undefined);
   assert.equal(calendarDetailsErrors({ ...form, duration: '30' }, snapshot).service_id, undefined);
   assert.match(calendarDetailsErrors({ ...form, hosts: ['coach-a', 'coach-b'] }, snapshot).hosts, /one staff member/);
   assert.equal(calendarDetailsErrors({ ...form, mode: 'Shared pool', hosts: ['coach-a', 'coach-b'] }, snapshot).hosts, undefined);
   assert.ok(calendarDetailsErrors({ ...form, hosts: ['other-location'] }, snapshot).hosts);
   assert.equal(calendarDetailsErrors({ ...form, cage: 'unavailable' }, snapshot).cage, undefined);
-  assert.match(calendarDetailsErrors({ ...form, cage: '' }, { ...snapshot, resources: [] }).cage, /bookable resource/);
+  assert.equal(calendarDetailsErrors({ ...form, cage: '' }, { ...snapshot, services: [], resources: [] }).cage, undefined);
   const prepared = applyCalendarDefaults({ ...form, service_id: '', cage: 'unavailable', before: '', after: '' }, snapshot);
   assert.equal(prepared.service_id, 'assessment');
-  assert.equal(prepared.cage, 'Cage A');
+  assert.equal(prepared.cage, '');
   assert.equal(prepared.before, '0');
   assert.equal(prepared.after, '0');
+  const open = applyCalendarDefaults({ ...form, duration: '30', service_id: '', cage: '' }, { ...snapshot, services: [], resources: [] });
+  assert.equal(open.service_id, '');
+  assert.equal(open.cage, '');
+  assert.equal(open.duration, '30');
 });
 test('weekly windows reject backwards and overlapping times but allow adjacent windows', () => {
   const form = complete();

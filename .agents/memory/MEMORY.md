@@ -48,3 +48,5 @@
 - [Meta reporting priorities](meta-reporting-priorities.md) — minimize Facebook calls; page visits reuse saved reports and disclose the last successful sync.
 - [Supervised CRM calling](crm-supervised-calling.md) — review designs first; optional voice agent reuses MCP, with real audio and provider activation separately approved.
 - [CRM recipient corrections](crm-recipient-corrections.md) — corrected endpoints need fresh authority; never transfer protected identity or silently redirect pending sends.
+- [Sales status mapping](sales-status-mapping.md) — historical evaluation stages are not sales-status judgments; preserve lifecycle evidence without inferring deal outcomes or values.
+- [CRM projection composition](crm-projection-composition.md) — optional Contacts annotations must compose stable bases; capturing mutable wrappers can recurse after registry/sales upgrades.

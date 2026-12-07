@@ -8,7 +8,7 @@ import type { CRMState } from "@/lib/crm/types";
 import "./suite.css";
 import CRMBulkTags from "./CRMBulkTags";
 import CRMTestMailbox from "./CRMTestMailbox";
-import CRMPipelineExperience from "./CRMPipelineExperience";
+import CRMConfigurablePipeline from "./CRMConfigurablePipeline";
 import CRMWorkflowExperience from "./CRMWorkflowExperience";
 import CRMContactsExperience from "./CRMContactsExperience";
 import { CRMContactCalling } from "./CRMContactCalling";
@@ -555,6 +555,7 @@ export default function CRMSuitePanel({ view, locationId, actorId, grantedLocati
     </div>;
   };
 
+  if (experience === "pipeline") return <CRMConfigurablePipeline key={`${locationId}:${preview}`} locationId={locationId} preview={preview} locationName={state.location.name} onOpenThread={onOpenThread} selectedOpportunityId={selectedOpportunityId || undefined} />;
   if (draftsScope !== scope) return <section className="suite-wrap" aria-label="Loading location-scoped drafts"><div className="suite-skeleton crm-legacy-only" /><Skeleton className="crm-approved-only" h={140} /></section>;
   if (snapshotScope !== scope && loading) return <section className="suite-wrap" aria-label="Loading CRM suite"><div className="suite-skeleton crm-legacy-only" /><div className="suite-skeleton crm-legacy-only" /><div className="crm-approved-only"><Loader label="Loading CRM" /></div></section>;
   if (snapshotScope !== scope && error) return <section className="suite-wrap"><div className="suite-banner error" role="alert"><strong>{denied ? "This location is not available to your role." : "CRM suite unavailable."}</strong><p>{error}</p><button className="suite-btn" onClick={() => void reload()}>Retry</button></div></section>;
@@ -563,6 +564,7 @@ export default function CRMSuitePanel({ view, locationId, actorId, grantedLocati
   if (!snapshot) return <section className="suite-wrap">{empty("No suite data", "The endpoint returned no snapshot.")}</section>;
 
   const renderContactExperience = () => <CRMContactsExperience key={`${preview}:${actorId}:${locationId}`} preview={preview} locationId={locationId} actorId={actorId} locationName={state.location.name} locationTimezone={state.location.timezone}
+    opportunityEditor={(id, close) => <CRMConfigurablePipeline key={id} locationId={locationId} preview={preview} locationName={state.location.name} onOpenThread={onOpenThread} selectedOpportunityId={id} editorOnly onEditorClose={close}/>}
     refreshToken={snapshot.generated_at} privateAccess={corporatePrivate} busy={busy} active={contactsActive}
     onCreated={() => { void reload(); onRefresh(); }} selectedContactId={selectedContactId} onContactHandled={onContactHandled}
     intake={intakeForm} detail={stageForm} feedback={<>{fmtError}{notice && <p className="cg-notice" role="status">{notice}</p>}</>}
@@ -580,21 +582,7 @@ export default function CRMSuitePanel({ view, locationId, actorId, grantedLocati
     <div className="cg-actions" style={{ justifyContent: "flex-end", marginBottom: 8 }}><button className="cg-button" disabled={loading || busy} onClick={() => void reload()}>Refresh</button></div>
     {fmtError}
     {notice && <p className="cg-notice" role="status">{notice}</p>}
-    {experience === "pipeline" ? <CRMPipelineExperience opportunities={opportunities} stages={stages} busy={busy || loading}
-      privateAccess={corporatePrivate} locationName={state.location.name} detail={stageForm} intake={intakeForm}
-      feedback={<>{fmtError}{notice && <p className="cg-notice" role="status">{notice}</p>}</>}
-      onSelect={(item, stage) => {
-        setSelectedOpportunityId(item.id);
-        setVal("move_stage", stage ?? item.stage); setVal("move_reason", "");
-        setVal("move_next", item.next_action); setVal("move_owner", "");
-        setVal("move_due", facilityDateInput(item.due_at, snapshot.timezone));
-      }}
-      onMove={(item, stage) => send("move_stage", {
-        thread_id: item.thread_id, stage, reason: `Staff moved opportunity from ${item.stage} to ${stage} using the pipeline.`,
-        next_action: item.next_action.trim() || `Review ${stage.toLowerCase()}`,
-        due_at: item.due_at,
-      })}
-    /> : onOpenLocationWorkflow ? <CRMWorkflowExperience snapshot={snapshot} state={state} workflow={activeWorkflow}
+    {onOpenLocationWorkflow ? <CRMWorkflowExperience snapshot={snapshot} state={state} workflow={activeWorkflow}
       steps={editorSteps} selectedId={selectedWorkflowId} busy={busy || loading} readOnly={readOnly}
       value={workflowVal} setValue={setWorkflowVal} onOpenLocationWorkflow={onOpenLocationWorkflow}
       feedback={<>{fmtError}{notice && <p className="cg-notice" role="status">{notice}</p>}</>}
