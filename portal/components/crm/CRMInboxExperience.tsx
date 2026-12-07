@@ -52,7 +52,7 @@ export default function CRMInboxExperience(props: Props) {
   const [notice, setNotice] = useState("");
   const [contactWorkspaceOpen, setContactWorkspaceOpen] = useState(false);
   const [rightTab, setRightTab] = useState<"contact" | "appointments" | "activity">("contact");
-  const [calendars, setCalendars] = useState<(LeadCalendar & { locationName?: string })[]>([]);
+  const [calendars, setCalendars] = useState<(LeadCalendar & { locationId: string; locationName?: string })[]>([]);
   const [calendarsLoading, setCalendarsLoading] = useState(false);
   const [selectedCalSlug, setSelectedCalSlug] = useState("");
   const [bookingDate, setBookingDate] = useState(() => new Date().toISOString().slice(0, 10));
@@ -99,25 +99,29 @@ export default function CRMInboxExperience(props: Props) {
   useEffect(() => {
     if (props.navigationTarget?.token) setMobile(props.navigationTarget.threadId ? "thread" : "list");
   }, [props.navigationTarget?.token]);
+  const calendarScopesKey = [
+    `${location.id}:${location.name}`,
+    ...(props.grantedLocations || []).filter(l => l.id !== location.id).map(l => `${l.id}:${l.name}`),
+  ].join("|");
   useEffect(() => {
     if (props.active === false || rightTab !== "appointments") return;
     let active = true;
-    setCalendarsLoading(true);
-    const scopes = [
-      { id: location.id, name: location.name },
-      ...(props.grantedLocations || []).filter(l => l.id !== location.id),
-    ];
+    setCalendarsLoading(prev => prev || calendars.length === 0);
+    const scopes = calendarScopesKey.split("|").filter(Boolean).map(entry => {
+      const idx = entry.indexOf(":");
+      return { id: entry.slice(0, idx), name: entry.slice(idx + 1) };
+    });
     void Promise.all(scopes.map(async scope => {
       const q = `location_id=${encodeURIComponent(scope.id)}${preview ? "&preview=1" : ""}`;
       try {
         const r = await fetch(`/api/crm/calendars?${q}`, { credentials: "include", cache: "no-store" });
-        if (!r.ok) return [] as (LeadCalendar & { locationName?: string })[];
+        if (!r.ok) return [] as (LeadCalendar & { locationId: string; locationName?: string })[];
         const data = await r.json();
         return ((data?.snapshot?.calendars || []) as LeadCalendar[])
           .filter(c => c.active)
-          .map(c => ({ ...c, locationName: scope.id === location.id ? undefined : scope.name }));
+          .map(c => ({ ...c, locationId: scope.id, locationName: scope.id === location.id ? undefined : scope.name }));
       } catch {
-        return [] as (LeadCalendar & { locationName?: string })[];
+        return [] as (LeadCalendar & { locationId: string; locationName?: string })[];
       }
     }))
       .then(groups => {
@@ -134,14 +138,18 @@ export default function CRMInboxExperience(props: Props) {
       .catch(() => { if (active) setCalendars([]); })
       .finally(() => { if (active) setCalendarsLoading(false); });
     return () => { active = false; };
-  }, [props.active, rightTab, location.id, location.name, preview, props.grantedLocations]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.active, rightTab, calendarScopesKey, preview]);
+  const selectedCalendar = calendars.find(c => c.slug === selectedCalSlug);
+  const selectedCalendarLocId = selectedCalendar?.locationId || location.id;
   useEffect(() => {
     if (props.active === false || rightTab !== "appointments" || !selectedCalSlug || !bookingDate) {
       setCalSlots([]); setCalSlotsError(""); return;
     }
     let active = true;
     setCalSlotsLoading(true); setCalSlotsError(""); setPickedSlot("");
-    void fetch(`/api/crm/lead-booking?slug=${encodeURIComponent(selectedCalSlug)}&date=${encodeURIComponent(bookingDate)}`, { credentials: "include", cache: "no-store" })
+    const q = `location_id=${encodeURIComponent(selectedCalendarLocId)}&slug=${encodeURIComponent(selectedCalSlug)}&date=${encodeURIComponent(bookingDate)}${preview ? "&preview=1" : ""}`;
+    void fetch(`/api/crm/calendars?${q}`, { credentials: "include", cache: "no-store" })
       .then(async r => ({ ok: r.ok, body: await r.json().catch(() => null) }))
       .then(({ ok, body }) => {
         if (!active) return;
@@ -151,18 +159,21 @@ export default function CRMInboxExperience(props: Props) {
       .catch(() => { if (active) { setCalSlots([]); setCalSlotsError("Could not load calendar slots."); } })
       .finally(() => { if (active) setCalSlotsLoading(false); });
     return () => { active = false; };
-  }, [props.active, rightTab, selectedCalSlug, bookingDate]);
+  }, [props.active, rightTab, selectedCalSlug, selectedCalendarLocId, bookingDate, preview]);
   async function bookCalendarSlot() {
     if (!thread || !selectedCalSlug || !pickedSlot || bookingBusy) return;
     setBookingBusy(true); setError("");
     try {
-      const response = await fetch("/api/crm/lead-booking", {
+      const q = `location_id=${encodeURIComponent(selectedCalendarLocId)}${preview ? "&preview=1" : ""}`;
+      const response = await fetch(`/api/crm/calendars?${q}`, {
         method: "POST", credentials: "include", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          slug: selectedCalSlug, kind: "book", key: crypto.randomUUID(), starts_at: pickedSlot,
-          adult_name: label(thread), athlete_name: (bookAthlete || thread.athlete || label(thread)).trim(),
-          age: Math.max(1, Math.min(120, Number(bookAge) || thread.age || 12)),
-          phone: thread.phone,
+          command: {
+            kind: "book", slug: selectedCalSlug, key: crypto.randomUUID(), starts_at: pickedSlot,
+            adult_name: label(thread), athlete_name: (bookAthlete || thread.athlete || label(thread)).trim(),
+            age: Math.max(1, Math.min(120, Number(bookAge) || thread.age || 12)),
+            phone: thread.phone,
+          },
         }),
       });
       const result = await response.json().catch(() => null);

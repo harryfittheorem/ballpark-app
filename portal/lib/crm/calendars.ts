@@ -1,4 +1,4 @@
-import { createHash, createHmac } from 'node:crypto';
+import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { assertUUID, literal, localSQL, previewReady } from './local';
 import { localSigner } from './provider';
 import type { CRMContext } from './http';
@@ -75,6 +75,24 @@ export function calendarHandlers(resolve: (r: Request) => Promise<CRMContext>) {
       const location = new URL(request.url).searchParams.get('location_id') || ctx.locations[0]?.id;
       if (!ctx.locations.some(l => l.id === location)) throw new Error('Location not authorized');
       const loc = assertUUID(location);
+      const url = new URL(request.url);
+      const slugParam = url.searchParams.get('slug') || '';
+      const dateParam = url.searchParams.get('date') || '';
+      if (!write && slugParam && dateParam) {
+        if (!/^[a-z0-9][a-z0-9-]{2,99}$/.test(slugParam) || !/^\d{4}-\d{2}-\d{2}$/.test(dateParam)) {
+          throw new Error('Calendar slug and date required');
+        }
+        if (ctx.preview) {
+          enabled();
+          const calendar = await localSQL(`SELECT crm_calendar_public(${literal(slugParam)}#>>'{}',(${literal(dateParam)}#>>'{}')::date);`);
+          return Response.json({ calendar }, { headers: noStore });
+        }
+        const { createServiceClient } = await import('../supabase/serviceClient');
+        const { data, error } = await createServiceClient().rpc('crm_calendar_public', { p_slug: slugParam, p_date: dateParam });
+        const setup = setupError(error);
+        if (setup) throw setup;
+        return Response.json({ calendar: data }, { headers: noStore });
+      }
       if (ctx.preview) {
         enabled();
         let query = `crm_calendar_snapshot('${loc}')`;
@@ -88,10 +106,37 @@ export function calendarHandlers(resolve: (r: Request) => Promise<CRMContext>) {
           else if (['cancel', 'outcome'].includes(command?.kind)) {
             const id = assertUUID(command.id);
             query = `crm_calendar_outcome('${loc}','${id}',${literal(command.kind === 'cancel' ? 'cancelled' : command.status)}#>>'{}')`;
+          } else if (command?.kind === 'book') {
+            const slug = String(command.slug || '');
+            if (!/^[a-z0-9][a-z0-9-]{2,99}$/.test(slug)) throw new Error('Calendar slug required');
+            const key = assertUUID(command.key);
+            const token = randomBytes(32).toString('base64url');
+            const hash = createHash('sha256').update(token).digest('hex');
+            const cmd = { kind: 'book', key, starts_at: command.starts_at, adult_name: command.adult_name, athlete_name: command.athlete_name, age: command.age, phone: command.phone, email: command.email };
+            const appointment = await localSQL(`SELECT crm_lead_execute(${literal(slug)}#>>'{}',${literal(cmd)},'${hash}');`);
+            return Response.json({ appointment }, { headers: noStore });
           } else throw new Error('Unknown calendar action');
         }
         const snapshot = await localSQL(`SELECT ${query};`, ctx);
         return Response.json({ snapshot: { ...snapshot, viewer_id: ctx.userId } }, { headers: noStore });
+      }
+      if (write) {
+        const cloned = request.clone();
+        const payload = await body(cloned);
+        if (payload?.command?.kind === 'book') {
+          const command = payload.command;
+          const slug = String(command.slug || '');
+          if (!/^[a-z0-9][a-z0-9-]{2,99}$/.test(slug)) throw new Error('Calendar slug required');
+          const key = assertUUID(command.key);
+          const token = randomBytes(32).toString('base64url');
+          const hash = createHash('sha256').update(token).digest('hex');
+          const cmd = { kind: 'book', key, starts_at: command.starts_at, adult_name: command.adult_name, athlete_name: command.athlete_name, age: command.age, phone: command.phone, email: command.email };
+          const { createServiceClient } = await import('../supabase/serviceClient');
+          const { data, error } = await createServiceClient().rpc('crm_lead_execute', { p_slug: slug, p_cmd: cmd, p_hash: hash });
+          const setup = setupError(error);
+          if (setup) throw setup;
+          return Response.json({ appointment: data }, { headers: noStore });
+        }
       }
       const snapshot = await liveSnapshot(ctx, loc, request, write);
       return Response.json({ snapshot: { ...(snapshot ?? {}), viewer_id: ctx.userId } }, { headers: noStore });
