@@ -127,6 +127,24 @@ test('an open conversation refreshes callback/reply evidence without losing its 
  }finally{ui.dispose();}
  assert.equal(ui.timers.size,0);
 });
+test('normal SMS and email drafts stay separated by actor, exact thread and channel',async()=>{
+ const memory=new Map(),previous=global.sessionStorage;
+ global.sessionStorage={getItem:k=>memory.get(k)||null,setItem:(k,v)=>memory.set(k,v),removeItem:k=>memory.delete(k)};
+ const props={locationId:L,threadId:T,actorId:'staff-one',channel:'sms',onChanged(){},onSettings(){}};
+ const ui=harness('portal/components/crm/CRMNormalConversation.tsx',props,async()=>Response.json({...state(),messages:[]}));
+ const draft=()=>ui.all().find(n=>n.type==='textarea');
+ try{
+  await ui.flush();draft().props.onChange({target:{value:'Thread one SMS draft'}});await ui.flush();
+  props.threadId='70000000-0000-0000-0000-000000000002';await ui.flush();
+  assert.equal(draft().props.value,'');
+  draft().props.onChange({target:{value:'Thread two SMS draft'}});await ui.flush();
+  props.threadId=T;await ui.flush();assert.equal(draft().props.value,'Thread one SMS draft');
+  props.channel='email';await ui.flush();assert.equal(draft().props.value,'');
+  props.channel='sms';await ui.flush();assert.equal(draft().props.value,'Thread one SMS draft');
+  props.actorId='staff-two';await ui.flush();assert.equal(draft().props.value,'');
+  props.active=false;await ui.flush();assert.equal(ui.timers.size,0);
+ }finally{ui.dispose();global.sessionStorage=previous;}
+});
 test('historical thread events and outbox entries remain read-only beside current delivery evidence',async()=>{
  const old={id:'legacy-event',body:'An older conversation',status:'received',created_at:'2026-12-04T10:00:00Z',direction:'inbound'};
  const queued={...old,id:'legacy-outbox',body:'A historical unsent draft',status:'queued',direction:'outbound'};

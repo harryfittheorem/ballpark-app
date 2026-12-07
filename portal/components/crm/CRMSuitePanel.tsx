@@ -14,7 +14,7 @@ import CRMContactsExperience from "./CRMContactsExperience";
 import { CRMContactCalling } from "./CRMContactCalling";
 
 type GrantedLocation = { id: string; name: string };
-type Props = { view: SuiteView; locationId: string; actorId: string; grantedLocations?: GrantedLocation[]; preview: boolean; state: CRMState; onOpenThread: (id: string) => void; onRefresh: () => void; experience?: "pipeline" | "workflows" | "contacts"; onOpenLocationWorkflow?: () => void; portal?: boolean };
+type Props = { view: SuiteView; locationId: string; actorId: string; grantedLocations?: GrantedLocation[]; preview: boolean; state: CRMState; onOpenThread: (id: string) => void; onRefresh: () => void; experience?: "pipeline" | "workflows" | "contacts"; onOpenLocationWorkflow?: () => void; portal?: boolean; selectedContactId?: string; onContactHandled?: () => void; contactsActive?: boolean };
 type ApiSuite = SuiteSnapshot & { affected_records?: unknown; mapping?: unknown; preview?: boolean; preview_reason?: string };
 type ApiPayload = { suite?: ApiSuite; error?: string };
 type Drafts = Record<string, string>;
@@ -84,7 +84,7 @@ const stepsFrom = (value: string, fallback: WorkflowStep[]) => {
 };
 const newStep = (type: WorkflowStep["type"]): WorkflowStep => ({ id: crypto.randomUUID(), type, ...(type === "wait" || type === "reply_or_timeout" ? { minutes: 30 } : {}), ...(type === "draft" || type === "sms" || type === "task" || type === "reply_or_timeout" ? { text: "" } : {}) });
 
-export default function CRMSuitePanel({ view, locationId, actorId, grantedLocations = [], preview, state, onOpenThread, onRefresh, experience, onOpenLocationWorkflow, portal = false }: Props) {
+export default function CRMSuitePanel({ view, locationId, actorId, grantedLocations = [], preview, state, onOpenThread, onRefresh, experience, onOpenLocationWorkflow, portal = false, selectedContactId, onContactHandled, contactsActive = true }: Props) {
   const scope = `${actorId}:${locationId}:${state.location.id}:${preview ? "preview" : "live"}`;
   const [drafts, setDrafts] = useState<Drafts>({});
   const draftsRef = useRef(drafts);
@@ -552,17 +552,18 @@ export default function CRMSuitePanel({ view, locationId, actorId, grantedLocati
   if (error && !snapshot) return <section className="suite-wrap"><div className="suite-banner error" role="alert"><strong>{denied ? "This location is not available to your role." : "CRM suite unavailable."}</strong><p>{error}</p><button className="suite-btn" onClick={() => void reload()}>Retry</button></div></section>;
   if (!snapshot) return <section className="suite-wrap">{empty("No suite data", "The endpoint returned no snapshot.")}</section>;
 
+  const renderContactExperience = () => <CRMContactsExperience key={`${preview}:${actorId}:${locationId}`} preview={preview} locationId={locationId} actorId={actorId} locationName={state.location.name} locationTimezone={state.location.timezone}
+    refreshToken={snapshot.generated_at} privateAccess={corporatePrivate} busy={busy} active={contactsActive}
+    onCreated={() => { void reload(); onRefresh(); }} selectedContactId={selectedContactId} onContactHandled={onContactHandled}
+    intake={intakeForm} detail={stageForm} feedback={<>{fmtError}{notice && <p className="cg-notice" role="status">{notice}</p>}</>}
+    onOpenThread={onOpenThread} CallControl={CRMContactCalling} onEditOpportunity={id => {
+      const item = opportunities.find(o => o.thread_id === id);
+      if (!item) return;
+      setSelectedOpportunityId(item.id); setVal("move_stage", item.stage); setVal("move_reason", "");
+      setVal("move_next", item.next_action); setVal("move_owner", ""); setVal("move_due", facilityDateInput(item.due_at, snapshot.timezone));
+    }}/>;
   if (experience === "contacts") return <section className="clubhouse-suite crm-ghl-live">
-    <CRMContactsExperience key={`${preview}:${actorId}:${locationId}`} preview={preview} locationId={locationId} locationName={state.location.name}
-      refreshToken={snapshot.generated_at} privateAccess={corporatePrivate} busy={busy}
-      onCreated={() => { void reload(); onRefresh(); }}
-      intake={intakeForm} detail={stageForm} feedback={<>{fmtError}{notice && <p className="cg-notice" role="status">{notice}</p>}</>}
-      onOpenThread={onOpenThread} CallControl={CRMContactCalling} onEditOpportunity={id => {
-        const item = opportunities.find(o => o.thread_id === id);
-        if (!item) return;
-        setSelectedOpportunityId(item.id); setVal("move_stage", item.stage); setVal("move_reason", "");
-        setVal("move_next", item.next_action); setVal("move_owner", ""); setVal("move_due", facilityDateInput(item.due_at, snapshot.timezone));
-      }}/>
+    {renderContactExperience()}
     {snapshot.capabilities.manage && <div className="cg-location-workflow">{fmtError}{notice && <p className="cg-notice" role="status">{notice}</p>}{renderContacts(true)}</div>}
   </section>;
   if (experience) return <section className="clubhouse-suite crm-ghl-live" aria-label={`${experience} workspace`}>

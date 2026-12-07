@@ -18,6 +18,11 @@ const contact = {
   contact_kind: 'staff_test', recipient_timezone: 'America/Chicago', hold: null, owner: null,
   booking: null, events: [], nurture: { status: 'paused' },
 };
+test('calling status paragraphs cannot inherit no-wrap connection-status pills', () => {
+  const css = fs.readFileSync(require('node:path').join(__dirname, '../components/crm/contact-calling.css'), 'utf8');
+  assert.match(css, /\.cc-control \.cc-status\{[^}]*display:block;[^}]*white-space:normal;/);
+  assert.match(css, /\.cc-control \.cc-inline-refresh\{[^}]*white-space:normal;/);
+});
 function render(thread = contact, preview = true) {
   return renderToStaticMarkup(withCalling(React.createElement(Inbox, {
     state: { location: { id: 'test-location', name: 'Test facility', timezone: 'America/Chicago', sender: '+15005550006', connection: 'rehearsal', simulated: false }, threads: [thread] },

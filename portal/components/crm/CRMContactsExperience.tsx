@@ -5,11 +5,12 @@ import { Plus, Search, RefreshCw, SlidersHorizontal } from "lucide-react";
 import CRMExperienceDialog from "./CRMExperienceDialog";
 import ContactAdvancedFilters from "./ContactAdvancedFilters";
 import ContactTagsEditor, { tagScopeLabel } from "./ContactTagsEditor";
+import CRMContactWorkspace from "./CRMContactWorkspace";
 import { advancedCount, emptyAdvanced } from "@/lib/crm/contact-rules";
 import {
   CONTACT_SEGMENTS, CUSTOMER_LABELS, EMPTY_FILTERS, contactKinds, contactOwners, contactSources,
   filterContacts, inContactSegment, membershipKind,
-  type CRMContact, type ContactFilters, type ContactList, type ContactProfile, type ContactsSnapshot,
+  type CRMContact, type ContactFilters, type ContactList, type ContactsSnapshot,
 } from "@/lib/crm/contacts-model";
 import "./contacts-experience.css";
 import "./ghl-experience.css";
@@ -17,14 +18,14 @@ import "./contacts-smart-lists.css";
 
 type Props = {
   preview: boolean;
-  locationId: string; locationName: string; refreshToken: string; busy: boolean; privateAccess: boolean;
+  locationId: string; locationName: string; locationTimezone?: string; actorId?: string; refreshToken: string; busy: boolean; privateAccess: boolean; active?: boolean;
   intake: ReactNode; detail: ReactNode; feedback: ReactNode;
   onOpenThread: (id: string) => void; onEditOpportunity: (id: string) => void;
   onCreated?: () => void;
+  selectedContactId?: string; onContactHandled?: () => void;
   CallControl: ComponentType<{ threadId: string; contactName: string; phone: string }>;
 };
 const unique = (items: string[]) => [...new Set(items.filter(Boolean))].sort();
-const profileOf = (c: CRMContact): ContactProfile => ({ name: c.name, email: c.email, note: c.note, owner: c.owner, source: c.source });
 const initial = (name: string) => name.split(/\s+/).map(s => s[0]).join("").slice(0, 2).toUpperCase();
 const date = (value: string | null | undefined) => value && Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleDateString(undefined, { timeZone: "UTC" }) : "Unknown";
 
@@ -34,9 +35,9 @@ export default function CRMContactsExperience(props: Props) {
   const [activeList, setActiveList] = useState("");
   const [error, setError] = useState(""), [notice, setNotice] = useState("");
   const [loading, setLoading] = useState(true), [saving, setSaving] = useState(false);
-  const [selectedId, setSelectedId] = useState(""), [draft, setDraft] = useState<ContactProfile | null>(null);
+  const [selectedId, setSelectedId] = useState("");
+  const [directContactId, setDirectContactId] = useState("");
   const [callSelection, setCallSelection] = useState({ contactId: "", threadId: "" });
-  const [profileVersion, setProfileVersion] = useState(0);
   const [addOpen, setAddOpen] = useState(false), [opportunityOpen, setOpportunityOpen] = useState(false);
   const [intakeMode, setIntakeMode] = useState(false), [creationId, setCreationId] = useState("");
   const [newContact, setNewContact] = useState({ name: "", phone: "", email: "", source: "Manual" });
@@ -63,7 +64,11 @@ export default function CRMContactsExperience(props: Props) {
     } catch (e) { if (request === serial.current) setError(e instanceof Error ? e.message : "Contacts unavailable."); }
     finally { if (request === serial.current) setLoading(false); }
   }, [url, props.privateAccess]);
-  useEffect(() => { void reload(); return () => { serial.current++; }; }, [reload, props.refreshToken]);
+  useEffect(() => {
+    if (props.active === false) return;
+    void reload();
+    return () => { serial.current++; };
+  }, [reload, props.refreshToken, props.active]);
   async function command(value: Record<string, unknown>) {
     if (writing.current) return false;
     writing.current = true; setSaving(true); setError(""); setNotice("");
@@ -83,6 +88,24 @@ export default function CRMContactsExperience(props: Props) {
   const canBulk = snapshot?.permissions?.bulk_tags === true;
   useEffect(() => { setChecked([]); }, [filters, props.locationId]);
   useEffect(() => { setChecked(ids => ids.filter(id => snapshot?.contacts.some(c => c.id === id))); }, [snapshot]);
+  useEffect(() => {
+    const target = props.selectedContactId;
+    if (!target || (!snapshot && loading)) return;
+    const match = snapshot?.contacts.find(contact =>
+      contact.id === target ||
+      (!!contact.family_id && `family:${contact.family_id}` === target) ||
+      contact.opportunities.some(opportunity => `thread:${opportunity.thread_id}` === target || opportunity.thread_id === target));
+    if (match) {
+      setDirectContactId("");
+      setSelectedId(match.id);
+      setContactTab("overview");
+      setError("");
+    } else {
+      setSelectedId("");
+      setDirectContactId(target);
+    }
+    props.onContactHandled?.();
+  }, [props.selectedContactId, snapshot, loading]);
   // Use the server cutoff, not the workstation clock, for membership/expiry decisions.
   const now = Date.parse(snapshot?.generated_at || "") || 0;
   const visible = useMemo(() => filterContacts(contacts, filters, now), [contacts, filters, now]);
@@ -94,13 +117,9 @@ export default function CRMContactsExperience(props: Props) {
   const modified = selectedList && JSON.stringify(selectedList.filters) !== JSON.stringify(filters);
   const busy = saving || props.busy;
   const setFilter = (key: keyof ContactFilters, value: string) => setFilters(f => ({ ...f, [key]: value }));
-  const open = (c: CRMContact, tab: "overview" | "tags" = "overview", athlete = "") => { setSelectedId(c.id); setDraft(profileOf(c)); setProfileVersion(c.version); setContactTab(tab); setTagAthlete(athlete); setError(""); };
-  const close = () => { setSelectedId(""); setDraft(null); };
-  const requestClose = () => {
-    if (selected && draft && JSON.stringify(draft) !== JSON.stringify(profileOf(selected))
-      && !window.confirm("Discard unsaved contact changes?")) return;
-    close();
-  };
+  const open = (c: CRMContact, tab: "overview" | "tags" = "overview", athlete = "") => { setSelectedId(c.id); setContactTab(tab); setTagAthlete(athlete); setError(""); };
+  const close = () => setSelectedId("");
+  const requestClose = () => close();
   const changeList = (list: ContactList) => { setFilters({ ...EMPTY_FILTERS, ...list.filters }); setActiveList(list.id); };
   const startListDialog = (mode: "new" | "update" | "delete") => {
     setListDialog(mode); setListName(mode === "new" ? "" : selectedList?.name || "");
@@ -109,6 +128,12 @@ export default function CRMContactsExperience(props: Props) {
   };
   const feedback = <>{error && <p className="ghc-error" role="alert">{error} <button className="ghc-btn" disabled={busy} onClick={() => void reload()}>Refresh data</button></p>}
     {notice && <p className="ghc-banner" role="status">{notice}</p>}</>;
+  const updateContactFromWorkspace = (updated: CRMContact) => setSnapshot(current => current ? {
+    ...current, contacts: current.contacts.map(contact =>
+      contact.id === updated.id || (updated.family_id && contact.family_id === updated.family_id)
+        ? { ...contact, name: updated.name, email: updated.email, phone: updated.phone, timezone: updated.timezone, note: updated.note, owner: updated.owner, source: updated.source, version: updated.version, updated_at: updated.updated_at }
+        : contact),
+  } : current);
   if (props.privateAccess) return <section className="crm-ghl-contacts"><p className="ghc-banner">Contacts are private to the authorized location workspace. Corporate context cannot inspect household or membership records.</p></section>;
   return <section className="crm-ghl-contacts" aria-label="Contacts workspace">
     <div className="ghc-heading"><div><div className="ghc-eyebrow">CONTACTS · {props.locationName}</div><h1>Contacts</h1><p>Family contacts, linked athletes and their memberships in one place.</p></div><div className="ghc-view-actions">
@@ -168,36 +193,38 @@ export default function CRMContactsExperience(props: Props) {
       </tr>)}
     </tbody></table>{!loading && !visible.length && <div className="ghc-empty"><strong>{error && !snapshot ? "Contacts unavailable" : "No matching contacts"}</strong><p>{filters.segment === "review" ? "No contacts currently need status review." : "Try another search or clear the filters. Missing membership evidence is shown under Needs review."}</p><button className="ghc-btn" onClick={() => { setFilters({ ...EMPTY_FILTERS }); setActiveList(""); }}>Clear filters</button></div>}</div>
     <p className="ghc-banner">Private lists belong to your login; managers may share lists within this location. Status counts are households and may overlap. Unknown membership evidence stays under Needs review. Dates use UTC; last activity is the latest recorded conversation event or email, not attendance. Tags do not change consent or activate workflows.</p>
-    {selected && draft && <CRMExperienceDialog label="Contact details" drawer busy={busy} onClose={requestClose}>
+    {selected && <CRMExperienceDialog label="Contact details" drawer busy={busy} onClose={requestClose}>
       <header className="ghc-drawer-head"><div><div className="ghc-eyebrow">CONTACT PROFILE</div><h2>{selected.name}</h2><p>{selected.phone || "Phone not recorded"}</p>
         {selected.opportunities.length ? <div className="cc-contact-calls">
           {selected.opportunities.length > 1 && <label className="ghc-field">Conversation
             <select value={callThread} onChange={e => setCallSelection({ contactId: selected.id, threadId: e.target.value })}>
               <option value="">Choose a conversation</option>
-              {selected.opportunities.map(o => <option key={o.thread_id} value={o.thread_id}>{o.athlete} · {o.stage}</option>)}
+              {selected.opportunities.map(o => <option key={o.thread_id} value={o.thread_id}>{o.athlete || "Contact only"} · {o.stage} · {o.program || o.source || "No program recorded"} · Ref {o.thread_id.slice(-8)}</option>)}
             </select>
           </label>}
           {callThread && <props.CallControl key={callThread} threadId={callThread} contactName={selected.name} phone={selected.phone}/>}
         </div>
-          : <p className="cc-no-thread">No verified conversation is linked to this contact. Open Inbox and select the conversation manually; calls are never matched by name or phone.</p>}
+          : <p className="cc-no-thread">No conversation is linked yet. Start a contact-only conversation from the workspace when the destination is ready; calls are never matched by name or phone.</p>}
       </div></header>{feedback}
       <div className="ghc-contact-tabs"><button className="ghc-btn" aria-pressed={contactTab === "overview"} onClick={() => setContactTab("overview")}>Overview</button><button className="ghc-btn" aria-pressed={contactTab === "tags"} onClick={() => setContactTab("tags")}>Tags</button></div>
-      {contactTab === "overview" && <form onSubmit={async e => { e.preventDefault(); if (await command({ kind: "contact_save", contact_id: selected.id, version: profileVersion, data: draft })) { setNotice("Contact profile saved. Messaging identity and consent are unchanged."); close(); } }}>
-        <fieldset disabled={busy} style={{ border: 0, padding: 0, margin: 0 }}><div className="ghc-detail-grid">
-          <label className="ghc-field">Contact name<input required maxLength={120} value={draft.name} onChange={e => setDraft({ ...draft, name: e.target.value })}/></label>
-          <label className="ghc-field">Messaging phone<input readOnly value={selected.phone || "Not recorded"}/><small>Routing changes are not made from the contact profile.</small></label>
-          <label className="ghc-field">Contact email<input type="email" maxLength={254} value={draft.email} onChange={e => setDraft({ ...draft, email: e.target.value })}/></label>
-          <label className="ghc-field">Contact source<input maxLength={120} value={draft.source} onChange={e => setDraft({ ...draft, source: e.target.value })}/></label>
-          <label className="ghc-field">Contact owner label<input maxLength={120} value={draft.owner} onChange={e => setDraft({ ...draft, owner: e.target.value })}/><small>Profile label only; does not reassign opportunity or workflow ownership.</small></label>
-        </div>
+      {contactTab === "overview" && <>
+        <CRMContactWorkspace locationId={props.locationId} actorId={props.actorId} preview={props.preview}
+          refreshToken={snapshot?.generated_at}
+          contactId={selected.family_id ? `family:${selected.family_id}` : selected.opportunities[0]?.thread_id ? `thread:${selected.opportunities[0].thread_id}` : selected.id}
+          locationTimezone={props.locationTimezone} onOpenThread={props.onOpenThread} onProfileSaved={updateContactFromWorkspace}/>
         <section className="ghc-section"><h3>Memberships & packages</h3>{selected.athletes.map(a => <div className="ghc-linked-card" key={a.id}><strong>{a.name}</strong>{a.memberships.length ? a.memberships.map(m => <div key={m.id}><span className={`ghc-customer-tag ${membershipKind(m, now)}`}>{CUSTOMER_LABELS[membershipKind(m, now)]}</span><p>{m.plan} · {m.status}{m.type === "otc" ? ` · ${m.remaining ?? "Unknown"} sessions remaining · ${m.expiry_known ? m.expires_at ? `expires ${date(m.expires_at)}` : "No expiry" : "Expiry unavailable"}` : ""}</p></div>) : <p>No membership recorded for this athlete.</p>}</div>)}{!selected.family_id && <p>Native family identity is not linked. Membership status cannot be inferred from a name or phone number.</p>}</section>
         <section className="ghc-section"><h3>Linked opportunities</h3>{selected.opportunities.map(o => <div className="ghc-linked-card" key={o.thread_id}><strong>{o.athlete}</strong><p>{o.program} · {o.stage}</p><p>{o.next_action || "No next action recorded"}</p><div className="ghc-view-actions"><button type="button" className="ghc-btn" onClick={() => props.onOpenThread(o.thread_id)}>Open conversation</button><button type="button" className="ghc-btn" disabled={props.busy} onClick={() => { props.onEditOpportunity(o.thread_id); setOpportunityOpen(true); }}>Edit opportunity</button></div></div>)}{!selected.opportunities.length && <p>No CRM conversation linked. This contact comes from the native family records.</p>}</section>
-        <label className="ghc-field">Private CRM contact notes<textarea maxLength={2000} value={draft.note} onChange={e => setDraft({ ...draft, note: e.target.value })}/></label></fieldset>
-        <div className="ghc-drawer-actions"><span className="ghc-note">Profile changes do not change billing, message recipients, consent or identity links.</span><button type="button" className="ghc-btn" disabled={busy} onClick={requestClose}>Close</button><button className="ghc-btn primary" disabled={busy || !draft.name.trim() || JSON.stringify(draft) === JSON.stringify(profileOf(selected))}>{saving ? "Saving…" : "Save contact"}</button></div>
-      </form>}
+      </>}
       {contactTab === "tags" && <ContactTagsEditor key={`${selected.id}:${tagAthlete}`} initialAthlete={tagAthlete} contact={selected} tags={tags} busy={busy} canCreate={snapshot?.permissions?.manage_tags === true} onCommand={async value => {
         const ok = await command(value); if (ok) setNotice("Tags updated. No message was sent and no workflow was started."); return ok;
       }}/>}
+    </CRMExperienceDialog>}
+    {directContactId && <CRMExperienceDialog label="Exact contact workspace" drawer busy={busy} onClose={() => { setDirectContactId(""); props.onContactHandled?.(); }}>
+      <CRMContactWorkspace locationId={props.locationId} actorId={props.actorId} preview={props.preview} contactId={directContactId}
+        refreshToken={snapshot?.generated_at}
+        locationTimezone={props.locationTimezone} onOpenThread={props.onOpenThread}
+        onProfileSaved={updateContactFromWorkspace}
+        onClose={() => { setDirectContactId(""); props.onContactHandled?.(); }}/>
     </CRMExperienceDialog>}
     {addOpen && <CRMExperienceDialog label="Add contact" busy={busy} onClose={() => setAddOpen(false)}><h2>Add contact</h2>{feedback}
       <div className="ghc-view-actions"><button className="ghc-btn" aria-pressed={!intakeMode} onClick={() => setIntakeMode(false)}>Contact only</button><button className="ghc-btn" aria-pressed={intakeMode} onClick={() => setIntakeMode(true)}>Guardian & athlete inquiry</button></div>

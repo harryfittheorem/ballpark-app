@@ -15,6 +15,9 @@ export function contactsHandlers(resolve: (request: Request) => Promise<CRMConte
       if (!ctx.locations.some(item => item.id === location)) return Response.json({ error: "Location not authorized" }, { status: 403 });
       assertUUID(location);
       const command = body?.command;
+      if (write && command?.kind === "contact_save") return Response.json({
+        error: "Use the shared contact editor to validate recipients and review queued messages.",
+      }, { status: 409 });
       if (write && (!command || !["list_save", "list_delete", "contact_save", "contact_create", "tag_define", "tag_update", "filter_preview"].includes(command.kind))) return Response.json({ error: "Invalid Contacts action" }, { status: 400 });
       let data: ContactsSnapshot;
       if (ctx.preview) {

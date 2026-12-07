@@ -10,9 +10,9 @@ export type ContactOpportunity = {
   thread_id: string; kid_id: string | null; athlete: string; stage: string;
   owner: string | null; source: string; program: string; next_action: string; updated_at: string | null;
 };
-export type ContactProfile = { name: string; email: string; note: string; owner: string; source: string };
-export type CRMContact = ContactProfile & {
-  id: string; family_id: string | null; phone: string; version: number; updated_at: string | null;
+export type ContactProfile = { name: string; email: string; phone: string; timezone: string; note: string; owner: string; source: string };
+export type CRMContact = Omit<ContactProfile, "timezone"> & {
+  id: string; family_id: string | null; phone: string; timezone?: string; version: number; updated_at: string | null;
   athletes: ContactAthlete[]; opportunities: ContactOpportunity[]; tags?: ContactTag[];
   created_at?: string | null; last_activity_at?: string | null; sms_permission?: string;
   tag_scopes?: { family: boolean; adult: boolean };

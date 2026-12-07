@@ -7,14 +7,18 @@ import type { SuiteSnapshot } from "@/lib/crm/suite-types";
 import CRMEmailThread from "./CRMEmailThread";
 import CRMNormalConversation from "./CRMNormalConversation";
 import { CRMContactCalling } from "./CRMContactCalling";
+import CRMContactWorkspace from "./CRMContactWorkspace";
+import CRMExperienceDialog from "./CRMExperienceDialog";
 
 type Message = { id: string; thread_id: string; purpose: string; body: string; status: string; reason: string | null; scheduled_at: string | null; created_at: string; attempted_at: string | null };
 type Pilot = { configured: boolean; active: boolean; paused: boolean; operator_id: string; approved_numbers?: string[] };
 type Props = {
   state: CRMState; actorId: string; selectedId: string; canManage: boolean; preview: boolean; busy: boolean;
+  active?: boolean; navigationTarget?: { threadId: string; token: number };
   smsDraft: string; noteDraft: string; onDraft: (kind: "sms" | "note", text: string) => void;
   onSelect: (id: string) => void; onCommand: (kind: string, options?: Partial<CRMCommand>) => Promise<boolean>;
   onRefresh: () => Promise<void>; onSettings: (tab?: "channels" | "email" | "test") => void; onTools: () => void; onContacts: () => void;
+  onOpenContact: (contactId: string) => void;
 };
 const label = (t: CRMThread) => /^(Guardian verification required|Unverified parent)$/i.test(t.parent) ? "New contact" : t.parent;
 const time = (v: string, zone: string) => new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: zone }).format(new Date(v));
@@ -43,10 +47,7 @@ export default function CRMInboxExperience(props: Props) {
   const [suite, setSuite] = useState<SuiteSnapshot | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [review, setReview] = useState(false);
-  const [name, setName] = useState("");
-  const [zone, setZone] = useState("");
-  const [staffTest, setStaffTest] = useState(false);
+  const [contactWorkspaceOpen, setContactWorkspaceOpen] = useState(false);
   const [permission, setPermission] = useState(false);
   const [permissionSource, setPermissionSource] = useState("");
   const [templateOpen, setTemplateOpen] = useState(false);
@@ -54,7 +55,6 @@ export default function CRMInboxExperience(props: Props) {
   const [scheduledAt, setScheduledAt] = useState("");
   const [pending, setPending] = useState(false);
   const query = `location_id=${encodeURIComponent(location.id)}${preview ? "&preview=1" : ""}`;
-  const canTest = !!thread && props.canManage && !!pilot?.approved_numbers?.includes(thread.phone) && thread.phone !== location.sender;
   const latest = (t: CRMThread) => t.events[t.events.length - 1];
   const needsReply = (t: CRMThread) => [...t.events].reverse().find(e => e.kind.toLowerCase().includes("sms"))?.author === "parent";
   const needsAttention = (t: CRMThread) => !!t.hold || messages.some(m => m.thread_id === t.id && ["held", "unknown", "failed", "undelivered"].includes(m.status));
@@ -70,15 +70,20 @@ export default function CRMInboxExperience(props: Props) {
     } catch (e) { setError(e instanceof Error ? e.message : "Message status unavailable"); }
   }, [query]);
   useEffect(() => {
+    if (props.active === false) return;
     setMessages([]); setPilot(null); setSuite(null);
     void reloadStatus();
     void fetch(`/api/crm/pilot?${query}`, { credentials: "include", cache: "no-store" }).then(r => r.ok ? r.json() : null).then(r => setPilot(r?.pilot || null)).catch(() => setPilot(null));
     void fetch(`/api/crm/suite?${query}`, { credentials: "include", cache: "no-store" }).then(r => r.ok ? r.json() : null).then(r => setSuite(r?.suite || null)).catch(() => setSuite(null));
-  }, [query, reloadStatus]);
+  }, [query, reloadStatus, props.active]);
   useEffect(() => {
+    if (props.active === false) return;
     const timer = setInterval(() => { void reloadStatus(); void onRefresh(); }, 10000);
     return () => clearInterval(timer);
-  }, [reloadStatus, onRefresh]);
+  }, [props.active, reloadStatus, onRefresh]);
+  useEffect(() => {
+    if (props.navigationTarget?.token) setMobile(props.navigationTarget.threadId ? "thread" : "list");
+  }, [props.navigationTarget?.token]);
   const templates = suite?.records.filter(r => r.kind === "template" && typeof r.data.wording === "string") || [];
   const tags = suite?.records.filter(r => r.kind === "tag" && r.data.entity === "adult" && !r.data.archived) || [];
   const appliedTags = suite?.records.filter(r => r.kind === "tagging" && !r.data.removed && r.data.entity_type === "adult" &&
@@ -111,22 +116,7 @@ export default function CRMInboxExperience(props: Props) {
     });
     if (ok) { props.onDraft(mode === "note" ? "note" : "sms", ""); setScheduleOpen(false); setNotice(mode === "note" ? "Private note saved." : later ? "Scheduled. Eligibility is checked again at sending time." : "Saved for sending. Delivery status appears beside the message."); }
   }
-  function openReview() {
-    if (!thread) return;
-    setName(thread.contact_reviewed || thread.verified ? thread.parent : "");
-    setZone(thread.recipient_timezone || location.timezone);
-    setStaffTest(thread.contact_kind === "staff_test" || canTest);
-    setPermission(thread.consent);
-    setReview(true);
-  }
-  async function saveContact() {
-    if (!thread || !name.trim() || !zone.trim()) return;
-    // Each operation uses its own current revision. Consent is deliberately a
-    // separate action, never inferred from contact or guardian verification.
-    const ok = await action("contact_review", { contact_name: name.trim(), recipient_timezone: zone.trim(), staff_test: staffTest,
-      text: staffTest ? "Manager reviewed an existing approved staff-test handset; no family identity asserted." : "Staff reviewed contact name and recipient timezone for inquiry correspondence." });
-    if (ok) { setReview(false); setNotice(permission && !thread.consent ? "Contact saved. Record the SMS permission below to finish." : "Contact saved. Family verification was not changed."); }
-  }
+  const openReview = () => { if (thread) setContactWorkspaceOpen(true); };
   async function changeTag(kind: "tag_apply" | "tag_remove", id: string) {
     if (!thread || pending) return;
     setPending(true);
@@ -159,7 +149,7 @@ export default function CRMInboxExperience(props: Props) {
         <label className="cx-search"><Search size={15} /><input aria-label="Search people or messages" placeholder="Search people or phone numbers" value={search} onChange={e => setSearch(e.target.value)} /></label>
         <div className="cx-filters">{["All", "Needs reply", "Needs attention"].map(f => <button className={f === filter ? "active" : ""} onClick={() => setFilter(f)} key={f}>{f}</button>)}</div>
         <div className="cx-thread-list">{visible.map(t => <button key={t.id} className={`cx-thread ${t.id === selectedId ? "selected" : ""}`} onClick={() => { props.onSelect(t.id); setMobile("thread"); }}>
-          <span className="cx-avatar">{initials(label(t))}</span><span className="cx-thread-copy"><strong>{label(t)}{needsReply(t) && <i />}</strong><span>{latest(t)?.body || "Ready for a conversation"}</span><small>{t.contact_kind === "staff_test" ? "Staff test" : t.stage}{needsAttention(t) ? " · Needs attention" : ""}</small></span>
+          <span className="cx-avatar">{initials(label(t))}</span><span className="cx-thread-copy"><strong>{label(t)}{needsReply(t) && <i />}</strong><span>{latest(t)?.body || "Ready for a conversation"}</span><small>{t.contact_kind === "staff_test" ? "Staff test" : t.stage} · {t.kid_id && t.athlete ? t.athlete : "Contact only"} · Ref {t.id.slice(-8)}{needsAttention(t) ? " · Needs attention" : ""}</small></span>
         </button>)}
         {!visible.length && <div className="cx-empty">{state.threads.length
           ? <><strong>No filter matches.</strong><p>Try another name or clear the inbox filters.</p><button className="cx-btn" onClick={() => { setSearch(""); setFilter("All"); }}>Clear filters</button></>
@@ -173,6 +163,7 @@ export default function CRMInboxExperience(props: Props) {
           <div className="cx-context-strip"><ShieldCheck size={15} /><span>{thread.contact_kind === "staff_test" ? "Staff-test contact · no guardian forms" : "Contact conversation · no athlete details needed to reply"}</span></div>
           <div className="cx-modes" role="tablist" aria-label="Compose type">{(["sms", "email", "note"] as const).map(m => <button key={m} role="tab" aria-selected={mode === m} className={mode === m ? "active" : ""} onClick={() => setMode(m)}>{m === "sms" ? <MessageCircle size={14} /> : m === "email" ? <Mail size={14} /> : <Tag size={14} />}{m === "note" ? "Internal note" : m.toUpperCase()}</button>)}</div>
           {!preview && mode !== "note" ? <CRMNormalConversation key={`${location.id}:${thread.id}:${mode}`} locationId={location.id} threadId={thread.id}
+             actorId={actorId} active={props.active !== false}
             channel={mode} hold={thread.hold}
             history={timeline.filter(item=>!item.note && item.channel===mode).map(item=>({
               id:`legacy:${item.id}`,attemptId:item.attemptId,body:item.body,status:item.status,created_at:item.at,
@@ -212,15 +203,15 @@ export default function CRMInboxExperience(props: Props) {
         <div className="cx-detail"><small>Assigned to</small><p>{thread.owner === actorId ? "You" : thread.owner ? "Location teammate" : "Unassigned"}</p><button className="cx-btn" disabled={disabled} onClick={() => void action("takeover")}>Assign to me</button></div>
         <div className="cx-detail"><small>Tags</small><div className="cx-tags">{appliedTags.map(t => <span className="cx-badge" key={t.id}>{String(tags.find(tag => tag.id === t.data.tag_id)?.data.name || "Contact tag")}<button aria-label="Remove contact tag" onClick={() => void changeTag("tag_remove", t.id)} disabled={disabled}><X size={11} /></button></span>)}</div><select aria-label="Add contact tag" value="" disabled={disabled} onChange={e => { if (e.target.value) void changeTag("tag_apply", e.target.value); }}><option value="">+ Add existing tag</option>{tags.filter(t => !appliedTags.some(a => a.data.tag_id === t.id)).map(t => <option key={t.id} value={t.id}>{String(t.data.name)}</option>)}</select></div>
          <div className="cx-detail"><small>Booking</small><p>{thread.booking ? time(thread.booking.starts_at, location.timezone) : "Help them find a time that works."}</p><button className="cx-btn" onClick={props.onTools}><CalendarDays size={15} /> Open booking tools</button></div>
-        <div className="cx-privacy"><ShieldCheck size={16} /><span>Contact review does not verify a guardian or unlock protected athlete actions.</span></div>
+        <button className="cx-primary" onClick={openReview}><UserRound size={14}/> Open contact workspace</button>
+        <div className="cx-privacy"><ShieldCheck size={16} /><span>Contact profile edits do not change consent or guardian verification.</span></div>
       </>}</aside>
     </div>
-    {review && <div className="cx-overlay" onClick={() => setReview(false)}><section className="cx-dialog" role="dialog" aria-modal="true" aria-labelledby="cx-review-title" onClick={e => e.stopPropagation()} onKeyDown={e => { if (e.key === "Escape") setReview(false); }}>
-      <button className="cx-icon cx-dialog-close" aria-label="Close contact review" onClick={() => setReview(false)}><X size={18} /></button><h2 id="cx-review-title">Contact details</h2><p>No guardian or athlete information is needed for inquiry replies.</p>
-      <label>Name<input autoFocus value={name} onChange={e => setName(e.target.value)} /></label><label>Recipient timezone<input value={zone} placeholder="America/Chicago" onChange={e => setZone(e.target.value)} /><small>Suggested from this location; confirm the contact’s actual timezone.</small></label>
-      {canTest && <label className="cx-check"><input type="checkbox" checked={staffTest} onChange={e => setStaffTest(e.target.checked)} /> Approved staff-test contact</label>}
-      <p className="cx-muted">Existing consent, STOP status and guardian verification stay unchanged. Previously held messages are not automatically sent.</p>
-      <button className="cx-primary" disabled={disabled || !name.trim() || !zone.trim()} onClick={() => void saveContact()}>Save contact</button>
-    </section></div>}
+    {contactWorkspaceOpen && thread && <CRMExperienceDialog label="Contact workspace" busy={disabled} onClose={() => setContactWorkspaceOpen(false)} drawer>
+      <CRMContactWorkspace locationId={location.id} actorId={actorId} preview={preview} threadId={thread.id} locationTimezone={location.timezone}
+        onClose={() => setContactWorkspaceOpen(false)} onOpenThread={id => { setContactWorkspaceOpen(false); props.onSelect(id); setMobile("thread"); }}
+        onProfileSaved={() => { void onRefresh(); }}
+        onOpenContact={id => { setContactWorkspaceOpen(false); props.onOpenContact(id); }}/>
+    </CRMExperienceDialog>}
   </section>;
 }

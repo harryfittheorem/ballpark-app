@@ -98,9 +98,22 @@ beforeEach(() => {
   data = { contacts: [contact({})], lists: [], generated_at: new Date(now).toISOString() }; writes = []; fail = false;
   globalThis.fetch = async (url, options = {}) => {
     const parsed = new URL(url, "https://portal.example.test");
-    assert.equal(parsed.pathname, "/api/crm/contacts");
+    assert.ok(["/api/crm/contacts", "/api/crm/contact-workspace"].includes(parsed.pathname));
     assert.equal(parsed.searchParams.get("preview"), transportPreview ? "1" : null);
     assert.equal(parsed.searchParams.get("location_id"), "test-location");
+    if (parsed.pathname === "/api/crm/contact-workspace") {
+      const row = data.contacts[0];
+      const workspace = () => ({ contact: { ...structuredClone(row), timezone: row.timezone || "America/Chicago" },
+        threads: row.opportunities.map(o => ({ id: o.thread_id, ...o, parent: row.name, phone: row.phone })),
+        version: 1, activity: { items: [], next_cursor: null } });
+      if (options.method === "POST") {
+        const c = JSON.parse(options.body).command; writes.push(c);
+        if (fail) return { ok: false, status: 503, json: async () => ({ error: "Contact service unavailable; draft kept" }) };
+        assert.equal(c.kind, "profile_save");
+        Object.assign(row, c.data, { version: row.version + 1 });
+      }
+      return { ok: true, status: 200, json: async () => ({ workspace: workspace() }) };
+    }
     if (options.method === "POST") {
       const body = JSON.parse(options.body); assert.equal(body.location_id, "test-location"); const c = body.command; writes.push(c);
       if (fail) return { ok: false, json: async () => ({ error: "Contact changed; refresh before saving" }) };
@@ -211,19 +224,20 @@ test("individual and bulk tags call only non-sending Contacts actions", async ()
   assert.ok(writes.every(c => c.key && !c.recipient && !c.body));
   await perform(() => r.unmount());
 });
-test("contact save rejects errors without losing edits and changes only profile data after success", async () => {
+test("shared contact save retains edits on failure and uses the recipient-aware contract", async () => {
   const r = await mount();
   await perform(() => button(r, "Test parentNative family linked").props.onClick());
   const input = () => r.root.findByProps({ "aria-label": "Contact details" }).findAllByType("input").find(i => i.props.maxLength === 120);
   await perform(() => input().props.onChange({ target: { value: "Changed name" } }));
   fail = true;
   await perform(() => r.root.findByProps({ "aria-label": "Contact details" }).findByType("form").props.onSubmit({ preventDefault() {} }));
-  assert.equal(input().props.value, "Changed name"); assert.match(text(r.toJSON()), /Contact changed/);
+  assert.equal(input().props.value, "Changed name"); assert.match(text(r.toJSON()), /Contact service unavailable/);
   assert.equal(data.contacts[0].name, "Test parent");
   fail = false;
   await perform(() => r.root.findByProps({ "aria-label": "Contact details" }).findByType("form").props.onSubmit({ preventDefault() {} }));
   assert.equal(data.contacts[0].name, "Changed name"); assert.equal(data.contacts[0].phone, "+15005550101");
-  assert.ok(!("phone" in writes[1].data)); assert.equal(writes[1].version, 0);
+  assert.equal(writes[1].kind, "profile_save");
+  assert.equal(writes[1].data.phone, "+15005550101"); assert.equal(writes[1].version, 0);
   await perform(() => r.unmount());
 });
 test("corporate context never fetches private contacts", async () => {

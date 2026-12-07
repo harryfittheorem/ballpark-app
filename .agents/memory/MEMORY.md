@@ -47,3 +47,4 @@
 - [Agent delegation (MCP)](agent-delegation.md) — agents reuse handlers with owner authority; map domain outcomes, durable dedupe keys, limits at billing boundary.
 - [Meta reporting priorities](meta-reporting-priorities.md) — minimize Facebook calls; page visits reuse saved reports and disclose the last successful sync.
 - [Supervised CRM calling](crm-supervised-calling.md) — review designs first; optional voice agent reuses MCP, with real audio and provider activation separately approved.
+- [CRM recipient corrections](crm-recipient-corrections.md) — corrected endpoints need fresh authority; never transfer protected identity or silently redirect pending sends.
