@@ -19,6 +19,7 @@ export class MessagingPolicyError extends Error {
 const policyMessages=new Set([
   'Messaging is off or paused','Connection changed; repeat testing','Testing expired',
   'Reconcile uncertain sends before sending another message','Contact is suppressed or unresolved',
+  'Contact is on DND (replied STOP)','Phone number is required','Email address is required',
   'Recipient identity changed','Recipient email identity changed','Only explicitly approved staff test recipients are allowed',
   'Staff test messages cannot be promoted to live','Review recipient identity before sending',
   'Recorded channel consent is required','Email consent must match the current address',

@@ -52,11 +52,42 @@ BEGIN
 END;
 $function$;
 
--- Clear non-STOP manual review holds while preserving every STOP (DND) opt-out.
+-- Clear non-STOP manual review holds and recipient-review flags while preserving every STOP (DND) opt-out.
 UPDATE public.crm_threads
-SET data = data || jsonb_build_object('hold', NULL)
-WHERE NULLIF(data->>'hold', '') IS NOT NULL
-  AND data->>'hold' <> 'STOP';
+SET data = (data - 'crm_recipient_review_required') || jsonb_build_object(
+  'hold', CASE WHEN data->>'hold' = 'STOP' THEN 'STOP' ELSE NULL END
+)
+WHERE (NULLIF(data->>'hold', '') IS NOT NULL AND data->>'hold' <> 'STOP')
+   OR data ? 'crm_recipient_review_required';
+
+-- Remove the manual recipient-review block from crm_workspace_attempt_guard
+-- while preserving historical destination immutability and live endpoint matching.
+CREATE OR REPLACE FUNCTION public.crm_workspace_attempt_guard()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE t crm_threads%ROWTYPE; tid uuid; endpoint text; mail jsonb;
+BEGIN
+ IF TG_TABLE_NAME='crm_google_send_attempts' THEN
+  SELECT data INTO mail FROM crm_suite_records WHERE id=NEW.message_id AND location_id=NEW.location_id;
+  tid:=(mail->>'thread_id')::uuid;
+ ELSE tid:=NEW.thread_id; END IF;
+ SELECT * INTO t FROM crm_threads WHERE id=tid AND location_id=NEW.location_id FOR UPDATE;
+ IF TG_TABLE_NAME='crm_messaging_attempts' THEN
+  IF TG_OP='UPDATE' AND (NEW.endpoint IS DISTINCT FROM OLD.endpoint OR NEW.thread_id IS DISTINCT FROM OLD.thread_id)
+   THEN RAISE EXCEPTION 'Historical destination is immutable'; END IF;
+  endpoint:=CASE WHEN NEW.channel='sms' THEN t.phone ELSE lower(t.data->>'email') END;
+  IF NEW.status IN ('queued','attempting') AND endpoint IS DISTINCT FROM NEW.endpoint
+   THEN RAISE EXCEPTION 'Destination changed; retry with current contact details'; END IF;
+ ELSIF NEW.status='attempting' AND
+  lower(CASE WHEN mail->>'direction'='inbound' THEN mail->>'from' ELSE mail->>'to' END) IS DISTINCT FROM lower(t.data->>'email') THEN
+  RAISE EXCEPTION 'Email destination changed; compose a new message to the current email';
+ END IF;
+ RETURN NEW;
+END;
+$function$;
 
 -- Allow staff to toggle DND (hold = 'STOP' / NULL) directly from the Contact sidebar.
 CREATE OR REPLACE FUNCTION public.crm_execute(p_location uuid, p_command jsonb)
