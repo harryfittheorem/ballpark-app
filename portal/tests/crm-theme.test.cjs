@@ -127,3 +127,93 @@ test('contact names and message bodies have their own explicit readable foregrou
     }
   }
 });
+
+function parseRgba(color) {
+  const hex = /^#([0-9a-f]{6})$/i.exec(color);
+  if (hex) return [0, 2, 4].map(i => parseInt(hex[1].slice(i, i + 2), 16)).concat(1);
+  const fn = /^rgba?\(([^)]+)\)$/i.exec(color);
+  if (fn) {
+    const parts = fn[1].split(/[,\s/]+/).filter(Boolean).map(Number);
+    return [parts[0], parts[1], parts[2], parts[3] ?? 1];
+  }
+  assert.fail(`Unsupported color format: ${color}`);
+}
+
+function compositeHex(fgColor, bgHex) {
+  const [fr, fg, fb, fa] = parseRgba(fgColor);
+  const [br, bg, bb] = parseRgba(bgHex);
+  const ch = (f, b) => Math.round(f * fa + b * (1 - fa)).toString(16).padStart(2, '0');
+  return `#${ch(fr, br)}${ch(fg, bg)}${ch(fb, bb)}`;
+}
+
+test('Google Reviews stylesheet uses only portal theme tokens and meets WCAG AA in dark and light themes', () => {
+  const raw = css('reviews.css');
+  const sheet = postcss.parse(raw);
+
+  // 1. No hardcoded hex or rgb/rgba color literals in declarations.
+  const hardcoded = [];
+  sheet.walkDecls(decl => {
+    if (/#[0-9a-f]{3,8}\b/i.test(decl.value) || /\brgba?\(/i.test(decl.value)) {
+      hardcoded.push(`${decl.parent.selector} { ${decl.prop}: ${decl.value} }`);
+    }
+  });
+  assert.deepEqual(hardcoded, [], 'reviews.css must not hardcode hex or rgb/rgba colors');
+
+  // 2. Shared --crv-* tokens are declared on all four standalone roots so modals and inbox panes theme cleanly.
+  const requiredRoots = ['.crm-reviews', '.crv-modal-backdrop', '.cx-review-pane', '.cx-review-meta-aside'];
+  const crvVars = {};
+  sheet.nodes.filter(n => n.type === 'rule').forEach(rule => {
+    if (requiredRoots.every(root => rule.selectors.includes(root))) {
+      rule.walkDecls(d => { if (d.prop.startsWith('--crv-')) crvVars[d.prop] = d.value; });
+    }
+  });
+  assert.ok(Object.keys(crvVars).length >= 15, 'All four review roots must declare shared --crv-* tokens');
+
+  // Helper to get a declaration for an exact selector in reviews.css and resolve --crv-* and --ui-* tokens.
+  function declValue(selector, prop) {
+    let found;
+    sheet.walkRules(rule => {
+      if (rule.parent.type === 'atrule') return;
+      if (rule.selectors.includes(selector)) {
+        rule.walkDecls(prop, d => { found = d.value; });
+      }
+    });
+    assert.ok(found, `Missing ${prop} on ${selector}`);
+    return found;
+  }
+
+  function resolveCrv(value, tokens) {
+    const withUi = value.replace(/var\((--crv-[\w-]+)\)/g, (_, name) => {
+      assert.ok(crvVars[name], `Missing --crv-* token ${name}`);
+      return crvVars[name];
+    });
+    return resolveTheme(withUi, tokens);
+  }
+
+  // 3. Verify WCAG AA (>= 4.5:1) contrast for key surfaces and foregrounds in both dark and light themes.
+  const checks = [
+    ['page h1 on container', '.crv-heading-copy h1', '.crm-reviews'],
+    ['section h2 on readiness card', '.crv-section-top h2', '.crv-readiness'],
+    ['readiness title on check item', '.crv-check-item strong', '.crv-check-item'],
+    ['readiness detail on check item', '.crv-check-item small', '.crv-check-item'],
+    ['primary button text on primary button', '.crv-button.primary', '.crv-button.primary'],
+    ['alert banner text on alert bg', '.crv-alert', '.crv-alert', '.crm-reviews'],
+    ['notice banner text on notice bg', '.crv-notice', '.crv-notice', '.crm-reviews'],
+    ['preview note text on preview bg', '.crv-preview-note', '.crv-preview-note', '.crm-reviews'],
+    ['review card text on review card', '.crv-review-text', '.crv-review-card'],
+    ['modal body text on modal surface', '.crv-modal', '.crv-modal'],
+    ['editor h3 on editor surface', '.crv-editor-head h3', '.crv-editor'],
+    ['inbox review body text on card', '.cx-review-body-card p', '.cx-review-body-card'],
+    ['inbox meta strong on meta card', '.cx-review-meta-card strong', '.cx-review-meta-card'],
+  ];
+
+  for (const [theme, tokens] of Object.entries(THEMES)) {
+    for (const [label, fgSel, bgSel, baseSel] of checks) {
+      const fg = resolveCrv(declValue(fgSel, 'color'), tokens);
+      const rawBg = resolveCrv(declValue(bgSel, 'background'), tokens);
+      const bg = baseSel ? compositeHex(rawBg, resolveCrv(declValue(baseSel, 'background'), tokens)) : rawBg;
+      const ratio = contrast(fg, bg);
+      assert.ok(ratio >= 4.5, `${theme}: ${label} (${fg} on ${bg}) contrast ${ratio.toFixed(2)} < 4.5`);
+    }
+  }
+});

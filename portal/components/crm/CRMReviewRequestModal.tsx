@@ -9,6 +9,7 @@ import {
   type ReviewRequestsResponse,
 } from "@/lib/crm/reviews-types";
 import { readJsonResponse } from "@/lib/crm/safe-json";
+import "./reviews.css";
 
 export type ReviewRequestTarget = {
   threadId: string;
