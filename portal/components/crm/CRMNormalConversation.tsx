@@ -2,6 +2,7 @@
 import {useCallback,useEffect,useRef,useState,type ReactNode} from "react";
 import CRMCustomMerge from "./CRMCustomMerge";
 import type {MessagingState} from "@/lib/crm/messaging";
+import {readJsonResponse} from "@/lib/crm/safe-json";
 import {mergeConversationHistory,type ConversationMessage} from "./conversation-history";
 type State=MessagingState & {
   conversation?:{id:string;revision:number;email?:string;email_consent:boolean;timezone?:string;contact_kind?:string;identity_reviewed:boolean};
@@ -31,9 +32,10 @@ export default function CRMNormalConversation({locationId,threadId,channel,onCha
     const identity=generation.current,sequence=++readSequence.current;
     try{
       const response=await fetch(endpoint,{credentials:"include",cache:"no-store"});
-      const result=await response.json();
+      const parsed=await readJsonResponse<State & {error?:string}>(response,"Messaging status is unavailable");
       if(identity!==generation.current || sequence!==readSequence.current)return;
-      if(!response.ok)throw new Error(result.error || "Messaging status is unavailable");
+      if(!parsed.ok)throw new Error(parsed.error || "Messaging status is unavailable");
+      const result=parsed.data;
       setData(result);setEmail(current=>current || result.conversation?.email || "");setError("");
     }catch(e){if(identity===generation.current && sequence===readSequence.current)setError(e instanceof Error?e.message:"Messaging unavailable");}
   },[endpoint]);
@@ -79,13 +81,15 @@ export default function CRMNormalConversation({locationId,threadId,channel,onCha
       pending.current.set(fingerprint,key);
       const response=await fetch(endpoint,{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},
         body:JSON.stringify({action,key,...payloadExtra})});
-      const result=await response.json();
+      const parsed=await readJsonResponse<{status?:string;error?:string}>(response,"Action was not confirmed");
       if(identity!==generation.current)return;
-      if(!response.ok)throw new Error(result.error || "Action was not confirmed");
+      if(!parsed.ok)throw new Error(parsed.error || "Action was not confirmed");
+      const result=parsed.data;
       if(action==="send"){
-        setNotice(result.status==="accepted"?(channel==="email"?"Google accepted the email. Inbox delivery is not confirmed.":"Twilio accepted the text. Delivery is not yet confirmed."):
-          result.status==="unknown"||result.status==="attempting"?"The send outcome is uncertain. Recheck status; do not send it again.":`Message status: ${result.status}`);
-        if(!["queued"].includes(result.status))setText("");
+        const sendStatus=result.status||"";
+        setNotice(sendStatus==="accepted"?(channel==="email"?"Google accepted the email. Inbox delivery is not confirmed.":"Twilio accepted the text. Delivery is not yet confirmed."):
+          sendStatus==="unknown"||sendStatus==="attempting"?"The send outcome is uncertain. Recheck status; do not send it again.":`Message status: ${sendStatus}`);
+        if(!["queued"].includes(sendStatus))setText("");
       }
       if(action==="email_consent"){setReason("");setConsent(false);}
       await load();onChanged();

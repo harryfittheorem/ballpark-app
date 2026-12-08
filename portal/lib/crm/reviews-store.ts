@@ -1,6 +1,6 @@
 import type { CRMContext } from './http';
 import { assertUUID, literal, localSQL } from './local';
-import type { ReviewsPage } from './reviews-types';
+import type { ReviewRequestRecord, ReviewRequestSettings, ReviewsPage } from './reviews-types';
 
 export type ReviewDocument = {
   state?: string; grant?: string; mapping?: { account: string; location: string };
@@ -11,6 +11,8 @@ export type ReviewDocument = {
     status: 'attempting' | 'unknown' | 'confirmed' | 'conflict'; expires: string };
   last_provider_call?: string;
   receipts?: { id: string; expires: string }[];
+  request_settings?: ReviewRequestSettings;
+  request_log?: ReviewRequestRecord[];
 };
 export type ReviewTemporary = {
   pages: Record<string, { data: ReviewsPage; observed: string; expires: string; token: string }>;

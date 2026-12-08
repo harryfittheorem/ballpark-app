@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowUpRight, Clock3, MessageCircle, RefreshCw, Save } from "lucide-react";
 import type { CRMContact } from "@/lib/crm/contacts-model";
+import { readJsonResponse } from "@/lib/crm/safe-json";
 import "./contact-workspace.css";
 import CRMCustomFields from "./CRMCustomFields";
 
@@ -87,8 +88,10 @@ export default function CRMContactWorkspace({ locationId, actorId = "staff", pre
     setLoading(true); setError("");
     try {
       const response = await fetch(queryUrl, { credentials: "include", cache: "no-store", headers: { Accept: "application/json" } });
-      const payload = await response.json() as Payload;
-      if (!response.ok || !payload.workspace) throw new Error(payload.error || `Contact workspace unavailable (${response.status}).`);
+      const parsed = await readJsonResponse<Payload>(response, "Contact workspace unavailable");
+      if (!parsed.ok || !parsed.data.workspace) throw new Error(parsed.error || `Contact workspace unavailable (HTTP ${response.status}).`);
+      const workspaceData = parsed.data.workspace;
+      const payload = { ...parsed.data, workspace: workspaceData };
       if (id !== request.current) return null;
       let cached: { draft?: Draft; version?: number } | null = null;
       try { const raw = sessionStorage.getItem(`crm-contact-draft:${actorId}:${locationId}:${preview ? "preview" : "live"}:${payload.workspace.contact.id}`); if (raw) cached = JSON.parse(raw) as { draft?: Draft; version?: number }; } catch { /* Keep the page draft if storage is unavailable. */ }

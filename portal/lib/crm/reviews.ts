@@ -166,21 +166,28 @@ export function reviewsHandlers(resolve: (request: Request) => Promise<CRMContex
           if (url.searchParams.has('error')) throw new ReviewError('authorization');
           const verifier = await openCredential(auth.verifier, scope(ctx, location, 'oauth'), ctx.preview);
           const grant = await provider.exchange(config!, url.searchParams.get('code') || '', verifier);
-          // Reconnect cannot retain stale account/location content.
+          // Reconnect cannot retain stale account/location content, but preserves
+          // per-location review link, request templates, and sent-request history.
           doc = { state: pending(doc) && doc.mapping ? 'connected' : 'authorized',
             ...(pending(doc) ? { operation: doc.operation, mapping: doc.mapping } : {}),
             receipts: doc.receipts,
+            ...(doc.request_settings ? { request_settings: doc.request_settings } : {}),
+            ...(doc.request_log ? { request_log: doc.request_log } : {}),
             grant: await sealCredential(JSON.stringify(grant), scope(ctx, location, 'grant'), ctx.preview) };
           temp = { pages: {} };
           await persist();
         } else if (action === 'disconnect') {
           if (body.confirm_disconnect !== true) throw new Error('Confirm disconnection and cache cleanup.');
           const grant = doc.grant ? JSON.parse(await openCredential(doc.grant, scope(ctx, location, 'grant'), ctx.preview)) as ReviewGrant : null;
+          const preservedRequestData = {
+            ...(doc.request_settings ? { request_settings: doc.request_settings } : {}),
+            ...(doc.request_log ? { request_log: doc.request_log } : {}),
+          };
           // Purge immediately even if Google revocation is temporarily down.
-          doc = { state: 'disconnect_pending', ...(doc.grant ? { grant: doc.grant } : {}) };
+          doc = { state: 'disconnect_pending', ...(doc.grant ? { grant: doc.grant } : {}), ...preservedRequestData };
           temp = { pages: {} }; await persist();
           if (grant && !await provider.revoke(grant)) throw new Error('Local review content was purged. Google revocation is not confirmed; retry Disconnect or remove this separate app in Google account permissions.');
-          doc = { state: 'disconnected' }; await persist();
+          doc = { state: 'disconnected', ...preservedRequestData }; await persist();
         } else if (action === 'accounts') {
           await reserveCall();
           const token = pageToken(String(body.page_token || ''));

@@ -8,14 +8,28 @@ const ts=require('typescript');
 const React=require('react');
 const {JSDOM}=require('jsdom');
 const root=path.resolve(__dirname,'..');
-function component(){
- const filename=path.join(root,'components/crm/CRMReviews.tsx');
+function loadModule(filename, cache = new Map()){
+ if(cache.has(filename)) return cache.get(filename);
  const source=ts.transpileModule(fs.readFileSync(filename,'utf8'),{compilerOptions:{
   module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true}}).outputText;
  const mod={exports:{}};
- vm.runInThisContext(`(function(require,module,exports){${source}\n})`,{filename})(
-  id=>id.endsWith('.css')?{}:require(id),mod,mod.exports);
- return mod.exports.default;
+ cache.set(filename, mod.exports);
+ const resolveLocal=(id)=>{
+  if(id.endsWith('.css')) return {};
+  const base=id.startsWith('@/')?path.join(root,id.slice(2)):id.startsWith('.')?path.resolve(path.dirname(filename),id):null;
+  if(base){
+   for(const candidate of [base, `${base}.ts`, `${base}.tsx`, path.join(base,'index.ts'), path.join(base,'index.tsx')]){
+    if(fs.existsSync(candidate) && fs.statSync(candidate).isFile()) return loadModule(candidate, cache);
+   }
+  }
+  return require(id);
+ };
+ vm.runInThisContext(`(function(require,module,exports){${source}\n})`,{filename})(resolveLocal,mod,mod.exports);
+ cache.set(filename, mod.exports);
+ return mod.exports;
+}
+function component(){
+ return loadModule(path.join(root,'components/crm/CRMReviews.tsx')).default;
 }
 test('native Reviews UI: provider errors, exact preview, confirmed actions, reconciliation and staff pagination',async()=>{
  const dom=new JSDOM('<!doctype html><div id="root"></div>',{url:'https://portal.test/owner/crm?view=reviews'});
@@ -30,6 +44,9 @@ test('native Reviews UI: provider errors, exact preview, confirmed actions, reco
   error:'Previous Google refresh failed. Cached content is still valid.'};
  const calls=[];
  const mockFetch=async(url,init={})=>{
+  if(String(url).includes('/api/crm/reviews/requests')){
+   return Response.json({revision:1,can_manage:data.can_manage,settings:{review_url:'https://g.page/r/test/review',sms_template:'Hi {{contact_name}}: {{review_link}}',email_subject:'Review us',email_template:'Leave a review: {{review_link}}'},requests:[],channels:{sms:{ready:true},email:{ready:true}}});
+  }
   if(!init.method)return Response.json(data);
   const body=JSON.parse(init.body);calls.push(body);
   assert.equal(body.revision,data.revision,'preview and reconciliation must update the client revision');

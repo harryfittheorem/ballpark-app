@@ -1,19 +1,21 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
-import { Plus, Search, RefreshCw, SlidersHorizontal } from "lucide-react";
+import { Plus, Search, RefreshCw, SlidersHorizontal, Star } from "lucide-react";
 import CRMExperienceDialog from "./CRMExperienceDialog";
 import ContactAdvancedFilters from "./ContactAdvancedFilters";
 import ContactTagsEditor, { tagScopeLabel } from "./ContactTagsEditor";
 import CRMContactWorkspace from "./CRMContactWorkspace";
 import CRMCustomFields from "./CRMCustomFields";
 import { CallNotesPanel } from "./CallNotesPanel";
+import CRMReviewRequestModal from "./CRMReviewRequestModal";
 import { advancedCount, emptyAdvanced } from "@/lib/crm/contact-rules";
 import {
   CONTACT_SEGMENTS, CUSTOMER_LABELS, EMPTY_FILTERS, contactKinds, contactOwners, contactSources,
   filterContacts, inContactSegment, membershipKind,
   type CRMContact, type ContactFilters, type ContactList, type ContactsSnapshot,
 } from "@/lib/crm/contacts-model";
+import { readJsonResponse } from "@/lib/crm/safe-json";
 import "./contacts-experience.css";
 import "./ghl-experience.css";
 import "./contacts-smart-lists.css";
@@ -54,6 +56,7 @@ export default function CRMContactsExperience(props: Props) {
   const [tagAthlete, setTagAthlete] = useState("");
   const [checked, setChecked] = useState<string[]>([]);
   const [bulkTag, setBulkTag] = useState("");
+  const [reviewRequestOpen, setReviewRequestOpen] = useState(false);
   const serial = useRef(0), writing = useRef(false);
   const url = `/api/crm/contacts?${props.preview ? "preview=1&" : ""}location_id=${encodeURIComponent(props.locationId)}`;
   const reload = useCallback(async () => {
@@ -62,9 +65,9 @@ export default function CRMContactsExperience(props: Props) {
     setLoading(true); setError("");
     try {
       const response = await fetch(url, { credentials: "include", headers: { Accept: "application/json" } });
-      const payload = await response.json();
-      if (!response.ok || !payload.data) throw new Error(payload.error || "Could not load Contacts.");
-      if (request === serial.current) setSnapshot(payload.data);
+      const parsed = await readJsonResponse<{ data?: ContactsSnapshot; error?: string }>(response, "Could not load Contacts");
+      if (!parsed.ok || !parsed.data.data) throw new Error(parsed.error || "Could not load Contacts.");
+      if (request === serial.current) setSnapshot(parsed.data.data);
     } catch (e) { if (request === serial.current) setError(e instanceof Error ? e.message : "Contacts unavailable."); }
     finally { if (request === serial.current) setLoading(false); }
   }, [url, props.privateAccess]);
@@ -86,10 +89,10 @@ export default function CRMContactsExperience(props: Props) {
     const request = ++serial.current;
     try {
       const response = await fetch(url, { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ location_id: props.locationId, command: value }) });
-      const payload = await response.json();
-      if (!response.ok || !payload.data) throw new Error(payload.error || "Changes were not saved.");
+      const parsed = await readJsonResponse<{ data?: ContactsSnapshot; error?: string }>(response, "Changes were not saved");
+      if (!parsed.ok || !parsed.data.data) throw new Error(parsed.error || "Changes were not saved.");
       if (request !== serial.current) return false;
-      setSnapshot(payload.data);
+      setSnapshot(parsed.data.data);
       return true;
     } catch (e) { if (request === serial.current) setError(e instanceof Error ? e.message : "Changes were not saved."); return false; }
     finally { writing.current = false; setSaving(false); setLoading(false); }
@@ -216,6 +219,7 @@ export default function CRMContactsExperience(props: Props) {
             </select>
           </label>}
           {callThread && <button type="button" className="cw-primary-btn" onClick={() => props.onOpenThread(callThread)}>Open conversation</button>}
+          {callThread && <button type="button" className="ghc-btn" onClick={() => setReviewRequestOpen(true)}><Star size={13} /> Request review</button>}
           {callThread && <props.CallControl key={callThread} threadId={callThread} contactName={selected.name} phone={selected.phone}/>}
         </div>
           : <p className="cc-no-thread">No conversation is linked yet. Start a contact-only conversation from the workspace when the destination is ready; calls are never matched by name or phone.</p>}
@@ -277,5 +281,22 @@ export default function CRMContactsExperience(props: Props) {
         <div className="ghc-drawer-actions"><button type="button" className="ghc-btn" disabled={saving} onClick={() => setListDialog(null)}>Cancel</button><button className="ghc-btn primary" disabled={saving || (listDialog !== "delete" && !listName.trim())}>{saving ? "Saving…" : listDialog === "delete" ? "Delete saved list" : "Save list"}</button></div>
       </form>
     </CRMExperienceDialog>}
+    {reviewRequestOpen && selected && callThread && (
+      <CRMReviewRequestModal
+        locationId={props.locationId}
+        locationName={props.locationName}
+        preview={props.preview}
+        target={{
+          threadId: callThread,
+          contactName: selected.name,
+          phone: selected.phone || undefined,
+          email: selected.email || undefined,
+        }}
+        onClose={() => setReviewRequestOpen(false)}
+        onSent={updated => {
+          setNotice(`Review request sent to ${updated.record?.contact_name || selected.name} via ${(updated.record?.channel || "sms").toUpperCase()}.`);
+        }}
+      />
+    )}
   </section>;
 }

@@ -15,6 +15,7 @@ import CRMInboxExperience from "./CRMInboxExperience";
 import CRMCallingProvider, { CRMContactCalling } from "./CRMContactCalling";
 import CRMSuitePanel from "./CRMSuitePanel";
 import { peekCrmCache, shareSuite, writeCrmCache } from "./suitePrefetch";
+import { readJsonResponse } from "@/lib/crm/safe-json";
 
 const CRMCustomerConnection = dynamic(() => import("./CRMCustomerConnection"), { ssr: false });
 const CRMCustomerGmail = dynamic(() => import("./CRMCustomerGmail"), { ssr: false });
@@ -146,9 +147,12 @@ export default function CRMWorkspace({ preview = false, portal = false, interfac
     setLoadError("");
     try {
       const response = await fetch(url, { credentials: "include", headers: { Accept: "application/json" } });
-      const payload = await response.json() as CRMResponse;
+      const parsed = await readJsonResponse<CRMResponse>(response, "Could not load CRM");
       if (sequence !== loadSequence.current || chosen !== activeLocation.current) return;
-      if (!response.ok || payload.error || !payload.state) throw new Error(payload.error || `Could not load CRM (${response.status}).`);
+      if (!parsed.ok || parsed.data.error || !parsed.data.state) {
+        throw new Error(parsed.error || parsed.data?.error || `Could not load CRM (HTTP ${response.status}).`);
+      }
+      const payload = parsed.data;
       const loadedLocation = payload.state.location.id;
       if ((chosen && loadedLocation !== chosen) || (payload.location_id && payload.location_id !== loadedLocation)) {
         throw new Error("The CRM response did not match the requested facility. No conversation was selected.");
@@ -241,11 +245,12 @@ export default function CRMWorkspace({ preview = false, portal = false, interfac
         headers: { "Content-Type": "application/json", Accept: "application/json" },
         body: JSON.stringify({ location_id: locationId || undefined, command }),
       });
-      const payload = await response.json() as { state?: CRMState; error?: string };
-      if (!response.ok || payload.error || !payload.state) {
+      const parsed = await readJsonResponse<{ state?: CRMState; error?: string }>(response, "Action failed");
+      const payload = parsed.data;
+      if (!parsed.ok || payload?.error || !payload?.state) {
         if(response.status<500)pendingCommands.current.delete(fingerprint);
-        if (payload.state) setState(payload.state);
-        throw new Error(payload.error || `Action failed (${response.status}).`);
+        if (payload?.state) setState(payload.state);
+        throw new Error(parsed.error || payload?.error || `Action failed (HTTP ${response.status}).`);
       }
       setState(payload.state);
       pendingCommands.current.delete(fingerprint);
@@ -381,7 +386,9 @@ export default function CRMWorkspace({ preview = false, portal = false, interfac
     if (preview) await withThread("select_slot", { slot_id: slot.id });
   };
 
-  if (loading && !state) {
+  const decoupledReviews = view === "reviews" && !!locationId;
+
+  if (loading && !state && !decoupledReviews) {
     const loadingScreen = modern
       ? <div className="clubhouse-crm crm-integrated"><div className="crm-shell"><div className="crm-experience-content" style={{ gridColumn: "1 / -1" }}><Loader size="page" label="Loading Clubhouse CRM" /></div></div></div>
       : <div className="clubhouse-crm"><div className="crm-shell"><div className="gx-tp-loader" role="status" aria-label="Loading Clubhouse CRM"><span className="gx-tp-orbit" aria-hidden="true" /><svg className="gx-tp-ball" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="20" /><path d="M13 8.5c5 4.5 7.5 9.6 7.5 15.5S18 35 13 39.5" /><path d="M35 8.5c-5 4.5-7.5 9.6-7.5 15.5S30 35 35 39.5" /></svg><span className="gx-tp-label">Loading</span></div></div></div>;
@@ -389,7 +396,7 @@ export default function CRMWorkspace({ preview = false, portal = false, interfac
       ? <CRMCallingProvider key={`${actorId}:${preview}`} actorId={actorId} locationId={locationId} preview={preview}>{loadingScreen}</CRMCallingProvider>
       : loadingScreen;
   }
-  if (loadError && !state) {
+  if (loadError && !state && !decoupledReviews) {
     const errorScreen = <div className="clubhouse-crm"><div className="crm-shell"><div className="crm-error" role="alert"><strong>Clubhouse could not connect.</strong><p>{loadError}</p><Button className="crm-btn gold" onClick={() => void reload()}>Retry connection</Button></div></div></div>;
     return actorId && locationId
       ? <CRMCallingProvider key={`${actorId}:${preview}`} actorId={actorId} locationId={locationId} preview={preview}>{errorScreen}</CRMCallingProvider>
@@ -423,11 +430,11 @@ export default function CRMWorkspace({ preview = false, portal = false, interfac
         <CRMCustomerGmail key={`gmail:${preview}:${locationId}`} locationId={locationId} preview={preview} />
         <CRMCustomDataSettings key={`custom-data:${locationId}:${preview}`} locationId={locationId} preview={preview} />
       </section>}
-      {loadError && <div className="crm-error" role="alert" style={{ marginBottom: 14 }}>Latest refresh failed: {loadError} <button className="crm-btn quiet" onClick={() => void reload()}>Retry</button></div>}
+      {loadError && view !== "reviews" && <div className="crm-error" role="alert" style={{ marginBottom: 14 }}>Latest refresh failed: {loadError} <button className="crm-btn quiet" onClick={() => void reload()}>Retry</button></div>}
       {navigationError && <div className="crm-error" role="alert" style={{ marginBottom: 14 }}>{navigationError}</div>}
       {actionFeedback}
       {view === "calendars" && locationId && <CRMLeadCalendars key={`${locationId}:${preview}`} locationId={locationId} live={!preview} onOpenThread={openThread}/>}
-      {view === "reviews" && locationId && <CRMReviews key={`reviews:${locationId}:${preview}`} locationId={locationId} preview={preview} />}
+      {view === "reviews" && locationId && <CRMReviews key={`reviews:${locationId}:${preview}`} locationId={locationId} locationName={state?.location.name || locations.find(l => l.id === locationId)?.name || "Your facility"} preview={preview} />}
       {modern && state && <div hidden={view !== "contacts"} aria-hidden={view !== "contacts"}>
         <CRMSuitePanel key={`${actorId}:${locationId}:persistent-contacts`} portal={embedded} view="contacts" experience="contacts"
           contactsActive={view === "contacts"} locationId={locationId} preview={preview} state={state}
@@ -478,7 +485,7 @@ export default function CRMWorkspace({ preview = false, portal = false, interfac
         grantedLocations={locations}
         selectedId={selectedId} navigationTarget={threadNavigation} active={view === "inbox"} canManage={canManage} preview={preview} busy={busy} smsDraft={smsDraft} noteDraft={noteDraft}
         onDraft={editDraft} onSelect={openThread} onCommand={sendCommand} onRefresh={() => reload(undefined, true)}
-        onSettings={() => setView("settings")} onTools={() => setView("conversation-tools")} onContacts={() => setView("contacts")} onCalendars={() => setView("calendars")} onOpenContact={openExactContact}/></div>}
+        onSettings={() => setView("settings")} onTools={() => setView("conversation-tools")} onContacts={() => setView("contacts")} onCalendars={() => setView("calendars")} onReviews={() => setView("reviews")} onOpenContact={openExactContact}/></div>}
       {(view === "conversation-tools" || (!modern && view === "inbox")) && <>
         {modern && <button className="cx-btn" onClick={() => setView("inbox")}>Back to conversation</button>}
         {heading("Conversations", "One accountable adult conversation, with the next action always visible.")}

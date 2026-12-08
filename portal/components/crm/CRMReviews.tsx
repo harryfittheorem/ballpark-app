@@ -3,13 +3,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle, ArrowDownRight, ArrowUpRight, Check, ChevronDown, ChevronLeft, ChevronRight,
-  CircleHelp, Clock3, MapPin, MessageSquareText, RefreshCw, ShieldCheck,
+  CircleHelp, Clock3, Copy, Link2, Mail, MapPin, MessageCircle, MessageSquareText, RefreshCw, Save, Send, ShieldCheck,
   Star, X,
 } from "lucide-react";
-import type { GoogleReview, ReviewsStatus } from "@/lib/crm/reviews-types";
+import {
+  DEFAULT_REVIEW_REQUEST_SETTINGS,
+  type GoogleReview,
+  type ReviewRequestsResponse,
+  type ReviewsStatus,
+} from "@/lib/crm/reviews-types";
+import { readJsonResponse } from "@/lib/crm/safe-json";
+import CRMReviewRequestModal from "./CRMReviewRequestModal";
 import "./reviews.css";
 
-type Props = { locationId: string; preview: boolean };
+type Props = { locationId: string; locationName?: string; preview: boolean };
 type ErrorPayload = { error?: string };
 type PreviewResult = { preview: { review: GoogleReview; baseline: string; comment: string; kind: string } };
 type RatingFilter = "all" | "5" | "4" | "3" | "2" | "1";
@@ -30,13 +37,22 @@ const safePhoto = (url?: string) => {
   } catch { return ""; }
 };
 
-export default function CRMReviews({ locationId, preview }: Props) {
+export default function CRMReviews({ locationId, locationName = "Your facility", preview }: Props) {
   const [data, setData] = useState<ReviewsStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [actionError, setActionError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
+  const [requestData, setRequestData] = useState<ReviewRequestsResponse | null>(null);
+  const [reviewUrlDraft, setReviewUrlDraft] = useState("");
+  const [smsTemplateDraft, setSmsTemplateDraft] = useState(DEFAULT_REVIEW_REQUEST_SETTINGS.sms_template);
+  const [emailSubjectDraft, setEmailSubjectDraft] = useState(DEFAULT_REVIEW_REQUEST_SETTINGS.email_subject);
+  const [emailTemplateDraft, setEmailTemplateDraft] = useState(DEFAULT_REVIEW_REQUEST_SETTINGS.email_template);
+  const [requestSaving, setRequestSaving] = useState(false);
+  const [requestError, setRequestError] = useState("");
+  const [requestNotice, setRequestNotice] = useState("");
+  const [requestModalOpen, setRequestModalOpen] = useState(false);
   const [ratingFilter, setRatingFilter] = useState<RatingFilter>("all");
   const [replyFilter, setReplyFilter] = useState<ReplyFilter>("all");
   const [replyDraft, setReplyDraft] = useState<ReplyDraft | null>(null);
@@ -57,6 +73,25 @@ export default function CRMReviews({ locationId, preview }: Props) {
   const generation = useRef(0);
   const sequence = useRef(0);
   const endpoint = useMemo(() => `/api/crm/reviews?location_id=${encodeURIComponent(locationId)}${preview ? "&preview=1" : ""}`, [locationId, preview]);
+  const requestsEndpoint = useMemo(() => `/api/crm/reviews/requests?location_id=${encodeURIComponent(locationId)}${preview ? "&preview=1" : ""}`, [locationId, preview]);
+
+  const loadRequests = useCallback(async () => {
+    if (!locationId) return;
+    const identity = generation.current;
+    try {
+      const response = await fetch(requestsEndpoint, { credentials: "include", cache: "no-store", headers: { Accept: "application/json" } });
+      const parsed = await readJsonResponse<ReviewRequestsResponse>(response, "Review request settings could not be loaded");
+      if (identity !== generation.current) return;
+      if (!parsed.ok || !parsed.data.settings) return;
+      setRequestData(parsed.data);
+      setReviewUrlDraft(parsed.data.settings.review_url || "");
+      setSmsTemplateDraft(parsed.data.settings.sms_template || DEFAULT_REVIEW_REQUEST_SETTINGS.sms_template);
+      setEmailSubjectDraft(parsed.data.settings.email_subject || DEFAULT_REVIEW_REQUEST_SETTINGS.email_subject);
+      setEmailTemplateDraft(parsed.data.settings.email_template || DEFAULT_REVIEW_REQUEST_SETTINGS.email_template);
+    } catch {
+      // Keep Get More Reviews non-blocking if settings endpoint is unavailable.
+    }
+  }, [locationId, requestsEndpoint]);
 
   const reload = useCallback(async (pageKey?: string) => {
     if (!locationId) return;
@@ -67,9 +102,10 @@ export default function CRMReviews({ locationId, preview }: Props) {
     try {
       const url = `${endpoint}${pageKey ? `&page_key=${encodeURIComponent(pageKey)}` : ""}`;
       const response = await fetch(url, { credentials: "include", cache: "no-store", headers: { Accept: "application/json" } });
-      const payload = await response.json() as ReviewsStatus & ErrorPayload;
+      const parsed = await readJsonResponse<ReviewsStatus & ErrorPayload>(response, "Reviews could not be loaded");
       if (identity !== generation.current || request !== sequence.current) return;
-      if (!response.ok) throw new Error(payload.error || `Reviews could not be loaded (${response.status}).`);
+      if (!parsed.ok) throw new Error(parsed.error || `Reviews could not be loaded (HTTP ${response.status}).`);
+      const payload = parsed.data;
       setData(payload);
       setUncertainOperation(["attempting","unknown","conflict"].includes(payload.operation?.status || ""));
       setSelectedAccount(payload.mapping?.account || "");
@@ -83,14 +119,18 @@ export default function CRMReviews({ locationId, preview }: Props) {
   useEffect(() => {
     generation.current++;
     setData(null); setLoading(true); setLoadError(""); setActionError(""); setNotice(""); setBusy(false);
+    setRequestData(null); setRequestError(""); setRequestNotice(""); setRequestModalOpen(false);
+    setReviewUrlDraft(""); setSmsTemplateDraft(DEFAULT_REVIEW_REQUEST_SETTINGS.sms_template);
+    setEmailSubjectDraft(DEFAULT_REVIEW_REQUEST_SETTINGS.email_subject); setEmailTemplateDraft(DEFAULT_REVIEW_REQUEST_SETTINGS.email_template);
     setRatingFilter("all"); setReplyFilter("all"); setReplyDraft(null); setReplyText(""); setPublicApproved(false);
     setReviewPreview(null); setSelectedAccount(""); setShowConnectConfirm(false); setConnectApproved(false);
     setShowDisconnectConfirm(false); setDisconnectApproved(false); setMappingConfirm(false); setSelectedLocation("");
     setAcceptConfirm(false); setOperationId(""); setUncertainOperation(false);
     setAutoRefresh(false);
     void reload();
+    void loadRequests();
     return () => { generation.current++; };
-  }, [reload]);
+  }, [reload, loadRequests]);
 
   useEffect(() => {
     const expiry = Date.parse(data?.content_expires_at || "");
@@ -118,16 +158,17 @@ export default function CRMReviews({ locationId, preview }: Props) {
         headers: { "Content-Type": "application/json", Accept: "application/json" },
         body: JSON.stringify({ ...body, revision: data.revision }),
       });
-      const result = await response.json() as (ReviewsStatus & ErrorPayload & Partial<PreviewResult>) | ErrorPayload;
+      const parsed = await readJsonResponse<ReviewsStatus & ErrorPayload & Partial<PreviewResult>>(response, "The action was not completed");
       if (identity !== generation.current) return;
-      if (!response.ok) {
+      if (!parsed.ok) {
         if (response.status >= 500) {
           setOperationId(String(body.operation_id || ""));
           setUncertainOperation(true);
           setNotice("The result is not confirmed. Do not repeat this public action. Reconcile its status first.");
         }
-        throw new Error(("error" in result && result.error) || `The action was not completed (${response.status}).`);
+        throw new Error(parsed.error || `The action was not completed (HTTP ${response.status}).`);
       }
+      const result = parsed.data;
       if (options?.redirect) {
         const target = (result as ReviewsStatus).authorization_url;
         let parsed: URL | null = null;
@@ -236,15 +277,62 @@ export default function CRMReviews({ locationId, preview }: Props) {
     void post({ action: "locations", account, ...(pageToken ? { page_token: pageToken } : {}) });
   };
 
+  const canManageRequests = requestData?.can_manage ?? managersOnly;
+
+  const saveRequestSettings = async () => {
+    if (requestSaving || !canManageRequests) return;
+    setRequestSaving(true);
+    setRequestError("");
+    setRequestNotice("");
+    try {
+      const response = await fetch(requestsEndpoint, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({
+          action: "save_settings",
+          ...(requestData ? { revision: requestData.revision } : {}),
+          review_url: reviewUrlDraft.trim(),
+          sms_template: smsTemplateDraft,
+          email_subject: emailSubjectDraft,
+          email_template: emailTemplateDraft,
+        }),
+      });
+      const parsed = await readJsonResponse<ReviewRequestsResponse>(response, "Review link and templates could not be saved");
+      if (!parsed.ok) throw new Error(parsed.error);
+      setRequestData(parsed.data);
+      setReviewUrlDraft(parsed.data.settings.review_url);
+      setSmsTemplateDraft(parsed.data.settings.sms_template);
+      setEmailSubjectDraft(parsed.data.settings.email_subject);
+      setEmailTemplateDraft(parsed.data.settings.email_template);
+      setRequestNotice("Google review link and request templates saved.");
+    } catch (err) {
+      setRequestError(err instanceof Error ? err.message : "Could not save review link and templates.");
+    } finally {
+      setRequestSaving(false);
+    }
+  };
+
+  const copyReviewLink = async () => {
+    if (!reviewUrlDraft.trim()) return;
+    try {
+      await navigator.clipboard.writeText(reviewUrlDraft.trim());
+      setRequestNotice("Google review link copied to clipboard.");
+    } catch {
+      setRequestNotice(`Google review link: ${reviewUrlDraft.trim()}`);
+    }
+  };
+
   if (loading && !data && !loadError) return <section className="crm-reviews" aria-label="Google reviews"><div className="crv-skeleton"><i /><i /><i /></div></section>;
 
   return <section className="crm-reviews" aria-labelledby="crv-title">
     <header className="crv-header">
       <div className="crv-heading-mark" aria-hidden="true"><MessageSquareText size={20} /></div>
-      <div className="crv-heading-copy"><span className="crv-eyebrow">RELATIONSHIPS · GOOGLE</span><h1 id="crv-title">Reviews</h1><p>Read parent feedback and respond from your Clubhouse workspace.</p></div>
+      <div className="crv-heading-copy"><span className="crv-eyebrow">RELATIONSHIPS · GOOGLE</span><h1 id="crv-title">Reviews</h1><p>Read parent feedback, respond publicly, and send Google review requests.</p></div>
       <div className="crv-header-actions">
         {data?.synthetic && <span className="crv-synthetic"><span /> Synthetic preview</span>}
-        <button className="crv-button quiet" type="button" disabled={loading || busy} onClick={() => void reload(data?.page_key)}><RefreshCw size={15} /> Refresh</button>
+        <button className="crv-button primary" type="button" onClick={() => setRequestModalOpen(true)}><Send size={14} /> Send review request</button>
+        <button className="crv-button quiet" type="button" disabled={loading || busy} onClick={() => { void reload(data?.page_key); void loadRequests(); }}><RefreshCw size={15} /> Refresh</button>
       </div>
     </header>
     {preview && <div className="crv-preview-note"><ShieldCheck size={17} /><span><strong>Isolated preview environment.</strong> Synthetic acceptance is not real Google OAuth or public-posting verification. Only explicitly marked fixture records are synthetic.</span></div>}
@@ -349,6 +437,145 @@ export default function CRMReviews({ locationId, preview }: Props) {
         <div className="crv-pagination"><button className="crv-button quiet" type="button" disabled={loading || busy} onClick={() => void reload("first")}><ChevronLeft size={15} /> First cached page</button>{data.page?.nextPageToken && <button className="crv-button quiet" type="button" disabled={busy || !connected || conflict} onClick={() => void post({ action: "sync", page_token: data.page?.nextPageToken }, { success: "Next provider page loaded into the cache." })}>Next page <ChevronRight size={15} /></button>}</div>
       </section>
     </>}
+
+    <section className="crv-requests-panel" aria-labelledby="crv-get-more-title">
+      <div className="crv-section-top">
+        <div>
+          <span className="crv-eyebrow">GET MORE REVIEWS</span>
+          <h2 id="crv-get-more-title">Review link, templates &amp; outreach</h2>
+          <p>Save your facility&apos;s Google review link and default SMS/Email templates, then send direct review requests through your connected Twilio or Gmail channel.</p>
+        </div>
+        <button className="crv-button primary" type="button" onClick={() => setRequestModalOpen(true)}><Send size={14} /> Send review request</button>
+      </div>
+
+      {requestError && <div className="crv-alert" role="alert"><AlertTriangle size={16} /><span>{requestError}</span></div>}
+      {requestNotice && <div className="crv-notice" role="status"><Check size={16} /><span>{requestNotice}</span></div>}
+
+      <div className="crv-link-row">
+        <label className="crv-reply-label">
+          Google review link (HTTPS)
+          <input
+            type="url"
+            className="crv-input"
+            value={reviewUrlDraft}
+            readOnly={!canManageRequests}
+            placeholder="https://g.page/r/your-facility/review"
+            onChange={e => setReviewUrlDraft(e.target.value)}
+          />
+        </label>
+        {reviewUrlDraft.trim() && (
+          <button type="button" className="crv-button quiet" onClick={() => void copyReviewLink()}>
+            <Copy size={14} /> Copy link
+          </button>
+        )}
+      </div>
+
+      <div className="crv-requests-grid">
+        <label className="crv-reply-label">
+          Default SMS review request template
+          <textarea
+            value={smsTemplateDraft}
+            readOnly={!canManageRequests}
+            maxLength={1000}
+            onChange={e => setSmsTemplateDraft(e.target.value)}
+          />
+        </label>
+        <div>
+          <label className="crv-reply-label">
+            Default Email subject
+            <input
+              type="text"
+              className="crv-input"
+              value={emailSubjectDraft}
+              readOnly={!canManageRequests}
+              maxLength={200}
+              onChange={e => setEmailSubjectDraft(e.target.value)}
+            />
+          </label>
+          <label className="crv-reply-label">
+            Default Email review request template
+            <textarea
+              value={emailTemplateDraft}
+              readOnly={!canManageRequests}
+              maxLength={3000}
+              onChange={e => setEmailTemplateDraft(e.target.value)}
+            />
+          </label>
+        </div>
+      </div>
+
+      <p className="crv-template-hint">
+        <Link2 size={12} style={{ verticalAlign: "-2px", marginRight: 5 }} />
+        Available placeholders: <code>{"{{contact_name}}"}</code>, <code>{"{{location_name}}"}</code>, <code>{"{{review_link}}"}</code>. Requests respect STOP (DND) blocks automatically.
+      </p>
+
+      {canManageRequests && (
+        <div className="crv-editor-actions">
+          <button
+            type="button"
+            className="crv-button primary"
+            disabled={requestSaving}
+            onClick={() => void saveRequestSettings()}
+          >
+            <Save size={14} /> {requestSaving ? "Saving…" : "Save link & templates"}
+          </button>
+        </div>
+      )}
+
+      <div className="crv-request-history">
+        <h3>Sent review requests ({requestData?.requests?.length || 0})</h3>
+        {requestData?.requests?.length ? (
+          <div className="crv-table-wrap">
+            <table className="crv-request-table">
+              <thead>
+                <tr>
+                  <th>Contact</th>
+                  <th>Channel</th>
+                  <th>Sent</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {requestData.requests.map(item => (
+                  <tr key={item.id}>
+                    <td>
+                      <strong>{item.contact_name}</strong>
+                      {item.destination && <small>{item.destination}</small>}
+                    </td>
+                    <td>
+                      <span className={`crv-channel-badge ${item.channel}`}>
+                        {item.channel === "email" ? <Mail size={11} /> : <MessageCircle size={11} />}
+                        {item.channel}
+                      </span>
+                    </td>
+                    <td>{dateLabel(item.sent_at)}</td>
+                    <td>
+                      <span className={`crv-status-badge ${item.status}`}>{item.status}</span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="crv-muted">No review requests sent yet for this facility. Click Send review request above or request a review directly from Conversations or Contacts.</p>
+        )}
+      </div>
+    </section>
+
+    {requestModalOpen && (
+      <CRMReviewRequestModal
+        locationId={locationId}
+        locationName={locationName}
+        preview={preview}
+        initialData={requestData}
+        onClose={() => setRequestModalOpen(false)}
+        onSent={updated => {
+          setRequestData(updated);
+          setRequestNotice(`Review request sent to ${updated.record?.contact_name || "contact"}.`);
+        }}
+      />
+    )}
   </section>;
 }
 

@@ -1,16 +1,20 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowLeft, ArrowUpRight, CalendarDays, CheckCheck, ChevronDown, Clock3, Copy, Mail, MessageCircle, MoreHorizontal, Plus, Search, Send, ShieldCheck, Tag, UserRound, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ArrowLeft, ArrowUpRight, CalendarDays, CheckCheck, ChevronDown, Clock3, Copy, Mail, MessageCircle, MoreHorizontal, Plus, RefreshCw, Search, Send, ShieldCheck, Star, Tag, UserRound, X } from "lucide-react";
 import type { CRMCommand, CRMState, CRMThread } from "@/lib/crm/types";
 import type { SuiteSnapshot } from "@/lib/crm/suite-types";
 import type { LeadCalendar } from "@/lib/crm/calendar-types";
+import type { ReviewsStatus } from "@/lib/crm/reviews-types";
+import { readJsonResponse } from "@/lib/crm/safe-json";
 import CRMEmailThread from "./CRMEmailThread";
 import CRMNormalConversation from "./CRMNormalConversation";
 import { CRMContactCalling } from "./CRMContactCalling";
 import CRMContactWorkspace from "./CRMContactWorkspace";
 import CRMExperienceDialog from "./CRMExperienceDialog";
 import CRMCustomMerge from "./CRMCustomMerge";
+import CRMInboxReviewsPane, { reviewStars, type ReviewPreviewPayload } from "./CRMInboxReviewsPane";
+import CRMReviewRequestModal from "./CRMReviewRequestModal";
 import { peekCachedSuite, peekCrmCache, shareSuite, writeCrmCache } from "./suitePrefetch";
 
 type Message = { id: string; thread_id: string; purpose: string; body: string; status: string; reason: string | null; scheduled_at: string | null; created_at: string; attempted_at: string | null };
@@ -21,7 +25,7 @@ type Props = {
   grantedLocations?: { id: string; name: string }[];
   smsDraft: string; noteDraft: string; onDraft: (kind: "sms" | "note", text: string) => void;
   onSelect: (id: string) => void; onCommand: (kind: string, options?: Partial<CRMCommand>) => Promise<boolean>;
-  onRefresh: () => Promise<void>; onSettings: (tab?: "channels" | "email" | "test") => void; onTools: () => void; onContacts: () => void; onCalendars?: () => void;
+  onRefresh: () => Promise<void>; onSettings: (tab?: "channels" | "email" | "test") => void; onTools: () => void; onContacts: () => void; onCalendars?: () => void; onReviews?: () => void;
   onOpenContact: (contactId: string) => void;
 };
 const label = (t: CRMThread) => /^(Guardian verification required|Unverified parent)$/i.test(t.parent) ? "New contact" : t.parent;
@@ -72,22 +76,131 @@ export default function CRMInboxExperience(props: Props) {
   const [scheduleOpen, setScheduleOpen] = useState(false);
   const [scheduledAt, setScheduledAt] = useState("");
   const [pending, setPending] = useState(false);
+  const [reviewsData, setReviewsData] = useState<ReviewsStatus | null>(null);
+  const [reviewsLoading, setReviewsLoading] = useState(false);
+  const [reviewsError, setReviewsError] = useState("");
+  const [reviewsActionError, setReviewsActionError] = useState("");
+  const [reviewsNotice, setReviewsNotice] = useState("");
+  const [reviewsBusy, setReviewsBusy] = useState(false);
+  const [selectedReviewId, setSelectedReviewId] = useState("");
+  const [reviewPreview, setReviewPreview] = useState<ReviewPreviewPayload | null>(null);
+  const [reviewUncertain, setReviewUncertain] = useState(false);
+  const [reviewRequestOpen, setReviewRequestOpen] = useState(false);
+  const reviewsGen = useRef(0);
   const query = `location_id=${encodeURIComponent(location.id)}${preview ? "&preview=1" : ""}`;
+  const reviewsEndpoint = `/api/crm/reviews?${query}`;
+  const isReviewsFilter = filter === "Google Reviews";
   const latest = (t: CRMThread) => [...t.events].reverse().find(e => !/^(Provider status|Message status)$/i.test((e.body || "").trim())) || t.events[t.events.length - 1];
   const needsReply = (t: CRMThread) => [...t.events].reverse().find(e => e.kind.toLowerCase().includes("sms"))?.author === "parent";
   const needsAttention = (t: CRMThread) => t.hold === "STOP" || messages.some(m => m.thread_id === t.id && ["failed", "undelivered"].includes(m.status));
   const visible = state.threads.filter(t => `${label(t)} ${t.phone} ${t.athlete}`.toLowerCase().includes(search.toLowerCase()) &&
     (filter === "All" || (filter === "Needs reply" ? needsReply(t) : needsAttention(t))));
+  const visibleReviews = useMemo(() => {
+    const list = reviewsData?.page?.reviews || [];
+    const q = search.trim().toLowerCase();
+    if (!q) return list;
+    return list.filter(r =>
+      `${r.reviewer?.displayName || ""} ${r.comment || ""} ${r.reviewReply?.comment || ""}`.toLowerCase().includes(q),
+    );
+  }, [reviewsData?.page?.reviews, search]);
+  const selectedReview = useMemo(
+    () => visibleReviews.find(r => r.reviewId === selectedReviewId) || visibleReviews[0] || null,
+    [visibleReviews, selectedReviewId],
+  );
+  const reloadReviews = useCallback(async () => {
+    const identity = ++reviewsGen.current;
+    setReviewsLoading(true);
+    setReviewsError("");
+    try {
+      const response = await fetch(reviewsEndpoint, { credentials: "include", cache: "no-store", headers: { Accept: "application/json" } });
+      const parsed = await readJsonResponse<ReviewsStatus & { error?: string }>(response, "Google reviews could not be loaded");
+      if (identity !== reviewsGen.current) return;
+      if (!parsed.ok) throw new Error(parsed.error || `Google reviews could not be loaded (HTTP ${response.status}).`);
+      setReviewsData(parsed.data);
+      setReviewUncertain(["attempting", "unknown", "conflict"].includes(parsed.data.operation?.status || ""));
+      setSelectedReviewId(current => {
+        const list = parsed.data.page?.reviews || [];
+        return list.some(r => r.reviewId === current) ? current : (list[0]?.reviewId || "");
+      });
+    } catch (e) {
+      if (identity === reviewsGen.current) setReviewsError(e instanceof Error ? e.message : "Google reviews could not be loaded.");
+    } finally {
+      if (identity === reviewsGen.current) setReviewsLoading(false);
+    }
+  }, [reviewsEndpoint]);
+  useEffect(() => {
+    if (props.active === false || !isReviewsFilter) return;
+    void reloadReviews();
+  }, [props.active, isReviewsFilter, reloadReviews]);
+  const postReviewAction = useCallback(async (body: Record<string, unknown>, options?: { success?: string }) => {
+    if (!reviewsData || reviewsBusy) return false;
+    setReviewsBusy(true);
+    setReviewsActionError("");
+    setReviewsNotice("");
+    try {
+      const response = await fetch(reviewsEndpoint, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ ...body, revision: reviewsData.revision }),
+      });
+      const parsed = await readJsonResponse<ReviewsStatus & { error?: string; preview?: ReviewPreviewPayload }>(
+        response,
+        "The review action was not completed",
+      );
+      if (!parsed.ok) {
+        if (response.status >= 500) {
+          setReviewUncertain(true);
+          setReviewsNotice("The result is not confirmed. Do not repeat this public action. Reconcile its status first.");
+        }
+        throw new Error(parsed.error || `The review action was not completed (HTTP ${response.status}).`);
+      }
+      setReviewsData(parsed.data);
+      if (body.action === "reconcile") setReviewUncertain(false);
+      if (parsed.data.preview) {
+        setReviewPreview(parsed.data.preview);
+        return true;
+      }
+      if (body.action === "reply") {
+        setReviewsNotice(
+          parsed.data.operation?.status === "confirmed"
+            ? "Google’s current response matches this public action."
+            : "The public outcome needs reconciliation. Do not repeat the action.",
+        );
+        setReviewPreview(null);
+      } else if (options?.success) {
+        setReviewsNotice(options.success);
+      }
+      if (body.action === "accept_provider") setReviewPreview(null);
+      return true;
+    } catch (e) {
+      if (body.action === "reply" && body.operation_id) {
+        setReviewUncertain(true);
+        setReviewsNotice("The public action could not be confirmed. Do not repeat it. Reconcile provider status first.");
+      }
+      setReviewsActionError(e instanceof Error ? e.message : "The review action could not be confirmed.");
+      void reloadReviews();
+      return false;
+    } finally {
+      setReviewsBusy(false);
+    }
+  }, [reviewsData, reviewsBusy, reviewsEndpoint, reloadReviews]);
+  const clearReviewPreview = useCallback(() => setReviewPreview(null), []);
   const reloadStatus = useCallback(async () => {
     const messagesUrl = `/api/crm/messages?${query}`;
     try {
       const response = await fetch(messagesUrl, { credentials: "include", cache: "no-store" });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "Message status unavailable");
-      setMessages(result.messages); setError("");
+      const parsed = await readJsonResponse<{ messages?: Message[]; contacts?: { thread_id: string; adult_entity_id: string }[]; error?: string }>(
+        response,
+        "Message status unavailable",
+      );
+      if (!parsed.ok) throw new Error(parsed.error || "Message status unavailable");
+      const result = parsed.data;
+      const nextMessages = result.messages || [];
+      setMessages(nextMessages); setError("");
       const entityMap = Object.fromEntries((result.contacts || []).map((c: { thread_id: string; adult_entity_id: string }) => [c.thread_id, c.adult_entity_id]));
       setContactEntities(entityMap);
-      writeCrmCache(messagesUrl, { messages: result.messages, contactEntities: entityMap });
+      writeCrmCache(messagesUrl, { messages: nextMessages, contactEntities: entityMap });
     } catch (e) { setError(e instanceof Error ? e.message : "Message status unavailable"); }
   }, [query]);
   useEffect(() => {
@@ -304,9 +417,9 @@ export default function CRMInboxExperience(props: Props) {
     try {
       const response = await fetch(`/api/crm/suite?${query}`, { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ command: { kind, key: crypto.randomUUID(), ...(kind === "tag_apply" ? { tag_id: id, entity_type: "adult", entity_id: thread.id, reason: "Staff contact tag update" } : { id, reason: "Staff contact tag removal" }) } }) });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "Tag update failed");
-      setSuite(result.suite);
+      const parsed = await readJsonResponse<{ suite?: SuiteSnapshot; error?: string }>(response, "Tag update failed");
+      if (!parsed.ok || !parsed.data.suite) throw new Error(parsed.error || "Tag update failed");
+      setSuite(parsed.data.suite);
     } catch (e) { setError(e instanceof Error ? e.message : "Tag update failed"); }
     finally { setPending(false); }
   }
@@ -325,9 +438,44 @@ export default function CRMInboxExperience(props: Props) {
     {notice && <div className="cx-notice" role="status">{notice}<button aria-label="Dismiss" onClick={() => setNotice("")}><X size={14} /></button></div>}
     <div className={`cx-inbox cx-mobile-${mobile}`}>
       <aside className="cx-list" aria-label="Conversations">
-        <div className="cx-list-head"><strong>Inbox <span>{visible.length}</span></strong><button className="cx-icon" aria-label="Refresh conversations" onClick={() => { void props.onRefresh(); void reloadStatus(); }}><MoreHorizontal size={18} /></button></div>
-        <label className="cx-search"><Search size={15} /><input aria-label="Search people or messages" placeholder="Search people or phone numbers" value={search} onChange={e => setSearch(e.target.value)} /></label>
-        <div className="cx-filters">{["All", "Needs reply", "Needs attention"].map(f => <button className={f === filter ? "active" : ""} onClick={() => setFilter(f)} key={f}>{f}</button>)}</div>
+        <div className="cx-list-head"><strong>{isReviewsFilter ? "Google Reviews" : "Inbox"} <span>{isReviewsFilter ? visibleReviews.length : visible.length}</span></strong><button className="cx-icon" aria-label="Refresh conversations" onClick={() => { if (isReviewsFilter) { void reloadReviews(); } else { void props.onRefresh(); void reloadStatus(); } }}><MoreHorizontal size={18} /></button></div>
+        <label className="cx-search"><Search size={15} /><input aria-label={isReviewsFilter ? "Search Google reviews" : "Search people or messages"} placeholder={isReviewsFilter ? "Search reviewers or comments" : "Search people or phone numbers"} value={search} onChange={e => setSearch(e.target.value)} /></label>
+        <div className="cx-filters">{["All", "Needs reply", "Needs attention", "Google Reviews"].map(f => <button className={f === filter ? "active" : ""} onClick={() => setFilter(f)} key={f}>{f}</button>)}</div>
+        {isReviewsFilter ? (
+          <div className="cx-thread-list">
+            {reviewsLoading && !reviewsData && <div className="cx-empty"><p>Loading cached Google reviews…</p></div>}
+            {reviewsError && <div className="cx-empty"><strong>Google reviews unavailable</strong><p>{reviewsError}</p><button className="cx-btn" onClick={() => void reloadReviews()}>Retry</button></div>}
+            {!reviewsError && visibleReviews.map(r => {
+              const name = r.reviewer?.displayName || (r.reviewer?.isAnonymous ? "Anonymous reviewer" : "Google reviewer");
+              const stars = reviewStars(r.starRating);
+              return (
+                <button
+                  key={r.reviewId}
+                  className={`cx-thread ${selectedReview?.reviewId === r.reviewId ? "selected" : ""}`}
+                  onClick={() => { setSelectedReviewId(r.reviewId); setMobile("thread"); }}
+                >
+                  <span className="cx-avatar">{r.reviewer?.isAnonymous ? "A" : initials(name) || "G"}</span>
+                  <span className="cx-thread-copy">
+                    <strong>{name}{!r.reviewReply && <i />}</strong>
+                    <span>{r.comment || "No written comment"}</span>
+                    <small>{stars ? `${"★".repeat(stars)} (${stars}/5)` : "Google review"} · {r.reviewReply ? "Responded" : "Needs reply"} · {new Date(r.createTime).toLocaleDateString()}</small>
+                  </span>
+                </button>
+              );
+            })}
+            {!reviewsLoading && !reviewsError && !visibleReviews.length && (
+              <div className="cx-empty">
+                <strong>{reviewsData?.page?.reviews?.length ? "No matching reviews." : "No cached Google reviews yet."}</strong>
+                <p>{reviewsData?.page?.reviews?.length ? "Clear your search to see all cached reviews." : "Connect and sync your verified Google Business Profile in Google Reviews to see and respond to reviews here."}</p>
+                {reviewsData?.page?.reviews?.length ? (
+                  <button className="cx-btn" onClick={() => setSearch("")}>Clear search</button>
+                ) : props.onReviews ? (
+                  <button className="cx-btn" onClick={props.onReviews}>Open Google Reviews</button>
+                ) : null}
+              </div>
+            )}
+          </div>
+        ) : (
         <div className="cx-thread-list">{visible.map(t => <button key={t.id} className={`cx-thread ${t.id === selectedId ? "selected" : ""}`} onClick={() => { props.onSelect(t.id); setMobile("thread"); }}>
           <span className="cx-avatar">{initials(label(t))}</span><span className="cx-thread-copy"><strong>{label(t)}{needsReply(t) && <i />}</strong><span>{latest(t)?.body || "Ready for a conversation"}</span><small>{t.contact_kind === "staff_test" ? "Staff test" : t.stage} · {t.kid_id && t.athlete ? t.athlete : "Contact only"} · Ref {t.id.slice(-8)}{needsAttention(t) ? " · Needs attention" : ""}</small></span>
         </button>)}
@@ -335,10 +483,31 @@ export default function CRMInboxExperience(props: Props) {
           ? <><strong>No filter matches.</strong><p>Try another name or clear the inbox filters.</p><button className="cx-btn" onClick={() => { setSearch(""); setFilter("All"); }}>Clear filters</button></>
           : <><strong>No conversations yet.</strong><p>{channelReady ? "New conversations will appear here. Open Contacts to start a conversation." : "Connect a channel before sending SMS. Contacts and private notes are still available."}</p></>}</div>}
         </div>
-        <div className="cx-list-foot"><i /> Shared inbox · {location.name}</div>
+        )}
+        <div className="cx-list-foot"><i /> {isReviewsFilter ? `Google Business Profile · ${location.name}` : `Shared inbox · ${location.name}`}</div>
       </aside>
-      <section className="cx-conversation" aria-label="Selected conversation">
-        {!thread ? <div className="cx-empty"><strong>No conversation selected.</strong><p>{state.threads.length ? "Choose a conversation from the inbox to view its history and reply." : "A conversation will be available to select once one is created."}</p></div> : <>
+      <section className="cx-conversation" aria-label={isReviewsFilter ? "Selected Google review" : "Selected conversation"}>
+        {isReviewsFilter ? (
+          selectedReview && reviewsData ? (
+            <CRMInboxReviewsPane
+              data={reviewsData}
+              review={selectedReview}
+              busy={reviewsBusy}
+              actionError={reviewsActionError}
+              notice={reviewsNotice}
+              reviewPreview={reviewPreview}
+              uncertainOperation={reviewUncertain}
+              onBack={() => setMobile("list")}
+              onPost={postReviewAction}
+              onClearPreview={clearReviewPreview}
+            />
+          ) : (
+            <div className="cx-empty">
+              <strong>{reviewsLoading ? "Loading Google reviews…" : "No Google review selected."}</strong>
+              <p>{reviewsData?.page?.reviews?.length ? "Choose a review from the list to read it and post a human-confirmed response." : "Once reviews are synced for this facility, you can read and reply to them right here."}</p>
+            </div>
+          )
+        ) : !thread ? <div className="cx-empty"><strong>No conversation selected.</strong><p>{state.threads.length ? "Choose a conversation from the inbox to view its history and reply." : "A conversation will be available to select once one is created."}</p></div> : <>
           <header className="cx-thread-head"><button className="cx-icon cx-back" aria-label="Back to conversations" onClick={() => setMobile("list")}><ArrowLeft size={18} /></button><span className="cx-avatar">{initials(label(thread))}</span><div className="cx-header-identity"><strong>{label(thread)}</strong><small>{thread.phone} · {thread.owner === actorId ? "Assigned to you" : thread.owner ? "Assigned to a teammate" : "Unassigned"}</small></div>{exactContactId && <button className="cx-btn cx-open-contact-btn" onClick={() => props.onOpenContact(exactContactId)}><ArrowUpRight size={14} /> Contacts</button>}<button className="cx-btn cx-contact-toggle" onClick={() => setMobile("contact")}><UserRound size={15} /> Contact</button><div className="cx-header-call"><CRMContactCalling compact threadId={thread.id} contactName={label(thread)} phone={thread.phone}/></div></header>
           {(() => {
             const channelTabs = <div className="cx-modes" role="tablist" aria-label="Compose type">{(["sms", "email", "note"] as const).map(m => <button key={m} type="button" role="tab" aria-selected={mode === m} className={mode === m ? "active" : ""} onClick={() => setMode(m)}>{m === "sms" ? <MessageCircle size={13} /> : m === "email" ? <Mail size={13} /> : <Tag size={13} />}{m === "note" ? "Internal note" : m.toUpperCase()}</button>)}</div>;
@@ -387,7 +556,35 @@ export default function CRMInboxExperience(props: Props) {
           })()}
         </>}
       </section>
-      <aside className="cx-contact" aria-label="Contact details">{thread && <>
+      <aside className="cx-contact" aria-label={isReviewsFilter ? "Google Business Profile details" : "Contact details"}>{isReviewsFilter ? (
+        <div className="cx-review-meta-aside">
+          <div className="cx-review-meta-card">
+            <small>Google Business Profile</small>
+            <strong>{location.name}</strong>
+            <small style={{ marginTop: 6 }}>Reviews provided by Google Business Profile. Reviewers are never auto-matched to CRM contacts.</small>
+          </div>
+          <div className="cx-review-meta-card">
+            <small>Observed location rating</small>
+            <strong>{reviewsData?.page?.averageRating != null ? `${reviewsData.page.averageRating} / 5` : "—"}</strong>
+            <small style={{ marginTop: 4 }}>{reviewsData?.page?.totalReviewCount != null ? `${reviewsData.page.totalReviewCount} provider-reported reviews` : "Sync to load summary"}</small>
+          </div>
+          {reviewsData?.mapping?.location && (
+            <button
+              type="button"
+              className="cx-btn"
+              disabled={reviewsBusy}
+              onClick={() => void postReviewAction({ action: "sync", refresh: true }, { success: "Google review page refreshed." })}
+            >
+              <RefreshCw size={13} /> Refresh from Google
+            </button>
+          )}
+          {props.onReviews && (
+            <button type="button" className="cx-primary" onClick={props.onReviews}>
+              <Star size={14} /> Open Reviews &amp; Get More Reviews
+            </button>
+          )}
+        </div>
+      ) : thread && <>
         <button className="cx-link cx-back" onClick={() => setMobile("thread")}><ArrowLeft size={16} /> Back to conversation</button>
         <div className="cx-right-tabs" role="tablist" aria-label="Contact inspector">
           <button type="button" role="tab" aria-selected={rightTab === "contact"} className={rightTab === "contact" ? "active" : ""} onClick={() => setRightTab("contact")}><UserRound size={13} /> Contact</button>
@@ -405,6 +602,7 @@ export default function CRMInboxExperience(props: Props) {
           <div className="cx-quick-bar">
             <button type="button" className="cx-btn" disabled={disabled} onClick={() => void action("takeover")}>{thread.owner === actorId ? "Assigned to you" : "Assign to me"}</button>
             <button type="button" className="cx-btn" onClick={() => setContactWorkspaceOpen(true)}><ArrowUpRight size={13} /> Full view</button>
+            <button type="button" className="cx-btn" onClick={() => setReviewRequestOpen(true)}><Star size={13} /> Request review</button>
           </div>
           <div className="cx-detail">
             <label className="cx-dnd-toggle">
@@ -516,5 +714,24 @@ export default function CRMInboxExperience(props: Props) {
         onProfileSaved={() => { void onRefresh(); }}
         onOpenContact={id => { setContactWorkspaceOpen(false); props.onOpenContact(id); }}/>
     </CRMExperienceDialog>}
+    {reviewRequestOpen && thread && (
+      <CRMReviewRequestModal
+        locationId={location.id}
+        locationName={location.name}
+        preview={preview}
+        target={{
+          threadId: thread.id,
+          contactName: label(thread),
+          phone: thread.phone,
+          email: bookEmail || undefined,
+          hold: thread.hold,
+        }}
+        onClose={() => setReviewRequestOpen(false)}
+        onSent={updated => {
+          setNotice(`Review request sent to ${updated.record?.contact_name || label(thread)} via ${(updated.record?.channel || "sms").toUpperCase()}.`);
+          void onRefresh();
+        }}
+      />
+    )}
   </section>;
 }
