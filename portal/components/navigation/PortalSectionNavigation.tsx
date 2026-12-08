@@ -1,10 +1,11 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { Home, Users, UserRound, BookOpen, BarChart3, ClipboardList, Settings, ChevronDown, Search, X } from 'lucide-react';
 import { activeDestination, portalDestinations, portalSectionList, type PortalSection } from './portalNavigation';
 import { useNavigationSearch, usePortalNavigate } from './useNavigationSearch';
+import { startRouteProgress } from '../glass/RouteProgress';
 
 const icons = { Home, Leads: UserRound, 'Front Desk': UserRound, Members: Users, 'Training Playbook': BookOpen, Reports: BarChart3, Operations: ClipboardList, Settings };
 
@@ -12,13 +13,27 @@ export function PortalSectionNavigation({ role, collapsed, onExpand, paymentPaus
   role: 'owner' | 'admin'; collapsed: boolean; onExpand: () => void; paymentPausedCount?: number;
 }) {
   const pathname = usePathname();
+  const router = useRouter();
   const search = useNavigationSearch();
   const navigate = usePortalNavigate();
   const items = portalDestinations(role);
   const sections = portalSectionList(true);
   const current = activeDestination(items, pathname, search);
   const [expanded, setExpanded] = useState<PortalSection>(current?.section ?? 'Home');
+  const prefetched = useRef(new Set<string>());
+  const prefetchRoute = (href: string) => {
+    const targetPath = href.split('?')[0];
+    if (targetPath === pathname || prefetched.current.has(targetPath)) return;
+    prefetched.current.add(targetPath);
+    try { router.prefetch?.(targetPath); } catch { /* ignore in non-router test harnesses */ }
+  };
   useEffect(() => { if (current) setExpanded(current.section); }, [current?.section, current?.href]);
+  useEffect(() => {
+    if (collapsed) return;
+    for (const item of items) {
+      if (item.section === expanded && !item.secondary) prefetchRoute(item.href);
+    }
+  }, [expanded, collapsed, pathname]);
   return <nav aria-label="Primary navigation" className="flex-1 overflow-y-auto overflow-x-hidden min-h-0 py-3 px-2">
     {sections.map(section => {
       const pages = items.filter(item => item.section === section && !item.secondary);
@@ -38,9 +53,14 @@ export function PortalSectionNavigation({ role, collapsed, onExpand, paymentPaus
         {open && hasSubmenu && <div className="ml-5 mt-1 border-l border-border-gold pl-3">
           {shown.map((item, index) => {
             const active = current === item || (!!item.group && item.group === current?.group && item.group !== 'Automations');
+            const sameRoute = item.href.split('?')[0] === pathname;
             return <div key={`${item.label}:${item.href}`}>
               {item.group === 'Automations' && shown[index - 1]?.group !== 'Automations' && <div className="px-2 pt-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-text-light">Automations</div>}
-              <button type="button" onClick={() => navigate(item.href)} aria-current={active ? 'page' : undefined}
+              <button type="button"
+                onMouseEnter={() => prefetchRoute(item.href)}
+                onFocus={() => prefetchRoute(item.href)}
+                onClick={() => { if (!sameRoute) startRouteProgress(); navigate(item.href); }}
+                aria-current={active ? 'page' : undefined}
                 className={`flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs ${item.group === 'Automations' ? 'pl-4' : ''} ${active ? 'bg-gold/10 text-gold font-bold' : 'text-text-light hover:bg-darkest hover:text-cream-light'}`}>
                 <span className="flex-1">{item.label}</span>
                 {item.label === 'Follow-up' && paymentPausedCount > 0 && <span className="rounded-full bg-red-700 px-1.5 text-[10px] text-white">{paymentPausedCount}</span>}

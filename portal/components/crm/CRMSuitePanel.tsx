@@ -2,7 +2,7 @@
 
 import { Loader, Skeleton } from "@/components/ui/Loader";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { takeSharedSuite } from "./suitePrefetch";
+import { peekCachedSuite, setCachedSuite, takeSharedSuite } from "./suitePrefetch";
 import type { AudienceRow, SuiteOpportunity, SuiteRecord, SuiteReport, SuiteSnapshot, SuiteView, SuiteWorkflow, WorkflowStep } from "@/lib/crm/suite-types";
 import type { CRMState } from "@/lib/crm/types";
 import "./suite.css";
@@ -149,9 +149,18 @@ export default function CRMSuitePanel({ view, locationId, actorId, grantedLocati
   }, [locationId, preview, view]);
 
   const reload = useCallback(async () => {
-    setLoading(true); setError(""); setDenied(false);
+    const url = queryUrl();
+    const cached = peekCachedSuite(url);
+    const cachedSuite = cached?.ok ? (cached.payload as ApiPayload | null)?.suite ?? null : null;
+    if (cachedSuite) {
+      setSnapshot(cachedSuite);
+      setSnapshotScope(scope);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
+    setError(""); setDenied(false);
     try {
-      const url = queryUrl();
       // First load reuses the request the workspace started in parallel with /api/crm.
       const shared = firstLoad.current ? takeSharedSuite(url) : null;
       firstLoad.current = false;
@@ -166,6 +175,7 @@ export default function CRMSuitePanel({ view, locationId, actorId, grantedLocati
         payload = await live.json() as ApiPayload;
       }
       if (!response.ok || payload.error || !payload.suite) throw Object.assign(new Error(payload.error || `Could not load the CRM suite (${response.status}).`), { status: response.status });
+      setCachedSuite(url, { ok: true, status: response.status, payload });
       setSnapshot(payload.suite);
       setSnapshotScope(scope);
       setError("");
@@ -176,11 +186,19 @@ export default function CRMSuitePanel({ view, locationId, actorId, grantedLocati
     } finally { setLoading(false); }
   }, [queryUrl, scope]);
   useEffect(() => {
-    setSnapshot(null);
-    setSnapshotScope("");
-    setLoading(true);
+    const cached = peekCachedSuite(queryUrl());
+    const cachedSuite = cached?.ok ? (cached.payload as ApiPayload | null)?.suite ?? null : null;
+    if (cachedSuite) {
+      setSnapshot(cachedSuite);
+      setSnapshotScope(scope);
+      setLoading(false);
+    } else {
+      setSnapshot(null);
+      setSnapshotScope("");
+      setLoading(true);
+    }
     setStagePreview(null);
-  }, [scope]);
+  }, [scope, queryUrl]);
   useEffect(() => {
     if (!stagePreview) return;
     const remaining = Math.max(0, 5 * 60 * 1000 - (Date.now() - stagePreview.createdAt));

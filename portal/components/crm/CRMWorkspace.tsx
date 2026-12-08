@@ -10,15 +10,17 @@ import { Loader } from "@/components/ui/Loader";
 import { Input, Select, TextArea } from "@/components/ui/Input";
 import "./crm.css";
 import "./experience.css";
+import dynamic from "next/dynamic";
 import CRMInboxExperience from "./CRMInboxExperience";
 import CRMCallingProvider, { CRMContactCalling } from "./CRMContactCalling";
-import CRMCustomerConnection from "./CRMCustomerConnection";
-import CRMCustomerGmail from "./CRMCustomerGmail";
-import CRMReviews from "./CRMReviews";
 import CRMSuitePanel from "./CRMSuitePanel";
-import CRMLeadCalendars from "./CRMLeadCalendars";
-import CRMCustomDataSettings from "./CRMCustomDataSettings";
-import { shareSuite } from "./suitePrefetch";
+import { peekCrmCache, shareSuite, writeCrmCache } from "./suitePrefetch";
+
+const CRMCustomerConnection = dynamic(() => import("./CRMCustomerConnection"), { ssr: false });
+const CRMCustomerGmail = dynamic(() => import("./CRMCustomerGmail"), { ssr: false });
+const CRMReviews = dynamic(() => import("./CRMReviews"), { ssr: false });
+const CRMLeadCalendars = dynamic(() => import("./CRMLeadCalendars"), { ssr: false });
+const CRMCustomDataSettings = dynamic(() => import("./CRMCustomDataSettings"), { ssr: false });
 import type { SuiteView } from "@/lib/crm/suite-types";
 import { useNavigationSearch } from "@/components/navigation/useNavigationSearch";
 
@@ -123,18 +125,27 @@ export default function CRMWorkspace({ preview = false, portal = false, interfac
   const requestBusy=useRef(false);
   const wasContextOpen=useRef(false);
 
-  const reload = useCallback(async (id?: string) => {
+  const reload = useCallback(async (id?: string, silent = false) => {
     const chosen = id ?? locationId;
     // An old Inbox timer/response must not replace a newly selected facility.
     if (chosen !== activeLocation.current) return;
     const sequence = ++loadSequence.current;
-    setLoading(true);
+    const query = new URLSearchParams();
+    if (preview) query.set("preview", "1");
+    if (chosen) query.set("location_id", chosen);
+    const url = `/api/crm${query.size ? `?${query.toString()}` : ""}`;
+    const cached = !silent ? peekCrmCache<CRMResponse>(url) : null;
+    if (cached?.state && (!chosen || cached.state.location.id === chosen)) {
+      setState(cached.state);
+      setActorId(cached.actor_id || initialActor);
+      setLocations(cached.locations ?? []);
+      setLoading(false);
+    } else if (!silent) {
+      setLoading(true);
+    }
     setLoadError("");
     try {
-      const query = new URLSearchParams();
-      if (preview) query.set("preview", "1");
-      if (chosen) query.set("location_id", chosen);
-      const response = await fetch(`/api/crm${query.size ? `?${query.toString()}` : ""}`, { credentials: "include", headers: { Accept: "application/json" } });
+      const response = await fetch(url, { credentials: "include", headers: { Accept: "application/json" } });
       const payload = await response.json() as CRMResponse;
       if (sequence !== loadSequence.current || chosen !== activeLocation.current) return;
       if (!response.ok || payload.error || !payload.state) throw new Error(payload.error || `Could not load CRM (${response.status}).`);
@@ -142,6 +153,7 @@ export default function CRMWorkspace({ preview = false, portal = false, interfac
       if ((chosen && loadedLocation !== chosen) || (payload.location_id && payload.location_id !== loadedLocation)) {
         throw new Error("The CRM response did not match the requested facility. No conversation was selected.");
       }
+      writeCrmCache(url, payload);
       activeLocation.current = loadedLocation;
       setState(payload.state);
       setActorId(payload.actor_id || initialActor);
@@ -171,7 +183,7 @@ export default function CRMWorkspace({ preview = false, portal = false, interfac
   useEffect(() => {
     const prior = previousView.current;
     previousView.current = view;
-    if (view === "inbox" && prior !== "inbox") void reload();
+    if (view === "inbox" && prior !== "inbox") void reload(undefined, true);
   }, [view, reload]);
 
   const thread = useMemo(() => state?.threads.find((item) => item.id === selectedId) ?? null, [state, selectedId]);
@@ -465,7 +477,7 @@ export default function CRMWorkspace({ preview = false, portal = false, interfac
       {modern && state && <div hidden={view !== "inbox"} aria-hidden={view !== "inbox"}><CRMInboxExperience key={`${actorId}:${preview}:${locationId}`} state={state} actorId={actorId}
         grantedLocations={locations}
         selectedId={selectedId} navigationTarget={threadNavigation} active={view === "inbox"} canManage={canManage} preview={preview} busy={busy} smsDraft={smsDraft} noteDraft={noteDraft}
-        onDraft={editDraft} onSelect={openThread} onCommand={sendCommand} onRefresh={reload}
+        onDraft={editDraft} onSelect={openThread} onCommand={sendCommand} onRefresh={() => reload(undefined, true)}
         onSettings={() => setView("settings")} onTools={() => setView("conversation-tools")} onContacts={() => setView("contacts")} onCalendars={() => setView("calendars")} onOpenContact={openExactContact}/></div>}
       {(view === "conversation-tools" || (!modern && view === "inbox")) && <>
         {modern && <button className="cx-btn" onClick={() => setView("inbox")}>Back to conversation</button>}

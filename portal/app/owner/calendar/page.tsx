@@ -6,19 +6,20 @@ import { readPortalLocation } from '@/lib/portalLocations';
 export const dynamic = 'force-dynamic';
 
 export default async function OwnerCalendarPage() {
-  const { client, tenantId } = await schedulingActor();
-  const locationId = await readPortalLocation().catch(() => '');
-  const tenant = await client.from('tenants').select('slug').eq('id', tenantId).maybeSingle();
+  const [{ client, tenantId }, locationId] = await Promise.all([
+    schedulingActor(),
+    readPortalLocation().catch(() => ''),
+  ]);
   const start = new Date();
   start.setHours(0, 0, 0, 0);
   const end = new Date();
   end.setHours(23, 59, 59, 999);
-  let bookings: Awaited<ReturnType<typeof fetchScheduleRange>>['bookings'] = [];
-  try {
-    bookings = (await fetchScheduleRange(start.toISOString(), end.toISOString(), locationId || undefined)).bookings;
-  } catch {
-    bookings = [];
-  }
+  const [tenant, bookings] = await Promise.all([
+    client.from('tenants').select('slug').eq('id', tenantId).maybeSingle(),
+    fetchScheduleRange(start.toISOString(), end.toISOString(), locationId || undefined)
+      .then(result => result.bookings)
+      .catch(() => [] as Awaited<ReturnType<typeof fetchScheduleRange>>['bookings']),
+  ]);
   return (
     <CalendarHub
       roleBase="/owner"

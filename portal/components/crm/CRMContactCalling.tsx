@@ -35,6 +35,8 @@ type CallingContextValue = Scope & {
 
 const CallingContext = createContext<CallingContextValue | null>(null);
 const endpoint = "/api/crm/calls";
+const CALLING_UNAVAILABLE_MS = 5 * 60_000;
+const callingUnavailableUntil = new Map<string, { until: number; message: string }>();
 const queryFor = (scope: Scope, threadId?: string) => {
   const params = new URLSearchParams({ location_id: scope.locationId });
   if (scope.preview) params.set("preview", "1");
@@ -171,8 +173,21 @@ export function CRMCallingProvider({ actorId, locationId, locationName, preview,
   browserConnectRef.current = browser.connect;
 
   const read = useCallback(async (requestScope: Scope, requestGeneration: number, threadId?: string) => {
+    const stampKey = scopeStamp(requestScope);
+    const blocked = callingUnavailableUntil.get(stampKey);
+    if (blocked && Date.now() < blocked.until) {
+      throw new Error(blocked.message);
+    }
     const response = await fetch(queryFor(requestScope, threadId), { credentials: "include", cache: "no-store", headers: { Accept: "application/json" } });
     const payload = await response.json() as { error?: string; calling?: CallingSnapshot };
+    if (response.status === 503) {
+      callingUnavailableUntil.set(stampKey, {
+        until: Date.now() + CALLING_UNAVAILABLE_MS,
+        message: payload.error || "Calling status is unavailable.",
+      });
+    } else if (response.ok) {
+      callingUnavailableUntil.delete(stampKey);
+    }
     if (!isCurrent(requestScope, requestGeneration)) throw new Error("Calling scope changed.");
     const snapshot = validSnapshot(payload);
     if (!response.ok || !snapshot) throw new Error(payload.error || "Calling status is unavailable.");

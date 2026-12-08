@@ -11,6 +11,7 @@ import { CRMContactCalling } from "./CRMContactCalling";
 import CRMContactWorkspace from "./CRMContactWorkspace";
 import CRMExperienceDialog from "./CRMExperienceDialog";
 import CRMCustomMerge from "./CRMCustomMerge";
+import { peekCachedSuite, peekCrmCache, shareSuite, writeCrmCache } from "./suitePrefetch";
 
 type Message = { id: string; thread_id: string; purpose: string; body: string; status: string; reason: string | null; scheduled_at: string | null; created_at: string; attempted_at: string | null };
 type Pilot = { configured: boolean; active: boolean; paused: boolean; operator_id: string; approved_numbers?: string[] };
@@ -78,24 +79,59 @@ export default function CRMInboxExperience(props: Props) {
   const visible = state.threads.filter(t => `${label(t)} ${t.phone} ${t.athlete}`.toLowerCase().includes(search.toLowerCase()) &&
     (filter === "All" || (filter === "Needs reply" ? needsReply(t) : needsAttention(t))));
   const reloadStatus = useCallback(async () => {
+    const messagesUrl = `/api/crm/messages?${query}`;
     try {
-      const response = await fetch(`/api/crm/messages?${query}`, { credentials: "include", cache: "no-store" });
+      const response = await fetch(messagesUrl, { credentials: "include", cache: "no-store" });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Message status unavailable");
       setMessages(result.messages); setError("");
-      setContactEntities(Object.fromEntries((result.contacts || []).map((c: { thread_id: string; adult_entity_id: string }) => [c.thread_id, c.adult_entity_id])));
+      const entityMap = Object.fromEntries((result.contacts || []).map((c: { thread_id: string; adult_entity_id: string }) => [c.thread_id, c.adult_entity_id]));
+      setContactEntities(entityMap);
+      writeCrmCache(messagesUrl, { messages: result.messages, contactEntities: entityMap });
     } catch (e) { setError(e instanceof Error ? e.message : "Message status unavailable"); }
   }, [query]);
   useEffect(() => {
     if (props.active === false) return;
-    setMessages([]); setPilot(null); setSuite(null);
+    const messagesUrl = `/api/crm/messages?${query}`;
+    const pilotUrl = `/api/crm/pilot?${query}`;
+    const suiteUrl = `/api/crm/suite?${query}`;
+    const cachedMessages = peekCrmCache<{ messages: Message[]; contactEntities: Record<string, string> }>(messagesUrl);
+    if (cachedMessages) {
+      setMessages(cachedMessages.messages);
+      setContactEntities(cachedMessages.contactEntities);
+    }
+    const cachedPilot = peekCrmCache<Pilot>(pilotUrl);
+    if (cachedPilot) setPilot(cachedPilot);
+    const cachedSuite = peekCachedSuite(suiteUrl);
+    if (cachedSuite?.ok) {
+      const payload = cachedSuite.payload as { suite?: SuiteSnapshot } | null;
+      if (payload?.suite) setSuite(payload.suite);
+    }
     void reloadStatus();
-    void fetch(`/api/crm/pilot?${query}`, { credentials: "include", cache: "no-store" }).then(r => r.ok ? r.json() : null).then(r => setPilot(r?.pilot || null)).catch(() => setPilot(null));
-    void fetch(`/api/crm/suite?${query}`, { credentials: "include", cache: "no-store" }).then(r => r.ok ? r.json() : null).then(r => setSuite(r?.suite || null)).catch(() => setSuite(null));
+    void fetch(pilotUrl, { credentials: "include", cache: "no-store" })
+      .then(r => r.ok ? r.json() : null)
+      .then(r => {
+        const nextPilot = (r?.pilot || null) as Pilot | null;
+        setPilot(nextPilot);
+        if (nextPilot) writeCrmCache(pilotUrl, nextPilot);
+      })
+      .catch(() => { if (!cachedPilot) setPilot(null); });
+    void shareSuite(suiteUrl)
+      .then(r => {
+        const payload = r.ok ? r.payload as { suite?: SuiteSnapshot } | null : null;
+        if (payload?.suite) setSuite(payload.suite);
+        else if (!cachedSuite) setSuite(null);
+      })
+      .catch(() => { if (!cachedSuite) setSuite(null); });
   }, [query, reloadStatus, props.active]);
   useEffect(() => {
     if (props.active === false) return;
-    const timer = setInterval(() => { void reloadStatus(); void onRefresh(); }, 10000);
+    const tick = () => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      void reloadStatus();
+      void onRefresh();
+    };
+    const timer = setInterval(tick, 25000);
     return () => clearInterval(timer);
   }, [props.active, reloadStatus, onRefresh]);
   useEffect(() => {
