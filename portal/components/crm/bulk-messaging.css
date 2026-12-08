@@ -1,0 +1,393 @@
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-bulk-actions-sep {
+  width: 1px;
+  height: 22px;
+  background: var(--ui-border-strong);
+  margin: 0 2px;
+}
+
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-select-all-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 9px 12px;
+  margin-bottom: 10px;
+  border: 1px solid var(--ui-edge);
+  background: var(--ui-surface-2);
+  border-radius: 7px;
+  font-size: 12px;
+  color: var(--ui-text);
+}
+
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-link-btn {
+  border: 0;
+  background: transparent;
+  color: var(--ui-accent);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  padding: 2px 4px;
+}
+
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+  font-size: 12px;
+  color: var(--ui-text-2);
+}
+
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .bm-modal {
+  display: grid;
+  gap: 14px;
+}
+
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .bm-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  border-bottom: 1px solid var(--ui-border);
+  padding-bottom: 12px;
+}
+
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .bm-head h2 {
+  margin: 4px 0 3px;
+  font: 750 18px/1.2 var(--font-display);
+}
+
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .bm-head p {
+  margin: 0;
+  font-size: 12px;
+  color: var(--ui-text-2);
+}
+
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .bm-channel-tabs {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .bm-breakdown-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .bm-stat-card {
+  border: 1px solid var(--ui-border);
+  background: var(--ui-surface-2);
+  border-radius: 7px;
+  padding: 10px;
+  display: grid;
+  gap: 3px;
+}
+
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .bm-stat-card span {
+  font-size: 10px;
+  color: var(--ui-text-2);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  font-weight: 700;
+}
+
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .bm-stat-card strong {
+  font: 750 18px/1.1 var(--font-display);
+  font-variant-numeric: tabular-nums;
+}
+
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .bm-stat-card.eligible strong {
+  color: var(--ui-accent);
+}
+
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .bm-stat-card.warn strong {
+  color: var(--ui-warning);
+}
+
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .bm-skipped-box {
+  border: 1px solid var(--ui-border);
+  border-radius: 7px;
+  background: var(--ui-surface-1);
+  padding: 9px 11px;
+}
+
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .bm-skipped-list {
+  margin: 8px 0 0;
+  padding: 8px 0 0;
+  border-top: 1px solid var(--ui-border);
+  list-style: none;
+  display: grid;
+  gap: 6px;
+  max-height: 160px;
+  overflow-y: auto;
+}
+
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .bm-skipped-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--ui-text-2);
+}
+
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .bm-cap-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 11px;
+  border-radius: 6px;
+  border: 1px solid var(--ui-border);
+  background: var(--ui-surface-2);
+  font-size: 11px;
+  color: var(--ui-text-2);
+}
+
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .bm-cap-bar strong {
+  color: var(--ui-text);
+}
+
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .bm-alert {
+  padding: 10px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--ui-danger);
+  background: var(--ui-surface-2);
+  color: var(--ui-danger-text);
+  font-size: 12px;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .bm-warn-banner {
+  padding: 9px 11px;
+  border-radius: 6px;
+  border: 1px solid var(--ui-warning);
+  background: var(--ui-warning-bg);
+  color: var(--ui-warning);
+  font-size: 11px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .bm-merge-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin: 6px 0;
+}
+
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .bm-merge-chip {
+  min-height: 28px;
+  padding: 0 9px;
+  border: 1px solid var(--ui-border);
+  background: var(--ui-surface-2);
+  border-radius: 14px;
+  color: var(--ui-accent);
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .bm-merge-chip:hover:not(:disabled) {
+  border-color: var(--ui-edge);
+}
+
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .bm-counter-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--ui-text-2);
+  margin-top: 4px;
+}
+
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .bm-preview-box {
+  border: 1px solid var(--ui-border);
+  border-radius: 7px;
+  background: var(--ui-surface-2);
+  padding: 11px;
+  display: grid;
+  gap: 8px;
+}
+
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .bm-preview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .bm-preview-head select {
+  border: 1px solid var(--ui-border);
+  border-radius: 5px;
+  background: var(--ui-surface-1);
+  color: var(--ui-text);
+  padding: 5px 8px;
+  font-size: 11px;
+}
+
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .bm-preview-bubble {
+  border: 1px solid var(--ui-border);
+  border-radius: 6px;
+  background: var(--ui-surface-1);
+  padding: 10px;
+  font-size: 12px;
+  color: var(--ui-text);
+  white-space: pre-wrap;
+  word-break: break-word;
+  line-height: 1.45;
+}
+
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .bm-delivery-modes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .bm-mode-card {
+  text-align: left;
+  border: 1px solid var(--ui-border);
+  background: var(--ui-surface-1);
+  border-radius: 7px;
+  padding: 10px;
+  display: grid;
+  gap: 4px;
+  align-content: start;
+}
+
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .bm-mode-card.active {
+  border-color: var(--ui-accent);
+  background: var(--ui-surface-2);
+}
+
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .bm-mode-card strong {
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .bm-mode-card small {
+  font-size: 10px;
+  color: var(--ui-text-2);
+  line-height: 1.35;
+}
+
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .bm-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 6px;
+  border-radius: 10px;
+  font-size: 9px;
+  font-weight: 750;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  background: var(--ui-surface-2);
+  color: var(--ui-accent);
+  border: 1px solid var(--ui-border);
+}
+
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .bm-badge.paused,
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .bm-badge.skipped {
+  color: var(--ui-warning);
+  background: var(--ui-warning-bg);
+}
+
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .bm-badge.failed,
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .bm-badge.cancelled {
+  color: var(--ui-danger-text);
+}
+
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .bm-schedule-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 10px;
+  padding: 10px;
+  border: 1px solid var(--ui-border);
+  border-radius: 7px;
+  background: var(--ui-surface-2);
+}
+
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .bm-schedule-grid .ghc-field {
+  margin: 0;
+}
+
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .bm-confirm-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--ui-text);
+  padding: 8px 10px;
+  border: 1px solid var(--ui-border);
+  border-radius: 6px;
+  background: var(--ui-surface-2);
+}
+
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .bm-batch-list {
+  display: grid;
+  gap: 10px;
+}
+
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .bm-batch-card {
+  border: 1px solid var(--ui-border);
+  border-radius: 8px;
+  background: var(--ui-surface-1);
+  padding: 12px;
+  display: grid;
+  gap: 8px;
+}
+
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .bm-batch-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .bm-batch-counts {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 11px;
+  color: var(--ui-text-2);
+}
+
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .bm-batch-counts strong {
+  font-variant-numeric: tabular-nums;
+}
+
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .bm-recipient-list {
+  display: grid;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .bm-recipient-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--ui-border);
+  border-radius: 6px;
+  background: var(--ui-surface-2);
+  font-size: 11px;
+}
+
+@media (max-width: 650px) {
+  .clubhouse-crm.crm-integrated .crm-ghl-contacts .bm-breakdown-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .clubhouse-crm.crm-integrated .crm-ghl-contacts .bm-delivery-modes {
+    grid-template-columns: 1fr;
+  }
+}

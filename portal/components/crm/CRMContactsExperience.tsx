@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
-import { Plus, Search, RefreshCw, SlidersHorizontal, Star } from "lucide-react";
+import { History, Mail, MessageSquare, Plus, Search, RefreshCw, SlidersHorizontal, Star } from "lucide-react";
 import CRMExperienceDialog from "./CRMExperienceDialog";
 import ContactAdvancedFilters from "./ContactAdvancedFilters";
 import ContactTagsEditor, { tagScopeLabel } from "./ContactTagsEditor";
@@ -9,7 +9,10 @@ import CRMContactWorkspace from "./CRMContactWorkspace";
 import CRMCustomFields from "./CRMCustomFields";
 import { CallNotesPanel } from "./CallNotesPanel";
 import CRMReviewRequestModal from "./CRMReviewRequestModal";
+import CRMBulkMessageModal from "./CRMBulkMessageModal";
+import CRMBulkActionsDrawer from "./CRMBulkActionsDrawer";
 import { advancedCount, emptyAdvanced } from "@/lib/crm/contact-rules";
+import type { BulkBatchSummary, BulkChannel } from "@/lib/crm/bulk-messaging-types";
 import {
   CONTACT_SEGMENTS, CUSTOMER_LABELS, EMPTY_FILTERS, contactKinds, contactOwners, contactSources,
   filterContacts, inContactSegment, membershipKind,
@@ -55,8 +58,14 @@ export default function CRMContactsExperience(props: Props) {
   const [contactTab, setContactTab] = useState<"overview" | "tags" | "notes">("overview");
   const [tagAthlete, setTagAthlete] = useState("");
   const [checked, setChecked] = useState<string[]>([]);
+  const [selectAllMatching, setSelectAllMatching] = useState(false);
+  const [page, setPage] = useState(0);
   const [bulkTag, setBulkTag] = useState("");
+  const [bulkComposerChannel, setBulkComposerChannel] = useState<BulkChannel | null>(null);
+  const [bulkActionsOpen, setBulkActionsOpen] = useState(false);
+  const [bulkActionsBatchId, setBulkActionsBatchId] = useState("");
   const [reviewRequestOpen, setReviewRequestOpen] = useState(false);
+  const PAGE_SIZE = 50;
   const serial = useRef(0), writing = useRef(false);
   const url = `/api/crm/contacts?${props.preview ? "preview=1&" : ""}location_id=${encodeURIComponent(props.locationId)}`;
   const reload = useCallback(async () => {
@@ -101,7 +110,7 @@ export default function CRMContactsExperience(props: Props) {
   const stageLabels = Object.fromEntries(contacts.flatMap(c => c.opportunities.map(o => [o.stage_id || o.stage, o.stage])));
   const tags = snapshot?.tags ?? [];
   const canBulk = snapshot?.permissions?.bulk_tags === true;
-  useEffect(() => { setChecked([]); }, [filters, props.locationId]);
+  useEffect(() => { setChecked([]); setSelectAllMatching(false); setPage(0); }, [filters, props.locationId]);
   useEffect(() => { setChecked(ids => ids.filter(id => snapshot?.contacts.some(c => c.id === id))); }, [snapshot]);
   useEffect(() => {
     const target = props.selectedContactId;
@@ -124,6 +133,15 @@ export default function CRMContactsExperience(props: Props) {
   // Use the server cutoff, not the workstation clock, for membership/expiry decisions.
   const now = Date.parse(snapshot?.generated_at || "") || 0;
   const visible = useMemo(() => filterContacts(contacts, filters, now), [contacts, filters, now]);
+  const totalPages = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages - 1);
+  const pageContacts = useMemo(
+    () => visible.slice(safePage * PAGE_SIZE, (safePage + 1) * PAGE_SIZE),
+    [visible, safePage],
+  );
+  const allPageSelected = pageContacts.length > 0 && pageContacts.every(c => checked.includes(c.id));
+  const effectiveSelectedCount = selectAllMatching ? visible.length : checked.length;
+  const clearSelection = () => { setChecked([]); setSelectAllMatching(false); };
   const selected = contacts.find(c => c.id === selectedId);
   const conversationOptions = selected ? [...new Map(selected.opportunities.filter(o => o.thread_id).map(o => [o.thread_id, o])).values()] : [];
   const callThread = conversationOptions.length === 1 ? conversationOptions[0].thread_id
@@ -153,6 +171,7 @@ export default function CRMContactsExperience(props: Props) {
   if (props.privateAccess) return <section className="crm-ghl-contacts"><p className="ghc-banner">Contacts are private to the authorized location workspace. Corporate context cannot inspect household or membership records.</p></section>;
   return <section className="crm-ghl-contacts" aria-label="Contacts workspace">
     <div className="ghc-heading"><div><div className="ghc-eyebrow">CONTACTS · {props.locationName}</div><h1>Contacts</h1><p>Family contacts, linked athletes and their memberships in one place.</p></div><div className="ghc-view-actions">
+      {canBulk && <button className="ghc-btn" disabled={busy} onClick={() => { setBulkActionsBatchId(""); setBulkActionsOpen(true); }}><History size={14}/>Bulk Actions</button>}
       <button className="ghc-btn" disabled={busy || loading} onClick={() => void reload()}><RefreshCw size={14}/>Refresh</button>
       <button className="ghc-btn primary" disabled={busy} onClick={() => { if (!creationId) setCreationId(crypto.randomUUID()); setAddOpen(true); }}><Plus size={15}/>Add contact</button>
     </div></div>
@@ -189,16 +208,27 @@ export default function CRMContactsExperience(props: Props) {
       onChange={advanced => setFilters(f => ({ ...f, advanced }))} onClose={() => setAdvancedOpen(false)}
       onApply={() => void command({ kind: "filter_preview", filters }).then(ok => { if (ok) setNotice("Advanced filters applied to the current authorized contacts."); })}
       onSave={() => startListDialog("new")}/>}
-    {canBulk && checked.length > 0 && <div className="ghc-bulk-tags" aria-label="Bulk contact tagging"><strong>{checked.length} selected</strong>
-      <select aria-label="Choose bulk tag" disabled={busy} value={bulkTag} onChange={e => setBulkTag(e.target.value)}><option value="">Choose a tag</option>
+    {canBulk && effectiveSelectedCount > 0 && <div className="ghc-bulk-tags" aria-label="Bulk contact actions"><strong>{selectAllMatching ? `All ${visible.length} matching selected` : `${checked.length} selected`}</strong>
+      <select aria-label="Choose bulk tag" disabled={busy || selectAllMatching || checked.length > 100} value={bulkTag} onChange={e => setBulkTag(e.target.value)}><option value="">Choose a tag</option>
         {tags.filter(tag => tag.entity === "adult" && checked.every(id => contacts.find(c => c.id === id)?.tag_scopes?.adult !== false) || tag.entity === "family" && checked.every(id => contacts.find(c => c.id === id)?.family_id)).map(tag => <option key={tag.id} value={tag.id}>{tag.name} · {tagScopeLabel(tag.entity)}</option>)}</select>
-      {(["add", "remove"] as const).map(operation => <button className="ghc-btn" key={operation} disabled={busy || !bulkTag} onClick={() => void command({
+      {(["add", "remove"] as const).map(operation => <button className="ghc-btn" key={operation} disabled={busy || !bulkTag || selectAllMatching || checked.length > 100} onClick={() => void command({
         kind: "tag_update", key: crypto.randomUUID(), tag_id: bulkTag, operation, targets: checked.map(contact_id => ({ contact_id })),
-      }).then(ok => { if (ok) { setChecked([]); setNotice("Tags updated. No message was sent and no workflow was started."); } })}>{operation === "add" ? "Add tag" : "Remove tag"}</button>)}
-      <button className="ghc-btn" onClick={() => setChecked([])}>Clear selection</button><small>Up to 100 contacts. The chosen tag&apos;s scope is preserved.</small></div>}
+      }).then(ok => { if (ok) { clearSelection(); setNotice("Tags updated. No message was sent and no workflow was started."); } })}>{operation === "add" ? "Add tag" : "Remove tag"}</button>)}
+      <span className="ghc-bulk-actions-sep" aria-hidden="true" />
+      <button type="button" className="ghc-btn primary" disabled={busy} onClick={() => setBulkComposerChannel("sms")}><MessageSquare size={14}/>Send SMS</button>
+      <button type="button" className="ghc-btn primary" disabled={busy} onClick={() => setBulkComposerChannel("email")}><Mail size={14}/>Send Email</button>
+      <button className="ghc-btn" onClick={clearSelection}>Clear selection</button><small>{selectAllMatching ? "Bulk messaging supports all matching contacts (no 100-contact limit)." : "Bulk tagging supports up to 100 contacts; bulk messaging has no limit."}</small></div>}
+    {canBulk && allPageSelected && visible.length > pageContacts.length && !selectAllMatching && <div className="ghc-select-all-banner" role="status">
+      <span>All {pageContacts.length} contacts on this page are selected.</span>
+      <button type="button" className="ghc-link-btn" onClick={() => setSelectAllMatching(true)}>Select all {visible.length} matching contacts</button>
+    </div>}
+    {canBulk && selectAllMatching && <div className="ghc-select-all-banner" role="status">
+      <span>All {visible.length} matching contacts are selected for bulk messaging.</span>
+      <button type="button" className="ghc-link-btn" onClick={clearSelection}>Clear selection</button>
+    </div>}
     {loading && <p role="status">Refreshing Contacts…</p>}
-    <div className="ghc-list"><table className="ghc-table"><thead><tr>{canBulk && <th><input type="checkbox" aria-label="Select visible contacts" disabled={busy || !visible.length || visible.length > 100} checked={visible.length > 0 && visible.every(c => checked.includes(c.id))} onChange={e => setChecked(e.target.checked ? visible.map(c => c.id) : [])}/></th>}<th>Contact name</th><th>Phone</th><th>Linked athletes · opportunities</th><th>Customer status / plan</th><th>Tags</th><th>Source</th><th>Owner</th><th>Contact dates</th></tr></thead><tbody>
-      {visible.map(c => <tr key={c.id}>{canBulk && <td><input type="checkbox" aria-label={`Select ${c.name}`} disabled={busy || checked.length >= 100 && !checked.includes(c.id)} checked={checked.includes(c.id)} onChange={e => setChecked(ids => e.target.checked ? [...ids, c.id] : ids.filter(id => id !== c.id))}/></td>}<td><div className="ghc-contact-cell"><span className="ghc-contact-avatar">{initial(c.name)}</span><button className="ghc-name-button" onClick={() => open(c)}><span className="ghc-person-name">{c.name}</span><span className="ghc-subline">{c.email || (c.family_id ? "Native family linked" : "Identity link not verified")}</span></button></div></td>
+    <div className="ghc-list"><table className="ghc-table"><thead><tr>{canBulk && <th><input type="checkbox" aria-label="Select visible contacts" disabled={busy || !pageContacts.length} checked={selectAllMatching || allPageSelected} onChange={e => { if (e.target.checked) { setChecked(ids => [...new Set([...ids, ...pageContacts.map(c => c.id)])]); } else { const pageIds = new Set(pageContacts.map(c => c.id)); setChecked(ids => ids.filter(id => !pageIds.has(id))); setSelectAllMatching(false); } }}/></th>}<th>Contact name</th><th>Phone</th><th>Linked athletes · opportunities</th><th>Customer status / plan</th><th>Tags</th><th>Source</th><th>Owner</th><th>Contact dates</th></tr></thead><tbody>
+      {pageContacts.map(c => <tr key={c.id}>{canBulk && <td><input type="checkbox" aria-label={`Select ${c.name}`} disabled={busy} checked={selectAllMatching || checked.includes(c.id)} onChange={e => { if (selectAllMatching) { setSelectAllMatching(false); setChecked(pageContacts.filter(item => item.id !== c.id).map(item => item.id)); } else { setChecked(ids => e.target.checked ? [...ids, c.id] : ids.filter(id => id !== c.id)); } }}/></td>}<td><div className="ghc-contact-cell"><span className="ghc-contact-avatar">{initial(c.name)}</span><button className="ghc-name-button" onClick={() => open(c)}><span className="ghc-person-name">{c.name}</span><span className="ghc-subline">{c.email || (c.family_id ? "Native family linked" : "Identity link not verified")}</span></button></div></td>
         <td>{c.phone || "Not recorded"}</td><td>{c.athletes.map(a => <div className="ghc-opp-line" key={a.id}><strong>{a.name}</strong></div>)}{c.opportunities.filter(o => !o.kid_id || !c.athletes.some(a => a.id === o.kid_id)).map(o => <div key={o.id || o.thread_id}>{o.name || o.athlete || "Athlete not linked"}</div>)}</td>
         <td><div className="ghc-level-stack">{[...contactKinds(c, now)].map(kind => <span key={kind} className={`ghc-customer-tag ${kind}`}>{CUSTOMER_LABELS[kind]}</span>)}{c.athletes.flatMap(a => a.memberships.map(m => <span className="ghc-subline" key={m.id}>{a.name} · {m.plan || "Unnamed plan"}{m.type === "otc" ? ` · ${m.remaining ?? "Unknown"} sessions · ${m.expiry_known ? m.expires_at ? `expires ${date(m.expires_at)}` : "No expiry" : "Expiry unavailable"}` : ""}</span>))}</div></td>
         <td><div className="ghc-tags">{(c.tags || []).map(tag => <button key={tag.id} className="ghc-tag" title={tagScopeLabel(tag.entity)} onClick={() => open(c, "tags")}>{tag.name}</button>)}
@@ -208,6 +238,13 @@ export default function CRMContactsExperience(props: Props) {
         <td><div className="ghc-contact-dates">{([["Created", c.created_at], ["Updated", c.updated_at], ["Last activity", c.last_activity_at]] as const).map(([label, value]) => <span key={label}><small>{label}</small><time dateTime={value || undefined}>{date(value)}</time></span>)}</div></td>
       </tr>)}
     </tbody></table>{!loading && !visible.length && <div className="ghc-empty"><strong>{error && !snapshot ? "Contacts unavailable" : "No matching contacts"}</strong><p>{filters.segment === "review" ? "No contacts currently need status review." : "Try another search or clear the filters. Missing membership evidence is shown under Needs review."}</p><button className="ghc-btn" onClick={() => { setFilters({ ...EMPTY_FILTERS }); setActiveList(""); }}>Clear filters</button></div>}</div>
+    {totalPages > 1 && <div className="ghc-pagination" aria-label="Contacts pagination">
+      <span>Showing {safePage * PAGE_SIZE + 1}–{Math.min((safePage + 1) * PAGE_SIZE, visible.length)} of {visible.length} matching contacts</span>
+      <div className="ghc-view-actions">
+        <button type="button" className="ghc-btn" disabled={safePage === 0} onClick={() => setPage(p => Math.max(0, p - 1))}>Previous</button>
+        <button type="button" className="ghc-btn" disabled={safePage >= totalPages - 1} onClick={() => setPage(p => Math.min(totalPages - 1, p + 1))}>Next</button>
+      </div>
+    </div>}
     <p className="ghc-banner">Private lists belong to your login; managers may share lists within this location. Status counts are households and may overlap. Unknown membership evidence stays under Needs review. Dates use UTC; last activity is the latest recorded conversation event or email, not attendance. Tags do not change consent or activate workflows.</p>
     {selected && <CRMExperienceDialog label="Contact details" drawer busy={busy} onClose={requestClose}>
       <header className="ghc-drawer-head"><div><div className="ghc-eyebrow">CONTACT PROFILE</div><h2>{selected.name}</h2><p>{selected.phone || "Phone not recorded"}</p>
@@ -296,6 +333,41 @@ export default function CRMContactsExperience(props: Props) {
         onSent={updated => {
           setNotice(`Review request sent to ${updated.record?.contact_name || selected.name} via ${(updated.record?.channel || "sms").toUpperCase()}.`);
         }}
+      />
+    )}
+    {bulkComposerChannel && (
+      <CRMBulkMessageModal
+        locationId={props.locationId}
+        locationName={props.locationName}
+        locationTimezone={props.locationTimezone}
+        preview={props.preview}
+        initialChannel={bulkComposerChannel}
+        selectionMode={selectAllMatching ? "filters" : "ids"}
+        contactIds={checked}
+        filters={filters}
+        selectionSummary={
+          selectAllMatching
+            ? `${selectedList ? `Smart List "${selectedList.name}" · ` : ""}${visible.length} matching contacts`
+            : `${checked.length} selected contact${checked.length === 1 ? "" : "s"}`
+        }
+        onClose={() => setBulkComposerChannel(null)}
+        onLaunched={(batch: BulkBatchSummary) => {
+          setBulkComposerChannel(null);
+          clearSelection();
+          setNotice(`Bulk ${batch.channel.toUpperCase()} "${batch.name}" queued for ${batch.eligible_count} eligible contact${batch.eligible_count === 1 ? "" : "s"}.`);
+          setBulkActionsBatchId(batch.id);
+          setBulkActionsOpen(true);
+        }}
+      />
+    )}
+    {bulkActionsOpen && (
+      <CRMBulkActionsDrawer
+        locationId={props.locationId}
+        locationName={props.locationName}
+        preview={props.preview}
+        initialBatchId={bulkActionsBatchId}
+        onClose={() => setBulkActionsOpen(false)}
+        onOpenThread={props.onOpenThread}
       />
     )}
   </section>;

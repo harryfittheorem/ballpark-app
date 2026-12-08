@@ -211,6 +211,8 @@ def start():
     (BASE/'suite-ready').write_text('isolated-suite-ready\n')
     # Private sales schema and explicit synthetic-data mapping. Never db-push.
     run(sys.executable, str(ROOT/'scripts/crm-sales-upgrade.py'))
+    if sql("SELECT to_regclass('public.crm_messaging_attempts') IS NOT NULL;").strip() == 't' and sql("SELECT to_regclass('public.crm_bulk_batches') IS NOT NULL;").strip() == 'f':
+        sql((ROOT/'supabase/migrations/20261213000000_crm_bulk_messaging.sql').read_text())
     print('Private CRM PostgreSQL ready. Simulation is the default; real staff-only transport requires an approved UI binding. Portal: /crm-staging/login')
 
 if __name__ == '__main__':

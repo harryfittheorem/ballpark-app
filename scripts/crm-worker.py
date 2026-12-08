@@ -38,6 +38,14 @@ def provider_worker():
                 response.read()
         except Exception:
             print('Staging worker unavailable; durable attempts retained without automatic resend', flush=True)
+        try:
+            bulk_req = Request(base + '/api/crm/bulk-messaging/dispatch',
+                data=json.dumps({'location_id': location, 'limit': 10}).encode(),
+                headers={'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key})
+            with urlopen(bulk_req, timeout=25) as response:
+                response.read()
+        except Exception:
+            print('Bulk messaging dispatcher unavailable; queued recipients retained', flush=True)
         time.sleep(30)
 
 if '--provider' in sys.argv:
@@ -82,12 +90,22 @@ while True:
             except FileExistsError:
                 pass
         if key_path.exists():
+            signer = key_path.read_text()
             request = Request('http://127.0.0.1:5000/api/crm/worker?preview=1',
                 data=json.dumps({'location_id': LOCATION}).encode(),
                 headers={'Content-Type': 'application/json',
-                         'Authorization': 'Bearer ' + key_path.read_text()})
+                         'Authorization': 'Bearer ' + signer})
             with urlopen(request, timeout=20) as response:
                 response.read()
+            try:
+                bulk_req = Request('http://127.0.0.1:5000/api/crm/bulk-messaging/dispatch?preview=1',
+                    data=json.dumps({'location_id': LOCATION, 'limit': 10}).encode(),
+                    headers={'Content-Type': 'application/json',
+                             'Authorization': 'Bearer ' + signer})
+                with urlopen(bulk_req, timeout=20) as response:
+                    response.read()
+            except Exception:
+                pass
     except Exception:
         print('CRM worker: dispatch unavailable; retained durable state for next check',flush=True)
     time.sleep(30)
