@@ -5,7 +5,7 @@ import { pickPortalLocation, PORTAL_LOCATION_COOKIE, type PortalLocation } from 
 /** Locations this signed-in staff member may use. Read only. */
 export async function listPortalLocations(): Promise<PortalLocation[]> {
   const { client, tenantId, role, userId } = await schedulingActor();
-  const { data, error } = await client.from('locations').select('id, name').eq('tenant_id', tenantId).order('name');
+  const { data, error } = await client.from('locations').select('id, name').eq('tenant_id', tenantId).eq('is_active', true).order('name');
   if (error || !data) return [];
   const locations = data.filter((location): location is PortalLocation => typeof location.id === 'string' && typeof location.name === 'string');
   if (role === 'owner' || role === 'super_admin') return locations;

@@ -79,14 +79,14 @@ export async function crmContext(request: Request): Promise<CRMContext> {
   // Same rule as can_manage_booking_location: an owner or super_admin may use
   // every location in their tenant. Admins still need an explicit staff grant.
   if (role === 'owner' || role === 'super_admin') {
-    const { data: locations, error: locationError } = await client.from('locations').select('id,name').eq('tenant_id', tenantId);
+    const { data: locations, error: locationError } = await client.from('locations').select('id,name').eq('tenant_id', tenantId).eq('is_active', true);
     if (locationError) throw new Error('Could not load authorized locations');
     return { preview: false, sessionId, userId: user.id, role, tenantId, client, locations: locations || [] };
   }
   const { data: grants, error: grantsError } = await client.from('staff_locations').select('location_id').eq('user_id', user.id);
   if (grantsError) throw new Error('Could not verify staff location grants');
   const ids = (grants || []).map(g => g.location_id);
-  const { data: locations, error: locationError } = await client.from('locations').select('id,name').eq('tenant_id', tenantId).in('id', ids);
+  const { data: locations, error: locationError } = await client.from('locations').select('id,name').eq('tenant_id', tenantId).eq('is_active', true).in('id', ids);
   if (locationError) throw new Error('Could not load authorized locations');
   return { preview, sessionId, userId: user.id, role, tenantId, client, locations: locations || [] };
 }
