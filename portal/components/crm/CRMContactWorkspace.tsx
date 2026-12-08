@@ -150,11 +150,25 @@ export default function CRMContactWorkspace({ locationId, actorId = "staff", pre
     if (!workspace || !draft || saving || conflict) return;
     setSaving(true); setError("");
     const targetScope = scope;
+    const baseSnapshot = JSON.stringify(asDraft(workspace.contact, defaultTimezone));
+    const postSave = (version: number | null) => fetch(url, {
+      method: "POST", credentials: "include", headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ location_id: locationId, command: { kind: "profile_save", contact_id: workspace.contact.id, version, data: draft, ...(destinationChanged ? { acknowledge_destination_change: true } : {}) } }),
+    });
     try {
-      const response = await fetch(url, { method: "POST", credentials: "include", headers: { "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify({ location_id: locationId, command: { kind: "profile_save", contact_id: workspace.contact.id, version: editVersion.current, data: draft, ...(destinationChanged ? { acknowledge_destination_change: true } : {}) } }) });
-      const payload = await response.json() as Payload;
+      let response = await postSave(editVersion.current);
+      let payload = await response.json() as Payload;
       if (currentScope.current !== targetScope) return;
+      if (response.status === 409) {
+        const fresh = await load(true);
+        if (currentScope.current !== targetScope) return;
+        if (fresh && JSON.stringify(asDraft(fresh.contact, defaultTimezone)) === baseSnapshot && fresh.contact.version !== editVersion.current) {
+          editVersion.current = fresh.contact.version;
+          response = await postSave(fresh.contact.version);
+          payload = await response.json() as Payload;
+          if (currentScope.current !== targetScope) return;
+        }
+      }
       if (response.status === 409) {
         setConflict(true);
         setError(payload.error || "This contact changed elsewhere. Your draft is still here; load the latest version, then reapply your draft.");
