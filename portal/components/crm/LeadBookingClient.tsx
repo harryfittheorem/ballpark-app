@@ -74,6 +74,7 @@ export default function LeadBookingClient({ slug }: { slug: string }) {
   const actionKey = useRef({ intent: "", key: "" });
   const booted = useRef(false);
   const timezoneAdjusted = useRef(false);
+  const autoAdvanced = useRef(false);
 
   const slots = calendar?.slots ?? [];
   const chosenSlot = slots.find(slot => slot.starts_at === selected);
@@ -98,6 +99,9 @@ export default function LeadBookingClient({ slug }: { slug: string }) {
           setDate(locationToday);
           return;
         }
+      }
+      if (!autoAdvanced.current) {
+        autoAdvanced.current = true;
         // If today has no remaining slots (e.g. after business hours or closed weekday),
         // automatically jump to the first open day within the next 7 days.
         if (body.calendar.slots.length === 0) {
@@ -290,7 +294,7 @@ export default function LeadBookingClient({ slug }: { slug: string }) {
                 <label><span>{copy.attendeeName}{copy.fieldsRequired ? "" : " · optional"}</span><input value={guest.athlete_name} onChange={event => guestPatch("athlete_name", event.target.value)} placeholder="Name" required={copy.fieldsRequired || undefined} /></label>
                 <label><span>{copy.attendeeAge}{copy.fieldsRequired ? "" : " · optional"}</span><input inputMode="numeric" value={guest.age} onChange={event => guestPatch("age", event.target.value)} placeholder="Age" required={copy.fieldsRequired || undefined} /></label>
               </div>
-              <div className="lb-honeypot" aria-hidden="true"><label>Company website<input tabIndex={-1} autoComplete="off" value={companyWebsite} onChange={event => setCompanyWebsite(event.target.value)} /></label></div>
+              <div className="lb-honeypot" aria-hidden="true"><input name="hp_leave_blank" aria-label="Leave blank" tabIndex={-1} autoComplete="nope" data-lpignore="true" data-1p-ignore="true" value={companyWebsite} onChange={event => setCompanyWebsite(event.target.value)} /></div>
               {error && <div className="lb-error" role="alert">{error}<button onClick={() => setError("")}>Dismiss</button></div>}
               <div className="lb-form-footer"><span>Submitting requests this visit; it does not create a membership.</span><button className="lb-btn primary" disabled={!selected || !detailsValid || loading} onClick={startBooking}>Review visit <ArrowRight size={15} /></button></div>
             </div>}
