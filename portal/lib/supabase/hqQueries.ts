@@ -580,6 +580,7 @@ export type FranchisorLocationRow = {
   evalsBookedMtd: number;
   evalsDoneMtd: number;
   closingRate: number | null;
+  retentionRate: number | null;
 };
 
 export type FranchisorNetworkSummary = {
@@ -597,7 +598,7 @@ export async function getFranchisorPerformance(supabase: SupabaseClient): Promis
   monthStart.setUTCHours(0, 0, 0, 0);
   const monthStartIso = monthStart.toISOString();
 
-  const [locationsRes, tenantsRes, membershipsRes, newMembersRes, paymentsRes, familiesRes, crmThreadsRes, crmEvalsRes] = await Promise.all([
+  const [locationsRes, tenantsRes, membershipsRes, newMembersRes, paymentsRes, familiesRes, crmThreadsRes, crmEvalsRes, churnedRes] = await Promise.all([
     supabase.from('locations').select('id, tenant_id, name'),
     supabase.from('tenants').select('id, name, royalty_config'),
     supabase.from('memberships').select('family_id, tenant_id, amount_cents').eq('status', 'active'),
@@ -606,6 +607,7 @@ export async function getFranchisorPerformance(supabase: SupabaseClient): Promis
     supabase.from('families').select('id, tenant_id, primary_location_id'),
     supabase.from('crm_threads').select('tenant_id').gte('created_at', monthStartIso).then(r => r, () => ({ data: [] })),
     supabase.from('crm_evaluation_openings').select('tenant_id, location_id').gte('starts_at', monthStartIso).then(r => r, () => ({ data: [] })),
+    supabase.from('memberships').select('family_id, tenant_id').eq('status', 'cancelled').gte('updated_at', monthStartIso),
   ]);
 
   const tenantMap = new Map<string, { name: string; royaltyRate: number }>();
@@ -660,6 +662,12 @@ export async function getFranchisorPerformance(supabase: SupabaseClient): Promis
     if (loc) collectedByLoc[loc] = (collectedByLoc[loc] ?? 0) + (p.amount_cents ?? 0);
   }
 
+  const churnedByLoc: Record<string, number> = {};
+  for (const m of (churnedRes.data ?? [])) {
+    const loc = attributeToLocation(m.family_id, m.tenant_id);
+    if (loc) churnedByLoc[loc] = (churnedByLoc[loc] ?? 0) + 1;
+  }
+
   // CRM leads by tenant (threads don't have location_id)
   const leadsByTenant: Record<string, number> = {};
   for (const t of ((crmThreadsRes as { data: Array<{ tenant_id: string }> }).data ?? [])) {
@@ -680,13 +688,17 @@ export async function getFranchisorPerformance(supabase: SupabaseClient): Promis
     const leads = leadsByTenant[l.tenant_id] ?? 0;
     const evalsBooked = evalsByLoc[l.id] ?? 0;
     const newMembers = newMtdByLoc[l.id] ?? 0;
+    const memberCount = membersCountByLoc[l.id] ?? 0;
+    const churned = churnedByLoc[l.id] ?? 0;
+    const activeStart = memberCount - newMembers + churned;
+    const retentionRate = activeStart > 0 ? Math.round(((activeStart - churned) / activeStart) * 100) : null;
     return {
       locationId: l.id,
       locationName: l.name,
       tenantId: l.tenant_id,
       tenantName: tenant?.name ?? '—',
       mrr,
-      memberCount: membersCountByLoc[l.id] ?? 0,
+      memberCount,
       newMembersMtd: newMembers,
       collectedMtd: collected,
       royaltyRate,
@@ -695,6 +707,7 @@ export async function getFranchisorPerformance(supabase: SupabaseClient): Promis
       evalsBookedMtd: evalsBooked,
       evalsDoneMtd: 0,
       closingRate: leads > 0 ? Math.round((newMembers / leads) * 100) : null,
+      retentionRate,
     };
   }).sort((a, b) => b.mrr - a.mrr);
 

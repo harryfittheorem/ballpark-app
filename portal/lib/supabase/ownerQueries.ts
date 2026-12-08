@@ -123,6 +123,7 @@ export type OwnerMember = {
   noReeval?: boolean;
   daysSinceReeval?: number | null;
   lastReevalDate?: string | null;
+  lastActive: string;
 };
 
 export type OwnerCoach = {
@@ -554,6 +555,7 @@ export async function getOwnerMembers(supabase: SupabaseClient, tenantId: string
       noReeval,
       daysSinceReeval: daysSinceReeval < 9999 ? daysSinceReeval : null,
       lastReevalDate,
+      lastActive: fam.last_active_at ? relativeTime(fam.last_active_at) : 'Never',
     };
   });
 }
@@ -1610,7 +1612,7 @@ export async function getMemberDetail(
       exit_interview_requested,
       waiver_authorized,
       kids!inner(id, first_name, last_name, age_group, points_balance, birthday, sport_type, competition_level),
-      families!inner(parent_first_name, parent_last_name, parent_email, parent_phone, card_last4, card_brand, card_exp_month, card_exp_year)
+      families!inner(parent_first_name, parent_last_name, parent_email, parent_phone, card_last4, card_brand, card_exp_month, card_exp_year, last_active_at)
     `)
     .eq('tenant_id', tenantId)
     .eq('id', membershipId)
@@ -1638,6 +1640,7 @@ export async function getMemberDetail(
     card_brand: string | null;
     card_exp_month: number | null;
     card_exp_year: number | null;
+    last_active_at: string | null;
   };
 
   const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
@@ -1923,6 +1926,7 @@ export async function getMemberDetail(
     measurements,
     measurementCount,
     daysSinceLastMeasurement,
+    lastActive: fam.last_active_at ? relativeTime(fam.last_active_at) : 'Never',
   };
 }
 

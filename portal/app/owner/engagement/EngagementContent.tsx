@@ -43,6 +43,7 @@ type Row = {
   age: string;
   engagement: number;
   lastSession: string;
+  lastActive: string;
   status: string;
   bucket: InactivityBucket;
   href: string | null;
@@ -60,6 +61,7 @@ export function EngagementContent({ members }: { members: OwnerMember[] }) {
         age: m.age,
         engagement: m.engagementScore,
         lastSession: m.lastSession,
+        lastActive: m.lastActive,
         status: m.status,
         bucket: getBucket(m.engagementScore),
         href: playerHref({ kidId: m.kidId }),
@@ -102,6 +104,7 @@ export function EngagementContent({ members }: { members: OwnerMember[] }) {
       ),
     },
     { key: 'lastSession', label: 'Last Session' },
+    { key: 'lastActive', label: 'Last App Open' },
     {
       key: 'bucket',
       label: 'Status',

@@ -8,8 +8,8 @@ import { DollarSign, Users, TrendingUp, UserPlus, BarChart2, Trophy, ArrowUpDown
 import type { FranchisorNetworkSummary, FranchisorLocationRow } from '@/lib/supabase/hqQueries';
 
 type Tab = 'performance' | 'rankings';
-type SortKey = 'mrr' | 'memberCount' | 'newMembersMtd' | 'collectedMtd' | 'closingRate';
-type RankCategory = 'mrr' | 'newMembersMtd' | 'collectedMtd' | 'closingRate';
+type SortKey = 'mrr' | 'memberCount' | 'newMembersMtd' | 'collectedMtd' | 'closingRate' | 'retentionRate';
+type RankCategory = 'mrr' | 'newMembersMtd' | 'collectedMtd' | 'closingRate' | 'retentionRate';
 
 const fmtMoney = (v: number) =>
   v >= 1000
@@ -70,9 +70,9 @@ function PerformanceTable({ rows }: { rows: FranchisorLocationRow[] }) {
           <tr>
             <th style={{ ...thStyle('mrr'), width: 32, paddingRight: 0 }}>#</th>
             <th style={thStyle('mrr')}>Location</th>
-            {(['mrr', 'memberCount', 'newMembersMtd', 'collectedMtd', 'closingRate'] as SortKey[]).map(k => (
+            {(['mrr', 'memberCount', 'newMembersMtd', 'collectedMtd', 'closingRate', 'retentionRate'] as SortKey[]).map(k => (
               <th key={k} style={thStyle(k)} onClick={() => toggleSort(k)}>
-                {k === 'mrr' ? 'MRR' : k === 'memberCount' ? 'Members' : k === 'newMembersMtd' ? 'New (MTD)' : k === 'collectedMtd' ? 'Collected (MTD)' : 'Close %'}
+                {k === 'mrr' ? 'MRR' : k === 'memberCount' ? 'Members' : k === 'newMembersMtd' ? 'New (MTD)' : k === 'collectedMtd' ? 'Collected (MTD)' : k === 'closingRate' ? 'Close %' : 'Retention'}
                 <ArrowUpDown size={9} style={{ marginLeft: 4, opacity: 0.5, verticalAlign: 'middle' }} />
               </th>
             ))}
@@ -96,6 +96,11 @@ function PerformanceTable({ rows }: { rows: FranchisorLocationRow[] }) {
                   ? <Chip color={row.closingRate >= 50 ? 'success' : row.closingRate >= 25 ? 'warning' : 'danger'} size="sm">{row.closingRate}%</Chip>
                   : <span style={{ color: brand.textMuted }}>—</span>}
               </td>
+              <td style={tdStyle(true)}>
+                {row.retentionRate != null
+                  ? <Chip color={row.retentionRate >= 80 ? 'success' : row.retentionRate >= 60 ? 'warning' : 'danger'} size="sm">{row.retentionRate}%</Chip>
+                  : <span style={{ color: brand.textMuted }}>—</span>}
+              </td>
               <td style={{ ...tdStyle(true) }}>
                 <Link href={`/owner/franchisor/${row.locationId}`}>
                   <OButton variant="ghost" size="sm">View</OButton>
@@ -104,7 +109,7 @@ function PerformanceTable({ rows }: { rows: FranchisorLocationRow[] }) {
             </tr>
           ))}
           {sorted.length === 0 && (
-            <tr><td colSpan={8} style={{ padding: 24, textAlign: 'center', color: brand.textMuted, fontSize: 13 }}>No locations found.</td></tr>
+            <tr><td colSpan={9} style={{ padding: 24, textAlign: 'center', color: brand.textMuted, fontSize: 13 }}>No locations found.</td></tr>
           )}
         </tbody>
       </table>
@@ -120,11 +125,12 @@ function LeaderboardSection({ rows }: { rows: FranchisorLocationRow[] }) {
     { key: 'newMembersMtd', label: 'New Members (MTD)', fmt: r => `+${r.newMembersMtd}` },
     { key: 'collectedMtd', label: 'Collected (MTD)', fmt: r => fmtMoney(r.collectedMtd) },
     { key: 'closingRate', label: 'Closing Rate', fmt: r => r.closingRate != null ? `${r.closingRate}%` : '—' },
+    { key: 'retentionRate', label: 'Retention Rate', fmt: r => r.retentionRate != null ? `${r.retentionRate}%` : '—' },
   ];
 
   const ranked = useMemo(() =>
     [...rows]
-      .filter(r => category !== 'closingRate' || r.closingRate != null)
+      .filter(r => (category !== 'closingRate' || r.closingRate != null) && (category !== 'retentionRate' || r.retentionRate != null))
       .sort((a, b) => {
         const av = (a[category] ?? 0) as number;
         const bv = (b[category] ?? 0) as number;
