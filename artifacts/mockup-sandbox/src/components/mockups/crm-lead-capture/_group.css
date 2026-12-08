@@ -1,0 +1,84 @@
+@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Oswald:wght@600;700&display=swap");
+
+.lcs-root {
+  --lcs-canvas: #0f0e0e;
+  --lcs-surface-1: #1c1b1a;
+  --lcs-surface-2: #262422;
+  --lcs-glass: rgba(28, 27, 26, 0.76);
+  --lcs-glass-raised: rgba(45, 43, 42, 0.56);
+  --lcs-text: #faf6e8;
+  --lcs-text-2: #a8a3a0;
+  --lcs-text-3: #7d7772;
+  --lcs-accent: #f1e5ad;
+  --lcs-accent-deep: #cdb778;
+  --lcs-cta-text: #2b2416;
+  --lcs-border: rgba(241, 229, 173, 0.13);
+  --lcs-border-strong: rgba(241, 229, 173, 0.28);
+  --lcs-success: #a8c67f;
+  --lcs-info: #8ec5fc;
+  --lcs-warn: #f0b86c;
+  --lcs-glow: radial-gradient(circle at 18% 0%, rgba(241, 229, 173, 0.08), transparent 46%),
+    radial-gradient(circle at 86% 12%, rgba(205, 183, 120, 0.06), transparent 40%);
+  font-family: "Inter", system-ui, -apple-system, sans-serif;
+  background-color: var(--lcs-canvas);
+  background-image: var(--lcs-glow);
+  color: var(--lcs-text);
+  min-height: 100vh;
+}
+
+.lcs-root[data-theme="light"] {
+  --lcs-canvas: #f5f2ea;
+  --lcs-surface-1: #ffffff;
+  --lcs-surface-2: #eeeae0;
+  --lcs-glass: rgba(255, 255, 255, 0.84);
+  --lcs-glass-raised: rgba(244, 239, 228, 0.88);
+  --lcs-text: #1c1915;
+  --lcs-text-2: #5d574f;
+  --lcs-text-3: #837b71;
+  --lcs-accent: #b89844;
+  --lcs-accent-deep: #9d7f32;
+  --lcs-cta-text: #2b2416;
+  --lcs-border: rgba(43, 36, 22, 0.12);
+  --lcs-border-strong: rgba(184, 152, 68, 0.42);
+  --lcs-success: #4f7d32;
+  --lcs-info: #2563eb;
+  --lcs-warn: #b45309;
+  --lcs-glow: radial-gradient(circle at 18% 0%, rgba(241, 229, 173, 0.28), transparent 48%);
+}
+
+.lcs-display {
+  font-family: "Oswald", system-ui, sans-serif;
+  letter-spacing: 0.02em;
+}
+
+.lcs-glass-card {
+  background: var(--lcs-glass);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  border: 1px solid var(--lcs-border);
+  border-radius: 14px;
+}
+
+.lcs-glass-card-strong {
+  background: var(--lcs-glass);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  border: 1px solid var(--lcs-border-strong);
+  border-radius: 16px;
+}
+
+.lcs-cta {
+  background: linear-gradient(135deg, #f1e5ad 0%, #cdb778 100%);
+  color: #2b2416;
+  font-weight: 700;
+  border-radius: 9px;
+  transition: transform 100ms ease, filter 120ms ease;
+}
+.lcs-cta:hover {
+  filter: brightness(1.04);
+  transform: translateY(-1px);
+}
+
+.lcs-pill-pulse {
+  box-shadow: 0 0 0 3px rgba(168, 198, 127, 0.18);
+}
