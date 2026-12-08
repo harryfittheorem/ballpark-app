@@ -64,7 +64,7 @@ export default function WorkScreen() {
       hw: fmtCount(reviewed),
       drills: fmtCount(drillsTotal),
     };
-  }, [swings, assignments, coachMsgs, drills]);
+  }, [assignments, coachMsgs, drills]);
 
   const Body = useMemo(() => {
     switch (tab) {
