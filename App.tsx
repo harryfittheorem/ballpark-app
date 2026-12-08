@@ -1,6 +1,7 @@
 import { StripeProvider } from '@stripe/stripe-react-native';
 import { StatusBar } from 'expo-status-bar';
-import { ActivityIndicator, Platform, StyleSheet, View } from 'react-native';
+import { useEffect } from 'react';
+import { ActivityIndicator, AppState, Platform, StyleSheet, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
@@ -11,6 +12,7 @@ import { AuthProvider } from '@/hooks/useAuth';
 import { queryClient } from '@/lib/queryClient';
 import RootNavigator from '@/navigation/RootNavigator';
 import { colors, useAppFonts } from '@/theme';
+import { updateLastActive } from '@/api/activity';
 
 // Suppress a spurious forwardRef warning emitted by @stripe/stripe-react-native
 // at startup in Expo Go. The library's internal components use the legacy
@@ -29,6 +31,14 @@ const STRIPE_PUBLISHABLE_KEY = process.env.EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY ??
 
 export default function App() {
   const [fontsLoaded] = useAppFonts();
+
+  useEffect(() => {
+    updateLastActive();
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') updateLastActive();
+    });
+    return () => sub.remove();
+  }, []);
 
   if (!fontsLoaded) {
     return (

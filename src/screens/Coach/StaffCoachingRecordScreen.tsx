@@ -9,16 +9,17 @@ import { useAuth } from '@/hooks/useAuth';
 import type { CoachInboxStackScreenProps } from '@/navigation/types';
 import { colors, fontFamilies, fontSizes, radius, spacing } from '@/theme';
 import { errorMessage } from '@/utils/error';
+import ReEvalTab from './components/ReEvalTab';
 
 type Props = CoachInboxStackScreenProps<'StaffCoachingRecord'>;
-type Mode = 'measurement' | 'note' | 'games';
+type Mode = 'measurement' | 'note' | 'games' | 're_eval';
 const today = () => {
   const date = new Date();
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 };
 
 export default function StaffCoachingRecordScreen({ route }: Props) {
-  const { bookingId, kidName, locationId, bookingStart } = route.params;
+  const { bookingId, kidId, kidName, locationId, bookingStart } = route.params;
   const { user } = useAuth();
   const [mode, setMode] = useState<Mode>('measurement');
   const [date, setDate] = useState(today());
@@ -84,8 +85,8 @@ export default function StaffCoachingRecordScreen({ route }: Props) {
         {query.data.rating.comment ? <Text style={styles.note}>{query.data.rating.comment}</Text> : <Text style={styles.helper}>No optional note was included.</Text>}
       </> : <Text style={styles.helper}>No family rating submitted for this lesson.</Text>}
     </View>}
-    <View style={styles.tabs}>{(['measurement', 'note', 'games'] as Mode[]).map(m => <Pressable key={m} onPress={() => { setMode(m); setError(''); }} disabled={saving} accessibilityRole="tab" accessibilityState={{ selected: mode === m, disabled: saving }} style={[styles.tab, mode === m && styles.activeTab, saving && styles.disabled]}><Text style={[styles.tabText, mode === m && styles.activeTabText]}>{m === 'measurement' ? 'Exit velocity' : m === 'note' ? 'Private note' : 'Games'}</Text></Pressable>)}</View>
-    {mode === 'games' ? <>
+    <View style={styles.tabs}>{(['measurement', 'note', 'games', 're_eval'] as Mode[]).map(m => <Pressable key={m} onPress={() => { setMode(m); setError(''); }} disabled={saving} accessibilityRole="tab" accessibilityState={{ selected: mode === m, disabled: saving }} style={[styles.tab, mode === m && styles.activeTab, saving && styles.disabled]}><Text style={[styles.tabText, mode === m && styles.activeTabText]}>{m === 'measurement' ? 'Exit velocity' : m === 'note' ? 'Private note' : m === 'games' ? 'Games' : 'Re-Eval'}</Text></Pressable>)}</View>
+    {mode === 're_eval' ? <ReEvalTab kidId={kidId} locationId={locationId} /> : mode === 'games' ? <>
       <View style={styles.gamesHeading}><Text style={styles.section}>Family-reported game history</Text><Pressable onPress={() => void query.refetch()} disabled={query.isFetching} accessibilityRole="button" accessibilityLabel="Refresh family game history" style={styles.refresh}><Text style={styles.retryText}>{query.isFetching ? 'Refreshing…' : 'Refresh'}</Text></Pressable></View>
       <Text style={styles.provenance}>SELF-REPORTED · NOT MEASURED · family-entered game statistics, separate from instructor measurements and private notes</Text>
       {query.isPending ? <View style={styles.skeletonStack}><View style={styles.skeleton} /><View style={styles.skeleton} /></View> : query.isError ? <Pressable onPress={() => void query.refetch()} disabled={query.isFetching} style={styles.retry}><Text style={styles.retryText}>Game history unavailable · Retry</Text></Pressable> : games.length ? games.map(game => <View key={game.id} style={styles.history}>

@@ -356,6 +356,15 @@ export default function ProfileScreen({ navigation }: Props) {
           subtitleTone="gold"
           onPress={() => navigation.navigate('FamilyCoaching')}
         />
+        {!!kid?.id && (
+          <Row
+            icon={Activity}
+            label="Re-Evaluations"
+            subtitle="View your progress over time"
+            subtitleTone="muted"
+            onPress={() => navigation.navigate('ReEvalHistory', { kidId: kid.id })}
+          />
+        )}
         <Row
           icon={Gift}
           label="Orders"

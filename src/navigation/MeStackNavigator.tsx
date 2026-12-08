@@ -3,6 +3,7 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import AddKidScreen from '@/screens/Auth/AddKidScreen';
 import BookingDetailScreen from '@/screens/Me/BookingDetailScreen';
 import EditKidScreen from '@/screens/Me/EditKidScreen';
+import ReEvalHistoryScreen from '@/screens/Me/ReEvalHistoryScreen';
 import BookingsListScreen from '@/screens/Me/BookingsListScreen';
 import MembershipDetailsScreen from '@/screens/Me/MembershipDetailsScreen';
 import OrdersListScreen from '@/screens/Me/OrdersListScreen';
@@ -76,6 +77,11 @@ export default function MeStackNavigator() {
         name="EditKid"
         component={EditKidScreen}
         options={{ title: 'Edit Athlete' }}
+      />
+      <Stack.Screen
+        name="ReEvalHistory"
+        component={ReEvalHistoryScreen}
+        options={{ title: 'Re-Evaluations' }}
       />
     </Stack.Navigator>
   );

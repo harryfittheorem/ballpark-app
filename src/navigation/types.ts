@@ -145,6 +145,7 @@ export type MeStackParamList = {
   UpgradeMembership: undefined;
   AddKid: { fromMe: true };
   EditKid: { kidId: string };
+  ReEvalHistory: { kidId: string };
 };
 
 export type MeStackScreenProps<T extends keyof MeStackParamList> = CompositeScreenProps<
