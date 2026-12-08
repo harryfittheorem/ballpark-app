@@ -177,10 +177,13 @@ async function publicCalendarRehearsal(request: Request) {
     return Response.json({ appointment, ...(input.kind === 'book' ? { token } : {}) }, { headers: noStore });
 }
 
-/** Rehearsal keeps the local socket. Everywhere else uses Supabase and fails closed. */
+/** Rehearsal keeps the local socket. Live booking links use Supabase whenever enabled. */
 export async function publicCalendar(request: Request) {
   try {
-    if (previewReady()) return await publicCalendarRehearsal(request);
+    const forcePreview = new URL(request.url).searchParams.get('preview') === '1';
+    if (previewReady() && (forcePreview || !publicBookingEnabled())) {
+      return await publicCalendarRehearsal(request);
+    }
     // Fail closed before constructing a service client, so a missing flag or
     // signing key never requires live credentials.
     if (!publicBookingEnabled()) throw new BookingClosedError('Online booking is not open yet.');

@@ -35,7 +35,7 @@ export function throttlePublicBooking(request: Request) {
 }
 
 export function bookingSigningKey(env: NodeJS.ProcessEnv = process.env): string {
-  const key = env[PUBLIC_BOOKING_SIGNING_ENV];
+  const key = env[PUBLIC_BOOKING_SIGNING_ENV] || env.SESSION_SECRET;
   if (!key || key.length < 32) throw new BookingClosedError("Booking is temporarily unavailable.");
   return key;
 }
