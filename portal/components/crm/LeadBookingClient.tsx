@@ -34,6 +34,17 @@ function showInstant(value: string, timezone: string, options: Intl.DateTimeForm
 function stableUUID() {
   return crypto.randomUUID();
 }
+function normalizePhoneE164(value: string) {
+  const raw = value.trim();
+  if (!raw) return "";
+  const cleaned = raw.replace(/[\s().-]/g, "");
+  if (/^\+[1-9][0-9]{7,14}$/.test(cleaned)) return cleaned;
+  const digits = raw.replace(/\D/g, "");
+  if (digits.length === 10) return `+1${digits}`;
+  if (digits.length === 11 && digits.startsWith("1")) return `+${digits}`;
+  if (raw.startsWith("+") && digits.length >= 8 && digits.length <= 15) return `+${digits}`;
+  return cleaned;
+}
 function getApiError(body: unknown, fallback: string) {
   if (body && typeof body === "object" && "error" in body && typeof body.error === "string") return body.error;
   if (body && typeof body === "object" && "message" in body && typeof body.message === "string") return body.message;
@@ -83,7 +94,24 @@ export default function LeadBookingClient({ slug }: { slug: string }) {
       if (!timezoneAdjusted.current) {
         timezoneAdjusted.current = true;
         const locationToday = dateInZone(body.calendar.timezone || "UTC");
-        if (locationToday !== requestedDate) setDate(locationToday);
+        if (locationToday !== requestedDate) {
+          setDate(locationToday);
+          return;
+        }
+        // If today has no remaining slots (e.g. after business hours or closed weekday),
+        // automatically jump to the first open day within the next 7 days.
+        if (body.calendar.slots.length === 0) {
+          for (let offset = 1; offset <= 7; offset++) {
+            const candidate = moveDate(requestedDate, offset);
+            const nextRes = await fetch(`/api/crm/lead-booking?slug=${encodeURIComponent(slug)}&date=${encodeURIComponent(candidate)}`, { cache: "no-store", credentials: "omit" });
+            const nextBody = await nextRes.json().catch(() => null);
+            if (nextRes.ok && Array.isArray(nextBody?.calendar?.slots) && nextBody.calendar.slots.length > 0) {
+              setDate(candidate);
+              setCalendar(nextBody.calendar as PublicCalendar);
+              return;
+            }
+          }
+        }
       }
       setCalendar(body.calendar as PublicCalendar);
     } catch (cause) {
@@ -139,11 +167,19 @@ export default function LeadBookingClient({ slug }: { slug: string }) {
       setError("Choose an available time and complete every required field.");
       setStep("choose"); return;
     }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(guest.email.trim())) return setError("Enter a valid email address.");
-    if (!/^\+[1-9][0-9]{7,14}$/.test(guest.phone.trim())) return setError("Enter the phone in international format, for example +12125550123.");
+    const cleanEmail = guest.email.trim().toLowerCase();
+    const cleanPhone = normalizePhoneE164(guest.phone);
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) return setError("Enter a valid email address.");
+    if (!/^\+[1-9][0-9]{7,14}$/.test(cleanPhone)) return setError("Enter a valid 10-digit phone number (or international number with +).");
     if (copy.fieldsRequired && (!/^\d+$/.test(guest.age.trim()) || Number(guest.age) < 1 || Number(guest.age) > 120)) return setError("Enter a valid age.");
     if (guest.age.trim() && (!/^\d+$/.test(guest.age.trim()) || Number(guest.age) < 1 || Number(guest.age) > 120)) return setError("Enter a valid age.");
-    const canonicalGuest = Object.fromEntries(Object.entries(guest).map(([key, value]) => [key, value.trim()]));
+    const canonicalGuest = {
+      adult_name: guest.adult_name.trim().replace(/\s+/g, " "),
+      email: cleanEmail,
+      phone: cleanPhone,
+      athlete_name: guest.athlete_name.trim().replace(/\s+/g, " "),
+      age: guest.age.trim(),
+    };
     const intentBytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify([slug, chosenSlot.starts_at, canonicalGuest])));
     const bookingIntent = Array.from(new Uint8Array(intentBytes), byte => byte.toString(16).padStart(2, "0")).join("");
     try {
@@ -250,7 +286,7 @@ export default function LeadBookingClient({ slug }: { slug: string }) {
               <div className="lb-form-grid">
                 <label><span>{copy.contactName}{copy.contactHint ? ` · ${copy.contactHint}` : ""}</span><input autoComplete="name" value={guest.adult_name} onChange={event => guestPatch("adult_name", event.target.value)} placeholder="Full name" /></label>
                 <label><span>Email address</span><input autoComplete="email" type="email" value={guest.email} onChange={event => guestPatch("email", event.target.value)} placeholder="name@example.com" /></label>
-                <label><span>Phone number · include country code</span><input autoComplete="tel" type="tel" value={guest.phone} onChange={event => guestPatch("phone", event.target.value)} placeholder="+12125550123" /></label>
+                <label><span>Phone number</span><input autoComplete="tel" type="tel" value={guest.phone} onChange={event => guestPatch("phone", event.target.value)} placeholder="(555) 123-4567" /></label>
                 <label><span>{copy.attendeeName}{copy.fieldsRequired ? "" : " · optional"}</span><input value={guest.athlete_name} onChange={event => guestPatch("athlete_name", event.target.value)} placeholder="Name" required={copy.fieldsRequired || undefined} /></label>
                 <label><span>{copy.attendeeAge}{copy.fieldsRequired ? "" : " · optional"}</span><input inputMode="numeric" value={guest.age} onChange={event => guestPatch("age", event.target.value)} placeholder="Age" required={copy.fieldsRequired || undefined} /></label>
               </div>

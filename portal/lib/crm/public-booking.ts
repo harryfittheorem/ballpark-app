@@ -107,6 +107,26 @@ function text(value: unknown) {
   return typeof value === "string" ? value.trim() : "";
 }
 
+function normalizeName(value: unknown) {
+  return text(value).replace(/\s+/g, " ");
+}
+
+function normalizeEmail(value: unknown) {
+  return text(value).toLowerCase();
+}
+
+export function normalizePhoneE164(value: unknown): string {
+  const raw = text(value);
+  if (!raw) return "";
+  const cleaned = raw.replace(/[\s().-]/g, "");
+  if (/^\+[1-9][0-9]{7,14}$/.test(cleaned)) return cleaned;
+  const digits = raw.replace(/\D/g, "");
+  if (digits.length === 10) return `+1${digits}`;
+  if (digits.length === 11 && digits.startsWith("1")) return `+${digits}`;
+  if (raw.startsWith("+") && digits.length >= 8 && digits.length <= 15) return `+${digits}`;
+  return cleaned;
+}
+
 function ageText(value: unknown) {
   const raw = typeof value === "number" && Number.isInteger(value) ? String(value) : text(value);
   if (!/^\d+$/.test(raw)) return "";
@@ -208,14 +228,14 @@ export async function livePublicBooking(request: Request, client: PublicBookingC
       command.starts_at = starts;
     }
     if (kind === "book") {
-      const adult = text(input.adult_name);
-      const email = text(input.email);
-      const phone = text(input.phone);
-      const athlete = text(input.athlete_name);
+      const adult = normalizeName(input.adult_name);
+      const email = normalizeEmail(input.email);
+      const phone = normalizePhoneE164(input.phone);
+      const athlete = normalizeName(input.athlete_name);
       const age = ageText(input.age);
       if (!adult || adult.length > 120) throw new Error("Contact name is required.");
       if (!EMAIL.test(email) || email.length > 254) throw new Error("Valid email required");
-      if (!PHONE.test(phone)) throw new Error("Enter the phone in international format, for example +12125550123.");
+      if (!PHONE.test(phone)) throw new Error("Enter a valid 10-digit phone number (or international number with +).");
       if ((text(input.age) || typeof input.age === "number") && !age) throw new Error("Enter a valid age.");
       assertAttendee(copy, athlete, age);
       command.adult_name = adult;
