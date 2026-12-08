@@ -9,14 +9,16 @@ import { getSessionHint } from '@/lib/supabase/requestAuth';
 import { getRequestTenantName } from '@/lib/supabase/requestData';
 import { cookies } from 'next/headers';
 import { pickPortalLocation, PORTAL_LOCATION_COOKIE } from '@/lib/portalLocation';
-import { listPortalLocations } from '@/lib/portalLocations';
+import { fetchActiveTenantLocations } from '@/lib/portalLocations';
 
 export const metadata = { title: 'Owner Portal — Clubhouse by Infinite Hitting' };
 
 function shellData(tenantId: string) {
+  const service = createServiceClient();
   return Promise.all([
     getRequestTenantName(tenantId),
-    getPaymentPausedCount(createServiceClient(), tenantId),
+    getPaymentPausedCount(service, tenantId),
+    fetchActiveTenantLocations(service, tenantId).catch(() => []),
   ]);
 }
 
@@ -29,8 +31,7 @@ export default async function OwnerLayout({ children }: { children: ReactNode })
   const early = hint.tenantId ? shellData(hint.tenantId) : null;
   early?.catch(() => {});
   const { user, tenantId } = await requireOwnerContext();
-  const [locationName, paymentPausedCount] = await (early && hint.tenantId === tenantId ? early : shellData(tenantId));
-  const locations = await listPortalLocations().catch(() => []);
+  const [locationName, paymentPausedCount, locations] = await (early && hint.tenantId === tenantId ? early : shellData(tenantId));
   const selectedLocation = pickPortalLocation(locations, (await cookies()).get(PORTAL_LOCATION_COOKIE)?.value);
   const fullName = user.user_metadata?.full_name;
   const userName = typeof fullName === 'string' && fullName ? fullName : user.email ?? 'Owner';

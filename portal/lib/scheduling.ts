@@ -1,14 +1,12 @@
-import { createClient } from '@/lib/supabase/server';
+import { getRequestAuth } from '@/lib/supabase/requestAuth';
 import { readAppRole, readTenantId } from '@/lib/auth';
 
 /** Never use a service client or editable user_metadata for scheduling authority. */
 export async function schedulingActor() {
-  const client = await createClient();
-  const { data: { user }, error } = await client.auth.getUser();
-  const { data: { session } } = await client.auth.getSession();
+  const { client, user, session } = await getRequestAuth();
   const role = readAppRole(session);
   const tenantId = readTenantId(session);
-  if (error || !user || !tenantId || !['owner', 'admin', 'coach', 'super_admin'].includes(role)) {
+  if (!user || !tenantId || !['owner', 'admin', 'coach', 'super_admin'].includes(role)) {
     throw new Error('Not authorized. Sign in with a tenant-scoped staff account.');
   }
   return { client, tenantId, role, userId: user.id };

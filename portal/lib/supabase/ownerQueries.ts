@@ -242,7 +242,9 @@ export async function getOwnerKPIs(supabase: SupabaseClient, tenantId: string, s
     supabase
       .from('payment_events')
       .select('amount_cents, status, created_at')
-      .eq('tenant_id', tenantId),
+      .eq('tenant_id', tenantId)
+      .in('status', ['paid', 'failed'])
+      .gte('created_at', monthStart.toISOString()),
     supabase
       .from('bookings')
       .select('id')

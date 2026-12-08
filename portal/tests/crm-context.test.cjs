@@ -23,9 +23,9 @@ function harness(options={}) {
         in(key,values){conditions.push(row=>values.includes(row[key]));return this;},limit(){return this;},
         then(resolve,reject){
           const rows=table==='locations' ? [
-            {id:LOCATION,tenant_id:TENANT,name:'Frisco Academy',timezone:'America/Chicago'},
-            {id:OTHER,tenant_id:TENANT,name:'Other location',timezone:'America/New_York'},
-            {id:FOREIGN,tenant_id:FOREIGN_TENANT,name:'Other tenant',timezone:'America/Chicago'},
+            {id:LOCATION,tenant_id:TENANT,name:'Frisco Academy',timezone:'America/Chicago',is_active:true},
+            {id:OTHER,tenant_id:TENANT,name:'Other location',timezone:'America/New_York',is_active:true},
+            {id:FOREIGN,tenant_id:FOREIGN_TENANT,name:'Other tenant',timezone:'America/Chicago',is_active:true},
           ] : state.grant ? [{user_id:USER,location_id:state.grant}] : [];
           return Promise.resolve({data:rows.filter(row=>conditions.every(condition=>condition(row))),error:null}).then(resolve,reject);
         },
@@ -43,6 +43,11 @@ function harness(options={}) {
   }).outputText;
   const loader=name=>{
     if(name==='@/lib/supabase/server')return {createClient:async()=>client};
+    if(name==='@/lib/supabase/requestAuth')return {getRequestAuth:async()=>{
+      const {data:{user},error}=await client.auth.getUser();
+      const {data:{session}}=await client.auth.getSession();
+      return {client,user:error?null:user,session};
+    }};
     if(name==='@/lib/auth')return {readAppRole:()=>state.role,readTenantId:()=>TENANT};
     if(name==='node:fs/promises')return {readFile:async()=>{
       if(state.scope===null)throw Object.assign(new Error('absent'),{code:'ENOENT'});
