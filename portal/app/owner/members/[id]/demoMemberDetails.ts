@@ -9,8 +9,10 @@ export type DemoMemberDetail = Omit<MemberDetail,
   'familyId' | 'parentFirstName' | 'parentLastName' |
   'reviewAsked' | 'reviewLeft' | 'referralAsked' | 'referralGiven' |
   'adminEvents' | 'exitInterviewRequested' | 'waiverAuthorized' |
-  'birthday' | 'sportType' | 'measurements' | 'measurementCount' | 'daysSinceLastMeasurement'
+  'birthday' | 'sportType' | 'measurements' | 'measurementCount' | 'daysSinceLastMeasurement' |
+  'lastActive'
 > & {
+  lastActive?: string;
   familyId?: string;
   parentFirstName?: string;
   parentLastName?: string | null;
