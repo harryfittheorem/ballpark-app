@@ -74,7 +74,7 @@ export default function CRMInboxExperience(props: Props) {
   const query = `location_id=${encodeURIComponent(location.id)}${preview ? "&preview=1" : ""}`;
   const latest = (t: CRMThread) => [...t.events].reverse().find(e => !/^(Provider status|Message status)$/i.test((e.body || "").trim())) || t.events[t.events.length - 1];
   const needsReply = (t: CRMThread) => [...t.events].reverse().find(e => e.kind.toLowerCase().includes("sms"))?.author === "parent";
-  const needsAttention = (t: CRMThread) => !!t.hold || messages.some(m => m.thread_id === t.id && ["held", "unknown", "failed", "undelivered"].includes(m.status));
+  const needsAttention = (t: CRMThread) => t.hold === "STOP" || messages.some(m => m.thread_id === t.id && ["failed", "undelivered"].includes(m.status));
   const visible = state.threads.filter(t => `${label(t)} ${t.phone} ${t.athlete}`.toLowerCase().includes(search.toLowerCase()) &&
     (filter === "All" || (filter === "Needs reply" ? needsReply(t) : needsAttention(t))));
   const reloadStatus = useCallback(async () => {
@@ -434,8 +434,7 @@ export default function CRMInboxExperience(props: Props) {
               </div> : <p>No open times on this date. Use ‹ › to check another day.</p>}
               {pickedSlot && <div className="cx-inline-permission">
                 <input aria-label="Contact email" type="email" placeholder="Contact email" value={bookEmail} onChange={e => setBookEmail(e.target.value)} />
-                <input aria-label="Athlete name" placeholder="Athlete name" value={bookAthlete || thread.athlete || ""} onChange={e => setBookAthlete(e.target.value)} />
-                <input aria-label="Athlete age" type="number" min={1} max={120} placeholder="Age" value={bookAge} onChange={e => setBookAge(e.target.value)} />
+                <input aria-label="Athlete name" placeholder="Athlete name (optional)" value={bookAthlete || thread.athlete || ""} onChange={e => setBookAthlete(e.target.value)} />
                 <button type="button" className="cx-primary" disabled={bookingBusy || !bookEmail.trim()} onClick={() => void bookCalendarSlot()}>
                   {bookingBusy ? "Booking…" : `Book ${new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit", timeZone: selectedCalendar?.timezone || location.timezone }).format(new Date(pickedSlot))}`}
                 </button>

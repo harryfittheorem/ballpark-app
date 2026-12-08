@@ -285,17 +285,7 @@ export default function CRMContactWorkspace({ locationId, actorId = "staff", pre
         <div className="cw-actions"><span>Profile edits never change consent, billing or identity links.</span><button type="submit" disabled={saving || conflict || !profileChanged || !draft.name.trim() || !draft.timezone.trim() || (destinationChanged && !acknowledge)}><Save size={14}/>{saving ? "Saving…" : "Save profile"}</button></div>
       </form>
       <CRMCustomFields key={`custom-contact:${locationId}:${preview}:${workspace.contact.id}`} locationId={locationId} preview={preview} scope="contact" subjectId={workspace.contact.id} title="Custom fields" />
-      {workspace.recipient_review_required && <section className="cw-recipient-review" aria-label="Destination permission review">
-        <span className="cw-kicker">DESTINATION CHANGED · REVIEW REQUIRED</span>
-        <strong>Pending sends are held or cancelled for review.</strong>
-        <p>Previously prepared messages stay tied to the old destination. Do not review or resend them. Cancel any held item, then compose a new message after the corrected destination is verified.</p>
-        {workspace.can_review_recipient && <div className="cw-review-fields">
-          <label>Documented permission source<input value={reviewReason} maxLength={500} onChange={e => setReviewReason(e.target.value)} placeholder="Where was permission for this corrected destination confirmed?"/></label>
-          <label className="cw-review-check"><input type="checkbox" checked={reviewConfirmed} onChange={e => setReviewConfirmed(e.target.checked)}/><span>Verify permission for corrected destinations</span></label>
-          <button type="button" className="cw-review-button" disabled={reviewSaving || !reviewReason.trim() || !reviewConfirmed} onClick={() => void reviewRecipient()}>{reviewSaving ? "Recording review…" : "Record destination review"}</button>
-        </div>}
-        {!workspace.can_review_recipient && <p>Ask a location manager to verify permission for the corrected destination. This action does not change consent, STOP status or guardian verification.</p>}
-      </section>}</>}
+      </>}
       {showActivity && <section className="cw-activity">
         <div className="cw-activity-head">
           <div className="cw-activity-title"><Clock3 size={14}/><h3>Activity</h3></div>

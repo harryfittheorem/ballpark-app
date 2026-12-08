@@ -98,57 +98,10 @@ export default function CRMNormalConversation({locationId,threadId,channel,onCha
       </article>)}
       {!messages.length&&<div className="cx-empty-chat"><p>No {channel==="email"?"emails":"texts"} yet. Write your first message below.</p></div>}
     </div>
-    {hold==="STOP"&&<p className="cx-alert" role="status">This person opted out of SMS. Messaging remains suppressed.</p>}
-    {channel==="sms"&&hold&&hold!=="STOP"&&<div className="cx-inline-alert" role="status">
-      <strong>Sending paused: {hold}</strong>
-      <div className="cx-inline-actions">
-        {onConfirmContact&&<button type="button" onClick={()=>{setReviewTz(recipientTimezone||defaultTimezone);setReviewOpen(v=>!v);}}>{reviewOpen?"Hide contact confirmation":"Confirm contact & timezone"}</button>}
-        {onOpenContactPanel&&<button type="button" onClick={onOpenContactPanel}>Edit contact details</button>}
-      </div>
-    </div>}
-    {channel==="sms"&&hold!=="STOP"&&(!contactReviewed||!recipientTimezone)&&!hold&&<div className="cx-inline-alert" role="status">
-      <strong>Contact name and timezone need confirmation before sending SMS.</strong>
-      <div className="cx-inline-actions">
-        {onConfirmContact&&<button type="button" onClick={()=>{setReviewTz(recipientTimezone||defaultTimezone);setReviewOpen(v=>!v);}}>{reviewOpen?"Hide confirmation":"Confirm contact & timezone"}</button>}
-        {onOpenContactPanel&&<button type="button" onClick={onOpenContactPanel}>Edit contact details</button>}
-      </div>
-    </div>}
-    {channel==="sms"&&hold!=="STOP"&&reviewOpen&&onConfirmContact&&<div className="cx-inline-permission">
-      <p>Confirm <strong>{contactName||"this contact"}</strong> and their timezone for SMS replies.</p>
-      <input aria-label="Recipient timezone" value={reviewTz} onChange={e=>setReviewTz(e.target.value)} placeholder={defaultTimezone} disabled={busy}/>
-      <input aria-label="Review note" value={reviewNote} onChange={e=>setReviewNote(e.target.value)} placeholder="How was this contact verified?" disabled={busy}/>
-      <button type="button" className="cx-btn" disabled={busy||!reviewTz.trim()||!reviewNote.trim()} onClick={async()=>{
-        setBusy(true);
-        try{if(await onConfirmContact(reviewNote.trim(),reviewTz.trim())){setReviewOpen(false);setNotice("Contact confirmed.");await load();onChanged();}}
-        finally{setBusy(false);}
-      }}>Confirm contact</button>
-    </div>}
-    {channel==="sms"&&hold!=="STOP"&&smsConsent===false&&<div className="cx-inline-alert" role="status">
-      <strong>SMS permission not recorded yet.</strong>
-      <div className="cx-inline-actions">
-        {onRecordSmsConsent&&<button type="button" onClick={()=>setSmsPermissionOpen(v=>!v)}>{smsPermissionOpen?"Hide SMS permission":"Record SMS permission"}</button>}
-      </div>
-      {smsPermissionOpen&&onRecordSmsConsent&&<div className="cx-inline-permission">
-        <p>Record only permission you have confirmed for inquiry SMS. This does not authorize marketing.</p>
-        <input aria-label="SMS permission source" placeholder="How did this contact approve SMS replies?" value={smsPermissionSource} onChange={e=>setSmsPermissionSource(e.target.value)} disabled={busy}/>
-        <button type="button" className="cx-btn" disabled={busy||!smsPermissionSource.trim()} onClick={async()=>{
-          setBusy(true);
-          try{if(await onRecordSmsConsent(smsPermissionSource.trim())){setSmsPermissionOpen(false);setSmsPermissionSource("");setNotice("SMS permission recorded.");await load();onChanged();}}
-          finally{setBusy(false);}
-        }}>Save SMS permission</button>
-      </div>}
-    </div>}
+    {hold==="STOP"&&<p className="cx-alert" role="status">This contact replied STOP (DND) and cannot be messaged.</p>}
     {channel==="sms"&&!active&&<p className="cx-inline-alert">SMS sending unavailable until channel readiness is confirmed. <button type="button" onClick={onSettings}>Communication Channels</button></p>}
     {error&&<p className="cx-alert" role="alert">{error}</p>}
     {notice&&<div className="cx-status-pill" role="status">{notice}</div>}
-    {channel==="email"&&data?.conversation?.contact_kind!=="staff_test"&&!data?.conversation?.email_consent&&
-      <div className="cx-composer"><p>Record this contact’s email permission before sending. Review identity and timezone in Contact details first.</p>
-        <label>Recipient email<input type="email" value={email} onChange={e=>setEmail(e.target.value)} disabled={busy}/></label>
-        <label>Permission source<input value={reason} onChange={e=>setReason(e.target.value)} maxLength={500} disabled={busy}/></label>
-        <label><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)} disabled={busy}/>This person explicitly approved email contact at this address.</label>
-        <button className="cx-btn" disabled={busy||!consent||!email||!reason.trim()||!data?.conversation?.identity_reviewed}
-          onClick={()=>void act("email_consent",{thread_id:threadId,email:email.trim().toLowerCase(),reason,confirm_consent:true})}>Record email permission</button>
-      </div>}
     <div className="cx-composer">
       <div className="cx-composer-bar">
         {composerTabs}
@@ -163,8 +116,8 @@ export default function CRMNormalConversation({locationId,threadId,channel,onCha
         <button type="button" className="cx-link" disabled={busy} onClick={()=>setCustomPreview(v=>!v)}>{customPreview?"Hide custom data":"Insert custom data"}</button>
         <div>
           {channel==="email"&&<button className="cx-btn" disabled={busy||!active} onClick={()=>void act("poll")}>Check for replies</button>}
-          <button className="cx-primary" disabled={busy||!!hold||!active||!text.trim()||!data?.conversation || /\{\{|\}\}/.test(text+subject) ||
-            channel==="email"&&(!subject.trim()||data.conversation.contact_kind!=="staff_test"&&!data.conversation.email_consent)}
+          <button className="cx-primary" disabled={busy||hold==="STOP"||!active||!text.trim()||!data?.conversation || /\{\{|\}\}/.test(text+subject) ||
+            (channel==="email"&&!subject.trim())}
             onClick={()=>void act("send",{thread_id:threadId,thread_revision:data?.conversation?.revision,text,subject,confirm_send:true})}>
             {busy?"Sending…":channel==="email"?"Send email":"Send SMS"}</button>
         </div>
