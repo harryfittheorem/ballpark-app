@@ -61,6 +61,7 @@ export default function CRMInboxExperience(props: Props) {
   const [calSlotsLoading, setCalSlotsLoading] = useState(false);
   const [calSlotsError, setCalSlotsError] = useState("");
   const [pickedSlot, setPickedSlot] = useState("");
+  const [bookEmail, setBookEmail] = useState("");
   const [bookAthlete, setBookAthlete] = useState("");
   const [bookAge, setBookAge] = useState("12");
   const [bookingBusy, setBookingBusy] = useState(false);
@@ -187,8 +188,18 @@ export default function CRMInboxExperience(props: Props) {
     })();
     return () => { active = false; };
   }, [props.active, rightTab, selectedCalSlug, selectedCalendarLocId, bookingDate, bookingDateManual, preview]);
+  useEffect(() => {
+    if (props.active === false || !thread?.id) { setBookEmail(""); return; }
+    let active = true;
+    void fetch(`/api/crm/contact-workspace?${query}&thread_id=${encodeURIComponent(thread.id)}`, { credentials: "include", cache: "no-store" })
+      .then(r => r.ok ? r.json() : null)
+      .then(r => { if (active) setBookEmail(r?.workspace?.contact?.email || ""); })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [props.active, query, thread?.id]);
   async function bookCalendarSlot() {
     if (!thread || !selectedCalSlug || !pickedSlot || bookingBusy) return;
+    if (!bookEmail.trim()) { setError("Enter an email address for this contact to book."); return; }
     setBookingBusy(true); setError("");
     try {
       const q = `location_id=${encodeURIComponent(selectedCalendarLocId)}${preview ? "&preview=1" : ""}`;
@@ -200,6 +211,7 @@ export default function CRMInboxExperience(props: Props) {
             adult_name: label(thread), athlete_name: (bookAthlete || thread.athlete || label(thread)).trim(),
             age: Math.max(1, Math.min(120, Number(bookAge) || thread.age || 12)),
             phone: thread.phone,
+            email: bookEmail.trim(),
           },
         }),
       });
@@ -421,10 +433,11 @@ export default function CRMInboxExperience(props: Props) {
                 </button>)}
               </div> : <p>No open times on this date. Use ‹ › to check another day.</p>}
               {pickedSlot && <div className="cx-inline-permission">
+                <input aria-label="Contact email" type="email" placeholder="Contact email" value={bookEmail} onChange={e => setBookEmail(e.target.value)} />
                 <input aria-label="Athlete name" placeholder="Athlete name" value={bookAthlete || thread.athlete || ""} onChange={e => setBookAthlete(e.target.value)} />
                 <input aria-label="Athlete age" type="number" min={1} max={120} placeholder="Age" value={bookAge} onChange={e => setBookAge(e.target.value)} />
-                <button type="button" className="cx-primary" disabled={bookingBusy} onClick={() => void bookCalendarSlot()}>
-                  {bookingBusy ? "Booking…" : `Book ${new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit", timeZone: location.timezone }).format(new Date(pickedSlot))}`}
+                <button type="button" className="cx-primary" disabled={bookingBusy || !bookEmail.trim()} onClick={() => void bookCalendarSlot()}>
+                  {bookingBusy ? "Booking…" : `Book ${new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit", timeZone: selectedCalendar?.timezone || location.timezone }).format(new Date(pickedSlot))}`}
                 </button>
               </div>}
               {selectedCalSlug && <div className="cx-quick-bar" style={{ marginTop: 10 }}>
