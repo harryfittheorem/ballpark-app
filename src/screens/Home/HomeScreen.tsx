@@ -1,5 +1,5 @@
 import { useBottomTabBarHeight } from '@react-navigation/bottom-tabs';
-import { useFocusEffect, useIsFocused, useNavigation } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
@@ -12,20 +12,14 @@ import { useAuth } from '@/hooks/useAuth';
 import { useLeaderboard } from '@/hooks/useLeaderboard';
 import { useMembership } from '@/hooks/useMembership';
 import { useProducts } from '@/hooks/useProducts';
-import {
-  latestCoachMessageKey,
-  useLatestCoachMessage,
-} from '@/hooks/useLatestCoachMessage';
 import { personalBestsKeys, useLatestPersonalBest } from '@/hooks/useSwings';
 import { upcomingSessionKey, useUpcomingSession } from '@/hooks/useUpcomingSession';
 import { useSelectedKid } from '@/hooks/useSelectedKid';
 import type { HomeStackScreenProps } from '@/navigation/types';
 import { colors, fontFamilies, fontSizes, radius, spacing } from '@/theme';
-import { formatRelativeTime } from '@/utils/time';
 
 import KidSwitcherSheet from '@/components/ui/KidSwitcherSheet';
 import CoachMessageToast from './components/CoachMessageToast';
-import CoachVideoCard from './components/CoachVideoCard';
 import EmptyHomeCard from './components/EmptyHomeCard';
 import FailedPaymentCard from './components/FailedPaymentCard';
 import HeroCard from './components/HeroCard';
@@ -35,12 +29,6 @@ import LatestPersonalBestCard from './components/LatestPersonalBestCard';
 import StatTilesRow from './components/StatTilesRow';
 import UpcomingSessionCard from './components/UpcomingSessionCard';
 import { styles } from './styles';
-
-const POSTER_WIDTH = 480;
-
-function muxPosterUrl(playbackId: string) {
-  return `https://image.mux.com/${playbackId}/thumbnail.jpg?width=${POSTER_WIDTH}`;
-}
 
 type Nav = HomeStackScreenProps<'HomeMain'>['navigation'];
 
@@ -65,9 +53,6 @@ export default function HomeScreen() {
   );
   const showEmpty = !kid && !familyLoading;
   const { session: upcoming } = useUpcomingSession(kid?.id);
-  const isFocused = useIsFocused();
-  const { data: latestMessage, isPending: latestMessagePending } =
-    useLatestCoachMessage(kid?.id, { enabled: isFocused });
   const { data: assignments } = useAssignments(kid?.id, ['pending']);
   const { data: latestPr } = useLatestPersonalBest(kid?.id);
   const { data: products } = useProducts();
@@ -111,9 +96,6 @@ export default function HomeScreen() {
           ? qc.invalidateQueries({ queryKey: upcomingSessionKey(kid.id) })
           : Promise.resolve(),
         kid
-          ? qc.invalidateQueries({ queryKey: latestCoachMessageKey(kid.id) })
-          : Promise.resolve(),
-        kid
           ? qc.invalidateQueries({ queryKey: ['assignments', kid.id] })
           : Promise.resolve(),
         kid
@@ -126,35 +108,6 @@ export default function HomeScreen() {
       setRefreshing(false);
     }
   }, [qc, user, kid]);
-
-  const renderCoachVideo = () => {
-    if (latestMessagePending) {
-      return <CoachVideoCard variant="processing" />;
-    }
-    if (!latestMessage) {
-      return <CoachVideoCard variant="empty" />;
-    }
-    const video = latestMessage.video;
-    if (!video || video.status !== 'ready' || !video.muxPlaybackId) {
-      return <CoachVideoCard variant="processing" />;
-    }
-    const coachName = latestMessage.coach
-      ? `${latestMessage.coach.firstName} ${latestMessage.coach.lastName}`.trim()
-      : 'Your coach';
-    return (
-      <CoachVideoCard
-        variant="ready"
-        coachName={coachName}
-        thumbnail={muxPosterUrl(video.muxPlaybackId)}
-        durationSeconds={video.durationSeconds ?? undefined}
-        subtitle={formatRelativeTime(latestMessage.createdAt)}
-        unread={!latestMessage.viewedAt}
-        onPress={() =>
-          navigation.navigate('VideoPlayback', { messageId: latestMessage.id })
-        }
-      />
-    );
-  };
 
   const handleAddAthlete = () => {
     navigation.navigate('AddKid', { fromMe: false });
@@ -213,7 +166,6 @@ export default function HomeScreen() {
                 exitVeloMph={exitVeloMph}
               />
             </View>
-            <View style={styles.section}>{renderCoachVideo()}</View>
             {unratedLessons.length > 0 ? (
               <View style={styles.section}>
                 <Pressable
@@ -267,7 +219,7 @@ export default function HomeScreen() {
                     : () =>
                         navigation.navigate('Work', {
                           screen: 'WorkHome',
-                          params: { initialSubTab: 'swings' },
+                          params: { initialSubTab: 'assign' },
                         })
                 }
               />

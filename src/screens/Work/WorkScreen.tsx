@@ -6,7 +6,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAssignments } from '@/hooks/useAssignments';
 import { useCoachMessagesForKid } from '@/hooks/useCoachMessages';
 import { useSelectedKid } from '@/hooks/useSelectedKid';
-import { useSwingsForKid } from '@/hooks/useSwings';
 import { useTrainingVideos } from '@/hooks/useTrainingVideos';
 import KidSwitcherPill from '@/components/ui/KidSwitcherPill';
 import type { WorkStackScreenProps } from '@/navigation/types';
@@ -16,14 +15,12 @@ import AssignBody from './subtabs/AssignBody';
 import DrillsBody from './subtabs/DrillsBody';
 import HwBody from './subtabs/HwBody';
 import MessagesBody from './subtabs/MessagesBody';
-import SwingsBody from './subtabs/SwingsBody';
 
 type SubTab = NonNullable<WorkStackScreenProps<'WorkHome'>['route']['params']>['initialSubTab'];
 type Route = WorkStackScreenProps<'WorkHome'>['route'];
 
 type TabKey = NonNullable<SubTab>;
 const TABS: { key: TabKey; label: string }[] = [
-  { key: 'swings', label: 'Swings' },
   { key: 'assign', label: 'Assign' },
   { key: 'messages', label: 'Messages' },
   { key: 'hw', label: 'HW' },
@@ -38,7 +35,7 @@ function fmtCount(n: number): string {
 
 export default function WorkScreen() {
   const route = useRoute<Route>();
-  const initial = route.params?.initialSubTab ?? 'swings';
+  const initial = route.params?.initialSubTab ?? 'assign';
   const [tab, setTab] = useState<TabKey>(initial);
 
   // If the tab is re-focused with a new initialSubTab param, honour it.
@@ -49,13 +46,11 @@ export default function WorkScreen() {
   // Sub-tab count badges. We fan out the same hooks the bodies already
   // use so React Query dedupes and the badges stay live in sync.
   const { kid } = useSelectedKid();
-  const { data: swings } = useSwingsForKid(kid?.id);
   const { data: assignments } = useAssignments(kid?.id);
   const { data: coachMsgs } = useCoachMessagesForKid(kid?.id);
   const { data: drills } = useTrainingVideos('all');
 
   const counts = useMemo<Record<TabKey, string>>(() => {
-    const swingsTotal = swings?.length ?? 0;
     const pendingAssign = (assignments ?? []).filter((a) => a.status === 'pending').length;
     const newMsgs = (coachMsgs ?? []).filter((m) => !m.viewedAt).length;
     const reviewed = (assignments ?? []).filter(
@@ -63,7 +58,7 @@ export default function WorkScreen() {
     ).length;
     const drillsTotal = drills?.length ?? 0;
     return {
-      swings: fmtCount(swingsTotal),
+      swings: '',
       assign: fmtCount(pendingAssign),
       messages: fmtCount(newMsgs),
       hw: fmtCount(reviewed),
@@ -81,9 +76,8 @@ export default function WorkScreen() {
         return HwBody;
       case 'drills':
         return DrillsBody;
-      case 'swings':
       default:
-        return SwingsBody;
+        return AssignBody;
     }
   }, [tab]);
 
