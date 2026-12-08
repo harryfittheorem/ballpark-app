@@ -274,15 +274,13 @@ export default function CRMContactWorkspace({ locationId, actorId = "staff", pre
           <label>Owner label<input maxLength={120} value={draft.owner} onChange={e => setDraft({ ...draft, owner: e.target.value })}/></label>
           <label className="cw-wide">Private CRM notes<textarea maxLength={2000} value={draft.note} onChange={e => setDraft({ ...draft, note: e.target.value })}/></label>
         </div>
-        {destinationChanged && <><label className="cw-ack"><input type="checkbox" checked={acknowledge} onChange={e => setAcknowledge(e.target.checked)}/><span> I understand pending sends will be held or cancelled for review when these destinations change.</span></label>
-          <p className="cw-destination-note">Old messages stay tied to the prior destination. Cancel any held message and compose a new one only after destination permission review; no message is rerouted.</p></>}
         {conflict && <div className="cw-conflict"><strong>Draft retained · latest version available</strong><p>Review the latest server values, then explicitly reapply your draft before saving again.</p>
           {latest && <dl>{(["name", "email", "phone", "timezone", "source", "owner", "note"] as const).map(field => <div key={field}><dt>Latest {field}</dt><dd>{latest.contact[field] || "Not recorded"}</dd></div>)}</dl>}
           <button type="button" className="cw-quiet" onClick={applyLatest}>Load latest values</button>
           <button type="button" className="cw-quiet" onClick={() => void loadLatestAndReapply()}>Load latest, keep my draft</button>
           {latest && <button type="button" className="cw-quiet" onClick={() => { editVersion.current = latest.contact.version; setConflict(false); setLatest(null); setAcknowledge(false); setError(""); }}>Reapply my draft</button>}
         </div>}
-        <div className="cw-actions"><span>Profile edits never change consent, billing or identity links.</span><button type="submit" disabled={saving || conflict || !profileChanged || !draft.name.trim() || !draft.timezone.trim() || (destinationChanged && !acknowledge)}><Save size={14}/>{saving ? "Saving…" : "Save profile"}</button></div>
+        <div className="cw-actions"><span>Changes save directly to this contact.</span><button type="submit" disabled={saving || conflict || !profileChanged || !draft.name.trim() || !draft.timezone.trim()}><Save size={14}/>{saving ? "Saving…" : "Save profile"}</button></div>
       </form>
       <CRMCustomFields key={`custom-contact:${locationId}:${preview}:${workspace.contact.id}`} locationId={locationId} preview={preview} scope="contact" subjectId={workspace.contact.id} title="Custom fields" />
       </>}

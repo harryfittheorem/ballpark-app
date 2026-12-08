@@ -90,9 +90,6 @@ test("A contact without a saved timezone pre-fills the location timezone so Save
   await perform(() => { r = create(React.createElement(Editor, { ...props(cid(1)), locationTimezone: "America/Chicago" })); });
   try {
     assert.equal(input(r, "Timezone").props.value, "America/Chicago");
-    assert.equal(button(r, "Save profile").props.disabled, true);
-    const ack = r.root.findAllByType("input").find(i => i.props.type === "checkbox");
-    await perform(() => ack.props.onChange({ target: { checked: true } }));
     assert.equal(button(r, "Save profile").props.disabled, false);
     await perform(() => r.root.findByType("form").props.onSubmit({ preventDefault() {} }));
     assert.equal(posts[0].data.timezone, "America/Chicago");

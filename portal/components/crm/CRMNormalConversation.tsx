@@ -61,13 +61,24 @@ export default function CRMNormalConversation({locationId,threadId,channel,onCha
   },[load,isVisible]);
   async function act(action:string,extra:Record<string,unknown>={}) {
     if(busy)return;
-    const identity=generation.current,fingerprint=JSON.stringify([endpoint,action,extra]);
-    const key=action==="reconcile"?String(extra.key):pending.current.get(fingerprint)||crypto.randomUUID();
-    pending.current.set(fingerprint,key);
+    const identity=generation.current;
     setBusy(true);setError("");setNotice("");
     try{
+      let payloadExtra=extra;
+      if(action==="send"){
+        const freshRes=await fetch(endpoint,{credentials:"include",cache:"no-store"});
+        const freshData=await freshRes.json().catch(()=>null);
+        if(identity!==generation.current)return;
+        if(freshRes.ok && freshData?.conversation?.revision!==undefined){
+          setData(freshData);
+          payloadExtra={...extra,thread_revision:freshData.conversation.revision};
+        }
+      }
+      const fingerprint=JSON.stringify([endpoint,action,payloadExtra]);
+      const key=action==="reconcile"?String(payloadExtra.key):pending.current.get(fingerprint)||crypto.randomUUID();
+      pending.current.set(fingerprint,key);
       const response=await fetch(endpoint,{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({action,key,...extra})});
+        body:JSON.stringify({action,key,...payloadExtra})});
       const result=await response.json();
       if(identity!==generation.current)return;
       if(!response.ok)throw new Error(result.error || "Action was not confirmed");

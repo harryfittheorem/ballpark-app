@@ -278,3 +278,7 @@
    and skeletons; the legacy interface keeps its original shimmer blocks. */
 .clubhouse-crm:not(.crm-integrated) .crm-approved-only{display:none!important}
 .clubhouse-crm.crm-integrated .crm-legacy-only{display:none!important}
+.cx-dnd-toggle { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; padding: 2px 0; }
+.cx-dnd-toggle input[type="checkbox"] { width: 16px; height: 16px; margin-top: 2px; accent-color: #f3e2a9; cursor: pointer; flex-shrink: 0; }
+.cx-dnd-toggle strong { display: block; font-size: 13px; color: #f7f4eb; }
+.cx-dnd-toggle span { display: block; font-size: 11px; color: #a79f8b; margin-top: 2px; }

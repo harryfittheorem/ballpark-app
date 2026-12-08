@@ -371,6 +371,20 @@ export default function CRMInboxExperience(props: Props) {
             <button type="button" className="cx-btn" onClick={() => setContactWorkspaceOpen(true)}><ArrowUpRight size={13} /> Full view</button>
           </div>
           <div className="cx-detail">
+            <label className="cx-dnd-toggle">
+              <input
+                type="checkbox"
+                checked={thread.hold === "STOP"}
+                disabled={disabled}
+                onChange={e => void action("set_dnd", { enabled: e.target.checked })}
+              />
+              <div>
+                <strong>DND (Do Not Disturb)</strong>
+                <span>{thread.hold === "STOP" ? "Messaging blocked for this contact" : "Unchecked — SMS & email allowed"}</span>
+              </div>
+            </label>
+          </div>
+          <div className="cx-detail">
             <small>Tags</small>
             <div className="cx-tags">{appliedTags.map(t => <span className="cx-badge" key={t.id}>{String(tags.find(tag => tag.id === t.data.tag_id)?.data.name || "Contact tag")}<button aria-label="Remove contact tag" onClick={() => void changeTag("tag_remove", t.id)} disabled={disabled}><X size={11} /></button></span>)}</div>
             <select aria-label="Add contact tag" value="" disabled={disabled} onChange={e => { if (e.target.value) void changeTag("tag_apply", e.target.value); }}><option value="">+ Add existing tag</option>{tags.filter(t => !appliedTags.some(a => a.data.tag_id === t.id)).map(t => <option key={t.id} value={t.id}>{String(t.data.name)}</option>)}</select>
