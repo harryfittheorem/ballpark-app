@@ -37,8 +37,25 @@ const nextConfig: NextConfig = {
     },
   },
   async headers() {
-    if (!isDev) return [];
+    const embedHeaders = [
+      {
+        source: '/forms/:path*',
+        headers: [
+          { key: 'Content-Security-Policy', value: 'frame-ancestors *' },
+          { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+        ],
+      },
+      {
+        source: '/embed/:path*',
+        headers: [
+          { key: 'Access-Control-Allow-Origin', value: '*' },
+          { key: 'Cache-Control', value: 'public, max-age=300' },
+        ],
+      },
+    ];
+    if (!isDev) return embedHeaders;
     return [
+      ...embedHeaders,
       {
         source: '/(.*)',
         headers: [

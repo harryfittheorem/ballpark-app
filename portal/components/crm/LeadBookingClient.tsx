@@ -12,6 +12,17 @@ type PublicAppointment = { id: string; starts_at: string; status: string; calend
 type GuestForm = { adult_name: string; email: string; phone: string; athlete_name: string; age: string };
 type Step = "choose" | "review" | "confirmed" | "manage" | "reschedule";
 const emptyGuest = (): GuestForm => ({ adult_name: "", email: "", phone: "", athlete_name: "", age: "" });
+function prefilledGuestFromQuery(): GuestForm {
+  if (typeof window === "undefined") return emptyGuest();
+  const params = new URLSearchParams(window.location.search);
+  return {
+    adult_name: (params.get("adult_name") || "").slice(0, 120),
+    email: (params.get("email") || "").slice(0, 254),
+    phone: (params.get("phone") || "").slice(0, 32),
+    athlete_name: (params.get("athlete_name") || "").slice(0, 120),
+    age: (params.get("age") || "").replace(/\D/g, "").slice(0, 3),
+  };
+}
 function dateInZone(zone: string, value = new Date()) {
   const parts = new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(value);
   const read = (type: string) => parts.find(part => part.type === type)?.value ?? "";
@@ -60,7 +71,7 @@ export default function LeadBookingClient({ slug }: { slug: string }) {
   const [date, setDate] = useState("");
   const [displayZone, setDisplayZone] = useState("");
   const [selected, setSelected] = useState("");
-  const [guest, setGuest] = useState<GuestForm>(emptyGuest());
+  const [guest, setGuest] = useState<GuestForm>(() => prefilledGuestFromQuery());
   const [step, setStep] = useState<Step>("choose");
   const [appointment, setAppointment] = useState<PublicAppointment | null>(null);
   const [token, setToken] = useState("");

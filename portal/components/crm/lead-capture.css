@@ -1,0 +1,217 @@
+/* Clubhouse CRM — Lead Capture Studio (Gold Glass dark default + light theme) */
+.lcs-studio {
+  --lcs-canvas: var(--ui-canvas, #0f0e0e);
+  --lcs-surface-1: var(--ui-surface-1, #1c1b1a);
+  --lcs-surface-2: var(--ui-surface-2, #262422);
+  --lcs-glass: var(--ui-glass, rgba(28, 27, 26, 0.78));
+  --lcs-glass-raised: var(--ui-raised, rgba(45, 43, 42, 0.56));
+  --lcs-text: var(--ui-text, #faf6e8);
+  --lcs-text-2: var(--ui-text-2, #a8a3a0);
+  --lcs-text-3: var(--ui-text-3, #7d7772);
+  --lcs-accent: var(--ui-accent, #f1e5ad);
+  --lcs-accent-deep: var(--ui-accent-deep, #cdb778);
+  --lcs-cta-text: var(--ui-on-accent, #2b2416);
+  --lcs-border: var(--ui-border, rgba(241, 229, 173, 0.14));
+  --lcs-border-strong: var(--ui-line-gold-strong, rgba(241, 229, 173, 0.3));
+  --lcs-success: var(--ui-success, #a8c67f);
+  --lcs-info: var(--ui-info, #8ec5fc);
+  --lcs-warn: var(--ui-warning, #f0b86c);
+  --lcs-danger: var(--ui-danger, #f87171);
+  color: var(--lcs-text);
+  max-width: 1440px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.lcs-display {
+  font-family: var(--font-display), "Oswald", system-ui, sans-serif;
+  letter-spacing: 0.02em;
+}
+
+.lcs-card {
+  background: var(--lcs-glass);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  border: 1px solid var(--lcs-border);
+  border-radius: 14px;
+}
+
+.lcs-card-strong {
+  background: var(--lcs-glass);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  border: 1px solid var(--lcs-border-strong);
+  border-radius: 16px;
+}
+
+.lcs-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 14px 18px;
+}
+
+.lcs-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 12px;
+  border: 1px solid var(--lcs-border);
+  background: var(--lcs-surface-1);
+}
+
+.lcs-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 13px;
+  border-radius: 8px;
+  border: 0;
+  font-size: 12px;
+  font-weight: 600;
+  background: transparent;
+  color: var(--lcs-text-2);
+  cursor: pointer;
+  transition: all 140ms ease;
+}
+
+.lcs-tab-btn.active {
+  background: linear-gradient(135deg, #f1e5ad 0%, #cdb778 100%);
+  color: #2b2416;
+}
+
+.lcs-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 9px;
+  border: 0;
+  background: linear-gradient(135deg, #f1e5ad 0%, #cdb778 100%);
+  color: #2b2416;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 100ms ease, filter 120ms ease;
+}
+
+.lcs-cta:hover:not(:disabled) {
+  filter: brightness(1.05);
+  transform: translateY(-1px);
+}
+
+.lcs-cta:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.lcs-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--lcs-border);
+  background: var(--lcs-surface-1);
+  color: var(--lcs-text);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 120ms ease, background 120ms ease;
+}
+
+.lcs-btn:hover:not(:disabled) {
+  border-color: var(--lcs-border-strong);
+  background: var(--lcs-glass-raised);
+}
+
+.lcs-btn-accent {
+  border-color: var(--lcs-border-strong);
+  color: var(--lcs-accent);
+  background: var(--lcs-glass-raised);
+}
+
+.lcs-telemetry-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.lcs-sources-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.lcs-studio-grid {
+  display: grid;
+  grid-template-columns: minmax(270px, 3.3fr) minmax(340px, 5.4fr) minmax(270px, 3.3fr);
+  gap: 14px;
+  align-items: start;
+}
+
+.lcs-input,
+.lcs-select,
+.lcs-textarea {
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--lcs-border);
+  background: var(--lcs-surface-1);
+  color: var(--lcs-text);
+  font-size: 12px;
+  outline: none;
+}
+
+.lcs-input:focus,
+.lcs-select:focus,
+.lcs-textarea:focus {
+  border-color: var(--lcs-accent);
+}
+
+.lcs-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.lcs-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(0, 0, 0, 0.68);
+  backdrop-filter: blur(8px);
+}
+
+@media (max-width: 1180px) {
+  .lcs-studio-grid {
+    grid-template-columns: 1fr;
+  }
+  .lcs-telemetry-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 780px) {
+  .lcs-sources-grid,
+  .lcs-telemetry-grid {
+    grid-template-columns: 1fr;
+  }
+}

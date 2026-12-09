@@ -30,6 +30,11 @@ export async function middleware(request: NextRequest) {
     return NextResponse.next();
   }
 
+  // Public embeddable lead capture forms and auto-resize script require no authentication.
+  if (path.startsWith("/forms") || path.startsWith("/api/crm/forms/public") || path.startsWith("/embed/")) {
+    return NextResponse.next();
+  }
+
   // /platform/setup is the one-time bootstrap page — intentionally accessible
   // without authentication. The page itself (and its API route) enforce the
   // platform_init guard server-side on every request. Once initialized, the

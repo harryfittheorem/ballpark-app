@@ -327,7 +327,8 @@ test('approved portal navigation retains original owner destinations and newer s
   }
   for (const route of ['/training','/admin/memberships/plans','/admin/promo-codes']) assert.ok(paths.has(route));
   for (const route of ['/admin/redemptions','/admin/waivers','/admin/messages','/admin/training-videos','/admin/check-in']) assert.equal(paths.has(route), false, `Do not link an owner to restricted admin tooling: ${route}`);
-  assert.deepEqual(items.filter(item => item.section === 'Front Desk' && !item.secondary).map(item => item.label), ['Today','Conversations','Calendar','Contacts','Google reviews','Pipeline']);
+  assert.deepEqual(items.filter(item => item.section === 'Front Desk' && !item.secondary).map(item => item.label), ['Today','Conversations','Calendar','Contacts','Lead Capture','Google reviews','Pipeline']);
+  assert.equal(items.find(item => item.label === 'Lead Capture').href, '/owner/crm?view=forms');
   assert.equal(items.find(item => item.label === 'Google reviews').href, '/owner/crm?view=reviews');
   assert.deepEqual(items.filter(item => item.group === 'Automations').map(item => item.label), ['Workflows','Journey builder','Tags & audiences']);
   assert.deepEqual(items.filter(item => item.section === 'Members' && !item.secondary).map(item => item.label), ['Member Directory','Memberships & Billing','Follow-up','Session Packs']);
