@@ -107,6 +107,7 @@ CALENDAR_PUBLIC_BOOKING_ENABLED = "true"
 [userenv.production]
 NEXT_PUBLIC_PORTAL_URL = "https://ih.fittcoaching.ai"
 EXPO_PUBLIC_PORTAL_URL = "https://ih.fittcoaching.ai"
+CRM_PUBLIC_ORIGIN = "https://ih.fittcoaching.ai"
 
 [userenv.development]
 EXPO_PUBLIC_PORTAL_URL = "https://ih.fittcoaching.ai"

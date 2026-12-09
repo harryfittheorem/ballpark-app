@@ -103,10 +103,21 @@ async function ensureNoUncertain(ctx: CRMContext, location: string) {
 export function applicationOrigin(request: Request) {
   const incoming = new URL(request.url);
   if (process.env.NODE_ENV !== 'production' && process.env.REPLIT_DEV_DOMAIN &&
-      (incoming.protocol !== 'https:' || ['localhost','127.0.0.1','[::1]'].includes(incoming.hostname))) {
+      (incoming.protocol !== 'https:' || ['localhost','127.0.0.1','0.0.0.0','[::1]'].includes(incoming.hostname))) {
     return `https://${process.env.REPLIT_DEV_DOMAIN}`;
   }
-  if (process.env.CRM_PUBLIC_ORIGIN && new URL(process.env.CRM_PUBLIC_ORIGIN).protocol === 'https:') return new URL(process.env.CRM_PUBLIC_ORIGIN).origin;
+  const configured = process.env.CRM_PUBLIC_ORIGIN || process.env.NEXT_PUBLIC_PORTAL_URL;
+  if (configured) {
+    try {
+      const parsed = new URL(configured);
+      if (parsed.protocol === 'https:') return parsed.origin;
+    } catch { /* fall through */ }
+  }
+  const fwdHost = request.headers.get('x-forwarded-host')?.split(',')[0]?.trim();
+  const fwdProto = request.headers.get('x-forwarded-proto')?.split(',')[0]?.trim() || 'https';
+  if (fwdHost && !['localhost', '127.0.0.1', '0.0.0.0'].includes(fwdHost.split(':')[0])) {
+    return `${fwdProto === 'http' ? 'http' : 'https'}://${fwdHost}`;
+  }
   return incoming.origin;
 }
 export function connectionHandlers(resolve: (r: Request) => Promise<CRMContext>, requestTwilio?: TwilioRequest, customerOnly = false) {
