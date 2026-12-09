@@ -100,6 +100,13 @@ export interface LeadAttribution {
   utm_content?: string;
   referrer?: string;
   page_url?: string;
+  fb_page_id?: string;
+  fb_form_id?: string;
+  fb_leadgen_id?: string;
+  fb_ad_id?: string;
+  fb_adset_id?: string;
+  fb_campaign_id?: string;
+  fb_platform?: string;
   fb_campaign?: string;
   fb_adset?: string;
   fb_ad?: string;

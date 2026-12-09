@@ -35,6 +35,11 @@ export async function middleware(request: NextRequest) {
     return NextResponse.next();
   }
 
+  // Meta Lead Ads webhook verification & leadgen delivery carry their own HMAC signature.
+  if (path === "/api/crm/ingress/meta") {
+    return NextResponse.next();
+  }
+
   // /platform/setup is the one-time bootstrap page — intentionally accessible
   // without authentication. The page itself (and its API route) enforce the
   // platform_init guard server-side on every request. Once initialized, the

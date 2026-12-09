@@ -23,6 +23,7 @@ const CRMReviews = dynamic(() => import("./CRMReviews"), { ssr: false });
 const CRMLeadCalendars = dynamic(() => import("./CRMLeadCalendars"), { ssr: false });
 const CRMCustomDataSettings = dynamic(() => import("./CRMCustomDataSettings"), { ssr: false });
 const CRMLeadCaptureStudio = dynamic(() => import("./CRMLeadCaptureStudio"), { ssr: false });
+const CRMFacebookLeadAds = dynamic(() => import("./CRMFacebookLeadAds"), { ssr: false });
 import type { SuiteView } from "@/lib/crm/suite-types";
 import { useNavigationSearch } from "@/components/navigation/useNavigationSearch";
 
@@ -430,6 +431,14 @@ export default function CRMWorkspace({ preview = false, portal = false, interfac
         <button className="crm-btn quiet" onClick={() => setView("reviews")}>Manage Google Business Profile reviews</button>
         <CRMCustomerConnection key={`twilio:${preview}:${locationId}`} locationId={locationId} preview={preview} onChanged={() => void reload()} />
         <CRMCustomerGmail key={`gmail:${preview}:${locationId}`} locationId={locationId} preview={preview} />
+        <CRMFacebookLeadAds
+          key={`meta:${preview}:${locationId}`}
+          locationId={locationId}
+          locationName={state?.location.name || locations.find(l => l.id === locationId)?.name || "Your facility"}
+          preview={preview}
+          returnView="settings"
+          onOpenContact={openExactContact}
+        />
         <CRMCustomDataSettings key={`custom-data:${locationId}:${preview}`} locationId={locationId} preview={preview} />
       </section>}
       {loadError && view !== "reviews" && <div className="crm-error" role="alert" style={{ marginBottom: 14 }}>Latest refresh failed: {loadError} <button className="crm-btn quiet" onClick={() => void reload()}>Retry</button></div>}

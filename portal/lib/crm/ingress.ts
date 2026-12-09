@@ -1,5 +1,9 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { assertUUID, literal, localSQL, previewReady } from './local';
+import { processMetaLeadgenChange } from './meta-lead-ads';
+import type { MetaGraphClient } from './meta-graph';
+import type { MetaLeadAdsStore } from './meta-lead-ads-store';
+
 type Mapping = { id: string; location_id: string; data: Record<string, unknown> };
 const safeEqual = (a: string,b: string) => {const x=Buffer.from(a),y=Buffer.from(b);return x.length===y.length&&timingSafeEqual(x,y);};
 export function metaSignatureValid(raw: string, signature: string, secret: string) {
@@ -29,41 +33,58 @@ export async function ingestEvent(provider:'native'|'meta',event:string,mapping:
   if(error)throw new Error('Source event was not committed; retain the original event for replay');
   return data;
 }
-export async function metaWebhook(request:Request) {
+export type MetaWebhookDeps = {
+  secret?: string;
+  store?: MetaLeadAdsStore;
+  graph?: MetaGraphClient;
+};
+export async function metaWebhook(request:Request, deps?: MetaWebhookDeps) {
   const rehearsal=new URL(request.url).searchParams.get('preview')==='1'&&previewReady();
-  const secret=rehearsal?await(await import('./provider')).localSigner():process.env.CRM_META_APP_SECRET;
-  if(!secret||(!rehearsal&&process.env.CRM_META_STAGING_ENABLED!=='staff-only'))return Response.json({error:'Approved Meta staging adapter is not connected'},{status:503});
+  const secret=deps?.secret ?? (rehearsal?await(await import('./provider')).localSigner():(process.env.CRM_META_APP_SECRET || process.env.META_APP_SECRET || ''));
+  if(!secret)return Response.json({error:'Meta webhook app secret is not configured'},{status:503});
   const raw=await request.text();
   if(raw.length>65536)return Response.json({error:'Payload too large'},{status:413});
   if(!metaSignatureValid(raw,request.headers.get('x-hub-signature-256')||'',secret))return Response.json({error:'Invalid Meta signature'},{status:403});
-  const approved=new Set((process.env.CRM_META_APPROVED_TEST_LEAD_IDS||'').split(',').map(s=>s.trim()).filter(Boolean));
   try {
     const body=JSON.parse(raw);
+    const results: { leadgen_id: string; status: string }[] = [];
     for(const entry of body.entry||[])for(const change of entry.changes||[]) {
       if(change.field!=='leadgen')continue;
       const value=change.value||{},lead=String(value.leadgen_id||''),page=String(value.page_id||entry.id||''),form=String(value.form_id||'');
-      if(!/^\d{1,40}$/.test(lead)||(!rehearsal&&!approved.has(lead)))continue;
-      const {data,error}=rehearsal?{data:await localSQL(`SELECT COALESCE(jsonb_agg(jsonb_build_object('id',id,'location_id',location_id,'data',data)),'[]')
-       FROM crm_suite_records WHERE kind='source' AND external_key=${literal(`meta:${page}:${form}`)}#>>'{}';`) as Mapping[],error:null}:
-       await(await service()).from('crm_suite_records').select('id,location_id,data').eq('kind','source').eq('external_key',`meta:${page}:${form}`);
-      if(error)throw new Error('Mapping unavailable');
-      const matches=(data||[]).filter(r=>r.data?.enabled);
-      if(rehearsal&&(!matches[0]?.data.fixture_lead||!(matches[0].data.approved_test_lead_ids as string[]||[]).includes(lead)))return Response.json({error:'Isolated test lead is not allowlisted'},{status:403});
-      if(matches.length!==1){await ingestEvent('meta',lead,null,{page_id:page,form_id:form,reason:'Unmapped authorized test event'},rehearsal);continue;}
-      const received=await ingestEvent('meta',lead,matches[0].id,{_pending:true,page_id:page,form_id:form},rehearsal);
-      if(received.committed)continue;
-      const token=process.env.CRM_META_PAGE_TOKEN;
-      if(!rehearsal&&!token)throw new Error('Approved page token unavailable');
-      let detail;
-      if(rehearsal)detail={...(matches[0].data.fixture_lead as object),id:lead,form_id:form};
-      else {
-       const response=await fetch(`https://graph.facebook.com/v22.0/${lead}?fields=id,created_time,field_data,form_id`,{headers:{Authorization:`Bearer ${token}`},signal:AbortSignal.timeout(10000)});
-       if(!response.ok)throw new Error('Approved test lead retrieval failed');
-       detail=await response.json();
+      if(!/^\d{1,40}$/.test(lead))continue;
+
+      // Preserve legacy isolated rehearsal fixture path for crm-suite tests when no custom store is injected.
+      if(rehearsal && !deps?.store) {
+        const legacyMatches=((await localSQL(`SELECT COALESCE(jsonb_agg(jsonb_build_object('id',id,'location_id',location_id,'data',data)),'[]')
+          FROM crm_suite_records WHERE kind='source' AND external_key=${literal(`meta:${page}:${form}`)}#>>'{}';`)) as Mapping[] || []).filter(r=>r.data?.enabled);
+        if(legacyMatches.length>0) {
+          if(!legacyMatches[0]?.data.fixture_lead||!(legacyMatches[0].data.approved_test_lead_ids as string[]||[]).includes(lead)) {
+            return Response.json({error:'Isolated test lead is not allowlisted'},{status:403});
+          }
+          const received=await ingestEvent('meta',lead,legacyMatches[0].id,{_pending:true,page_id:page,form_id:form},true);
+          if(received.committed)continue;
+          const detail={...(legacyMatches[0].data.fixture_lead as object),id:lead,form_id:form};
+          await ingestEvent('meta',lead,legacyMatches[0].id,{...approvedMetaFields(detail as {field_data?:{name:string;values:string[]}[]}),page_id:page,form_id:form},true);
+          results.push({ leadgen_id: lead, status: 'committed' });
+          continue;
+        }
       }
-      if(String(detail.id)!==lead||String(detail.form_id)!==form)throw new Error('Provider lead/form mismatch');
-      await ingestEvent('meta',lead,matches[0].id,{...approvedMetaFields(detail),page_id:page,form_id:form},rehearsal);
+
+      // Production & connected-Page flow: resolves per-location encrypted Page token,
+      // applies saved form mappings, stores Ads Manager attribution, and logs replayable errors.
+      const processed = await processMetaLeadgenChange({
+        pageId: page,
+        metaFormId: form,
+        leadgenId: lead,
+        rawWebhook: { entry_id: entry.id, time: entry.time, value },
+        adId: value.ad_id ? String(value.ad_id) : null,
+        adgroupId: value.adgroup_id ? String(value.adgroup_id) : null,
+        preview: rehearsal,
+        store: deps?.store,
+        graph: deps?.graph,
+      });
+      results.push({ leadgen_id: lead, status: processed.status });
     }
-    return Response.json({received:true});
+    return Response.json({received:true, processed: results},{headers:{'Cache-Control':'no-store'}});
   }catch{return Response.json({error:'Verified event needs replay; no outreach was started'},{status:503});}
 }

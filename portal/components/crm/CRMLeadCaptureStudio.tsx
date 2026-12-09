@@ -47,8 +47,10 @@ import {
   type LeadFormsSnapshot,
 } from "@/lib/crm/forms-types";
 import { submissionsToCsv } from "@/lib/crm/forms-intake";
+import type { MetaLeadAdsSnapshot } from "@/lib/crm/meta-lead-ads-types";
 import { generateQrSvg } from "@/lib/crm/qr-svg";
 import { readJsonResponse } from "@/lib/crm/safe-json";
+import CRMFacebookLeadAds from "./CRMFacebookLeadAds";
 import "./lead-capture.css";
 
 interface CRMLeadCaptureStudioProps {
@@ -58,7 +60,7 @@ interface CRMLeadCaptureStudioProps {
   onOpenContact?: (contactId: string) => void;
 }
 
-type StudioTab = "hub" | "studio" | "submissions";
+type StudioTab = "hub" | "studio" | "facebook" | "submissions";
 type PreviewDevice = "desktop" | "mobile";
 
 function mergeFieldsWithCustomDefinitions(
@@ -126,8 +128,18 @@ export default function CRMLeadCaptureStudio({
   preview = false,
   onOpenContact,
 }: CRMLeadCaptureStudioProps) {
-  const [tab, setTab] = useState<StudioTab>("hub");
+  const [tab, setTab] = useState<StudioTab>(() => {
+    if (typeof window !== "undefined") {
+      const requested = new URLSearchParams(window.location.search).get("tab");
+      if (requested === "facebook" || requested === "studio" || requested === "submissions") {
+        return requested;
+      }
+    }
+    return "hub";
+  });
   const [snapshot, setSnapshot] = useState<LeadFormsSnapshot | null>(null);
+  const [metaSnapshot, setMetaSnapshot] = useState<MetaLeadAdsSnapshot | null>(null);
+  const [selectedMetaFormId, setSelectedMetaFormId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -170,6 +182,22 @@ export default function CRMLeadCaptureStudio({
         throw new Error(parsed.error || parsed.data?.error || "Lead Capture Studio unavailable.");
       }
       setSnapshot(parsed.data.data);
+      // Also fetch cached Meta Lead Ads metadata (zero Graph API calls) for Hub cards.
+      try {
+        const metaRes = await fetch(`/api/crm/meta-lead-ads?${qs.toString()}`, {
+          credentials: "include",
+          headers: { Accept: "application/json" },
+        });
+        const metaParsed = await readJsonResponse<{ data?: MetaLeadAdsSnapshot }>(
+          metaRes,
+          "Meta Lead Ads unavailable"
+        );
+        if (metaParsed.ok && metaParsed.data?.data) {
+          setMetaSnapshot(metaParsed.data.data);
+        }
+      } catch {
+        // Non-blocking: Website Forms Studio still works even if Meta table isn't initialized yet.
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not load Lead Capture Studio.");
     } finally {
@@ -487,6 +515,7 @@ export default function CRMLeadCaptureStudio({
             [
               ["hub", "Lead Capture Hub", Layers],
               ["studio", "Website Form Studio", Sliders],
+              ["facebook", "Facebook Lead Ads", Share2],
               ["submissions", `Submissions (${snapshot?.submissions?.length || 0})`, Inbox],
             ] as const
           ).map(([id, label, Icon]) => (
@@ -801,62 +830,168 @@ export default function CRMLeadCaptureStudio({
               );
             })}
 
-            {/* Unified Facebook Lead Ads Source Card (Ready for Follow-Up Task) */}
-            <article
-              className="lcs-card"
-              style={{
-                padding: 18,
-                display: "flex",
-                flexDirection: "column",
-                justifyContent: "space-between",
-                gap: 14,
-                borderStyle: "dashed",
-              }}
-            >
-              <div style={{ display: "flex", alignItems: "flex-start", gap: 12 }}>
-                <div
-                  style={{
-                    width: 40,
-                    height: 40,
-                    borderRadius: 11,
-                    display: "grid",
-                    placeItems: "center",
-                    border: "1px solid var(--lcs-border-strong)",
-                    background: "rgba(142,197,252,0.12)",
-                    color: "var(--lcs-info)",
-                    flexShrink: 0,
-                  }}
+            {/* Facebook Lead Ads live source cards or Connect card */}
+            {metaSnapshot?.forms?.length ? (
+              metaSnapshot.forms.map((fbForm) => (
+                <article
+                  key={fbForm.id}
+                  className="lcs-card-strong"
+                  style={{ padding: 18, display: "flex", flexDirection: "column", justifyContent: "space-between", gap: 14 }}
                 >
-                  <Share2 size={19} />
-                </div>
-                <div>
-                  <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                    <span
-                      className="lcs-pill"
-                      style={{ background: "rgba(142,197,252,0.16)", color: "var(--lcs-info)" }}
-                    >
-                      Facebook Lead Ads
-                    </span>
-                    <span
-                      className="lcs-pill"
-                      style={{ background: "rgba(241,229,173,0.12)", color: "var(--lcs-text-2)" }}
-                    >
-                      Unified Intake Ready
+                  <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12 }}>
+                    <div style={{ display: "flex", alignItems: "flex-start", gap: 12 }}>
+                      <div
+                        style={{
+                          width: 40,
+                          height: 40,
+                          borderRadius: 11,
+                          display: "grid",
+                          placeItems: "center",
+                          border: "1px solid var(--lcs-border-strong)",
+                          background: "rgba(142,197,252,0.12)",
+                          color: "var(--lcs-info)",
+                          flexShrink: 0,
+                        }}
+                      >
+                        <Share2 size={19} />
+                      </div>
+                      <div>
+                        <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                          <span
+                            className="lcs-pill"
+                            style={{ background: "rgba(142,197,252,0.16)", color: "var(--lcs-info)" }}
+                          >
+                            Facebook Lead Ad
+                          </span>
+                          <span
+                            className="lcs-pill"
+                            style={{
+                              background: fbForm.active ? "rgba(168,198,127,0.18)" : "rgba(168,163,160,0.16)",
+                              color: fbForm.active ? "var(--lcs-success)" : "var(--lcs-text-2)",
+                            }}
+                          >
+                            {fbForm.active ? "Live" : "Paused"}
+                          </span>
+                        </div>
+                        <h3 style={{ margin: "6px 0 0", fontSize: 15, fontWeight: 700 }}>{fbForm.name}</h3>
+                        <p style={{ margin: "3px 0 0", fontSize: 12, color: "var(--lcs-text-2)" }}>
+                          Page: {metaSnapshot.connection?.page_name || fbForm.page_id} · Form ID {fbForm.meta_form_id}
+                        </p>
+                      </div>
+                    </div>
+                    <span style={{ fontSize: 11, color: "var(--lcs-text-3)" }}>
+                      {fbForm.leads_count} leads
                     </span>
                   </div>
-                  <h3 style={{ margin: "6px 0 0", fontSize: 15, fontWeight: 700 }}>
-                    Meta Instant Forms &amp; Ads Manager Attribution
-                  </h3>
-                  <p style={{ margin: "4px 0 0", fontSize: 12, color: "var(--lcs-text-2)", lineHeight: 1.5 }}>
-                    Uses the same deduplication, custom field mapping, tag routing, and pipeline engine built here. Connect your Facebook Page in the dedicated Meta Lead Ads integration step.
-                  </p>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                      {(fbForm.routing?.tag_names || []).slice(0, 3).map((t) => (
+                        <span
+                          key={t}
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 4,
+                            fontSize: 11,
+                            padding: "2px 7px",
+                            borderRadius: 6,
+                            border: "1px solid var(--lcs-border)",
+                            color: "var(--lcs-text-2)",
+                          }}
+                        >
+                          <Tag size={10} />
+                          {t}
+                        </span>
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      className="lcs-btn"
+                      style={{ color: "var(--lcs-info)", borderColor: "var(--lcs-border-strong)" }}
+                      onClick={() => {
+                        setSelectedMetaFormId(fbForm.id);
+                        setTab("facebook");
+                      }}
+                    >
+                      Field Mapping →
+                    </button>
+                  </div>
+                </article>
+              ))
+            ) : (
+              <article
+                className="lcs-card"
+                style={{
+                  padding: 18,
+                  display: "flex",
+                  flexDirection: "column",
+                  justifyContent: "space-between",
+                  gap: 14,
+                  borderStyle: "dashed",
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "flex-start", gap: 12 }}>
+                  <div
+                    style={{
+                      width: 40,
+                      height: 40,
+                      borderRadius: 11,
+                      display: "grid",
+                      placeItems: "center",
+                      border: "1px solid var(--lcs-border-strong)",
+                      background: "rgba(142,197,252,0.12)",
+                      color: "var(--lcs-info)",
+                      flexShrink: 0,
+                    }}
+                  >
+                    <Share2 size={19} />
+                  </div>
+                  <div>
+                    <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                      <span
+                        className="lcs-pill"
+                        style={{ background: "rgba(142,197,252,0.16)", color: "var(--lcs-info)" }}
+                      >
+                        Facebook Lead Ads
+                      </span>
+                      <span
+                        className="lcs-pill"
+                        style={{
+                          background: metaSnapshot?.connection?.webhook_subscribed
+                            ? "rgba(168,198,127,0.18)"
+                            : "rgba(241,229,173,0.12)",
+                          color: metaSnapshot?.connection?.webhook_subscribed
+                            ? "var(--lcs-success)"
+                            : "var(--lcs-text-2)",
+                        }}
+                      >
+                        {metaSnapshot?.connection?.webhook_subscribed
+                          ? "Webhook Connected"
+                          : metaSnapshot?.connection?.page_name
+                            ? "Page Selected"
+                            : "Ready to Connect"}
+                      </span>
+                    </div>
+                    <h3 style={{ margin: "6px 0 0", fontSize: 15, fontWeight: 700 }}>
+                      Meta Instant Forms &amp; Ads Manager Attribution
+                    </h3>
+                    <p style={{ margin: "4px 0 0", fontSize: 12, color: "var(--lcs-text-2)", lineHeight: 1.5 }}>
+                      Connect your facility&apos;s Facebook Page via Meta OAuth to map Lead Ad questions into Clubhouse Contacts, Custom Fields, Tags, and Pipelines.
+                    </p>
+                  </div>
                 </div>
-              </div>
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: 11, color: "var(--lcs-text-3)" }}>
-                <span>Shared contract: crm_lead_intake_commit</span>
-                <span style={{ color: "var(--lcs-info)", fontWeight: 600 }}>Meta OAuth · Next Phase</span>
-              </div>
-            </article>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: 11, color: "var(--lcs-text-3)" }}>
+                  <span>Unified deduplication &amp; Ads Manager attribution</span>
+                  <button
+                    type="button"
+                    className="lcs-btn lcs-btn-accent"
+                    onClick={() => setTab("facebook")}
+                  >
+                    Open Facebook Lead Ads →
+                  </button>
+                </div>
+              </article>
+            )}
           </div>
 
           {(snapshot?.forms?.length || 0) === 0 && (
@@ -1650,7 +1785,20 @@ export default function CRMLeadCaptureStudio({
         </section>
       )}
 
-      {/* TAB 3: SUBMISSIONS LOG + CSV EXPORT */}
+      {/* TAB 3: FACEBOOK LEAD ADS */}
+      {tab === "facebook" && (
+        <CRMFacebookLeadAds
+          locationId={locationId}
+          locationName={displayLocName}
+          preview={preview}
+          returnView="forms"
+          initialFormId={selectedMetaFormId}
+          onOpenContact={onOpenContact}
+          onSnapshotLoaded={setMetaSnapshot}
+        />
+      )}
+
+      {/* TAB 4: SUBMISSIONS LOG + CSV EXPORT */}
       {tab === "submissions" && (
         <section className="lcs-card" style={{ padding: 18, display: "flex", flexDirection: "column", gap: 14 }}>
           <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
