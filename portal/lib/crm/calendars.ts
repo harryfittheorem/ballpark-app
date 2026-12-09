@@ -60,6 +60,23 @@ async function liveSnapshot(ctx: CRMContext, loc: string, request: Request, writ
     } else if (command?.kind === 'cancel' || command?.kind === 'outcome') {
       name = 'crm_calendar_outcome';
       args = { p_location: loc, p_id: assertUUID(command.id), p_status: command.kind === 'cancel' ? 'cancelled' : command.status };
+    } else if (command?.kind === 'cancel_booking') {
+      // thread.booking.id is a booking ID, not appointment ID; look up appointment first.
+      const bookingId = assertUUID(command.booking_id);
+      const { data: apptRow, error: apptErr } = await ctx.client
+        .from('crm_lead_appointments').select('id').eq('booking_id', bookingId).maybeSingle();
+      if (apptErr) throw new Error(apptErr.message || 'Appointment lookup failed.');
+      if (!apptRow) throw new Error('Appointment not found for this booking.');
+      name = 'crm_calendar_outcome';
+      args = { p_location: loc, p_id: apptRow.id as string, p_status: 'cancelled' };
+    } else if (command?.kind === 'save_appointment_note') {
+      const bookingId = assertUUID(command.booking_id);
+      const note = typeof command.note === 'string' ? command.note.slice(0, 2000) : '';
+      const { error: noteErr } = await ctx.client.from('crm_lead_appointments')
+        .update({ note }).eq('booking_id', bookingId);
+      if (noteErr) throw new Error(noteErr.message || 'Note save failed.');
+      return await ctx.client.rpc('crm_calendar_snapshot', { p_location: loc })
+        .then(r => { const s = setupError(r.error); if (s) throw s; return r.data; });
     } else throw new Error('Unknown calendar action');
   }
   const { data, error } = await ctx.client.rpc(name, args);
@@ -78,6 +95,20 @@ export function calendarHandlers(resolve: (r: Request) => Promise<CRMContext>) {
       const url = new URL(request.url);
       const slugParam = url.searchParams.get('slug') || '';
       const dateParam = url.searchParams.get('date') || '';
+      const bookingIdParam = url.searchParams.get('booking_id') || '';
+      if (!write && bookingIdParam) {
+        const bookingId = assertUUID(bookingIdParam);
+        if (ctx.preview) {
+          enabled();
+          const appt = await localSQL(`SELECT note FROM crm_lead_appointments WHERE booking_id = '${bookingId}'::uuid LIMIT 1;`, ctx);
+          return Response.json({ note: (appt as { note?: string } | null)?.note ?? '' }, { headers: noStore });
+        }
+        if (!ctx.client) throw new Error('Calendar storage is unavailable. Please retry.');
+        const { data: appt, error: apptErr } = await ctx.client
+          .from('crm_lead_appointments').select('note').eq('booking_id', bookingId).maybeSingle();
+        if (apptErr) throw new Error(apptErr.message || 'Appointment note lookup failed.');
+        return Response.json({ note: (appt as { note?: string } | null)?.note ?? '' }, { headers: noStore });
+      }
       if (!write && slugParam && dateParam) {
         if (!/^[a-z0-9][a-z0-9-]{2,99}$/.test(slugParam) || !/^\d{4}-\d{2}-\d{2}$/.test(dateParam)) {
           throw new Error('Calendar slug and date required');
@@ -106,6 +137,15 @@ export function calendarHandlers(resolve: (r: Request) => Promise<CRMContext>) {
           else if (['cancel', 'outcome'].includes(command?.kind)) {
             const id = assertUUID(command.id);
             query = `crm_calendar_outcome('${loc}','${id}',${literal(command.kind === 'cancel' ? 'cancelled' : command.status)}#>>'{}')`;
+          } else if (command?.kind === 'cancel_booking') {
+            const bookingId = assertUUID(command.booking_id);
+            const apptRow = await localSQL(`SELECT id FROM crm_lead_appointments WHERE booking_id = '${bookingId}'::uuid LIMIT 1;`, ctx);
+            if (!apptRow?.id) throw new Error('Appointment not found for this booking.');
+            query = `crm_calendar_outcome('${loc}','${apptRow.id as string}',${literal('cancelled')}#>>'{}')`;
+          } else if (command?.kind === 'save_appointment_note') {
+            const bookingId = assertUUID(command.booking_id);
+            const note = typeof command.note === 'string' ? command.note.slice(0, 2000) : '';
+            await localSQL(`UPDATE crm_lead_appointments SET note = ${literal(note)}#>>'{}'  WHERE booking_id = '${bookingId}'::uuid;`, ctx);
           } else if (command?.kind === 'book') {
             const slug = String(command.slug || '');
             if (!/^[a-z0-9][a-z0-9-]{2,99}$/.test(slug)) throw new Error('Calendar slug required');

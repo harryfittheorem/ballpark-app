@@ -153,6 +153,8 @@
 .cx-slot-card strong,.cx-cal-card strong{display:block;font-size:12px;color:var(--cx-ink)}
 .cx-slot-card span,.cx-cal-card span{display:block;font-size:10px;color:var(--cx-muted);margin-top:2px}
 .cx-slot-card .cx-btn{min-height:30px;padding:0 10px;font-size:11px;flex:none}
+.cx-textarea{width:100%;font:inherit;font-size:12px;color:var(--cx-ink);background:var(--ui-surface-1);border:1px solid var(--cx-line);border-radius:6px;padding:8px;resize:vertical;min-height:60px}
+.cx-textarea:focus-visible{outline:2px solid var(--ui-edge,var(--cx-green));outline-offset:1px}
 .cx-contact-identity{text-align:center;padding:23px 0;border-bottom:1px solid var(--cx-line)}
 .cx-contact-identity>.cx-avatar{width:48px;height:48px}
 .cx-contact h2{font:750 14px var(--font-display);margin:12px 0 8px}

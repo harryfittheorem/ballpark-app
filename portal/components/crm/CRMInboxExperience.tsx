@@ -70,6 +70,11 @@ export default function CRMInboxExperience(props: Props) {
   const [bookAthlete, setBookAthlete] = useState("");
   const [bookAge, setBookAge] = useState("12");
   const [bookingBusy, setBookingBusy] = useState(false);
+  const [cancelBookingBusy, setCancelBookingBusy] = useState(false);
+  const [apptNote, setApptNote] = useState("");
+  const [apptNoteLoading, setApptNoteLoading] = useState(false);
+  const [apptNoteSaving, setApptNoteSaving] = useState(false);
+  const [apptNoteError, setApptNoteError] = useState("");
   const [permission, setPermission] = useState(false);
   const [permissionSource, setPermissionSource] = useState("");
   const [templateOpen, setTemplateOpen] = useState(false);
@@ -346,6 +351,49 @@ export default function CRMInboxExperience(props: Props) {
       .catch(() => {});
     return () => { active = false; };
   }, [props.active, query, thread?.id]);
+  useEffect(() => {
+    if (rightTab !== "appointments" || !thread?.booking) { setApptNote(""); setApptNoteError(""); return; }
+    setApptNoteLoading(true); setApptNoteError("");
+    const q = `location_id=${encodeURIComponent(location.id)}${preview ? "&preview=1" : ""}&booking_id=${encodeURIComponent(thread.booking.id)}`;
+    fetch(`/api/crm/calendars?${q}`, { credentials: "include", cache: "no-store" })
+      .then(r => r.json()).then(data => { setApptNote((data as { note?: string })?.note ?? ""); })
+      .catch(() => setApptNoteError("Could not load appointment note."))
+      .finally(() => setApptNoteLoading(false));
+  }, [rightTab, thread?.booking?.id, location.id, preview]);
+
+  async function saveApptNote() {
+    if (!thread?.booking || apptNoteSaving) return;
+    setApptNoteSaving(true); setApptNoteError("");
+    try {
+      const q = `location_id=${encodeURIComponent(location.id)}${preview ? "&preview=1" : ""}`;
+      const r = await fetch(`/api/crm/calendars?${q}`, {
+        method: "POST", credentials: "include", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ command: { kind: "save_appointment_note", booking_id: thread.booking.id, note: apptNote } }),
+      });
+      const data = await r.json().catch(() => null);
+      if (!r.ok) throw new Error((data as { error?: string })?.error || "Note save failed.");
+      setNotice("Appointment note saved.");
+    } catch (e) { setApptNoteError(e instanceof Error ? e.message : "Note save failed."); }
+    finally { setApptNoteSaving(false); }
+  }
+
+  async function cancelBooking() {
+    if (!thread?.booking || cancelBookingBusy) return;
+    if (!window.confirm("Cancel this appointment? This cannot be undone.")) return;
+    setCancelBookingBusy(true); setError("");
+    try {
+      const q = `location_id=${encodeURIComponent(location.id)}${preview ? "&preview=1" : ""}`;
+      const r = await fetch(`/api/crm/calendars?${q}`, {
+        method: "POST", credentials: "include", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ command: { kind: "cancel_booking", booking_id: thread.booking.id } }),
+      });
+      const data = await r.json().catch(() => null);
+      if (!r.ok) throw new Error((data as { error?: string })?.error || "Cancellation failed.");
+      setNotice("Appointment cancelled."); await onRefresh();
+    } catch (e) { setError(e instanceof Error ? e.message : "Cancellation failed."); }
+    finally { setCancelBookingBusy(false); }
+  }
+
   async function bookCalendarSlot() {
     if (!thread || !selectedCalSlug || !pickedSlot || bookingBusy) return;
     if (!bookEmail.trim()) { setError("Enter an email address for this contact to book."); return; }
@@ -632,10 +680,21 @@ export default function CRMInboxExperience(props: Props) {
         {rightTab === "appointments" && <div className="cx-appts-panel">
           <div className="cx-detail">
             <small>Current appointment</small>
-            {thread.booking ? <div className="cx-slot-card">
-              <strong>{time(thread.booking.starts_at, location.timezone)}</strong>
-              <span>{thread.booking.status}</span>
-            </div> : <p>No evaluation booked for this contact yet.</p>}
+            {thread.booking ? <>
+              <div className="cx-slot-card">
+                <strong>{time(thread.booking.starts_at, location.timezone)}</strong>
+                <span>{thread.booking.status}</span>
+                {thread.booking.status === "confirmed" && <button type="button" className="cx-btn" disabled={disabled || cancelBookingBusy} onClick={() => void cancelBooking()} style={{ marginLeft: "auto", color: "var(--ui-danger, #c0392b)" }}>{cancelBookingBusy ? "Cancelling…" : "Cancel"}</button>}
+              </div>
+              <div style={{ marginTop: 10 }}>
+                <label style={{ display: "grid", gap: 5, fontSize: 12, color: "var(--ui-text-2)" }}>
+                  Appointment note
+                  <textarea className="cx-textarea" rows={3} placeholder="Notes specific to this appointment…" value={apptNoteLoading ? "Loading…" : apptNote} disabled={apptNoteLoading || apptNoteSaving} onChange={e => setApptNote(e.target.value)} />
+                </label>
+                {apptNoteError && <p className="cx-muted" style={{ color: "var(--ui-danger, #c0392b)", marginTop: 4 }}>{apptNoteError}</p>}
+                <button type="button" className="cx-btn" disabled={apptNoteLoading || apptNoteSaving} onClick={() => void saveApptNote()} style={{ marginTop: 6 }}>{apptNoteSaving ? "Saving…" : "Save note"}</button>
+              </div>
+            </> : <p>No evaluation booked for this contact yet.</p>}
             <div className="cx-quick-bar" style={{ marginTop: 10 }}>
               <button type="button" className="cx-primary" disabled={disabled} onClick={() => void action("find_slots")}><CalendarDays size={14} /> Find openings</button>
               <button type="button" className="cx-btn" onClick={props.onTools}>Full booking tools</button>
