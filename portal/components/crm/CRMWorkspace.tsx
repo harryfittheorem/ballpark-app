@@ -174,6 +174,7 @@ export default function CRMWorkspace({ preview = false, portal = false, interfac
       setWorkflowEnabled(payload.state.workflow.enabled);
     } catch (error) {
       if (sequence !== loadSequence.current || chosen !== activeLocation.current) return;
+      setState(null);
       setLoadError(error instanceof Error ? error.message : "The CRM connection could not be reached.");
     } finally {
       if (sequence === loadSequence.current) setLoading(false);
@@ -458,7 +459,7 @@ export default function CRMWorkspace({ preview = false, portal = false, interfac
           <button className="crm-stat crm-card" onClick={()=>openQueue("reply")}><span className="crm-label">Needs reply</span><b>{needsReply.length}</b><span>Latest SMS came from the guardian</span></button>
           <button className="crm-stat crm-card" onClick={()=>openQueue("callback")}><span className="crm-label">Callbacks due</span><b>{dueNow.length}</b><span>Open callbacks due now; opens the exact queue</span></button>
           <button className="crm-stat crm-card" onClick={()=>openQueue("today")}><span className="crm-label">Evaluations today</span><b>{todayThreads.length}</b><span>Confirmed native bookings · {state?.location.timezone}</span></button>
-          <Card className="crm-stat"><span className="crm-label">Workflow</span><b style={{ fontSize: 23 }}>{state?.workflow.enabled ? "ACTIVE" : "PAUSED"}</b><span>Version {state?.workflow.version} · {state?.workflow.authority} authority</span></Card>
+          <Card className="crm-stat"><span className="crm-label">Workflow</span><b style={{ fontSize: 23 }}>{state?.workflow?.enabled ? "ACTIVE" : "PAUSED"}</b><span>Version {state?.workflow?.version} · {state?.workflow?.authority} authority</span></Card>
         </div>
         <div className="crm-overview-grid">
           <Card className="crm-section">
@@ -551,9 +552,9 @@ export default function CRMWorkspace({ preview = false, portal = false, interfac
         {heading("Inquiry follow-up", "A versioned, explainable journey. Draft authority never sends or books on its own.")}
         <div className="crm-workflow-grid">
           <Card className="crm-workflow-body">
-            <div className="crm-section-head"><div><span className="crm-eyebrow">Location workflow · v{state?.workflow.version}</span><h2 style={{ margin: "4px 0 0", font: "500 24px var(--font-display),Oswald,sans-serif" }}>New inquiry → evaluation</h2></div><span className={`crm-pill ${workflowEnabled ? "" : "soft"}`}>{workflowEnabled ? "Enabled" : "Paused"}</span></div>
+            <div className="crm-section-head"><div><span className="crm-eyebrow">Location workflow · v{state?.workflow?.version}</span><h2 style={{ margin: "4px 0 0", font: "500 24px var(--font-display),Oswald,sans-serif" }}>New inquiry → evaluation</h2></div><span className={`crm-pill ${workflowEnabled ? "" : "soft"}`}>{workflowEnabled ? "Enabled" : "Paused"}</span></div>
             <div className="crm-flowline"><span className="crm-flow-icon">01</span><div><strong>New inquiry arrives</strong><p>Starts the staff follow-up journey for this location and family conversation.</p></div></div>
-            <div className="crm-flowline"><span className="crm-flow-icon">02</span><div><strong>Wait {delay || state?.workflow.delay_minutes} minutes</strong><p>Uses location time zone: {state?.location.timezone}. Eligibility is checked again at action time.</p></div></div>
+            <div className="crm-flowline"><span className="crm-flow-icon">02</span><div><strong>Wait {delay || state?.workflow?.delay_minutes} minutes</strong><p>Uses location time zone: {state?.location.timezone}. Eligibility is checked again at action time.</p></div></div>
             <div className="crm-flowline"><span className="crm-flow-icon">03</span><div><strong>Prepare a parent response</strong><p>{workflowText || "No wording configured."}</p></div></div>
             <div className="crm-flowline"><span className="crm-flow-icon">04</span><div><strong>Stop on reply, hold or confirmed booking</strong><p>Consent, active holds, booking and available connection are checked before any outward action.</p></div></div>
             <div className="crm-actions"><button className={`crm-btn ${workflowEnabled ? "warn" : "gold"}`} disabled={busy} onClick={async () => { const enabled = !workflowEnabled; if (await sendCommand("workflow", { text: workflowText, delay_minutes: Number(delay), enabled, authority })) setWorkflowEnabled(enabled); }}>{workflowEnabled ? "Pause workflow" : "Enable workflow"}</button><button className="crm-btn" disabled={busy} onClick={() => void sendCommand("tick")}>Run due checks</button><button className="crm-btn" onClick={() => setWorkflowPreview((value) => !value)}>{workflowPreview ? "Hide eligibility preview" : "Preview eligibility"}</button></div>
