@@ -522,3 +522,55 @@ export function slugifyFormName(value: string): string {
     .slice(0, 72);
   return cleaned.length >= 2 ? cleaned : "lead-form";
 }
+
+/** Escape CSV cell and neutralize spreadsheet formula injection (=, +, -, @). */
+export function escapeCsvCell(value: unknown): string {
+  const raw = value === null || value === undefined ? "" : String(value);
+  const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  if (/[",\n\r]/.test(safe)) {
+    return `"${safe.replace(/"/g, '""')}"`;
+  }
+  return safe;
+}
+
+export function submissionsToCsv(submissions: LeadFormSubmission[]): string {
+  const headers = [
+    "Submitted At",
+    "Form",
+    "Source",
+    "Status",
+    "Dedupe Action",
+    "Guardian Name",
+    "Athlete Name",
+    "Age",
+    "Phone",
+    "Email",
+    "Program",
+    "Stage",
+    "Tags",
+    "UTM Source",
+    "UTM Medium",
+    "UTM Campaign",
+    "Contact ID",
+  ];
+  const rows = submissions.map((s) => [
+    s.created_at,
+    s.form_name,
+    s.source_kind,
+    s.status,
+    s.dedupe_action,
+    s.normalized_fields?.adult_name ?? "",
+    s.normalized_fields?.athlete_name ?? "",
+    s.normalized_fields?.age ?? "",
+    s.normalized_fields?.phone ?? "",
+    s.normalized_fields?.email ?? "",
+    s.normalized_fields?.program ?? "",
+    s.applied_stage ?? "",
+    (s.applied_tags || []).join("; "),
+    s.attribution?.utm_source ?? "",
+    s.attribution?.utm_medium ?? "",
+    s.attribution?.utm_campaign ?? "",
+    s.contact_id ?? "",
+  ]);
+  return [headers, ...rows].map((row) => row.map(escapeCsvCell).join(",")).join("\n");
+}
