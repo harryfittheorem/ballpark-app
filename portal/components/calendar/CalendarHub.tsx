@@ -248,6 +248,7 @@ export function CalendarHub({
               memberBookingPath={memberBookingPath}
               staffHref={`${roleBase}/coaches`}
               onOpenThread={id => navigate(`${roleBase}/crm?view=inbox&thread=${encodeURIComponent(id)}`)}
+              onSaved={() => setRevision(value => value + 1)}
             />
           ) : (
             <div className="cal-hub-toolbar">

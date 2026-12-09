@@ -28,6 +28,7 @@ type Props = {
   locationSlot?: ReactNode;
   memberBookingPath?: string | null;
   staffHref?: string;
+  onSaved?: () => void;
 };
 type ActionTone = "primary" | "secondary" | "ghost" | "danger";
 
@@ -50,7 +51,7 @@ function apiMessage(body: unknown, fallback: string) {
   return fallback;
 }
 
-export default function CRMLeadCalendars({ locationId, onOpenThread, live = false, embedded = false, labels, locationSlot, memberBookingPath = null, staffHref }: Props) {
+export default function CRMLeadCalendars({ locationId, onOpenThread, live = false, embedded = false, labels, locationSlot, memberBookingPath = null, staffHref, onSaved }: Props) {
   const calendarUrl = (location: string) => {
     const params = new URLSearchParams({ location_id: location });
     if (!live) params.set('preview', '1');
@@ -168,7 +169,7 @@ export default function CRMLeadCalendars({ locationId, onOpenThread, live = fals
       if (!next || !Array.isArray(next.calendars)) throw new Error("Calendar service returned an unexpected save response.");
       const saved = next.calendars.find(record => record.slug === calendar.slug);
       if (!saved) throw new Error("Save response did not include this calendar. Your changes are still on this screen.");
-      setSnapshot(next); if (resumedDraft) removeSavedDraft(); setToast("Calendar settings saved."); return saved;
+      setSnapshot(next); if (resumedDraft) removeSavedDraft(); setToast("Calendar settings saved."); onSaved?.(); return saved;
     } catch (cause) { if (version === loadVersion.current) setError(cause instanceof Error ? cause.message : "Calendar save failed. Your changes are still on this screen."); return null; }
     finally { if (version === loadVersion.current) setBusy(false); }
   };
@@ -192,7 +193,7 @@ export default function CRMLeadCalendars({ locationId, onOpenThread, live = fals
       if (!response.ok) throw new Error(apiMessage(body, `Appointment update failed (${response.status}).`));
       const next = (body?.snapshot ?? body) as CalendarSnapshot;
       if (!next || !Array.isArray(next.appointments)) throw new Error("Calendar service returned an unexpected appointment response.");
-      setSnapshot(next); setToast(status === "cancelled" ? "Appointment cancelled." : `Appointment marked ${status === "no_show" ? "no-show" : "completed"}.`);
+      setSnapshot(next); setToast(status === "cancelled" ? "Appointment cancelled." : `Appointment marked ${status === "no_show" ? "no-show" : "completed"}.`); onSaved?.();
     } catch (cause) { if (version === loadVersion.current) setError(cause instanceof Error ? cause.message : "Appointment update failed. Retry when the service is available."); }
     finally { if (version === loadVersion.current) setBusy(false); }
   };
