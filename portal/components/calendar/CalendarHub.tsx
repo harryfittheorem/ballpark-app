@@ -265,6 +265,8 @@ function bookableCalendars(calendars: LeadCalendar[], staff: StaffChoice[]): Boo
   const byId = new Map(staff.map(person => [person.id, person]));
   return [
     { id: MEMBER_CALENDAR_ID, name: 'Member sessions', kind: 'member', slug: '', mode: 'Shared pool', hosts: staff },
+    // Virtual calendar for CRM direct-booked evaluations (no lead calendar link).
+    { id: 'leads', name: 'CRM evaluations', kind: 'lead' as const, slug: '', mode: 'Shared pool', hosts: staff },
     ...calendars.map(calendar => ({
       id: calendar.id,
       name: calendar.name,
