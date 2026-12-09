@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { AlertTriangle, ArrowRight, ArrowUpRight, ChevronRight, CreditCard, ScanLine } from 'lucide-react';
 import { PlayerLink } from '@/components/owner/PlayerLink';
 import { CountUp } from '@/components/owner/ui';
@@ -93,6 +94,7 @@ export function AttentionPanel({ atRisk, atRiskMrr }: { atRisk: OwnerMember[]; a
 
 /** Gold Glass payment overview: recorded collections and payment events only. */
 export function FinancialOverview({ kpis }: { kpis: OwnerKPIs }) {
+  const router = useRouter();
   const month = new Intl.DateTimeFormat('en', { month: 'long' }).format(new Date()).toUpperCase();
   const hasPaymentActivity = kpis.collectedMtd > 0 || kpis.pastDue > 0;
 
@@ -107,18 +109,30 @@ export function FinancialOverview({ kpis }: { kpis: OwnerKPIs }) {
         <Link href="/owner/billing" className="gx-btn gx-btn--secondary gx-btn--sm">Full breakdown<ArrowUpRight size={12} /></Link>
       </div>
       <div className="gx-fin-grid">
-        <article className="gx-card gx-fin-card">
+        <article
+          className="gx-card gx-fin-card gx-fin-card--interactive"
+          role="link"
+          tabIndex={0}
+          onClick={() => router.push('/owner/billing?range=mtd#transaction-history')}
+          onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); router.push('/owner/billing?range=mtd#transaction-history'); } }}
+        >
           <div className="gx-fin-label"><CreditCard size={15} aria-hidden="true" />THIS MONTH / COLLECTED · {month}</div>
           <div className="gx-fin-value"><CountUp value={money(kpis.collectedMtd)} /></div>
           <p className="gx-meta">Paid payment events recorded month to date.</p>
           <div className="gx-fin-ledger">
             <div><span>Failed payment value · MTD</span>{kpis.pastDue > 0
-              ? <Link href="/owner/failed-payments" className="gx-negative">{money(kpis.pastDue)} <ArrowUpRight size={10} style={{ display: 'inline' }} /></Link>
+              ? <Link href="/owner/failed-payments" className="gx-negative" onClick={(e) => e.stopPropagation()}>{money(kpis.pastDue)} <ArrowUpRight size={10} style={{ display: 'inline' }} /></Link>
               : <strong>{money(kpis.pastDue)}</strong>}</div>
             <div className="is-total"><span>Payment activity</span><strong>{hasPaymentActivity ? 'Recorded' : 'None recorded'}</strong></div>
           </div>
         </article>
-        <article className="gx-card gx-fin-card">
+        <article
+          className="gx-card gx-fin-card gx-fin-card--interactive"
+          role="link"
+          tabIndex={0}
+          onClick={() => router.push('/owner/failed-payments')}
+          onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); router.push('/owner/failed-payments'); } }}
+        >
           <div className="gx-fin-label"><AlertTriangle size={15} aria-hidden="true" />PAYMENT FOLLOW-UP</div>
           <div className="gx-fin-value">{kpis.failedPaymentsCount.toLocaleString()}</div>
           <p className="gx-meta">Failed payment events recorded in the last 30 days.</p>
@@ -126,7 +140,7 @@ export function FinancialOverview({ kpis }: { kpis: OwnerKPIs }) {
             <div><span>Failed events · 30d</span><strong className={kpis.failedPaymentsCount > 0 ? 'gx-negative' : 'gx-positive'}>{kpis.failedPaymentsCount}</strong></div>
             <div><span>Failed payment value · MTD</span><strong className={kpis.pastDue > 0 ? 'gx-negative' : ''}>{money(kpis.pastDue)}</strong></div>
             <div className="is-total"><span>Next step</span>{kpis.failedPaymentsCount > 0
-              ? <Link href="/owner/failed-payments" className="gx-negative">Review failed payments <ArrowUpRight size={10} style={{ display: 'inline' }} /></Link>
+              ? <Link href="/owner/failed-payments" className="gx-negative" onClick={(e) => e.stopPropagation()}>Review failed payments <ArrowUpRight size={10} style={{ display: 'inline' }} /></Link>
               : <strong>No recent failures recorded</strong>}</div>
           </div>
         </article>
@@ -194,14 +208,19 @@ export function RevenueByProgram({ packages, totalMrr }: { packages: MembershipP
   );
 }
 
-export function GlanceRow({ icon: Icon, label, value, badge, ok }: { icon: React.ElementType; label: string; value: string; badge: string; ok: boolean }) {
-  return (
-    <div className="gx-glance-row">
+export function GlanceRow({ icon: Icon, label, value, badge, ok, href }: { icon: React.ElementType; label: string; value: string; badge: string; ok: boolean; href?: string }) {
+  const inner = (
+    <>
       <span className="gx-glance-icon"><Icon size={16} aria-hidden="true" /></span>
       <div><small>{label}</small><strong><CountUp value={value} /></strong></div>
       <span className={`gx-pill ${ok ? 'is-ok' : 'is-high'}`}>{badge}</span>
-    </div>
+      {href && <ChevronRight size={14} className="gx-muted" aria-hidden="true" />}
+    </>
   );
+  if (href) {
+    return <Link href={href} className="gx-glance-row gx-glance-row--interactive">{inner}</Link>;
+  }
+  return <div className="gx-glance-row">{inner}</div>;
 }
 
 export function LifecycleLink({ icon: Icon, label, sub, href, tone }: { icon: React.ElementType; label: string; sub: string; href: string; tone: 'danger' | 'warning' | 'gold' }) {

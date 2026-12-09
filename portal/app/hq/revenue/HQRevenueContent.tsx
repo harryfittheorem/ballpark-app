@@ -1,9 +1,11 @@
 'use client';
 
+import { useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { HQPageHeader } from '@/components/hq/HQPageHeader';
 import { Button } from '@/components/ui';
 import { brand, fonts, withAlpha } from '@/lib/ownerBrandTokens';
-import { DollarSign, MapPin, TrendingUp, AlertCircle, CheckCircle2, Clock, XCircle, Download } from 'lucide-react';
+import { DollarSign, MapPin, TrendingUp, AlertCircle, CheckCircle2, Clock, XCircle, Download, ArrowUpRight } from 'lucide-react';
 import type { HQNetworkKPIs, HQLocationRevenue, HQRecentTransaction } from '@/lib/supabase/hqQueries';
 import { exportCsv } from '@/lib/exportCsv';
 
@@ -44,19 +46,45 @@ interface KPICardProps {
   sub?: string;
   icon: React.ElementType;
   accent?: string;
+  href?: string;
+  onClick?: () => void;
+  active?: boolean;
 }
-function KPICard({ label, value, sub, icon: Icon, accent = brand.goldDeep }: KPICardProps) {
+function KPICard({ label, value, sub, icon: Icon, accent = brand.goldDeep, href, onClick, active = false }: KPICardProps) {
+  const router = useRouter();
+  const interactive = Boolean(href || onClick);
+  const activate = () => {
+    if (onClick) onClick();
+    else if (href) router.push(href);
+  };
   return (
-    <div style={{
-      background: brand.surface, borderRadius: 12, border: `1px solid ${brand.border}`,
-      padding: '20px 22px', display: 'flex', flexDirection: 'column', gap: 8,
-    }}>
+    <div
+      role={interactive ? (href ? 'link' : 'button') : undefined}
+      tabIndex={interactive ? 0 : undefined}
+      onClick={interactive ? activate : undefined}
+      onKeyDown={interactive ? (e) => {
+        if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+          e.preventDefault();
+          activate();
+        }
+      } : undefined}
+      style={{
+        background: brand.surface, borderRadius: 12,
+        border: `1px solid ${active ? accent : brand.border}`,
+        padding: '20px 22px', display: 'flex', flexDirection: 'column', gap: 8,
+        cursor: interactive ? 'pointer' : undefined,
+        boxShadow: active ? `0 0 0 1px ${withAlpha(accent, '55')}` : undefined,
+      }}
+    >
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
         <span style={{ fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.8, textTransform: 'uppercase', fontFamily: fonts.display }}>
           {label}
         </span>
-        <div style={{ width: 32, height: 32, borderRadius: 8, background: withAlpha(accent, '18'), display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <Icon size={16} color={accent} />
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <div style={{ width: 32, height: 32, borderRadius: 8, background: withAlpha(accent, '18'), display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            <Icon size={16} color={accent} />
+          </div>
+          {interactive && <ArrowUpRight size={14} color={brand.textMuted} aria-hidden="true" />}
         </div>
       </div>
       <div style={{ fontSize: 28, fontWeight: 800, color: brand.text, fontFamily: fonts.display, lineHeight: 1 }}>{value}</div>
@@ -66,6 +94,10 @@ function KPICard({ label, value, sub, icon: Icon, accent = brand.goldDeep }: KPI
 }
 
 export function HQRevenueContent({ kpis, locationRevenue, recentTransactions }: Props) {
+  const [stripePendingOnly, setStripePendingOnly] = useState(false);
+  const visibleLocations = stripePendingOnly
+    ? locationRevenue.filter(l => l.stripeStatus !== 'connected')
+    : locationRevenue;
   function handleExportCsv() {
     exportCsv(
       `ballpark-transactions-30d-${new Date().toISOString().slice(0, 10)}.csv`,
@@ -98,19 +130,47 @@ export function HQRevenueContent({ kpis, locationRevenue, recentTransactions }: 
 
       {/* KPI Grid */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 16, marginBottom: 28 }}>
-        <KPICard label="Network MRR" value={fmt(kpis.networkMRR)} sub={`${kpis.totalMembers.toLocaleString()} active members`} icon={TrendingUp} />
-        <KPICard label="Royalties (30d)" value={fmtSmall(kpis.royaltiesCollected)} sub="2.5% of transactions" icon={DollarSign} accent={brand.success} />
-        <KPICard label="Locations" value={String(kpis.totalLocations)} sub={`${kpis.locationsNotConnected} not connected`} icon={MapPin} accent={brand.info} />
+        <KPICard
+          label="Network MRR"
+          value={fmt(kpis.networkMRR)}
+          sub={`${kpis.totalMembers.toLocaleString()} active members`}
+          icon={TrendingUp}
+          onClick={() => { setStripePendingOnly(false); document.getElementById('hq-location-mrr')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }}
+        />
+        <KPICard
+          label="Royalties (30d)"
+          value={fmtSmall(kpis.royaltiesCollected)}
+          sub="2.5% of transactions"
+          icon={DollarSign}
+          accent={brand.success}
+          onClick={() => document.getElementById('hq-recent-transactions')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+        />
+        <KPICard label="Locations" value={String(kpis.totalLocations)} sub={`${kpis.locationsNotConnected} not connected`} icon={MapPin} accent={brand.info} href="/hq/locations" />
         {kpis.locationsNotConnected > 0 && (
-          <KPICard label="Stripe Action Items" value={String(kpis.locationsNotConnected)} sub="Locations need Stripe setup" icon={AlertCircle} accent={brand.danger} />
+          <KPICard
+            label="Stripe Action Items"
+            value={String(kpis.locationsNotConnected)}
+            sub={stripePendingOnly ? 'Showing unconnected · click to show all' : 'Locations need Stripe setup'}
+            icon={AlertCircle}
+            accent={brand.danger}
+            active={stripePendingOnly}
+            onClick={() => { setStripePendingOnly(v => !v); document.getElementById('hq-location-mrr')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }}
+          />
         )}
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20 }}>
         {/* Per-location breakdown */}
-        <div style={{ background: brand.surface, borderRadius: 12, border: `1px solid ${brand.border}`, overflow: 'hidden' }}>
-          <div style={{ padding: '16px 20px', borderBottom: `1px solid ${brand.border}` }}>
-            <div style={{ fontSize: 14, fontWeight: 700, color: brand.text, fontFamily: fonts.display }}>Per-Location MRR</div>
+        <div id="hq-location-mrr" style={{ background: brand.surface, borderRadius: 12, border: `1px solid ${brand.border}`, overflow: 'hidden' }}>
+          <div style={{ padding: '16px 20px', borderBottom: `1px solid ${brand.border}`, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <div style={{ fontSize: 14, fontWeight: 700, color: brand.text, fontFamily: fonts.display }}>
+              {stripePendingOnly ? 'Locations Needing Stripe Setup' : 'Per-Location MRR'}
+            </div>
+            {stripePendingOnly && (
+              <button type="button" onClick={() => setStripePendingOnly(false)} style={{ fontSize: 11, color: brand.goldDeep, background: 'none', border: 'none', cursor: 'pointer', fontWeight: 700 }}>
+                Show all
+              </button>
+            )}
           </div>
           <div style={{ overflowX: 'auto' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
@@ -126,14 +186,14 @@ export function HQRevenueContent({ kpis, locationRevenue, recentTransactions }: 
                 </tr>
               </thead>
               <tbody>
-                {locationRevenue.length === 0 ? (
+                {visibleLocations.length === 0 ? (
                   <tr>
                     <td colSpan={5} style={{ padding: 24, textAlign: 'center', color: brand.textMuted, fontSize: 12 }}>
                       No data yet
                     </td>
                   </tr>
                 ) : (
-                  locationRevenue.map((loc, i) => (
+                  visibleLocations.map((loc, i) => (
                     <tr key={loc.locationId} style={{ borderTop: i > 0 ? `1px solid ${brand.border}` : 'none' }}>
                       <td style={{ padding: '10px 14px' }}>
                         <div style={{ fontWeight: 600, color: brand.text, fontSize: 12 }}>{loc.locationName}</div>
@@ -152,7 +212,7 @@ export function HQRevenueContent({ kpis, locationRevenue, recentTransactions }: 
         </div>
 
         {/* Recent large transactions */}
-        <div style={{ background: brand.surface, borderRadius: 12, border: `1px solid ${brand.border}`, overflow: 'hidden' }}>
+        <div id="hq-recent-transactions" style={{ background: brand.surface, borderRadius: 12, border: `1px solid ${brand.border}`, overflow: 'hidden' }}>
           <div style={{
             padding: '16px 20px', borderBottom: `1px solid ${brand.border}`,
             display: 'flex', alignItems: 'center', justifyContent: 'space-between',

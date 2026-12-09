@@ -143,9 +143,9 @@ export function EngagementContent({ members }: { members: OwnerMember[] }) {
         {/* KPI row */}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 16, marginBottom: 24 }}>
           <KPICard label="Avg Engagement" value={`${avgEngagement}/100`} icon={Activity} color={avgEngagement >= 70 ? 'success' : avgEngagement >= 50 ? 'warning' : 'danger'} />
-          <KPICard label="Active (≤7d)" value={String(counts.active)} icon={Users} color="success" />
-          <KPICard label="Needs Outreach" value={String(inactiveCount)} icon={AlertTriangle} color={inactiveCount > 0 ? 'warning' : 'default'} />
-          <KPICard label="Urgent Alerts" value={String(alertCount)} icon={TrendingUp} color={alertCount > 0 ? 'danger' : 'default'} />
+          <KPICard label="Active (≤7d)" value={String(counts.active)} icon={Users} color="success" active={filter === 'active'} onClick={() => setFilter(filter === 'active' ? 'all' : 'active')} />
+          <KPICard label="Needs Outreach" value={String(inactiveCount)} icon={AlertTriangle} color={inactiveCount > 0 ? 'warning' : 'default'} active={filter === 'warn14'} onClick={() => setFilter(filter === 'warn14' ? 'all' : 'warn14')} />
+          <KPICard label="Urgent Alerts" value={String(alertCount)} icon={TrendingUp} color={alertCount > 0 ? 'danger' : 'default'} href="/owner/at-risk" />
         </div>
 
         {/* Inactivity alert callout */}

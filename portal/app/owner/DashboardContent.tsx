@@ -98,8 +98,8 @@ export function DashboardContent({ kpis: rawKpis, members: rawMembers, revenueMo
 
         <section className="gx-card gx-panel" aria-labelledby="gx-glance-heading">
           <div className="gx-panelhead"><div><p className="gx-eyebrow">Today at a Glance</p><h2 id="gx-glance-heading">The day, so far.</h2></div></div>
-          <GlanceRow icon={Calendar} label="Sessions Today" value={String(kpis.sessionsToday)} badge={`${kpis.sessionsToday} booked`} ok />
-          <GlanceRow icon={CheckCircle2} label="Collected Today" value={`$${kpis.paidToday.toLocaleString()}`} badge={`${kpis.paidTodayCount} txns`} ok />
+          <GlanceRow icon={Calendar} label="Sessions Today" value={String(kpis.sessionsToday)} badge={`${kpis.sessionsToday} booked`} ok href="/owner/calendar" />
+          <GlanceRow icon={CheckCircle2} label="Collected Today" value={`$${kpis.paidToday.toLocaleString()}`} badge={`${kpis.paidTodayCount} txns`} ok href="/owner/billing?range=today#transaction-history" />
         </section>
 
         <section className="gx-card gx-panel" aria-labelledby="gx-shortcuts-heading" style={{ marginTop: 24 }}>
@@ -116,17 +116,21 @@ export function DashboardContent({ kpis: rawKpis, members: rawMembers, revenueMo
 
         <div className="gx-kpis" style={{ marginTop: 34 }}>
           <KPICard label="MRR" value={`$${totalMrr.toLocaleString()}`} icon={DollarSign} color="gold"
-            deltaLabel={new Intl.DateTimeFormat('en', { month: 'long', year: 'numeric' }).format(new Date())} />
-          <KPICard label="Active Members" value={kpis.activeMembers} icon={Users} />
+            deltaLabel={new Intl.DateTimeFormat('en', { month: 'long', year: 'numeric' }).format(new Date())}
+            href="/owner/revenue-reports" />
+          <KPICard label="Active Members" value={kpis.activeMembers} icon={Users} href="/owner/members?filter=active" />
           <KPICard label={`Retention · ${kpis.retentionPeriod ?? 'last completed month'}`}
             value={kpis.retentionRate === null ? 'Unavailable' : `${kpis.retentionRate}%`}
-            icon={TrendingUp} color={kpis.retentionRate !== null && kpis.retentionRate >= 85 ? 'success' : 'warning'} />
-          <KPICard label="At Risk" value={atRisk.length} icon={AlertTriangle} color="warning" />
-          <KPICard label="Failed Payments · 30d" value={kpis.failedPaymentsCount} icon={AlertCircle} color="danger" />
+            icon={TrendingUp} color={kpis.retentionRate !== null && kpis.retentionRate >= 85 ? 'success' : 'warning'}
+            href="/owner/retention" />
+          <KPICard label="At Risk" value={atRisk.length} icon={AlertTriangle} color="warning" href="/owner/at-risk" />
+          <KPICard label="Failed Payments · 30d" value={kpis.failedPaymentsCount} icon={AlertCircle} color="danger" href="/owner/failed-payments" />
           <KPICard label="New Signups MTD" value={kpis.newSignupsMtd} icon={Users}
-            deltaLabel={`${kpis.newSignupsDelta >= 0 ? '+' : ''}${kpis.newSignupsDelta} vs last month`} />
+            deltaLabel={`${kpis.newSignupsDelta >= 0 ? '+' : ''}${kpis.newSignupsDelta} vs last month`}
+            href="/owner/members?filter=new-mtd" />
           <KPICard label="Churned MTD" value={kpis.churnedMtd} icon={XCircle} color={kpis.churnedMtd > 0 ? 'warning' : undefined}
-            deltaLabel={kpis.churnedMrrImpact > 0 ? `−$${kpis.churnedMrrImpact.toLocaleString()} MRR` : 'No churn'} />
+            deltaLabel={kpis.churnedMrrImpact > 0 ? `−$${kpis.churnedMrrImpact.toLocaleString()} MRR` : 'No churn'}
+            href="/owner/cancellations?preset=mtd" />
         </div>
 
         <RevenueHistory revenueMonthly={revenueMonthly} totalMrr={totalMrr} />

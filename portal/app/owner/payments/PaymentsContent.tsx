@@ -208,18 +208,21 @@ export function PaymentsContent({ locations }: Props) {
             value={`${connectedCount} / ${totalCount}`}
             icon={CreditCard}
             color={connectedCount === totalCount && totalCount > 0 ? 'success' : connectedCount > 0 ? 'warning' : 'danger'}
+            onClick={() => document.getElementById('payment-connections')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
           />
           <KPICard
             label="Pending Setup"
             value={String(pendingCount)}
             icon={AlertCircle}
             color={pendingCount > 0 ? 'warning' : 'default'}
+            onClick={() => document.getElementById('payment-connections')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
           />
           <KPICard
             label="Payout Schedule"
             value={payoutInterval}
             icon={CheckCircle2}
             color="default"
+            href="/owner/billing#transaction-history"
           />
         </div>
 

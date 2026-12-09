@@ -302,12 +302,12 @@ export function CoachesContent({ coaches: rawCoaches }: Props) {
       <div style={{ padding: 24 }}>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 16, marginBottom: 24 }}>
           <KPICard label="Staff Size"      value={coaches.length}    icon={UserCog} />
-          <KPICard label="Avg Utilization" value={coaches.length ? `${avgUtil}%` : '—'} icon={Activity} color="success" />
-          <KPICard label="Total Students"  value={totalStudents}     icon={UserCog}  color="gold" />
+          <KPICard label="Avg Utilization" value={coaches.length ? `${avgUtil}%` : '—'} icon={Activity} color="success" href="/owner/coach-hours" />
+          <KPICard label="Total Students"  value={totalStudents}     icon={UserCog}  color="gold" href="/owner/members?filter=active" />
           {coaches.length > 0 && (() => {
             const withStudents = coaches.filter(c => c.students > 0);
             const avgRet = withStudents.length > 0 ? Math.round(withStudents.reduce((s, c) => s + c.retention, 0) / withStudents.length) : 0;
-            return <KPICard label="Avg Retention (90d)" value={withStudents.length ? `${avgRet}%` : '—'} icon={TrendingUp} color={avgRet >= 80 ? 'success' : avgRet >= 60 ? 'warning' : 'danger'} />;
+            return <KPICard label="Avg Retention (90d)" value={withStudents.length ? `${avgRet}%` : '—'} icon={TrendingUp} color={avgRet >= 80 ? 'success' : avgRet >= 60 ? 'warning' : 'danger'} href="/owner/retention" />;
           })()}
         </div>
 

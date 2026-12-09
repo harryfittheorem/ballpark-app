@@ -119,8 +119,8 @@ export function RetentionContent({ data, ltvData, networkData, pauseAnalytics }:
       {tab === 'pause' && (
         <div style={{ padding: 'clamp(14px, 3vw, 30px)' }}>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 16, marginBottom: 28 }}>
-            <KPICard label="Currently Paused" value={pauseAnalytics ? String(pauseAnalytics.kpis.currentlyPaused) : '—'} icon={Pause} color="default" />
-            <KPICard label="Pause → Cancel Rate" value={pauseAnalytics?.kpis.pauseToCancelRate != null ? `${pauseAnalytics.kpis.pauseToCancelRate}%` : '—'} icon={TrendingUp} color="warning" />
+            <KPICard label="Currently Paused" value={pauseAnalytics ? String(pauseAnalytics.kpis.currentlyPaused) : '—'} icon={Pause} color="default" href="/owner/members?filter=paused" />
+            <KPICard label="Pause → Cancel Rate" value={pauseAnalytics?.kpis.pauseToCancelRate != null ? `${pauseAnalytics.kpis.pauseToCancelRate}%` : '—'} icon={TrendingUp} color="warning" href="/owner/cancellations" />
             <KPICard label="Reactivation Rate" value={pauseAnalytics?.kpis.reactivationRate != null ? `${pauseAnalytics.kpis.reactivationRate}%` : '—'} icon={TrendingUp} color="success" />
             <KPICard label="Avg Pause Duration" value={pauseAnalytics?.kpis.avgPauseDurationDays != null ? `${pauseAnalytics.kpis.avgPauseDurationDays} days` : '—'} icon={Pause} color="default" />
           </div>

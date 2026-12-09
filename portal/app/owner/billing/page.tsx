@@ -4,6 +4,8 @@ import { fetchLocationMrr } from '@/lib/stripe/mrrUtils';
 import { BillingContent } from './BillingContent';
 import { requireOwnerContext } from '@/lib/ownerAccess';
 
+export const dynamic = 'force-dynamic';
+
 export default async function BillingPage() {
   const { tenantId } = await requireOwnerContext();
   const supabase = createServiceClient();

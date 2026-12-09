@@ -768,7 +768,7 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
               />
               <div className="mkt-kpis">
                 <KPICard label="Ad spend" value={formatMinor(summary.spend_minor, currency)} icon={DollarSign} color="gold" {...kpiDeltaProps(comparison?.deltas.spend ?? null)} />
-                <KPICard label="Meta leads" value={formatCount(summary.leads)} icon={Users} {...kpiDeltaProps(comparison?.deltas.leads ?? null)} deltaLabel={kpiDeltaProps(comparison?.deltas.leads ?? null).delta === undefined ? 'Typed lead actions only' : 'vs previous period'} />
+                <KPICard label="Meta leads" value={formatCount(summary.leads)} icon={Users} href="/owner/crm" {...kpiDeltaProps(comparison?.deltas.leads ?? null)} deltaLabel={kpiDeltaProps(comparison?.deltas.leads ?? null).delta === undefined ? 'Typed lead actions only' : 'vs previous period'} />
                 <KPICard label="Meta CPL" value={formatCpl(summary.spend_minor, summary.leads, currency)} icon={TrendingUp} deltaInvert {...kpiDeltaProps(comparison?.deltas.cpl ?? null)} />
                 <KPICard label="Link CTR" value={formatPercent(summary.link_ctr)} icon={MousePointerClick} {...kpiDeltaProps(comparison?.deltas.ctr ?? null)} />
               </div>

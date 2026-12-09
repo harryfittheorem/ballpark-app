@@ -256,19 +256,22 @@ export function TodayDashboardContent({ data, tenantName, notifications = [] }: 
             deltaLabel={stats.sessionsToday > 0 ? `${completedCount} done · ${upcomingCount} ahead` : 'none scheduled'}
             icon={Calendar}
             color="gold"
+            href="/owner/calendar"
           />
           <KPICard
-            label="Revenue Today"
-            value={stats.revenueToday > 0 ? `$${stats.revenueToday.toLocaleString()}` : '$0'}
-            deltaLabel="Scheduled value of confirmed and completed sessions, not collected payments"
+            label="Collected Today"
+            value={stats.collectedToday > 0 ? `$${stats.collectedToday.toLocaleString()}` : '$0'}
+            deltaLabel={stats.collectedTodayCount > 0 ? `${stats.collectedTodayCount} paid payment${stats.collectedTodayCount !== 1 ? 's' : ''} today` : 'No payments collected yet today'}
             icon={DollarSign}
-            color={stats.revenueToday > 0 ? 'success' : 'default'}
+            color={stats.collectedToday > 0 ? 'success' : 'default'}
+            href="/owner/billing?range=today#transaction-history"
           />
           <KPICard
             label="Active Members"
             value={stats.activeMembers}
             deltaLabel="Distinct families with an active membership"
             icon={Users}
+            href="/owner/members?filter=active"
           />
         </div>
 

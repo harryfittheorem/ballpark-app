@@ -142,10 +142,10 @@ export function MissingInActionContent({ groups: rawGroups }: Props) {
 
       <div style={{ padding: 24 }}>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 16, marginBottom: 24 }}>
-          <KPICard label="Missing 7+ Days"  value={groups.sevenDay.length}    icon={Clock}         color="warning" />
-          <KPICard label="Missing 14+ Days" value={groups.fourteenDay.length}  icon={AlertCircle}   color="warning" />
-          <KPICard label="Missing 30+ Days" value={groups.thirtyDay.length}    icon={AlertTriangle} color="danger" />
-          <KPICard label="Revenue at Risk"  value={`$${totalRevenueAtRisk.toLocaleString()}`} deltaLabel="monthly" icon={DollarSign} color="danger" />
+          <KPICard label="Missing 7+ Days"  value={groups.sevenDay.length}    icon={Clock}         color="warning" active={tab === '7'}  onClick={() => setTab('7')} />
+          <KPICard label="Missing 14+ Days" value={groups.fourteenDay.length}  icon={AlertCircle}   color="warning" active={tab === '14'} onClick={() => setTab('14')} />
+          <KPICard label="Missing 30+ Days" value={groups.thirtyDay.length}    icon={AlertTriangle} color="danger"  active={tab === '30'} onClick={() => setTab('30')} />
+          <KPICard label="Revenue at Risk"  value={`$${totalRevenueAtRisk.toLocaleString()}`} deltaLabel="monthly" icon={DollarSign} color="danger" href="/owner/at-risk" />
         </div>
 
         <div style={{ padding: 14, background: brand.infoBg, borderRadius: 10, marginBottom: 20, display: 'flex', gap: 12, alignItems: 'center' }}>

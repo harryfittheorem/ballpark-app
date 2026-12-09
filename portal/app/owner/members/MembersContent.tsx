@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { brand, fonts } from '@/lib/ownerBrandTokens';
 import { OButton, PageHeader, OTable, Chip, FlashToast, OOverlay } from '@/components/owner/ui';
 import type { TableColumn } from '@/components/owner/ui';
@@ -225,10 +225,31 @@ const labelStyle: React.CSSProperties = {
 
 // ── Component ──────────────────────────────────────────────────────────────
 
+type MemberFilter = 'all' | 'active' | 'paused' | 'pending-cancel' | 'at-risk' | 'new-mtd' | 'card-expiring' | 'rec' | 'travel';
+const VALID_MEMBER_FILTERS = new Set<MemberFilter>(['all', 'active', 'paused', 'pending-cancel', 'at-risk', 'new-mtd', 'card-expiring', 'rec', 'travel']);
+
+function isJoinedMtd(joinedDate: string): boolean {
+  if (!joinedDate) return false;
+  const parsed = new Date(joinedDate);
+  if (Number.isNaN(parsed.getTime())) return false;
+  const now = new Date();
+  return parsed.getFullYear() === now.getFullYear() && parsed.getMonth() === now.getMonth();
+}
+
 export function MembersContent({ members }: Props) {
   const router  = useRouter();
+  const searchParams = useSearchParams();
   const source = members;
-  const [filter, setFilter] = useState<'all' | 'active' | 'paused' | 'pending-cancel' | 'at-risk' | 'card-expiring' | 'rec' | 'travel'>('all');
+  const urlFilter = searchParams.get('filter') as MemberFilter | null;
+  const initialFilter: MemberFilter = urlFilter && VALID_MEMBER_FILTERS.has(urlFilter) ? urlFilter : 'all';
+  const [filter, setFilter] = useState<MemberFilter>(initialFilter);
+
+  useEffect(() => {
+    const param = searchParams.get('filter') as MemberFilter | null;
+    if (param && VALID_MEMBER_FILTERS.has(param)) {
+      setFilter(param);
+    }
+  }, [searchParams]);
   const [showAddModal, setShowAddModal] = useState(false);
   const [toast, setToast]   = useState<string | null>(null);
   const [form, setForm]     = useState({
@@ -245,6 +266,7 @@ export function MembersContent({ members }: Props) {
     if (filter === 'paused')         return m.status === 'paused';
     if (filter === 'pending-cancel') return !!(m as OwnerMember).cancelRequestedAt && m.status !== 'cancelled';
     if (filter === 'at-risk')        return m.churnRisk === 'high' || m.churnRisk === 'medium';
+    if (filter === 'new-mtd')        return isJoinedMtd(m.joinedDate);
     if (filter === 'rec')           return (m as OwnerMember).competitionLevel === 'Rec' || (m as OwnerMember).competitionLevel === 'Both';
     if (filter === 'travel')        return (m as OwnerMember).competitionLevel === 'Travel' || (m as OwnerMember).competitionLevel === 'Both';
     if (filter === 'card-expiring') {
@@ -272,6 +294,7 @@ export function MembersContent({ members }: Props) {
     { id: 'paused',          label: 'Paused',             count: pausedCount },
     { id: 'pending-cancel',  label: 'Pending Cancel',     count: pendingCancelCount },
     { id: 'at-risk',         label: 'At Risk',            count: source.filter(m => m.churnRisk === 'high' || m.churnRisk === 'medium').length },
+    { id: 'new-mtd',         label: 'New MTD',            count: source.filter(m => isJoinedMtd(m.joinedDate)).length },
     { id: 'card-expiring',   label: 'Card Expiring Soon', count: cardExpiringSoonCount },
     { id: 'rec',             label: 'Rec',                count: source.filter(m => (m as OwnerMember).competitionLevel === 'Rec' || (m as OwnerMember).competitionLevel === 'Both').length },
     { id: 'travel',          label: 'Travel',             count: source.filter(m => (m as OwnerMember).competitionLevel === 'Travel' || (m as OwnerMember).competitionLevel === 'Both').length },

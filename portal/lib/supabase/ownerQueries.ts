@@ -1031,6 +1031,7 @@ export type RecentTransaction = {
   kidId?: string | null;
   membershipId?: string | null;
   date: string;
+  createdAt?: string;
   member: string;
   package: string;
   amount: number;
@@ -1098,6 +1099,7 @@ export async function getBillingData(supabase: SupabaseClient, tenantId: string)
       membershipId: mem?.tenant_id === tenantId ? mem.id : null,
       kidId: kidsObj && mem?.tenant_id === tenantId ? mem.kid_id : null,
       date: `${months[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`,
+      createdAt: e.created_at,
       member: memberName,
       package: mem?.plan_name ?? '—',
       amount: e.amount_cents / 100,
@@ -2270,6 +2272,8 @@ export type UpcomingBooking = TodayBooking & {
 export type TodayStats = {
   sessionsToday: number;
   revenueToday: number;
+  collectedToday: number;
+  collectedTodayCount: number;
   activeMembers: number;
   coachesToday: number;
 };
@@ -2298,7 +2302,7 @@ export async function getTodayAtAGlanceData(
     coaches(first_name, last_name)
   `;
 
-  const [bookingsTodayRes, upcomingRes, membershipsRes, activeMembershipsRes, recentMeasurementsRes] = await Promise.all([
+  const [bookingsTodayRes, upcomingRes, membershipsRes, activeMembershipsRes, recentMeasurementsRes, paidTodayRes] = await Promise.all([
     supabase
       .from('bookings')
       .select(BOOKING_SELECT)
@@ -2332,6 +2336,14 @@ export async function getTodayAtAGlanceData(
       .select('kid_id, recorded_on')
       .eq('tenant_id', tenantId)
       .order('recorded_on', { ascending: false }),
+
+    supabase
+      .from('payment_events')
+      .select('amount_cents')
+      .eq('tenant_id', tenantId)
+      .eq('status', 'paid')
+      .gte('created_at', todayStart.toISOString())
+      .lte('created_at', todayEnd.toISOString()),
   ]);
 
   if ([bookingsTodayRes, upcomingRes, membershipsRes].some(r => r.error)) {
@@ -2436,10 +2448,16 @@ export async function getTodayAtAGlanceData(
     if (daysUntil <= 7) anniversaryCount++;
   }
 
+  const paidTodayRows = (paidTodayRes.data ?? []) as Array<{ amount_cents: number | null }>;
+  const collectedToday = paidTodayRows.reduce((s, e) => s + (e.amount_cents ?? 0), 0) / 100;
+  const collectedTodayCount = paidTodayRows.length;
+
   return {
     stats: {
       sessionsToday: todayBookings.length,
       revenueToday,
+      collectedToday,
+      collectedTodayCount,
       activeMembers,
       coachesToday,
     },

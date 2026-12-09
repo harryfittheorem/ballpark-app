@@ -128,9 +128,16 @@ export function ExpiringPacksContent({ packs: raw }: Props) {
   const expiringSoon    = raw.filter(p => !p.isExpired);
   const recentlyExpired = raw.filter(p => p.isExpired);
 
+  const [bucket, setBucket] = useState<'all' | 'critical' | 'soon' | 'upcoming'>('all');
   const critical = expiringSoon.filter(p => p.daysUntilExpiry <= 7).length;
   const soon     = expiringSoon.filter(p => p.daysUntilExpiry > 7 && p.daysUntilExpiry <= 30).length;
   const upcoming = expiringSoon.filter(p => p.daysUntilExpiry > 30).length;
+  const filteredExpiringSoon = expiringSoon.filter(p => {
+    if (bucket === 'critical') return p.daysUntilExpiry <= 7;
+    if (bucket === 'soon') return p.daysUntilExpiry > 7 && p.daysUntilExpiry <= 30;
+    if (bucket === 'upcoming') return p.daysUntilExpiry > 30;
+    return true;
+  });
 
   async function sendReminder(pack: ExpiringPack) {
     setLoadingIds(prev => new Set(prev).add(pack.id));
@@ -198,21 +205,21 @@ export function ExpiringPacksContent({ packs: raw }: Props) {
           {' '}<em>Compare with <strong style={{ color: brand.text }}>Low Balance Packs</strong>, which are filtered by sessions remaining (≤ 2 sessions left), not by expiry date.</em>
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 16, marginBottom: 24 }}>
-          <KPICard label="Critical (0–7 days)"   value={critical} icon={AlertTriangle} color={critical > 0 ? 'danger' : 'default'} />
-          <KPICard label="Soon (8–30 days)"       value={soon}     icon={Clock}         color={soon > 0 ? 'warning' : 'default'} />
-          <KPICard label="Upcoming (31–60 days)"  value={upcoming} icon={Clock}         color={upcoming > 0 ? 'success' : 'default'} />
+          <KPICard label="Critical (0–7 days)"   value={critical} icon={AlertTriangle} color={critical > 0 ? 'danger' : 'default'} active={bucket === 'critical'} onClick={() => setBucket(b => b === 'critical' ? 'all' : 'critical')} />
+          <KPICard label="Soon (8–30 days)"       value={soon}     icon={Clock}         color={soon > 0 ? 'warning' : 'default'} active={bucket === 'soon'} onClick={() => setBucket(b => b === 'soon' ? 'all' : 'soon')} />
+          <KPICard label="Upcoming (31–60 days)"  value={upcoming} icon={Clock}         color={upcoming > 0 ? 'success' : 'default'} active={bucket === 'upcoming'} onClick={() => setBucket(b => b === 'upcoming' ? 'all' : 'upcoming')} />
         </div>
 
         {expiringSoon.length > 0 ? (
           <>
             <SectionHeader
               title="Expiring Soon"
-              subtitle="Packs expiring in the next 60 days — sorted by expiry date"
+              subtitle={bucket === 'all' ? 'Packs expiring in the next 60 days — sorted by expiry date' : `Filtered: ${bucket === 'critical' ? 'Critical (0–7 days)' : bucket === 'soon' ? 'Soon (8–30 days)' : 'Upcoming (31–60 days)'} · click card again to show all`}
             />
             <div style={{ marginBottom: 32 }}>
               <OTable
                 columns={upcomingColumns as TableColumn<Record<string, unknown>>[]}
-                rows={expiringSoon as unknown as Record<string, unknown>[]}
+                rows={filteredExpiringSoon as unknown as Record<string, unknown>[]}
               />
             </div>
           </>

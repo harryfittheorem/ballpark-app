@@ -66,6 +66,13 @@
   transition: border-color var(--gx-base) var(--gx-ease), transform var(--gx-base) var(--gx-ease);
 }
 .gx-kpi:hover { border-color: var(--gx-edge); transform: translateY(-1px); }
+.gx-kpi--interactive { cursor: pointer; transition: border-color var(--gx-base) var(--gx-ease), transform var(--gx-base) var(--gx-ease), box-shadow var(--gx-base) var(--gx-ease); }
+.gx-kpi--interactive:hover { border-color: rgb(var(--ui-gold-deep-rgb) / 0.55); transform: translateY(-2px); }
+.gx-kpi--interactive:focus-visible { outline: 2px solid var(--gx-gold); outline-offset: 3px; }
+.gx-kpi--interactive.is-active { border-color: var(--gx-gold); box-shadow: 0 0 0 1px rgb(var(--ui-gold-rgb) / 0.35), 0 12px 30px -18px rgb(var(--ui-gold-deep-rgb) / 0.55); }
+.gx-kpi-icons { display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0; }
+.gx-kpi-cue { opacity: 0.55; transition: opacity var(--gx-base) var(--gx-ease), transform var(--gx-base) var(--gx-ease); }
+.gx-kpi--interactive:hover .gx-kpi-cue, .gx-kpi--interactive:focus-visible .gx-kpi-cue { opacity: 1; transform: translate(1px, -1px); }
 .gx-kpi--gold { background: linear-gradient(120deg, rgb(var(--ui-gold-deep-rgb) / 0.26), rgb(var(--ui-gold-deep-rgb) / 0.03)), var(--gx-surface); border-color: rgb(var(--ui-gold-deep-rgb) / 0.45); }
 .gx-kpi-label { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 11px; color: var(--gx-muted); letter-spacing: 0.3px; }
 .gx-kpi-label svg { color: var(--gx-gold-deep); flex-shrink: 0; }
@@ -192,6 +199,12 @@
 /* Today at a glance + lifecycle */
 .gx-glance-row { display: flex; align-items: center; gap: 12px; padding: 11px 0; border-bottom: 1px solid var(--gx-line); }
 .gx-glance-row:last-child { border-bottom: 0; }
+.gx-glance-row--interactive { text-decoration: none; color: inherit; cursor: pointer; border-radius: var(--gx-radius-sm); padding: 11px 10px; margin: 0 -10px; transition: background var(--gx-base) var(--gx-ease), transform var(--gx-base) var(--gx-ease); }
+.gx-glance-row--interactive:hover { background: rgb(var(--ui-gold-rgb) / 0.06); transform: translateX(2px); }
+.gx-glance-row--interactive:focus-visible { outline: 2px solid var(--gx-gold); outline-offset: 2px; }
+.gx-fin-card--interactive { cursor: pointer; transition: border-color var(--gx-base) var(--gx-ease), transform var(--gx-base) var(--gx-ease); }
+.gx-fin-card--interactive:hover { border-color: rgb(var(--ui-gold-deep-rgb) / 0.55); transform: translateY(-2px); }
+.gx-fin-card--interactive:focus-visible { outline: 2px solid var(--gx-gold); outline-offset: 3px; }
 .gx-glance-row > div { flex: 1; min-width: 0; }
 .gx-glance-row small { display: block; font-size: 11px; color: var(--gx-muted); }
 .gx-glance-row strong { font-family: var(--font-display, 'Oswald', sans-serif); font-size: 20px; font-weight: 400; color: var(--gx-text); }

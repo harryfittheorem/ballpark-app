@@ -48,9 +48,9 @@ export function FailedPaymentsContent({ payments: rawPayments }: Props) {
 
       <div style={{ padding: 24 }}>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 16, marginBottom: 24 }}>
-          <KPICard label="Revenue at Risk"     value={`$${totalAtRisk.toLocaleString()}`} icon={AlertCircle}  color="danger" />
-          <KPICard label="Accounts Affected"   value={payments.length}                    icon={Users}        color="warning" />
-          <KPICard label="Membership Paused"   value={pausedCount}                        icon={PauseCircle}  color="danger" />
+          <KPICard label="Revenue at Risk"     value={`$${totalAtRisk.toLocaleString()}`} icon={AlertCircle}  color="danger"  href="/owner/billing#transaction-history" />
+          <KPICard label="Accounts Affected"   value={payments.length}                    icon={Users}        color="warning" href="/owner/members" />
+          <KPICard label="Membership Paused"   value={pausedCount}                        icon={PauseCircle}  color="danger"  href="/owner/members?filter=paused" />
           <KPICard label="Avg Recovery Rate"   value="72%"    deltaLabel="historical"     icon={TrendingUp}   color="success" />
         </div>
 

@@ -241,11 +241,11 @@ export function FranchisorContent({ data }: { data: FranchisorNetworkSummary }) 
       <div style={{ padding: '0 24px 24px' }}>
         {/* Network KPI row */}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 16, marginBottom: 24 }}>
-          <KPICard label="Network MRR" value={networkMrrFormatted} icon={DollarSign} color="gold" />
-          <KPICard label="Total Members" value={data.totalMembers.toLocaleString()} icon={Users} />
-          <KPICard label="New (MTD)" value={`+${data.totalNewMtd}`} icon={UserPlus} color={data.totalNewMtd > 0 ? 'success' : 'default'} />
-          <KPICard label="Collected (MTD)" value={fmtMoney(data.totalCollectedMtd)} icon={TrendingUp} />
-          <KPICard label="Locations" value={String(data.locations.length)} icon={BarChart2} />
+          <KPICard label="Network MRR" value={networkMrrFormatted} icon={DollarSign} color="gold" href="/hq/revenue" />
+          <KPICard label="Total Members" value={data.totalMembers.toLocaleString()} icon={Users} href="/owner/members?filter=active" />
+          <KPICard label="New (MTD)" value={`+${data.totalNewMtd}`} icon={UserPlus} color={data.totalNewMtd > 0 ? 'success' : 'default'} href="/owner/members?filter=new-mtd" />
+          <KPICard label="Collected (MTD)" value={fmtMoney(data.totalCollectedMtd)} icon={TrendingUp} href="/hq/revenue" />
+          <KPICard label="Locations" value={String(data.locations.length)} icon={BarChart2} href="/hq/locations" />
         </div>
 
         {/* Tab strip */}

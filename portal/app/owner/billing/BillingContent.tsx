@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { brand, fonts } from '@/lib/ownerBrandTokens';
 import { KPICard, OButton, PageHeader, SectionHeader, OCard, OTable, DonutChart, Chip, FlashToast } from '@/components/owner/ui';
 import type { TableColumn } from '@/components/owner/ui';
@@ -61,7 +61,28 @@ const txColumns: TableColumn<RecentTransaction & Record<string, unknown>>[] = [
 
 export function BillingContent({ data }: Props) {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const [toast, setToast] = useState<string | null>(null);
+  const [txRange, setTxRange] = useState<'all' | 'today' | 'mtd'>(() => {
+    const r = searchParams.get('range');
+    return r === 'today' || r === 'mtd' ? r : 'all';
+  });
+  const [txStatus, setTxStatus] = useState<'all' | 'paid' | 'failed'>(() => {
+    const s = searchParams.get('status');
+    return s === 'paid' || s === 'failed' ? s : 'all';
+  });
+  const [txMethod, setTxMethod] = useState<'all' | 'EFT'>(() => {
+    return searchParams.get('method')?.toUpperCase() === 'EFT' ? 'EFT' : 'all';
+  });
+
+  useEffect(() => {
+    const r = searchParams.get('range');
+    const s = searchParams.get('status');
+    const m = searchParams.get('method');
+    if (r === 'today' || r === 'mtd') setTxRange(r);
+    if (s === 'paid' || s === 'failed') setTxStatus(s);
+    if (m?.toUpperCase() === 'EFT') setTxMethod('EFT');
+  }, [searchParams]);
 
   useEffect(() => {
     if (toast) { const t = setTimeout(() => setToast(null), 3500); return () => clearTimeout(t); }
@@ -70,11 +91,33 @@ export function BillingContent({ data }: Props) {
   const hasLiveData = data.kpis.mrr > 0 || data.packages.length > 0 || data.recentTransactions.length > 0;
 
   const packages = data.packages;
-  const recentTransactions = data.recentTransactions;
+  const allTransactions = data.recentTransactions;
+  const now = new Date();
+  const recentTransactions = allTransactions.filter(tx => {
+    if (txStatus !== 'all' && tx.status !== txStatus) return false;
+    if (txMethod === 'EFT' && !tx.method.toUpperCase().includes('EFT')) return false;
+    if (txRange !== 'all') {
+      const txDate = new Date(tx.createdAt ?? tx.date);
+      if (Number.isNaN(txDate.getTime())) return false;
+      if (txRange === 'today') {
+        if (
+          txDate.getFullYear() !== now.getFullYear() ||
+          txDate.getMonth() !== now.getMonth() ||
+          txDate.getDate() !== now.getDate()
+        ) return false;
+      } else if (txRange === 'mtd') {
+        if (txDate.getFullYear() !== now.getFullYear() || txDate.getMonth() !== now.getMonth()) return false;
+      }
+    }
+    return true;
+  });
   const [txPageSize, setTxPageSize] = useState<10 | 20 | 50>(10);
   const [txPage, setTxPage] = useState(0);
   const txPageCount = Math.ceil(recentTransactions.length / txPageSize);
   const pagedTransactions = recentTransactions.slice(txPage * txPageSize, (txPage + 1) * txPageSize);
+  const scrollToTransactions = () => {
+    document.getElementById('transaction-history')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
   const paidCount = data.paidCount;
   const failedCount = data.failedCount;
   const kpis = data.kpis;
@@ -132,11 +175,25 @@ export function BillingContent({ data }: Props) {
       <div style={{ padding: 24 }}>
         <BillingSafetyPanel />
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 16, marginBottom: 24 }}>
-          <KPICard label="MRR"                  value={`$${kpis.mrr.toLocaleString()}`}             icon={DollarSign}   color="gold" />
-          <KPICard label="Annual Projection"    value={`$${(kpis.mrr * 12).toLocaleString()}`}       icon={TrendingUp}   color="gold" />
-          <KPICard label="Collected (MTD)"      value={`$${kpis.collectedMtd.toLocaleString()}`}     icon={CheckCircle2} color="success" />
-          <KPICard label="Auto-Pay Rate"        value={`${kpis.autoPayRate}%`}                       icon={Activity}     color="success" />
-          <KPICard label="Past Due"             value={`$${kpis.pastDue.toLocaleString()}`}           icon={AlertCircle}  color="danger" />
+          <KPICard label="MRR"                  value={`$${kpis.mrr.toLocaleString()}`}             icon={DollarSign}   color="gold"    href="/owner/revenue-reports" />
+          <KPICard label="Annual Projection"    value={`$${(kpis.mrr * 12).toLocaleString()}`}       icon={TrendingUp}   color="gold"    href="/owner/revenue-reports" />
+          <KPICard
+            label="Collected (MTD)"
+            value={`$${kpis.collectedMtd.toLocaleString()}`}
+            icon={CheckCircle2}
+            color="success"
+            active={txRange === 'mtd' && txStatus === 'paid'}
+            onClick={() => { setTxRange('mtd'); setTxStatus('paid'); setTxMethod('all'); setTxPage(0); scrollToTransactions(); }}
+          />
+          <KPICard
+            label="Auto-Pay Rate"
+            value={`${kpis.autoPayRate}%`}
+            icon={Activity}
+            color="success"
+            active={txMethod === 'EFT'}
+            onClick={() => { setTxRange('all'); setTxStatus('all'); setTxMethod('EFT'); setTxPage(0); scrollToTransactions(); }}
+          />
+          <KPICard label="Past Due"             value={`$${kpis.pastDue.toLocaleString()}`}           icon={AlertCircle}  color="danger"  href="/owner/failed-payments" />
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20, marginBottom: 20 }}>
@@ -236,9 +293,40 @@ export function BillingContent({ data }: Props) {
           subtitle={data.fetchedAt ? `Refreshed ${formatFetchedAt(data.fetchedAt)}` : undefined}
           action={<OButton variant="ghost" size="sm" onClick={() => router.push('/owner/revenue-reports')}>All transactions →</OButton>}
         />
-        {/* Rows-per-page selector */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
-          <span style={{ fontSize: 11, color: brand.textMuted, fontWeight: 600 }}>Rows per page:</span>
+        {/* Transaction filters & rows-per-page selector */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10, flexWrap: 'wrap' }}>
+          <span style={{ fontSize: 11, color: brand.textMuted, fontWeight: 600 }}>Filter:</span>
+          {([
+            { id: 'all', label: 'All Dates' },
+            { id: 'today', label: 'Today' },
+            { id: 'mtd', label: 'This Month (MTD)' },
+          ] as const).map(opt => (
+            <button key={opt.id} type="button" onClick={() => { setTxRange(opt.id); setTxPage(0); }} style={{
+              padding: '3px 10px', borderRadius: 5, fontSize: 11, fontWeight: 700, cursor: 'pointer',
+              background: txRange === opt.id ? brand.goldDeep : brand.surface,
+              color: txRange === opt.id ? brand.white : brand.text,
+              border: `1px solid ${txRange === opt.id ? brand.goldDeep : brand.border}`,
+            }}>{opt.label}</button>
+          ))}
+          {txStatus !== 'all' && (
+            <button type="button" onClick={() => { setTxStatus('all'); setTxPage(0); }} style={{
+              padding: '3px 10px', borderRadius: 5, fontSize: 11, fontWeight: 700, cursor: 'pointer',
+              background: brand.dark, color: brand.gold, border: `1px solid ${brand.goldDeep}`,
+            }}>Status: {txStatus} ×</button>
+          )}
+          {txMethod !== 'all' && (
+            <button type="button" onClick={() => { setTxMethod('all'); setTxPage(0); }} style={{
+              padding: '3px 10px', borderRadius: 5, fontSize: 11, fontWeight: 700, cursor: 'pointer',
+              background: brand.dark, color: brand.gold, border: `1px solid ${brand.goldDeep}`,
+            }}>Method: {txMethod} ×</button>
+          )}
+          {(txRange !== 'all' || txStatus !== 'all' || txMethod !== 'all') && (
+            <button type="button" onClick={() => { setTxRange('all'); setTxStatus('all'); setTxMethod('all'); setTxPage(0); }} style={{
+              padding: '3px 8px', borderRadius: 5, fontSize: 11, fontWeight: 600, cursor: 'pointer',
+              background: 'transparent', color: brand.textMuted, border: `1px solid ${brand.border}`,
+            }}>Reset</button>
+          )}
+          <span style={{ fontSize: 11, color: brand.textMuted, fontWeight: 600, marginLeft: 8 }}>Rows:</span>
           {([10, 20, 50] as const).map(n => (
             <button key={n} type="button" onClick={() => { setTxPageSize(n); setTxPage(0); }} style={{
               padding: '3px 10px', borderRadius: 5, fontSize: 11, fontWeight: 700, cursor: 'pointer',
@@ -248,7 +336,7 @@ export function BillingContent({ data }: Props) {
             }}>{n}</button>
           ))}
           <span style={{ fontSize: 11, color: brand.textMuted, marginLeft: 'auto' }}>
-            {recentTransactions.length} total
+            {recentTransactions.length} {recentTransactions.length === 1 ? 'transaction' : 'transactions'}
           </span>
         </div>
         <OTable

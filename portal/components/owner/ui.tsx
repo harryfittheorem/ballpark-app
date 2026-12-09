@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef } from 'react';
 import type { ReactNode, CSSProperties } from 'react';
+import { useRouter } from 'next/navigation';
 import { brand, withAlpha } from '@/lib/ownerBrandTokens';
 import {
   ArrowUpRight,
@@ -78,10 +79,14 @@ interface KPICardProps {
   deltaInvert?: boolean;
   icon?: React.ElementType;
   color?: KPIColor;
+  href?: string;
+  onClick?: () => void;
+  active?: boolean;
 }
 
 const metricDescriptions: Record<string, string> = {
   'MRR': 'Monthly recurring revenue. Reporting period: current calendar month as of today. When Stripe is connected, this comes live from active Stripe subscriptions (EFT members only). When not connected, it is calculated from the most recent billing events in the database. Not a bank payout, cash balance, or guarantee of future collections.',
+  'Collected Today': 'Recorded paid payments processed today. Click to inspect today’s transactions in Billing.',
   'Collected (MTD)': 'Recorded collections since the start of the current month. Open transaction history to inspect individual payments.',
   'Auto-Pay Rate': 'Percentage of scheduled EFT (auto-pay) charges that collected successfully this month. Calculated as: successful charges ÷ total attempted charges × 100. A failed charge that is retried counts each attempt separately. Does not include one-time card charges or pack purchases.',
   'Past Due': 'Outstanding failed payments in the existing billing report. Open Failed Payments to review available recovery actions.',
@@ -111,15 +116,42 @@ const metricDescriptions: Record<string, string> = {
   'Frequency': 'Impressions divided by reach for this same window. Unavailable when reach is unavailable.',
 };
 
-export function KPICard({ label, value, unit, delta, deltaLabel, deltaInvert = false, icon: Icon, color = 'default' }: KPICardProps) {
+export function KPICard({ label, value, unit, delta, deltaLabel, deltaInvert = false, icon: Icon, color = 'default', href, onClick, active = false }: KPICardProps) {
+  const router = useRouter();
   const rawPositive = (delta ?? 0) >= 0;
   const isGood = deltaInvert ? !rawPositive : rawPositive;
   const isPositive = rawPositive;
+  const interactive = Boolean(href || onClick);
+
+  const handleActivate = () => {
+    if (onClick) {
+      onClick();
+    } else if (href) {
+      router.push(href);
+    }
+  };
+
   return (
-    <div className={`gx-kpi gx-kpi--${color}`}>
+    <div
+      className={`gx-kpi gx-kpi--${color}${interactive ? ' gx-kpi--interactive' : ''}${active ? ' is-active' : ''}`}
+      role={interactive ? (href ? 'link' : 'button') : undefined}
+      tabIndex={interactive ? 0 : undefined}
+      aria-pressed={!href && onClick ? active : undefined}
+      onClick={interactive ? handleActivate : undefined}
+      onKeyDown={interactive ? (e) => {
+        if (e.target !== e.currentTarget) return;
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          handleActivate();
+        }
+      } : undefined}
+    >
       <div className="gx-kpi-label">
         <span>{label}</span>
-        {Icon && <Icon size={15} strokeWidth={1.8} aria-hidden="true" />}
+        <span className="gx-kpi-icons">
+          {Icon && <Icon size={15} strokeWidth={1.8} aria-hidden="true" />}
+          {interactive && <ArrowUpRight size={13} strokeWidth={2} className="gx-kpi-cue" aria-hidden="true" />}
+        </span>
       </div>
       <div className="gx-kpi-value">
         <span className="gx-number"><CountUp value={value} /></span>
@@ -135,7 +167,11 @@ export function KPICard({ label, value, unit, delta, deltaLabel, deltaInvert = f
       {deltaLabel && delta === undefined && (
         <div className="gx-kpi-foot"><span>{deltaLabel}</span></div>
       )}
-      <details className="portal-kpi-explanation">
+      <details
+        className="portal-kpi-explanation"
+        onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => e.stopPropagation()}
+      >
         <summary aria-label={`About ${label}`} title={`About ${label}`}>About this metric</summary>
         <p>{metricDescriptions[label] ?? `${label} summarizes the records shown in this view. Open the related list to inspect individual records.`}
           {deltaLabel ? ` ${deltaLabel}.` : ''}
