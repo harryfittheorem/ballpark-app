@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MessageCircle, Users, GitBranch, Settings2, Layers3, MoreHorizontal } from "lucide-react";
 import type { CRMCommand, CRMEvent, CRMState, CRMThread, CRMView, CRMSlot } from "@/lib/crm/types";
 import { PREVIEW_LOCATION } from "@/lib/crm/types";
+import { normalizeCRMState } from "@/lib/crm/normalize";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Loader } from "@/components/ui/Loader";
@@ -139,8 +140,8 @@ export default function CRMWorkspace({ preview = false, portal = false, interfac
     if (chosen) query.set("location_id", chosen);
     const url = `/api/crm${query.size ? `?${query.toString()}` : ""}`;
     const cached = !silent ? peekCrmCache<CRMResponse>(url) : null;
-    if (cached?.state && (!chosen || cached.state.location.id === chosen)) {
-      setState(cached.state);
+    if (cached?.state && (!chosen || cached.state.location?.id === chosen)) {
+      setState(normalizeCRMState(cached.state));
       setActorId(cached.actor_id || initialActor);
       setLocations(cached.locations ?? []);
       setLoading(false);
@@ -155,26 +156,27 @@ export default function CRMWorkspace({ preview = false, portal = false, interfac
       if (!parsed.ok || parsed.data.error || !parsed.data.state) {
         throw new Error(parsed.error || parsed.data?.error || `Could not load CRM (HTTP ${response.status}).`);
       }
-      const payload = parsed.data;
-      const loadedLocation = payload.state.location.id;
+      const normalizedState = normalizeCRMState(parsed.data.state);
+      const payload = { ...parsed.data, state: normalizedState };
+      const loadedLocation = normalizedState.location.id;
       if ((chosen && loadedLocation !== chosen) || (payload.location_id && payload.location_id !== loadedLocation)) {
         throw new Error("The CRM response did not match the requested facility. No conversation was selected.");
       }
       writeCrmCache(url, payload);
       activeLocation.current = loadedLocation;
-      setState(payload.state);
+      setState(normalizedState);
       setActorId(payload.actor_id || initialActor);
       setLocations(payload.locations ?? []);
-      setLocationId(payload.location_id ?? payload.state.location.id);
+      setLocationId(payload.location_id ?? normalizedState.location.id);
       const route = new URL(window.location.href).searchParams;
       const exactThread = route.get("thread"), routeLocation = route.get("location_id");
       setSelectedId((current) => exactThread
-        ? ((!routeLocation || routeLocation === loadedLocation) && payload.state.threads.some(thread => thread.id === exactThread) ? exactThread : "")
-        : payload.state.threads.some(thread => thread.id === current) ? current : (payload.state.threads[0]?.id ?? ""));
-      setWorkflowText(payload.state.workflow.wording);
-      setDelay(String(payload.state.workflow.delay_minutes));
-      setAuthority(payload.state.workflow.authority);
-      setWorkflowEnabled(payload.state.workflow.enabled);
+        ? ((!routeLocation || routeLocation === loadedLocation) && normalizedState.threads.some(thread => thread.id === exactThread) ? exactThread : "")
+        : normalizedState.threads.some(thread => thread.id === current) ? current : (normalizedState.threads[0]?.id ?? ""));
+      setWorkflowText(normalizedState.workflow?.wording ?? "");
+      setDelay(String(normalizedState.workflow?.delay_minutes ?? 30));
+      setAuthority(normalizedState.workflow?.authority ?? "draft");
+      setWorkflowEnabled(Boolean(normalizedState.workflow?.enabled));
     } catch (error) {
       if (sequence !== loadSequence.current || chosen !== activeLocation.current) return;
       setState(null);
@@ -253,10 +255,10 @@ export default function CRMWorkspace({ preview = false, portal = false, interfac
       const payload = parsed.data;
       if (!parsed.ok || payload?.error || !payload?.state) {
         if(response.status<500)pendingCommands.current.delete(fingerprint);
-        if (payload?.state) setState(payload.state);
+        if (payload?.state) setState(normalizeCRMState(payload.state));
         throw new Error(parsed.error || payload?.error || `Action failed (HTTP ${response.status}).`);
       }
-      setState(payload.state);
+      setState(normalizeCRMState(payload.state));
       pendingCommands.current.delete(fingerprint);
       setActionError("");
       return true;
@@ -359,16 +361,24 @@ export default function CRMWorkspace({ preview = false, portal = false, interfac
     const ok = await withThread("send", { text: smsDraft.trim() });
     if (ok) editDraft("sms","");
   };
-  const latest = (item: CRMThread) => item.events[item.events.length - 1];
+  const latest = (item: CRMThread) => {
+    const list = item.events ?? [];
+    return list[list.length - 1];
+  };
   const events = thread?.events ?? [];
-  const availableSlots = state?.slots.filter((slot) => slot.available || thread?.offered.includes(slot.id)) ?? [];
-  const priorityThreads = (state?.threads ?? []).filter((item) => (item.callback && item.callback.status !== "complete") || item.hold || !item.owner || item.nurture.status === "blocked");
+  const availableSlots = (state?.slots ?? []).filter((slot) => slot.available || (thread?.offered ?? []).includes(slot.id));
+  const priorityThreads = (state?.threads ?? []).filter((item) => (item.callback && item.callback.status !== "complete") || item.hold || !item.owner || item.nurture?.status === "blocked");
   const dueCallbacks = (state?.threads ?? []).filter((item) => item.callback && item.callback.status !== "complete");
   const bookingThreads = (state?.threads ?? []).filter((item) => item.booking);
-  const upcomingThreads = bookingThreads.filter(item => item.booking?.status === "confirmed" && new Date(item.booking.starts_at).getTime() > Date.now());
-  const day=(value:string|Date)=>new Intl.DateTimeFormat("en-CA",{timeZone:state?.location.timezone||"UTC"}).format(new Date(value));
-  const todayThreads=bookingThreads.filter(t=>t.booking?.status==="confirmed"&&day(t.booking.starts_at)===day(new Date()));
-  const needsReply=(state?.threads||[]).filter(t=>t.hold!=="STOP"&&t.events.filter(e=>e.kind==="parent SMS").at(-1)?.author==="parent");
+  const upcomingThreads = bookingThreads.filter(item => item.booking?.status === "confirmed" && !!item.booking.starts_at && new Date(item.booking.starts_at).getTime() > Date.now());
+  const day = (value?: string | Date | null) => {
+    if (!value) return "";
+    const parsedDate = new Date(value);
+    if (Number.isNaN(parsedDate.getTime())) return "";
+    return new Intl.DateTimeFormat("en-CA", { timeZone: state?.location?.timezone || "UTC" }).format(parsedDate);
+  };
+  const todayThreads = bookingThreads.filter(t => t.booking?.status === "confirmed" && !!t.booking.starts_at && day(t.booking.starts_at) === day(new Date()));
+  const needsReply = (state?.threads ?? []).filter(t => t.hold !== "STOP" && (t.events ?? []).filter(e => e.kind === "parent SMS").at(-1)?.author === "parent");
   const dueNow=dueCallbacks.filter(t=>t.callback?.due&&new Date(t.callback.due).getTime()<=Date.now());
   const inboxThreads=queueFilter==="reply"?filteredThreads.filter(t=>needsReply.includes(t)):queueFilter==="callback"?filteredThreads.filter(t=>dueNow.includes(t)):queueFilter==="today"?filteredThreads.filter(t=>todayThreads.includes(t)):filteredThreads;
   const openQueue=(filter:"reply"|"callback"|"today")=>{setQueueFilter(filter);setSearch("");setView("inbox");setMobileThread(false);};
@@ -488,8 +498,8 @@ export default function CRMWorkspace({ preview = false, portal = false, interfac
           </Card>
           <Card className="crm-section">
             <div className="crm-section-head"><div><span className="crm-eyebrow">Workflow watch</span><h2>Exceptions & status</h2></div><button className="crm-btn quiet" onClick={() => setView("workflows")}>Review</button></div>
-            {state?.threads.filter((item) => item.nurture.reason || item.hold).slice(0, 4).map((item) => <div className="crm-row" key={item.id}><div className="crm-row-main"><strong>{item.parent}</strong><small>{item.hold ? `Hold: ${item.hold}` : item.nurture.reason}</small></div><button className="crm-btn" onClick={() => { setView("inbox"); openThread(item.id); }}>Inspect</button></div>)}
-            {!state?.threads.some((item) => item.nurture.reason || item.hold) && <div className="crm-empty"><strong>No workflow exceptions</strong>Eligibility and holds are read from each conversation.</div>}
+            {(state?.threads ?? []).filter((item) => item.nurture?.reason || item.hold).slice(0, 4).map((item) => <div className="crm-row" key={item.id}><div className="crm-row-main"><strong>{item.parent}</strong><small>{item.hold ? `Hold: ${item.hold}` : item.nurture?.reason}</small></div><button className="crm-btn" onClick={() => { setView("inbox"); openThread(item.id); }}>Inspect</button></div>)}
+            {!(state?.threads ?? []).some((item) => item.nurture?.reason || item.hold) && <div className="crm-empty"><strong>No workflow exceptions</strong>Eligibility and holds are read from each conversation.</div>}
           </Card>
         </div>
       </>}
@@ -512,7 +522,7 @@ export default function CRMWorkspace({ preview = false, portal = false, interfac
             {thread ? <>
               <div className="crm-convo-head"><div style={{ display: "flex", alignItems: "center", gap: 8 }}><button className="crm-mobile-back" onClick={() => setMobileThread(false)} aria-label="Back to conversation queue">‹ Back</button><div><h2>{thread.parent}</h2><span className="crm-thread-meta">{thread.phone} · {thread.athlete}, age {thread.age}</span></div></div><button ref={contextButtonRef} className="crm-btn crm-context-toggle" aria-controls="crm-context" aria-expanded={contextOpen} onClick={()=>setContextOpen(true)}>Context</button><span className="crm-pill">{thread.stage}</span></div>
               <div className="crm-convo-body" aria-live="polite">
-                {events.length ? events.map((event: CRMEvent) => <article key={event.id} className={`crm-event ${event.kind.toLowerCase().includes("out") || event.author.toLowerCase().includes("staff") ? "out" : ""} ${event.kind.toLowerCase().includes("note") ? "crm-event-note" : ""}`}>
+                {events.length ? events.map((event: CRMEvent) => <article key={event.id} className={`crm-event ${(event.kind || "").toLowerCase().includes("out") || (event.author || "").toLowerCase().includes("staff") ? "out" : ""} ${(event.kind || "").toLowerCase().includes("note") ? "crm-event-note" : ""}`}>
                   <div className="crm-bubble">{event.body}</div>
                   <div className="crm-event-info"><span>{event.kind}</span><span>{event.author}</span><span>{event.status}</span><span>{dateTime(event.at, state?.location.timezone)}</span>{event.simulated && <span className="crm-pill alert">Simulated</span>}</div>
                 </article>) : <div className="crm-empty"><strong>Conversation is ready</strong>There are no recorded events in this thread yet.</div>}
@@ -538,10 +548,10 @@ export default function CRMWorkspace({ preview = false, portal = false, interfac
               <div className="crm-context-block"><span className="crm-label">Next action</span><strong>{thread.callback ? thread.callback.reason || "Callback requested" : "No callback open"}</strong><p>{thread.callback ? `Assigned: ${thread.callback.owner} · Due ${dateTime(thread.callback.due, state?.location.timezone)} · ${thread.callback.status}` : "Set a reason and follow-up for staff."}</p>{thread.callback?.question && <p>Last parent question: {thread.callback.question}</p>}<div style={{ display: "flex", gap: 7, marginTop: 8 }}><Input aria-label="Callback reason" placeholder="Reason / question" value={callbackReason} onChange={(e) => setCallbackReason(e.target.value)} /><button className="crm-btn" disabled={busy || !callbackReason.trim()} onClick={() => void withThread("callback", { text: callbackReason })}>Set</button></div></div>
               <div className="crm-context-block"><span className="crm-label">Evaluation</span><strong>{thread.booking ? dateTime(thread.booking.starts_at, state?.location.timezone) : "Not booked"}</strong>{thread.booking && <p>{thread.booking.status}</p>}
                 <div className="crm-actions" style={{ marginTop: 9 }}><button className="crm-btn" disabled={busy} onClick={() => void withThread("find_slots")}>Find openings</button></div>
-                {availableSlots.length > 0 && <div style={{ display: "grid", gap: 7, marginTop: 9 }}>{availableSlots.map((slot) => <div key={slot.id} className="crm-row" style={{ padding: 8, alignItems: "center" }}><div className="crm-row-main"><strong style={{ fontSize: 11 }}>{dateTime(slot.starts_at, state?.location.timezone)}</strong><small>{slot.coach} · {slot.cage}{thread.offered.includes(slot.id) ? " · offered" : ""}</small></div><button className={`crm-btn ${selectedSlot === slot.id ? "gold" : ""}`} style={{ minHeight: 44, padding: "0 9px" }} disabled={busy || !slot.available} onClick={() => void selectSlot(slot)}>{selectedSlot === slot.id ? "Selected" : "Select"}</button></div>)}
+                {availableSlots.length > 0 && <div style={{ display: "grid", gap: 7, marginTop: 9 }}>{availableSlots.map((slot) => <div key={slot.id} className="crm-row" style={{ padding: 8, alignItems: "center" }}><div className="crm-row-main"><strong style={{ fontSize: 11 }}>{dateTime(slot.starts_at, state?.location.timezone)}</strong><small>{slot.coach} · {slot.cage}{(thread.offered ?? []).includes(slot.id) ? " · offered" : ""}</small></div><button className={`crm-btn ${selectedSlot === slot.id ? "gold" : ""}`} style={{ minHeight: 44, padding: "0 9px" }} disabled={busy || !slot.available} onClick={() => void selectSlot(slot)}>{selectedSlot === slot.id ? "Selected" : "Select"}</button></div>)}
                   {selectedSlot && (!thread.booking || thread.booking.status === "cancelled") && <button className="crm-btn gold" disabled={busy || !thread.verified} onClick={() => void withThread("book", { slot_id: selectedSlot })}>Book this evaluation</button>}</div>}
               </div>
-              <div className="crm-context-block"><span className="crm-label">Workflow reason</span><strong>{thread.nurture.status}</strong><p>{thread.nurture.reason || `Version ${thread.nurture.version} · next due ${dateTime(thread.nurture.due, state?.location.timezone)}`}</p><div className="crm-actions" style={{ marginTop: 8 }}><button className="crm-btn" disabled={busy} onClick={() => void withThread("assist")}>Prepare assistance</button><button className="crm-btn" disabled={busy} onClick={() => void withThread("dispatch")}>Dispatch due step</button><button className="crm-btn" disabled={busy} onClick={() => void withThread("reconcile")}>Reconcile</button></div></div>
+              <div className="crm-context-block"><span className="crm-label">Workflow reason</span><strong>{thread.nurture?.status ?? "paused"}</strong><p>{thread.nurture?.reason || `Version ${thread.nurture?.version ?? 1} · next due ${dateTime(thread.nurture?.due, state?.location.timezone)}`}</p><div className="crm-actions" style={{ marginTop: 8 }}><button className="crm-btn" disabled={busy} onClick={() => void withThread("assist")}>Prepare assistance</button><button className="crm-btn" disabled={busy} onClick={() => void withThread("dispatch")}>Dispatch due step</button><button className="crm-btn" disabled={busy} onClick={() => void withThread("reconcile")}>Reconcile</button></div></div>
               <div className="crm-context-block"><span className="crm-label">Call outcome</span><Select aria-label="Call outcome" value={outcome} onChange={(e) => setOutcome(e.target.value as typeof outcome)}><option value="no-answer">No answer</option><option value="completed">Completed</option><option value="busy">Busy</option><option value="failed">Failed</option></Select><button className="crm-btn" style={{ width: "100%", marginTop: 8 }} disabled={busy} onClick={() => void withThread("call_outcome", { outcome })}>Save call outcome</button></div>
               {preview && <div className="crm-context-block"><span className="crm-label">Rehearsal inbound</span><Input aria-label="Simulated incoming parent message" placeholder="Practice incoming text" value={rehearsalText} onChange={(e) => setRehearsalText(e.target.value)} /><button className="crm-btn warn" style={{ width: "100%", marginTop: 8 }} disabled={busy || !rehearsalText.trim()} onClick={() => { void withThread("preview_inbound", { text: rehearsalText }); setRehearsalText(""); }}>Add simulated inbound</button></div>}
             </> : <div className="crm-empty"><strong>Context</strong>Choose a conversation to see its accountable owner, consent, booking and workflow evidence.</div>}
@@ -554,7 +564,7 @@ export default function CRMWorkspace({ preview = false, portal = false, interfac
         <div className="crm-pipeline">{STAGES.map((stage) => {
           const items = (state?.threads ?? []).filter((item) => item.stage === stage);
           return <section className="crm-card crm-stage" key={stage}><div className="crm-stage-title"><h2>{stage}</h2><span className="crm-pill soft">{items.length}</span></div>
-            {items.length ? items.map((item) => <Card key={item.id} className="crm-deal" padding="sm"><strong>{item.athlete}</strong><p>{item.parent} · age {item.age}</p><div className="crm-thread-meta"><span>{item.owner || "Unassigned"}</span><span>{item.booking ? dateTime(item.booking.starts_at, state?.location.timezone) : item.callback ? `Callback · ${item.callback.status}` : item.nurture.status}</span></div><button className="crm-btn" style={{ width: "100%", marginTop: 10 }} onClick={() => { setView("inbox"); openThread(item.id); }}>Open conversation</button></Card>) : <div className="crm-empty">No conversations in this stage.</div>}
+            {items.length ? items.map((item) => <Card key={item.id} className="crm-deal" padding="sm"><strong>{item.athlete}</strong><p>{item.parent} · age {item.age}</p><div className="crm-thread-meta"><span>{item.owner || "Unassigned"}</span><span>{item.booking ? dateTime(item.booking.starts_at, state?.location.timezone) : item.callback ? `Callback · ${item.callback.status}` : (item.nurture?.status ?? "paused")}</span></div><button className="crm-btn" style={{ width: "100%", marginTop: 10 }} onClick={() => { setView("inbox"); openThread(item.id); }}>Open conversation</button></Card>) : <div className="crm-empty">No conversations in this stage.</div>}
           </section>;
         })}</div>
       </>}
@@ -574,7 +584,7 @@ export default function CRMWorkspace({ preview = false, portal = false, interfac
               const reasons = [!item.consent && "No recorded consent", !item.verified && "Guardian unresolved", item.hold && `On hold: ${item.hold}`, item.booking && "Evaluation booked", state.location.connection === "missing" && "Location connection unavailable"].filter(Boolean);
               return <div className="crm-history-item" key={item.id}><span>{item.parent} · {item.athlete}</span><span>{reasons.length ? reasons.join(" · ") : "Eligible for staff review"}</span></div>;
             })}</div>}
-            {state?.workflow.history?.length ? <div className="crm-history"><span className="crm-label">Version history</span>{state.workflow.history.map((item, index) => <div className="crm-history-item" key={`${item.version}-${item.at}-${index}`}><span>v{item.version} · {item.actor} · {item.reason}</span><span>{dateTime(item.at, state.location.timezone)}</span></div>)}</div> : null}
+            {state?.workflow?.history?.length ? <div className="crm-history"><span className="crm-label">Version history</span>{state.workflow.history.map((item, index) => <div className="crm-history-item" key={`${item.version}-${item.at}-${index}`}><span>v{item.version} · {item.actor} · {item.reason}</span><span>{dateTime(item.at, state.location.timezone)}</span></div>)}</div> : null}
           </Card>
           <Card className="crm-workflow-body">
             <div className="crm-section-head"><div><span className="crm-eyebrow">Working copy</span><h2 style={{ margin: "4px 0 0", font: "500 24px var(--font-display),Oswald,sans-serif" }}>Wording & authority</h2></div></div>
@@ -594,7 +604,7 @@ export default function CRMWorkspace({ preview = false, portal = false, interfac
           </Card>
           <Card className="crm-workflow-body" style={{ gridColumn: "1 / -1" }}>
             <div className="crm-section-head"><div><span className="crm-eyebrow">Why did it run or skip?</span><h2 style={{ margin: "4px 0 0", font: "500 24px var(--font-display),Oswald,sans-serif" }}>Journey status by conversation</h2></div></div>
-            {state?.threads.length ? <div className="crm-list">{state.threads.map((item) => <div key={item.id} className="crm-row"><div className="crm-row-main"><strong>{item.parent} · {item.athlete}</strong><small>{item.nurture.reason || `Status: ${item.nurture.status} · next check ${dateTime(item.nurture.due, state.location.timezone)}`}</small></div><span className={`crm-pill ${item.nurture.status === "blocked" ? "alert" : "soft"}`}>{item.nurture.status}</span></div>)}</div> : <div className="crm-empty"><strong>No journey records</strong>Workflow runs will appear when persisted by the CRM.</div>}
+            {state?.threads?.length ? <div className="crm-list">{state.threads.map((item) => <div key={item.id} className="crm-row"><div className="crm-row-main"><strong>{item.parent} · {item.athlete}</strong><small>{item.nurture?.reason || `Status: ${item.nurture?.status ?? "paused"} · next check ${dateTime(item.nurture?.due, state.location.timezone)}`}</small></div><span className={`crm-pill ${item.nurture?.status === "blocked" ? "alert" : "soft"}`}>{item.nurture?.status ?? "paused"}</span></div>)}</div> : <div className="crm-empty"><strong>No journey records</strong>Workflow runs will appear when persisted by the CRM.</div>}
           </Card>
         </div>
       </div>}

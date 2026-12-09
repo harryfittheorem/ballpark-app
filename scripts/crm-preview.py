@@ -217,6 +217,8 @@ def start():
         sql((ROOT/'supabase/migrations/20261214000000_crm_lead_forms.sql').read_text())
     if sql("SELECT to_regclass('public.crm_meta_page_connections') IS NOT NULL;").strip() == 'f':
         sql((ROOT/'supabase/migrations/20261215000000_crm_facebook_lead_ads.sql').read_text())
+    if sql("SELECT to_regprocedure('public.crm_normalize_thread_data(jsonb)') IS NOT NULL;").strip() == 'f':
+        sql((ROOT/'supabase/migrations/20261216000000_crm_thread_defaults_and_snapshot_hardening.sql').read_text())
     print('Private CRM PostgreSQL ready. Simulation is the default; real staff-only transport requires an approved UI binding. Portal: /crm-staging/login')
 
 if __name__ == '__main__':

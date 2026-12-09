@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ArrowUpRight, CalendarDays, CheckCheck, ChevronDown, Clock3, Copy, Mail, MessageCircle, MoreHorizontal, Plus, RefreshCw, Search, Send, ShieldCheck, Star, Tag, UserRound, X } from "lucide-react";
 import type { CRMCommand, CRMState, CRMThread } from "@/lib/crm/types";
+import { normalizeCRMThread } from "../../lib/crm/normalize";
 import type { SuiteSnapshot } from "@/lib/crm/suite-types";
 import type { LeadCalendar } from "@/lib/crm/calendar-types";
 import type { ReviewsStatus } from "@/lib/crm/reviews-types";
@@ -28,9 +29,18 @@ type Props = {
   onRefresh: () => Promise<void>; onSettings: (tab?: "channels" | "email" | "test") => void; onTools: () => void; onContacts: () => void; onCalendars?: () => void; onReviews?: () => void;
   onOpenContact: (contactId: string) => void;
 };
-const label = (t: CRMThread) => /^(Guardian verification required|Unverified parent)$/i.test(t.parent) ? "New contact" : t.parent;
-const time = (v: string, zone: string) => new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: zone }).format(new Date(v));
-const initials = (v: string) => v.split(" ").map(s => s[0]).slice(0, 2).join("");
+const label = (t: CRMThread) => {
+  const raw = (t.parent || (t as CRMThread & { adult?: string }).adult || "").trim();
+  if (!raw) return "New contact";
+  return /^(Guardian verification required|Unverified parent)$/i.test(raw) ? "New contact" : raw;
+};
+const time = (v: string, zone: string) => {
+  if (!v) return "";
+  const d = new Date(v);
+  if (Number.isNaN(d.getTime())) return v;
+  return new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: zone || "UTC" }).format(d);
+};
+const initials = (v: string) => (v || "").trim().split(/\s+/).filter(Boolean).map(s => s[0]).slice(0, 2).join("") || "?";
 const statusLabel = (status: string, message: Message | null) => {
   if (status === "queued") return message?.scheduled_at ? "Scheduled" : "Sending";
   if (status === "held") return "Needs attention";
@@ -44,7 +54,8 @@ const statusLabel = (status: string, message: Message | null) => {
 export default function CRMInboxExperience(props: Props) {
   const { state, actorId, selectedId, preview, busy, onCommand, onRefresh } = props;
   const location = state.location;
-  const thread = state.threads.find(t => t.id === selectedId);
+  const threads = useMemo(() => (state.threads ?? []).map(normalizeCRMThread), [state.threads]);
+  const thread = threads.find(t => t.id === selectedId);
   const [mode, setMode] = useState<"sms" | "email" | "note">("sms");
   const [mobile, setMobile] = useState<"list" | "thread" | "contact">("list");
   const [search, setSearch] = useState("");
@@ -95,10 +106,13 @@ export default function CRMInboxExperience(props: Props) {
   const query = `location_id=${encodeURIComponent(location.id)}${preview ? "&preview=1" : ""}`;
   const reviewsEndpoint = `/api/crm/reviews?${query}`;
   const isReviewsFilter = filter === "Google Reviews";
-  const latest = (t: CRMThread) => [...t.events].reverse().find(e => !/^(Provider status|Message status)$/i.test((e.body || "").trim())) || t.events[t.events.length - 1];
-  const needsReply = (t: CRMThread) => [...t.events].reverse().find(e => e.kind.toLowerCase().includes("sms"))?.author === "parent";
+  const latest = (t: CRMThread) => {
+    const evs = t.events ?? [];
+    return [...evs].reverse().find(e => !/^(Provider status|Message status)$/i.test((e.body || "").trim())) || evs[evs.length - 1];
+  };
+  const needsReply = (t: CRMThread) => [...(t.events ?? [])].reverse().find(e => (e.kind || "").toLowerCase().includes("sms"))?.author === "parent";
   const needsAttention = (t: CRMThread) => t.hold === "STOP" || messages.some(m => m.thread_id === t.id && ["failed", "undelivered"].includes(m.status));
-  const visible = state.threads.filter(t => `${label(t)} ${t.phone} ${t.athlete}`.toLowerCase().includes(search.toLowerCase()) &&
+  const visible = threads.filter(t => `${label(t)} ${t.phone} ${t.athlete}`.toLowerCase().includes(search.toLowerCase()) &&
     (filter === "All" || (filter === "Needs reply" ? needsReply(t) : needsAttention(t))));
   const visibleReviews = useMemo(() => {
     const list = reviewsData?.page?.reviews || [];
@@ -426,10 +440,10 @@ export default function CRMInboxExperience(props: Props) {
   const timeline = useMemo(() => {
     if (!thread) return [];
     const out = messages.filter(m => m.thread_id === thread.id);
-    const events = thread.events.filter(e => !(e.author === "staff" && e.kind.toLowerCase().includes("sms") && out.some(m => m.body === e.body)));
+    const events = (thread.events ?? []).filter(e => !(e.author === "staff" && (e.kind || "").toLowerCase().includes("sms") && out.some(m => m.body === e.body)));
     return [
       ...events.map(e => ({ id: e.id, body: e.body, at: e.at, outgoing: e.author === "staff", note: e.kind === "private note", status: e.author === "staff" && e.status === "queued" ? "unconfirmed" : e.status, author: e.author, simulated: e.simulated, message: null as Message | null,
-        channel:e.kind.toLowerCase().includes("email")?"email":e.kind.toLowerCase().includes("sms")?"sms":null,
+        channel:(e.kind || "").toLowerCase().includes("email")?"email":(e.kind || "").toLowerCase().includes("sms")?"sms":null,
         attemptId:(e as typeof e & {attempt_id?:string}).attempt_id })),
       ...out.map(m => ({ id: m.id, body: m.body, at: m.created_at, outgoing: true, note: false, status: m.status, author: "staff", simulated: location.simulated, message: m,channel:"sms",attemptId:undefined })),
     ].sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());
@@ -472,7 +486,7 @@ export default function CRMInboxExperience(props: Props) {
     finally { setPending(false); }
   }
   const disabled = busy || pending;
-  const channelReady = ["connected", "rehearsal", ...(preview ? ["simulated"] : [])].includes(location.connection.toLowerCase()) && !!location.sender;
+  const channelReady = ["connected", "rehearsal", ...(preview ? ["simulated"] : [])].includes((location.connection || "").toLowerCase()) && !!location.sender;
   const transportPaused = !!pilot?.configured && (!pilot.active || pilot.paused);
   const sendingAvailable = channelReady && !transportPaused;
   const setupAction = props.canManage
@@ -527,7 +541,7 @@ export default function CRMInboxExperience(props: Props) {
         <div className="cx-thread-list">{visible.map(t => <button key={t.id} className={`cx-thread ${t.id === selectedId ? "selected" : ""}`} onClick={() => { props.onSelect(t.id); setMobile("thread"); }}>
           <span className="cx-avatar">{initials(label(t))}</span><span className="cx-thread-copy"><strong>{label(t)}{needsReply(t) && <i />}</strong><span>{latest(t)?.body || "Ready for a conversation"}</span><small>{t.contact_kind === "staff_test" ? "Staff test" : t.stage} · {t.kid_id && t.athlete ? t.athlete : "Contact only"} · Ref {t.id.slice(-8)}{needsAttention(t) ? " · Needs attention" : ""}</small></span>
         </button>)}
-        {!visible.length && <div className="cx-empty">{state.threads.length
+        {!visible.length && <div className="cx-empty">{threads.length
           ? <><strong>No filter matches.</strong><p>Try another name or clear the inbox filters.</p><button className="cx-btn" onClick={() => { setSearch(""); setFilter("All"); }}>Clear filters</button></>
           : <><strong>No conversations yet.</strong><p>{channelReady ? "New conversations will appear here. Open Contacts to start a conversation." : "Connect a channel before sending SMS. Contacts and private notes are still available."}</p></>}</div>}
         </div>
@@ -555,7 +569,7 @@ export default function CRMInboxExperience(props: Props) {
               <p>{reviewsData?.page?.reviews?.length ? "Choose a review from the list to read it and post a human-confirmed response." : "Once reviews are synced for this facility, you can read and reply to them right here."}</p>
             </div>
           )
-        ) : !thread ? <div className="cx-empty"><strong>No conversation selected.</strong><p>{state.threads.length ? "Choose a conversation from the inbox to view its history and reply." : "A conversation will be available to select once one is created."}</p></div> : <>
+        ) : !thread ? <div className="cx-empty"><strong>No conversation selected.</strong><p>{threads.length ? "Choose a conversation from the inbox to view its history and reply." : "A conversation will be available to select once one is created."}</p></div> : <>
           <header className="cx-thread-head"><button className="cx-icon cx-back" aria-label="Back to conversations" onClick={() => setMobile("list")}><ArrowLeft size={18} /></button><span className="cx-avatar">{initials(label(thread))}</span><div className="cx-header-identity"><strong>{label(thread)}</strong><small>{thread.phone} · {thread.owner === actorId ? "Assigned to you" : thread.owner ? "Assigned to a teammate" : "Unassigned"}</small></div>{exactContactId && <button className="cx-btn cx-open-contact-btn" onClick={() => props.onOpenContact(exactContactId)}><ArrowUpRight size={14} /> Contacts</button>}<button className="cx-btn cx-contact-toggle" onClick={() => setMobile("contact")}><UserRound size={15} /> Contact</button><div className="cx-header-call"><CRMContactCalling compact threadId={thread.id} contactName={label(thread)} phone={thread.phone}/></div></header>
           {(() => {
             const channelTabs = <div className="cx-modes" role="tablist" aria-label="Compose type">{(["sms", "email", "note"] as const).map(m => <button key={m} type="button" role="tab" aria-selected={mode === m} className={mode === m ? "active" : ""} onClick={() => setMode(m)}>{m === "sms" ? <MessageCircle size={13} /> : m === "email" ? <Mail size={13} /> : <Tag size={13} />}{m === "note" ? "Internal note" : m.toUpperCase()}</button>)}</div>;
