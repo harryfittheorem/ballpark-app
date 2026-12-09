@@ -131,7 +131,7 @@ export default function CRMNormalConversation({locationId,threadId,channel,onCha
         <button type="button" className="cx-link" disabled={busy} onClick={()=>setCustomPreview(v=>!v)}>{customPreview?"Hide custom data":"Insert custom data"}</button>
         <div>
           {channel==="email"&&<button className="cx-btn" disabled={busy||!active} onClick={()=>void act("poll")}>Check for replies</button>}
-          <button className="cx-primary" disabled={busy||hold==="STOP"||!active||!text.trim()||!data?.conversation || /\{\{|\}\}/.test(text+subject) ||
+          <button className="cx-primary" disabled={busy||hold==="STOP"||!active||!text.trim()||data===null|| /\{\{|\}\}/.test(text+subject) ||
             (channel==="email"&&!subject.trim())}
             onClick={()=>void act("send",{thread_id:threadId,thread_revision:data?.conversation?.revision,text,subject,confirm_send:true})}>
             {busy?"Sending…":channel==="email"?"Send email":"Send SMS"}</button>

@@ -297,7 +297,7 @@ export default function CRMContactWorkspace({ locationId, actorId = "staff", pre
           <button type="button" className="cw-quiet" onClick={() => void loadLatestAndReapply()}>Load latest, keep my draft</button>
           {latest && <button type="button" className="cw-quiet" onClick={() => { editVersion.current = latest.contact.version; setConflict(false); setLatest(null); setAcknowledge(false); setError(""); }}>Reapply my draft</button>}
         </div>}
-        <div className="cw-actions"><span>Changes save directly to this contact.</span><button type="submit" disabled={saving || conflict || !profileChanged || !draft.name.trim() || !draft.timezone.trim()}><Save size={14}/>{saving ? "Saving…" : "Save profile"}</button></div>
+        <div className="cw-actions"><span>Changes save directly to this contact.</span><button type="submit" disabled={saving || conflict || !profileChanged || !draft.name.trim()}><Save size={14}/>{saving ? "Saving…" : "Save profile"}</button></div>
       </form>
       <CRMCustomFields key={`custom-contact:${locationId}:${preview}:${workspace.contact.id}`} locationId={locationId} preview={preview} scope="contact" subjectId={workspace.contact.id} title="Custom fields" />
       </>}
