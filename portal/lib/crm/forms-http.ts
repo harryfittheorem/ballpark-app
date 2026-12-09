@@ -98,15 +98,17 @@ export const defaultPublicFormStore: PublicFormStore = {
     if (!isValidFormSlug(slug)) return null;
     if (preview) {
       if (!previewReady()) return null;
-      return (await localSQL(
+      const row = (await localSQL(
         `SELECT set_config('request.jwt.claims','{"role":"service_role"}',false);
          SELECT crm_public_form_by_slug(${literal(slug)}#>>'{}');`
-      )) as PublicLeadForm | null;
+      )) as Partial<PublicLeadForm> | null;
+      return row && typeof row.id === "string" && row.id ? (row as PublicLeadForm) : null;
     }
     const client = await defaultServiceClient();
     const { data, error } = await client.rpc("crm_public_form_by_slug", { p_slug: slug });
     if (error) throw new Error("Form temporarily unavailable");
-    return (data as PublicLeadForm | null) ?? null;
+    const row = data as Partial<PublicLeadForm> | null;
+    return row && typeof row.id === "string" && row.id ? (row as PublicLeadForm) : null;
   },
   async commitIntake(locationId, payload, preview) {
     assertUUID(locationId);

@@ -438,7 +438,16 @@ BEGIN
     RETURN NULL;
   END IF;
 
-  SELECT loc.name, l.timezone, t.slug AS tenant_slug, t.name AS tenant_name
+  SELECT
+    loc.name,
+    l.timezone,
+    t.slug AS tenant_slug,
+    COALESCE(
+      to_jsonb(t)->>'name',
+      to_jsonb(t)->>'business_name',
+      initcap(replace(COALESCE(t.slug, ''), '-', ' ')),
+      loc.name
+    ) AS tenant_name
   INTO v_loc
   FROM public.crm_locations l
   JOIN public.locations loc ON loc.id = l.location_id
