@@ -51,6 +51,9 @@ export default function CRMConfigurablePipeline({ locationId, preview, locationN
   const [sourceFilter, setSourceFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [sort, setSort] = useState("name");
+  const [dateField, setDateField] = useState("expected_close");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
   const [dragId, setDragId] = useState("");
   const [editorOpen, setEditorOpen] = useState(false);
   const [editing, setEditing] = useState<SalesOpportunity | null>(null);
@@ -129,14 +132,18 @@ export default function CRMConfigurablePipeline({ locationId, preview, locationN
   const visible = useMemo(() => active.filter(item => {
     const contact = contacts.find(c => c.id === item.contact_id);
     const owner = owners.find(o => o.id === item.owner_id)?.name ?? "Unassigned";
+    const dateVal = dateField === "due_at" ? item.due_at : item.expected_close;
+    const dateKey = dateVal ? new Date(dateVal).toISOString().slice(0, 10) : "";
+    const afterFrom = !dateFrom || (dateKey && dateKey >= dateFrom);
+    const beforeTo = !dateTo || (dateKey && dateKey <= dateTo);
     return (!ownerFilter || owner === ownerFilter) && (!sourceFilter || item.source === sourceFilter) &&
-      (!statusFilter || item.status === statusFilter) &&
+      (!statusFilter || item.status === statusFilter) && afterFrom && beforeTo &&
       `${item.name} ${contact?.name ?? ""} ${contact?.phone ?? ""} ${item.source} ${item.next_action} ${owner}`.toLowerCase().includes(query.trim().toLowerCase());
   }).sort((a, b) => {
     if (sort === "due") return (a.due_at ? Date.parse(a.due_at) : Infinity) - (b.due_at ? Date.parse(b.due_at) : Infinity);
     if (sort === "value") return a.currency.localeCompare(b.currency) || Number(b.value ?? 0) - Number(a.value ?? 0);
     return a.name.localeCompare(b.name);
-  }), [active, contacts, owners, ownerFilter, query, sort, sourceFilter, statusFilter]);
+  }), [active, contacts, dateField, dateFrom, dateTo, owners, ownerFilter, query, sort, sourceFilter, statusFilter]);
   const sources = [...new Set(active.map(item => item.source).filter(Boolean))].sort();
   const totalByCurrency = useMemo(() => visible.reduce<Record<string, number>>((totals, item) => {
     if (item.value !== null && Number.isFinite(Number(item.value))) totals[item.currency] = (totals[item.currency] ?? 0) + Number(item.value);
@@ -239,6 +246,15 @@ export default function CRMConfigurablePipeline({ locationId, preview, locationN
         <select aria-label="Filter by status" value={statusFilter} onChange={e => setStatusFilter(e.target.value)}><option value="">All statuses</option>{(["Open", "Won", "Lost", "Abandoned"] as const).map(status => <option key={status}>{status}</option>)}</select>
         <select aria-label="Sort opportunities" value={sort} onChange={e => setSort(e.target.value)}><option value="name">Sort: name</option><option value="due">Sort: next due</option><option value="value">Sort: estimate</option></select>
         <div className="cg-toggle"><button aria-label="Board view" aria-pressed={view === "board"} className={view === "board" ? "active" : ""} onClick={() => setView("board")}><LayoutGrid size={16}/></button><button aria-label="List view" aria-pressed={view === "list"} className={view === "list" ? "active" : ""} onClick={() => setView("list")}><List size={16}/></button></div>
+      </div>
+      <div className="cp-date-filter">
+        <select aria-label="Date field to filter" value={dateField} onChange={e => setDateField(e.target.value)}>
+          <option value="expected_close">Expected close date</option>
+          <option value="due_at">Next action due</option>
+        </select>
+        <label>From<input type="date" aria-label="Date from" value={dateFrom} onChange={e => setDateFrom(e.target.value)}/></label>
+        <label>To<input type="date" aria-label="Date to" value={dateTo} onChange={e => setDateTo(e.target.value)}/></label>
+        {(dateFrom || dateTo) && <button className="cg-button" onClick={() => { setDateFrom(""); setDateTo(""); }}>Clear dates</button>}
       </div>
       <div className="cp-totals" aria-label="Estimated opportunity values">{Object.entries(totalByCurrency).length ? Object.entries(totalByCurrency).map(([currency, total]) => <span key={currency}><small>{currency} estimated pipeline</small><strong>{money(total, currency)}</strong></span>) : <span><small>Estimated pipeline</small><strong>Not set</strong></span>}<em>Estimates only · not revenue collected</em></div>
       {view === "board" ? <div className="cg-board cp-board">{stages.map(stage => {

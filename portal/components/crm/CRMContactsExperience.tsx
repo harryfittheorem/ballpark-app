@@ -198,11 +198,18 @@ export default function CRMContactsExperience(props: Props) {
         <option value="">{label}</option>{unique([...options, filters[key]]).map(o => <option key={o} value={o}>{key === "stage" ? stageLabels[o] || o : o}</option>)}
       </select>)}
       <select aria-label="Sort contacts" value={filters.sort} onChange={e => setFilter("sort", e.target.value)}><option value="recent">Recently updated</option><option value="name">Name A–Z</option><option value="owner">Owner</option></select>
+      {tags.length > 0 && <select aria-label="Filter by tag" value="" onChange={e => {
+        const id = e.target.value; if (!id) return;
+        const current = filters.advanced || emptyAdvanced();
+        if (current.tagIds.includes(id)) return;
+        setFilters(f => ({ ...f, advanced: { ...current, tagIds: [...current.tagIds, id] } }));
+        setAdvancedOpen(true);
+      }}><option value="">Filter by tag…</option>{tags.map(tag => <option key={tag.id} value={tag.id}>{tag.name} · {tagScopeLabel(tag.entity)}</option>)}</select>}
       <button className="ghc-btn" disabled={busy || !snapshot} onClick={() => startListDialog("new")}>Save current filters</button>
       {selectedList && <><button className="ghc-btn" disabled={busy || selectedList.can_edit === false} onClick={() => startListDialog("update")}>Update / rename list</button><button className="ghc-btn" disabled={busy || selectedList.can_edit === false} onClick={() => startListDialog("delete")}>Delete list</button></>}
     </div>
-    <div className="ghc-advanced-entry"><span>Need more conditions? Refine these filters and save another Smart List.</span>
-      <button className="ghc-btn" aria-expanded={advancedOpen} onClick={() => setAdvancedOpen(v => !v)}><SlidersHorizontal size={14}/>{advancedOpen ? "Hide advanced filters" : "Advanced filters"}{advancedCount(filters.advanced) > 0 && <small>{advancedCount(filters.advanced)}</small>}</button></div>
+    <div className="ghc-advanced-entry"><span>Filter by tags, created date, opportunity stage and more.</span>
+      <button className="ghc-btn" aria-expanded={advancedOpen} onClick={() => setAdvancedOpen(v => !v)}><SlidersHorizontal size={14}/>{advancedOpen ? "Hide advanced filters" : "Tags & advanced filters"}{advancedCount(filters.advanced) > 0 && <small>{advancedCount(filters.advanced)}</small>}</button></div>
     {advancedOpen && <ContactAdvancedFilters value={filters.advanced || emptyAdvanced()} tags={tags} busy={busy} count={visible.length} stageLabels={stageLabels} definitions={snapshot?.custom_definitions}
       options={{ plan: unique(contacts.flatMap(c => c.athletes.flatMap(a => a.memberships.map(m => m.plan)))), stage: Object.keys(stageLabels), owner: unique(contacts.flatMap(contactOwners)), source: unique(contacts.flatMap(contactSources)) }}
       onChange={advanced => setFilters(f => ({ ...f, advanced }))} onClose={() => setAdvancedOpen(false)}

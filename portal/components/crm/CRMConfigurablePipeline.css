@@ -5,6 +5,9 @@
 .cpipe .cp-head-actions,.cpipe .cp-actions,.cpipe .cp-inline{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .cpipe .cp-head-actions{justify-content:flex-end}
 .cpipe .cp-toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:9px;margin:12px 0}
+.cpipe .cp-date-filter{display:flex;align-items:center;flex-wrap:wrap;gap:9px;margin:0 0 12px;padding:8px 12px;background:var(--ui-surface-1);border:1px solid var(--ui-border);border-radius:6px;font-size:13px}
+.cpipe .cp-date-filter label{display:flex;align-items:center;gap:5px;font-weight:600;color:var(--ui-text-2)}
+.cpipe .cp-date-filter input[type=date]{font-size:13px;padding:3px 6px;border:1px solid var(--ui-border);border-radius:4px;background:var(--ui-bg);color:var(--ui-text-1)}
 .cpipe .cp-select-label{display:flex;align-items:center;gap:8px;font-weight:700}
 .cpipe .cp-select-label select{min-width:190px}
 .cpipe .cp-totals{display:flex;align-items:center;gap:24px;flex-wrap:wrap;border:1px solid var(--ui-border);background:var(--ui-surface-1);border-radius:8px;padding:12px 16px;margin:0 0 16px}
