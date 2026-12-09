@@ -1,6 +1,7 @@
 "use client";
 
 import { Loader, Skeleton, SkeletonText } from "@/components/ui/Loader";
+import { createClient } from "@/lib/supabase/client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, CalendarDays, Check, ChevronLeft, ChevronRight, Clock3, MapPin, RotateCcw, ShieldCheck } from "lucide-react";
 import type { PublicCalendar } from "../../lib/crm/calendar-types";
@@ -167,6 +168,29 @@ export default function LeadBookingClient({ slug }: { slug: string }) {
       void loadManagement(savedToken);
     }
   }, [loadCalendar, loadManagement]);
+
+  // Pre-fill form for logged-in coaches so they don't have to retype their own details
+  useEffect(() => {
+    const sb = createClient() as unknown as import('@supabase/supabase-js').SupabaseClient;
+    void (async () => {
+      try {
+        const { data: { user } } = await sb.auth.getUser();
+        if (!user || user.user_metadata?.app_role !== 'coach') return;
+        const { data: coach } = await sb
+          .from('coaches')
+          .select('first_name, last_name, email, phone')
+          .eq('user_id', user.id)
+          .maybeSingle();
+        if (!coach) return;
+        setGuest(prev => ({
+          ...prev,
+          adult_name: prev.adult_name || `${coach.first_name ?? ''} ${coach.last_name ?? ''}`.trim(),
+          email: prev.email || (coach.email ?? ''),
+          phone: prev.phone || (coach.phone ?? ''),
+        }));
+      } catch { /* silent — public page, auth is optional */ }
+    })();
+  }, []); // only on mount
 
   useEffect(() => {
     if (!booted.current || !date || step === "manage" || step === "confirmed") return;
