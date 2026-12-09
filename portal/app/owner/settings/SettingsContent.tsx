@@ -363,11 +363,34 @@ function LocationSettingsPanel() {
   );
 }
 
+type LocationOption = { id: string; name: string };
+type StaffInviteRow = {
+  id: string; email: string; name: string | null; role: string;
+  location_id: string | null; status: string; invited_at: string;
+};
+
 function StaffInvitePanel() {
   const [email, setEmail] = useState('');
+  const [name, setName] = useState('');
   const [role, setRole] = useState<'staff' | 'instructor'>('staff');
+  const [locationId, setLocationId] = useState('');
+  const [locations, setLocations] = useState<LocationOption[]>([]);
+  const [invites, setInvites] = useState<StaffInviteRow[]>([]);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ text: string; kind: 'success' | 'error' } | null>(null);
+
+  const loadData = useCallback(async () => {
+    const supabase = createClient();
+    const sb = supabase as unknown as import('@supabase/supabase-js').SupabaseClient;
+    const [locsRes, invitesRes] = await Promise.all([
+      sb.from('locations').select('id, name').order('name', { ascending: true }),
+      sb.from('staff_invites').select('id, email, name, role, location_id, status, invited_at').order('invited_at', { ascending: false }).limit(50),
+    ]);
+    if (locsRes.data) setLocations(locsRes.data as LocationOption[]);
+    if (invitesRes.data) setInvites(invitesRes.data as StaffInviteRow[]);
+  }, []);
+
+  useEffect(() => { void loadData(); }, [loadData]);
 
   const handleInvite = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -377,12 +400,13 @@ function StaffInvitePanel() {
       const res = await fetch('/api/owner/settings/invite-staff', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: email.trim(), role }),
+        body: JSON.stringify({ email: email.trim(), name: name.trim() || undefined, role, locationId: locationId || undefined }),
       });
       const data = await res.json() as { ok?: boolean; error?: string };
       if (res.ok && data.ok) {
         setMsg({ text: `Invite sent to ${email.trim()}`, kind: 'success' });
-        setEmail('');
+        setEmail(''); setName('');
+        void loadData();
       } else {
         setMsg({ text: data.error ?? 'Invite failed', kind: 'error' });
       }
@@ -393,7 +417,30 @@ function StaffInvitePanel() {
     }
   };
 
+  const handleResend = async (inviteEmail: string) => {
+    setBusy(true); setMsg(null);
+    try {
+      const res = await fetch('/api/owner/settings/invite-staff', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: inviteEmail, role, locationId: locationId || undefined }),
+      });
+      const data = await res.json() as { ok?: boolean; error?: string };
+      if (res.ok && data.ok) {
+        setMsg({ text: `Invite resent to ${inviteEmail}`, kind: 'success' });
+        void loadData();
+      } else {
+        setMsg({ text: data.error ?? 'Resend failed', kind: 'error' });
+      }
+    } catch {
+      setMsg({ text: 'Network error', kind: 'error' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const iStyle: React.CSSProperties = { display: 'block', width: '100%', padding: '9px 12px', marginTop: 4, border: `1px solid ${brand.border}`, borderRadius: 7, fontSize: 13, color: brand.text, background: brand.surface, fontFamily: 'inherit', outline: 'none', boxSizing: 'border-box' };
+  const statusColor = (s: string) => s === 'active' ? (brand.success ?? '#4ade80') : s === 'accepted' ? brand.goldDeep : brand.textMuted;
 
   return (
     <OCard style={{ marginTop: 24 }}>
@@ -405,33 +452,101 @@ function StaffInvitePanel() {
           </div>
         </div>
         <div style={{ fontSize: 12, color: brand.textMuted, marginBottom: 20 }}>
-          Send a Supabase magic-link invite. The staff member will set their password on first login.
+          Send a magic-link invite. The staff member will set their password on first login.
         </div>
         <form onSubmit={(e) => void handleInvite(e)}>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr auto auto', gap: 12, alignItems: 'end' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 12 }}>
             <div>
               <label style={{ fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, textTransform: 'uppercase' }}>
-                Staff Email
+                Staff Email *
                 <input type="email" required style={iStyle} placeholder="coach@infinitehitting.com" value={email} onChange={e => setEmail(e.target.value)} />
               </label>
             </div>
             <div>
               <label style={{ fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, textTransform: 'uppercase' }}>
-                Role
+                Name
+                <input style={iStyle} placeholder="First Last" value={name} onChange={e => setName(e.target.value)} />
+              </label>
+            </div>
+            <div>
+              <label style={{ fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, textTransform: 'uppercase' }}>
+                Role *
                 <select style={iStyle} value={role} onChange={e => setRole(e.target.value as 'staff' | 'instructor')}>
                   <option value="staff">GM / Staff</option>
                   <option value="instructor">Instructor</option>
                 </select>
               </label>
             </div>
+            {locations.length > 0 && (
+              <div>
+                <label style={{ fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, textTransform: 'uppercase' }}>
+                  Location
+                  <select style={iStyle} value={locationId} onChange={e => setLocationId(e.target.value)}>
+                    <option value="">— Select location —</option>
+                    {locations.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}
+                  </select>
+                </label>
+              </div>
+            )}
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
             <OButton variant="gold" type="submit" icon={UserPlus} disabled={busy}>{busy ? 'Sending…' : 'Send Invite'}</OButton>
           </div>
           {msg && (
-            <div style={{ marginTop: 10, fontSize: 12, color: msg.kind === 'success' ? brand.success : brand.danger, fontWeight: 600 }}>
+            <div style={{ marginTop: 10, fontSize: 12, color: msg.kind === 'success' ? (brand.success ?? '#4ade80') : brand.danger, fontWeight: 600 }}>
               {msg.text}
             </div>
           )}
         </form>
+
+        {invites.length > 0 && (
+          <div style={{ marginTop: 24 }}>
+            <div style={{ fontSize: 12, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, textTransform: 'uppercase', marginBottom: 10 }}>Staff & Invites</div>
+            <div style={{ overflowX: 'auto' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
+                <thead>
+                  <tr style={{ borderBottom: `1px solid ${brand.border}` }}>
+                    {['Name / Email', 'Role', 'Location', 'Status', 'Invited', ''].map(h => (
+                      <th key={h} style={{ textAlign: 'left', padding: '6px 10px', color: brand.textMuted, fontWeight: 700, letterSpacing: 0.5, fontSize: 10, textTransform: 'uppercase' }}>{h}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {invites.map(inv => {
+                    const loc = locations.find(l => l.id === inv.location_id);
+                    const dateStr = new Date(inv.invited_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+                    return (
+                      <tr key={inv.id} style={{ borderBottom: `1px solid ${brand.border}` }}>
+                        <td style={{ padding: '8px 10px' }}>
+                          <div style={{ fontWeight: 600 }}>{inv.name ?? '—'}</div>
+                          <div style={{ color: brand.textMuted, fontSize: 11 }}>{inv.email}</div>
+                        </td>
+                        <td style={{ padding: '8px 10px', textTransform: 'capitalize' }}>{inv.role === 'gm' ? 'GM / Staff' : inv.role}</td>
+                        <td style={{ padding: '8px 10px', color: brand.textMuted }}>{loc?.name ?? (inv.location_id ? inv.location_id.slice(0, 8) + '…' : '—')}</td>
+                        <td style={{ padding: '8px 10px' }}>
+                          <span style={{ fontWeight: 700, color: statusColor(inv.status), textTransform: 'capitalize' }}>{inv.status}</span>
+                        </td>
+                        <td style={{ padding: '8px 10px', color: brand.textMuted }}>{dateStr}</td>
+                        <td style={{ padding: '8px 10px' }}>
+                          {inv.status === 'pending' && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void handleResend(inv.email)}
+                              style={{ fontSize: 11, cursor: 'pointer', border: `1px solid ${brand.border}`, background: brand.surface, color: brand.goldDeep, borderRadius: 5, padding: '3px 8px', fontWeight: 700 }}
+                            >
+                              Resend
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
       </div>
     </OCard>
   );

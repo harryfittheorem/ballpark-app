@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, useEffect, useTransition } from 'react';
+import { useState, useEffect, useTransition, useCallback } from 'react';
+import { createClient } from '@/lib/supabase/client';
 import { brand, fonts } from '@/lib/ownerBrandTokens';
 import { KPICard, OButton, PageHeader, SectionHeader, OCard, OTable, BarChart, FlashToast, OOverlay } from '@/components/owner/ui';
 import type { TableColumn } from '@/components/owner/ui';
@@ -126,9 +127,30 @@ export function CoachesContent({ coaches: rawCoaches }: Props) {
   const [showHireModal, setShowHireModal] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
+  // Add Coach form state
+  const [addFirstName, setAddFirstName] = useState('');
+  const [addLastName, setAddLastName] = useState('');
+  const [addEmail, setAddEmail] = useState('');
+  const [addPhone, setAddPhone] = useState('');
+  const [addCoachType, setAddCoachType] = useState<'hitting_instructor' | 'specialty_coach'>('hitting_instructor');
+  const [addLocationId, setAddLocationId] = useState('');
+  const [addLocations, setAddLocations] = useState<{ id: string; name: string }[]>([]);
+  const [addSubmitting, setAddSubmitting] = useState(false);
+  const [addError, setAddError] = useState<string | null>(null);
+
+  const loadLocations = useCallback(async () => {
+    try {
+      const sb = createClient() as unknown as import('@supabase/supabase-js').SupabaseClient;
+      const { data } = await sb.from('locations').select('id, name').order('name', { ascending: true });
+      if (data) setAddLocations(data as { id: string; name: string }[]);
+    } catch { /* ignore */ }
+  }, []);
+
   useEffect(() => {
     if (toast) { const t = setTimeout(() => setToast(null), 3500); return () => clearTimeout(t); }
   }, [toast]);
+
+  useEffect(() => { void loadLocations(); }, [loadLocations]);
 
   const handleExport = () => {
     exportCsv(`coaches-${new Date().toISOString().slice(0, 10)}.csv`,
@@ -343,16 +365,107 @@ export function CoachesContent({ coaches: rawCoaches }: Props) {
       </div>
 
       <OOverlay open={!!showHireModal} zIndex={200} role="dialog" aria-modal="true" aria-labelledby="add-coach-title">{showHireModal ? (<>
-          <div style={{ width: 'min(460px, 100%)', background: brand.surface, borderRadius: 12, border: `1px solid ${brand.border}`, boxShadow: '0 16px 48px rgba(0,0,0,0.2)', overflow: 'hidden' }}>
+          <div style={{ width: 'min(500px, 100%)', background: brand.surface, borderRadius: 12, border: `1px solid ${brand.border}`, boxShadow: '0 16px 48px rgba(0,0,0,0.2)', overflow: 'hidden' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '18px 24px', borderBottom: `1px solid ${brand.border}` }}>
               <div id="add-coach-title" style={{ fontSize: 16, fontWeight: 700, fontFamily: fonts.display }}>Add Coach</div>
-              <button aria-label="Close" onClick={() => setShowHireModal(false)} style={{ cursor: 'pointer', padding: 6, border: 0, background: 'transparent' }}><X size={16} color={brand.textMuted} /></button>
+              <button aria-label="Close" onClick={() => { setShowHireModal(false); setAddError(null); }} style={{ cursor: 'pointer', padding: 6, border: 0, background: 'transparent' }}><X size={16} color={brand.textMuted} /></button>
             </div>
-            <div style={{ padding: 24 }}>
-              <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 8 }}>Coach creation is unavailable here</div>
-              <div style={{ fontSize: 12, color: brand.textMuted, lineHeight: 1.6 }}>No connected staff-creation flow is available in this portal. When coaches are added through the admin panel, only <strong style={{ color: brand.text }}>Hitting Instructor</strong> is permitted as the coach type for new locations. Specialty Coach is not an allowed type.</div>
-              <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 20 }}><OButton variant="secondary" onClick={() => setShowHireModal(false)}>Close</OButton></div>
-            </div>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void (async () => {
+                  if (addSubmitting) return;
+                  setAddSubmitting(true); setAddError(null);
+                  try {
+                    const res = await fetch('/api/owner/coaches', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({
+                        firstName: addFirstName.trim(),
+                        lastName: addLastName.trim(),
+                        email: addEmail.trim(),
+                        phone: addPhone.trim() || undefined,
+                        coachType: addCoachType,
+                        primaryLocationId: addLocationId,
+                      }),
+                    });
+                    const data = await res.json() as { ok?: boolean; error?: string };
+                    if (res.ok && data.ok) {
+                      setShowHireModal(false);
+                      setAddFirstName(''); setAddLastName(''); setAddEmail(''); setAddPhone('');
+                      setAddCoachType('hitting_instructor'); setAddLocationId(''); setAddError(null);
+                      setToast(`Coach ${addFirstName.trim()} ${addLastName.trim()} added — invite sent to ${addEmail.trim()}`);
+                    } else {
+                      setAddError(data.error ?? 'Failed to add coach');
+                    }
+                  } catch {
+                    setAddError('Network error — please try again');
+                  } finally {
+                    setAddSubmitting(false);
+                  }
+                })();
+              }}
+            >
+              <div style={{ padding: 24, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
+                {([
+                  { label: 'First Name *', value: addFirstName, onChange: setAddFirstName, type: 'text', placeholder: 'Mike', required: true, colSpan: 1 },
+                  { label: 'Last Name *', value: addLastName, onChange: setAddLastName, type: 'text', placeholder: 'Johnson', required: true, colSpan: 1 },
+                  { label: 'Email *', value: addEmail, onChange: setAddEmail, type: 'email', placeholder: 'mike@infinitehitting.com', required: true, colSpan: 2 },
+                  { label: 'Phone', value: addPhone, onChange: setAddPhone, type: 'tel', placeholder: '(555) 000-0000', required: false, colSpan: 1 },
+                ] as Array<{ label: string; value: string; onChange: (v: string) => void; type: string; placeholder: string; required: boolean; colSpan: number }>).map(f => (
+                  <div key={f.label} style={{ gridColumn: `span ${f.colSpan}` }}>
+                    <label style={{ fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, textTransform: 'uppercase' }}>
+                      {f.label}
+                      <input
+                        type={f.type}
+                        required={f.required}
+                        placeholder={f.placeholder}
+                        value={f.value}
+                        onChange={e => f.onChange(e.target.value)}
+                        style={{ display: 'block', width: '100%', padding: '9px 12px', marginTop: 4, border: `1px solid ${brand.border}`, borderRadius: 7, fontSize: 13, color: brand.text, background: brand.surfaceAlt, fontFamily: 'inherit', outline: 'none', boxSizing: 'border-box' }}
+                      />
+                    </label>
+                  </div>
+                ))}
+                <div>
+                  <label style={{ fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, textTransform: 'uppercase' }}>
+                    Coach Type *
+                    <select
+                      required
+                      value={addCoachType}
+                      onChange={e => setAddCoachType(e.target.value as 'hitting_instructor' | 'specialty_coach')}
+                      style={{ display: 'block', width: '100%', padding: '9px 12px', marginTop: 4, border: `1px solid ${brand.border}`, borderRadius: 7, fontSize: 13, color: brand.text, background: brand.surfaceAlt, fontFamily: 'inherit', outline: 'none', boxSizing: 'border-box' }}
+                    >
+                      <option value="hitting_instructor">Hitting Instructor</option>
+                      <option value="specialty_coach">Specialty Coach</option>
+                    </select>
+                  </label>
+                </div>
+                {addLocations.length > 0 && (
+                  <div>
+                    <label style={{ fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, textTransform: 'uppercase' }}>
+                      Primary Location *
+                      <select
+                        required
+                        value={addLocationId}
+                        onChange={e => setAddLocationId(e.target.value)}
+                        style={{ display: 'block', width: '100%', padding: '9px 12px', marginTop: 4, border: `1px solid ${brand.border}`, borderRadius: 7, fontSize: 13, color: brand.text, background: brand.surfaceAlt, fontFamily: 'inherit', outline: 'none', boxSizing: 'border-box' }}
+                      >
+                        <option value="">— Select location —</option>
+                        {addLocations.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}
+                      </select>
+                    </label>
+                  </div>
+                )}
+                {addError && (
+                  <div style={{ gridColumn: 'span 2', fontSize: 12, color: brand.danger, fontWeight: 600 }}>{addError}</div>
+                )}
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, padding: '14px 24px', borderTop: `1px solid ${brand.border}` }}>
+                <OButton variant="secondary" type="button" onClick={() => { setShowHireModal(false); setAddError(null); }}>Cancel</OButton>
+                <OButton variant="gold" type="submit" icon={Plus} disabled={addSubmitting}>{addSubmitting ? 'Adding…' : 'Add Coach'}</OButton>
+              </div>
+            </form>
           </div>
         </>) : null}</OOverlay>
 
