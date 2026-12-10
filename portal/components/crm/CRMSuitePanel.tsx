@@ -582,7 +582,20 @@ export default function CRMSuitePanel({ view, locationId, actorId, grantedLocati
   if (!snapshot) return <section className="suite-wrap">{empty("No suite data", "The endpoint returned no snapshot.")}</section>;
 
   const renderContactExperience = () => <CRMContactsExperience key={`${preview}:${actorId}:${locationId}`} preview={preview} locationId={locationId} actorId={actorId} locationName={state.location.name} locationTimezone={state.location.timezone}
-    opportunityEditor={(id, close) => <CRMConfigurablePipeline key={id} locationId={locationId} preview={preview} locationName={state.location.name} onOpenThread={onOpenThread} selectedOpportunityId={id} editorOnly onEditorClose={close}/>}
+    opportunityEditor={(req, close) => (
+      <CRMConfigurablePipeline
+        key={req.mode === "edit" ? `edit:${req.id}` : `create:${req.contact.contactId}:${req.contact.threadId || ""}`}
+        locationId={locationId}
+        preview={preview}
+        locationName={state.location.name}
+        onOpenThread={onOpenThread}
+        selectedOpportunityId={req.mode === "edit" ? req.id : undefined}
+        createNew={req.mode === "create"}
+        prefillContact={req.contact}
+        editorOnly
+        onEditorClose={close}
+      />
+    )}
     refreshToken={snapshot.generated_at} privateAccess={corporatePrivate} busy={busy} active={contactsActive}
     onCreated={() => { void reload(); onRefresh(); }} selectedContactId={selectedContactId} onContactHandled={onContactHandled}
     intake={intakeForm} detail={stageForm} feedback={<>{fmtError}{notice && <p className="cg-notice" role="status">{notice}</p>}</>}

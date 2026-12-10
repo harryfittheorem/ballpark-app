@@ -13,6 +13,8 @@ import CRMBulkMessageModal from "./CRMBulkMessageModal";
 import CRMBulkActionsDrawer from "./CRMBulkActionsDrawer";
 import { advancedCount, emptyAdvanced } from "@/lib/crm/contact-rules";
 import type { BulkBatchSummary, BulkChannel } from "@/lib/crm/bulk-messaging-types";
+import type { PipelineSnapshot } from "@/lib/crm/pipeline-types";
+import type { OpportunityPrefillContact } from "./CRMConfigurablePipeline";
 import {
   CONTACT_SEGMENTS, CUSTOMER_LABELS, EMPTY_FILTERS, contactKinds, contactOwners, contactSources,
   filterContacts, inContactSegment, membershipKind,
@@ -23,19 +25,27 @@ import "./contacts-experience.css";
 import "./ghl-experience.css";
 import "./contacts-smart-lists.css";
 
+export type OpportunityEditorRequest =
+  | { mode: "edit"; id: string; contact?: OpportunityPrefillContact }
+  | { mode: "create"; contact: OpportunityPrefillContact };
+
 type Props = {
   preview: boolean;
   locationId: string; locationName: string; locationTimezone?: string; actorId?: string; refreshToken: string; busy: boolean; privateAccess: boolean; active?: boolean;
   intake: ReactNode; detail: ReactNode; feedback: ReactNode;
   onOpenThread: (id: string) => void; onEditOpportunity: (id: string) => void;
   onCreated?: () => void;
-  opportunityEditor?: (id: string, onClose: () => void) => ReactNode;
+  opportunityEditor?: (req: OpportunityEditorRequest, onClose: () => void) => ReactNode;
   selectedContactId?: string; onContactHandled?: () => void;
   CallControl: ComponentType<{ threadId: string; contactName: string; phone: string }>;
 };
 const unique = (items: string[]) => [...new Set(items.filter(Boolean))].sort();
 const initial = (name: string) => name.split(/\s+/).map(s => s[0]).join("").slice(0, 2).toUpperCase();
 const date = (value: string | null | undefined) => value && Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleDateString(undefined, { timeZone: "UTC" }) : "Unknown";
+const formatOppMoney = (value: string | null | undefined, currency = "USD") => {
+  const num = value !== null && value !== undefined && value !== "" ? Number(value) : 0;
+  return new Intl.NumberFormat(undefined, { style: "currency", currency: currency || "USD", maximumFractionDigits: 2 }).format(Number.isFinite(num) ? num : 0);
+};
 
 export default function CRMContactsExperience(props: Props) {
   const [snapshot, setSnapshot] = useState<ContactsSnapshot | null>(null);
@@ -47,7 +57,8 @@ export default function CRMContactsExperience(props: Props) {
   const [directContactId, setDirectContactId] = useState("");
   const [callSelection, setCallSelection] = useState({ contactId: "", threadId: "" });
   const [addOpen, setAddOpen] = useState(false), [opportunityOpen, setOpportunityOpen] = useState(false);
-  const [editingDealId, setEditingDealId] = useState("");
+  const [opportunityModal, setOpportunityModal] = useState<OpportunityEditorRequest | null>(null);
+  const [pipelineSnapshot, setPipelineSnapshot] = useState<PipelineSnapshot | null>(null);
   const [intakeMode, setIntakeMode] = useState(false), [creationId, setCreationId] = useState("");
   const [newContact, setNewContact] = useState({ name: "", phone: "", email: "", source: "Manual" });
   const [listDialog, setListDialog] = useState<"new" | "update" | "delete" | null>(null);
@@ -62,6 +73,21 @@ export default function CRMContactsExperience(props: Props) {
   const [page, setPage] = useState(0);
   const [bulkTag, setBulkTag] = useState("");
   const [bulkComposerChannel, setBulkComposerChannel] = useState<BulkChannel | null>(null);
+  const loadPipelines = useCallback(async () => {
+    try {
+      const res = await fetch(
+        `/api/crm/pipelines?location_id=${encodeURIComponent(props.locationId)}${props.preview ? "&preview=1" : ""}`,
+        { credentials: "include", cache: "no-store", headers: { Accept: "application/json" } }
+      );
+      const parsed = await readJsonResponse<{ data?: PipelineSnapshot }>(res, "Pipelines unavailable");
+      if (parsed.ok && parsed.data?.data) setPipelineSnapshot(parsed.data.data);
+    } catch { /* Non-fatal: pipeline cards fall back to contact opportunities */ }
+  }, [props.locationId, props.preview]);
+
+  useEffect(() => {
+    if (selectedId) void loadPipelines();
+  }, [selectedId, loadPipelines]);
+
   const [bulkActionsOpen, setBulkActionsOpen] = useState(false);
   const [bulkActionsBatchId, setBulkActionsBatchId] = useState("");
   const [reviewRequestOpen, setReviewRequestOpen] = useState(false);
@@ -277,7 +303,99 @@ export default function CRMContactsExperience(props: Props) {
           locationTimezone={props.locationTimezone} onOpenThread={props.onOpenThread} onProfileSaved={updateContactFromWorkspace}/>}
         {selected.id.startsWith("sales:") && snapshot?.custom_definitions && <CRMCustomFields locationId={props.locationId} preview={props.preview} scope="contact" subjectId={selected.id} title="Contact custom fields"/>}
         <section className="ghc-section"><h3>Memberships & packages</h3>{selected.athletes.map(a => <div className="ghc-linked-card" key={a.id}><strong>{a.name}</strong>{a.memberships.length ? a.memberships.map(m => <div key={m.id}><span className={`ghc-customer-tag ${membershipKind(m, now)}`}>{CUSTOMER_LABELS[membershipKind(m, now)]}</span><p>{m.plan} · {m.status}{m.type === "otc" ? ` · ${m.remaining ?? "Unknown"} sessions remaining · ${m.expiry_known ? m.expires_at ? `expires ${date(m.expires_at)}` : "No expiry" : "Expiry unavailable"}` : ""}</p></div>) : <p>No membership recorded for this athlete.</p>}</div>)}{!selected.family_id && <p>Native family identity is not linked. Membership status cannot be inferred from a name or phone number.</p>}</section>
-        <section className="ghc-section"><h3>Linked opportunities</h3>{selected.opportunities.map(o => <div className="ghc-linked-card" key={o.id || o.thread_id}><strong>{o.name || o.athlete || "Opportunity"}</strong><p>{o.stage}{o.status ? ` · ${o.status}` : ""}</p><p>{o.next_action || "No next action recorded"}</p><div className="ghc-view-actions">{o.thread_id ? <button type="button" className="ghc-btn" onClick={() => props.onOpenThread(o.thread_id)}>Open conversation</button> : <span>No conversation linked</span>}<button type="button" className="ghc-btn" disabled={props.busy} onClick={() => { if (o.id && props.opportunityEditor) { setEditingDealId(o.id); setSelectedId(""); } else { props.onEditOpportunity(o.id || o.thread_id); setOpportunityOpen(true); } }}>Edit opportunity</button></div></div>)}{!selected.opportunities.length && <p>No sales opportunities recorded for this contact.</p>}</section>
+        {(() => {
+          const prefillContact: OpportunityPrefillContact = {
+            contactId: selected.family_id ? `family:${selected.family_id}` : selected.id,
+            name: (selected.name || "").trim(),
+            email: (selected.email || "").trim(),
+            phone: (selected.phone || "").trim(),
+            threadId: selected.opportunities.find(o => o.thread_id)?.thread_id || "",
+          };
+          const contactThreadIds = new Set(selected.opportunities.map(o => o.thread_id).filter(Boolean));
+          const contactOppIds = new Set(selected.opportunities.map(o => o.id).filter(Boolean));
+          const pipelineOpps = (pipelineSnapshot?.opportunities ?? []).filter(opp =>
+            opp.contact_id === selected.id ||
+            (selected.family_id && opp.contact_id === `family:${selected.family_id}`) ||
+            contactOppIds.has(opp.id) ||
+            (opp.thread_id ? contactThreadIds.has(opp.thread_id) : false)
+          );
+          const pipelineById = new Map((pipelineSnapshot?.pipelines ?? []).map(p => [p.id, p]));
+          const stageById = new Map((pipelineSnapshot?.stages ?? []).map(s => [s.id, s]));
+          const cards = pipelineOpps.length
+            ? pipelineOpps.map(opp => ({
+                id: opp.id,
+                pipelineName: pipelineById.get(opp.pipeline_id)?.name || "Pipeline",
+                stageName: stageById.get(opp.stage_id)?.name || "Stage",
+                name: opp.name || selected.name || "Opportunity",
+                value: formatOppMoney(opp.value, opp.currency),
+                status: opp.status || "Open",
+                threadId: opp.thread_id || "",
+              }))
+            : selected.opportunities
+                .filter(o => Boolean(o.id))
+                .map(o => ({
+                  id: o.id!,
+                  pipelineName: (o.pipeline_id && pipelineById.get(o.pipeline_id)?.name) || "Pipeline",
+                  stageName: o.stage || "Stage",
+                  name: o.name || selected.name || "Opportunity",
+                  value: formatOppMoney(null, "USD"),
+                  status: o.status || "Open",
+                  threadId: o.thread_id || "",
+                }));
+          return (
+            <section className="ghc-section">
+              <div className="ghc-opp-header">
+                <h3>Opportunities ({cards.length})</h3>
+                {props.opportunityEditor && (
+                  <button
+                    type="button"
+                    className="ghc-btn ghc-opp-add-btn"
+                    disabled={props.busy}
+                    onClick={() => setOpportunityModal({ mode: "create", contact: prefillContact })}
+                  >
+                    <Plus size={13} /> Add
+                  </button>
+                )}
+              </div>
+              {cards.length ? cards.map((card, index) => (
+                <div className="ghc-opp-card" key={card.id}>
+                  <div className="ghc-opp-breadcrumb">
+                    <strong>{card.pipelineName}</strong>
+                    <span aria-hidden="true"> &gt; </span>
+                    <span className="ghc-opp-stage">{card.stageName}</span>
+                  </div>
+                  <div className="ghc-opp-name">{card.name}</div>
+                  <div className="ghc-opp-meta">
+                    <span>{card.value}</span>
+                    <span>Status: <strong>{card.status}</strong></span>
+                  </div>
+                  <div className="ghc-opp-footer">
+                    {index === 0 ? <span className="ghc-opp-primary-pill">Primary Opportunity</span> : <span />}
+                    <div className="ghc-view-actions">
+                      {card.threadId && (
+                        <button type="button" className="ghc-btn" onClick={() => props.onOpenThread(card.threadId)}>
+                          Open conversation
+                        </button>
+                      )}
+                      {props.opportunityEditor && (
+                        <button
+                          type="button"
+                          className="ghc-btn"
+                          disabled={props.busy}
+                          onClick={() => setOpportunityModal({ mode: "edit", id: card.id, contact: prefillContact })}
+                        >
+                          Edit opportunity
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )) : (
+                <p className="ghc-opp-empty">No opportunities in any pipeline yet. Click <strong>+ Add</strong> to add this contact to a pipeline and stage.</p>
+              )}
+            </section>
+          );
+        })()}
       </>}
       {contactTab === "tags" && <ContactTagsEditor key={`${selected.id}:${tagAthlete}`} initialAthlete={tagAthlete} contact={selected} tags={tags} busy={busy} canCreate={snapshot?.permissions?.manage_tags === true} onCommand={async value => {
         const ok = await command(value); if (ok) setNotice("Tags updated. No message was sent and no workflow was started."); return ok;
@@ -310,7 +428,7 @@ export default function CRMContactsExperience(props: Props) {
       </fieldset></form>}
     </CRMExperienceDialog>}
     {opportunityOpen && <CRMExperienceDialog label="Edit contact opportunity" busy={busy} onClose={() => setOpportunityOpen(false)}>{props.feedback}{props.detail}</CRMExperienceDialog>}
-    {editingDealId && props.opportunityEditor?.(editingDealId, () => { setEditingDealId(""); void reload(); props.onCreated?.(); })}
+    {opportunityModal && props.opportunityEditor?.(opportunityModal, () => { setOpportunityModal(null); void loadPipelines(); void reload(); props.onCreated?.(); })}
     {listDialog && <CRMExperienceDialog label={listDialog === "delete" ? "Delete saved list" : "Save contact list"} busy={saving} onClose={() => setListDialog(null)}>{feedback}
       <form onSubmit={async e => {
         e.preventDefault();
