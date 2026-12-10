@@ -611,7 +611,42 @@ export default function CRMSuitePanel({ view, locationId, actorId, grantedLocati
   if (error && !snapshot) return <section className="suite-wrap"><div className="suite-banner error" role="alert"><strong>{denied ? "This location is not available to your role." : "CRM suite unavailable."}</strong><p>{error}</p><button className="suite-btn" onClick={() => void reload()}>Retry</button></div></section>;
   if (!snapshot) return <section className="suite-wrap">{empty("No suite data", "The endpoint returned no snapshot.")}</section>;
 
+  const dndByThread = Object.fromEntries(state.threads.map(t => [t.id, t.hold === "STOP"]));
+
+  const toggleContactDnd = async (threadIds: string[], enabled: boolean): Promise<boolean> => {
+    const ids = [...new Set(threadIds.map(id => id.trim()).filter(Boolean))];
+    if (!ids.length) return false;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const crmUrl = `/api/crm?location_id=${encodeURIComponent(locationId)}${preview ? "&preview=1" : ""}`;
+      for (const threadId of ids) {
+        const res = await fetch(crmUrl, {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json", Accept: "application/json" },
+          body: JSON.stringify({
+            location_id: locationId,
+            command: { kind: "set_dnd", key: crypto.randomUUID(), thread_id: threadId, enabled },
+          }),
+        });
+        const payload = await res.json().catch(() => null) as { error?: string } | null;
+        if (!res.ok || payload?.error) {
+          throw new Error(payload?.error || `Could not update DND (${res.status}).`);
+        }
+      }
+      onRefresh();
+      return true;
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Could not update DND.");
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const renderContactExperience = () => <CRMContactsExperience key={`${preview}:${actorId}:${locationId}`} preview={preview} locationId={locationId} actorId={actorId} locationName={state.location.name} locationTimezone={state.location.timezone}
+    dndByThread={dndByThread}
+    onToggleDnd={toggleContactDnd}
     opportunityEditor={(req, close) => (
       <CRMConfigurablePipeline
         key={req.mode === "edit" ? `edit:${req.id}` : `create:${req.contact.contactId}:${req.contact.threadId || ""}`}

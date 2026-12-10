@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
-import { History, Mail, MessageSquare, Plus, Search, RefreshCw, SlidersHorizontal, Star, X } from "lucide-react";
+import { Ban, ChevronDown, ChevronUp, History, Mail, MessageSquare, Phone, Plus, Search, RefreshCw, SlidersHorizontal, Star, X } from "lucide-react";
 import CRMExperienceDialog from "./CRMExperienceDialog";
 import ContactFiltersDrawer, { buildActiveFilterChips } from "./ContactFiltersDrawer";
 import ContactTagsEditor, { tagScopeLabel } from "./ContactTagsEditor";
@@ -37,6 +37,8 @@ type Props = {
   onOpenThread: (id: string) => void; onEditOpportunity: (id: string) => void;
   onCreated?: () => void;
   opportunityEditor?: (req: OpportunityEditorRequest, onClose: () => void) => ReactNode;
+  dndByThread?: Record<string, boolean>;
+  onToggleDnd?: (threadIds: string[], enabled: boolean) => Promise<boolean>;
   selectedContactId?: string; onContactHandled?: () => void;
   CallControl: ComponentType<{ threadId: string; contactName: string; phone: string }>;
 };
@@ -67,7 +69,10 @@ export default function CRMContactsExperience(props: Props) {
   const [listScope, setListScope] = useState<"private" | "location">("private");
   const [newListId, setNewListId] = useState("");
   const [advancedOpen, setAdvancedOpen] = useState(false);
-  const [contactTab, setContactTab] = useState<"overview" | "tags" | "notes" | "workflows">("overview");
+  const [contactTab, setContactTab] = useState<"overview" | "tags" | "notes" | "workflows" | "dnd">("overview");
+  const [dndCollapsed, setDndCollapsed] = useState(false);
+  const [dndLocal, setDndLocal] = useState<Record<string, boolean>>({});
+  const [dndBusy, setDndBusy] = useState(false);
   const [tagAthlete, setTagAthlete] = useState("");
   const [checked, setChecked] = useState<string[]>([]);
   const [selectAllMatching, setSelectAllMatching] = useState(false);
@@ -251,7 +256,32 @@ export default function CRMContactsExperience(props: Props) {
   const modified = selectedList && JSON.stringify(selectedList.filters) !== JSON.stringify(filters);
   const busy = saving || props.busy;
   const setFilter = (key: keyof ContactFilters, value: string) => setFilters(f => ({ ...f, [key]: value }));
-  const open = (c: CRMContact, tab: "overview" | "tags" | "notes" | "workflows" = "overview", athlete = "") => { setSelectedId(c.id); setContactTab(tab); setTagAthlete(athlete); setError(""); };
+  const isContactDnd = (c: CRMContact) => {
+    const tids = c.opportunities.map(o => o.thread_id).filter(Boolean);
+    return tids.some(tid => (tid in dndLocal ? dndLocal[tid] : Boolean(props.dndByThread?.[tid])));
+  };
+  const selectedThreadIds = conversationOptions.map(o => o.thread_id);
+  const selectedIsDnd = selected ? isContactDnd(selected) : false;
+  const handleToggleDnd = async (enabled: boolean) => {
+    if (!selected || !selectedThreadIds.length || !props.onToggleDnd || dndBusy) return;
+    setDndBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const ok = await props.onToggleDnd(selectedThreadIds, enabled);
+      if (ok) {
+        setDndLocal(prev => {
+          const next = { ...prev };
+          for (const tid of selectedThreadIds) next[tid] = enabled;
+          return next;
+        });
+        setNotice(enabled ? "DND enabled — outbound SMS, email, and automated messaging are now blocked for this contact." : "DND disabled — outbound messaging is now allowed for this contact.");
+      }
+    } finally {
+      setDndBusy(false);
+    }
+  };
+  const open = (c: CRMContact, tab: "overview" | "tags" | "notes" | "workflows" | "dnd" = "overview", athlete = "") => { setSelectedId(c.id); setContactTab(tab); setTagAthlete(athlete); setError(""); };
   const close = () => setSelectedId("");
   const requestClose = () => close();
   const changeList = (list: ContactList) => { setFilters({ ...EMPTY_FILTERS, ...list.filters }); setActiveList(list.id); };
@@ -365,7 +395,7 @@ export default function CRMContactsExperience(props: Props) {
     </div>}
     {loading && <p role="status">Refreshing Contacts…</p>}
     <div className="ghc-list"><table className="ghc-table"><thead><tr>{canBulk && <th><input type="checkbox" aria-label="Select visible contacts" disabled={busy || !pageContacts.length} checked={selectAllMatching || allPageSelected} onChange={e => { if (e.target.checked) { setChecked(ids => [...new Set([...ids, ...pageContacts.map(c => c.id)])]); } else { const pageIds = new Set(pageContacts.map(c => c.id)); setChecked(ids => ids.filter(id => !pageIds.has(id))); setSelectAllMatching(false); } }}/></th>}<th>Contact name</th><th>Phone</th><th>Linked athletes · opportunities</th><th>Customer status / plan</th><th>Tags</th><th>Source</th><th>Owner</th><th>Contact dates</th></tr></thead><tbody>
-      {pageContacts.map(c => <tr key={c.id}>{canBulk && <td><input type="checkbox" aria-label={`Select ${c.name}`} disabled={busy} checked={selectAllMatching || checked.includes(c.id)} onChange={e => { if (selectAllMatching) { setSelectAllMatching(false); setChecked(pageContacts.filter(item => item.id !== c.id).map(item => item.id)); } else { setChecked(ids => e.target.checked ? [...ids, c.id] : ids.filter(id => id !== c.id)); } }}/></td>}<td><div className="ghc-contact-cell"><span className="ghc-contact-avatar">{initial(c.name)}</span><button className="ghc-name-button" onClick={() => open(c)}><span className="ghc-person-name">{c.name}</span><span className="ghc-subline">{c.email || (c.family_id ? "Native family linked" : "Identity link not verified")}</span></button></div></td>
+      {pageContacts.map(c => <tr key={c.id}>{canBulk && <td><input type="checkbox" aria-label={`Select ${c.name}`} disabled={busy} checked={selectAllMatching || checked.includes(c.id)} onChange={e => { if (selectAllMatching) { setSelectAllMatching(false); setChecked(pageContacts.filter(item => item.id !== c.id).map(item => item.id)); } else { setChecked(ids => e.target.checked ? [...ids, c.id] : ids.filter(id => id !== c.id)); } }}/></td>}<td><div className="ghc-contact-cell"><span className="ghc-contact-avatar">{initial(c.name)}</span><button className="ghc-name-button" onClick={() => open(c)}><span className="ghc-person-name">{c.name}{isContactDnd(c) && <span className="ghc-dnd-badge" title="Do Not Disturb enabled">DND</span>}</span><span className="ghc-subline">{c.email || (c.family_id ? "Native family linked" : "Identity link not verified")}</span></button></div></td>
         <td>{c.phone || "Not recorded"}</td><td>{c.athletes.map((a, idx) => <div className="ghc-opp-line" key={`ath:${a.id}:${idx}`}><strong>{a.name}</strong></div>)}{c.opportunities.filter(o => !o.kid_id || !c.athletes.some(a => a.id === o.kid_id)).map((o, idx) => <div key={`opp:${o.id || o.thread_id || "item"}:${idx}`}>{o.name || o.athlete || "Athlete not linked"}</div>)}</td>
         <td><div className="ghc-level-stack">{[...contactKinds(c, now)].map(kind => <span key={kind} className={`ghc-customer-tag ${kind}`}>{CUSTOMER_LABELS[kind]}</span>)}{c.athletes.flatMap((a, aIdx) => a.memberships.map((m, mIdx) => <span className="ghc-subline" key={`${a.id}:${m.id}:${aIdx}:${mIdx}`}>{a.name} · {m.plan || "Unnamed plan"}{m.type === "otc" ? ` · ${m.remaining ?? "Unknown"} sessions · ${m.expiry_known ? m.expires_at ? `expires ${date(m.expires_at)}` : "No expiry" : "Expiry unavailable"}` : ""}</span>))}</div></td>
         <td><div className="ghc-tags">{(c.tags || []).map((tag, idx) => <button key={`ctag:${tag.id}:${idx}`} className="ghc-tag" title={tagScopeLabel(tag.entity)} onClick={() => open(c, "tags")}>{tag.name}</button>)}
@@ -384,7 +414,7 @@ export default function CRMContactsExperience(props: Props) {
     </div>}
     <p className="ghc-banner">Private lists belong to your login; managers may share lists within this location. Status counts are households and may overlap. Unknown membership evidence stays under Needs review. Dates use UTC; last activity is the latest recorded conversation event or email, not attendance. Tags do not change consent or activate workflows.</p>
     {selected && <CRMExperienceDialog label="Contact details" drawer busy={busy} onClose={requestClose}>
-      <header className="ghc-drawer-head"><div><div className="ghc-eyebrow">CONTACT PROFILE</div><h2>{selected.name}</h2><p>{selected.phone || "Phone not recorded"}</p>
+      <header className="ghc-drawer-head"><div><div className="ghc-eyebrow">CONTACT PROFILE</div><div className="ghc-drawer-name-row"><h2>{selected.name}</h2>{selectedIsDnd && <span className="ghc-dnd-pill"><Ban size={11} /> DND Enabled</span>}</div><p>{selected.phone || "Phone not recorded"}</p>
         {conversationOptions.length ? <div className="cc-contact-calls">
           {conversationOptions.length > 1 && <label className="ghc-field">Conversation
             <select value={callThread} onChange={e => setCallSelection({ contactId: selected.id, threadId: e.target.value })}>
@@ -398,7 +428,7 @@ export default function CRMContactsExperience(props: Props) {
         </div>
           : <p className="cc-no-thread">No conversation is linked yet. Start a contact-only conversation from the workspace when the destination is ready; calls are never matched by name or phone.</p>}
       </div></header>{feedback}
-      <div className="ghc-contact-tabs"><button className="ghc-btn" aria-pressed={contactTab === "overview"} onClick={() => setContactTab("overview")}>Overview</button><button className="ghc-btn" aria-pressed={contactTab === "tags"} onClick={() => setContactTab("tags")}>Tags</button><button className="ghc-btn" aria-pressed={contactTab === "notes"} onClick={() => setContactTab("notes")}>Notes &amp; Tasks</button><button className="ghc-btn" aria-pressed={contactTab === "workflows"} onClick={() => setContactTab("workflows")}>Workflows</button></div>
+      <div className="ghc-contact-tabs"><button className="ghc-btn" aria-pressed={contactTab === "overview"} onClick={() => setContactTab("overview")}>Overview</button><button className="ghc-btn" aria-pressed={contactTab === "tags"} onClick={() => setContactTab("tags")}>Tags</button><button className="ghc-btn" aria-pressed={contactTab === "notes"} onClick={() => setContactTab("notes")}>Notes &amp; Tasks</button><button className="ghc-btn" aria-pressed={contactTab === "workflows"} onClick={() => setContactTab("workflows")}>Workflows</button><button className="ghc-btn" aria-pressed={contactTab === "dnd"} onClick={() => setContactTab("dnd")}>DND{selectedIsDnd ? " · On" : ""}</button></div>
       {contactTab === "overview" && <>
         {selected.id.startsWith("sales:") ? <section className="ghc-section"><h3>Contact information</h3><p>{selected.name} · {selected.phone || "Phone not recorded"} · {selected.email || "Email not recorded"}</p><p>Contact-only sales record. No family, athlete or messaging permission is assumed.</p></section> : <CRMContactWorkspace locationId={props.locationId} actorId={props.actorId} preview={props.preview}
           refreshToken={snapshot?.generated_at}
@@ -525,6 +555,74 @@ export default function CRMContactsExperience(props: Props) {
       }}/>}
       {contactTab === "notes" && <CallNotesPanel contactId={selected.id} locationId={props.locationId} />}
       {contactTab === "workflows" && <ContactWorkflowsPanel locationId={props.locationId} preview={props.preview} threadIds={conversationOptions.map(o => o.thread_id)} timezone={props.locationTimezone} refreshToken={snapshot?.generated_at} />}
+      {contactTab === "dnd" && (
+        <section className="cwf-card-shell cnd-card" aria-label="Do Not Disturb settings">
+          <header className="cwf-shell-head">
+            <button
+              type="button"
+              className="cwf-shell-toggle"
+              aria-expanded={!dndCollapsed}
+              onClick={() => setDndCollapsed(v => !v)}
+            >
+              <h3>DND</h3>
+              {dndCollapsed ? <ChevronDown size={15} /> : <ChevronUp size={15} />}
+            </button>
+            <span className={`cnd-status-badge ${selectedIsDnd ? "on" : "off"}`}>
+              {selectedIsDnd ? "Enabled" : "Disabled"}
+            </span>
+          </header>
+          {!dndCollapsed && (
+            <div className="cnd-body">
+              <label className={`cnd-row cnd-row--all ${!selectedThreadIds.length ? "disabled" : ""}`}>
+                <span>DND All Channels</span>
+                <input
+                  type="checkbox"
+                  checked={selectedIsDnd}
+                  disabled={busy || dndBusy || !selectedThreadIds.length || !props.onToggleDnd}
+                  onChange={e => void handleToggleDnd(e.target.checked)}
+                />
+              </label>
+              <div className="cnd-divider" aria-hidden="true"><span>OR</span></div>
+              <div className="cnd-channels">
+                <label className={`cnd-row ${!selectedThreadIds.length ? "disabled" : ""}`}>
+                  <span className="cnd-channel-name"><Mail size={15} /> Email</span>
+                  <input
+                    type="checkbox"
+                    checked={selectedIsDnd}
+                    disabled={busy || dndBusy || !selectedThreadIds.length || !props.onToggleDnd}
+                    onChange={e => void handleToggleDnd(e.target.checked)}
+                  />
+                </label>
+                <label className={`cnd-row ${!selectedThreadIds.length ? "disabled" : ""}`}>
+                  <span className="cnd-channel-name"><MessageSquare size={15} /> Text Messages</span>
+                  <input
+                    type="checkbox"
+                    checked={selectedIsDnd}
+                    disabled={busy || dndBusy || !selectedThreadIds.length || !props.onToggleDnd}
+                    onChange={e => void handleToggleDnd(e.target.checked)}
+                  />
+                </label>
+                <label className={`cnd-row ${!selectedThreadIds.length ? "disabled" : ""}`}>
+                  <span className="cnd-channel-name"><Phone size={15} /> Calls &amp; voicemail</span>
+                  <input
+                    type="checkbox"
+                    checked={selectedIsDnd}
+                    disabled={busy || dndBusy || !selectedThreadIds.length || !props.onToggleDnd}
+                    onChange={e => void handleToggleDnd(e.target.checked)}
+                  />
+                </label>
+              </div>
+              <p className="cnd-note">
+                {!selectedThreadIds.length
+                  ? "No conversation thread is linked yet. Start a conversation with this contact to enable or disable DND."
+                  : selectedIsDnd
+                    ? "DND is active (STOP). Outbound SMS, email, review requests, and bulk sends are blocked until unchecked. Changes sync directly with Conversations."
+                    : "DND is off — SMS, email, and calls are allowed. Checking DND syncs directly with Conversations."}
+              </p>
+            </div>
+          )}
+        </section>
+      )}
     </CRMExperienceDialog>}
     {directContactId && <CRMExperienceDialog label="Exact contact workspace" drawer busy={busy} onClose={() => { setDirectContactId(""); props.onContactHandled?.(); }}>
       <CRMContactWorkspace locationId={props.locationId} actorId={props.actorId} preview={props.preview} contactId={directContactId}

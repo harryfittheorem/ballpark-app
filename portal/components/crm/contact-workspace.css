@@ -164,6 +164,23 @@
 .cwf-wf-link:hover .cwf-wf-ext{opacity:1}
 .cwf-wf-remove{display:inline-grid;place-items:center;width:18px;height:18px;border:0;border-radius:4px;background:transparent;color:var(--ui-text-2);padding:0;cursor:pointer;flex-shrink:0}
 .cwf-wf-remove:hover:not(:disabled){background:var(--ui-surface-2);color:var(--ui-danger-text,var(--ui-danger,#c0392b))}
+.ghc-drawer-name-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ghc-dnd-pill{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;background:var(--ui-danger-bg,rgba(192,57,43,.14));border:1px solid var(--ui-danger,#c0392b);color:var(--ui-danger-text,var(--ui-danger,#c0392b));font-size:10px;font-weight:750;letter-spacing:.02em}
+.ghc-dnd-badge{display:inline-flex;align-items:center;margin-left:6px;padding:1px 6px;border-radius:4px;background:var(--ui-danger-bg,rgba(192,57,43,.14));border:1px solid var(--ui-danger,#c0392b);color:var(--ui-danger-text,var(--ui-danger,#c0392b));font-size:9px;font-weight:750;vertical-align:middle}
+.cnd-status-badge{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:10px;font-weight:700;border:1px solid var(--ui-border)}
+.cnd-status-badge.on{background:var(--ui-danger-bg,rgba(192,57,43,.14));border-color:var(--ui-danger,#c0392b);color:var(--ui-danger-text,var(--ui-danger,#c0392b))}
+.cnd-status-badge.off{background:var(--ui-surface-1);color:var(--ui-text-2)}
+.cnd-body{padding:12px 14px 14px;display:grid;gap:10px}
+.cnd-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 4px;font-size:13px;color:var(--ui-text);cursor:pointer}
+.cnd-row--all{font-weight:650;padding:6px 4px 8px}
+.cnd-row.disabled{opacity:.55;cursor:not-allowed}
+.cnd-row input[type=checkbox]{width:16px;height:16px;accent-color:var(--ui-accent);cursor:pointer;flex-shrink:0}
+.cnd-channel-name{display:inline-flex;align-items:center;gap:10px;color:var(--ui-text)}
+.cnd-channel-name svg{color:var(--ui-text-2);flex-shrink:0}
+.cnd-divider{display:flex;align-items:center;gap:10px;color:var(--ui-text-2);font-size:11px;font-weight:650;letter-spacing:.08em}
+.cnd-divider::before,.cnd-divider::after{content:"";flex:1;height:1px;background:var(--ui-border)}
+.cnd-channels{display:grid;gap:2px}
+.cnd-note{margin:4px 0 0;padding-top:10px;border-top:1px solid var(--ui-border);font-size:11px;color:var(--ui-text-2);line-height:1.5}
 .clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-drawer-head>div{min-width:0;width:100%}
 .crm-ghl-contacts .cc-setup-inline{flex-wrap:wrap;min-width:0}
 .crm-ghl-contacts .cc-setup-inline>span{flex:1 1 160px;min-width:0;white-space:normal}
