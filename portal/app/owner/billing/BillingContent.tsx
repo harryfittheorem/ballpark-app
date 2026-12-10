@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { brand, fonts } from '@/lib/ownerBrandTokens';
 import { KPICard, OButton, PageHeader, SectionHeader, OCard, OTable, DonutChart, Chip, FlashToast } from '@/components/owner/ui';
 import type { TableColumn } from '@/components/owner/ui';
-import { DollarSign, CheckCircle2, Activity, AlertCircle, Download, FileText, TrendingUp } from 'lucide-react';
+import { DollarSign, CheckCircle2, Activity, AlertCircle, Download, FileText, TrendingUp, ShoppingBag } from 'lucide-react';
 import type { BillingData, RecentTransaction, MembershipPackage } from '@/lib/supabase/ownerQueries';
 import { exportCsv } from '@/lib/exportCsv';
 import { PlayerLink } from '@/components/owner/PlayerLink';
@@ -50,8 +50,32 @@ const DEMO_TRANSACTIONS: RecentTransaction[] = [
 
 const txColumns: TableColumn<RecentTransaction & Record<string, unknown>>[] = [
   { label: 'Date',    key: 'date' },
-  { label: 'Member',  key: 'member',  render: (r) => <PlayerLink name={r.member} reference={r} section="payment-history" /> },
-  { label: 'Package', key: 'package' },
+  {
+    label: 'Member',
+    key: 'member',
+    render: (r) =>
+      r.kidId || r.membershipId ? (
+        <PlayerLink name={r.member} reference={r} section="payment-history" />
+      ) : (
+        <span style={{ fontWeight: 600 }}>{r.member as string}</span>
+      ),
+  },
+  {
+    label: 'Package',
+    key: 'package',
+    render: (r) => {
+      const cat = r.revenueCategory as string | undefined;
+      const isRetail = Boolean(r.posOrderId) || (cat != null && cat !== 'membership');
+      return (
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+          {isRetail && (
+            <Chip color="gold">{(cat ?? 'retail').toUpperCase().replace('_', '-')}</Chip>
+          )}
+          <span>{r.package as string}</span>
+        </span>
+      );
+    },
+  },
   { label: 'Amount',  key: 'amount',  align: 'right', render: (r) => <span style={{ fontFamily: fonts.mono, fontWeight: 700 }}>${(r.amount as number).toLocaleString()}</span> },
   { label: 'Method',  key: 'method' },
   { label: 'Status',  key: 'status',  render: (r) => <Chip color={r.status === 'paid' ? 'success' : r.status === 'refunded' ? 'warning' : 'danger'}>{r.status as string}</Chip> },
@@ -166,6 +190,7 @@ export function BillingContent({ data }: Props) {
         subtitle="Revenue, auto-collect health, and payment status"
         actions={
           <>
+            <OButton variant="secondary" icon={ShoppingBag} onClick={() => router.push('/owner/pos')}>Quick Sale (POS)</OButton>
             <OButton variant="secondary" icon={Download} onClick={handleExport}>Export</OButton>
             <OButton variant="gold" icon={FileText} onClick={handleGenerateStatement}>Generate Statement</OButton>
           </>

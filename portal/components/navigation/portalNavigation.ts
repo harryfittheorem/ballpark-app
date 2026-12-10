@@ -31,6 +31,7 @@ export function portalDestinations(role: 'owner' | 'admin', options?: Destinatio
     crm(desk, hub ? 'Today' : 'Overview', 'overview'),
     crm(desk, 'Conversations', 'inbox', 'Conversations'),
     ...(hub ? [page('Front Desk', 'Calendar', '/calendar', { group: 'Calendar' })] : []),
+    page(desk, 'Quick Sale (POS)', '/pos'),
     crm(desk, 'Contacts', 'contacts'),
     crm(desk, 'Lead Capture', 'forms'),
     crm(desk, 'Google reviews', 'reviews'),

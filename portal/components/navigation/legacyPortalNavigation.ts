@@ -1,5 +1,5 @@
 import type { ElementType } from 'react';
-import { Activity, AlertCircle, Bot, AlertTriangle, BarChart3, Battery, BookOpen, Calendar, CalendarClock, ClipboardCheck, ClipboardList, Clock, CreditCard, FileSearch, GraduationCap, LayoutDashboard, Megaphone, MessageSquare, Package, Settings, Sparkles, Tag, TrendingDown, TrendingUp, UserCog, Users, Video, XCircle } from 'lucide-react';
+import { Activity, AlertCircle, Bot, AlertTriangle, BarChart3, Battery, BookOpen, Calendar, CalendarClock, ClipboardCheck, ClipboardList, Clock, CreditCard, FileSearch, GraduationCap, LayoutDashboard, Megaphone, MessageSquare, Package, Settings, ShoppingBag, Sparkles, Tag, TrendingDown, TrendingUp, UserCog, Users, Video, XCircle } from 'lucide-react';
 
 interface NavSection { label?: string; items: { label: string; href: string; icon: ElementType; badge?: number }[] }
 
@@ -9,6 +9,7 @@ const ADMIN_NAV: NavSection[] = [
   {
     items: [
       { label: 'Check-In', href: '/admin/check-in', icon: ClipboardCheck },
+      { label: 'Quick Sale (POS)', href: '/admin/pos', icon: ShoppingBag },
       { label: 'Marketing', href: '/admin/marketing', icon: Megaphone },
       { label: 'Schedule', href: '/admin/schedule', icon: Calendar },
       { label: 'Redemptions', href: '/admin/redemptions', icon: Sparkles },
@@ -38,6 +39,7 @@ const OWNER_NAV: NavSection[] = [
   {
     label: 'Revenue',
     items: [
+      { label: 'Quick Sale (POS)', href: '/owner/pos', icon: ShoppingBag },
       { label: 'Billing', href: '/owner/billing', icon: CreditCard },
       { label: 'Failed Payments', href: '/owner/failed-payments', icon: AlertCircle },
       { label: 'Session Packs', href: '/owner/packs', icon: Package },

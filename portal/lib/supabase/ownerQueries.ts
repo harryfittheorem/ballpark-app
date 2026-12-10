@@ -205,6 +205,11 @@ export type PointsProduct = {
   name: string;
   category: string;
   cost: number;
+  dollarPriceCents?: number | null;
+  sku?: string | null;
+  isPurchasable?: boolean;
+  isRedeemable?: boolean;
+  isActive?: boolean;
   inventory: number | null;
   fulfilled: number;
   pending: number;
@@ -1030,6 +1035,8 @@ export type RecentTransaction = {
   id: string;
   kidId?: string | null;
   membershipId?: string | null;
+  posOrderId?: string | null;
+  revenueCategory?: string;
   date: string;
   createdAt?: string;
   member: string;
@@ -1063,10 +1070,11 @@ export async function getBillingData(supabase: SupabaseClient, tenantId: string)
     getMembershipPackages(supabase, tenantId),
   ]);
 
-  const { data: events, error: eventsError } = await supabase
+  let eventsRes = await supabase
     .from('payment_events')
     .select(`
       id, amount_cents, payment_method, status, created_at,
+      revenue_category, description, customer_name, pos_order_id,
       memberships(id, kid_id, tenant_id, plan_name, kids(first_name, last_name, families!inner(tenant_id)))
     `)
     .eq('tenant_id', tenantId)
@@ -1075,36 +1083,67 @@ export async function getBillingData(supabase: SupabaseClient, tenantId: string)
     .order('created_at', { ascending: false })
     .limit(50);
 
+  if (eventsRes.error && eventsRes.error.message.includes('revenue_category')) {
+    eventsRes = await supabase
+      .from('payment_events')
+      .select(`
+        id, amount_cents, payment_method, status, created_at,
+        memberships(id, kid_id, tenant_id, plan_name, kids(first_name, last_name, families!inner(tenant_id)))
+      `)
+      .eq('tenant_id', tenantId)
+      .eq('memberships.tenant_id', tenantId)
+      .eq('memberships.kids.families.tenant_id', tenantId)
+      .order('created_at', { ascending: false })
+      .limit(50) as typeof eventsRes;
+  }
+
+  const { data: events, error: eventsError } = eventsRes;
   if (eventsError) throw new Error('Unable to load billing history. Please retry.');
 
   const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 
   const recentTransactions: RecentTransaction[] = (events ?? []).map(e => {
-    const mem = e.memberships as unknown as {
+    const row = e as unknown as {
       id: string;
-      kid_id: string;
-      tenant_id: string;
-      plan_name: string;
-      kids: { first_name: string; last_name: string | null } | Array<{ first_name: string; last_name: string | null }> | null;
-    } | null;
+      amount_cents: number;
+      payment_method: string | null;
+      status: string;
+      created_at: string;
+      revenue_category?: string | null;
+      description?: string | null;
+      customer_name?: string | null;
+      pos_order_id?: string | null;
+      memberships: {
+        id: string;
+        kid_id: string;
+        tenant_id: string;
+        plan_name: string;
+        kids: { first_name: string; last_name: string | null } | Array<{ first_name: string; last_name: string | null }> | null;
+      } | null;
+    };
+    const mem = row.memberships;
     // kids may be returned as an array (when the join is one-to-many) or as an
     // object (when selected via memberships→kids as a nested relation). Guard for both.
     const kidsObj = Array.isArray(mem?.kids) ? (mem.kids.length === 1 ? mem.kids[0] : null) : mem?.kids ?? null;
-    const d = new Date(e.created_at);
+    const d = new Date(row.created_at);
+    const isNonMembership = Boolean(row.pos_order_id) || (row.revenue_category != null && row.revenue_category !== 'membership');
     const memberName = kidsObj
       ? [kidsObj.first_name, kidsObj.last_name].filter(Boolean).join(' ')
-      : '—';
+      : row.customer_name?.trim() || (isNonMembership ? 'Walk-in Customer' : '—');
+    const packageLabel = mem?.plan_name ?? row.description?.trim() ?? (isNonMembership ? 'Retail Sale' : '—');
     return {
-      id: e.id,
+      id: row.id,
       membershipId: mem?.tenant_id === tenantId ? mem.id : null,
       kidId: kidsObj && mem?.tenant_id === tenantId ? mem.kid_id : null,
+      posOrderId: row.pos_order_id ?? null,
+      revenueCategory: row.revenue_category ?? 'membership',
       date: `${months[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`,
-      createdAt: e.created_at,
+      createdAt: row.created_at,
       member: memberName,
-      package: mem?.plan_name ?? '—',
-      amount: e.amount_cents / 100,
-      method: (e.payment_method ?? 'Unavailable').toUpperCase(),
-      status: e.status as 'paid' | 'failed' | 'refunded',
+      package: packageLabel,
+      amount: row.amount_cents / 100,
+      method: (row.payment_method ?? 'Unavailable').toUpperCase(),
+      status: row.status as 'paid' | 'failed' | 'refunded',
     };
   });
 
@@ -1129,6 +1168,8 @@ export type RevenueReportsData = {
     otcTotal: number;
     eftCount: number;
     otcCount: number;
+    retailTotal?: number;
+    retailCount?: number;
     eftMomPct: number | null;
     otcMomPct: number | null;
   };
@@ -1149,7 +1190,7 @@ export async function getRevenueReportsData(supabase: SupabaseClient, tenantId: 
   const currentMonthStart = new Date(now.getFullYear(), now.getMonth(), 1);
   const prevMonthStart    = new Date(now.getFullYear(), now.getMonth() - 1, 1);
 
-  const [monthly, packages, bookingsRes, membershipsRes, momRes] = await Promise.all([
+  const [monthly, packages, bookingsRes, membershipsRes, momRes, retailRes] = await Promise.all([
     getMonthlyRevenue(supabase, tenantId),
     getMembershipPackages(supabase, tenantId),
     supabase
@@ -1168,7 +1209,24 @@ export async function getRevenueReportsData(supabase: SupabaseClient, tenantId: 
       .eq('tenant_id', tenantId)
       .eq('status', 'paid')
       .gte('created_at', prevMonthStart.toISOString()),
+    supabase
+      .from('payment_events')
+      .select('amount_cents, revenue_category, pos_order_id')
+      .eq('tenant_id', tenantId)
+      .eq('status', 'paid')
+      .gte('created_at', new Date(Date.now() - 365 * 86_400_000).toISOString()),
   ]);
+
+  let retailTotal = 0;
+  let retailCount = 0;
+  if (!retailRes.error) {
+    for (const r of (retailRes.data ?? []) as Array<{ amount_cents: number; revenue_category?: string | null; pos_order_id?: string | null }>) {
+      if (r.pos_order_id || (r.revenue_category && r.revenue_category !== 'membership')) {
+        retailTotal += (r.amount_cents ?? 0) / 100;
+        retailCount += 1;
+      }
+    }
+  }
 
   // Compute month-over-month deltas for EFT and OTC
   let eftCurrent = 0, otcCurrent = 0, eftPrior = 0, otcPrior = 0;
@@ -1223,7 +1281,7 @@ export async function getRevenueReportsData(supabase: SupabaseClient, tenantId: 
   }));
 
   return {
-    eftVsOtc: { eftTotal, otcTotal, eftCount, otcCount, eftMomPct, otcMomPct },
+    eftVsOtc: { eftTotal, otcTotal, eftCount, otcCount, retailTotal, retailCount, eftMomPct, otcMomPct },
     monthly,
     packages,
     programBreakdown,
@@ -1250,13 +1308,20 @@ export type PointsRewardsData = {
 };
 
 export async function getPointsRewardsData(supabase: SupabaseClient, tenantId: string): Promise<PointsRewardsData> {
-  const { data: products } = await supabase
+  let productsRes = await supabase
     .from('products')
-    .select('id, name, category, points_cost, inventory_count, is_active, image_url')
+    .select('id, name, sku, category, points_cost, dollar_price_cents, is_redeemable, is_purchasable, inventory_count, is_active, image_url')
     .eq('tenant_id', tenantId)
-    .eq('is_active', true)
-    .eq('is_redeemable', true)
     .order('sort_order');
+
+  if (productsRes.error && productsRes.error.message.includes('sku')) {
+    productsRes = await supabase
+      .from('products')
+      .select('id, name, category, points_cost, dollar_price_cents, is_redeemable, is_purchasable, inventory_count, is_active, image_url')
+      .eq('tenant_id', tenantId)
+      .order('sort_order') as typeof productsRes;
+  }
+  const products = productsRes.data;
 
   const { data: orders } = await supabase
     .from('orders')
@@ -1329,16 +1394,36 @@ export async function getPointsRewardsData(supabase: SupabaseClient, tenantId: s
     }));
 
   return {
-    products: (products ?? []).map(p => ({
-      id: p.id,
-      name: p.name,
-      category: p.category ?? 'General',
-      cost: p.points_cost ?? 0,
-      inventory: p.inventory_count,
-      fulfilled: fulfilledByProduct[p.id] ?? 0,
-      pending: pendingByProduct[p.id] ?? 0,
-      image_url: (p as unknown as { image_url?: string | null }).image_url ?? null,
-    })),
+    products: (products ?? []).map(p => {
+      const row = p as unknown as {
+        id: string;
+        name: string;
+        sku?: string | null;
+        category?: string | null;
+        points_cost?: number | null;
+        dollar_price_cents?: number | null;
+        is_redeemable?: boolean;
+        is_purchasable?: boolean;
+        inventory_count: number | null;
+        is_active?: boolean;
+        image_url?: string | null;
+      };
+      return {
+        id: row.id,
+        name: row.name,
+        sku: row.sku ?? null,
+        category: row.category ?? 'misc',
+        cost: row.points_cost ?? 0,
+        dollarPriceCents: row.dollar_price_cents ?? null,
+        isRedeemable: row.is_redeemable ?? true,
+        isPurchasable: row.is_purchasable ?? false,
+        isActive: row.is_active ?? true,
+        inventory: row.inventory_count,
+        fulfilled: fulfilledByProduct[row.id] ?? 0,
+        pending: pendingByProduct[row.id] ?? 0,
+        image_url: row.image_url ?? null,
+      };
+    }),
     totalPointsIssued,
     topEarners,
     hittraxLeaderboard,
@@ -2139,10 +2224,11 @@ export async function getRevenueTransactions(
   startDate: string,
   endDate: string,
 ): Promise<RevenueTransaction[]> {
-  const { data, error } = await supabase
+  let res = await supabase
     .from('payment_events')
     .select(`
       id, amount_cents, payment_method, status, created_at,
+      revenue_category, description, customer_name, pos_order_id,
       memberships(id, kid_id, tenant_id, plan_name, plan_type, kids(first_name, last_name, families!inner(tenant_id)))
     `)
     .eq('tenant_id', tenantId)
@@ -2152,36 +2238,71 @@ export async function getRevenueTransactions(
     .lt('created_at', new Date(new Date(endDate).getTime() + 86_400_000).toISOString())
     .order('created_at', { ascending: false });
 
+  if (res.error && res.error.message.includes('revenue_category')) {
+    res = await supabase
+      .from('payment_events')
+      .select(`
+        id, amount_cents, payment_method, status, created_at,
+        memberships(id, kid_id, tenant_id, plan_name, plan_type, kids(first_name, last_name, families!inner(tenant_id)))
+      `)
+      .eq('tenant_id', tenantId)
+      .eq('memberships.tenant_id', tenantId)
+      .eq('memberships.kids.families.tenant_id', tenantId)
+      .gte('created_at', new Date(startDate).toISOString())
+      .lt('created_at', new Date(new Date(endDate).getTime() + 86_400_000).toISOString())
+      .order('created_at', { ascending: false }) as typeof res;
+  }
+
+  const { data, error } = res;
   if (error) {
     console.error('[getRevenueTransactions]', error.message);
     throw new Error('Unable to load transaction history. Please retry.');
   }
 
   return (data ?? []).map(e => {
-    const mem = e.memberships as unknown as {
+    const row = e as unknown as {
       id: string;
-      kid_id: string;
-      tenant_id: string;
-      plan_name: string;
-      plan_type: string;
-      kids: { first_name: string; last_name: string | null } | Array<{ first_name: string; last_name: string | null }> | null;
-    } | null;
-    const d = new Date(e.created_at);
+      amount_cents: number;
+      payment_method: string | null;
+      status: string;
+      created_at: string;
+      revenue_category?: string | null;
+      description?: string | null;
+      customer_name?: string | null;
+      pos_order_id?: string | null;
+      memberships: {
+        id: string;
+        kid_id: string;
+        tenant_id: string;
+        plan_name: string;
+        plan_type: string;
+        kids: { first_name: string; last_name: string | null } | Array<{ first_name: string; last_name: string | null }> | null;
+      } | null;
+    };
+    const mem = row.memberships;
+    const d = new Date(row.created_at);
     const kid = Array.isArray(mem?.kids) ? (mem.kids.length === 1 ? mem.kids[0] : null) : mem?.kids;
+    const isNonMembership = Boolean(row.pos_order_id) || (row.revenue_category != null && row.revenue_category !== 'membership');
     const memberName = kid
       ? [kid.first_name, kid.last_name].filter(Boolean).join(' ')
-      : '—';
+      : row.customer_name?.trim() || (isNonMembership ? 'Walk-in Customer' : '—');
+    const planName = mem?.plan_name ?? row.description?.trim() ?? (isNonMembership ? 'Retail Sale' : '—');
+    const planType = mem?.plan_type
+      ? mem.plan_type.toUpperCase()
+      : isNonMembership
+        ? (row.revenue_category ?? 'retail').toUpperCase().replace('_', '-')
+        : '—';
     return {
-      id:            e.id,
+      id:            row.id,
       membershipId: mem?.tenant_id === tenantId ? mem.id : null,
       kidId: kid && mem?.tenant_id === tenantId ? mem.kid_id : null,
       date:          `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`,
       memberName,
-      planName:      mem?.plan_name ?? '—',
-      planType:      mem?.plan_type?.toUpperCase() ?? '—',
-      amountDollars: e.amount_cents / 100,
-      paymentMethod: (e.payment_method ?? 'eft').toUpperCase(),
-      status:        e.status as 'paid' | 'failed' | 'refunded',
+      planName,
+      planType,
+      amountDollars: row.amount_cents / 100,
+      paymentMethod: (row.payment_method ?? 'eft').toUpperCase(),
+      status:        row.status as 'paid' | 'failed' | 'refunded',
     };
   });
 }

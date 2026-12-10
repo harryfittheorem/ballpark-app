@@ -1,12 +1,14 @@
 'use client';
 
 import { useState, Fragment } from 'react';
+import Link from 'next/link';
 import { brand, fonts, withAlpha } from '@/lib/ownerBrandTokens';
-import { OButton, PageHeader, SectionHeader, OCard, OTable, Chip, OOverlay } from '@/components/owner/ui';
+import { OButton, PageHeader, SectionHeader, OCard, OTable, Chip, OOverlay, FlashToast } from '@/components/owner/ui';
 import type { TableColumn } from '@/components/owner/ui';
-import { Plus, Sparkles, Edit2, X } from 'lucide-react';
+import { Plus, Sparkles, Edit2, X, ShoppingBag } from 'lucide-react';
 import type { PointsRewardsData, PointsProduct } from '@/lib/supabase/ownerQueries';
 import { PlayerLink } from '@/components/owner/PlayerLink';
+import { PRODUCT_CATEGORIES, PRODUCT_CATEGORY_LABELS, formatUsd, type ProductCategory } from '@/lib/pos/calculations';
 
 // ── Types ──────────────────────────────────────────────────────────────────
 
@@ -14,10 +16,13 @@ type Rule = { id: number; action: string; points: number; active: boolean };
 
 type RewardForm = {
   name: string;
+  sku: string;
   category: string;
   image_url: string;
   cost: string;
   dollar_price: string;
+  is_redeemable: boolean;
+  is_purchasable: boolean;
   inventory: string;
   is_active: boolean;
 };
@@ -134,18 +139,30 @@ type Props = { data: PointsRewardsData };
 // ── Helpers ───────────────────────────────────────────────────────────────
 
 const EMPTY_REWARD_FORM: RewardForm = {
-  name: '', category: '', image_url: '', cost: '', dollar_price: '', inventory: '', is_active: true,
+  name: '',
+  sku: '',
+  category: 'apparel',
+  image_url: '',
+  cost: '',
+  dollar_price: '',
+  is_redeemable: true,
+  is_purchasable: false,
+  inventory: '',
+  is_active: true,
 };
 
 function productToForm(p: PointsProduct): RewardForm {
   return {
     name: p.name,
-    category: p.category,
+    sku: p.sku ?? '',
+    category: p.category || 'apparel',
     image_url: p.image_url ?? '',
-    cost: String(p.cost),
-    dollar_price: '',
+    cost: p.cost > 0 ? String(p.cost) : '',
+    dollar_price: p.dollarPriceCents != null ? (p.dollarPriceCents / 100).toFixed(2) : '',
+    is_redeemable: p.isRedeemable ?? p.cost > 0,
+    is_purchasable: p.isPurchasable ?? (p.dollarPriceCents != null && p.dollarPriceCents > 0),
     inventory: p.inventory !== null ? String(p.inventory) : '',
-    is_active: true,
+    is_active: p.isActive ?? true,
   };
 }
 
@@ -173,6 +190,9 @@ export function PointsRewardsContent({ data }: Props) {
   // ── Reward modal state ────────────────────────────────────────────────────
   const [editingProduct, setEditingProduct] = useState<PointsProduct | null | 'new'>(null);
   const [rewardForm, setRewardForm] = useState<RewardForm>(EMPTY_REWARD_FORM);
+  const [savingProduct, setSavingProduct] = useState(false);
+  const [productError, setProductError] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
 
   // ── Rule handlers ─────────────────────────────────────────────────────────
 
@@ -212,62 +232,175 @@ export function PointsRewardsContent({ data }: Props) {
 
   const openAddReward = () => {
     setRewardForm(EMPTY_REWARD_FORM);
+    setProductError(null);
     setEditingProduct('new');
   };
 
   const openEditReward = (product: PointsProduct) => {
     setRewardForm(productToForm(product));
+    setProductError(null);
     setEditingProduct(product);
   };
 
-  const closeRewardModal = () => setEditingProduct(null);
+  const closeRewardModal = () => {
+    setEditingProduct(null);
+    setProductError(null);
+  };
 
-  const saveReward = (e: React.FormEvent) => {
+  const saveReward = async (e: React.FormEvent) => {
     e.preventDefault();
-    const cost = parseInt(rewardForm.cost, 10);
-    if (!rewardForm.name.trim() || isNaN(cost) || cost < 1) return;
+    if (savingProduct) return;
+    setProductError(null);
 
+    const name = rewardForm.name.trim();
+    const isRedeemable = rewardForm.is_redeemable;
+    const isPurchasable = rewardForm.is_purchasable;
+    const cost = isRedeemable ? parseInt(rewardForm.cost, 10) : 0;
+    const dollarCents = isPurchasable ? Math.round(parseFloat(rewardForm.dollar_price) * 100) : null;
     const inv = rewardForm.inventory.trim() !== '' ? parseInt(rewardForm.inventory, 10) : null;
 
-    if (editingProduct === 'new') {
-      const newProduct: PointsProduct = {
-        id: `local-${Date.now()}`,
-        name: rewardForm.name.trim(),
-        category: rewardForm.category.trim() || 'General',
-        cost,
-        inventory: inv,
-        fulfilled: 0,
-        pending: 0,
-        image_url: rewardForm.image_url.trim() || null,
-      };
-      setLocalProducts(prev => [newProduct, ...prev]);
-    } else if (editingProduct !== null) {
-      setLocalProducts(prev => prev.map(p =>
-        p.id === editingProduct.id
-          ? { ...p, name: rewardForm.name.trim(), category: rewardForm.category.trim() || 'General', cost, inventory: inv, image_url: rewardForm.image_url.trim() || null }
-          : p
-      ));
+    if (!name) {
+      setProductError('Name is required.');
+      return;
     }
-    closeRewardModal();
+    if (!isRedeemable && !isPurchasable) {
+      setProductError('Enable at least Points Redemption or Retail Cash/Card Price.');
+      return;
+    }
+    if (isRedeemable && (isNaN(cost) || cost < 1)) {
+      setProductError('Enter a valid points cost (1 or more).');
+      return;
+    }
+    if (isPurchasable && (dollarCents === null || isNaN(dollarCents) || dollarCents < 1)) {
+      setProductError('Enter a valid dollar price greater than $0.00.');
+      return;
+    }
+
+    setSavingProduct(true);
+    try {
+      const payload = {
+        name,
+        sku: rewardForm.sku.trim() || null,
+        category: rewardForm.category || 'misc',
+        image_url: rewardForm.image_url.trim() || null,
+        points_cost: isRedeemable ? cost : null,
+        dollar_price_cents: isPurchasable ? dollarCents : null,
+        is_redeemable: isRedeemable,
+        is_purchasable: isPurchasable,
+        inventory_count: inv,
+        is_active: rewardForm.is_active,
+      };
+
+      const isNew = editingProduct === 'new';
+      const isPersistedEdit = editingProduct !== null && editingProduct !== 'new' && !editingProduct.id.startsWith('p') && !editingProduct.id.startsWith('local-');
+      const res = await fetch(
+        isNew || !isPersistedEdit ? '/api/owner/products' : `/api/owner/products/${(editingProduct as PointsProduct).id}`,
+        {
+          method: isNew || !isPersistedEdit ? 'POST' : 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        },
+      );
+      const json = (await res.json()) as {
+        product?: {
+          id: string;
+          name: string;
+          sku?: string | null;
+          category: string;
+          points_cost: number | null;
+          dollar_price_cents: number | null;
+          is_redeemable: boolean;
+          is_purchasable: boolean;
+          inventory_count: number | null;
+          is_active: boolean;
+          image_url: string | null;
+        };
+        error?: string;
+      };
+
+      if (!res.ok || !json.product) {
+        setProductError(json.error ?? 'Could not save product');
+        return;
+      }
+
+      const saved: PointsProduct = {
+        id: json.product.id,
+        name: json.product.name,
+        sku: json.product.sku ?? null,
+        category: json.product.category,
+        cost: json.product.points_cost ?? 0,
+        dollarPriceCents: json.product.dollar_price_cents ?? null,
+        isRedeemable: json.product.is_redeemable,
+        isPurchasable: json.product.is_purchasable,
+        isActive: json.product.is_active,
+        inventory: json.product.inventory_count,
+        fulfilled: isNew ? 0 : (editingProduct as PointsProduct).fulfilled,
+        pending: isNew ? 0 : (editingProduct as PointsProduct).pending,
+        image_url: json.product.image_url,
+      };
+
+      if (isNew) {
+        setLocalProducts(prev => [saved, ...prev]);
+      } else {
+        setLocalProducts(prev => prev.map(p => (p.id === (editingProduct as PointsProduct).id ? saved : p)));
+      }
+      setToast(isNew ? `Added "${saved.name}" to catalog` : `Updated "${saved.name}"`);
+      setTimeout(() => setToast(null), 3500);
+      closeRewardModal();
+    } catch {
+      setProductError('Network error saving product');
+    } finally {
+      setSavingProduct(false);
+    }
   };
 
   // ── Table columns ─────────────────────────────────────────────────────────
 
   const rewardColumns: TableColumn<PointsProduct & Record<string, unknown>>[] = [
     {
-      label: 'Reward', key: 'name',
+      label: 'Item', key: 'name',
       render: (r) => (
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <ProductThumb imageUrl={r.image_url as string | null | undefined} name={r.name as string} />
-          <div style={{ fontWeight: 700 }}>{r.name as string}</div>
+          <div>
+            <div style={{ fontWeight: 700 }}>{r.name as string}</div>
+            {Boolean(r.sku) && (
+              <div style={{ fontSize: 10, color: brand.textMuted, fontFamily: fonts.mono }}>SKU: {String(r.sku)}</div>
+            )}
+          </div>
         </div>
       ),
     },
-    { label: 'Category', key: 'category', render: (r) => <Chip color="gold">{r.category as string}</Chip> },
-    { label: 'Cost',      key: 'cost',      align: 'right', render: (r) => <span style={{ fontFamily: fonts.mono, fontWeight: 700, color: brand.goldDeep }}>{r.cost as number} pts</span> },
+    { label: 'Category', key: 'category', render: (r) => <Chip color="gold">{PRODUCT_CATEGORY_LABELS[(r.category as ProductCategory)] ?? (r.category as string)}</Chip> },
+    {
+      label: 'Points Cost', key: 'cost', align: 'right',
+      render: (r) => (
+        <span style={{ fontFamily: fonts.mono, fontWeight: 700, color: (r.cost as number) > 0 ? brand.goldDeep : brand.textMuted }}>
+          {(r.cost as number) > 0 ? `${r.cost as number} pts` : '—'}
+        </span>
+      ),
+    },
+    {
+      label: 'Retail Price', key: 'dollarPriceCents', align: 'right',
+      render: (r) => {
+        const cents = r.dollarPriceCents as number | null | undefined;
+        return (
+          <span style={{ fontFamily: fonts.mono, fontWeight: 700, color: cents ? brand.gold : brand.textMuted }}>
+            {cents ? formatUsd(cents) : '—'}
+          </span>
+        );
+      },
+    },
     { label: 'Inventory', key: 'inventory', align: 'right', render: (r) => <span style={{ fontFamily: fonts.mono }}>{r.inventory !== null ? String(r.inventory) : '∞'}</span> },
+    {
+      label: 'Status', key: 'isActive',
+      render: (r) => (
+        <Chip color={r.isActive === false ? 'danger' : 'success'}>
+          {r.isActive === false ? 'INACTIVE' : 'ACTIVE'}
+        </Chip>
+      ),
+    },
     { label: 'Fulfilled', key: 'fulfilled', align: 'right', render: (r) => <span style={{ fontFamily: fonts.mono, color: brand.success, fontWeight: 700 }}>{r.fulfilled as number}</span> },
-    { label: 'Pending',   key: 'pending',   align: 'right', render: (r) => <span style={{ fontFamily: fonts.mono, color: (r.pending as number) > 0 ? brand.warning : brand.textMuted, fontWeight: 700 }}>{r.pending as number}</span> },
   ];
 
   // ── Render ────────────────────────────────────────────────────────────────
@@ -278,15 +411,20 @@ export function PointsRewardsContent({ data }: Props) {
         title="Points & Rewards"
         subtitle="Configure the points system that drives athlete engagement"
         actions={
-          tab !== 'hittrax' ? (
-            <OButton
-              variant="gold"
-              icon={Plus}
-              onClick={tab === 'rules' ? openAddRule : openAddReward}
-            >
-              {tab === 'rules' ? 'Add Rule' : 'Add Reward'}
-            </OButton>
-          ) : undefined
+          <div style={{ display: 'flex', gap: 8 }}>
+            <Link href="/owner/pos">
+              <OButton variant="secondary" icon={ShoppingBag}>Quick Sale (POS)</OButton>
+            </Link>
+            {tab !== 'hittrax' && (
+              <OButton
+                variant="gold"
+                icon={Plus}
+                onClick={tab === 'rules' ? openAddRule : openAddReward}
+              >
+                {tab === 'rules' ? 'Add Rule' : 'Add Product / Reward'}
+              </OButton>
+            )}
+          </div>
         }
       />
 
@@ -562,10 +700,10 @@ export function PointsRewardsContent({ data }: Props) {
         </Modal>
       )}
 
-      {/* ── Add / Edit Reward modal ─────────────────────────────────────── */}
+      {/* ── Add / Edit Reward / Retail Product modal ────────────────────── */}
       {editingProduct !== null && (
         <Modal
-          title={editingProduct === 'new' ? 'Add Reward' : 'Edit Reward'}
+          title={editingProduct === 'new' ? 'Add Product / Reward' : 'Edit Product / Reward'}
           onClose={closeRewardModal}
         >
           <form onSubmit={saveReward} style={{ padding: 24 }}>
@@ -583,25 +721,70 @@ export function PointsRewardsContent({ data }: Props) {
               </div>
               <div>
                 <label style={labelStyle}>Category</label>
-                <input
+                <select
                   style={inputStyle}
                   value={rewardForm.category}
                   onChange={e => setRewardForm(f => ({ ...f, category: e.target.value }))}
-                  placeholder="e.g. Apparel"
-                />
+                >
+                  {PRODUCT_CATEGORIES.map(cat => (
+                    <option key={cat} value={cat}>{PRODUCT_CATEGORY_LABELS[cat]}</option>
+                  ))}
+                </select>
               </div>
               <div>
-                <label style={labelStyle}>Points Cost</label>
+                <label style={labelStyle}>SKU (optional)</label>
                 <input
-                  required
-                  type="number"
-                  min={1}
-                  step={1}
                   style={inputStyle}
-                  value={rewardForm.cost}
-                  onChange={e => setRewardForm(f => ({ ...f, cost: e.target.value }))}
-                  placeholder="e.g. 500"
+                  value={rewardForm.sku}
+                  onChange={e => setRewardForm(f => ({ ...f, sku: e.target.value }))}
+                  placeholder="e.g. GLV-BLK-M"
                 />
+              </div>
+              <div style={{ gridColumn: '1 / -1', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, padding: 12, borderRadius: 8, background: brand.surfaceAlt, border: `1px solid ${brand.border}` }}>
+                <div>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 700, marginBottom: 6, cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={rewardForm.is_redeemable}
+                      onChange={e => setRewardForm(f => ({ ...f, is_redeemable: e.target.checked }))}
+                    />
+                    Points Redeemable
+                  </label>
+                  {rewardForm.is_redeemable && (
+                    <input
+                      required
+                      type="number"
+                      min={1}
+                      step={1}
+                      style={inputStyle}
+                      value={rewardForm.cost}
+                      onChange={e => setRewardForm(f => ({ ...f, cost: e.target.value }))}
+                      placeholder="e.g. 500"
+                    />
+                  )}
+                </div>
+                <div>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 700, marginBottom: 6, cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={rewardForm.is_purchasable}
+                      onChange={e => setRewardForm(f => ({ ...f, is_purchasable: e.target.checked }))}
+                    />
+                    Sellable at POS ($)
+                  </label>
+                  {rewardForm.is_purchasable && (
+                    <input
+                      required
+                      type="number"
+                      min={0.5}
+                      step="0.01"
+                      style={inputStyle}
+                      value={rewardForm.dollar_price}
+                      onChange={e => setRewardForm(f => ({ ...f, dollar_price: e.target.value }))}
+                      placeholder="e.g. 24.99"
+                    />
+                  )}
+                </div>
               </div>
               <div style={{ gridColumn: '1 / -1' }}>
                 <label style={labelStyle}>Image URL</label>
@@ -610,26 +793,6 @@ export function PointsRewardsContent({ data }: Props) {
                   value={rewardForm.image_url}
                   onChange={e => setRewardForm(f => ({ ...f, image_url: e.target.value }))}
                   placeholder="https://…"
-                />
-                {rewardForm.image_url && (
-                  <div style={{ marginTop: 8, display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <img
-                      src={rewardForm.image_url}
-                      alt="preview"
-                      style={{ width: 48, height: 48, objectFit: 'cover', borderRadius: 8, border: `1px solid ${brand.border}` }}
-                      onError={e => { (e.target as HTMLImageElement).style.display = 'none'; }}
-                    />
-                    <span style={{ fontSize: 11, color: brand.textMuted }}>Image preview</span>
-                  </div>
-                )}
-              </div>
-              <div>
-                <label style={labelStyle}>Dollar Price (optional)</label>
-                <input
-                  style={inputStyle}
-                  value={rewardForm.dollar_price}
-                  onChange={e => setRewardForm(f => ({ ...f, dollar_price: e.target.value }))}
-                  placeholder="e.g. 9.99"
                 />
               </div>
               <div>
@@ -644,20 +807,26 @@ export function PointsRewardsContent({ data }: Props) {
                   placeholder="e.g. 20"
                 />
               </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 18 }}>
                 <Toggle active={rewardForm.is_active} onToggle={() => setRewardForm(f => ({ ...f, is_active: !f.is_active }))} />
                 <span style={{ fontSize: 13, color: brand.text }}>{rewardForm.is_active ? 'Active' : 'Inactive'}</span>
               </div>
             </div>
+            {productError && (
+              <div role="alert" style={{ fontSize: 12, color: brand.danger, fontWeight: 600, marginBottom: 10 }}>
+                {productError}
+              </div>
+            )}
             <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', marginTop: 8 }}>
               <OButton type="button" variant="secondary" onClick={closeRewardModal}>Cancel</OButton>
-              <OButton type="submit" variant="gold" icon={editingProduct === 'new' ? Plus : undefined}>
-                {editingProduct === 'new' ? 'Add Reward' : 'Save Changes'}
+              <OButton type="submit" variant="gold" loading={savingProduct} icon={editingProduct === 'new' ? Plus : undefined}>
+                {editingProduct === 'new' ? 'Add Item' : 'Save Changes'}
               </OButton>
             </div>
           </form>
         </Modal>
       )}
+      <FlashToast message={toast} />
     </div>
   );
 }
