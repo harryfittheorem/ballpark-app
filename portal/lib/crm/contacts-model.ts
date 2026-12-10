@@ -16,7 +16,7 @@ export type ContactProfile = { name: string; email: string; phone: string; timez
 export type CRMContact = Omit<ContactProfile, "timezone"> & {
   id: string; family_id: string | null; phone: string; timezone?: string; version: number; updated_at: string | null;
   athletes: ContactAthlete[]; opportunities: ContactOpportunity[]; tags?: ContactTag[];
-  created_at?: string | null; last_activity_at?: string | null; sms_permission?: string;
+  created_at?: string | null; last_activity_at?: string | null; sms_permission?: string; dnd?: boolean;
   tag_scopes?: { family: boolean; adult: boolean };
   custom_definitions?: CustomDefinition[]; custom_values?: CustomValue[];
 };

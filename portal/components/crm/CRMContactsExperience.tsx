@@ -168,11 +168,19 @@ export default function CRMContactsExperience(props: Props) {
   }, [props.selectedContactId, snapshot, loading]);
   // Use the server cutoff, not the workstation clock, for membership/expiry decisions.
   const now = Date.parse(snapshot?.generated_at || "") || 0;
+  const isContactDnd = useCallback((c: CRMContact) => {
+    const tids = c.opportunities.map(o => o.thread_id).filter(Boolean);
+    if (tids.some(tid => tid in dndLocal)) {
+      return tids.some(tid => (tid in dndLocal ? dndLocal[tid] : Boolean(props.dndByThread?.[tid])));
+    }
+    return Boolean(c.dnd) || tids.some(tid => Boolean(props.dndByThread?.[tid]));
+  }, [dndLocal, props.dndByThread]);
   const enrichedContacts = useMemo(() => {
     const pOpps = pipelineSnapshot?.opportunities ?? [];
-    if (!pOpps.length) return contacts;
     const stageById = new Map((pipelineSnapshot?.stages ?? []).map(s => [s.id, s]));
     return contacts.map(c => {
+      const dnd = isContactDnd(c);
+      if (!pOpps.length) return { ...c, dnd };
       const oppIds = new Set(c.opportunities.map(o => o.id).filter(Boolean));
       const threadIds = new Set(c.opportunities.map(o => o.thread_id).filter(Boolean));
       const matched = pOpps.filter(opp =>
@@ -181,7 +189,7 @@ export default function CRMContactsExperience(props: Props) {
         oppIds.has(opp.id) ||
         (opp.thread_id ? threadIds.has(opp.thread_id) : false)
       );
-      if (!matched.length) return c;
+      if (!matched.length) return { ...c, dnd };
       const byId = new Map(matched.map(o => [o.id, o]));
       const byThread = new Map(matched.filter(o => o.thread_id).map(o => [o.thread_id!, o]));
       const existingUpdated = c.opportunities.map(o => {
@@ -222,9 +230,9 @@ export default function CRMContactsExperience(props: Props) {
             updated_at: null,
           };
         });
-      return { ...c, opportunities: [...existingUpdated, ...extras] };
+      return { ...c, dnd, opportunities: [...existingUpdated, ...extras] };
     });
-  }, [contacts, pipelineSnapshot]);
+  }, [contacts, pipelineSnapshot, isContactDnd]);
   const visible = useMemo(() => filterContacts(enrichedContacts, filters, now), [enrichedContacts, filters, now]);
   const activeFilterChips = useMemo(
     () => buildActiveFilterChips({
@@ -256,10 +264,6 @@ export default function CRMContactsExperience(props: Props) {
   const modified = selectedList && JSON.stringify(selectedList.filters) !== JSON.stringify(filters);
   const busy = saving || props.busy;
   const setFilter = (key: keyof ContactFilters, value: string) => setFilters(f => ({ ...f, [key]: value }));
-  const isContactDnd = (c: CRMContact) => {
-    const tids = c.opportunities.map(o => o.thread_id).filter(Boolean);
-    return tids.some(tid => (tid in dndLocal ? dndLocal[tid] : Boolean(props.dndByThread?.[tid])));
-  };
   const selectedThreadIds = conversationOptions.map(o => o.thread_id);
   const selectedIsDnd = selected ? isContactDnd(selected) : false;
   const handleToggleDnd = async (enabled: boolean) => {

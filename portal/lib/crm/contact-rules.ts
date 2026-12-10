@@ -1,7 +1,7 @@
 import { compareCustom, type CustomType, customOperators } from "./custom-data";
 import { membershipKind, opportunityInStage, type CRMContact, type ContactAthlete, type ContactMembership } from "./contacts-model";
 
-export type RuleField = "status" | "plan" | "remaining" | "expiry" | "pipeline" | "stage" | "opportunity_status" | "source" | "owner" | "name" | "permission" | "created" | "updated" | "activity" | `custom:${string}`;
+export type RuleField = "status" | "plan" | "remaining" | "expiry" | "pipeline" | "stage" | "opportunity_status" | "source" | "owner" | "name" | "permission" | "dnd" | "created" | "updated" | "activity" | `custom:${string}`;
 export type RuleOperator = "eq" | "ne" | "contains" | "lte" | "gt" | "before" | "after";
 export type ContactRule = { id: string; field: RuleField; op: RuleOperator; value: string };
 export type ContactRuleGroup = { id: string; join: "AND" | "OR"; rules: ContactRule[] };
@@ -13,7 +13,7 @@ export const RULE_FIELDS: [RuleField, string][] = [
   ["status", "Customer status"], ["plan", "Plan"], ["remaining", "Sessions remaining"],
   ["expiry", "Expiry"], ["pipeline", "Opportunity pipeline"], ["stage", "Opportunity stage"],
   ["opportunity_status", "Opportunity status"], ["source", "Source"], ["owner", "Owner"],
-  ["name", "Contact name"], ["permission", "SMS consent record"], ["created", "Date created"],
+  ["name", "Contact name"], ["dnd", "DND (Do Not Disturb)"], ["permission", "SMS consent record"], ["created", "Date created"],
   ["updated", "Updated date"], ["activity", "Last activity date"],
 ];
 export const RULE_OPERATORS: Record<RuleOperator, string> = {
@@ -25,7 +25,7 @@ const athleteFields = new Set<RuleField>(["status", "plan", "remaining", "expiry
 export const isDateRule = (field: RuleField) => dates.has(field);
 export const ruleOperators = (field: RuleField, customType?: CustomType): RuleOperator[] => customType ? customOperators(customType) : dates.has(field) ? ["eq", "before", "after"]
   : field === "remaining" ? ["eq", "ne", "lte", "gt"]
-  : field === "pipeline" || field === "opportunity_status" ? ["eq", "ne"]
+  : field === "pipeline" || field === "opportunity_status" || field === "dnd" ? ["eq", "ne"]
   : ["eq", "ne", "contains"];
 export const daysAgoDateKey = (days: number, nowMs = Date.now()): string => {
   const base = Number.isFinite(nowMs) && nowMs > 0 ? nowMs : Date.now();
@@ -78,6 +78,7 @@ export function matchesContactRules(contact: CRMContact, advanced: ContactAdvanc
       case "owner": values = contact.owner ? [contact.owner] : contact.opportunities.map(o => o.owner); break;
       case "name": values = [contact.name]; break;
       case "permission": values = [contact.sms_permission]; break;
+      case "dnd": values = [contact.dnd === true || String(contact.sms_permission || "").toLowerCase() === "stop" ? "enabled" : "disabled"]; break;
       case "created": values = [dateKey(contact.created_at)]; break;
       case "updated": values = [dateKey(contact.updated_at)]; break;
       case "activity": values = [dateKey(contact.last_activity_at)]; break;

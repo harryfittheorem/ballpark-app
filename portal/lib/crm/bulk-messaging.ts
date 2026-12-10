@@ -452,20 +452,37 @@ function resolveSelectedContacts(
   selectionMode: "ids" | "filters",
   contactIds: unknown,
   filters: unknown,
+  dnd?: BulkDndLookup,
 ): CRMContact[] {
   const cutoff = Date.parse(snapshot.generated_at || "") || Date.now();
+  const baseContacts = (snapshot.contacts || []).map(c => {
+    if (!dnd) return c;
+    const phone = normalizeBulkPhone(c.phone);
+    const email = normalizeBulkEmail(c.email);
+    const tids = [
+      ...(c.id.startsWith("thread:") ? [c.id.slice(7)] : []),
+      ...(c.opportunities || []).map(o => o.thread_id).filter(Boolean),
+    ];
+    const isDnd =
+      c.dnd === true ||
+      String(c.sms_permission || "").toLowerCase() === "stop" ||
+      tids.some(tid => dnd.threads.has(tid)) ||
+      (phone !== null && dnd.phones.has(phone)) ||
+      (email !== null && dnd.emails.has(email));
+    return { ...c, dnd: isDnd };
+  });
   if (selectionMode === "filters") {
     const merged: ContactFilters = {
       ...EMPTY_FILTERS,
       ...(filters && typeof filters === "object" ? (filters as Partial<ContactFilters>) : {}),
     };
-    return filterContacts(snapshot.contacts || [], merged, cutoff);
+    return filterContacts(baseContacts, merged, cutoff);
   }
   if (!Array.isArray(contactIds) || contactIds.length === 0) {
     throw new Error("Select at least one contact.");
   }
   const wanted = new Set(contactIds.map(id => String(id)));
-  return (snapshot.contacts || []).filter(c => wanted.has(c.id));
+  return baseContacts.filter(c => wanted.has(c.id));
 }
 
 function validateChannel(raw: unknown): BulkChannel {
@@ -608,6 +625,7 @@ export function bulkMessagingHandlers(
           selectionMode,
           body.contact_ids,
           body.filters,
+          dnd,
         );
         const classified = classifyBulkRecipients(selectedContacts, channel, dnd);
         const eligibleIds = new Set(
@@ -742,6 +760,7 @@ export function bulkMessagingHandlers(
           selectionMode,
           body.contact_ids,
           body.filters,
+          dnd,
         );
         const classified = classifyBulkRecipients(selectedContacts, channel, dnd);
         if (classified.counts.eligible === 0) {

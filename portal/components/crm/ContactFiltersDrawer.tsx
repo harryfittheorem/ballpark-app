@@ -28,7 +28,7 @@ type FieldItem = {
   category: "contact" | "pipeline" | "tags" | "custom";
   label: string;
   field?: RuleField;
-  kind: "date" | "pipeline" | "stage" | "opp_status" | "select" | "text" | "number" | "tags" | "custom";
+  kind: "date" | "dnd" | "pipeline" | "stage" | "opp_status" | "select" | "text" | "number" | "tags" | "custom";
 };
 
 export type ActiveFilterChip = {
@@ -87,6 +87,7 @@ export function buildActiveFilterChips({
       plan: "Plan",
       remaining: "Sessions",
       permission: "SMS consent",
+      dnd: "DND",
     };
     return map[field] || field;
   };
@@ -174,9 +175,15 @@ export function buildActiveFilterChips({
         continue;
       }
       for (const rule of group.rules) {
+        const chipLabel =
+          rule.field === "dnd"
+            ? (rule.op === "ne" && rule.value === "enabled") || (rule.op === "eq" && rule.value === "disabled")
+              ? "DND: Exclude DND"
+              : "DND: Include only DND"
+            : `${fieldLabel(rule.field)}: ${opLabel(rule.field, rule.op)} ${valueLabel(rule.field, rule.value)}`;
         chips.push({
           id: `rule:${group.id}:${rule.id}`,
-          label: `${fieldLabel(rule.field)}: ${opLabel(rule.field, rule.op)} ${valueLabel(rule.field, rule.value)}`,
+          label: chipLabel,
           onRemove: () =>
             setFilters(f => {
               const cur = f.advanced || emptyAdvanced();
@@ -285,6 +292,7 @@ export default function ContactFiltersDrawer({
 
   const allFields = useMemo<FieldItem[]>(() => {
     const base: FieldItem[] = [
+      { id: "dnd", category: "contact", label: "DND (Do Not Disturb)", field: "dnd", kind: "dnd" },
       { id: "created", category: "contact", label: "Created date", field: "created", kind: "date" },
       { id: "name", category: "contact", label: "Contact name", field: "name", kind: "text" },
       { id: "source", category: "contact", label: "Contact source", field: "source", kind: "select" },
@@ -341,8 +349,9 @@ export default function ContactFiltersDrawer({
       return;
     }
     setActiveFieldId(item.id);
-    setRuleValue("");
+    setRuleValue(item.kind === "dnd" ? "enabled" : "");
     if (item.kind === "text") setRuleOp("contains");
+    else if (item.kind === "dnd") setRuleOp("ne");
     else setRuleOp("eq");
   };
 
@@ -381,6 +390,54 @@ export default function ContactFiltersDrawer({
   };
 
   const renderFieldEditor = (item: FieldItem) => {
+    if (item.kind === "dnd") {
+      const mode: "exclude" | "include" = ruleOp === "eq" ? "include" : "exclude";
+      return (
+        <div className="gfd-editor">
+          <div className="gfd-field">
+            <label>DND filter for contacts &amp; bulk actions</label>
+            <div className="gfd-seg">
+              <button type="button" className={mode === "exclude" ? "active" : ""} onClick={() => setRuleOp("ne")}>
+                Exclude DND
+              </button>
+              <button type="button" className={mode === "include" ? "active" : ""} onClick={() => setRuleOp("eq")}>
+                Include only DND
+              </button>
+            </div>
+          </div>
+          <p className="gfd-hint">
+            {mode === "exclude"
+              ? "Hides contacts with DND enabled so they are excluded from the list and any bulk actions."
+              : "Shows only contacts with DND enabled (STOP)."}
+          </p>
+          <div className="gfd-editor-actions">
+            <button
+              type="button"
+              className="ghc-btn primary"
+              disabled={busy}
+              onClick={() => {
+                // Replace any existing DND rule so Exclude / Include stay mutually exclusive.
+                setFilters(f => {
+                  const cur = f.advanced || emptyAdvanced();
+                  const withoutDnd = cur.groups
+                    .map(g => ({ ...g, rules: g.rules.filter(r => r.field !== "dnd") }))
+                    .filter(g => g.rules.length > 0);
+                  const nextGroup: ContactRuleGroup = {
+                    id: crypto.randomUUID(),
+                    join: "AND",
+                    rules: [{ id: crypto.randomUUID(), field: "dnd", op: mode === "exclude" ? "ne" : "eq", value: "enabled" }],
+                  };
+                  return { ...f, advanced: { ...cur, join: "AND", groups: [...withoutDnd, nextGroup] } };
+                });
+              }}
+            >
+              <Plus size={13} /> {mode === "exclude" ? "Exclude DND contacts" : "Include only DND contacts"}
+            </button>
+          </div>
+        </div>
+      );
+    }
+
     if (item.kind === "date" && item.field) {
       const dateField = item.field;
       return (
