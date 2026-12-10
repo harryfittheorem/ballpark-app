@@ -268,6 +268,36 @@ export default function CRMSuitePanel({ view, locationId, actorId, grantedLocati
     } finally { setBusy(false); }
   };
 
+  const createWorkflowTag = async (rawName: string): Promise<{ id: string; name: string } | null> => {
+    const trimmed = rawName.trim();
+    if (!trimmed) return null;
+    setBusy(true); setNotice(""); setError("");
+    try {
+      const command = { kind: "tag_define", key: crypto.randomUUID(), name: trimmed, entity: "adult" };
+      const response = await fetch(queryUrl(), {
+        method: "POST", credentials: "include", headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ location_id: locationId, command }),
+      });
+      const payload = await response.json() as ApiPayload;
+      if (!response.ok || payload.error || !payload.suite) {
+        throw Object.assign(new Error(payload.error || `Could not create tag (${response.status}).`), { status: response.status });
+      }
+      setSnapshot(payload.suite);
+      setSnapshotScope(scope);
+      const created = payload.suite.records.find(
+        r => r.kind === "tag" && String(r.data.name || "").trim().toLowerCase() === trimmed.toLowerCase()
+      );
+      setNotice(`Created tag "${trimmed}".`);
+      onRefresh();
+      return created ? { id: created.id, name: String(created.data.name || trimmed) } : null;
+    } catch (caught) {
+      const status = caught && typeof caught === "object" && "status" in caught ? Number((caught as { status: unknown }).status) : 0;
+      setDenied(status === 401 || status === 403);
+      setError(caught instanceof Error ? caught.message : "Could not create tag.");
+      return null;
+    } finally { setBusy(false); }
+  };
+
   const corporatePrivate = Boolean(snapshot?.capabilities.corporate);
   const opportunities = corporatePrivate ? [] : snapshot?.opportunities ?? [];
   const workflows = snapshot?.workflows ?? [];
@@ -616,6 +646,7 @@ export default function CRMSuitePanel({ view, locationId, actorId, grantedLocati
     {onOpenLocationWorkflow ? <CRMWorkflowExperience snapshot={snapshot} state={state} workflow={activeWorkflow}
       steps={editorSteps} selectedId={selectedWorkflowId} busy={busy || loading} readOnly={readOnly}
       value={workflowVal} setValue={setWorkflowVal} onOpenLocationWorkflow={onOpenLocationWorkflow}
+      onCreateTag={readOnly ? undefined : createWorkflowTag}
       feedback={<>{fmtError}{notice && <p className="cg-notice" role="status">{notice}</p>}</>}
       onSelect={id => {
         setSelectedWorkflowId(id);
@@ -628,7 +659,7 @@ export default function CRMSuitePanel({ view, locationId, actorId, grantedLocati
           ...(activeWorkflow ? { id: activeWorkflow.id } : {}),
           name: workflowVal("name", activeWorkflow?.name ?? ""), trigger: workflowVal("trigger", activeWorkflow?.trigger ?? "lead_created"),
           steps: editorSteps, reentry: workflowVal("reentry", activeWorkflow?.reentry ?? "never"),
-          filters: Object.fromEntries((["source", "program", "stage"] as const).map(key => [key, workflowVal(`filter_${key}`, activeFilters[key] ?? "")]).filter(([, value]) => value)),
+          filters: Object.fromEntries((["source", "program", "stage", "tag"] as const).map(key => [key, workflowVal(`filter_${key}`, activeFilters[key] ?? "")]).filter(([, value]) => value)),
           authority: savedAuthority, approved_sms: activeWorkflow?.approved_sms ?? existing?.data.approved_sms === true,
           intent: activeWorkflow?.intent ?? (typeof existing?.data.intent === "string" ? existing.data.intent : "campaign"),
         });

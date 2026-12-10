@@ -119,19 +119,22 @@ export default function CRMContactsExperience(props: Props) {
     window.addEventListener("crm-custom-value-saved", changed);
     return () => window.removeEventListener("crm-custom-value-saved", changed);
   }, [props.locationId, reload]);
-  async function command(value: Record<string, unknown>) {
-    if (writing.current) return false;
+  async function commandWithSnapshot(value: Record<string, unknown>): Promise<ContactsSnapshot | null> {
+    if (writing.current) return null;
     writing.current = true; setSaving(true); setError(""); setNotice("");
     const request = ++serial.current;
     try {
       const response = await fetch(url, { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ location_id: props.locationId, command: value }) });
       const parsed = await readJsonResponse<{ data?: ContactsSnapshot; error?: string }>(response, "Changes were not saved");
       if (!parsed.ok || !parsed.data.data) throw new Error(parsed.error || "Changes were not saved.");
-      if (request !== serial.current) return false;
+      if (request !== serial.current) return null;
       setSnapshot(parsed.data.data);
-      return true;
-    } catch (e) { if (request === serial.current) setError(e instanceof Error ? e.message : "Changes were not saved."); return false; }
+      return parsed.data.data;
+    } catch (e) { if (request === serial.current) setError(e instanceof Error ? e.message : "Changes were not saved."); return null; }
     finally { writing.current = false; setSaving(false); setLoading(false); }
+  }
+  async function command(value: Record<string, unknown>) {
+    return Boolean(await commandWithSnapshot(value));
   }
   const contacts = snapshot?.contacts ?? [], lists = snapshot?.lists ?? [];
   const stageLabels = Object.fromEntries(contacts.flatMap(c => c.opportunities.map(o => [o.stage_id || o.stage, o.stage])));
@@ -401,6 +404,23 @@ export default function CRMContactsExperience(props: Props) {
       </>}
       {contactTab === "tags" && <ContactTagsEditor key={`${selected.id}:${tagAthlete}`} initialAthlete={tagAthlete} contact={selected} tags={tags} busy={busy} canCreate={snapshot?.permissions?.manage_tags === true} onCommand={async value => {
         const ok = await command(value); if (ok) setNotice("Tags updated. No message was sent and no workflow was started."); return ok;
+      }} onCreateAndApply={async (entity, tagName, athleteId) => {
+        const nextSnap = await commandWithSnapshot({ kind: "tag_define", key: crypto.randomUUID(), entity, name: tagName });
+        if (!nextSnap) return false;
+        const createdTag = (nextSnap.tags ?? []).find(t => t.entity === entity && t.name.trim().toLowerCase() === tagName.trim().toLowerCase());
+        if (createdTag) {
+          const applied = await command({
+            kind: "tag_update",
+            key: crypto.randomUUID(),
+            tag_id: createdTag.id,
+            operation: "add",
+            targets: [{ contact_id: selected.id, ...(entity === "athlete" && athleteId ? { athlete_id: athleteId } : {}) }],
+          });
+          if (applied) setNotice(`Created and applied tag "${createdTag.name}". No message was sent and no workflow was started.`);
+          return applied;
+        }
+        setNotice(`Tag "${tagName}" created. No message was sent and no workflow was started.`);
+        return true;
       }}/>}
       {contactTab === "notes" && <CallNotesPanel contactId={selected.id} locationId={props.locationId} />}
       {contactTab === "workflows" && <ContactWorkflowsPanel locationId={props.locationId} preview={props.preview} threadIds={conversationOptions.map(o => o.thread_id)} timezone={props.locationTimezone} refreshToken={snapshot?.generated_at} />}

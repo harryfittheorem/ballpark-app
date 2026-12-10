@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowLeft, Plus, Trash2 } from "lucide-react";
+import { ArrowLeft, Check, Plus, Search, Trash2, X } from "lucide-react";
 import type { CRMState } from "@/lib/crm/types";
 import type { SuiteSnapshot, SuiteWorkflow, WorkflowStep } from "@/lib/crm/suite-types";
 import CRMExperienceDialog from "./CRMExperienceDialog";
@@ -15,8 +15,135 @@ type Props = {
   onSelect: (id: string) => void; onSteps: (steps: WorkflowStep[]) => void;
   onSave: () => Promise<boolean>; onTest: (threadId: string) => Promise<boolean>;
   onOpenLocationWorkflow: () => void;
+  onCreateTag?: (name: string) => Promise<{ id: string; name: string } | null>;
   feedback?: ReactNode;
 };
+
+type TagOption = { id: string; name: string };
+
+function WorkflowTagPicker({
+  label,
+  value,
+  valueMode,
+  tags,
+  disabled,
+  placeholder,
+  onSelect,
+  onCreateTag,
+}: {
+  label: string;
+  value: string;
+  valueMode: "id" | "name";
+  tags: TagOption[];
+  disabled: boolean;
+  placeholder: string;
+  onSelect: (nextValue: string) => void;
+  onCreateTag?: (name: string) => Promise<{ id: string; name: string } | null>;
+}) {
+  const [search, setSearch] = useState("");
+  const [open, setOpen] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const selectedTag = value
+    ? tags.find(t => (valueMode === "id" ? t.id === value : t.name.toLowerCase() === value.toLowerCase()))
+    : undefined;
+  const selectedLabel = selectedTag?.name || (valueMode === "name" ? value : "");
+  const trimmed = search.trim();
+  const matches = tags.filter(t => !trimmed || t.name.toLowerCase().includes(trimmed.toLowerCase()));
+  const exactMatch = Boolean(trimmed) && tags.some(t => t.name.trim().toLowerCase() === trimmed.toLowerCase());
+  const canCreate = Boolean(onCreateTag && trimmed && !exactMatch && !disabled);
+
+  const handleCreate = async () => {
+    if (!canCreate || !onCreateTag || creating) return;
+    setCreating(true);
+    try {
+      const created = await onCreateTag(trimmed);
+      if (created) {
+        onSelect(valueMode === "id" ? created.id : created.name);
+        setSearch("");
+        setOpen(false);
+      }
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  return (
+    <div className="cg-tag-combobox">
+      <span className="cg-tag-combobox-label">{label}</span>
+      {selectedLabel && (
+        <div className="cg-tag-selected-row">
+          <span className="cg-tag-pill">{selectedLabel}</span>
+          {!disabled && (
+            <button
+              type="button"
+              className="cg-tag-clear"
+              aria-label={`Clear ${label.toLowerCase()}`}
+              onClick={() => onSelect("")}
+            >
+              <X size={12} />
+            </button>
+          )}
+        </div>
+      )}
+      <div className="cg-tag-search-wrap">
+        <Search size={13} />
+        <input
+          type="text"
+          aria-label={label}
+          placeholder={placeholder}
+          maxLength={80}
+          disabled={disabled || creating}
+          value={search}
+          onFocus={() => setOpen(true)}
+          onBlur={() => window.setTimeout(() => setOpen(false), 160)}
+          onChange={e => { setSearch(e.target.value); setOpen(true); }}
+          onKeyDown={e => {
+            if (e.key === "Enter" && canCreate && !matches.length) {
+              e.preventDefault();
+              void handleCreate();
+            }
+          }}
+        />
+      </div>
+      {(open || Boolean(trimmed)) && !disabled && (
+        <div className="cg-tag-dropdown" role="listbox" aria-label={`${label} options`}>
+          {matches.map(tag => {
+            const isSelected = valueMode === "id" ? value === tag.id : value.toLowerCase() === tag.name.toLowerCase();
+            return (
+              <button
+                type="button"
+                key={tag.id}
+                className={isSelected ? "selected" : ""}
+                onMouseDown={e => e.preventDefault()}
+                onClick={() => {
+                  onSelect(valueMode === "id" ? tag.id : tag.name);
+                  setSearch("");
+                  setOpen(false);
+                }}
+              >
+                <span>{tag.name}</span>
+                {isSelected && <Check size={12} />}
+              </button>
+            );
+          })}
+          {canCreate && (
+            <button
+              type="button"
+              className="cg-tag-create-btn"
+              disabled={creating}
+              onMouseDown={e => e.preventDefault()}
+              onClick={() => void handleCreate()}
+            >
+              <span className="cg-tag-create-plus"><Plus size={12} /></span>
+              <span>{creating ? "Creating…" : <>Create &amp; select <strong>&ldquo;{trimmed}&rdquo;</strong></>}</span>
+            </button>
+          )}
+          {!matches.length && !canCreate && <p className="cg-tag-empty">No matching tags.</p>}
+        </div>
+      )}
+    </div>
+  );
+}
 const kinds: { type: WorkflowStep["type"]; label: string }[] = [
   { type: "wait", label: "Wait" }, { type: "branch", label: "Condition" },
   { type: "reply_or_timeout", label: "Reply or timeout" }, { type: "task", label: "Staff task" },
@@ -42,6 +169,7 @@ export default function CRMWorkflowExperience(p: Props) {
   const trigger = p.value("trigger", workflow?.trigger ?? "lead_created");
   const reentry = p.value("reentry", workflow?.reentry ?? "never");
   const tags = p.snapshot.records.filter(r => r.kind === "tag");
+  const tagOptions: TagOption[] = tags.map(tag => ({ id: tag.id, name: String(tag.data.name || tag.id) }));
   const runs = p.snapshot.records.filter(r => r.kind === "run" && r.data.workflow_id === workflow?.id);
   const record = p.snapshot.records.find(r => r.id === workflow?.id);
   const history = Array.isArray(record?.data.history) ? record.data.history as Record<string, unknown>[] : [];
@@ -112,8 +240,18 @@ export default function CRMWorkflowExperience(p: Props) {
       <div className="cg-tabs" role="tablist">{["Builder", "Settings", "Enrollment history", "Execution logs"].map(label => <button key={label} role="tab" aria-selected={tab === label} className={tab === label ? "active" : ""} onClick={() => setTab(label)}>{label}</button>)}</div>
       {tab === "Builder" ? <div className="cg-canvas">
         <article className="cg-node"><header><strong>Trigger</strong></header><label>Starts when<select aria-label="Workflow trigger" disabled={p.readOnly || p.busy} value={trigger} onChange={e => p.setValue("trigger", e.target.value)}>{triggers.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
-          <details className="cg-trigger-filters"><summary>Filter (optional)</summary><div className="cg-trigger-filter-body">
-            {(["source", "program", "stage", "tag"] as const).map(key => <label key={key}>Filter by {key}<input value={p.value(`filter_${key}`, workflow?.filters?.[key] || "")} disabled={p.readOnly || p.busy} placeholder={`All ${key} values`} onChange={e => p.setValue(`filter_${key}`, e.target.value)}/></label>)}
+          <details className="cg-trigger-filters" open={trigger === "tag_changed" || undefined}><summary>Filter (optional)</summary><div className="cg-trigger-filter-body">
+            {(["source", "program", "stage"] as const).map(key => <label key={key}>Filter by {key}<input value={p.value(`filter_${key}`, workflow?.filters?.[key] || "")} disabled={p.readOnly || p.busy} placeholder={`All ${key} values`} onChange={e => p.setValue(`filter_${key}`, e.target.value)}/></label>)}
+            <WorkflowTagPicker
+              label="Filter by tag"
+              value={p.value("filter_tag", workflow?.filters?.tag || "")}
+              valueMode="name"
+              tags={tagOptions}
+              disabled={p.readOnly || p.busy}
+              placeholder="Search or type a new tag…"
+              onSelect={next => p.setValue("filter_tag", next)}
+              onCreateTag={p.onCreateTag}
+            />
             <small>Leave blank to match any value. Filters apply before enrollment.</small>
           </div></details>
         </article>
@@ -125,7 +263,18 @@ export default function CRMWorkflowExperience(p: Props) {
             {["task", "draft", "sms", "reply_or_timeout"].includes(step.type) && <label>{step.type === "task" ? "Task instructions" : "Message wording"}<textarea aria-label={`Step ${index + 1} wording`} value={step.text ?? ""} disabled={p.readOnly || p.busy} onChange={e => update(step.id, { text: e.target.value })}/></label>}
             {step.type === "branch" && <><label>Field<select value={step.field || "stage"} disabled={p.readOnly || p.busy} onChange={e => update(step.id, { field: e.target.value as WorkflowStep["field"] })}>{["stage", "consent", "verified", "hold"].map(field => <option key={field}>{field}</option>)}</select></label><label>Equals<input value={step.equals || ""} disabled={p.readOnly || p.busy} onChange={e => update(step.id, { equals: e.target.value })}/></label></>}
             {["branch", "reply_or_timeout"].includes(step.type) && <>{target(step, "yes", step.type === "branch" ? "If yes" : "If contact replies")}{target(step, "no", step.type === "branch" ? "If no" : "If time expires")}{target(step, "unknown", "If unknown")}</>}
-            {step.type === "tag" && <label>Tag<select value={step.tag_id || ""} disabled={p.readOnly || p.busy} onChange={e => update(step.id, { tag_id: e.target.value })}><option value="">Choose an existing tag</option>{tags.map(tag => <option key={tag.id} value={tag.id}>{String(tag.data.name || tag.id)}</option>)}</select></label>}
+            {step.type === "tag" && (
+              <WorkflowTagPicker
+                label="Tag"
+                value={step.tag_id || ""}
+                valueMode="id"
+                tags={tagOptions}
+                disabled={p.readOnly || p.busy}
+                placeholder="Search or type a new tag…"
+                onSelect={next => update(step.id, { tag_id: next })}
+                onCreateTag={p.onCreateTag}
+              />
+            )}
             {step.type === "exit" && <p>End this workflow run.</p>}
             {step.type === "sms" && <small>Sending remains subject to saved authority, consent and location transport policy.</small>}
             {!validTargets(step) && <p role="alert">Choose valid target actions before saving.</p>}
