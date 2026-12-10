@@ -1,12 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { RefreshCw, Workflow } from "lucide-react";
+import { ChevronDown, ChevronUp, ExternalLink, Plus, RefreshCw, X } from "lucide-react";
 import type { SuiteSnapshot } from "@/lib/crm/suite-types";
 import {
   groupContactWorkflowRuns,
   workflowRunStatusLabel,
-  workflowTriggerLabel,
   type ContactWorkflowRun,
 } from "@/lib/crm/contact-workflows";
 import { peekCachedSuite, shareSuite } from "./suitePrefetch";
@@ -22,49 +21,25 @@ type Props = {
 
 type SuitePayload = { suite?: SuiteSnapshot; error?: string };
 
-function formatTimestamp(value: string | null, timezone?: string): string {
-  if (!value) return "";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  try {
-    return new Intl.DateTimeFormat(undefined, {
-      dateStyle: "medium",
-      timeStyle: "short",
-      ...(timezone ? { timeZone: timezone } : {}),
-    }).format(date);
-  } catch {
-    return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(date);
-  }
-}
-
-function WorkflowRunCard({ run, timezone }: { run: ContactWorkflowRun; timezone?: string }) {
-  const triggerText = workflowTriggerLabel(run.trigger);
-  const enteredText = formatTimestamp(run.entered_at, timezone);
-  const updatedText = formatTimestamp(run.updated_at, timezone);
-  const nextText = run.category === "active" ? formatTimestamp(run.next_at, timezone) : "";
-
-  return (
-    <article className="cwf-card">
-      <div className="cwf-card-head">
-        <div className="cwf-card-title">
-          <strong>{run.workflow_name}</strong>
-          {run.version !== null && <span className="cwf-version">v{run.version}</span>}
-        </div>
-        <span className={`cwf-status cwf-status--${run.status}`}>{workflowRunStatusLabel(run.status)}</span>
-      </div>
-      {(triggerText || run.reason) && (
-        <div className="cwf-details">
-          {triggerText && <p><span>Trigger:</span> {triggerText}</p>}
-          {run.reason && <p><span>{run.category === "active" ? "Status note:" : "Exit reason:"}</span> {run.reason}</p>}
-        </div>
-      )}
-      <div className="cwf-dates">
-        {enteredText && <span>Entered {enteredText}</span>}
-        {updatedText && updatedText !== enteredText && <span>{run.category === "active" ? "Updated" : "Ended"} {updatedText}</span>}
-        {nextText && <span>Next step {nextText}</span>}
-      </div>
-    </article>
-  );
+function buildWorkflowLogsHref({
+  locationId,
+  preview,
+  workflowId,
+  threadId,
+}: {
+  locationId: string;
+  preview: boolean;
+  workflowId: string;
+  threadId: string;
+}): string {
+  const params = new URLSearchParams();
+  params.set("view", "workflows");
+  if (locationId) params.set("location_id", locationId);
+  if (preview) params.set("preview", "1");
+  if (workflowId) params.set("workflow_id", workflowId);
+  params.set("tab", "logs");
+  if (threadId) params.set("thread_id", threadId);
+  return `/owner/crm?${params.toString()}`;
 }
 
 export default function ContactWorkflowsPanel({ locationId, preview, threadIds, timezone, refreshToken }: Props) {
@@ -74,7 +49,13 @@ export default function ContactWorkflowsPanel({ locationId, preview, threadIds, 
     return cached?.ok ? ((cached.payload as SuitePayload | null)?.suite ?? null) : null;
   });
   const [loading, setLoading] = useState(!snapshot);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [collapsed, setCollapsed] = useState(false);
+  const [addOpen, setAddOpen] = useState(false);
+  const [selectedWorkflowId, setSelectedWorkflowId] = useState("");
+  const [selectedThreadId, setSelectedThreadId] = useState("");
 
   const load = useCallback(async (force = false) => {
     const cached = !force ? peekCachedSuite(suiteUrl) : null;
@@ -106,70 +87,292 @@ export default function ContactWorkflowsPanel({ locationId, preview, threadIds, 
     void load(false);
   }, [load, refreshToken]);
 
-  const effectiveTimezone = timezone || snapshot?.timezone;
+  const effectiveThreadId = selectedThreadId && threadIds.includes(selectedThreadId)
+    ? selectedThreadId
+    : (threadIds[0] || "");
+
+  const sendCommand = async (kind: string, fields: Record<string, unknown>): Promise<boolean> => {
+    setError("");
+    setNotice("");
+    try {
+      const res = await fetch(suiteUrl, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({
+          location_id: locationId,
+          command: { kind, key: crypto.randomUUID(), ...fields },
+        }),
+      });
+      const payload = await res.json().catch(() => null) as SuitePayload | null;
+      if (!res.ok || payload?.error || !payload?.suite) {
+        throw new Error(payload?.error || `Action failed (${res.status}).`);
+      }
+      setSnapshot(payload.suite);
+      return true;
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not update workflow.");
+      return false;
+    }
+  };
+
+  const handleEnroll = async () => {
+    if (!selectedWorkflowId || !effectiveThreadId || busy) return;
+    setBusy(true);
+    try {
+      const ok = await sendCommand("workflow_enroll", {
+        id: selectedWorkflowId,
+        thread_id: effectiveThreadId,
+      });
+      if (ok) {
+        const wfName = snapshot?.workflows.find(w => w.id === selectedWorkflowId)?.name || "workflow";
+        setNotice(`Added contact to "${wfName}".`);
+        setSelectedWorkflowId("");
+        setAddOpen(false);
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRemoveRun = async (run: ContactWorkflowRun) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const ok = await sendCommand("run_cancel", {
+        id: run.id,
+        reason: "Removed from contact profile",
+      });
+      if (ok) {
+        setNotice(`Removed contact from "${run.workflow_name}".`);
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRemoveAll = async () => {
+    if (busy || !groups.active.length) return;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      let removed = 0;
+      for (const run of groups.active) {
+        const ok = await sendCommand("run_cancel", {
+          id: run.id,
+          reason: "Removed all active workflows from contact profile",
+        });
+        if (ok) removed++;
+      }
+      if (removed > 0) {
+        setNotice(`Removed contact from ${removed} active ${removed === 1 ? "workflow" : "workflows"}.`);
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const groups = useMemo(
     () => groupContactWorkflowRuns(snapshot, threadIds),
     [snapshot, threadIds],
   );
+  const workflows = snapshot?.workflows ?? [];
+  const activeWorkflowIds = useMemo(
+    () => new Set(groups.active.map(r => r.workflow_id).filter(Boolean)),
+    [groups.active],
+  );
+  const canManage = snapshot ? snapshot.capabilities.corporate !== true : true;
 
   return (
-    <section className="cwf-panel" aria-label="Contact workflows">
-      <div className="cwf-head">
-        <div className="cwf-title">
-          <Workflow size={14} />
+    <section className="cwf-card-shell" aria-label="Contact workflows" data-timezone={timezone || ""}>
+      <header className="cwf-shell-head">
+        <button
+          type="button"
+          className="cwf-shell-toggle"
+          aria-expanded={!collapsed}
+          onClick={() => setCollapsed(v => !v)}
+        >
           <h3>Workflows</h3>
-        </div>
-        <button type="button" className="cw-quiet" disabled={loading} onClick={() => void load(true)}>
-          <RefreshCw size={12} /> {loading ? "Refreshing…" : "Refresh"}
+          {collapsed ? <ChevronDown size={15} /> : <ChevronUp size={15} />}
         </button>
-      </div>
+        <button
+          type="button"
+          className="cwf-icon-refresh"
+          title="Refresh workflows"
+          aria-label="Refresh workflows"
+          disabled={loading || busy}
+          onClick={() => void load(true)}
+        >
+          <RefreshCw size={12} />
+        </button>
+      </header>
 
-      {error && (
-        <div className="cw-alert" role="alert">
-          <span>{error}</span>
-          <button type="button" onClick={() => void load(true)}>Retry</button>
-        </div>
-      )}
+      {!collapsed && (
+        <div className="cwf-shell-body">
+          {error && (
+            <div className="cw-alert" role="alert">
+              <span>{error}</span>
+              <button type="button" onClick={() => void load(true)}>Retry</button>
+            </div>
+          )}
+          {notice && <p className="cwf-notice" role="status">{notice}</p>}
 
-      {!threadIds.length && (
-        <p className="cw-subtle">No conversation threads are linked to this contact yet.</p>
-      )}
+          {loading && !snapshot ? (
+            <p className="cw-subtle" role="status">Loading workflows…</p>
+          ) : (
+            <div className="cwf-ghl-groups">
+              <div className="cwf-ghl-section">
+                <div className="cwf-ghl-row-head">
+                  <h4>Active workflows</h4>
+                  {canManage && threadIds.length > 0 && (
+                    <button
+                      type="button"
+                      className="cwf-plus-circle"
+                      title="Add contact to a workflow"
+                      aria-label="Add contact to a workflow"
+                      aria-expanded={addOpen}
+                      disabled={busy}
+                      onClick={() => { setAddOpen(v => !v); setError(""); }}
+                    >
+                      <Plus size={13} />
+                    </button>
+                  )}
+                  {canManage && groups.active.length > 1 && (
+                    <button
+                      type="button"
+                      className="cwf-remove-all"
+                      disabled={busy}
+                      onClick={() => void handleRemoveAll()}
+                    >
+                      Remove all
+                    </button>
+                  )}
+                </div>
 
-      {loading && !snapshot ? (
-        <p className="cw-subtle" role="status">Loading workflow enrollments…</p>
-      ) : (
-        <div className="cwf-groups">
-          <div className="cwf-group">
-            <h4>Active workflows <span>{groups.active.length}</span></h4>
-            {groups.active.length ? (
-              <div className="cwf-list">
-                {groups.active.map(run => (
-                  <WorkflowRunCard key={run.id} run={run} timezone={effectiveTimezone} />
-                ))}
-              </div>
-            ) : (
-              <div className="cwf-empty">
-                <strong>No active workflows</strong>
-                <p>This contact is not currently enrolled in any active, waiting, or held workflows.</p>
-              </div>
-            )}
-          </div>
+                {addOpen && (
+                  <div className="cwf-add-box">
+                    <label>
+                      <span>Select workflow</span>
+                      <select
+                        aria-label="Choose workflow to add"
+                        value={selectedWorkflowId}
+                        disabled={busy}
+                        onChange={e => setSelectedWorkflowId(e.target.value)}
+                      >
+                        <option value="">Choose a workflow…</option>
+                        {workflows.map(wf => (
+                          <option key={wf.id} value={wf.id}>
+                            {wf.name}{activeWorkflowIds.has(wf.id) ? " (active)" : ""}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    {threadIds.length > 1 && (
+                      <label>
+                        <span>Conversation thread</span>
+                        <select
+                          aria-label="Choose conversation thread"
+                          value={effectiveThreadId}
+                          disabled={busy}
+                          onChange={e => setSelectedThreadId(e.target.value)}
+                        >
+                          {threadIds.map((tid, idx) => (
+                            <option key={tid} value={tid}>Conversation #{idx + 1} · {tid.slice(-8)}</option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
+                    {!workflows.length && <p className="cw-subtle">No workflows created for this location yet.</p>}
+                    <div className="cwf-add-actions">
+                      <button type="button" className="cw-quiet" disabled={busy} onClick={() => setAddOpen(false)}>
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        className="cw-primary-btn"
+                        disabled={busy || !selectedWorkflowId || !effectiveThreadId}
+                        onClick={() => void handleEnroll()}
+                      >
+                        {busy ? "Adding…" : "Add to workflow"}
+                      </button>
+                    </div>
+                  </div>
+                )}
 
-          <div className="cwf-group">
-            <h4>Past workflows <span>{groups.past.length}</span></h4>
-            {groups.past.length ? (
-              <div className="cwf-list">
-                {groups.past.map(run => (
-                  <WorkflowRunCard key={run.id} run={run} timezone={effectiveTimezone} />
-                ))}
+                {!threadIds.length ? (
+                  <p className="cw-subtle">Start or link a conversation first to enroll this contact in workflows.</p>
+                ) : groups.active.length ? (
+                  <div className="cwf-chip-list">
+                    {groups.active.map(run => (
+                      <div className="cwf-wf-chip cwf-wf-chip--active" key={run.id}>
+                        <a
+                          href={buildWorkflowLogsHref({
+                            locationId,
+                            preview,
+                            workflowId: run.workflow_id,
+                            threadId: run.thread_id,
+                          })}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="cwf-wf-link"
+                          title={`Open ${run.workflow_name} execution logs (${workflowRunStatusLabel(run.status)})`}
+                        >
+                          <span className="cwf-wf-name">{run.workflow_name}</span>
+                          <ExternalLink size={12} className="cwf-wf-ext" />
+                        </a>
+                        {canManage && (
+                          <button
+                            type="button"
+                            className="cwf-wf-remove"
+                            aria-label={`Remove from ${run.workflow_name}`}
+                            title={`Remove from ${run.workflow_name}`}
+                            disabled={busy}
+                            onClick={() => void handleRemoveRun(run)}
+                          >
+                            <X size={12} />
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="cw-subtle">No active workflows.</p>
+                )}
               </div>
-            ) : (
-              <div className="cwf-empty">
-                <strong>No past workflows</strong>
-                <p>Exited, completed, or stopped workflow enrollments will appear here.</p>
+
+              <div className="cwf-ghl-section">
+                <div className="cwf-ghl-row-head">
+                  <h4>Past workflows</h4>
+                </div>
+                {groups.past.length ? (
+                  <div className="cwf-chip-list">
+                    {groups.past.map(run => (
+                      <div className="cwf-wf-chip" key={run.id}>
+                        <a
+                          href={buildWorkflowLogsHref({
+                            locationId,
+                            preview,
+                            workflowId: run.workflow_id,
+                            threadId: run.thread_id,
+                          })}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="cwf-wf-link"
+                          title={`Open ${run.workflow_name} execution logs (${workflowRunStatusLabel(run.status)})`}
+                        >
+                          <span className="cwf-wf-name">{run.workflow_name}</span>
+                          <ExternalLink size={12} className="cwf-wf-ext" />
+                        </a>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="cw-subtle">No past workflows.</p>
+                )}
               </div>
-            )}
-          </div>
+            </div>
+          )}
         </div>
       )}
     </section>

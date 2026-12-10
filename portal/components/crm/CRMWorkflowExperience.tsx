@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Check, Plus, Search, Trash2, X } from "lucide-react";
 import type { CRMState } from "@/lib/crm/types";
 import type { SuiteSnapshot, SuiteWorkflow, WorkflowStep } from "@/lib/crm/suite-types";
@@ -164,6 +164,27 @@ export default function CRMWorkflowExperience(p: Props) {
   const [testThread, setTestThread] = useState("");
   const [testCompleted, setTestCompleted] = useState(false);
   const [waitUnits, setWaitUnits] = useState<Record<string, "minutes"|"hours"|"days">>({});
+  const [logThreadFilter, setLogThreadFilter] = useState("");
+  const deepLinkApplied = useRef(false);
+  const onSelectRef = useRef(p.onSelect);
+  onSelectRef.current = p.onSelect;
+  useEffect(() => {
+    if (deepLinkApplied.current || typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const wfId = params.get("workflow_id")?.trim() || "";
+    const reqTab = params.get("tab")?.trim().toLowerCase() || "";
+    const threadId = params.get("thread_id")?.trim() || "";
+    if (!wfId) return;
+    const found = p.snapshot.workflows.find(w => w.id === wfId);
+    if (!found) return;
+    deepLinkApplied.current = true;
+    onSelectRef.current(found.id);
+    setEditing(true);
+    if (reqTab === "logs" || reqTab === "execution_logs") setTab("Execution logs");
+    else if (reqTab === "history") setTab("Enrollment history");
+    else if (reqTab === "settings") setTab("Settings");
+    if (threadId) setLogThreadFilter(threadId);
+  }, [p.snapshot.workflows]);
   const workflow = p.workflow;
   const name = p.value("name", workflow?.name ?? "");
   const trigger = p.value("trigger", workflow?.trigger ?? "lead_created");
@@ -288,10 +309,43 @@ export default function CRMWorkflowExperience(p: Props) {
         <p>Saving an edited published workflow creates a draft and pauses new enrollments. It does not activate the draft or change existing outbound pause settings.</p>
       </div> : <div className="cg-panel cg-history"><h2>{tab}</h2>
         {tab === "Enrollment history" ? (runs.length ? runs.map(run => <article key={run.id}><strong>{String(run.data.status || "Unknown")}</strong><p>{String(run.data.reason || "No reason recorded")}</p><small>{new Date(run.updated_at).toLocaleString()}</small></article>) : <p>No persisted enrollments for this workflow.</p>)
-          : <>{history.map((entry, index) => <article key={index}><strong>Published version {String(entry.version || "")}</strong><p>{String(entry.published_at || "")}</p></article>)}
-            {runs.map(run => <article key={run.id}><strong>{String(run.data.status || "Unknown")}</strong><p>{String(run.data.reason || "No execution detail recorded")}</p></article>)}
-            {!history.length && !runs.length && <p>No execution records have been persisted for this workflow.</p>}
-            <small>This view shows persisted run summaries and publication history, not invented per-step delivery events.</small></>}
+          : (() => {
+              const filteredRuns = logThreadFilter
+                ? runs.filter(run => String(run.data.thread_id || "") === logThreadFilter)
+                : runs;
+              const matchedThread = logThreadFilter ? p.state.threads.find(t => t.id === logThreadFilter) : undefined;
+              return <>
+                {logThreadFilter && (
+                  <div className="cg-notice" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+                    <span>Showing execution logs for <strong>{matchedThread ? `${matchedThread.parent}${matchedThread.athlete ? ` · ${matchedThread.athlete}` : ""}` : `contact thread ${logThreadFilter.slice(-8)}`}</strong></span>
+                    <button type="button" className="cg-button" onClick={() => setLogThreadFilter("")}>Show all logs</button>
+                  </div>
+                )}
+                {!logThreadFilter && history.map((entry, index) => <article key={index}><strong>Published version {String(entry.version || "")}</strong><p>{String(entry.published_at || "")}</p></article>)}
+                {filteredRuns.map(run => {
+                  const runThread = p.state.threads.find(t => t.id === String(run.data.thread_id || ""));
+                  const runHistory = Array.isArray(run.data.history) ? run.data.history as Record<string, unknown>[] : [];
+                  return (
+                    <article key={run.id}>
+                      <strong>{String(run.data.status || "Unknown")}{runThread ? ` · ${runThread.parent}` : ""}</strong>
+                      <p>{String(run.data.reason || run.data.exit_reason || "No execution detail recorded")}</p>
+                      <small>{new Date(run.updated_at).toLocaleString()}{run.data.cursor ? ` · Step: ${String(run.data.cursor)}` : ""}</small>
+                      {runHistory.length > 0 && (
+                        <ul style={{ margin: "6px 0 0", paddingLeft: 18, fontSize: 11 }}>
+                          {runHistory.map((step, i) => (
+                            <li key={i}>{String(step.step || step.type || step.action || "Step")}: {String(step.result || step.status || "")}{step.at ? ` (${new Date(String(step.at)).toLocaleString()})` : ""}</li>
+                          ))}
+                        </ul>
+                      )}
+                    </article>
+                  );
+                })}
+                {!filteredRuns.length && (logThreadFilter || !history.length) && (
+                  <p>{logThreadFilter ? "No execution log records found for this contact in this workflow." : "No execution records have been persisted for this workflow."}</p>
+                )}
+                <small>This view shows persisted run summaries and publication history, not invented per-step delivery events.</small>
+              </>;
+            })()}
       </div>}
       <p className="cg-notice">Draft edits stay with this operator and location until saved. Save before testing. Automated owner assignment is not supported by the current builder. Publishing is outside this staging integration.</p>
     </>}

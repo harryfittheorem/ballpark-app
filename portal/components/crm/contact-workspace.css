@@ -133,6 +133,37 @@
 .cwf-empty{padding:12px;border:1px dashed var(--ui-border);border-radius:8px;background:var(--ui-surface-1)}
 .cwf-empty strong{display:block;font-size:11px;color:var(--ui-text)}
 .cwf-empty p{margin:4px 0 0;font-size:10px;color:var(--ui-text-2);line-height:1.45}
+.cwf-card-shell{border:1px solid var(--ui-border);border-radius:10px;background:var(--ui-surface-1);margin-top:14px;overflow:hidden}
+.ghc-contact-tabs~.cwf-card-shell{margin-top:0}
+.cwf-shell-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:11px 14px;background:var(--ui-surface-2);border-bottom:1px solid var(--ui-border)}
+.cwf-shell-toggle{flex:1;display:flex;align-items:center;justify-content:space-between;gap:8px;border:0;background:transparent;padding:0;color:var(--ui-text);cursor:pointer;text-align:left}
+.cwf-shell-toggle h3{margin:0;font:750 13.5px var(--font-display);color:var(--ui-text)}
+.cwf-icon-refresh{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:6px;border:1px solid var(--ui-border);background:var(--ui-surface-1);color:var(--ui-text-2);cursor:pointer;padding:0}
+.cwf-icon-refresh:hover:not(:disabled){color:var(--ui-accent);border-color:var(--ui-edge)}
+.cwf-shell-body{padding:14px;display:grid;gap:12px}
+.cwf-notice{margin:0;padding:8px 10px;border-radius:6px;border:1px solid var(--ui-border);background:var(--ui-surface-2);color:var(--ui-accent);font-size:11px;font-weight:600}
+.cwf-ghl-groups{display:grid;gap:16px}
+.cwf-ghl-section{display:grid;gap:8px}
+.cwf-ghl-row-head{display:flex;align-items:center;gap:8px}
+.cwf-ghl-row-head h4{margin:0;font:650 13px var(--font-body);color:var(--ui-text)}
+.cwf-plus-circle,.clubhouse-crm.crm-integrated .crm-ghl-contacts .cwf-plus-circle{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;border:1.5px solid var(--ui-accent);background:transparent;color:var(--ui-accent);padding:0;cursor:pointer;transition:background .15s,color .15s}
+.cwf-plus-circle:hover:not(:disabled),.clubhouse-crm.crm-integrated .crm-ghl-contacts .cwf-plus-circle:hover:not(:disabled){background:var(--ui-accent);color:var(--ui-on-accent)}
+.cwf-remove-all{margin-left:auto;border:0;background:transparent;color:var(--ui-danger-text,var(--ui-danger,#c0392b));font-size:11px;font-weight:650;cursor:pointer;padding:2px 4px}
+.cwf-remove-all:hover:not(:disabled){text-decoration:underline}
+.cwf-add-box{display:grid;gap:9px;padding:11px 12px;border:1px solid var(--ui-border);border-radius:8px;background:var(--ui-surface-2)}
+.cwf-add-box label{display:grid;gap:4px;font-size:11px;font-weight:650;color:var(--ui-text-2);margin:0}
+.cwf-add-box select{width:100%;min-height:34px;border:1px solid var(--ui-border);border-radius:6px;background:var(--ui-surface-1);color:var(--ui-text);padding:6px 9px;font-size:12px}
+.cwf-add-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:2px}
+.cwf-chip-list{display:flex;flex-direction:column;align-items:flex-start;gap:7px}
+.cwf-wf-chip{display:inline-flex;align-items:center;max-width:100%;border:1px solid var(--ui-border);border-radius:7px;background:var(--ui-surface-1);padding:5px 9px;gap:6px;transition:border-color .15s,background .15s}
+.cwf-wf-chip:hover{border-color:var(--ui-edge);background:var(--ui-surface-2)}
+.cwf-wf-link{display:inline-flex;align-items:center;gap:6px;min-width:0;color:var(--ui-text);text-decoration:none;font-size:12.5px;font-weight:550;line-height:1.3}
+.cwf-wf-chip--active .cwf-wf-link{color:var(--ui-accent);font-weight:650}
+.cwf-wf-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:290px}
+.cwf-wf-ext{flex-shrink:0;opacity:.75}
+.cwf-wf-link:hover .cwf-wf-ext{opacity:1}
+.cwf-wf-remove{display:inline-grid;place-items:center;width:18px;height:18px;border:0;border-radius:4px;background:transparent;color:var(--ui-text-2);padding:0;cursor:pointer;flex-shrink:0}
+.cwf-wf-remove:hover:not(:disabled){background:var(--ui-surface-2);color:var(--ui-danger-text,var(--ui-danger,#c0392b))}
 .clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-drawer-head>div{min-width:0;width:100%}
 .crm-ghl-contacts .cc-setup-inline{flex-wrap:wrap;min-width:0}
 .crm-ghl-contacts .cc-setup-inline>span{flex:1 1 160px;min-width:0;white-space:normal}

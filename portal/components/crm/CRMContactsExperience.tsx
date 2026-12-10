@@ -501,6 +501,7 @@ export default function CRMContactsExperience(props: Props) {
             </section>
           );
         })()}
+        <ContactWorkflowsPanel locationId={props.locationId} preview={props.preview} threadIds={conversationOptions.map(o => o.thread_id)} timezone={props.locationTimezone} refreshToken={snapshot?.generated_at} />
       </>}
       {contactTab === "tags" && <ContactTagsEditor key={`${selected.id}:${tagAthlete}`} initialAthlete={tagAthlete} contact={selected} tags={tags} busy={busy} canCreate={snapshot?.permissions?.manage_tags === true} onCommand={async value => {
         const ok = await command(value); if (ok) setNotice("Tags updated. No message was sent and no workflow was started."); return ok;
