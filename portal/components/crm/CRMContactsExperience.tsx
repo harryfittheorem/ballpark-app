@@ -194,8 +194,9 @@ export default function CRMContactsExperience(props: Props) {
         };
       });
       const seenIds = new Set(existingUpdated.map(o => o.id).filter(Boolean));
+      const seenThreads = new Set(existingUpdated.map(o => o.thread_id).filter(Boolean));
       const extras = matched
-        .filter(hit => !seenIds.has(hit.id))
+        .filter(hit => !seenIds.has(hit.id) && (!hit.thread_id || !seenThreads.has(hit.thread_id)))
         .map(hit => {
           const st = stageById.get(hit.stage_id);
           return {
@@ -365,10 +366,10 @@ export default function CRMContactsExperience(props: Props) {
     {loading && <p role="status">Refreshing Contacts…</p>}
     <div className="ghc-list"><table className="ghc-table"><thead><tr>{canBulk && <th><input type="checkbox" aria-label="Select visible contacts" disabled={busy || !pageContacts.length} checked={selectAllMatching || allPageSelected} onChange={e => { if (e.target.checked) { setChecked(ids => [...new Set([...ids, ...pageContacts.map(c => c.id)])]); } else { const pageIds = new Set(pageContacts.map(c => c.id)); setChecked(ids => ids.filter(id => !pageIds.has(id))); setSelectAllMatching(false); } }}/></th>}<th>Contact name</th><th>Phone</th><th>Linked athletes · opportunities</th><th>Customer status / plan</th><th>Tags</th><th>Source</th><th>Owner</th><th>Contact dates</th></tr></thead><tbody>
       {pageContacts.map(c => <tr key={c.id}>{canBulk && <td><input type="checkbox" aria-label={`Select ${c.name}`} disabled={busy} checked={selectAllMatching || checked.includes(c.id)} onChange={e => { if (selectAllMatching) { setSelectAllMatching(false); setChecked(pageContacts.filter(item => item.id !== c.id).map(item => item.id)); } else { setChecked(ids => e.target.checked ? [...ids, c.id] : ids.filter(id => id !== c.id)); } }}/></td>}<td><div className="ghc-contact-cell"><span className="ghc-contact-avatar">{initial(c.name)}</span><button className="ghc-name-button" onClick={() => open(c)}><span className="ghc-person-name">{c.name}</span><span className="ghc-subline">{c.email || (c.family_id ? "Native family linked" : "Identity link not verified")}</span></button></div></td>
-        <td>{c.phone || "Not recorded"}</td><td>{c.athletes.map(a => <div className="ghc-opp-line" key={a.id}><strong>{a.name}</strong></div>)}{c.opportunities.filter(o => !o.kid_id || !c.athletes.some(a => a.id === o.kid_id)).map(o => <div key={o.id || o.thread_id}>{o.name || o.athlete || "Athlete not linked"}</div>)}</td>
-        <td><div className="ghc-level-stack">{[...contactKinds(c, now)].map(kind => <span key={kind} className={`ghc-customer-tag ${kind}`}>{CUSTOMER_LABELS[kind]}</span>)}{c.athletes.flatMap(a => a.memberships.map(m => <span className="ghc-subline" key={m.id}>{a.name} · {m.plan || "Unnamed plan"}{m.type === "otc" ? ` · ${m.remaining ?? "Unknown"} sessions · ${m.expiry_known ? m.expires_at ? `expires ${date(m.expires_at)}` : "No expiry" : "Expiry unavailable"}` : ""}</span>))}</div></td>
-        <td><div className="ghc-tags">{(c.tags || []).map(tag => <button key={tag.id} className="ghc-tag" title={tagScopeLabel(tag.entity)} onClick={() => open(c, "tags")}>{tag.name}</button>)}
-          {c.athletes.flatMap(a => (a.tags || []).map(tag => <button key={`${a.id}:${tag.id}`} className="ghc-tag" title={`${a.name} · athlete tag`} onClick={() => open(c, "tags", a.id)}>{tag.name} · {a.name}</button>))}
+        <td>{c.phone || "Not recorded"}</td><td>{c.athletes.map((a, idx) => <div className="ghc-opp-line" key={`ath:${a.id}:${idx}`}><strong>{a.name}</strong></div>)}{c.opportunities.filter(o => !o.kid_id || !c.athletes.some(a => a.id === o.kid_id)).map((o, idx) => <div key={`opp:${o.id || o.thread_id || "item"}:${idx}`}>{o.name || o.athlete || "Athlete not linked"}</div>)}</td>
+        <td><div className="ghc-level-stack">{[...contactKinds(c, now)].map(kind => <span key={kind} className={`ghc-customer-tag ${kind}`}>{CUSTOMER_LABELS[kind]}</span>)}{c.athletes.flatMap((a, aIdx) => a.memberships.map((m, mIdx) => <span className="ghc-subline" key={`${a.id}:${m.id}:${aIdx}:${mIdx}`}>{a.name} · {m.plan || "Unnamed plan"}{m.type === "otc" ? ` · ${m.remaining ?? "Unknown"} sessions · ${m.expiry_known ? m.expires_at ? `expires ${date(m.expires_at)}` : "No expiry" : "Expiry unavailable"}` : ""}</span>))}</div></td>
+        <td><div className="ghc-tags">{(c.tags || []).map((tag, idx) => <button key={`ctag:${tag.id}:${idx}`} className="ghc-tag" title={tagScopeLabel(tag.entity)} onClick={() => open(c, "tags")}>{tag.name}</button>)}
+          {c.athletes.flatMap((a, aIdx) => (a.tags || []).map((tag, tIdx) => <button key={`atag:${a.id}:${tag.id}:${aIdx}:${tIdx}`} className="ghc-tag" title={`${a.name} · athlete tag`} onClick={() => open(c, "tags", a.id)}>{tag.name} · {a.name}</button>))}
           <button className="ghc-tag-add" aria-label={`Edit tags for ${c.name}`} onClick={() => open(c, "tags")}><Plus size={12}/></button></div></td>
         <td>{unique(contactSources(c)).join(", ") || "Unknown"}</td><td>{unique(contactOwners(c)).join(", ") || "Unassigned"}</td>
         <td><div className="ghc-contact-dates">{([["Created", c.created_at], ["Updated", c.updated_at], ["Last activity", c.last_activity_at]] as const).map(([label, value]) => <span key={label}><small>{label}</small><time dateTime={value || undefined}>{date(value)}</time></span>)}</div></td>
@@ -462,7 +463,7 @@ export default function CRMContactsExperience(props: Props) {
                 )}
               </div>
               {cards.length ? cards.map((card, index) => (
-                <div className="ghc-opp-card" key={card.id}>
+                <div className="ghc-opp-card" key={`card:${card.id}:${index}`}>
                   <div className="ghc-opp-breadcrumb">
                     <strong>{card.pipelineName}</strong>
                     <span aria-hidden="true"> &gt; </span>
