@@ -1,9 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
-import { History, Mail, MessageSquare, Plus, Search, RefreshCw, SlidersHorizontal, Star } from "lucide-react";
+import { History, Mail, MessageSquare, Plus, Search, RefreshCw, SlidersHorizontal, Star, X } from "lucide-react";
 import CRMExperienceDialog from "./CRMExperienceDialog";
-import ContactAdvancedFilters from "./ContactAdvancedFilters";
+import ContactFiltersDrawer, { buildActiveFilterChips } from "./ContactFiltersDrawer";
 import ContactTagsEditor, { tagScopeLabel } from "./ContactTagsEditor";
 import ContactWorkflowsPanel from "./ContactWorkflowsPanel";
 import CRMContactWorkspace from "./CRMContactWorkspace";
@@ -86,8 +86,9 @@ export default function CRMContactsExperience(props: Props) {
   }, [props.locationId, props.preview]);
 
   useEffect(() => {
-    if (selectedId) void loadPipelines();
-  }, [selectedId, loadPipelines]);
+    if (props.active === false) return;
+    void loadPipelines();
+  }, [props.active, selectedId, loadPipelines]);
 
   const [bulkActionsOpen, setBulkActionsOpen] = useState(false);
   const [bulkActionsBatchId, setBulkActionsBatchId] = useState("");
@@ -162,7 +163,75 @@ export default function CRMContactsExperience(props: Props) {
   }, [props.selectedContactId, snapshot, loading]);
   // Use the server cutoff, not the workstation clock, for membership/expiry decisions.
   const now = Date.parse(snapshot?.generated_at || "") || 0;
-  const visible = useMemo(() => filterContacts(contacts, filters, now), [contacts, filters, now]);
+  const enrichedContacts = useMemo(() => {
+    const pOpps = pipelineSnapshot?.opportunities ?? [];
+    if (!pOpps.length) return contacts;
+    const stageById = new Map((pipelineSnapshot?.stages ?? []).map(s => [s.id, s]));
+    return contacts.map(c => {
+      const oppIds = new Set(c.opportunities.map(o => o.id).filter(Boolean));
+      const threadIds = new Set(c.opportunities.map(o => o.thread_id).filter(Boolean));
+      const matched = pOpps.filter(opp =>
+        opp.contact_id === c.id ||
+        (c.family_id && opp.contact_id === `family:${c.family_id}`) ||
+        oppIds.has(opp.id) ||
+        (opp.thread_id ? threadIds.has(opp.thread_id) : false)
+      );
+      if (!matched.length) return c;
+      const byId = new Map(matched.map(o => [o.id, o]));
+      const byThread = new Map(matched.filter(o => o.thread_id).map(o => [o.thread_id!, o]));
+      const existingUpdated = c.opportunities.map(o => {
+        const hit = (o.id ? byId.get(o.id) : undefined) || (o.thread_id ? byThread.get(o.thread_id) : undefined);
+        if (!hit) return o;
+        const st = stageById.get(hit.stage_id);
+        return {
+          ...o,
+          id: o.id || hit.id,
+          pipeline_id: hit.pipeline_id,
+          stage_id: hit.stage_id,
+          stage: st?.name || o.stage,
+          stage_keys: [...new Set([...(o.stage_keys || []), hit.stage_id, st?.name || ""].filter(Boolean))],
+          status: hit.status,
+        };
+      });
+      const seenIds = new Set(existingUpdated.map(o => o.id).filter(Boolean));
+      const extras = matched
+        .filter(hit => !seenIds.has(hit.id))
+        .map(hit => {
+          const st = stageById.get(hit.stage_id);
+          return {
+            id: hit.id,
+            name: hit.name,
+            status: hit.status,
+            pipeline_id: hit.pipeline_id,
+            stage_id: hit.stage_id,
+            stage_keys: [hit.stage_id, st?.name || ""].filter(Boolean),
+            thread_id: hit.thread_id || "",
+            kid_id: hit.kid_id,
+            athlete: "",
+            stage: st?.name || "Stage",
+            owner: hit.owner_id,
+            source: hit.source,
+            program: "",
+            next_action: hit.next_action,
+            updated_at: null,
+          };
+        });
+      return { ...c, opportunities: [...existingUpdated, ...extras] };
+    });
+  }, [contacts, pipelineSnapshot]);
+  const visible = useMemo(() => filterContacts(enrichedContacts, filters, now), [enrichedContacts, filters, now]);
+  const activeFilterChips = useMemo(
+    () => buildActiveFilterChips({
+      filters,
+      setFilters,
+      tags,
+      pipelines: pipelineSnapshot?.pipelines ?? [],
+      stages: pipelineSnapshot?.stages ?? [],
+      stageLabels,
+      definitions: snapshot?.custom_definitions ?? [],
+    }),
+    [filters, tags, pipelineSnapshot, stageLabels, snapshot?.custom_definitions]
+  );
   const totalPages = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages - 1);
   const pageContacts = useMemo(
@@ -217,34 +286,64 @@ export default function CRMContactsExperience(props: Props) {
       </button>)}<button className="ghc-btn" onClick={() => startListDialog("new")} disabled={busy || !snapshot}><Plus size={13}/>New Smart List</button>
     </div>
     <div className="ghc-toolbar">
-      <span className="ghc-count">{visible.length} contacts</span>
-      <label className="ghc-search"><Search size={15}/><input aria-label="Search contacts" placeholder="Search name, phone, athlete…" value={filters.query} onChange={e => setFilter("query", e.target.value)}/></label>
-      {([
-        ["owner", "All owners", unique(contacts.flatMap(contactOwners))],
-        ["source", "All sources", unique(contacts.flatMap(contactSources))],
-        ["stage", "All stages", Object.keys(stageLabels)],
-        ["plan", "All plans", unique(contacts.flatMap(c => c.athletes.flatMap(a => a.memberships.map(m => m.plan))))],
-      ] as [Exclude<keyof ContactFilters, "advanced">, string, string[]][]).map(([key, label, options]) => <select key={key} aria-label={`Filter contacts by ${key}`} value={filters[key]} onChange={e => setFilter(key, e.target.value)}>
-        <option value="">{label}</option>{unique([...options, filters[key]]).map(o => <option key={o} value={o}>{key === "stage" ? stageLabels[o] || o : o}</option>)}
-      </select>)}
-      <select aria-label="Sort contacts" value={filters.sort} onChange={e => setFilter("sort", e.target.value)}><option value="recent">Recently updated</option><option value="name">Name A–Z</option><option value="owner">Owner</option></select>
-      {tags.length > 0 && <select aria-label="Filter by tag" value="" onChange={e => {
-        const id = e.target.value; if (!id) return;
-        const current = filters.advanced || emptyAdvanced();
-        if (current.tagIds.includes(id)) return;
-        setFilters(f => ({ ...f, advanced: { ...current, tagIds: [...current.tagIds, id] } }));
-        setAdvancedOpen(true);
-      }}><option value="">Filter by tag…</option>{tags.map(tag => <option key={tag.id} value={tag.id}>{tag.name} · {tagScopeLabel(tag.entity)}</option>)}</select>}
-      <button className="ghc-btn" disabled={busy || !snapshot} onClick={() => startListDialog("new")}>Save current filters</button>
+      <button
+        type="button"
+        className={`ghc-btn ghc-filters-trigger ${activeFilterChips.length ? "has-active" : ""}`}
+        aria-expanded={advancedOpen}
+        onClick={() => setAdvancedOpen(true)}
+      >
+        <SlidersHorizontal size={14} />
+        Filters
+        {activeFilterChips.length > 0 && <span className="ghc-filter-badge">{activeFilterChips.length}</span>}
+      </button>
+      <select aria-label="Sort contacts" value={filters.sort} onChange={e => setFilter("sort", e.target.value)}>
+        <option value="recent">Sort: Recently updated</option>
+        <option value="created_desc">Sort: Newest created</option>
+        <option value="created_asc">Sort: Oldest created</option>
+        <option value="name">Sort: Name A–Z</option>
+        <option value="owner">Sort: Owner</option>
+      </select>
+      <label className="ghc-search"><Search size={15}/><input aria-label="Search contacts" placeholder="Search name, phone, email, athlete…" value={filters.query} onChange={e => setFilter("query", e.target.value)}/></label>
+      <span className="ghc-count">{visible.length} {visible.length === 1 ? "contact" : "contacts"}</span>
+      <button className="ghc-btn" disabled={busy || !snapshot} onClick={() => startListDialog("new")}>Save Smart List</button>
       {selectedList && <><button className="ghc-btn" disabled={busy || selectedList.can_edit === false} onClick={() => startListDialog("update")}>Update / rename list</button><button className="ghc-btn" disabled={busy || selectedList.can_edit === false} onClick={() => startListDialog("delete")}>Delete list</button></>}
     </div>
-    <div className="ghc-advanced-entry"><span>Filter by tags, created date, opportunity stage and more.</span>
-      <button className="ghc-btn" aria-expanded={advancedOpen} onClick={() => setAdvancedOpen(v => !v)}><SlidersHorizontal size={14}/>{advancedOpen ? "Hide advanced filters" : "Tags & advanced filters"}{advancedCount(filters.advanced) > 0 && <small>{advancedCount(filters.advanced)}</small>}</button></div>
-    {advancedOpen && <ContactAdvancedFilters value={filters.advanced || emptyAdvanced()} tags={tags} busy={busy} count={visible.length} stageLabels={stageLabels} definitions={snapshot?.custom_definitions}
-      options={{ plan: unique(contacts.flatMap(c => c.athletes.flatMap(a => a.memberships.map(m => m.plan)))), stage: Object.keys(stageLabels), owner: unique(contacts.flatMap(contactOwners)), source: unique(contacts.flatMap(contactSources)) }}
-      onChange={advanced => setFilters(f => ({ ...f, advanced }))} onClose={() => setAdvancedOpen(false)}
-      onApply={() => void command({ kind: "filter_preview", filters }).then(ok => { if (ok) setNotice("Advanced filters applied to the current authorized contacts."); })}
-      onSave={() => startListDialog("new")}/>}
+    {activeFilterChips.length > 0 && (
+      <div className="ghc-active-chips" aria-label="Active contact filters">
+        {activeFilterChips.map(chip => (
+          <span key={chip.id} className="gfd-chip">
+            <span>{chip.label}</span>
+            <button type="button" aria-label={`Remove ${chip.label}`} onClick={chip.onRemove}><X size={11} /></button>
+          </span>
+        ))}
+        <button
+          type="button"
+          className="ghc-clear-chips"
+          onClick={() => setFilters(f => ({ ...EMPTY_FILTERS, segment: f.segment, sort: f.sort, query: f.query }))}
+        >
+          Clear all
+        </button>
+      </div>
+    )}
+    {advancedOpen && (
+      <ContactFiltersDrawer
+        filters={filters}
+        setFilters={setFilters}
+        tags={tags}
+        pipelines={pipelineSnapshot?.pipelines ?? []}
+        stages={pipelineSnapshot?.stages ?? []}
+        stageLabels={stageLabels}
+        owners={unique(contacts.flatMap(contactOwners))}
+        sources={unique(contacts.flatMap(contactSources))}
+        plans={unique(contacts.flatMap(c => c.athletes.flatMap(a => a.memberships.map(m => m.plan))))}
+        definitions={snapshot?.custom_definitions}
+        now={now}
+        count={visible.length}
+        busy={busy}
+        onSaveSmartList={() => { setAdvancedOpen(false); startListDialog("new"); }}
+        onClose={() => setAdvancedOpen(false)}
+      />
+    )}
     {canBulk && effectiveSelectedCount > 0 && <div className="ghc-bulk-tags" aria-label="Bulk contact actions"><strong>{selectAllMatching ? `All ${visible.length} matching selected` : `${checked.length} selected`}</strong>
       <select aria-label="Choose bulk tag" disabled={busy || selectAllMatching || checked.length > 100} value={bulkTag} onChange={e => setBulkTag(e.target.value)}><option value="">Choose a tag</option>
         {tags.filter(tag => tag.entity === "adult" && checked.every(id => contacts.find(c => c.id === id)?.tag_scopes?.adult !== false) || tag.entity === "family" && checked.every(id => contacts.find(c => c.id === id)?.family_id)).map(tag => <option key={tag.id} value={tag.id}>{tag.name} · {tagScopeLabel(tag.entity)}</option>)}</select>
@@ -456,8 +555,34 @@ export default function CRMContactsExperience(props: Props) {
       <form onSubmit={async e => {
         e.preventDefault();
         const deleting = listDialog === "delete";
+        const dbSafeFilters = (() => {
+          const safeSort = filters.sort === "name" || filters.sort === "owner" ? filters.sort : "recent";
+          if (!filters.advanced) return { ...filters, sort: safeSort };
+          const allStages = (pipelineSnapshot?.stages ?? []).filter(s => !s.archived);
+          const dbFields = new Set(["status", "plan", "remaining", "expiry", "stage", "source", "owner", "name", "permission", "created", "updated", "activity"]);
+          const mappedGroups = filters.advanced.groups
+            .flatMap(g => {
+              if (g.rules.length === 1 && g.rules[0].field === "pipeline") {
+                const pStages = allStages.filter(s => s.pipeline_id === g.rules[0].value).slice(0, 8);
+                if (!pStages.length) return [];
+                return [{
+                  id: g.id,
+                  join: (g.rules[0].op === "ne" ? "AND" : "OR") as "AND" | "OR",
+                  rules: pStages.map(s => ({ id: crypto.randomUUID(), field: "stage" as const, op: g.rules[0].op, value: s.id })),
+                }];
+              }
+              const validRules = g.rules.filter(r => dbFields.has(r.field));
+              return validRules.length ? [{ ...g, rules: validRules }] : [];
+            })
+            .slice(0, 4);
+          return {
+            ...filters,
+            sort: safeSort,
+            advanced: { ...filters.advanced, groups: mappedGroups },
+          };
+        })();
         const value = deleting ? { kind: "list_delete", id: selectedList?.id, version: selectedList?.version }
-          : { kind: "list_save", id: listDialog === "new" ? newListId : selectedList?.id, version: listDialog === "new" ? 0 : selectedList?.version, name: listName.trim(), filters, scope: listScope };
+          : { kind: "list_save", id: listDialog === "new" ? newListId : selectedList?.id, version: listDialog === "new" ? 0 : selectedList?.version, name: listName.trim(), filters: dbSafeFilters, scope: listScope };
         if (await command(value)) { setListDialog(null); setActiveList(deleting ? "" : value.id || ""); setNotice(deleting ? "Saved list removed. No contacts were deleted." : "Smart List saved. Its rules will be re-evaluated against current contacts."); }
       }}><h2>{listDialog === "delete" ? `Delete “${selectedList?.name}”?` : listDialog === "update" ? "Update saved list" : "Save current filters"}</h2>
         {listDialog === "delete" ? <p>Only this saved filter is removed. No contact, athlete or membership is deleted.</p> : <><label className="ghc-field">List name<input required maxLength={80} value={listName} onChange={e => setListName(e.target.value)}/></label>

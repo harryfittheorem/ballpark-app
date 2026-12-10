@@ -1,7 +1,7 @@
 import { compareCustom, type CustomType, customOperators } from "./custom-data";
 import { membershipKind, opportunityInStage, type CRMContact, type ContactAthlete, type ContactMembership } from "./contacts-model";
 
-export type RuleField = "status" | "plan" | "remaining" | "expiry" | "stage" | "source" | "owner" | "name" | "permission" | "created" | "updated" | "activity" | `custom:${string}`;
+export type RuleField = "status" | "plan" | "remaining" | "expiry" | "pipeline" | "stage" | "opportunity_status" | "source" | "owner" | "name" | "permission" | "created" | "updated" | "activity" | `custom:${string}`;
 export type RuleOperator = "eq" | "ne" | "contains" | "lte" | "gt" | "before" | "after";
 export type ContactRule = { id: string; field: RuleField; op: RuleOperator; value: string };
 export type ContactRuleGroup = { id: string; join: "AND" | "OR"; rules: ContactRule[] };
@@ -11,7 +11,8 @@ export type ContactAdvanced = {
 };
 export const RULE_FIELDS: [RuleField, string][] = [
   ["status", "Customer status"], ["plan", "Plan"], ["remaining", "Sessions remaining"],
-  ["expiry", "Expiry"], ["stage", "Opportunity stage"], ["source", "Source"], ["owner", "Owner"],
+  ["expiry", "Expiry"], ["pipeline", "Opportunity pipeline"], ["stage", "Opportunity stage"],
+  ["opportunity_status", "Opportunity status"], ["source", "Source"], ["owner", "Owner"],
   ["name", "Contact name"], ["permission", "SMS consent record"], ["created", "Date created"],
   ["updated", "Updated date"], ["activity", "Last activity date"],
 ];
@@ -23,7 +24,18 @@ const dates = new Set<RuleField>(["expiry", "created", "updated", "activity"]);
 const athleteFields = new Set<RuleField>(["status", "plan", "remaining", "expiry", "stage"]);
 export const isDateRule = (field: RuleField) => dates.has(field);
 export const ruleOperators = (field: RuleField, customType?: CustomType): RuleOperator[] => customType ? customOperators(customType) : dates.has(field) ? ["eq", "before", "after"]
-  : field === "remaining" ? ["eq", "ne", "lte", "gt"] : ["eq", "ne", "contains"];
+  : field === "remaining" ? ["eq", "ne", "lte", "gt"]
+  : field === "pipeline" || field === "opportunity_status" ? ["eq", "ne"]
+  : ["eq", "ne", "contains"];
+export const daysAgoDateKey = (days: number, nowMs = Date.now()): string => {
+  const base = Number.isFinite(nowMs) && nowMs > 0 ? nowMs : Date.now();
+  return new Date(base - Math.max(0, days) * 86400000).toISOString().slice(0, 10);
+};
+export const shiftDateKey = (dateStr: string, deltaDays: number): string => {
+  const parsed = Date.parse(`${dateStr}T00:00:00Z`);
+  if (!Number.isFinite(parsed)) return dateStr;
+  return new Date(parsed + deltaDays * 86400000).toISOString().slice(0, 10);
+};
 export const emptyAdvanced = (): ContactAdvanced => ({
   version: 1, join: "AND", groups: [], tagScope: "contact", tagMode: "any", tagIds: [],
 });
@@ -59,6 +71,8 @@ export function matchesContactRules(contact: CRMContact, advanced: ContactAdvanc
       case "plan": values = [membership?.plan]; break;
       case "remaining": values = [membership?.remaining]; break;
       case "expiry": values = [membership?.expiry_known ? dateKey(membership.expires_at) : undefined]; break;
+      case "pipeline": values = contact.opportunities.map(o => o.pipeline_id); break;
+      case "opportunity_status": values = contact.opportunities.map(o => o.status); break;
       case "stage": values = contact.opportunities.filter(o => !athlete || o.kid_id === athlete.id).flatMap(o => o.stage_keys || [o.stage_id, o.stage]); break;
       case "source": values = contact.source ? [contact.source] : contact.opportunities.map(o => o.source); break;
       case "owner": values = contact.owner ? [contact.owner] : contact.opportunities.map(o => o.owner); break;
@@ -72,7 +86,11 @@ export function matchesContactRules(contact: CRMContact, advanced: ContactAdvanc
     if (rule.field === "status" && values[0] === "review" && (rule.value !== "review" || rule.op !== "eq")) return false;
     if (rule.field === "permission" && values[0] === "unknown" && (rule.value !== "unknown" || rule.op !== "eq")) return false;
     const known = values.filter(v => v !== null && v !== undefined && v !== "");
-    if (!known.length || !rule.value.trim()) return false;
+    if (!rule.value.trim()) return false;
+    // Excluding a pipeline or opportunity status includes contacts with no matching opportunity (including 0 opportunities).
+    if (!known.length) {
+      return (rule.field === "pipeline" || rule.field === "opportunity_status") && rule.op === "ne";
+    }
     const compare = (raw: string | number) => {
       if (rule.field === "remaining") {
         const a = Number(raw), b = Number(rule.value);
