@@ -173,7 +173,7 @@ export default function CRMConfigurablePipeline({ locationId, preview, locationN
     if (!snapshot || !selectedOpportunityId) return;
     const key = `${url}:${selectedOpportunityId}`;
     if (handledSelection.current === key) return;
-    const selected = snapshot.opportunities.find(item => item.id === selectedOpportunityId);
+    const selected = snapshot.opportunities.find(item => item.id === selectedOpportunityId || item.thread_id === selectedOpportunityId);
     if (!selected) return;
     handledSelection.current = key;
     editOpportunityRef.current(selected);
