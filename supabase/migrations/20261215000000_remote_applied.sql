@@ -1,3 +1,0 @@
--- Migration applied directly on remote database (not via local CLI).
--- Stub file added to keep local/remote migration history in sync.
--- Content unknown; migration is already applied on the remote instance.
