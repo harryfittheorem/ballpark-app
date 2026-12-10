@@ -82,6 +82,12 @@
 .clc-appointment strong { display:block; font-size:12px; }
 .clc-appointment small { display:block; margin-top:4px; color:var(--crm-muted); font-size:10px; }
 .clc-appointment-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:6px; }
+.clc .cal-reschedule { display:grid; gap:10px; margin-top:8px; justify-items:start; }
+.clc .cal-reschedule-panel { display:grid; gap:10px; width:100%; padding:12px; border:1px solid var(--clc-line,var(--ui-border)); border-radius:10px; background:var(--ui-surface-2); color:var(--ui-text); }
+.clc .cal-reschedule-note { margin:0; font-size:12px; line-height:1.45; color:var(--ui-text-2); }
+.clc .cal-reschedule-error { margin:0; font-size:12px; line-height:1.45; color:var(--ui-danger-text,var(--ui-danger)); }
+.clc .cal-reschedule-field { display:grid; gap:5px; font-size:11px; font-weight:600; color:var(--ui-text-2); }
+.clc .cal-reschedule-actions { display:flex; flex-wrap:wrap; gap:8px; padding-top:2px; }
 .clc-toast { position:fixed; z-index:50; right:22px; bottom:22px; max-width:min(420px,calc(100vw - 28px)); padding:12px 15px; border:1px solid var(--clc-line); border-radius:11px; background:var(--ui-surface-2); box-shadow:0 12px 35px rgb(var(--ui-shadow-rgb) / 0.4); color:var(--crm-cream); font-size:12px; }
 /* Explicit staging scope survives either global CRM stylesheet load order. */
 .clubhouse-crm.crm-integrated .clc { --clc-line:var(--ui-border);--clc-soft:var(--ui-surface-2);--crm-cream:var(--ui-text);--crm-muted:var(--ui-text-2);--crm-gold:var(--ui-accent);color:var(--ui-text); }

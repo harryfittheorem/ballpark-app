@@ -5,6 +5,7 @@ import { History, Mail, MessageSquare, Plus, Search, RefreshCw, SlidersHorizonta
 import CRMExperienceDialog from "./CRMExperienceDialog";
 import ContactAdvancedFilters from "./ContactAdvancedFilters";
 import ContactTagsEditor, { tagScopeLabel } from "./ContactTagsEditor";
+import ContactWorkflowsPanel from "./ContactWorkflowsPanel";
 import CRMContactWorkspace from "./CRMContactWorkspace";
 import CRMCustomFields from "./CRMCustomFields";
 import { CallNotesPanel } from "./CallNotesPanel";
@@ -66,7 +67,7 @@ export default function CRMContactsExperience(props: Props) {
   const [listScope, setListScope] = useState<"private" | "location">("private");
   const [newListId, setNewListId] = useState("");
   const [advancedOpen, setAdvancedOpen] = useState(false);
-  const [contactTab, setContactTab] = useState<"overview" | "tags" | "notes">("overview");
+  const [contactTab, setContactTab] = useState<"overview" | "tags" | "notes" | "workflows">("overview");
   const [tagAthlete, setTagAthlete] = useState("");
   const [checked, setChecked] = useState<string[]>([]);
   const [selectAllMatching, setSelectAllMatching] = useState(false);
@@ -177,7 +178,7 @@ export default function CRMContactsExperience(props: Props) {
   const modified = selectedList && JSON.stringify(selectedList.filters) !== JSON.stringify(filters);
   const busy = saving || props.busy;
   const setFilter = (key: keyof ContactFilters, value: string) => setFilters(f => ({ ...f, [key]: value }));
-  const open = (c: CRMContact, tab: "overview" | "tags" | "notes" = "overview", athlete = "") => { setSelectedId(c.id); setContactTab(tab); setTagAthlete(athlete); setError(""); };
+  const open = (c: CRMContact, tab: "overview" | "tags" | "notes" | "workflows" = "overview", athlete = "") => { setSelectedId(c.id); setContactTab(tab); setTagAthlete(athlete); setError(""); };
   const close = () => setSelectedId("");
   const requestClose = () => close();
   const changeList = (list: ContactList) => { setFilters({ ...EMPTY_FILTERS, ...list.filters }); setActiveList(list.id); };
@@ -294,11 +295,12 @@ export default function CRMContactsExperience(props: Props) {
         </div>
           : <p className="cc-no-thread">No conversation is linked yet. Start a contact-only conversation from the workspace when the destination is ready; calls are never matched by name or phone.</p>}
       </div></header>{feedback}
-      <div className="ghc-contact-tabs"><button className="ghc-btn" aria-pressed={contactTab === "overview"} onClick={() => setContactTab("overview")}>Overview</button><button className="ghc-btn" aria-pressed={contactTab === "tags"} onClick={() => setContactTab("tags")}>Tags</button><button className="ghc-btn" aria-pressed={contactTab === "notes"} onClick={() => setContactTab("notes")}>Notes &amp; Tasks</button></div>
+      <div className="ghc-contact-tabs"><button className="ghc-btn" aria-pressed={contactTab === "overview"} onClick={() => setContactTab("overview")}>Overview</button><button className="ghc-btn" aria-pressed={contactTab === "tags"} onClick={() => setContactTab("tags")}>Tags</button><button className="ghc-btn" aria-pressed={contactTab === "notes"} onClick={() => setContactTab("notes")}>Notes &amp; Tasks</button><button className="ghc-btn" aria-pressed={contactTab === "workflows"} onClick={() => setContactTab("workflows")}>Workflows</button></div>
       {contactTab === "overview" && <>
         {selected.id.startsWith("sales:") ? <section className="ghc-section"><h3>Contact information</h3><p>{selected.name} · {selected.phone || "Phone not recorded"} · {selected.email || "Email not recorded"}</p><p>Contact-only sales record. No family, athlete or messaging permission is assumed.</p></section> : <CRMContactWorkspace locationId={props.locationId} actorId={props.actorId} preview={props.preview}
           refreshToken={snapshot?.generated_at}
           hideHeader={conversationOptions.length > 0}
+          showWorkflows={false}
           contactId={selected.family_id ? `family:${selected.family_id}` : selected.opportunities[0]?.thread_id ? `thread:${selected.opportunities[0].thread_id}` : selected.id}
           locationTimezone={props.locationTimezone} onOpenThread={props.onOpenThread} onProfileSaved={updateContactFromWorkspace}/>}
         {selected.id.startsWith("sales:") && snapshot?.custom_definitions && <CRMCustomFields locationId={props.locationId} preview={props.preview} scope="contact" subjectId={selected.id} title="Contact custom fields"/>}
@@ -401,6 +403,7 @@ export default function CRMContactsExperience(props: Props) {
         const ok = await command(value); if (ok) setNotice("Tags updated. No message was sent and no workflow was started."); return ok;
       }}/>}
       {contactTab === "notes" && <CallNotesPanel contactId={selected.id} locationId={props.locationId} />}
+      {contactTab === "workflows" && <ContactWorkflowsPanel locationId={props.locationId} preview={props.preview} threadIds={conversationOptions.map(o => o.thread_id)} timezone={props.locationTimezone} refreshToken={snapshot?.generated_at} />}
     </CRMExperienceDialog>}
     {directContactId && <CRMExperienceDialog label="Exact contact workspace" drawer busy={busy} onClose={() => { setDirectContactId(""); props.onContactHandled?.(); }}>
       <CRMContactWorkspace locationId={props.locationId} actorId={props.actorId} preview={props.preview} contactId={directContactId}

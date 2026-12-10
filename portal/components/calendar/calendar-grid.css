@@ -59,6 +59,12 @@
 .cal-sheet-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
 .cal-sheet-head h2 { margin: 0; font-family: var(--font-display); font-size: 20px; font-weight: 500; letter-spacing: 0.03em; color: var(--ui-text-bright); }
 .cal-sheet-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.cal-reschedule { display: grid; gap: 10px; justify-items: start; }
+.cal-reschedule-panel { display: grid; gap: 10px; width: 100%; padding: 12px; border: 1px solid var(--ui-line, var(--ui-border)); border-radius: 10px; background: var(--ui-surface-2, var(--ui-raised)); color: var(--ui-text); }
+.cal-reschedule-note { margin: 0; font-size: 12px; line-height: 1.45; color: var(--ui-text-2); }
+.cal-reschedule-error { margin: 0; font-size: 12px; line-height: 1.45; color: var(--ui-danger-text, var(--ui-danger)); }
+.cal-reschedule-field { display: grid; gap: 5px; font-size: 11px; font-weight: 600; color: var(--ui-text-2); }
+.cal-reschedule-actions { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 2px; }
 .cal-results { display: grid; gap: 0; margin: 0 0 8px; border: 1px solid var(--ui-line); border-radius: 10px; overflow: hidden; }
 .cal-results button { padding: 8px 10px; border: 0; border-bottom: 1px solid var(--ui-line); background: transparent; text-align: left; color: var(--ui-text); cursor: pointer; }
 .cal-results button:hover { background: var(--ui-raised); }

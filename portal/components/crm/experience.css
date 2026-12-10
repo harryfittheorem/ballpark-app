@@ -153,6 +153,22 @@
 .cx-slot-card strong,.cx-cal-card strong{display:block;font-size:12px;color:var(--cx-ink)}
 .cx-slot-card span,.cx-cal-card span{display:block;font-size:10px;color:var(--cx-muted);margin-top:2px}
 .cx-slot-card .cx-btn{min-height:30px;padding:0 10px;font-size:11px;flex:none}
+.cx-appt-card{display:grid;gap:10px;padding:12px;border:1px solid var(--cx-line);border-radius:8px;background:var(--ui-surface-2)}
+.cx-appt-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+.cx-appt-head strong{display:block;font-size:12px;color:var(--cx-ink);line-height:1.35}
+.cx-appt-kind{display:inline-block;margin-top:3px;font-size:10px;color:var(--cx-muted)}
+.cx-appt-status{display:inline-flex;align-items:center;padding:3px 8px;border-radius:999px;border:1px solid var(--cx-line);background:var(--ui-surface-1);color:var(--ui-text-2);font-size:10px;font-weight:700;white-space:nowrap}
+.cx-appt-status--completed{color:var(--ui-success,#1f7a4c);border-color:color-mix(in srgb,var(--ui-success,#1f7a4c) 35%,var(--cx-line))}
+.cx-appt-status--no_show{color:var(--ui-warning,#a66300);border-color:color-mix(in srgb,var(--ui-warning,#a66300) 35%,var(--cx-line))}
+.cx-appt-status--cancelled{color:var(--ui-danger,#c0392b);border-color:color-mix(in srgb,var(--ui-danger,#c0392b) 35%,var(--cx-line))}
+.cx-appt-meta{display:grid;gap:5px;margin:0}
+.cx-appt-meta>div{display:grid;grid-template-columns:64px minmax(0,1fr);gap:8px;align-items:baseline;font-size:11px}
+.cx-appt-meta dt{color:var(--cx-muted);font-weight:600}
+.cx-appt-meta dd{margin:0;color:var(--cx-ink);overflow-wrap:anywhere}
+.cx-appt-actions{display:flex;flex-wrap:wrap;gap:6px;padding-top:4px;border-top:1px solid var(--cx-line)}
+.cx-appt-actions .cx-btn{min-height:30px;padding:0 10px;font-size:11px;flex:1 1 auto}
+.cx-appt-btn-showed{background:var(--cx-green);border-color:var(--cx-green);color:#111111;font-weight:700}
+.cx-appt-btn-cancel{color:var(--ui-danger,#c0392b)}
 .cx-textarea{width:100%;font:inherit;font-size:12px;color:var(--cx-ink);background:var(--ui-surface-1);border:1px solid var(--cx-line);border-radius:6px;padding:8px;resize:vertical;min-height:60px}
 .cx-textarea:focus-visible{outline:2px solid var(--ui-edge,var(--cx-green));outline-offset:1px}
 .cx-contact-identity{text-align:center;padding:23px 0;border-bottom:1px solid var(--cx-line)}

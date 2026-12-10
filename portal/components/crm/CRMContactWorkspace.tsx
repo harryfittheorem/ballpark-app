@@ -5,6 +5,7 @@ import { ArrowUpRight, Clock3, MessageCircle, RefreshCw, Save } from "lucide-rea
 import type { CRMContact } from "@/lib/crm/contacts-model";
 import { readJsonResponse } from "@/lib/crm/safe-json";
 import "./contact-workspace.css";
+import ContactWorkflowsPanel from "./ContactWorkflowsPanel";
 import CRMCustomFields from "./CRMCustomFields";
 
 type Thread = { id: string; parent: string; athlete: string; stage: string; phone: string; preview?: string; created_at?: string | null };
@@ -30,7 +31,7 @@ function formatWorkspaceError(raw?: string, code?: string): string {
 type Props = {
   locationId: string; actorId?: string; preview: boolean; contactId?: string; threadId?: string; locationTimezone?: string;
   refreshToken?: string;
-  sections?: "all" | "profile" | "activity"; hideHeader?: boolean; compact?: boolean;
+  sections?: "all" | "profile" | "activity"; hideHeader?: boolean; compact?: boolean; showWorkflows?: boolean;
   onOpenThread?: (id: string) => void; onOpenContact?: (id: string) => void; onClose?: () => void; onProfileSaved?: (contact: CRMContact) => void;
 };
 const asDraft = (c: CRMContact, fallbackTimezone = "America/Chicago"): Draft => ({
@@ -59,7 +60,7 @@ const formatActor = (item: ActivityItem) => {
   return UUID_RE.test(item.actor) ? "Staff" : item.actor;
 };
 
-export default function CRMContactWorkspace({ locationId, actorId = "staff", preview, contactId, threadId, locationTimezone, refreshToken, sections = "all", hideHeader = false, compact = false, onOpenThread, onOpenContact, onClose, onProfileSaved }: Props) {
+export default function CRMContactWorkspace({ locationId, actorId = "staff", preview, contactId, threadId, locationTimezone, refreshToken, sections = "all", hideHeader = false, compact = false, showWorkflows = true, onOpenThread, onOpenContact, onClose, onProfileSaved }: Props) {
   const defaultTimezone = locationTimezone || "America/Chicago";
   const locator = contactId ? `contact_id=${encodeURIComponent(contactId)}` : threadId ? `thread_id=${encodeURIComponent(threadId)}` : "";
   const draftStorageKey = `crm-contact-draft:${actorId}:${locationId}:${preview ? "preview" : "live"}:${contactId || threadId || "missing"}`;
@@ -360,6 +361,15 @@ export default function CRMContactWorkspace({ locationId, actorId = "staff", pre
       </form>
       <CRMCustomFields key={`custom-contact:${locationId}:${preview}:${workspace.contact.id}`} locationId={locationId} preview={preview} scope="contact" subjectId={workspace.contact.id} title="Custom fields" />
       </>}
+      {sections === "all" && showWorkflows && (
+        <ContactWorkflowsPanel
+          locationId={locationId}
+          preview={preview}
+          threadIds={workspace.threads.map(t => t.id)}
+          timezone={locationTimezone}
+          refreshToken={refreshToken}
+        />
+      )}
       {showActivity && <section className="cw-activity">
         <div className="cw-activity-head">
           <div className="cw-activity-title"><Clock3 size={14}/><h3>Activity</h3></div>

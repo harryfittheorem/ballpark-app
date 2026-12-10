@@ -5,7 +5,7 @@ import { ArrowLeft, ArrowUpRight, CalendarDays, CheckCheck, ChevronDown, Clock3,
 import type { CRMCommand, CRMState, CRMThread } from "@/lib/crm/types";
 import { normalizeCRMThread } from "../../lib/crm/normalize";
 import type { SuiteSnapshot } from "@/lib/crm/suite-types";
-import type { LeadCalendar } from "@/lib/crm/calendar-types";
+import { calendarKindLabel, type BookingAppointmentDetail, type LeadCalendar } from "@/lib/crm/calendar-types";
 import type { ReviewsStatus } from "@/lib/crm/reviews-types";
 import { readJsonResponse } from "@/lib/crm/safe-json";
 import CRMEmailThread from "./CRMEmailThread";
@@ -81,7 +81,8 @@ export default function CRMInboxExperience(props: Props) {
   const [bookAthlete, setBookAthlete] = useState("");
   const [bookAge, setBookAge] = useState("12");
   const [bookingBusy, setBookingBusy] = useState(false);
-  const [cancelBookingBusy, setCancelBookingBusy] = useState(false);
+  const [apptStatusBusy, setApptStatusBusy] = useState<"" | "completed" | "no_show" | "cancelled">("");
+  const [apptDetail, setApptDetail] = useState<BookingAppointmentDetail | null>(null);
   const [apptNote, setApptNote] = useState("");
   const [apptNoteLoading, setApptNoteLoading] = useState(false);
   const [apptNoteSaving, setApptNoteSaving] = useState(false);
@@ -366,14 +367,28 @@ export default function CRMInboxExperience(props: Props) {
     return () => { active = false; };
   }, [props.active, query, thread?.id]);
   useEffect(() => {
-    if (rightTab !== "appointments" || !thread?.booking) { setApptNote(""); setApptNoteError(""); return; }
+    if (rightTab !== "appointments" || !thread?.booking) {
+      setApptDetail(null); setApptNote(""); setApptNoteError(""); return;
+    }
+    let active = true;
     setApptNoteLoading(true); setApptNoteError("");
     const q = `location_id=${encodeURIComponent(location.id)}${preview ? "&preview=1" : ""}&booking_id=${encodeURIComponent(thread.booking.id)}`;
     fetch(`/api/crm/calendars?${q}`, { credentials: "include", cache: "no-store" })
-      .then(r => r.json()).then(data => { setApptNote((data as { note?: string })?.note ?? ""); })
-      .catch(() => setApptNoteError("Could not load appointment note."))
-      .finally(() => setApptNoteLoading(false));
-  }, [rightTab, thread?.booking?.id, location.id, preview]);
+      .then(async r => {
+        const data = await r.json().catch(() => null) as { note?: string; appointment?: BookingAppointmentDetail | null; error?: string } | null;
+        if (!r.ok) throw new Error(data?.error || "Could not load appointment details.");
+        return data;
+      })
+      .then(data => {
+        if (!active) return;
+        const detail = data?.appointment ?? null;
+        setApptDetail(detail);
+        setApptNote(typeof data?.note === "string" ? data.note : (detail?.note ?? ""));
+      })
+      .catch(() => { if (active) setApptNoteError("Could not load appointment details."); })
+      .finally(() => { if (active) setApptNoteLoading(false); });
+    return () => { active = false; };
+  }, [rightTab, thread?.booking?.id, thread?.booking?.status, location.id, preview]);
 
   async function saveApptNote() {
     if (!thread?.booking || apptNoteSaving) return;
@@ -391,21 +406,28 @@ export default function CRMInboxExperience(props: Props) {
     finally { setApptNoteSaving(false); }
   }
 
-  async function cancelBooking() {
-    if (!thread?.booking || cancelBookingBusy) return;
-    if (!window.confirm("Cancel this appointment? This cannot be undone.")) return;
-    setCancelBookingBusy(true); setError("");
+  async function updateBookingStatus(nextStatus: "completed" | "no_show" | "cancelled") {
+    if (!thread?.booking || apptStatusBusy) return;
+    if (nextStatus === "cancelled" && !window.confirm("Cancel this appointment? This cannot be undone.")) return;
+    setApptStatusBusy(nextStatus); setError(""); setNotice("");
     try {
       const q = `location_id=${encodeURIComponent(location.id)}${preview ? "&preview=1" : ""}`;
       const r = await fetch(`/api/crm/calendars?${q}`, {
         method: "POST", credentials: "include", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ command: { kind: "cancel_booking", booking_id: thread.booking.id } }),
+        body: JSON.stringify({ command: { kind: "booking_outcome", booking_id: thread.booking.id, status: nextStatus } }),
       });
       const data = await r.json().catch(() => null);
-      if (!r.ok) throw new Error((data as { error?: string })?.error || "Cancellation failed.");
-      setNotice("Appointment cancelled."); await onRefresh();
-    } catch (e) { setError(e instanceof Error ? e.message : "Cancellation failed."); }
-    finally { setCancelBookingBusy(false); }
+      if (!r.ok) throw new Error((data as { error?: string })?.error || "Appointment status update failed.");
+      setApptDetail(current => current ? { ...current, status: nextStatus } : current);
+      const confirmation = nextStatus === "completed"
+        ? "Appointment marked as showed."
+        : nextStatus === "no_show"
+          ? "Appointment marked as no-show."
+          : "Appointment cancelled.";
+      setNotice(confirmation);
+      await onRefresh();
+    } catch (e) { setError(e instanceof Error ? e.message : "Appointment status update failed."); }
+    finally { setApptStatusBusy(""); }
   }
 
   async function bookCalendarSlot() {
@@ -694,21 +716,58 @@ export default function CRMInboxExperience(props: Props) {
         {rightTab === "appointments" && <div className="cx-appts-panel">
           <div className="cx-detail">
             <small>Current appointment</small>
-            {thread.booking ? <>
-              <div className="cx-slot-card">
-                <strong>{time(thread.booking.starts_at, location.timezone)}</strong>
-                <span>{thread.booking.status}</span>
-                {thread.booking.status === "confirmed" && <button type="button" className="cx-btn" disabled={disabled || cancelBookingBusy} onClick={() => void cancelBooking()} style={{ marginLeft: "auto", color: "var(--ui-danger, #c0392b)" }}>{cancelBookingBusy ? "Cancelling…" : "Cancel"}</button>}
-              </div>
-              <div style={{ marginTop: 10 }}>
-                <label style={{ display: "grid", gap: 5, fontSize: 12, color: "var(--ui-text-2)" }}>
-                  Appointment note
-                  <textarea className="cx-textarea" rows={3} placeholder="Notes specific to this appointment…" value={apptNoteLoading ? "Loading…" : apptNote} disabled={apptNoteLoading || apptNoteSaving} onChange={e => setApptNote(e.target.value)} />
-                </label>
-                {apptNoteError && <p className="cx-muted" style={{ color: "var(--ui-danger, #c0392b)", marginTop: 4 }}>{apptNoteError}</p>}
-                <button type="button" className="cx-btn" disabled={apptNoteLoading || apptNoteSaving} onClick={() => void saveApptNote()} style={{ marginTop: 6 }}>{apptNoteSaving ? "Saving…" : "Save note"}</button>
-              </div>
-            </> : <p>No evaluation booked for this contact yet.</p>}
+            {thread.booking ? (() => {
+              const currentStatus = apptDetail?.status || thread.booking.status;
+              const statusText = currentStatus === "completed" ? "Showed"
+                : currentStatus === "no_show" ? "No-show"
+                  : currentStatus === "cancelled" ? "Cancelled"
+                    : currentStatus === "confirmed" ? "Confirmed" : currentStatus;
+              const startsAt = apptDetail?.starts_at || thread.booking.starts_at;
+              const endClock = apptDetail?.ends_at && !Number.isNaN(Date.parse(apptDetail.ends_at))
+                ? new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit", timeZone: location.timezone || "UTC" }).format(new Date(apptDetail.ends_at))
+                : "";
+              const whenLabel = `${time(startsAt, location.timezone)}${endClock ? ` – ${endClock}` : ""}${apptDetail?.duration_minutes ? ` (${apptDetail.duration_minutes} min)` : ""}`;
+              const title = apptDetail?.calendar_name || apptDetail?.service_name || "Appointment";
+              const kindText = apptDetail?.calendar_kind ? calendarKindLabel(apptDetail.calendar_kind) : "";
+              const showServiceRow = Boolean(apptDetail?.calendar_name && apptDetail?.service_name && apptDetail.service_name !== apptDetail.calendar_name);
+              return <>
+                <div className="cx-appt-card">
+                  <div className="cx-appt-head">
+                    <div>
+                      <strong>{title}</strong>
+                      {kindText && <span className="cx-appt-kind">{kindText}</span>}
+                    </div>
+                    <span className={`cx-appt-status cx-appt-status--${currentStatus}`}>{statusText}</span>
+                  </div>
+                  <dl className="cx-appt-meta">
+                    <div><dt>Time</dt><dd>{whenLabel}</dd></div>
+                    {apptDetail?.host_name && <div><dt>Host</dt><dd>{apptDetail.host_name}</dd></div>}
+                    {apptDetail?.cage && <div><dt>Resource</dt><dd>{apptDetail.cage}</dd></div>}
+                    {apptDetail?.location_name && <div><dt>Location</dt><dd>{apptDetail.location_name}</dd></div>}
+                    {showServiceRow && <div><dt>Service</dt><dd>{apptDetail?.service_name}</dd></div>}
+                  </dl>
+                  {currentStatus === "confirmed" && <div className="cx-appt-actions">
+                    <button type="button" className="cx-btn cx-appt-btn-showed" disabled={disabled || !!apptStatusBusy} onClick={() => void updateBookingStatus("completed")}>
+                      {apptStatusBusy === "completed" ? "Saving…" : "Showed"}
+                    </button>
+                    <button type="button" className="cx-btn" disabled={disabled || !!apptStatusBusy} onClick={() => void updateBookingStatus("no_show")}>
+                      {apptStatusBusy === "no_show" ? "Saving…" : "No-show"}
+                    </button>
+                    <button type="button" className="cx-btn cx-appt-btn-cancel" disabled={disabled || !!apptStatusBusy} onClick={() => void updateBookingStatus("cancelled")}>
+                      {apptStatusBusy === "cancelled" ? "Cancelling…" : "Cancel"}
+                    </button>
+                  </div>}
+                </div>
+                <div style={{ marginTop: 10 }}>
+                  <label style={{ display: "grid", gap: 5, fontSize: 12, color: "var(--ui-text-2)" }}>
+                    Appointment note
+                    <textarea className="cx-textarea" rows={3} placeholder="Notes specific to this appointment…" value={apptNoteLoading ? "Loading…" : apptNote} disabled={apptNoteLoading || apptNoteSaving} onChange={e => setApptNote(e.target.value)} />
+                  </label>
+                  {apptNoteError && <p className="cx-muted" style={{ color: "var(--ui-danger, #c0392b)", marginTop: 4 }}>{apptNoteError}</p>}
+                  <button type="button" className="cx-btn" disabled={apptNoteLoading || apptNoteSaving} onClick={() => void saveApptNote()} style={{ marginTop: 6 }}>{apptNoteSaving ? "Saving…" : "Save note"}</button>
+                </div>
+              </>;
+            })() : <p>No evaluation booked for this contact yet.</p>}
             <div className="cx-quick-bar" style={{ marginTop: 10 }}>
               <button type="button" className="cx-primary" disabled={disabled} onClick={() => void action("find_slots")}><CalendarDays size={14} /> Find openings</button>
               <button type="button" className="cx-btn" onClick={props.onTools}>Full booking tools</button>
