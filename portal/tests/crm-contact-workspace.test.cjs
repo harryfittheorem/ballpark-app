@@ -66,7 +66,22 @@ test("Missing release and concurrent updates stay explicit instead of falling ba
   for (const error of [{ code: "PGRST202", message: "missing" }, { code: "P0001", message: "Contact changed; draft kept" }]) {
     const api = setup({ error }), response = await api.GET(req(`&contact_id=${cid}`));
     assert.equal(response.status, 409);
-    assert.match((await response.json()).error, /separately approved|Contact changed/);
+    const body = await response.json();
+    assert.match(body.error, /separately approved|Contact changed/);
+    if (/Contact changed/.test(body.error)) assert.equal(body.code, "version_conflict");
     assert.equal(api.calls.length, 1);
   }
+});
+test("Duplicate phone/email and validation errors return distinct error codes instead of version_conflict", async () => {
+  const dupApi = setup({ error: { code: "P0001", message: "Shared or duplicate recipient: correct the destination" } });
+  const dupRes = await dupApi.POST(req("", { kind: "profile_save", contact_id: cid, version: 1, data: {} }));
+  assert.equal(dupRes.status, 409);
+  const dupBody = await dupRes.json();
+  assert.equal(dupBody.code, "duplicate_recipient");
+
+  const valApi = setup({ error: { code: "P0001", message: "Valid name, CRM email, E.164 phone and IANA timezone required" } });
+  const valRes = await valApi.POST(req("", { kind: "profile_save", contact_id: cid, version: 1, data: {} }));
+  assert.equal(valRes.status, 409);
+  const valBody = await valRes.json();
+  assert.equal(valBody.code, "validation_error");
 });
