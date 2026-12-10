@@ -522,8 +522,14 @@ function Step3({
 }
 
 // ── Step 4: Payment ────────────────────────────────────────────────────────
-// OTC plans have a "configure" phase first (split toggle) before the Stripe form.
-// EFT plans skip straight to the Stripe form (intent created on mount).
+// Both OTC and EFT plans have a "configure" phase first (OTC: charge later / split;
+// EFT: optional future-dated first payment) before the Stripe form.
+
+type ScheduledEnrollmentNotice = {
+  chargeDate: string;
+  amountCents: number;
+  kind: 'otc_deferred' | 'eft_future';
+};
 
 function Step4({
   form,
@@ -537,7 +543,7 @@ function Step4({
   plans: MembershipPlan[];
   stripePublishableKey: string | null;
   enrollmentIds: { familyId: string; kidId: string; membershipId: string } | null;
-  onSuccess: (deferred?: { chargeDate: string; amountCents: number }) => void;
+  onSuccess: (scheduled?: ScheduledEnrollmentNotice) => void;
   onBack: () => void;
 }) {
   const selectedPlan = plans.find(p => p.id === form.planId);
@@ -547,33 +553,39 @@ function Step4({
   const [splitEnabled, setSplitEnabled] = useState(false);
   const [depositInput, setDepositInput] = useState('');
   const [dueDateInput, setDueDateInput] = useState('');
-  const [configErrors, setConfigErrors] = useState<{ deposit?: string; dueDate?: string; deferDate?: string }>({});
+  const [configErrors, setConfigErrors] = useState<{ deposit?: string; dueDate?: string; deferDate?: string; firstChargeDate?: string }>({});
 
   // ── Deferred charge state (OTC only, mutually exclusive with split) ────────
   const [deferEnabled, setDeferEnabled] = useState(false);
   const [deferDateInput, setDeferDateInput] = useState('');
 
+  // ── Future-dated first payment state (EFT only) ────────────────────────────
+  const [futureFirstChargeEnabled, setFutureFirstChargeEnabled] = useState(false);
+  const [firstChargeDateInput, setFirstChargeDateInput] = useState('');
+  const [eftFirstChargeDate, setEftFirstChargeDate] = useState<string | null>(null);
+
   // ── Stripe state (loaded after config is confirmed) ───────────────────────
-  const [phase, setPhase] = useState<'configure' | 'payment'>(isOtc ? 'configure' : 'payment');
+  const [phase, setPhase] = useState<'configure' | 'payment'>('configure');
   const [stripePromise, setStripePromise] = useState<Promise<Stripe | null> | null>(null);
   const [clientSecret, setClientSecret] = useState<string | null>(null);
   const [intentType, setIntentType] = useState<'setup' | 'payment'>('setup');
   const [connectedAccountId, setConnectedAccountId] = useState<string | null>(null);
   const [splitDepositCents, setSplitDepositCents] = useState<number | null>(null);
   const [splitDueDate, setSplitDueDate] = useState<string | null>(null);
-  const [loading, setLoading] = useState(!isOtc); // EFT loads immediately
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   // ── Deferred OTC charge state (propagated to confirmation) ───────────────
   const [deferredChargeDate, setDeferredChargeDate] = useState<string | null>(null);
   const [deferredAmountCents, setDeferredAmountCents] = useState<number | null>(null);
 
-  // For EFT: create intent on mount. For OTC: deferred until staff confirm config.
+  // Create Stripe intent after staff confirm payment timing/config.
   const initializePayment = useCallback(async (opts: {
     depositCents?: number;
     dueDate?: string;
     deferred?: boolean;
     deferredChargeDate?: string;
+    firstChargeDate?: string;
   }) => {
     if (!stripePublishableKey) {
       setError('Stripe is not configured for this tenant. Contact support to set up payment processing.');
@@ -598,6 +610,7 @@ function Step4({
     if (opts.dueDate) body.split_due_date = opts.dueDate;
     if (opts.deferred) body.deferred = true;
     if (opts.deferredChargeDate) body.deferred_charge_date = opts.deferredChargeDate;
+    if (opts.firstChargeDate) body.first_charge_date = opts.firstChargeDate;
 
     try {
       const r = await fetch('/api/owner/enroll/setup-intent', {
@@ -615,6 +628,7 @@ function Step4({
         is_deferred?: boolean;
         deferred_amount_cents?: number | null;
         deferred_charge_date?: string | null;
+        first_charge_date?: string | null;
         error?: string;
       };
       if (data.error || !data.client_secret) {
@@ -639,6 +653,7 @@ function Step4({
         setDeferredChargeDate(null);
         setDeferredAmountCents(null);
       }
+      setEftFirstChargeDate(data.first_charge_date ?? null);
       const stripeOpts = data.connected_account_id
         ? { stripeAccount: data.connected_account_id }
         : undefined;
@@ -650,14 +665,6 @@ function Step4({
       setLoading(false);
     }
   }, [stripePublishableKey, enrollmentIds?.membershipId, form.parentEmail, form.parentFirstName, form.parentLastName]);
-
-  // EFT: auto-initialize on mount
-  useEffect(() => {
-    if (!isOtc) {
-      void initializePayment({});
-    }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   // ── Min/max date helpers for the date picker ──────────────────────────────
   const minDate = (() => {
@@ -672,6 +679,26 @@ function Step4({
   })();
 
   const handleConfigNext = () => {
+    if (!isOtc) {
+      if (futureFirstChargeEnabled) {
+        const errs: { firstChargeDate?: string } = {};
+        if (!firstChargeDateInput) {
+          errs.firstChargeDate = 'Select a first charge date';
+        } else {
+          const d = new Date(firstChargeDateInput + 'T00:00:00Z');
+          const today = new Date();
+          today.setUTCHours(0, 0, 0, 0);
+          const diff = Math.round((d.getTime() - today.getTime()) / 86400000);
+          if (diff < 1) errs.firstChargeDate = 'First charge date must be at least tomorrow';
+          else if (diff > 90) errs.firstChargeDate = 'First charge date cannot be more than 90 days out';
+        }
+        if (Object.keys(errs).length > 0) { setConfigErrors(errs); return; }
+        void initializePayment({ firstChargeDate: firstChargeDateInput });
+        return;
+      }
+      void initializePayment({});
+      return;
+    }
     if (deferEnabled) {
       const errs: { deferDate?: string } = {};
       if (!deferDateInput) {
@@ -722,9 +749,126 @@ function Step4({
     void initializePayment({ depositCents, dueDate: dueDateInput });
   };
 
-  // ── OTC configure phase ───────────────────────────────────────────────────
+  // ── Configure phase (EFT future-date OR OTC charge-later/split) ───────────
   if (phase === 'configure') {
     const totalCents = selectedPlan?.amount_cents ?? 0;
+
+    if (!isOtc) {
+      return (
+        <div>
+          <h2 style={{ fontFamily: fonts.display, fontSize: 22, fontWeight: 700, color: brand.text, marginBottom: 4 }}>Payment</h2>
+          <p style={{ fontSize: 13, color: brand.textMuted, marginBottom: 20 }}>
+            Save the card for recurring monthly billing. Optionally delay the first charge to a future date.
+          </p>
+
+          {/* Plan summary */}
+          <div style={{
+            background: `${withAlpha(brand.gold, '14')}`, border: `1px solid ${brand.goldDeep}`,
+            borderRadius: 8, padding: '12px 16px', marginBottom: 24,
+            display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+          }}>
+            <div>
+              <div style={{ fontSize: 13, fontWeight: 700, color: brand.gold }}>{selectedPlan?.name}</div>
+              <div style={{ fontSize: 11, color: brand.textMuted, marginTop: 2 }}>Monthly EFT autopay</div>
+            </div>
+            <div style={{ fontFamily: fonts.display, fontSize: 20, fontWeight: 700, color: brand.gold }}>
+              ${(totalCents / 100).toFixed(2)}<span style={{ fontSize: 12, fontWeight: 400, color: brand.textMuted }}>/mo</span>
+            </div>
+          </div>
+
+          {/* Future-date first payment toggle */}
+          <div style={{
+            background: brand.surface, border: `1px solid ${futureFirstChargeEnabled ? brand.gold : brand.border}`,
+            borderRadius: 10, padding: '16px 18px', marginBottom: 20,
+            transition: 'border-color 0.2s',
+          }}>
+            <div
+              style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', cursor: 'pointer', userSelect: 'none' }}
+              onClick={() => {
+                setFutureFirstChargeEnabled(v => !v);
+                setConfigErrors({});
+              }}
+            >
+              <div>
+                <div style={{ fontSize: 14, fontWeight: 700, color: futureFirstChargeEnabled ? brand.gold : brand.text }}>
+                  Future-date first payment
+                </div>
+                <div style={{ fontSize: 12, color: brand.textMuted, marginTop: 2 }}>
+                  Membership starts today so the athlete can book right away. Card is vaulted today and charged on the chosen date.
+                </div>
+              </div>
+              <div style={{
+                width: 44, height: 24, borderRadius: 12, flexShrink: 0, marginLeft: 16,
+                background: futureFirstChargeEnabled ? brand.gold : brand.border,
+                position: 'relative', transition: 'background 0.2s',
+              }}>
+                <div style={{
+                  position: 'absolute', top: 3, left: futureFirstChargeEnabled ? 23 : 3,
+                  width: 18, height: 18, borderRadius: 9, background: futureFirstChargeEnabled ? brand.dark : brand.textMuted,
+                  transition: 'left 0.2s',
+                }} />
+              </div>
+            </div>
+
+            {futureFirstChargeEnabled && (
+              <div style={{ marginTop: 16, paddingTop: 14, borderTop: `1px solid ${brand.border}` }}>
+                <div style={{ maxWidth: 260 }}>
+                  <label style={labelStyle}>First charge date *</label>
+                  <input
+                    type="date"
+                    min={minDate}
+                    max={maxDate}
+                    value={firstChargeDateInput}
+                    onChange={e => { setFirstChargeDateInput(e.target.value); setConfigErrors(prev => ({ ...prev, firstChargeDate: undefined })); }}
+                    style={{ ...inputStyle, borderColor: configErrors.firstChargeDate ? brand.danger : brand.border }}
+                  />
+                  {configErrors.firstChargeDate && <div style={errorStyle}>{configErrors.firstChargeDate}</div>}
+                </div>
+                {firstChargeDateInput && (
+                  <div style={{
+                    marginTop: 12, padding: '10px 14px', background: `${withAlpha(brand.gold, '14')}`,
+                    borderRadius: 8, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12,
+                    border: `1px solid ${brand.goldDeep}`,
+                  }}>
+                    <div style={{ fontSize: 12, color: brand.textMuted, lineHeight: 1.5 }}>
+                      Membership activates <strong style={{ color: brand.text }}>today</strong>. First full monthly invoice bills automatically on{' '}
+                      <strong style={{ color: brand.gold }}>{firstChargeDateInput}</strong> (no proration).
+                    </div>
+                    <div style={{ fontFamily: fonts.display, fontSize: 16, fontWeight: 700, color: brand.gold, whiteSpace: 'nowrap' }}>
+                      ${(totalCents / 100).toFixed(2)}/mo
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          {loading && (
+            <div style={{ color: brand.textMuted, fontSize: 13, textAlign: 'center', padding: '8px 0', marginBottom: 12 }}>
+              Initializing secure payment…
+            </div>
+          )}
+          {error && (
+            <div style={{ padding: '12px 14px', background: brand.dangerBg, borderRadius: 8, color: brand.danger, fontSize: 13, marginBottom: 16 }}>
+              {error}
+              {error.includes('Stripe account not configured') && (
+                <div style={{ marginTop: 8, fontSize: 12 }}>
+                  Go to <a href="/owner/payments" target="_blank" rel="noopener noreferrer" style={{ color: brand.danger, fontWeight: 700, textDecoration: 'underline' }}>Payments settings</a> to connect a Stripe account for this location.
+                </div>
+              )}
+            </div>
+          )}
+
+          <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+            <OButton variant="secondary" icon={ChevronLeft} onClick={onBack} disabled={loading}>Back</OButton>
+            <OButton variant="gold" icon={ChevronRight} onClick={handleConfigNext} disabled={loading}>
+              {loading ? 'Initializing…' : 'Proceed to Payment'}
+            </OButton>
+          </div>
+        </div>
+      );
+    }
+
     const depositDollars = parseFloat(depositInput.replace(/[$,]/g, ''));
     const depositCentsPreview = !isNaN(depositDollars) && depositDollars > 0
       ? Math.round(depositDollars * 100)
@@ -952,8 +1096,8 @@ function Step4({
         </div>
         <div style={{ display: 'flex', justifyContent: 'space-between' }}>
           <OButton variant="secondary" icon={ChevronLeft} onClick={() => {
-            if (isOtc) { setPhase('configure'); setError(null); }
-            else onBack();
+            setPhase('configure');
+            setError(null);
           }}>Back</OButton>
         </div>
       </div>
@@ -988,10 +1132,12 @@ function Step4({
           splitDueDate={splitDueDate}
           deferredChargeDate={deferredChargeDate}
           deferredAmountCents={deferredAmountCents}
+          firstChargeDate={eftFirstChargeDate}
           onSuccess={onSuccess}
           onBack={() => {
-            if (isOtc) { setPhase('configure'); setClientSecret(null); setStripePromise(null); }
-            else onBack();
+            setPhase('configure');
+            setClientSecret(null);
+            setStripePromise(null);
           }}
         />
     </div>
@@ -1008,9 +1154,10 @@ function ConfirmationScreen({
   onEnrollAnother: () => void;
   onViewMember: () => void;
   memberId: string | null;
-  deferredCharge: { chargeDate: string; amountCents: number } | null;
+  deferredCharge: ScheduledEnrollmentNotice | null;
 }) {
   const selectedPlan = plans.find(p => p.id === form.planId);
+  const isFutureEft = deferredCharge?.kind === 'eft_future';
 
   return (
     <div style={{ textAlign: 'center', padding: '32px 0' }}>
@@ -1023,7 +1170,7 @@ function ConfirmationScreen({
         <CheckCircle size={36} color={brand.success} strokeWidth={2} />
       </div>
       <h2 style={{ fontFamily: fonts.display, fontSize: 28, fontWeight: 700, color: brand.text, marginBottom: 8 }}>
-        {deferredCharge ? 'Card Saved!' : 'Enrollment Complete!'}
+        {deferredCharge && !isFutureEft ? 'Card Saved!' : 'Enrollment Complete!'}
       </h2>
       <p style={{ fontSize: 15, color: brand.textLight, marginBottom: 4 }}>
         <strong style={{ color: brand.gold }}>{form.kidFirstName}{form.kidLastName ? ' ' + form.kidLastName : ''}</strong> is now enrolled.
@@ -1037,7 +1184,7 @@ function ConfirmationScreen({
       {deferredCharge ? (
         <div style={{
           margin: '20px auto 20px',
-          maxWidth: 400,
+          maxWidth: 420,
           background: `${withAlpha(brand.gold, '14')}`,
           border: `1px solid ${brand.goldDeep}`,
           borderRadius: 10,
@@ -1047,15 +1194,24 @@ function ConfirmationScreen({
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
             <span style={{ fontSize: 18 }}>💳</span>
             <span style={{ fontFamily: fonts.display, fontSize: 13, fontWeight: 700, color: brand.gold, textTransform: 'uppercase', letterSpacing: 0.6 }}>
-              Payment Scheduled
+              {isFutureEft ? 'First Payment Scheduled' : 'Payment Scheduled'}
             </span>
           </div>
-          <p style={{ fontSize: 13, color: brand.textLight, margin: '0 0 6px' }}>
-            Card saved. Full payment of{' '}
-            <strong style={{ color: brand.gold }}>${(deferredCharge.amountCents / 100).toFixed(2)}</strong>{' '}
-            will be charged on{' '}
-            <strong style={{ color: brand.gold }}>{deferredCharge.chargeDate}</strong>.
-          </p>
+          {isFutureEft ? (
+            <p style={{ fontSize: 13, color: brand.textLight, margin: '0 0 6px', lineHeight: 1.5 }}>
+              Membership is active today — {form.kidFirstName} can start booking right away. Card saved; first monthly payment of{' '}
+              <strong style={{ color: brand.gold }}>${(deferredCharge.amountCents / 100).toFixed(2)}</strong>{' '}
+              will be billed automatically on{' '}
+              <strong style={{ color: brand.gold }}>{deferredCharge.chargeDate}</strong>.
+            </p>
+          ) : (
+            <p style={{ fontSize: 13, color: brand.textLight, margin: '0 0 6px' }}>
+              Card saved. Full payment of{' '}
+              <strong style={{ color: brand.gold }}>${(deferredCharge.amountCents / 100).toFixed(2)}</strong>{' '}
+              will be charged on{' '}
+              <strong style={{ color: brand.gold }}>{deferredCharge.chargeDate}</strong>.
+            </p>
+          )}
           <p style={{ fontSize: 12, color: brand.textMuted, margin: 0 }}>
             A confirmation email has been sent to {form.parentEmail}.
           </p>
@@ -1097,7 +1253,7 @@ export function EnrollContent({ waiver, stripePublishableKey, locations }: Props
   const [enrollmentIds, setEnrollmentIds] = useState<{
     familyId: string; kidId: string; membershipId: string;
   } | null>(null);
-  const [deferredCharge, setDeferredCharge] = useState<{ chargeDate: string; amountCents: number } | null>(null);
+  const [deferredCharge, setDeferredCharge] = useState<ScheduledEnrollmentNotice | null>(null);
 
   // Auto-select the only location when there is exactly one
   useEffect(() => {
@@ -1163,7 +1319,7 @@ export function EnrollContent({ waiver, stripePublishableKey, locations }: Props
     setSubmitting(false);
   }, [form, waiver]);
 
-  const handlePaymentSuccess = (deferred?: { chargeDate: string; amountCents: number }) => {
+  const handlePaymentSuccess = (deferred?: ScheduledEnrollmentNotice) => {
     setDeferredCharge(deferred ?? null);
     setStep(5);
   };

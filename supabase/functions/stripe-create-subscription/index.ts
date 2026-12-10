@@ -169,16 +169,40 @@ async function handleRequest(req: Request): Promise<Response> {
     return json({ error: { code: 'forbidden', message: 'No tenant in token — re-authenticate' } }, 403);
   }
 
-  let body: { membership_id?: string; stripe_promotion_code_id?: string };
+  let body: { membership_id?: string; stripe_promotion_code_id?: string; first_charge_date?: string };
   try {
     body = await req.json();
   } catch {
     return json({ error: { code: 'bad_json', message: 'Invalid request body' } }, 400);
   }
 
-  const { membership_id, stripe_promotion_code_id } = body;
+  const { membership_id, stripe_promotion_code_id, first_charge_date } = body;
   if (!membership_id) {
     return json({ error: { code: 'missing_param', message: 'membership_id required' } }, 422);
+  }
+
+  let validatedFirstChargeDate: string | null = null;
+  let firstChargeTrialEndTs: number | null = null;
+  let firstChargeDay: number | null = null;
+  if (first_charge_date !== undefined && first_charge_date !== null && first_charge_date !== '') {
+    if (typeof first_charge_date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(first_charge_date.trim())) {
+      return json({ error: { code: 'invalid_param', message: 'first_charge_date must be a valid YYYY-MM-DD date' } }, 422);
+    }
+    const dateStr = first_charge_date.trim();
+    const [y, m, d] = dateStr.split('-').map(Number);
+    const parsed = new Date(Date.UTC(y, m - 1, d, 0, 0, 0));
+    if (parsed.getUTCFullYear() !== y || parsed.getUTCMonth() !== m - 1 || parsed.getUTCDate() !== d) {
+      return json({ error: { code: 'invalid_param', message: 'first_charge_date is not a valid calendar date' } }, 422);
+    }
+    const today = new Date();
+    today.setUTCHours(0, 0, 0, 0);
+    const diffDays = Math.round((parsed.getTime() - today.getTime()) / 86_400_000);
+    if (diffDays < 1 || diffDays > 90) {
+      return json({ error: { code: 'invalid_param', message: 'First charge date must be 1–90 days from today' } }, 422);
+    }
+    validatedFirstChargeDate = dateStr;
+    firstChargeTrialEndTs = Math.floor(Date.UTC(y, m - 1, d, 12, 0, 0) / 1000);
+    firstChargeDay = Math.min(28, d);
   }
 
   const supabase = createClient(supabaseUrl, serviceKey);
@@ -425,8 +449,17 @@ async function handleRequest(req: Request): Promise<Response> {
     subParams.promotion_code = stripe_promotion_code_id;
   }
 
-  // Set billing_cycle_anchor if we have a billing_anchor_day
-  if (mem.billing_anchor_day) {
+  // Future-dated EFT first payment: use trial_end so the card is vaulted today,
+  // the membership activates immediately (status='trialing' → DB 'active'), and
+  // Stripe bills the first full monthly invoice on first_charge_date without prorating.
+  // Stripe automatically anchors subsequent monthly cycles to trial_end, so we
+  // must not also pass billing_cycle_anchor when trial_end is set.
+  if (firstChargeTrialEndTs && validatedFirstChargeDate) {
+    subParams['trial_end'] = firstChargeTrialEndTs;
+    subParams['proration_behavior'] = 'none';
+    subParams['metadata[first_charge_date]'] = validatedFirstChargeDate;
+  } else if (mem.billing_anchor_day) {
+    // Set billing_cycle_anchor if we have a billing_anchor_day
     const now = new Date();
     const anchor = new Date(now.getFullYear(), now.getMonth(), mem.billing_anchor_day);
     if (anchor <= now) {
@@ -517,7 +550,10 @@ async function handleRequest(req: Request): Promise<Response> {
     ).catch(() => subscription);
   }
 
-  const currentPeriodEnd = subscription.current_period_end as number;
+  const trialEnd = typeof subscription.trial_end === 'number' ? subscription.trial_end : null;
+  const currentPeriodEnd = (subscription.status === 'trialing' && trialEnd)
+    ? trialEnd
+    : (subscription.current_period_end as number);
   const nextBillingAt = new Date(currentPeriodEnd * 1000).toISOString();
   const stripeStatus = subscription.status as string;
   const invoicePayment = (
@@ -552,6 +588,7 @@ async function handleRequest(req: Request): Promise<Response> {
     .update({
       stripe_subscription_id: subscription.id as string,
       next_billing_at: nextBillingAt,
+      ...(firstChargeDay && !mem.billing_anchor_day ? { billing_anchor_day: firstChargeDay } : {}),
       status: dbStatus,
       updated_at: new Date().toISOString(),
     })

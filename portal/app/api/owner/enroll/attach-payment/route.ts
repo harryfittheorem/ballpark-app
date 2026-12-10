@@ -41,6 +41,7 @@ import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { readAppRole, readTenantId } from '@/lib/auth';
 import { buildEmailSender, sendResendEmail } from '@/lib/email';
 import { agreement, billingSafetyEnabled, checked, provider, ready, recordCollection } from '@/lib/stripe/billingSafety';
+import { validateFutureChargeDate } from '@/lib/futureChargeDate';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -143,17 +144,36 @@ async function sendWelcomeEmail(opts: {
   resetLink: string | null;
   splitBalanceCents?: number | null;
   splitDueDate?: string | null;
+  firstChargeDate?: string | null;
+  cardBrand?: string | null;
+  cardLast4?: string | null;
   businessName: string;
   replyToEmail: string | null;
 }) {
   const resendKey = process.env.RESEND_API_KEY;
   if (!resendKey) return;
 
-  const depositPaid = opts.splitBalanceCents != null
-    ? `$${(opts.amountCents / 100).toFixed(2)} deposit`
+  const isFutureEft = opts.planType === 'eft' && Boolean(opts.firstChargeDate);
+  const monthlyLabel = `$${(opts.amountCents / 100).toFixed(2)}/month`;
+
+  const depositPaid = isFutureEft
+    ? `${monthlyLabel} · first charge ${opts.firstChargeDate}`
+    : opts.splitBalanceCents != null
+    ? `$${(opts.amountCents / 100).toFixed(2)} deposit paid today`
     : opts.amountCents > 0
-    ? `$${(opts.amountCents / 100).toFixed(2)}${opts.planType === 'eft' ? '/month' : ' (one-time)'}`
+    ? `$${(opts.amountCents / 100).toFixed(2)}${opts.planType === 'eft' ? '/month' : ' (one-time)'} paid today`
     : 'Complimentary';
+
+  const cardNote = opts.cardBrand && opts.cardLast4
+    ? `<br/><span style="color:#A8A3A0;font-size:12px;">${opts.cardBrand.toUpperCase()} ending ···· ${opts.cardLast4}</span>`
+    : '';
+
+  const futureEftNote = isFutureEft
+    ? `<div style="background:#1A2820;border:1px solid #2A5040;border-radius:8px;padding:14px;margin-bottom:16px;">
+        <span style="color:#4CAF8A;font-size:12px;font-weight:700;">MEMBERSHIP ACTIVE TODAY · FIRST CHARGE SCHEDULED</span><br/>
+        <span style="color:#FAF6E8;font-size:13px;">Your athlete can begin booking sessions immediately. Your saved card will be billed <strong>${monthlyLabel}</strong> automatically starting on <strong>${opts.firstChargeDate}</strong> (no proration).</span>${cardNote}
+      </div>`
+    : '';
 
   const splitNote = opts.splitBalanceCents != null && opts.splitDueDate
     ? `<div style="background:#2D2B2A;border-radius:8px;padding:14px;margin-bottom:16px;border-left:3px solid #F1E5AD;">
@@ -168,7 +188,7 @@ async function sendWelcomeEmail(opts: {
       <div style="text-align:center;margin-bottom:24px;">
         <span style="font-size:28px;font-weight:900;letter-spacing:3px;color:#F1E5AD;font-family:Oswald,Impact,sans-serif;">BALLPARK</span>
       </div>
-      <h1 style="font-size:22px;font-weight:700;color:#F1E5AD;margin:0 0 8px;">Welcome to Infinite Hitting, ${opts.parentFirstName}!</h1>
+      <h1 style="font-size:22px;font-weight:700;color:#F1E5AD;margin:0 0 8px;">Welcome to ${opts.businessName}, ${opts.parentFirstName}!</h1>
       <p style="color:#B0ABA8;margin:0 0 20px;">Your enrollment is complete. Here's a summary:</p>
       <div style="background:#2D2B2A;border-radius:8px;padding:16px;margin-bottom:16px;">
         <div style="margin-bottom:8px;">
@@ -179,9 +199,10 @@ async function sendWelcomeEmail(opts: {
         <div>
           <span style="color:#A8A3A0;font-size:12px;">PLAN</span><br/>
           <strong style="font-size:15px;">${opts.planName}</strong>
-          <span style="color:#A8A3A0;font-size:12px;margin-left:8px;">${depositPaid} paid today</span>
+          <span style="color:#A8A3A0;font-size:12px;margin-left:8px;">${depositPaid}</span>
         </div>
       </div>
+      ${futureEftNote}
       ${splitNote}
       <p style="color:#B0ABA8;margin:0 0 8px;">Your signed agreement is on file. Download the Ballpark app to track progress, book sessions, and stay connected with coaches.</p>
       <div style="margin:24px 0;text-align:center;">
@@ -189,15 +210,22 @@ async function sendWelcomeEmail(opts: {
         <a href="https://play.google.com/store/apps/ballpark" style="background:#F1E5AD;color:#2D2B2A;padding:12px 28px;border-radius:8px;text-decoration:none;font-weight:700;display:inline-block;margin:0 6px 12px;">Get on Android</a>
       </div>
       ${opts.resetLink ? `<p style="color:#B0ABA8;font-size:13px;margin:0 0 6px;">Set your password to sign in to the app:</p><p style="text-align:center;"><a href="${opts.resetLink}" style="color:#F1E5AD;font-weight:700;">Set My Password →</a></p>` : ''}
-      <p style="color:#A8A3A0;font-size:11px;margin:24px 0 0;text-align:center;">Infinite Hitting Baseball Academy</p>
+      <p style="color:#A8A3A0;font-size:11px;margin:24px 0 0;text-align:center;">${opts.businessName}</p>
     </div>
   `;
+
+  const subject = isFutureEft
+    ? `Welcome to ${opts.businessName}, ${opts.parentFirstName}! First payment scheduled for ${opts.firstChargeDate}`
+    : `Welcome to ${opts.businessName}, ${opts.parentFirstName}! Your membership is active.`;
+  const plainText = isFutureEft
+    ? `Welcome to ${opts.businessName}, ${opts.parentFirstName}! Your membership is active today. Your saved card will be billed ${monthlyLabel} starting on ${opts.firstChargeDate}.`
+    : `Welcome to ${opts.businessName}, ${opts.parentFirstName}! Your membership is active.`;
 
   const sender = buildEmailSender({ businessName: opts.businessName, replyToEmail: opts.replyToEmail });
   const result = await sendResendEmail({
     to: opts.parentEmail,
-    subject: `Welcome to Infinite Hitting, ${opts.parentFirstName}! Your membership is active.`,
-    text: `Welcome to Infinite Hitting, ${opts.parentFirstName}! Your membership is active.`,
+    subject,
+    text: plainText,
     html: emailHtml,
     ...sender,
   }).catch(e => ({ ok: false, error: e instanceof Error ? e.message : String(e) }));
@@ -226,6 +254,7 @@ export async function POST(req: NextRequest) {
     split_deposit_cents?: number;
     split_due_date?: string;
     deferred_charge_date?: string;
+    first_charge_date?: string;
   };
   try {
     body = await req.json() as typeof body;
@@ -233,7 +262,7 @@ export async function POST(req: NextRequest) {
     return err(400, 'Invalid JSON body');
   }
 
-  const { family_id, membership_id, stripe_intent_id, split_deposit_cents, split_due_date, deferred_charge_date } = body;
+  const { family_id, membership_id, stripe_intent_id, split_deposit_cents, split_due_date, deferred_charge_date, first_charge_date } = body;
   if (!family_id) return err(422, 'family_id required');
   if (!membership_id) return err(422, 'membership_id required');
   if (!stripe_intent_id) return err(422, 'stripe_intent_id required');
@@ -282,14 +311,20 @@ export async function POST(req: NextRequest) {
   // Validate deferred params server-side (OTC + deferred, mutually exclusive with split)
   let isDeferred = false;
   if (planType === 'otc' && deferred_charge_date && !isSplit) {
-    const deferDate = new Date(deferred_charge_date + 'T00:00:00Z');
-    const today = new Date();
-    today.setUTCHours(0, 0, 0, 0);
-    const diffDays = Math.round((deferDate.getTime() - today.getTime()) / 86400000);
-    if (diffDays < 1 || diffDays > 90) {
-      return err(422, 'Deferred charge date must be 1–90 days from today');
-    }
+    const deferCheck = validateFutureChargeDate(deferred_charge_date, { label: 'Deferred charge date' });
+    if (!deferCheck.ok) return err(422, deferCheck.error);
     isDeferred = true;
+  }
+
+  // Validate future first charge date server-side (EFT only)
+  let validatedFirstChargeDate: string | null = null;
+  if (first_charge_date !== undefined && first_charge_date !== null && first_charge_date !== '') {
+    if (planType !== 'eft') {
+      return err(422, 'first_charge_date is only supported for recurring EFT memberships');
+    }
+    const firstChargeCheck = validateFutureChargeDate(first_charge_date, { label: 'First charge date' });
+    if (!firstChargeCheck.ok) return err(422, firstChargeCheck.error);
+    validatedFirstChargeDate = firstChargeCheck.dateStr;
   }
 
   // ── Load family details + derive location-scoped Stripe account ──────────
@@ -537,7 +572,10 @@ export async function POST(req: NextRequest) {
         Cookie: req.headers.get('cookie') ?? '',
         ...(req.headers.get('authorization') ? { Authorization: req.headers.get('authorization')! } : {}),
       },
-      body: JSON.stringify({ membership_id }),
+      body: JSON.stringify({
+        membership_id,
+        ...(validatedFirstChargeDate ? { first_charge_date: validatedFirstChargeDate } : {}),
+      }),
     });
     const activateRes = await activateMembership(activateRequest);
 
@@ -546,6 +584,22 @@ export async function POST(req: NextRequest) {
       const msg = activateData.error ?? `Activation failed (${activateRes.status})`;
       console.error('[enroll/attach-payment] EFT activation failed:', msg);
       return err(activateRes.status >= 500 ? 502 : 422, `Membership activation failed: ${msg}`);
+    }
+
+    // Audit future-dated EFT start so staff can see it in Status History
+    if (validatedFirstChargeDate) {
+      const { error: auditErr } = await serviceClient
+        .from('membership_admin_events')
+        .insert({
+          tenant_id: tenantId,
+          membership_id,
+          event_type: 'eft_future_first_charge',
+          note: `Future-dated EFT enrollment — membership active today; first charge of $${(amountCents / 100).toFixed(2)}/mo scheduled for ${validatedFirstChargeDate}.`,
+          created_by: session.user.email ?? session.user.id,
+        });
+      if (auditErr) {
+        console.warn('[enroll/attach-payment] future EFT audit log failed:', auditErr.message);
+      }
     }
     if (isMobileEnrollment(req)) {
       const activated = await activateRes.json() as {
@@ -819,6 +873,9 @@ export async function POST(req: NextRequest) {
     resetLink,
     splitBalanceCents: isSplit ? splitBalanceCents : null,
     splitDueDate: isSplit ? split_due_date : null,
+    firstChargeDate: validatedFirstChargeDate,
+    cardBrand: cardDetails?.brand ?? null,
+    cardLast4: cardDetails?.last4 ?? null,
     businessName,
     replyToEmail: locationReplyToEmail,
   });

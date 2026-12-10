@@ -1466,7 +1466,7 @@ export type ScheduledChargeRow = {
   id: string;
   amount_cents: number;
   charge_date: string;
-  status: 'pending' | 'paid' | 'failed';
+  status: 'pending' | 'paid' | 'failed' | 'cancelled';
   failure_reason: string | null;
 };
 
@@ -1856,9 +1856,19 @@ export async function getMemberDetail(
     id: r.id as string,
     amount_cents: r.amount_cents as number,
     charge_date: r.charge_date as string,
-    status: r.status as 'pending' | 'paid' | 'failed',
+    status: r.status as 'pending' | 'paid' | 'failed' | 'cancelled',
     failure_reason: (r.failure_reason as string | null) ?? null,
   }));
+
+  const resolvedNextCharge = (() => {
+    if (mem.plan_type === 'eft' && mem.status === 'active' && nextBillingAt) {
+      const d = new Date(nextBillingAt);
+      if (!isNaN(d.getTime())) {
+        return `${months[d.getUTCMonth()]} ${d.getUTCDate()}, ${d.getUTCFullYear()}`;
+      }
+    }
+    return nextChargeLabel(mem.billing_anchor_day, mem.status);
+  })();
 
   return {
     id: mem.id,
@@ -1877,7 +1887,7 @@ export async function getMemberDetail(
     engagementScore: engagementScore(days, null, 9999),
     churnRisk: risk,
     lastSession: relativeTime(lastBookingTs),
-    nextCharge: nextChargeLabel(mem.billing_anchor_day, mem.status),
+    nextCharge: resolvedNextCharge,
     mrr: mem.amount_cents / 100,
     lifetime,
     joinedDate: formatJoinDate(mem.started_at),

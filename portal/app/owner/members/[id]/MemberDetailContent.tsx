@@ -1214,12 +1214,25 @@ function SubscriptionSection({ member }: { member: MemberDetail }) {
   const canCancel = (subscriptionStatus === 'active' || subscriptionStatus === 'payment_overdue')
     && !effectiveCancelDone;
 
+  const parsedNextBilling = nextBillingAt
+    ? new Date(nextBillingAt.includes('T') ? nextBillingAt : nextBillingAt + 'T00:00:00Z')
+    : null;
+  const isFutureFirstCharge = !effectiveCancelDone
+    && member.planType === 'eft'
+    && parsedNextBilling != null
+    && !isNaN(parsedNextBilling.getTime())
+    && parsedNextBilling.getTime() > Date.now()
+    && member.recentPayments.filter(p => p.status === 'paid').length === 0;
+
   return (
     <div>
       <SectionHeader title="Subscription" />
       <OCard style={{ padding: 14 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
           <Chip color={statusColor as 'success' | 'warning' | 'danger' | 'default'}>{statusLabel}</Chip>
+          {isFutureFirstCharge && (
+            <Chip color="warning">First Charge Scheduled</Chip>
+          )}
           {subscriptionStatus === 'payment_overdue' && (
             <AlertCircle size={14} color={brand.danger} />
           )}
@@ -1233,13 +1246,24 @@ function SubscriptionSection({ member }: { member: MemberDetail }) {
             </span>
           </div>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontSize: 11, color: brand.textMuted }}>Next billing</span>
-            <span style={{ fontSize: 11, fontWeight: 700, color: brand.text }}>
+            <span style={{ fontSize: 11, color: brand.textMuted }}>
+              {isFutureFirstCharge ? 'First charge' : 'Next billing'}
+            </span>
+            <span style={{ fontSize: 11, fontWeight: 700, color: isFutureFirstCharge ? brand.gold : brand.text }}>
               {effectiveCancelDone ? '—' : formatNextBilling(nextBillingAt)}
             </span>
           </div>
-          {!effectiveCancelDone && nextBillingAt && member.billingAnchorDay
-            && new Date(nextBillingAt + 'T00:00:00').getUTCDate() !== member.billingAnchorDay && (
+          {isFutureFirstCharge && (
+            <div style={{
+              fontSize: 10, color: brand.goldDeep, background: 'rgba(241,229,173,0.08)',
+              border: `1px solid ${brand.goldDeep}`,
+              borderRadius: 6, padding: '6px 8px', lineHeight: 1.5,
+            }}>
+              Membership is active now — first full monthly invoice bills automatically on {formatNextBilling(nextBillingAt)}.
+            </div>
+          )}
+          {!effectiveCancelDone && !isFutureFirstCharge && parsedNextBilling && !isNaN(parsedNextBilling.getTime()) && member.billingAnchorDay
+            && parsedNextBilling.getUTCDate() !== member.billingAnchorDay && (
             <div style={{
               fontSize: 10, color: brand.textMuted, background: brand.surfaceAlt,
               borderRadius: 6, padding: '6px 8px', lineHeight: 1.5,
@@ -2279,16 +2303,28 @@ export function MemberDetailContent({ member: initialMember, waiverStatus, waive
                 </div>
               )}
               <div style={{ marginTop: 12, padding: 10, background: brand.surfaceAlt, borderRadius: 8 }}>
-                {[
-                  { label: 'Next charge', value: m.nextCharge },
-                  { label: 'Method', value: demo?.paymentMethod ?? '—' },
-                  { label: 'Auto-pay', value: m.planType === 'eft' ? 'ON' : '—' },
-                ].map((row, i) => (
+                {(() => {
+                  const detailNextBilling = !demo ? (m as MemberDetail).nextBillingAt : null;
+                  const isFutureEft = !demo
+                    && m.planType === 'eft'
+                    && Boolean(detailNextBilling)
+                    && new Date(detailNextBilling!).getTime() > Date.now()
+                    && m.recentPayments.filter(p => p.status === 'paid').length === 0;
+                  const cardLabel = demo?.paymentMethod
+                    ?? ((!demo && (m as MemberDetail).cardBrand && (m as MemberDetail).cardLast4)
+                      ? `${(m as MemberDetail).cardBrand!.toUpperCase()} ···· ${(m as MemberDetail).cardLast4}`
+                      : '—');
+                  return [
+                    { label: isFutureEft ? 'First charge' : 'Next charge', value: m.nextCharge, highlightGold: isFutureEft },
+                    { label: 'Method', value: cardLabel, highlightGold: false },
+                    { label: 'Auto-pay', value: m.planType === 'eft' ? 'ON' : '—', highlightGold: false },
+                  ];
+                })().map((row, i) => (
                   <div key={i} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: i < 2 ? 8 : 0 }}>
                     <div style={{ fontSize: 11, color: brand.textMuted }}>{row.label}</div>
                     <div style={{
                       fontSize: 11, fontWeight: 700,
-                      color: row.value === 'Overdue' ? brand.danger : row.value === 'ON' ? brand.success : brand.text,
+                      color: row.value === 'Overdue' ? brand.danger : row.value === 'ON' ? brand.success : row.highlightGold ? brand.gold : brand.text,
                     }}>
                       {row.value === 'ON' ? (
                         <span style={{ background: brand.successBg, color: brand.success, padding: '2px 8px', borderRadius: 4, fontSize: 10 }}>ON</span>
@@ -2373,11 +2409,109 @@ export function MemberDetailContent({ member: initialMember, waiverStatus, waive
   );
 }
 
-// ── Scheduled Charges Section (split OTC balance payments) ────────────────────
+// ── Scheduled Charges Section (deferred / split OTC balance payments) ─────────
 
 function ScheduledChargesSection({ charges }: { charges: import('@/lib/supabase/ownerQueries').ScheduledChargeRow[] }) {
-  const hasPending = charges.some(c => c.status === 'pending');
-  const hasFailed = charges.some(c => c.status === 'failed');
+  const router = useRouter();
+  const [items, setItems] = useState(charges);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [dateInput, setDateInput] = useState('');
+  const [savingId, setSavingId] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [noticeMsg, setNoticeMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    setItems(charges);
+  }, [charges]);
+
+  const minDate = (() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 1);
+    return d.toISOString().slice(0, 10);
+  })();
+  const maxDate = (() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 90);
+    return d.toISOString().slice(0, 10);
+  })();
+
+  const hasPending = items.some(c => c.status === 'pending');
+  const hasFailed = items.some(c => c.status === 'failed');
+
+  const handleStartReschedule = (charge: import('@/lib/supabase/ownerQueries').ScheduledChargeRow) => {
+    setEditingId(charge.id);
+    setDateInput(charge.charge_date >= minDate ? charge.charge_date : minDate);
+    setErrorMsg(null);
+    setNoticeMsg(null);
+  };
+
+  const handleSaveReschedule = async (chargeId: string) => {
+    if (!dateInput) {
+      setErrorMsg('Select a new charge date.');
+      return;
+    }
+    setSavingId(chargeId);
+    setErrorMsg(null);
+    setNoticeMsg(null);
+    try {
+      const res = await fetch(`/api/owner/scheduled-charges/${encodeURIComponent(chargeId)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'reschedule', charge_date: dateInput }),
+      });
+      const data = await res.json() as {
+        ok?: boolean;
+        charge?: import('@/lib/supabase/ownerQueries').ScheduledChargeRow;
+        error?: string;
+      };
+      if (!res.ok || !data.ok || !data.charge) {
+        setErrorMsg(data.error ?? `Error ${res.status}`);
+      } else {
+        setItems(prev => prev.map(c => (c.id === chargeId ? data.charge! : c)));
+        setEditingId(null);
+        setNoticeMsg(`Charge moved to ${formatDateShort(data.charge.charge_date)}. A confirmation email has been sent to the parent.`);
+        router.refresh();
+      }
+    } catch (e) {
+      setErrorMsg(e instanceof Error ? e.message : 'Could not reschedule charge');
+    } finally {
+      setSavingId(null);
+    }
+  };
+
+  const handleCancelCharge = async (charge: import('@/lib/supabase/ownerQueries').ScheduledChargeRow) => {
+    const amountLabel = `$${(charge.amount_cents / 100).toFixed(2)}`;
+    if (!confirm(`Cancel the pending ${amountLabel} scheduled charge due ${charge.charge_date}? The parent's card will not be charged for this item and a confirmation email will be sent.`)) {
+      return;
+    }
+    setSavingId(charge.id);
+    setErrorMsg(null);
+    setNoticeMsg(null);
+    try {
+      const res = await fetch(`/api/owner/scheduled-charges/${encodeURIComponent(charge.id)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'cancel' }),
+      });
+      const data = await res.json() as {
+        ok?: boolean;
+        charge?: import('@/lib/supabase/ownerQueries').ScheduledChargeRow;
+        error?: string;
+      };
+      if (!res.ok || !data.ok || !data.charge) {
+        setErrorMsg(data.error ?? `Error ${res.status}`);
+      } else {
+        setItems(prev => prev.map(c => (c.id === charge.id ? data.charge! : c)));
+        if (editingId === charge.id) setEditingId(null);
+        setNoticeMsg(`Pending ${amountLabel} scheduled charge cancelled. A confirmation email has been sent to the parent.`);
+        router.refresh();
+      }
+    } catch (e) {
+      setErrorMsg(e instanceof Error ? e.message : 'Could not cancel charge');
+    } finally {
+      setSavingId(null);
+    }
+  };
 
   return (
     <div style={{ marginTop: 2 }}>
@@ -2409,13 +2543,38 @@ function ScheduledChargesSection({ charges }: { charges: import('@/lib/supabase/
             </span>
           </div>
         )}
-        {charges.map((charge, i) => {
-          const isLast = i === charges.length - 1;
+        {noticeMsg && (
+          <div style={{
+            padding: '9px 14px',
+            background: brand.successBg,
+            borderBottom: `1px solid ${brand.border}`,
+            display: 'flex', alignItems: 'center', gap: 8,
+          }}>
+            <CheckCircle size={13} color={brand.success} />
+            <span style={{ fontSize: 11, color: brand.success, fontWeight: 600 }}>{noticeMsg}</span>
+          </div>
+        )}
+        {errorMsg && (
+          <div style={{
+            padding: '9px 14px',
+            background: brand.dangerBg,
+            borderBottom: `1px solid ${brand.border}`,
+            fontSize: 11, color: brand.danger,
+          }}>
+            {errorMsg}
+          </div>
+        )}
+        {items.map((charge, i) => {
+          const isLast = i === items.length - 1;
+          const isEditing = editingId === charge.id;
+          const isSaving = savingId === charge.id;
           const statusColor = charge.status === 'paid' ? brand.success
             : charge.status === 'failed' ? brand.danger
+            : charge.status === 'cancelled' ? brand.textMuted
             : brand.goldDeep;
           const statusBg = charge.status === 'paid' ? brand.successBg
             : charge.status === 'failed' ? brand.dangerBg
+            : charge.status === 'cancelled' ? brand.surfaceAlt
             : 'rgba(241,229,173,0.08)';
 
           return (
@@ -2424,29 +2583,108 @@ function ScheduledChargesSection({ charges }: { charges: import('@/lib/supabase/
               style={{
                 padding: '12px 16px',
                 borderBottom: !isLast ? `1px solid ${brand.border}` : undefined,
-                display: 'flex', justifyContent: 'space-between', alignItems: 'center',
               }}
             >
-              <div>
-                <div style={{ fontSize: 13, fontWeight: 700, color: brand.text }}>
-                  ${(charge.amount_cents / 100).toFixed(2)}
-                </div>
-                <div style={{ fontSize: 11, color: brand.textMuted, marginTop: 2 }}>
-                  Due {charge.charge_date}
-                </div>
-                {charge.failure_reason && (
-                  <div style={{ fontSize: 10, color: brand.danger, marginTop: 2 }}>
-                    {charge.failure_reason}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div>
+                  <div style={{ fontSize: 13, fontWeight: 700, color: charge.status === 'cancelled' ? brand.textMuted : brand.text, textDecoration: charge.status === 'cancelled' ? 'line-through' : 'none' }}>
+                    ${(charge.amount_cents / 100).toFixed(2)}
                   </div>
-                )}
+                  <div style={{ fontSize: 11, color: brand.textMuted, marginTop: 2 }}>
+                    {charge.status === 'cancelled' ? 'Was due' : 'Due'} {formatDateShort(charge.charge_date)}
+                  </div>
+                  {charge.failure_reason && (
+                    <div style={{ fontSize: 10, color: brand.danger, marginTop: 2 }}>
+                      {charge.failure_reason}
+                    </div>
+                  )}
+                </div>
+                <span style={{
+                  padding: '3px 9px', borderRadius: 12,
+                  fontSize: 10, fontWeight: 700, background: statusBg, color: statusColor,
+                  textTransform: 'uppercase', letterSpacing: 0.4,
+                }}>
+                  {charge.status}
+                </span>
               </div>
-              <span style={{
-                padding: '3px 9px', borderRadius: 12,
-                fontSize: 10, fontWeight: 700, background: statusBg, color: statusColor,
-                textTransform: 'uppercase', letterSpacing: 0.4,
-              }}>
-                {charge.status}
-              </span>
+
+              {charge.status === 'pending' && !isEditing && (
+                <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+                  <button
+                    type="button"
+                    onClick={() => handleStartReschedule(charge)}
+                    disabled={isSaving}
+                    style={{
+                      flex: 1, padding: '6px 0', borderRadius: 6,
+                      border: `1px solid ${brand.border}`, background: 'transparent',
+                      color: brand.text, fontSize: 11, fontWeight: 700,
+                      cursor: isSaving ? 'not-allowed' : 'pointer', letterSpacing: 0.3,
+                    }}
+                  >
+                    Reschedule Date
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { void handleCancelCharge(charge); }}
+                    disabled={isSaving}
+                    style={{
+                      padding: '6px 12px', borderRadius: 6,
+                      border: `1px solid ${brand.danger}`, background: 'transparent',
+                      color: brand.danger, fontSize: 11, fontWeight: 700,
+                      cursor: isSaving ? 'not-allowed' : 'pointer', letterSpacing: 0.3,
+                      opacity: isSaving ? 0.6 : 1,
+                    }}
+                  >
+                    {isSaving ? 'Cancelling…' : 'Cancel'}
+                  </button>
+                </div>
+              )}
+
+              {charge.status === 'pending' && isEditing && (
+                <div style={{ marginTop: 10, paddingTop: 10, borderTop: `1px solid ${brand.border}`, display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <div>
+                    <div style={{ fontSize: 10, color: brand.textMuted, fontWeight: 700, letterSpacing: 0.8, textTransform: 'uppercase', marginBottom: 4 }}>
+                      New charge date (1–90 days out)
+                    </div>
+                    <input
+                      type="date"
+                      min={minDate}
+                      max={maxDate}
+                      value={dateInput}
+                      onChange={e => { setDateInput(e.target.value); setErrorMsg(null); }}
+                      style={{
+                        width: '100%', padding: '7px 10px', borderRadius: 6,
+                        border: `1px solid ${brand.border}`, background: brand.surfaceAlt,
+                        color: brand.text, fontSize: 12, fontWeight: 600, outline: 'none',
+                        boxSizing: 'border-box',
+                      }}
+                    />
+                  </div>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <OButton
+                      variant="gold"
+                      size="sm"
+                      onClick={() => { void handleSaveReschedule(charge.id); }}
+                      disabled={isSaving}
+                      style={{ flex: 1 }}
+                    >
+                      {isSaving ? 'Saving…' : 'Confirm Date'}
+                    </OButton>
+                    <OButton
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => { setEditingId(null); setErrorMsg(null); }}
+                      disabled={isSaving}
+                      style={{ flex: 1 }}
+                    >
+                      Cancel
+                    </OButton>
+                  </div>
+                  <div style={{ fontSize: 10, color: brand.textMuted }}>
+                    A confirmation email will be sent to the parent.
+                  </div>
+                </div>
+              )}
             </div>
           );
         })}

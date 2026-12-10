@@ -37,6 +37,7 @@ import { enrollmentAuth, isMobileEnrollment } from '@/lib/enrollmentAuth';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { readAppRole, readTenantId } from '@/lib/auth';
 import { agreement, billingSafetyEnabled, provider, ready, durableCreate, ensureCustomer } from '@/lib/stripe/billingSafety';
+import { validateFutureChargeDate } from '@/lib/futureChargeDate';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -69,6 +70,7 @@ export async function POST(req: NextRequest) {
     split_due_date?: string;
     deferred?: boolean;
     deferred_charge_date?: string;
+    first_charge_date?: string;
   } = {};
   try {
     body = await req.json() as typeof body;
@@ -76,7 +78,7 @@ export async function POST(req: NextRequest) {
     // body optional
   }
 
-  const { membership_id, customer_email, customer_name, split_deposit_cents, split_due_date, deferred, deferred_charge_date } = body;
+  const { membership_id, customer_email, customer_name, split_deposit_cents, split_due_date, deferred, deferred_charge_date, first_charge_date } = body;
   if (!membership_id) return err(422, 'membership_id required');
 
   const serviceClient = createServiceClient();
@@ -132,15 +134,21 @@ export async function POST(req: NextRequest) {
     if (!deferred_charge_date) {
       return err(422, 'deferred_charge_date required when deferred is true');
     }
-    const deferDate = new Date(deferred_charge_date + 'T00:00:00Z');
-    const today = new Date();
-    today.setUTCHours(0, 0, 0, 0);
-    const diffDays = Math.round((deferDate.getTime() - today.getTime()) / 86400000);
-    if (diffDays < 1 || diffDays > 90) {
-      return err(422, 'Deferred charge date must be 1–90 days from today');
-    }
+    const deferCheck = validateFutureChargeDate(deferred_charge_date, { label: 'Deferred charge date' });
+    if (!deferCheck.ok) return err(422, deferCheck.error);
     isDeferred = true;
-    validatedDeferredDate = deferred_charge_date;
+    validatedDeferredDate = deferCheck.dateStr;
+  }
+
+  // Validate future first charge date (only allowed for EFT)
+  let validatedFirstChargeDate: string | null = null;
+  if (first_charge_date !== undefined && first_charge_date !== null && first_charge_date !== '') {
+    if (planType !== 'eft') {
+      return err(422, 'first_charge_date is only supported for recurring EFT memberships');
+    }
+    const firstChargeCheck = validateFutureChargeDate(first_charge_date, { label: 'First charge date' });
+    if (!firstChargeCheck.ok) return err(422, firstChargeCheck.error);
+    validatedFirstChargeDate = firstChargeCheck.dateStr;
   }
 
   const primaryLocationId = (
@@ -250,6 +258,9 @@ export async function POST(req: NextRequest) {
       params.append('metadata[deferred_charge_date]', validatedDeferredDate!);
       params.append('metadata[deferred_amount_cents]', String(amountCents));
     }
+    if (validatedFirstChargeDate) {
+      params.append('metadata[first_charge_date]', validatedFirstChargeDate);
+    }
     if (customer_email) params.append('metadata[customer_email]', customer_email);
     if (customer_name) params.append('metadata[customer_name]', customer_name);
 
@@ -283,5 +294,6 @@ export async function POST(req: NextRequest) {
     is_deferred: isDeferred,
     deferred_amount_cents: isDeferred ? amountCents : null,
     deferred_charge_date: validatedDeferredDate,
+    first_charge_date: validatedFirstChargeDate,
   });
 }
