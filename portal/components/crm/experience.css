@@ -172,6 +172,10 @@
 .cx-empty{padding:25px 16px;font-size:12px;color:var(--cx-muted)}
 .cx-alert,.cx-inline-alert{font-size:12px;color:var(--ui-warning);background:var(--ui-surface-2);border:1px solid var(--ui-warning);padding:10px 12px;border-radius:7px;margin:9px 0}
 .cx-inline-alert button,.cx-alert button{border:0;background:none;text-decoration:underline;color:inherit;padding:4px;text-align:left}
+.cx-channel-warning{background:var(--ui-warning-bg,#fef3c7);border:1px solid var(--ui-warning);border-radius:7px;padding:12px 14px;margin:9px 0;font-size:12px}
+.cx-channel-warning strong{display:block;margin-bottom:4px;color:var(--ui-warning)}
+.cx-channel-warning p{margin:0 0 8px;color:var(--ui-text);line-height:1.5}
+.cx-channel-warning button{border:1px solid var(--ui-warning);background:transparent;border-radius:5px;padding:4px 10px;font-size:11px;font-weight:700;cursor:pointer;color:var(--ui-warning)}
 .cx-notice{display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--ui-surface-2);border:1px solid var(--ui-border);border-radius:7px;padding:10px 12px;margin-bottom:12px;font-size:12px}
 .cx-notice button{border:0;background:none;color:inherit;display:flex}
 .cx-template-list{display:grid;gap:5px;background:var(--ui-surface-2);padding:10px;font-size:12px;border:1px solid var(--cx-line);border-radius:7px;margin-bottom:7px}

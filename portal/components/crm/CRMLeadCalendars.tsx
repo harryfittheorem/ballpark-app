@@ -145,7 +145,7 @@ export default function CRMLeadCalendars({ locationId, onOpenThread, live = fals
     if (!draft || !draftKey) return false;
     try {
       window.sessionStorage.setItem(draftKey, JSON.stringify(draft));
-      setSavedDraft(structuredClone(draft)); setDraftError(""); leaveEditor(); setToast("Draft saved in this browser tab."); return true;
+      setSavedDraft(structuredClone(draft)); setDraftError(""); leaveEditor(); setToast("Browser draft saved. Booking page not updated — open draft and click Save changes to publish."); return true;
     } catch { setError("Draft storage is unavailable. Your changes are still on this screen; keep editing or discard them explicitly."); return false; }
   };
 

@@ -44,7 +44,7 @@ export async function POST(req: NextRequest) {
     const { data, error } = await adminClient.auth.admin.inviteUserByEmail(
       email.trim().toLowerCase(),
       {
-        redirectTo: `${portalUrl}/owner/settings`,
+        redirectTo: `${portalUrl}/auth/accept-invite`,
         data: {
           tenant_id: tenantId,
           tenant_slug: tenant.slug,

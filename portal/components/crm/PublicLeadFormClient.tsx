@@ -232,7 +232,7 @@ export default function PublicLeadFormClient({
         >
           <option value="">{field.placeholder || "Select an option…"}</option>
           {options.map((opt) => (
-            <option key={opt.id} value={opt.id} style={{ color: "#18181b" }}>
+            <option key={opt.id} value={opt.id} style={{ color: "#18181b", background: "#ffffff" }}>
               {opt.label}
             </option>
           ))}

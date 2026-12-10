@@ -36,6 +36,7 @@ export default function CRMWorkflowExperience(p: Props) {
   const [testOpen, setTestOpen] = useState(false);
   const [testThread, setTestThread] = useState("");
   const [testCompleted, setTestCompleted] = useState(false);
+  const [waitUnits, setWaitUnits] = useState<Record<string, "minutes"|"hours"|"days">>({});
   const workflow = p.workflow;
   const name = p.value("name", workflow?.name ?? "");
   const trigger = p.value("trigger", workflow?.trigger ?? "lead_created");
@@ -46,12 +47,30 @@ export default function CRMWorkflowExperience(p: Props) {
   const history = Array.isArray(record?.data.history) ? record.data.history as Record<string, unknown>[] : [];
   const dirty = !workflow || name !== workflow.name || trigger !== workflow.trigger ||
     reentry !== workflow.reentry || JSON.stringify(p.steps) !== JSON.stringify(workflow.steps) ||
-    (["source", "program", "stage"] as const).some(key => p.value(`filter_${key}`, workflow.filters?.[key] ?? "") !== (workflow.filters?.[key] ?? ""));
+    (["source", "program", "stage", "tag"] as const).some(key => p.value(`filter_${key}`, workflow.filters?.[key] ?? "") !== (workflow.filters?.[key] ?? ""));
   const validTargets = (step: WorkflowStep) => !["branch", "reply_or_timeout"].includes(step.type) ||
     Boolean(step.yes && step.no && p.steps.some(s => s.id === step.yes) && p.steps.some(s => s.id === step.no) &&
       (!step.unknown || p.steps.some(s => s.id === step.unknown)));
   const valid = Boolean(name.trim() && p.steps.length && p.steps.every(step => validTargets(step) &&
     (!["wait", "reply_or_timeout"].includes(step.type) || Number.isInteger(step.minutes) && Number(step.minutes) > 0)));
+  function getWaitUnit(stepId: string, minutes: number | undefined): "minutes"|"hours"|"days" {
+    if (waitUnits[stepId]) return waitUnits[stepId];
+    const m = minutes ?? 30;
+    if (m >= 1440 && m % 1440 === 0) return "days";
+    if (m >= 60 && m % 60 === 0) return "hours";
+    return "minutes";
+  }
+  function getWaitDisplay(stepId: string, minutes: number | undefined): number {
+    const m = minutes ?? 30;
+    const unit = getWaitUnit(stepId, minutes);
+    if (unit === "days") return m / 1440;
+    if (unit === "hours") return m / 60;
+    return m;
+  }
+  function setWaitValue(stepId: string, displayVal: number, unit: "minutes"|"hours"|"days") {
+    const mult = unit === "days" ? 1440 : unit === "hours" ? 60 : 1;
+    update(stepId, { minutes: Math.max(1, Math.round(displayVal * mult)) });
+  }
   const choose = (id: string) => { p.onSelect(id); setEditing(true); setTab("Builder"); setInsert(null); setTestOpen(false); setTestCompleted(false); };
   const update = (id: string, patch: Partial<WorkflowStep>) => {
     p.onSteps(p.steps.map(step => step.id === id ? { ...step, ...patch } : step)); setTestCompleted(false);
@@ -92,12 +111,17 @@ export default function CRMWorkflowExperience(p: Props) {
         <button className="cg-button primary" disabled title="Activation requires separate approval; this integration does not activate workflows.">Publish</button></div>
       <div className="cg-tabs" role="tablist">{["Builder", "Settings", "Enrollment history", "Execution logs"].map(label => <button key={label} role="tab" aria-selected={tab === label} className={tab === label ? "active" : ""} onClick={() => setTab(label)}>{label}</button>)}</div>
       {tab === "Builder" ? <div className="cg-canvas">
-        <article className="cg-node"><header><strong>Trigger</strong></header><label>Starts when<select aria-label="Workflow trigger" disabled={p.readOnly || p.busy} value={trigger} onChange={e => p.setValue("trigger", e.target.value)}>{triggers.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label></article>
+        <article className="cg-node"><header><strong>Trigger</strong></header><label>Starts when<select aria-label="Workflow trigger" disabled={p.readOnly || p.busy} value={trigger} onChange={e => p.setValue("trigger", e.target.value)}>{triggers.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+          <details className="cg-trigger-filters"><summary>Filter (optional)</summary><div className="cg-trigger-filter-body">
+            {(["source", "program", "stage", "tag"] as const).map(key => <label key={key}>Filter by {key}<input value={p.value(`filter_${key}`, workflow?.filters?.[key] || "")} disabled={p.readOnly || p.busy} placeholder={`All ${key} values`} onChange={e => p.setValue(`filter_${key}`, e.target.value)}/></label>)}
+            <small>Leave blank to match any value. Filters apply before enrollment.</small>
+          </div></details>
+        </article>
         {insertControl(-1)}
         {p.steps.map((step, index) => <div key={step.id} className="cg-node-wrap">
           <article className="cg-node"><header><strong>{kinds.find(k => k.type === step.type)?.label || step.type}</strong><button className="cg-button" aria-label={`Remove step ${index + 1}`} disabled={p.busy || p.readOnly} onClick={() => { p.onSteps(p.steps.filter(s => s.id !== step.id)); setTestCompleted(false); }}><Trash2 size={15}/></button></header>
             <small>Step {index + 1} · {step.id.slice(0, 8)}</small>
-            {["wait", "reply_or_timeout"].includes(step.type) && <label>Wait in minutes<input aria-label={`Step ${index + 1} wait minutes`} type="number" min={1} value={step.minutes ?? 30} disabled={p.readOnly || p.busy} onChange={e => update(step.id, { minutes: Number(e.target.value) })}/></label>}
+            {["wait", "reply_or_timeout"].includes(step.type) && <div className="cg-wait-row"><label>Wait<input aria-label={`Step ${index + 1} wait amount`} type="number" min={1} style={{ width: 72 }} value={getWaitDisplay(step.id, step.minutes)} disabled={p.readOnly || p.busy} onChange={e => { const unit = getWaitUnit(step.id, step.minutes); setWaitValue(step.id, Number(e.target.value), unit); }}/></label><select aria-label={`Step ${index + 1} wait unit`} value={getWaitUnit(step.id, step.minutes)} disabled={p.readOnly || p.busy} onChange={e => { const unit = e.target.value as "minutes"|"hours"|"days"; setWaitUnits(u => ({ ...u, [step.id]: unit })); setWaitValue(step.id, getWaitDisplay(step.id, step.minutes), unit); }}><option value="minutes">Minutes</option><option value="hours">Hours</option><option value="days">Days</option></select></div>}
             {["task", "draft", "sms", "reply_or_timeout"].includes(step.type) && <label>{step.type === "task" ? "Task instructions" : "Message wording"}<textarea aria-label={`Step ${index + 1} wording`} value={step.text ?? ""} disabled={p.readOnly || p.busy} onChange={e => update(step.id, { text: e.target.value })}/></label>}
             {step.type === "branch" && <><label>Field<select value={step.field || "stage"} disabled={p.readOnly || p.busy} onChange={e => update(step.id, { field: e.target.value as WorkflowStep["field"] })}>{["stage", "consent", "verified", "hold"].map(field => <option key={field}>{field}</option>)}</select></label><label>Equals<input value={step.equals || ""} disabled={p.readOnly || p.busy} onChange={e => update(step.id, { equals: e.target.value })}/></label></>}
             {["branch", "reply_or_timeout"].includes(step.type) && <>{target(step, "yes", step.type === "branch" ? "If yes" : "If contact replies")}{target(step, "no", step.type === "branch" ? "If no" : "If time expires")}{target(step, "unknown", "If unknown")}</>}

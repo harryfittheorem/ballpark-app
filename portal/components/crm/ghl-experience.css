@@ -62,6 +62,13 @@
 .crm-integrated .crm-ghl-live .cg-node>header strong{font-size:14px}
 .crm-integrated .crm-ghl-live .cg-node label{display:grid;gap:5px;font-size:12px;color:var(--cg-muted);margin:8px 0}
 .crm-integrated .crm-ghl-live .cg-node textarea{width:100%;min-height:80px;resize:vertical}
+.crm-integrated .crm-ghl-live .cg-trigger-filters{margin-top:10px;font-size:12px;color:var(--cg-muted)}
+.crm-integrated .crm-ghl-live .cg-trigger-filters summary{cursor:pointer;user-select:none;padding:3px 0}
+.crm-integrated .crm-ghl-live .cg-trigger-filter-body{display:grid;gap:8px;margin-top:8px}
+.crm-integrated .crm-ghl-live .cg-trigger-filter-body small{color:var(--cg-muted);font-size:11px}
+.crm-integrated .crm-ghl-live .cg-wait-row{display:flex;align-items:flex-end;gap:8px;margin:8px 0}
+.crm-integrated .crm-ghl-live .cg-wait-row label{margin:0}
+.crm-integrated .crm-ghl-live .cg-wait-row select{align-self:flex-end;height:32px;font-size:12px;border:1px solid var(--ui-border);border-radius:5px;padding:0 6px;background:var(--ui-surface-1);color:var(--ui-text)}
 .crm-integrated .crm-ghl-live .cg-node .cg-button{min-height:28px;padding:4px 7px;font-size:12px}
 .crm-integrated .crm-ghl-live .cg-line{height:25px;width:1px;background:var(--ui-surface-3)}
 .crm-integrated .crm-ghl-live .cg-plus{border:1px solid var(--ui-border);border-radius:50%;width:27px;height:27px;background:var(--ui-surface-1);color:var(--cg-green);font-size:20px;display:grid;place-items:center;padding:0}

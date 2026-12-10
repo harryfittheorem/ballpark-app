@@ -70,6 +70,7 @@ export default function CRMContactWorkspace({ locationId, actorId = "staff", pre
   const [reviewReason, setReviewReason] = useState("");
   const [reviewConfirmed, setReviewConfirmed] = useState(false);
   const [reviewSaving, setReviewSaving] = useState(false);
+  const [noteSaving, setNoteSaving] = useState(false);
   const request = useRef(0);
   const filterReady = useRef(false);
   const destinationChanged = !!workspace && !!draft &&
@@ -186,6 +187,28 @@ export default function CRMContactWorkspace({ locationId, actorId = "staff", pre
     } catch (e) { setError(e instanceof Error ? e.message : "Contact changes were not saved."); }
     finally { setSaving(false); }
   }
+  const noteChanged = !!workspace && !!draft && draft.note !== (workspace.contact.note || "");
+  async function saveNote() {
+    if (!workspace || !draft || noteSaving) return;
+    setNoteSaving(true); setError("");
+    const targetScope = scope;
+    const noteData: Draft = { ...asDraft(workspace.contact, defaultTimezone), note: draft.note };
+    try {
+      const response = await fetch(url, {
+        method: "POST", credentials: "include", headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ location_id: locationId, command: { kind: "profile_save", contact_id: workspace.contact.id, version: editVersion.current, data: noteData } }),
+      });
+      const payload = await response.json() as Payload;
+      if (currentScope.current !== targetScope) return;
+      if (!response.ok || !payload.workspace) throw new Error(payload.error || "Note could not be saved.");
+      editVersion.current = payload.workspace.contact.version;
+      setWorkspace(payload.workspace);
+      setDraft(current => current ? { ...current, note: payload.workspace!.contact.note || "" } : current);
+      onProfileSaved?.(payload.workspace.contact);
+      setError("");
+    } catch (e) { setError(e instanceof Error ? e.message : "Note could not be saved."); }
+    finally { setNoteSaving(false); }
+  }
   async function loadLatestAndReapply() {
     const preserved = draft;
     const fresh = await load(true);
@@ -290,8 +313,9 @@ export default function CRMContactWorkspace({ locationId, actorId = "staff", pre
           <label>Source<input maxLength={120} value={draft.source} onChange={e => setDraft({ ...draft, source: e.target.value })}/></label>
           <label>Owner label<input maxLength={120} value={draft.owner} onChange={e => setDraft({ ...draft, owner: e.target.value })}/></label>
           <label className="cw-wide">Private CRM notes<textarea maxLength={2000} value={draft.note} onChange={e => setDraft({ ...draft, note: e.target.value })}/></label>
+          <div className="cw-note-save"><button type="button" disabled={noteSaving || !noteChanged || conflict} onClick={() => void saveNote()}><Save size={14}/>{noteSaving ? "Saving…" : "Save note"}</button></div>
         </div>
-        {conflict && <div className="cw-conflict"><strong>Draft retained · latest version available</strong><p>Review the latest server values, then explicitly reapply your draft before saving again.</p>
+        {conflict &&<div className="cw-conflict"><strong>Draft retained · latest version available</strong><p>Review the latest server values, then explicitly reapply your draft before saving again.</p>
           {latest && <dl>{(["name", "email", "phone", "timezone", "source", "owner", "note"] as const).map(field => <div key={field}><dt>Latest {field}</dt><dd>{latest.contact[field] || "Not recorded"}</dd></div>)}</dl>}
           <button type="button" className="cw-quiet" onClick={applyLatest}>Load latest values</button>
           <button type="button" className="cw-quiet" onClick={() => void loadLatestAndReapply()}>Load latest, keep my draft</button>

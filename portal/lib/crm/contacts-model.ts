@@ -48,7 +48,8 @@ export function contactKinds(contact: CRMContact, now: number): Set<CustomerKind
   const kinds = new Set(memberships.map(m => membershipKind(m, now)));
   // Only exact relational family/athlete links establish absence of a paid plan.
   if (!contact.family_id || contact.opportunities.some(o => !o.kid_id)) kinds.add("review");
-  if (contact.family_id && contact.athletes.some(a => !a.memberships.length)) kinds.add("lead");
+  // family_id=null contacts came from public booking forms — classify as leads too
+  if (!contact.family_id || contact.athletes.some(a => !a.memberships.length)) kinds.add("lead");
   if (!kinds.size) kinds.add("review");
   return kinds;
 }
@@ -56,7 +57,7 @@ export function inContactSegment(contact: CRMContact, segment: string, now: numb
   const kinds = contactKinds(contact, now), paid = kinds.has("autopay") || kinds.has("package");
   if (segment === "all") return true;
   if (segment === "paying") return paid;
-  if (segment === "lead") return kinds.has("lead") && !paid && !kinds.has("former") && !kinds.has("review");
+  if (segment === "lead") return kinds.has("lead") && !paid && !kinds.has("former");
   if (segment === "former") return kinds.has("former") && !paid && !kinds.has("review");
   return kinds.has(segment as CustomerKind);
 }

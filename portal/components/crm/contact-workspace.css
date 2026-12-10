@@ -13,6 +13,9 @@
 .contact-workspace input:not([type=checkbox]),.contact-workspace select,.contact-workspace textarea{width:100%;min-height:37px;border:1px solid var(--ui-border);border-radius:6px;background:var(--ui-surface-1);color:var(--ui-text);padding:8px 10px;font:500 12px var(--font-body)}
 .contact-workspace textarea{resize:vertical;min-height:66px}
 .cw-wide{grid-column:1/-1}
+.cw-note-save{grid-column:1/-1;display:flex;justify-content:flex-end;margin-top:-4px}
+.cw-note-save button{display:inline-flex;align-items:center;gap:6px;min-height:30px;border:1px solid var(--ui-border);border-radius:6px;padding:0 10px;background:var(--ui-surface-1);color:var(--ui-accent);font:700 11px var(--font-body);cursor:pointer}
+.cw-note-save button:disabled{opacity:.5;cursor:not-allowed}
 .cw-ack{display:flex!important;align-items:flex-start;gap:8px;padding:10px;border:1px solid var(--ui-warning);background:var(--ui-warning-bg);border-radius:7px;color:var(--ui-text)!important;line-height:1.5}
 .cw-ack input{margin:2px 0 0;accent-color:var(--ui-accent)}
 .cw-actions{display:flex;align-items:center;gap:10px;margin:13px 0 18px}
