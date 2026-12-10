@@ -4,12 +4,15 @@ import CRMCustomMerge from "./CRMCustomMerge";
 import type {MessagingState} from "@/lib/crm/messaging";
 import {readJsonResponse} from "@/lib/crm/safe-json";
 import {mergeConversationHistory,type ConversationMessage} from "./conversation-history";
+import {mergeMessagesAndMilestones,type ConversationMilestone} from "./conversation-milestones";
+import ConversationMilestonePill from "./ConversationMilestonePill";
 type State=MessagingState & {
   conversation?:{id:string;revision:number;email?:string;email_consent:boolean;timezone?:string;contact_kind?:string;identity_reviewed:boolean};
   messages:ConversationMessage[];
 };
-export default function CRMNormalConversation({locationId,threadId,channel,onChanged,onSettings,hold,history=[],actorId="",active:isVisible=true,smsConsent,contactReviewed,recipientTimezone,contactName,defaultTimezone="America/Chicago",onConfirmContact,onRecordSmsConsent,onOpenContactPanel,composerTabs}:{
+export default function CRMNormalConversation({locationId,threadId,channel,onChanged,onSettings,hold,history=[],milestones=[],showActivity=true,actorId="",active:isVisible=true,smsConsent,contactReviewed,recipientTimezone,contactName,defaultTimezone="America/Chicago",onConfirmContact,onRecordSmsConsent,onOpenContactPanel,composerTabs}:{
   locationId:string;threadId:string;channel:"sms"|"email";onChanged:()=>void;onSettings:()=>void;hold?:string|null;history?:ConversationMessage[];
+  milestones?:ConversationMilestone[];showActivity?:boolean;
   actorId?:string;active?:boolean;smsConsent?:boolean;contactReviewed?:boolean;recipientTimezone?:string|null;contactName?:string;defaultTimezone?:string;
   onConfirmContact?:(note:string,timezone:string)=>Promise<boolean>;onRecordSmsConsent?:(source:string)=>Promise<boolean>;onOpenContactPanel?:()=>void;
   composerTabs?:ReactNode;
@@ -99,19 +102,22 @@ export default function CRMNormalConversation({locationId,threadId,channel,onCha
   const active=!!data && ["test","live"].includes(data.mode) && data.connection_current &&
     (!data.expires_at || Date.parse(data.expires_at)>Date.now());
   const messages=mergeConversationHistory(history,data?.messages || []).filter(m=>!/^(Message status|Provider status)$/i.test((m.body||"").trim()));
+  const timelineEntries=mergeMessagesAndMilestones(messages,milestones,showActivity);
   const fmtTime=(v:string)=>{const d=new Date(v);return Number.isNaN(d.getTime())?"":new Intl.DateTimeFormat(undefined,{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}).format(d);};
   const fmtStatus=(m:ConversationMessage)=>m.status==="delivered"?"Delivered":m.status==="accepted"?"Sent · awaiting delivery":m.status==="queued"&&m.historical?"Queued previously":m.status==="unconfirmed"?"Status unavailable":m.status;
   return <div className="cx-email-thread">
     <div className="cx-timeline" aria-label={`${channel==="email"?"Email":"Text"} messages`}>
-      {messages.map(m=><article key={m.id} className={`cx-msg-row ${m.direction==="outbound"?"out":"in"}`}>
+      {timelineEntries.map(entry=>entry.kind==="milestone"
+        ?<ConversationMilestonePill key={`ms:${entry.item.id}`} milestone={entry.item} timezone={defaultTimezone}/>
+        :<article key={entry.item.id} className={`cx-msg-row ${entry.item.direction==="outbound"?"out":"in"}`}>
         <div className="cx-msg-bubble">
-          {channel==="email"&&m.subject&&<strong className="cx-msg-subject">{m.subject}</strong>}
-          <p>{m.body}</p>
+          {channel==="email"&&entry.item.subject&&<strong className="cx-msg-subject">{entry.item.subject}</strong>}
+          <p>{entry.item.body}</p>
         </div>
-        <small className="cx-msg-meta">{m.direction==="outbound"?"You":"Contact"} · {fmtStatus(m)} · {fmtTime(m.created_at)}</small>
-        {!m.historical&&["unknown","attempting"].includes(m.status)&&<button type="button" className="cx-btn" disabled={busy} onClick={()=>void act("reconcile",{key:m.id})}>Recheck status</button>}
+        <small className="cx-msg-meta">{entry.item.direction==="outbound"?"You":"Contact"} · {fmtStatus(entry.item)} · {fmtTime(entry.item.created_at)}</small>
+        {!entry.item.historical&&["unknown","attempting"].includes(entry.item.status)&&<button type="button" className="cx-btn" disabled={busy} onClick={()=>void act("reconcile",{key:entry.item.id})}>Recheck status</button>}
       </article>)}
-      {!messages.length&&<div className="cx-empty-chat"><p>No {channel==="email"?"emails":"texts"} yet. Write your first message below.</p></div>}
+      {!timelineEntries.length&&<div className="cx-empty-chat"><p>No {channel==="email"?"emails":"texts"} yet. Write your first message below.</p></div>}
     </div>
     {hold==="STOP"&&<p className="cx-alert" role="status">This contact replied STOP (DND) and cannot be messaged.</p>}
     {channel==="sms"&&data!==null&&!active&&<div className="cx-channel-warning" role="alert"><strong>SMS not configured</strong><p>This location&apos;s SMS channel is not connected. A manager needs to set up Communication Channels before messages can be sent.</p><button type="button" onClick={onSettings}>Open Communication Channels</button></div>}

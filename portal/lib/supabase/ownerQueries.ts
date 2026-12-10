@@ -9,6 +9,25 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { getRetentionDataset } from '@/lib/retention/queries';
 import { buildRetentionReport, lastCompletedMonth } from '@/lib/retention/engine';
+import {
+  buildMemberTimeline,
+  type BookingStatus,
+  type PaymentStatus,
+  type TimelineEvent,
+  type TimelineEventCategory,
+  type TimelineEventKind,
+  type TimelineEventStatus,
+  type MemberTimelineCrmThreadEvent,
+} from '@/lib/owner/member-timeline';
+
+export type {
+  BookingStatus,
+  PaymentStatus,
+  TimelineEvent,
+  TimelineEventCategory,
+  TimelineEventKind,
+  TimelineEventStatus,
+};
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
@@ -1525,20 +1544,6 @@ export async function getOwnerScheduleData(
 
 // ─── Member Detail ───────────────────────────────────────────────────────────
 
-export type BookingStatus = 'completed' | 'cancelled' | 'confirmed' | 'pending' | 'no_show';
-export type PaymentStatus = 'paid' | 'failed' | 'refunded';
-
-export type TimelineEvent = {
-  id: string;
-  kind: 'booking' | 'payment';
-  dateIso: string;
-  dateLabel: string;
-  title: string;
-  subtitle: string;
-  status: BookingStatus | PaymentStatus;
-  amount?: number;
-};
-
 export type RecentPaymentEvent = {
   id: string;
   date: string;
@@ -1690,6 +1695,7 @@ export async function getMemberDetail(
       cancel_at,
       cancel_requested_at,
       cancel_effective_at,
+      cancelled_at,
       pause_start,
       pause_end,
       paused_at,
@@ -1739,7 +1745,7 @@ export async function getMemberDetail(
     return `${months[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`;
   };
 
-  const [bookingCountRes, sessionsRes, recentBookingsRes, paymentsRes, lastBookingRes, reviewRes, referralRes, adminEventsRes, measurementsRes] = await Promise.all([
+  const [bookingCountRes, sessionsRes, recentBookingsRes, paymentsRes, lastBookingRes, reviewRes, referralRes, adminEventsRes, measurementsRes, crmThreadsRes] = await Promise.all([
     // Exact completed-booking count — no row limit so all completed bookings are counted
     supabase
       .from('bookings')
@@ -1753,22 +1759,22 @@ export async function getMemberDetail(
       .select('id', { count: 'exact', head: true })
       .eq('tenant_id', tenantId)
       .eq('kid_id', kid.id),
-    // Recent bookings for the timeline (last 5)
+    // Recent bookings for the unified timeline (up to 50)
     supabase
       .from('bookings')
       .select('id, scheduled_start, status, session_types(name), coaches(first_name, last_name)')
       .eq('tenant_id', tenantId)
       .eq('kid_id', kid.id)
       .order('scheduled_start', { ascending: false })
-      .limit(5),
-    // Payment events — last 5 for timeline + last 3 for billing card
+      .limit(50),
+    // Payment events — up to 50 for timeline + last 3 for billing card
     supabase
       .from('payment_events')
       .select('id, amount_cents, payment_method, status, created_at')
       .eq('tenant_id', tenantId)
       .eq('membership_id', membershipId)
       .order('created_at', { ascending: false })
-      .limit(5),
+      .limit(50),
     // Last completed booking for churn-risk / engagement scoring
     supabase
       .from('bookings')
@@ -1796,7 +1802,7 @@ export async function getMemberDetail(
       .eq('tenant_id', tenantId)
       .eq('membership_id', membershipId)
       .order('created_at', { ascending: false })
-      .limit(20),
+      .limit(50),
     supabase
       .from('coaching_measurements')
       .select('id, recorded_on, average_ev, peak_ev, distance_ft, unit, source')
@@ -1804,6 +1810,13 @@ export async function getMemberDetail(
       .is('replaces_id', null)
       .order('recorded_on', { ascending: false })
       .limit(20),
+    // Linked CRM threads (soft-fail if CRM tables are absent or inaccessible)
+    supabase
+      .from('crm_threads')
+      .select('id, data')
+      .eq('tenant_id', tenantId)
+      .or(`kid_id.eq.${kid.id},family_id.eq.${mem.family_id}`)
+      .limit(10),
   ]);
 
   const bookingCount = bookingCountRes.count ?? 0;
@@ -1845,46 +1858,122 @@ export async function getMemberDetail(
     throw new Error('Unable to load complete player history. Please retry.');
   }
 
-  // Build unified timeline: merge recent bookings + payment events, sort descending
-  const knownBookingStatuses = new Set<BookingStatus>(['completed','cancelled','confirmed','pending','no_show']);
-  const knownPaymentStatuses = new Set<PaymentStatus>(['paid','failed','refunded']);
+  // Soft-load linked CRM workflow runs & activity for the member's threads
+  type CrmThreadRow = { id: string; data: { stage?: string; events?: MemberTimelineCrmThreadEvent[] } | null };
+  const crmThreads = (!crmThreadsRes.error ? (crmThreadsRes.data ?? []) : []) as CrmThreadRow[];
+  const crmThreadIds = crmThreads.map(t => t.id);
 
-  const bookingEvents: TimelineEvent[] = (recentBookingsRes.data ?? []).map(b => {
-    const coach = b.coaches as unknown as { first_name: string; last_name: string | null } | null;
-    const st = b.session_types as unknown as { name: string } | null;
-    const status: BookingStatus = knownBookingStatuses.has(b.status as BookingStatus)
-      ? (b.status as BookingStatus)
-      : 'pending';
-    return {
-      id: b.id,
-      kind: 'booking' as const,
-      dateIso: b.scheduled_start,
-      dateLabel: dateLabel(b.scheduled_start),
-      title: st?.name ?? 'Private Session',
-      subtitle: coach ? `Coach ${[coach.first_name, coach.last_name].filter(Boolean).join(' ')}` : 'Session',
-      status,
-    };
+  let crmWorkflowRuns: Array<{
+    id: string;
+    workflowName?: string | null;
+    status?: string | null;
+    reason?: string | null;
+    enteredAt?: string | null;
+    createdAt: string;
+    updatedAt?: string | null;
+  }> = [];
+  let crmActivityRows: Array<{
+    id: string;
+    kind: string;
+    status?: string | null;
+    summary?: string | null;
+    createdAt: string;
+  }> = [];
+
+  if (crmThreadIds.length > 0) {
+    const [wfRes, actRes] = await Promise.all([
+      supabase
+        .from('crm_suite_records')
+        .select('id, data, created_at, updated_at')
+        .eq('tenant_id', tenantId)
+        .eq('kind', 'run')
+        .in('data->>thread_id', crmThreadIds)
+        .order('created_at', { ascending: false })
+        .limit(30),
+      supabase
+        .from('crm_activity')
+        .select('id, kind, evidence, created_at')
+        .eq('tenant_id', tenantId)
+        .in('thread_id', crmThreadIds)
+        .order('created_at', { ascending: false })
+        .limit(40),
+    ]);
+
+    if (!wfRes.error && wfRes.data) {
+      type WfRow = {
+        id: string;
+        data: { status?: string; reason?: string; entered_at?: string; snapshot?: { name?: string } } | null;
+        created_at: string;
+        updated_at: string | null;
+      };
+      crmWorkflowRuns = (wfRes.data as WfRow[]).map(r => ({
+        id: r.id,
+        workflowName: r.data?.snapshot?.name ?? null,
+        status: r.data?.status ?? null,
+        reason: r.data?.reason ?? null,
+        enteredAt: r.data?.entered_at ?? null,
+        createdAt: r.created_at,
+        updatedAt: r.updated_at ?? null,
+      }));
+    }
+
+    if (!actRes.error && actRes.data) {
+      type ActRow = {
+        id: string;
+        kind: string;
+        evidence: { status?: string; summary?: string; reason?: string } | null;
+        created_at: string;
+      };
+      crmActivityRows = (actRes.data as ActRow[]).map(a => ({
+        id: a.id,
+        kind: a.kind,
+        status: a.evidence?.status ?? null,
+        summary: a.evidence?.summary ?? a.evidence?.reason ?? null,
+        createdAt: a.created_at,
+      }));
+    }
+  }
+
+  // Build unified timeline: membership lifecycle + bookings + payments + linked CRM activity
+  const timeline: TimelineEvent[] = buildMemberTimeline({
+    membership: {
+      id: mem.id as string,
+      planName: (mem.plan_name as string) ?? 'Membership',
+      status: (mem.status as string) ?? 'active',
+      startedAt: (mem.started_at as string | null) ?? null,
+      pausedAt: (mem.paused_at as string | null) ?? null,
+      pauseEnd: (mem.pause_end as string | null) ?? null,
+      cancelRequestedAt: (mem.cancel_requested_at as string | null) ?? null,
+      cancelEffectiveAt: (mem.cancel_effective_at as string | null) ?? null,
+      cancelledAt: (mem.cancelled_at as string | null) ?? null,
+    },
+    adminEvents,
+    bookings: (recentBookingsRes.data ?? []).map(b => {
+      const coach = b.coaches as unknown as { first_name: string; last_name: string | null } | null;
+      const st = b.session_types as unknown as { name: string } | null;
+      return {
+        id: b.id as string,
+        scheduledStart: b.scheduled_start as string,
+        status: b.status as string,
+        sessionTypeName: st?.name ?? null,
+        coachName: coach ? [coach.first_name, coach.last_name].filter(Boolean).join(' ') : null,
+      };
+    }),
+    payments: (paymentsRes.data ?? []).map(e => ({
+      id: e.id as string,
+      amountCents: e.amount_cents as number,
+      paymentMethod: (e.payment_method as string | null) ?? null,
+      status: e.status as string,
+      createdAt: e.created_at as string,
+    })),
+    crmThreads: crmThreads.map(t => ({
+      id: t.id,
+      stage: t.data?.stage ?? null,
+      events: t.data?.events ?? [],
+    })),
+    crmWorkflowRuns,
+    crmActivity: crmActivityRows,
   });
-
-  const paymentTimelineEvents: TimelineEvent[] = (paymentsRes.data ?? []).map(e => {
-    const status: PaymentStatus = knownPaymentStatuses.has(e.status as PaymentStatus)
-      ? (e.status as PaymentStatus)
-      : 'paid';
-    return {
-      id: e.id,
-      kind: 'payment' as const,
-      dateIso: e.created_at,
-      dateLabel: dateLabel(e.created_at),
-      title: status === 'paid' ? 'Payment received' : status === 'failed' ? 'Payment failed' : 'Payment refunded',
-      subtitle: `$${(e.amount_cents / 100).toFixed(2)} · ${(e.payment_method ?? 'eft').toUpperCase()}`,
-      status,
-      amount: e.amount_cents / 100,
-    };
-  });
-
-  const timeline: TimelineEvent[] = [...bookingEvents, ...paymentTimelineEvents]
-    .sort((a, b) => new Date(b.dateIso).getTime() - new Date(a.dateIso).getTime())
-    .slice(0, 8);
 
   const recentPayments: RecentPaymentEvent[] = (paymentsRes.data ?? []).slice(0, 3).map(e => {
     return {

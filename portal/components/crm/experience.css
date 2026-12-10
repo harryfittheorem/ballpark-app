@@ -304,3 +304,26 @@
 .cx-dnd-toggle input[type="checkbox"] { width: 16px; height: 16px; margin-top: 2px; accent-color: #f3e2a9; cursor: pointer; flex-shrink: 0; }
 .cx-dnd-toggle strong { display: block; font-size: 13px; color: #f7f4eb; }
 .cx-dnd-toggle span { display: block; font-size: 11px; color: #a79f8b; margin-top: 2px; }
+
+/* Inline conversation activity milestone pills & toggle */
+.cx-activity-toggle { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--cx-line); background: var(--ui-surface-2); color: var(--cx-muted); font-size: 11px; font-weight: 600; white-space: nowrap; transition: background .15s, color .15s, border-color .15s; }
+.cx-activity-toggle:hover { color: var(--cx-ink); border-color: rgb(var(--ui-gold-rgb) / 0.45); }
+.cx-activity-toggle.active { background: var(--cx-mint); color: var(--cx-green); border-color: rgb(var(--ui-gold-rgb) / 0.35); }
+.cx-activity-toggle-count { font-size: 10px; font-weight: 700; opacity: 0.85; }
+.cx-milestone-row { display: flex; flex-direction: column; align-items: center; align-self: center; width: 100%; margin: 4px 0; }
+.cx-milestone-pill { display: inline-flex; align-items: center; gap: 6px; max-width: min(92%, 520px); padding: 5px 11px; border-radius: 999px; border: 1px solid var(--cx-line); background: var(--ui-surface-2); color: var(--ui-text-2); font-size: 11px; line-height: 1.35; }
+.cx-milestone-icon { display: inline-flex; align-items: center; justify-content: center; flex: none; color: var(--cx-muted); }
+.cx-milestone-title { font-weight: 600; color: var(--cx-ink); overflow-wrap: anywhere; }
+.cx-milestone-time { font-size: 10px; color: var(--cx-muted); white-space: nowrap; flex: none; }
+.cx-milestone-expand { display: inline-flex; align-items: center; justify-content: center; border: 0; background: transparent; color: var(--cx-muted); padding: 2px; border-radius: 4px; flex: none; }
+.cx-milestone-expand:hover { color: var(--cx-ink); background: rgb(var(--ui-gold-rgb) / 0.12); }
+.cx-milestone-positive .cx-milestone-pill { border-color: color-mix(in srgb, var(--ui-success) 32%, var(--cx-line)); }
+.cx-milestone-positive .cx-milestone-icon { color: var(--ui-success); }
+.cx-milestone-warning .cx-milestone-pill { border-color: color-mix(in srgb, var(--ui-warning) 40%, var(--cx-line)); }
+.cx-milestone-warning .cx-milestone-icon { color: var(--ui-warning); }
+.cx-milestone-danger .cx-milestone-pill { border-color: color-mix(in srgb, var(--ui-danger) 42%, var(--cx-line)); }
+.cx-milestone-danger .cx-milestone-icon { color: var(--ui-danger); }
+.cx-milestone-detail { margin-top: 5px; max-width: min(88%, 460px); padding: 8px 12px; border-radius: 8px; border: 1px solid var(--cx-line); background: var(--ui-surface-1); color: var(--ui-text-2); font-size: 11px; line-height: 1.45; text-align: center; }
+.cx-milestone-detail p { margin: 0 0 4px; overflow-wrap: anywhere; }
+.cx-milestone-detail p:last-child { margin-bottom: 0; }
+.cx-milestone-detail small { font-size: 10px; color: var(--cx-muted); }

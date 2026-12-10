@@ -43,6 +43,20 @@ const fmt = (value: string) => {
   return Number.isNaN(date.getTime()) ? "Date unavailable" : new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(date);
 };
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const ACTIVITY_TYPE_OPTIONS: { value: string; label: string }[] = [
+  { value: "communication", label: "Messages" },
+  { value: "call", label: "Calls" },
+  { value: "booking", label: "Appointments" },
+  { value: "opportunity", label: "Pipeline & stages" },
+  { value: "workflow", label: "Workflows" },
+  { value: "membership", label: "Membership" },
+  { value: "payment", label: "Payments" },
+  { value: "note", label: "Notes" },
+  { value: "tag", label: "Tags" },
+  { value: "task", label: "Tasks" },
+  { value: "profile", label: "Profile" },
+  { value: "conversation", label: "Conversation" },
+];
 const ACTIVITY_LABELS: Record<string, string> = {
   contact_create: "Contact created",
   profile_save: "Profile updated",
@@ -373,7 +387,7 @@ export default function CRMContactWorkspace({ locationId, actorId = "staff", pre
       {showActivity && <section className="cw-activity">
         <div className="cw-activity-head">
           <div className="cw-activity-title"><Clock3 size={14}/><h3>Activity</h3></div>
-          <select className="cw-type-filter" aria-label="Filter activity type" value={filter.type} onChange={e => { setFilter({ ...filter, type: e.target.value }); setMoreItems([]); }}><option value="">All activity</option>{["profile", "note", "tag", "task", "opportunity", "booking", "communication", "conversation"].map(type => <option key={type} value={type}>{type}</option>)}</select>
+          <select className="cw-type-filter" aria-label="Filter activity type" value={filter.type} onChange={e => { setFilter({ ...filter, type: e.target.value }); setMoreItems([]); }}><option value="">All activity</option>{ACTIVITY_TYPE_OPTIONS.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}</select>
         </div>
         <details className="cw-more-filters">
           <summary>More filters{filter.date_from || filter.date_to || filter.actor ? " (active)" : ""}</summary>

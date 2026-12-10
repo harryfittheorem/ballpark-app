@@ -6,7 +6,7 @@ import {
   Calendar, MessageCircle, Edit2, Activity, Clock,
   CheckCircle, XCircle, CreditCard, Star, Zap, TrendingUp,
   AlertCircle, PauseCircle, PlayCircle, Package, Phone, Mail, X,
-  CheckSquare, Square, MessageSquare,
+  CheckSquare, Square, MessageSquare, Award, GitBranch,
 } from 'lucide-react';
 import { useState, useCallback, useRef, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
@@ -1831,9 +1831,12 @@ export function MemberDetailContent({ member: initialMember, waiverStatus, waive
   const [m, setM] = useState(initialMember);
   const [activeModal, setActiveModal] = useState<'message' | 'edit' | 'book' | null>(null);
   const [msgTab, setMsgTab] = useState<'Email' | 'SMS'>('Email');
+  const [timelineFilter, setTimelineFilter] = useState<'all' | 'booking' | 'payment' | 'membership' | 'crm'>('all');
+  const [timelineLimit, setTimelineLimit] = useState(10);
 
   useEffect(() => {
     setM(initialMember);
+    setTimelineLimit(10);
   }, [initialMember]);
 
   const demo = isDemo(m) ? m : null;
@@ -1967,52 +1970,194 @@ export function MemberDetailContent({ member: initialMember, waiverStatus, waive
           {/* Activity Timeline */}
           <div id="lesson-history" />
           <SectionHeader title="Activity Timeline" />
-          <OCard>
-            {m.timeline.length === 0 ? (
-              <div style={{ padding: 20, textAlign: 'center', color: brand.textMuted, fontSize: 12 }}>
-                No activity on record yet.
-              </div>
-            ) : (
-              m.timeline.map((evt, i) => {
-                const isLast = i === m.timeline.length - 1;
-                const isPmt = evt.kind === 'payment';
-                const isGood = evt.status === 'completed' || evt.status === 'paid';
-                const isBad = evt.status === 'cancelled' || evt.status === 'failed';
-                const Icon = isPmt
-                  ? (isGood ? CheckCircle : isBad ? XCircle : CreditCard)
-                  : (isGood ? CheckCircle : isBad ? XCircle : Clock);
-                const iconColor = isGood ? brand.success : isBad ? brand.danger : brand.textMuted;
+          {(() => {
+            const filterOptions: Array<{ key: 'all' | 'booking' | 'payment' | 'membership' | 'crm'; label: string }> = [
+              { key: 'all', label: 'All' },
+              { key: 'booking', label: 'Sessions' },
+              { key: 'payment', label: 'Payments' },
+              { key: 'membership', label: 'Membership' },
+              { key: 'crm', label: 'CRM' },
+            ];
+            const filteredTimeline = timelineFilter === 'all'
+              ? m.timeline
+              : m.timeline.filter(evt => evt.kind === timelineFilter);
+            const visibleTimeline = filteredTimeline.slice(0, timelineLimit);
+            const remainingCount = Math.max(0, filteredTimeline.length - visibleTimeline.length);
 
-                return (
-                  <div
-                    key={evt.id}
-                    style={{
-                      display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-                      padding: '12px 16px',
-                      borderBottom: !isLast ? `1px solid ${brand.border}` : undefined,
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                      <div style={{
-                        width: 30, height: 30, borderRadius: 15,
-                        background: isGood ? brand.successBg : isBad ? brand.dangerBg : brand.surfaceAlt,
-                        display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0,
-                      }}>
-                        <Icon size={14} color={iconColor} />
-                      </div>
-                      <div>
-                        <div style={{ fontWeight: 600, color: brand.text, fontSize: 13 }}>{evt.title}</div>
-                        <div style={{ fontSize: 11, color: brand.textMuted, marginTop: 1 }}>{evt.subtitle}</div>
-                      </div>
-                    </div>
-                    <div style={{ fontSize: 11, color: brand.textMuted, flexShrink: 0, marginLeft: 12 }}>
-                      {evt.dateLabel}
-                    </div>
+            const categoryMeta = (evt: (typeof m.timeline)[number]) => {
+              const cat = evt.category ?? evt.kind;
+              switch (cat) {
+                case 'payment':
+                  return { label: 'Payment', bg: brand.surfaceAlt, color: brand.textMuted };
+                case 'membership':
+                  return { label: 'Membership', bg: withAlpha(brand.gold, '14%'), color: brand.gold };
+                case 'communication':
+                  return { label: 'Message', bg: brand.surfaceAlt, color: brand.textMuted };
+                case 'call':
+                  return { label: 'Call', bg: brand.surfaceAlt, color: brand.textMuted };
+                case 'appointment':
+                  return { label: 'Appointment', bg: brand.surfaceAlt, color: brand.textMuted };
+                case 'stage':
+                  return { label: 'Pipeline', bg: brand.surfaceAlt, color: brand.textMuted };
+                case 'workflow':
+                  return { label: 'Workflow', bg: brand.surfaceAlt, color: brand.textMuted };
+                default:
+                  return { label: 'Session', bg: brand.surfaceAlt, color: brand.textMuted };
+              }
+            };
+
+            return (
+              <OCard>
+                <div
+                  role="tablist"
+                  aria-label="Filter member activity"
+                  style={{
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    gap: 6,
+                    padding: '10px 14px',
+                    borderBottom: `1px solid ${brand.border}`,
+                  }}
+                >
+                  {filterOptions.map(opt => {
+                    const count = opt.key === 'all'
+                      ? m.timeline.length
+                      : m.timeline.filter(e => e.kind === opt.key).length;
+                    const active = timelineFilter === opt.key;
+                    return (
+                      <button
+                        key={opt.key}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        onClick={() => {
+                          setTimelineFilter(opt.key);
+                          setTimelineLimit(10);
+                        }}
+                        style={{
+                          padding: '4px 10px',
+                          borderRadius: 999,
+                          border: `1px solid ${active ? brand.gold : brand.border}`,
+                          background: active ? withAlpha(brand.gold, '16%') : 'transparent',
+                          color: active ? brand.text : brand.textMuted,
+                          fontSize: 11,
+                          fontWeight: active ? 700 : 600,
+                          cursor: 'pointer',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 5,
+                        }}
+                      >
+                        <span>{opt.label}</span>
+                        <span style={{ opacity: 0.75, fontSize: 10 }}>{count}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {visibleTimeline.length === 0 ? (
+                  <div style={{ padding: 20, textAlign: 'center', color: brand.textMuted, fontSize: 12 }}>
+                    {timelineFilter === 'all'
+                      ? 'No activity on record yet.'
+                      : `No ${filterOptions.find(o => o.key === timelineFilter)?.label.toLowerCase() ?? 'matching'} activity on record.`}
                   </div>
-                );
-              })
-            )}
-          </OCard>
+                ) : (
+                  <>
+                    {visibleTimeline.map((evt, i) => {
+                      const isLast = i === visibleTimeline.length - 1 && remainingCount === 0;
+                      const cat = evt.category ?? evt.kind;
+                      const isGood = ['completed', 'paid', 'enrolled', 'resumed', 'active'].includes(evt.status);
+                      const isBad = ['cancelled', 'failed', 'no_show', 'missed'].includes(evt.status);
+                      const isWarn = ['paused', 'cancel_requested', 'refunded', 'held'].includes(evt.status);
+
+                      const Icon =
+                        cat === 'payment' ? (isGood ? CheckCircle : isBad ? XCircle : CreditCard)
+                        : cat === 'membership' ? (evt.status === 'paused' ? PauseCircle : evt.status === 'resumed' ? PlayCircle : isBad ? XCircle : Award)
+                        : cat === 'call' ? Phone
+                        : cat === 'communication' ? MessageSquare
+                        : cat === 'appointment' ? Calendar
+                        : cat === 'stage' ? TrendingUp
+                        : cat === 'workflow' ? GitBranch
+                        : (isGood ? CheckCircle : isBad ? XCircle : Clock);
+
+                      const iconColor = isGood ? brand.success : isBad ? brand.danger : isWarn ? brand.warning : brand.textMuted;
+                      const iconBg = isGood
+                        ? brand.successBg
+                        : isBad
+                          ? brand.dangerBg
+                          : isWarn
+                            ? withAlpha(brand.warning, '14%')
+                            : brand.surfaceAlt;
+                      const badge = categoryMeta(evt);
+
+                      return (
+                        <div
+                          key={evt.id}
+                          style={{
+                            display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+                            padding: '12px 16px',
+                            borderBottom: !isLast ? `1px solid ${brand.border}` : undefined,
+                          }}
+                        >
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
+                            <div style={{
+                              width: 30, height: 30, borderRadius: 15,
+                              background: iconBg,
+                              display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0,
+                            }}>
+                              <Icon size={14} color={iconColor} />
+                            </div>
+                            <div style={{ minWidth: 0 }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
+                                <span style={{ fontWeight: 600, color: brand.text, fontSize: 13 }}>{evt.title}</span>
+                                <span
+                                  style={{
+                                    fontSize: 10,
+                                    fontWeight: 600,
+                                    padding: '1px 7px',
+                                    borderRadius: 999,
+                                    background: badge.bg,
+                                    color: badge.color,
+                                    border: `1px solid ${brand.border}`,
+                                  }}
+                                >
+                                  {badge.label}
+                                </span>
+                              </div>
+                              <div style={{ fontSize: 11, color: brand.textMuted, marginTop: 2, overflowWrap: 'anywhere' }}>{evt.subtitle}</div>
+                            </div>
+                          </div>
+                          <div style={{ fontSize: 11, color: brand.textMuted, flexShrink: 0, marginLeft: 12 }}>
+                            {evt.dateLabel}
+                          </div>
+                        </div>
+                      );
+                    })}
+                    {remainingCount > 0 && (
+                      <div style={{ padding: '10px 16px', textAlign: 'center' }}>
+                        <button
+                          type="button"
+                          onClick={() => setTimelineLimit(limit => limit + 15)}
+                          style={{
+                            padding: '6px 14px',
+                            borderRadius: 7,
+                            border: `1px solid ${brand.border}`,
+                            background: brand.surfaceAlt,
+                            color: brand.text,
+                            fontSize: 12,
+                            fontWeight: 600,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          Show more ({remainingCount} remaining)
+                        </button>
+                      </div>
+                    )}
+                  </>
+                )}
+              </OCard>
+            );
+          })()}
 
           {/* Risk assessment */}
           {m.riskReason && (
