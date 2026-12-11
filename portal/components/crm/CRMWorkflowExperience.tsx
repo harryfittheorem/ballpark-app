@@ -1,10 +1,26 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, Check, ChevronDown, ChevronUp, Film, Paperclip, Plus, Search, Tag, Trash2, Upload, X } from "lucide-react";
+import { ArrowLeft, Check, ChevronDown, ChevronUp, Film, Paperclip, Plus, Search, Tag, Trash2, Upload, User, Users, X } from "lucide-react";
 import type { CRMState } from "@/lib/crm/types";
+import type { CalendarAppointment, CalendarSnapshot, LeadCalendar } from "@/lib/crm/calendar-types";
 import type { PipelineSnapshot, SalesOpportunity, SalesPipeline, SalesStage } from "@/lib/crm/pipeline-types";
-import type { StageChangedFilterRow, SuiteSnapshot, SuiteWorkflow, WorkflowSmsAttachment, WorkflowStep, WorkflowTimeWindow, WorkflowTrigger } from "@/lib/crm/suite-types";
+import type { AppointmentEnrollTarget, AppointmentStatusFilterRow, AppointmentStatusValue, StageChangedFilterRow, SuiteSnapshot, SuiteWorkflow, WorkflowSmsAttachment, WorkflowStep, WorkflowTimeWindow, WorkflowTrigger } from "@/lib/crm/suite-types";
+import {
+  APPOINTMENT_ENROLL_TARGETS,
+  APPOINTMENT_EVENT_TYPES,
+  APPOINTMENT_FILTER_LABELS,
+  APPOINTMENT_STATUS_OPTIONS,
+  createEmptyAppointmentFilter,
+  evaluateAppointmentTriggerMatch,
+  formatAppointmentStatusLabel,
+  formatAppointmentTriggerSummary,
+  getAppointmentEnrollTarget,
+  getAppointmentTriggerFilterRows,
+  validateAppointmentTriggerFilters,
+  type AppointmentFilterKind,
+  type AppointmentStatusOperator,
+} from "@/lib/crm/workflow-appointment-trigger";
 import {
   formatOpportunityStepSummary,
   getActivePipelines,
@@ -330,6 +346,7 @@ const triggers: Array<[WorkflowTrigger["type"], string]> = [
   ["lead_created", "New inquiry"],
   ["stage_changed", "Pipeline stage changed"],
   ["tag_changed", "Contact tag"],
+  ["appointment_status", "Appointment status"],
   ["booking", "Booking updated"],
   ["attendance", "Attendance updated"],
   ["enrollment", "Enrollment updated"],
@@ -479,11 +496,14 @@ export default function CRMWorkflowExperience(p: Props) {
     tag: string;
     tag_action: "" | "added" | "removed";
     stage_filters: StageChangedFilterRow[];
+    who_to_enroll: AppointmentEnrollTarget;
+    appointment_filters: AppointmentStatusFilterRow[];
     replied_to_workflow_id: string;
     contains_phrases: string;
     contact_has_tags: string[];
   } | null>(null);
   const [stageFilterFieldErrors, setStageFilterFieldErrors] = useState<Record<string, string>>({});
+  const [apptFilterFieldErrors, setApptFilterFieldErrors] = useState<Record<string, string>>({});
   const [triggerPendingTag, setTriggerPendingTag] = useState("");
   const [stepPendingTag, setStepPendingTag] = useState("");
   const [saveNotice, setSaveNotice] = useState("");
@@ -491,6 +511,10 @@ export default function CRMWorkflowExperience(p: Props) {
   const [pipelineStages, setPipelineStages] = useState<SalesStage[]>([]);
   const [pipelineOpportunities, setPipelineOpportunities] = useState<SalesOpportunity[]>([]);
   const [pipelinesLoading, setPipelinesLoading] = useState(false);
+  const [locationCalendars, setLocationCalendars] = useState<LeadCalendar[]>([]);
+  const [locationAppointments, setLocationAppointments] = useState<CalendarAppointment[]>([]);
+  const [calendarsLoading, setCalendarsLoading] = useState(false);
+  const [testAppointmentId, setTestAppointmentId] = useState("");
 
   const effectiveLocationIdForPipelines = p.locationId || p.state.location.id;
   useEffect(() => {
@@ -511,6 +535,29 @@ export default function CRMWorkflowExperience(p: Props) {
       })
       .finally(() => {
         if (active) setPipelinesLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [effectiveLocationIdForPipelines, p.preview]);
+
+  useEffect(() => {
+    if (!effectiveLocationIdForPipelines) return;
+    let active = true;
+    setCalendarsLoading(true);
+    const url = `/api/crm/calendars?location_id=${encodeURIComponent(effectiveLocationIdForPipelines)}${p.preview ? "&preview=1" : ""}`;
+    fetch(url, { cache: "no-store" })
+      .then(res => (res.ok ? res.json() : null))
+      .then((payload: { data?: CalendarSnapshot } | null) => {
+        if (!active || !payload?.data) return;
+        setLocationCalendars(payload.data.calendars || []);
+        setLocationAppointments(payload.data.appointments || []);
+      })
+      .catch(() => {
+        /* non-fatal */
+      })
+      .finally(() => {
+        if (active) setCalendarsLoading(false);
       });
     return () => {
       active = false;
@@ -867,11 +914,14 @@ export default function CRMWorkflowExperience(p: Props) {
       tag: t.filters?.tag || "",
       tag_action: t.filters?.tag_action === "added" || t.filters?.tag_action === "removed" ? t.filters.tag_action : "",
       stage_filters: getStageTriggerFilterRows(t),
+      who_to_enroll: getAppointmentEnrollTarget(t),
+      appointment_filters: getAppointmentTriggerFilterRows(t),
       replied_to_workflow_id: t.filters?.replied_to_workflow_id || "",
       contains_phrases: (t.filters?.contains_phrases || []).join(", "),
       contact_has_tags: dedupeTagNames(t.filters?.contact_has_tags || [], tagOptions),
     });
     setStageFilterFieldErrors({});
+    setApptFilterFieldErrors({});
     setDraftStep(null);
     setDraftStepIsNew(false);
     setDrawerError("");
@@ -947,26 +997,46 @@ export default function CRMWorkflowExperience(p: Props) {
       cleanedStageFilters = normalizedRows;
     }
 
+    let cleanedApptFilters: AppointmentStatusFilterRow[] | undefined;
+    if (triggerDraft.type === "appointment_status") {
+      const { fieldErrors } = validateAppointmentTriggerFilters(triggerDraft.appointment_filters, locationCalendars, {
+        loaded: !calendarsLoading,
+      });
+      setApptFilterFieldErrors(fieldErrors);
+      const firstErr = Object.values(fieldErrors)[0];
+      if (firstErr) {
+        setDrawerError(firstErr);
+        return null;
+      }
+      cleanedApptFilters = triggerDraft.appointment_filters;
+    }
+
     const built: WorkflowTrigger = {
       id: triggerDraft.id,
       ...(triggerDraft.name.trim() ? { name: triggerDraft.name.trim() } : {}),
       type: triggerDraft.type,
       filters: {
-        ...(triggerDraft.type !== "tag_changed" && triggerDraft.type !== "stage_changed" && triggerDraft.source.trim()
+        ...(triggerDraft.type !== "tag_changed" && triggerDraft.type !== "stage_changed" && triggerDraft.type !== "appointment_status" && triggerDraft.source.trim()
           ? { source: triggerDraft.source.trim() }
           : {}),
-        ...(triggerDraft.type !== "tag_changed" && triggerDraft.type !== "stage_changed" && triggerDraft.program.trim()
+        ...(triggerDraft.type !== "tag_changed" && triggerDraft.type !== "stage_changed" && triggerDraft.type !== "appointment_status" && triggerDraft.program.trim()
           ? { program: triggerDraft.program.trim() }
           : {}),
-        ...(triggerDraft.type !== "tag_changed" && triggerDraft.type !== "stage_changed" && triggerDraft.stage.trim()
+        ...(triggerDraft.type !== "tag_changed" && triggerDraft.type !== "stage_changed" && triggerDraft.type !== "appointment_status" && triggerDraft.stage.trim()
           ? { stage: triggerDraft.stage.trim() }
           : {}),
-        ...(triggerDraft.type !== "stage_changed" && cleanTag ? { tag: cleanTag } : {}),
+        ...(triggerDraft.type !== "stage_changed" && triggerDraft.type !== "appointment_status" && cleanTag ? { tag: cleanTag } : {}),
         ...(triggerDraft.type === "tag_changed" && (triggerDraft.tag_action === "added" || triggerDraft.tag_action === "removed")
           ? { tag_action: triggerDraft.tag_action }
           : {}),
         ...(triggerDraft.type === "stage_changed" && cleanedStageFilters && cleanedStageFilters.length > 0
           ? { stage_filters: cleanedStageFilters }
+          : {}),
+        ...(triggerDraft.type === "appointment_status"
+          ? {
+              who_to_enroll: triggerDraft.who_to_enroll,
+              ...(cleanedApptFilters && cleanedApptFilters.length > 0 ? { appointment_filters: cleanedApptFilters } : {}),
+            }
           : {}),
         ...(triggerDraft.type === "customer_replied" && triggerDraft.replied_to_workflow_id
           ? { replied_to_workflow_id: triggerDraft.replied_to_workflow_id }
@@ -1719,6 +1789,15 @@ export default function CRMWorkflowExperience(p: Props) {
                           { loaded: true },
                         ).warnings;
                       }
+                    } else if (trig.type === "appointment_status") {
+                      summaryParts.push(formatAppointmentTriggerSummary(trig, locationCalendars));
+                      if (!calendarsLoading) {
+                        stageWarnings = validateAppointmentTriggerFilters(
+                          getAppointmentTriggerFilterRows(trig),
+                          locationCalendars,
+                          { loaded: true },
+                        ).warnings;
+                      }
                     } else {
                       if (repliedWf) summaryParts.push(`Workflow: ${repliedWf}`);
                       if (trig.filters?.contains_phrases?.length) summaryParts.push(`Phrases: ${trig.filters.contains_phrases.join(", ")}`);
@@ -1860,7 +1939,341 @@ export default function CRMWorkflowExperience(p: Props) {
                         ))}
                       </select>
                     </label>
-                    {triggerDraft.type === "stage_changed" ? (() => {
+                    {triggerDraft.type === "appointment_status" ? (() => {
+                      const rows = triggerDraft.appointment_filters;
+                      const { warnings: liveWarnings } = validateAppointmentTriggerFilters(rows, locationCalendars, {
+                        loaded: !calendarsLoading,
+                      });
+                      const usedKinds = new Set(rows.map(r => r.kind));
+                      const nextAvailableKind: AppointmentFilterKind =
+                        (["event_type", "status", "calendar"] as AppointmentFilterKind[]).find(k => !usedKinds.has(k)) || "status";
+
+                      const updateRow = (rowId: string, nextRow: AppointmentStatusFilterRow) => {
+                        setTriggerDraft({
+                          ...triggerDraft,
+                          appointment_filters: rows.map(r => (r.id === rowId ? nextRow : r)),
+                        });
+                        setApptFilterFieldErrors(prev => {
+                          const copy = { ...prev };
+                          delete copy[rowId];
+                          return copy;
+                        });
+                        setDrawerError("");
+                      };
+
+                      const removeRow = (rowId: string) => {
+                        setTriggerDraft({
+                          ...triggerDraft,
+                          appointment_filters: rows.filter(r => r.id !== rowId),
+                        });
+                        setApptFilterFieldErrors(prev => {
+                          const copy = { ...prev };
+                          delete copy[rowId];
+                          return copy;
+                        });
+                        setDrawerError("");
+                      };
+
+                      return (
+                        <>
+                          <label>
+                            WORKFLOW TRIGGER NAME
+                            <input
+                              aria-label="Workflow trigger name"
+                              placeholder="Appointment Status"
+                              disabled={p.readOnly || p.busy}
+                              value={triggerDraft.name}
+                              onChange={e => setTriggerDraft({ ...triggerDraft, name: e.target.value })}
+                            />
+                          </label>
+
+                          <div style={{ display: "grid", gap: 6 }}>
+                            <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.04em", color: "var(--cg-muted)" }}>
+                              WHO SHOULD BE ENROLLED INTO THE WORKFLOW?
+                            </span>
+                            <div
+                              role="radiogroup"
+                              aria-label="Who should be enrolled into the workflow"
+                              style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 8 }}
+                            >
+                              {APPOINTMENT_ENROLL_TARGETS.map(opt => {
+                                const selected = triggerDraft.who_to_enroll === opt.value;
+                                return (
+                                  <button
+                                    key={opt.value}
+                                    type="button"
+                                    role="radio"
+                                    aria-checked={selected}
+                                    disabled={p.readOnly || p.busy}
+                                    onClick={() => setTriggerDraft({ ...triggerDraft, who_to_enroll: opt.value })}
+                                    style={{
+                                      display: "grid",
+                                      justifyItems: "center",
+                                      gap: 6,
+                                      padding: "10px 6px",
+                                      borderRadius: 8,
+                                      border: `1.5px solid ${selected ? "var(--ui-accent, #2563eb)" : "var(--cg-line)"}`,
+                                      background: selected ? "color-mix(in srgb, var(--ui-accent, #2563eb) 10%, var(--ui-surface-2))" : "var(--ui-surface-2)",
+                                      color: selected ? "var(--ui-accent, #2563eb)" : "var(--cg-text)",
+                                      fontSize: 12,
+                                      fontWeight: selected ? 700 : 500,
+                                      cursor: p.readOnly || p.busy ? "not-allowed" : "pointer",
+                                      textAlign: "center",
+                                    }}
+                                  >
+                                    {opt.value === "contact_only" ? <User size={16} /> : <Users size={16} />}
+                                    <span>{opt.label}</span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+
+                          <div style={{ display: "grid", gap: 10 }}>
+                            <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.04em", color: "var(--cg-muted)" }}>
+                              FILTERS (ALL MUST MATCH)
+                            </span>
+
+                            {liveWarnings.length > 0 && (
+                              <div
+                                role="alert"
+                                style={{
+                                  padding: "8px 10px",
+                                  borderRadius: 8,
+                                  border: "1px solid var(--ui-warning, #eab308)",
+                                  background: "rgba(234, 179, 8, 0.1)",
+                                  color: "var(--ui-warning, #facc15)",
+                                  fontSize: 12,
+                                }}
+                              >
+                                {liveWarnings.map((w, i) => (
+                                  <div key={i}>⚠ {w}</div>
+                                ))}
+                              </div>
+                            )}
+
+                            {rows.length === 0 && (
+                              <p style={{ margin: 0, fontSize: 12, color: "var(--cg-muted)" }}>
+                                No filters: fires on any appointment status change across all calendars
+                              </p>
+                            )}
+
+                            {rows.map(row => {
+                              const rowErr = apptFilterFieldErrors[row.id];
+                              return (
+                                <div
+                                  key={row.id}
+                                  style={{
+                                    border: `1px solid ${rowErr ? "var(--ui-danger, #ef4444)" : "var(--cg-line)"}`,
+                                    borderRadius: 8,
+                                    padding: 10,
+                                    background: "var(--ui-surface-2)",
+                                    display: "grid",
+                                    gap: 8,
+                                  }}
+                                >
+                                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                                    <select
+                                      aria-label="Appointment filter type"
+                                      disabled={p.readOnly || p.busy}
+                                      value={row.kind}
+                                      style={{ flex: 1 }}
+                                      onChange={e => {
+                                        const nextKind = e.target.value as AppointmentFilterKind;
+                                        const replacement = createEmptyAppointmentFilter(nextKind);
+                                        updateRow(row.id, { ...replacement, id: row.id });
+                                      }}
+                                    >
+                                      {(["event_type", "status", "calendar"] as AppointmentFilterKind[]).map(k => (
+                                        <option key={k} value={k}>
+                                          {APPOINTMENT_FILTER_LABELS[k]}
+                                        </option>
+                                      ))}
+                                    </select>
+                                    {!p.readOnly && (
+                                      <button
+                                        type="button"
+                                        className="cg-button"
+                                        aria-label="Remove filter"
+                                        title="Remove filter"
+                                        disabled={p.busy}
+                                        style={{ padding: "6px 8px" }}
+                                        onClick={() => removeRow(row.id)}
+                                      >
+                                        <Trash2 size={14} />
+                                      </button>
+                                    )}
+                                  </div>
+
+                                  {row.kind === "event_type" && (
+                                    <select
+                                      aria-label="Event type"
+                                      disabled={p.readOnly || p.busy}
+                                      value={row.event_type}
+                                      onChange={e => updateRow(row.id, { ...row, event_type: e.target.value })}
+                                    >
+                                      {APPOINTMENT_EVENT_TYPES.map(opt => (
+                                        <option key={opt.value} value={opt.value}>
+                                          {opt.label}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  )}
+
+                                  {row.kind === "status" && (
+                                    <div style={{ display: "grid", gap: 8 }}>
+                                      <select
+                                        aria-label="Appointment status operator"
+                                        disabled={p.readOnly || p.busy}
+                                        value={row.operator}
+                                        onChange={e =>
+                                          updateRow(row.id, { ...row, operator: e.target.value as AppointmentStatusOperator })
+                                        }
+                                      >
+                                        <option value="is">Is</option>
+                                        <option value="is_not">Is not</option>
+                                      </select>
+                                      <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                                        {APPOINTMENT_STATUS_OPTIONS.map(opt => {
+                                          const checked = row.statuses.includes(opt.value);
+                                          return (
+                                            <label
+                                              key={opt.value}
+                                              style={{
+                                                display: "inline-flex",
+                                                alignItems: "center",
+                                                gap: 6,
+                                                padding: "5px 9px",
+                                                borderRadius: 6,
+                                                border: `1px solid ${checked ? "var(--ui-accent, #2563eb)" : "var(--cg-line)"}`,
+                                                background: checked
+                                                  ? "color-mix(in srgb, var(--ui-accent, #2563eb) 12%, var(--ui-surface-1))"
+                                                  : "var(--ui-surface-1)",
+                                                fontSize: 12,
+                                                cursor: p.readOnly || p.busy ? "not-allowed" : "pointer",
+                                              }}
+                                            >
+                                              <input
+                                                type="checkbox"
+                                                disabled={p.readOnly || p.busy}
+                                                checked={checked}
+                                                onChange={e => {
+                                                  const next: AppointmentStatusValue[] = e.target.checked
+                                                    ? [...row.statuses, opt.value]
+                                                    : row.statuses.filter(s => s !== opt.value);
+                                                  updateRow(row.id, { ...row, statuses: next });
+                                                }}
+                                              />
+                                              <span>{opt.label}</span>
+                                            </label>
+                                          );
+                                        })}
+                                      </div>
+                                    </div>
+                                  )}
+
+                                  {row.kind === "calendar" && (
+                                    <div style={{ display: "grid", gap: 8 }}>
+                                      <select
+                                        aria-label="Select calendar"
+                                        disabled={p.readOnly || p.busy}
+                                        value=""
+                                        onChange={e => {
+                                          const calId = e.target.value;
+                                          if (!calId || row.calendar_ids.includes(calId)) return;
+                                          updateRow(row.id, { ...row, calendar_ids: [...row.calendar_ids, calId] });
+                                        }}
+                                      >
+                                        <option value="">
+                                          {calendarsLoading ? "Loading calendars…" : "Choose a calendar to add…"}
+                                        </option>
+                                        {locationCalendars
+                                          .filter(c => !row.calendar_ids.includes(c.id))
+                                          .map(cal => (
+                                            <option key={cal.id} value={cal.id}>
+                                              {cal.name}
+                                            </option>
+                                          ))}
+                                      </select>
+                                      {row.calendar_ids.length > 0 ? (
+                                        <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                                          {row.calendar_ids.map(calId => {
+                                            const found = locationCalendars.find(c => c.id === calId);
+                                            const missing = !calendarsLoading && locationCalendars.length > 0 && !found;
+                                            return (
+                                              <span
+                                                key={calId}
+                                                className="cg-tag-pill"
+                                                style={{
+                                                  display: "inline-flex",
+                                                  alignItems: "center",
+                                                  gap: 5,
+                                                  ...(missing
+                                                    ? {
+                                                        borderColor: "var(--ui-warning, #eab308)",
+                                                        color: "var(--ui-warning, #facc15)",
+                                                      }
+                                                    : {}),
+                                                }}
+                                              >
+                                                <span>{found ? found.name : "⚠ Deleted calendar"}</span>
+                                                {!p.readOnly && (
+                                                  <button
+                                                    type="button"
+                                                    className="cg-tag-clear"
+                                                    aria-label={`Remove calendar ${found?.name || calId}`}
+                                                    onClick={() =>
+                                                      updateRow(row.id, {
+                                                        ...row,
+                                                        calendar_ids: row.calendar_ids.filter(id => id !== calId),
+                                                      })
+                                                    }
+                                                    style={{ padding: 0, display: "inline-flex", alignItems: "center" }}
+                                                  >
+                                                    <X size={11} />
+                                                  </button>
+                                                )}
+                                              </span>
+                                            );
+                                          })}
+                                        </div>
+                                      ) : (
+                                        <p style={{ margin: 0, fontSize: 11, color: "var(--cg-muted)" }}>
+                                          No calendar selected — applies to all calendars in this location.
+                                        </p>
+                                      )}
+                                    </div>
+                                  )}
+
+                                  {rowErr && (
+                                    <p role="alert" style={{ margin: 0, fontSize: 12, color: "var(--ui-danger-text, #f87171)", fontWeight: 600 }}>
+                                      {rowErr}
+                                    </p>
+                                  )}
+                                </div>
+                              );
+                            })}
+
+                            {!p.readOnly && (
+                              <button
+                                type="button"
+                                className="cg-button"
+                                disabled={p.busy}
+                                style={{ justifySelf: "start" }}
+                                onClick={() =>
+                                  setTriggerDraft({
+                                    ...triggerDraft,
+                                    appointment_filters: [...rows, createEmptyAppointmentFilter(nextAvailableKind)],
+                                  })
+                                }
+                              >
+                                <Plus size={14} /> Add filters
+                              </button>
+                            )}
+                          </div>
+                        </>
+                      );
+                    })() : triggerDraft.type === "stage_changed" ? (() => {
                       const rows = triggerDraft.stage_filters;
                       const selectedPipelineId = getSelectedPipelineIdFromRows(rows);
                       const { warnings: liveWarnings } = validateStageTriggerFilters(rows, pipelines, pipelineStages, tagOptions, {
@@ -4004,6 +4417,55 @@ export default function CRMWorkflowExperience(p: Props) {
               ))}
             </select>
           </label>
+          {(() => {
+            const apptTrig = workflowTriggers.find(t => t.type === "appointment_status");
+            if (!apptTrig) return null;
+            const threadAppts = testThread ? locationAppointments.filter(a => a.thread_id === testThread) : [];
+            const candidateAppts = threadAppts.length > 0 ? threadAppts : locationAppointments;
+            const chosenAppt =
+              candidateAppts.find(a => a.id === testAppointmentId) ||
+              threadAppts[0] ||
+              candidateAppts[0] ||
+              null;
+            const evalResult = evaluateAppointmentTriggerMatch(apptTrig, chosenAppt, locationCalendars);
+            return (
+              <div style={{ display: "grid", gap: 8, marginTop: 8 }}>
+                <label>
+                  Test appointment{" "}
+                  <select
+                    aria-label="Test appointment"
+                    value={chosenAppt?.id || ""}
+                    onChange={e => setTestAppointmentId(e.target.value)}
+                  >
+                    {candidateAppts.length === 0 && <option value="">No appointments found in this location</option>}
+                    {candidateAppts.map(appt => (
+                      <option key={appt.id} value={appt.id}>
+                        {appt.parent || "Contact"} · {appt.calendar_name || "Calendar"} ({formatAppointmentStatusLabel(appt.status)})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <div
+                  className="cg-notice"
+                  style={{
+                    borderColor: evalResult.matched ? "var(--cg-green)" : "var(--ui-danger, #ef4444)",
+                  }}
+                >
+                  <strong>
+                    Appointment trigger check: {evalResult.matched ? "Matches all filters" : "Does not match"}
+                  </strong>
+                  {evalResult.passedFilters.map((msg, i) => (
+                    <p key={`ap-${i}`} style={{ margin: "4px 0 0", fontSize: 12 }}>✓ {msg}</p>
+                  ))}
+                  {evalResult.failedFilters.map((msg, i) => (
+                    <p key={`af-${i}`} style={{ margin: "4px 0 0", fontSize: 12, color: "var(--ui-danger-text, #f87171)" }}>
+                      ✗ {msg}
+                    </p>
+                  ))}
+                </div>
+              </div>
+            );
+          })()}
           {(() => {
             const stageTrig = workflowTriggers.find(t => t.type === "stage_changed");
             if (!stageTrig || !testThread) return null;

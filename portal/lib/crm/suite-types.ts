@@ -66,10 +66,17 @@ export type StageChangedFilterRow =
   | { id: string; kind: 'status'; operator: 'is' | 'is_not'; value: 'Open' | 'Won' | 'Lost' | 'Abandoned' }
   | { id: string; kind: 'tag'; operator: 'equals' | 'not_equals' | 'contains_any' | 'contains_all'; tags: string[] };
 
+export type AppointmentEnrollTarget = 'contact_only' | 'contact_and_guests' | 'guests_only';
+export type AppointmentStatusValue = 'confirmed' | 'completed' | 'no_show' | 'cancelled';
+export type AppointmentStatusFilterRow =
+  | { id: string; kind: 'event_type'; event_type: string }
+  | { id: string; kind: 'status'; operator: 'is' | 'is_not'; statuses: AppointmentStatusValue[] }
+  | { id: string; kind: 'calendar'; calendar_ids: string[] };
+
 export type WorkflowTrigger = {
   id: string;
   name?: string;
-  type: 'lead_created' | 'stage_changed' | 'tag_changed' | 'booking' | 'attendance' | 'enrollment' | 'customer_replied';
+  type: 'lead_created' | 'stage_changed' | 'tag_changed' | 'booking' | 'appointment_status' | 'attendance' | 'enrollment' | 'customer_replied';
   filters?: {
     source?: string;
     program?: string;
@@ -83,6 +90,8 @@ export type WorkflowTrigger = {
     tag_operator?: 'equals' | 'not_equals' | 'contains_any' | 'contains_all';
     tag_values?: string[];
     stage_filters?: StageChangedFilterRow[];
+    who_to_enroll?: AppointmentEnrollTarget;
+    appointment_filters?: AppointmentStatusFilterRow[];
     replied_to_workflow_id?: string;
     contains_phrases?: string[];
     contact_has_tags?: string[];

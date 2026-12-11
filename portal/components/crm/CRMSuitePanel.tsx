@@ -25,7 +25,7 @@ type WorkflowFilters = { source?: string; program?: string; stage?: string };
 type WorkflowWithFilters = SuiteWorkflow & { filters?: WorkflowFilters };
 const DEFAULT_STAGES = ["New inquiry", "In follow-up", "Evaluation booked", "Evaluated", "Decision pending", "Enrolled", "Lost"];
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const TRIGGERS = ["lead_created", "stage_changed", "tag_changed", "booking", "attendance", "enrollment", "customer_replied"];
+const TRIGGERS = ["lead_created", "stage_changed", "tag_changed", "booking", "appointment_status", "attendance", "enrollment", "customer_replied"];
 const STEP_TYPES: WorkflowStep["type"][] = ["wait", "branch", "reply_or_timeout", "task", "tag", "remove_tag", "draft", "sms", "email", "find_opportunity", "upsert_opportunity", "exit"];
 const recordValue = (record: SuiteRecord, key: string) => record.data[key];
 const stringValue = (value: unknown, fallback = "") => typeof value === "string" || typeof value === "number" ? String(value) : fallback;

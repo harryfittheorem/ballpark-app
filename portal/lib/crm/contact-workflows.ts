@@ -27,6 +27,7 @@ const TRIGGER_LABELS: Record<string, string> = {
   stage_changed: 'Stage changed',
   tag_changed: 'Tag changed',
   booking: 'Booking updated',
+  appointment_status: 'Appointment status',
   attendance: 'Attendance updated',
   enrollment: 'Enrollment updated',
 };
