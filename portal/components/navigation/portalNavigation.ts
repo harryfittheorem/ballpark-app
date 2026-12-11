@@ -81,6 +81,7 @@ export function portalDestinations(role: 'owner' | 'admin', options?: Destinatio
       page('Operations', 'Messages', '/messages'),
     ] : []),
     { section: 'Settings', label: 'Promo Codes', href: '/admin/promo-codes' },
+    page('Settings', 'Homework Rules', '/homework-rules'),
     ...(role === 'owner' ? [
       page('Settings', 'Payments & Payouts', '/payments'),
       page('Settings', 'Points & Rewards setup', '/points-rewards'),

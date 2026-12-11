@@ -14,6 +14,7 @@ const ADMIN_NAV: NavSection[] = [
       { label: 'Schedule', href: '/admin/schedule', icon: Calendar },
       { label: 'Redemptions', href: '/admin/redemptions', icon: Sparkles },
       { label: 'Training Videos', href: '/admin/training-videos', icon: Video },
+      { label: 'Homework Rules', href: '/admin/homework-rules', icon: ClipboardList },
       { label: 'Messages', href: '/admin/messages', icon: MessageSquare },
       { label: 'Staff CRM', href: '/admin/crm', icon: MessageSquare },
       { label: 'Promo Codes', href: '/admin/promo-codes', icon: Tag },
@@ -72,6 +73,7 @@ const OWNER_NAV: NavSection[] = [
     label: 'Config',
     items: [
       { label: 'Points & Rewards', href: '/owner/points-rewards', icon: Sparkles },
+      { label: 'Homework Rules', href: '/owner/homework-rules', icon: ClipboardList },
       { label: 'Payments', href: '/owner/payments', icon: CreditCard },
       { label: 'Settings', href: '/owner/settings', icon: Settings },
       { label: 'Assistant Learning', href: '/owner/assistant', icon: GraduationCap },

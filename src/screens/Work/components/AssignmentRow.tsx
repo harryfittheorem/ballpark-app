@@ -48,6 +48,11 @@ export default function AssignmentRow({ assignment, onPress }: Props) {
       <View style={styles.body}>
         <Text style={styles.title} numberOfLines={1}>{assignment.title}</Text>
         <View style={styles.metaRow}>
+          {assignment.source === 'session_rule' ? (
+            <Text style={styles.sourceMeta}>AUTO · SESSION</Text>
+          ) : assignment.source === 'self_check' ? (
+            <Text style={styles.sourceMeta}>SELF-CHECK</Text>
+          ) : null}
           {assignment.duration_estimate_minutes != null ? (
             <Text style={styles.meta}>{assignment.duration_estimate_minutes} min</Text>
           ) : null}
@@ -104,6 +109,13 @@ const styles = StyleSheet.create({
     fontFamily: fontFamilies.interMedium,
     fontSize: fontSizes.xs,
     color: colors.textMuted,
+    textTransform: 'uppercase',
+    letterSpacing: tracking.wider,
+  },
+  sourceMeta: {
+    fontFamily: fontFamilies.oswaldBold,
+    fontSize: fontSizes.xs,
+    color: colors.gold,
     textTransform: 'uppercase',
     letterSpacing: tracking.wider,
   },

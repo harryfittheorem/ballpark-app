@@ -23,9 +23,14 @@ export type AssignmentStatus = Assignment['status'];
  * playback id) and the recipient kid label. Keeps the detail screen + the
  * coach Review list to a single fetch.
  */
+export type AssignmentSource = 'coach' | 'session_rule' | 'self_check';
+
 export type AssignmentWithRefs = Assignment & {
   drill_video: Pick<Tables<'videos'>, 'id' | 'status' | 'mux_playback_id' | 'duration_seconds'> | null;
   kid: Pick<Tables<'kids'>, 'id' | 'first_name' | 'last_name'> | null;
+  source?: AssignmentSource;
+  source_key?: string | null;
+  training_video_id?: string | null;
 };
 
 const ASSIGNMENT_WITH_REFS_SELECT =

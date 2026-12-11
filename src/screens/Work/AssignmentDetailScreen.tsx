@@ -135,6 +135,21 @@ export default function AssignmentDetailScreen() {
           <Text style={styles.description}>{assignment.description}</Text>
         ) : null}
 
+        {!drillVideo && assignment.training_video_id ? (
+          <View style={{ marginBottom: spacing['2xl'] }}>
+            <Button
+              label="Watch Drill Video"
+              variant="secondary"
+              onPress={() =>
+                navigation.navigate('TrainingVideoPlayer', {
+                  videoId: assignment.training_video_id as string,
+                })
+              }
+              fullWidth
+            />
+          </View>
+        ) : null}
+
         {assignment.status === 'submitted' ? (
           <View style={styles.statusBanner}>
             <Clock size={18} color={colors.gold} />
