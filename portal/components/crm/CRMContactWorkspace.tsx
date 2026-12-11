@@ -6,6 +6,7 @@ import type { CRMContact } from "@/lib/crm/contacts-model";
 import { readJsonResponse } from "@/lib/crm/safe-json";
 import "./contact-workspace.css";
 import ContactWorkflowsPanel from "./ContactWorkflowsPanel";
+import { ContactAppointmentsPanel } from "./ContactAppointmentsPanel";
 import CRMCustomFields from "./CRMCustomFields";
 
 type Thread = { id: string; parent: string; athlete: string; stage: string; phone: string; preview?: string; created_at?: string | null };
@@ -375,6 +376,18 @@ export default function CRMContactWorkspace({ locationId, actorId = "staff", pre
       </form>
       <CRMCustomFields key={`custom-contact:${locationId}:${preview}:${workspace.contact.id}`} locationId={locationId} preview={preview} scope="contact" subjectId={workspace.contact.id} title="Custom fields" />
       </>}
+      {sections === "all" && (
+        <section className="cw-activity">
+          <ContactAppointmentsPanel
+            locationId={locationId}
+            preview={preview}
+            threadIds={workspace.threads.map(t => t.id)}
+            timezone={locationTimezone}
+            refreshToken={refreshToken}
+            onStatusChanged={() => { void load(); }}
+          />
+        </section>
+      )}
       {sections === "all" && showWorkflows && (
         <ContactWorkflowsPanel
           locationId={locationId}

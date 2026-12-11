@@ -46,6 +46,14 @@ def provider_worker():
                 response.read()
         except Exception:
             print('Bulk messaging dispatcher unavailable; queued recipients retained', flush=True)
+        try:
+            wf_req = Request(base + '/api/crm/workflows/advance',
+                data=json.dumps({'location_id': location, 'limit': 20}).encode(),
+                headers={'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key})
+            with urlopen(wf_req, timeout=25) as response:
+                response.read()
+        except Exception:
+            print('Workflow runner unavailable; due runs retained', flush=True)
         time.sleep(30)
 
 if '--provider' in sys.argv:

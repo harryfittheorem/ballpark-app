@@ -107,7 +107,10 @@ export async function explicitMessage(ctx:CRMContext,location:string,channel:Mes
   if(!text.trim() || text.length>(channel==='sms'?1600:4000) || channel==='email'&&(!subject.trim() || subject.length>200 || /[\r\n]/.test(subject)))
     throw new Error('Review message length and subject before sending');
   const fingerprint=createHash('sha256').update(JSON.stringify([location,channel,body.thread_id,body.thread_revision,text,subject])).digest('hex');
-  const args={key,thread_id:assertUUID(String(body.thread_id)),thread_revision:body.thread_revision,text,subject,fingerprint};
+  const args:Record<string,unknown>={key,thread_id:assertUUID(String(body.thread_id)),thread_revision:body.thread_revision,text,subject,fingerprint};
+  if(typeof body.workflow_id==='string' && body.workflow_id.trim())args.workflow_id=assertUUID(body.workflow_id.trim());
+  if(typeof body.workflow_run_id==='string' && body.workflow_run_id.trim())args.workflow_run_id=assertUUID(body.workflow_run_id.trim());
+  if(typeof body.bulk_batch_id==='string' && body.bulk_batch_id.trim())args.bulk_batch_id=assertUUID(body.bulk_batch_id.trim());
   const row=await messagingRPC(ctx,location,channel,'prepare',args) as Attempt;
   // An identical click may only observe its existing evidence, never resend it.
   if(row.status!=='queued')return {status:row.status};

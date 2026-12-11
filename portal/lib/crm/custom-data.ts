@@ -61,14 +61,17 @@ export function resolveCustom(text: string, definitions: CustomDefinition[], val
   subjects: Partial<Record<CustomScope, string>>): { text: string; errors: string[] } {
   const errors: string[] = [];
   const rendered = text.replace(/\{\{([^{}]+)\}\}/g, (token, ref: string) => {
-    const id = ref.startsWith("custom.") ? ref.slice(7) : "";
-    const def = definitions.find(d => d.id === id);
-    const fail = (reason: string) => { errors.push(`${def?.label || ref}: ${reason}`); return token; };
+    const trimmedRef = ref.trim();
+    const customRef = trimmedRef.startsWith("custom.") ? trimmedRef.slice(7) : "";
+    const def = customRef
+      ? definitions.find(d => d.id === customRef || d.key === customRef)
+      : undefined;
+    const fail = (reason: string) => { errors.push(`${def?.label || trimmedRef}: ${reason}`); return token; };
     if (!def) return fail("missing reference");
     if (def.archived) return fail("archived reference");
     const subject = subjects[def.scope];
     if (!subject) return fail(`choose a ${def.scope} context`);
-    const row = values.find(v => v.definition_id === id && v.subject_id === subject);
+    const row = values.find(v => v.definition_id === def.id && v.subject_id === subject);
     if (!row) return fail("required value is unset");
     try { validateCustomValue(def, row.value); } catch { return fail("invalid value or archived option"); }
     if (row.value === "" || Array.isArray(row.value) && !row.value.length) return fail("required value is empty");

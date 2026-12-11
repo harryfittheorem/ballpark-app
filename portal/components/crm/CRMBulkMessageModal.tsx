@@ -10,6 +10,7 @@ import {
   Mail,
   MessageSquare,
   Send,
+  Workflow,
   Zap,
 } from "lucide-react";
 import CRMExperienceDialog from "./CRMExperienceDialog";
@@ -72,8 +73,19 @@ function defaultDateInTimezone(timeZone: string): { date: string; time: string }
 
 function defaultActionName(channel: BulkChannel): string {
   const label = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" }).format(new Date());
+  if (channel === "workflow_enroll") return `Workflow Drip · ${label}`;
   return `Bulk ${channel === "sms" ? "SMS" : "Email"} · ${label}`;
 }
+
+const BULK_WEEKDAYS: Array<{ day: number; short: string; label: string }> = [
+  { day: 0, short: "Sun", label: "Sunday" },
+  { day: 1, short: "Mon", label: "Monday" },
+  { day: 2, short: "Tue", label: "Tuesday" },
+  { day: 3, short: "Wed", label: "Wednesday" },
+  { day: 4, short: "Thu", label: "Thursday" },
+  { day: 5, short: "Fri", label: "Friday" },
+  { day: 6, short: "Sat", label: "Saturday" },
+];
 
 export default function CRMBulkMessageModal({
   locationId,
@@ -114,8 +126,12 @@ export default function CRMBulkMessageModal({
   const [scheduleTime, setScheduleTime] = useState(initialSchedule.time);
   const [dripBatchSize, setDripBatchSize] = useState(25);
   const [dripIntervalValue, setDripIntervalValue] = useState(15);
-  const [dripIntervalUnit, setDripIntervalUnit] = useState<"minutes" | "hours">("minutes");
+  const [dripIntervalUnit, setDripIntervalUnit] = useState<"minutes" | "hours" | "days">("minutes");
   const [dripStartLater, setDripStartLater] = useState(false);
+  const [allowedDays, setAllowedDays] = useState<number[]>([1, 2, 3, 4, 5]);
+  const [publishedWorkflows, setPublishedWorkflows] = useState<Array<{ id: string; name: string; version: number }>>([]);
+  const [targetWorkflowId, setTargetWorkflowId] = useState("");
+  const [loadingWorkflows, setLoadingWorkflows] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
 
   const actionKeyRef = useRef(crypto.randomUUID());
@@ -170,6 +186,30 @@ export default function CRMBulkMessageModal({
   useEffect(() => {
     void loadPreview(channel);
   }, [channel, loadPreview]);
+
+  useEffect(() => {
+    if (channel !== "workflow_enroll") return;
+    let active = true;
+    setLoadingWorkflows(true);
+    const suiteUrl = `/api/crm/suite?location_id=${encodeURIComponent(locationId)}${preview ? "&preview=1" : ""}`;
+    fetch(suiteUrl, { credentials: "include", cache: "no-store", headers: { Accept: "application/json" } })
+      .then(res => readJsonResponse<{ suite?: { workflows?: Array<{ id: string; name: string; status: string; version: number }> } }>(res, "Could not load published workflows"))
+      .then(parsed => {
+        if (!active) return;
+        const list = (parsed.ok ? parsed.data.suite?.workflows || [] : [])
+          .filter(w => w.status === "published")
+          .map(w => ({ id: w.id, name: w.name, version: w.version }));
+        setPublishedWorkflows(list);
+        setTargetWorkflowId(prev => (list.some(w => w.id === prev) ? prev : (list[0]?.id || "")));
+      })
+      .catch(() => {
+        if (active) setPublishedWorkflows([]);
+      })
+      .finally(() => {
+        if (active) setLoadingWorkflows(false);
+      });
+    return () => { active = false; };
+  }, [channel, locationId, preview]);
 
   const smsInfo = useMemo(() => calculateSmsSegments(body), [body]);
   const maxBodyLength = channel === "sms" ? BULK_SMS_MAX_LENGTH : BULK_EMAIL_MAX_LENGTH;
@@ -246,10 +286,12 @@ export default function CRMBulkMessageModal({
     eligibleCount > 0 &&
     !channelBlocked &&
     Boolean(actionName.trim()) &&
-    Boolean(body.trim()) &&
-    body.length <= maxBodyLength &&
-    (channel === "sms" || (Boolean(subject.trim()) && subject.length <= BULK_SUBJECT_MAX_LENGTH)) &&
-    (!liveRendered || liveRendered.errors.length === 0) &&
+    (channel === "workflow_enroll"
+      ? Boolean(targetWorkflowId) && (deliveryMode !== "drip" || allowedDays.length > 0)
+      : Boolean(body.trim()) &&
+        body.length <= maxBodyLength &&
+        (channel === "sms" || (Boolean(subject.trim()) && subject.length <= BULK_SUBJECT_MAX_LENGTH)) &&
+        (!liveRendered || liveRendered.errors.length === 0)) &&
     confirmed;
 
   async function handleSubmit(e: React.FormEvent) {
@@ -264,9 +306,11 @@ export default function CRMBulkMessageModal({
       }
       const dripIntervalMinutes =
         deliveryMode === "drip"
-          ? dripIntervalUnit === "hours"
-            ? dripIntervalValue * 60
-            : dripIntervalValue
+          ? dripIntervalUnit === "days"
+            ? dripIntervalValue * 1440
+            : dripIntervalUnit === "hours"
+              ? dripIntervalValue * 60
+              : dripIntervalValue
           : undefined;
 
       const response = await fetch(endpoint, {
@@ -280,7 +324,9 @@ export default function CRMBulkMessageModal({
           channel,
           name: actionName.trim(),
           subject_template: channel === "email" ? subject.trim() : undefined,
-          body_template: body.trim(),
+          body_template: channel === "workflow_enroll" ? undefined : body.trim(),
+          target_workflow_id: channel === "workflow_enroll" ? targetWorkflowId : undefined,
+          allowed_days: deliveryMode === "drip" && allowedDays.length > 0 ? allowedDays : undefined,
           delivery_mode: deliveryMode,
           scheduled_at: scheduledAtIso,
           drip_batch_size: deliveryMode === "drip" ? dripBatchSize : undefined,
@@ -307,15 +353,19 @@ export default function CRMBulkMessageModal({
   }
 
   return (
-    <CRMExperienceDialog label={`Bulk ${channel === "sms" ? "SMS" : "Email"} composer`} busy={submitting} onClose={onClose}>
+    <CRMExperienceDialog
+      label={channel === "workflow_enroll" ? "Bulk workflow enrollment" : `Bulk ${channel === "sms" ? "SMS" : "Email"} composer`}
+      busy={submitting}
+      onClose={onClose}
+    >
       <form className="bm-modal" onSubmit={handleSubmit}>
         <div className="bm-head">
           <div>
-            <div className="ghc-eyebrow">BULK MESSAGING · {locationName}</div>
-            <h2>Send Bulk {channel === "sms" ? "SMS" : "Email"}</h2>
+            <div className="ghc-eyebrow">BULK ACTIONS · {locationName}</div>
+            <h2>{channel === "workflow_enroll" ? "Enroll in Workflow" : `Send Bulk ${channel === "sms" ? "SMS" : "Email"}`}</h2>
             <p>{selectionSummary} · DND (STOP) and missing destinations are auto-skipped.</p>
           </div>
-          <div className="bm-channel-tabs" role="group" aria-label="Bulk message channel">
+          <div className="bm-channel-tabs" role="group" aria-label="Bulk action mode">
             <button
               type="button"
               className={`ghc-btn ${channel === "sms" ? "selected" : ""}`}
@@ -346,6 +396,26 @@ export default function CRMBulkMessageModal({
               <Mail size={14} />
               Email
             </button>
+            <button
+              type="button"
+              className={`ghc-btn ${channel === "workflow_enroll" ? "selected" : ""}`}
+              aria-pressed={channel === "workflow_enroll"}
+              disabled={submitting}
+              onClick={() => {
+                setChannel("workflow_enroll");
+                setActionName(defaultActionName("workflow_enroll"));
+                setDeliveryMode("drip");
+                setDeliveryTouched(true);
+                setDripBatchSize(100);
+                setDripIntervalValue(1);
+                setDripIntervalUnit("days");
+                setConfirmed(false);
+                actionKeyRef.current = crypto.randomUUID();
+              }}
+            >
+              <Workflow size={14} />
+              Enroll in Workflow
+            </button>
           </div>
         </div>
 
@@ -375,7 +445,7 @@ export default function CRMBulkMessageModal({
                   <strong>{previewData.counts.skipped_dnd}</strong>
                 </div>
                 <div className="bm-stat-card warn">
-                  <span>Missing {channel === "sms" ? "phone" : "email"}</span>
+                  <span>Missing {channel === "sms" ? "phone" : channel === "email" ? "email" : "contact info"}</span>
                   <strong>{previewData.counts.skipped_missing_endpoint}</strong>
                 </div>
               </div>
@@ -414,7 +484,7 @@ export default function CRMBulkMessageModal({
                 <span>
                   Channel:{" "}
                   <strong>
-                    {channel === "sms" ? "Twilio SMS" : "Gmail"}{" "}
+                    {channel === "sms" ? "Twilio SMS" : channel === "email" ? "Gmail" : "Workflow Drip"}{" "}
                     {previewData.channel_status.sender ? `(${previewData.channel_status.sender})` : ""}
                   </strong>
                 </span>
@@ -464,132 +534,161 @@ export default function CRMBulkMessageModal({
           />
         </label>
 
-        {channel === "email" && (
+        {channel === "workflow_enroll" ? (
           <label className="ghc-field">
-            Email subject
-            <input
-              ref={subjectRef}
-              type="text"
-              required
-              maxLength={BULK_SUBJECT_MAX_LENGTH}
-              value={subject}
-              onFocus={() => {
-                activeFieldRef.current = "subject";
-              }}
-              onChange={e => setSubject(e.target.value)}
-              placeholder="Write a clear subject line…"
-            />
-          </label>
-        )}
-
-        <div className="ghc-field">
-          <span>Insert merge field</span>
-          <div className="bm-merge-bar">
-            {BUILTIN_MERGE_FIELDS.map(field => (
-              <button
-                key={field.token}
-                type="button"
-                className="bm-merge-chip"
-                onClick={() => insertMergeToken(field.token)}
-              >
-                + {field.label}
-              </button>
-            ))}
-            {(previewData?.custom_definitions.length ?? 0) > 0 && (
-              <>
-                <select
-                  aria-label="Choose custom merge field"
-                  value={selectedCustomField}
-                  onChange={e => setSelectedCustomField(e.target.value)}
-                  style={{ width: "auto", minWidth: 160 }}
-                >
-                  <option value="">Custom field…</option>
-                  {previewData?.custom_definitions.map(def => (
-                    <option key={def.id} value={def.id}>
-                      {def.label} · {def.scope}
-                    </option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  className="ghc-btn"
-                  disabled={!selectedCustomField}
-                  onClick={() => {
-                    if (selectedCustomField) {
-                      insertMergeToken(`{{custom.${selectedCustomField}}}`);
-                    }
-                  }}
-                >
-                  Insert
-                </button>
-              </>
-            )}
-          </div>
-        </div>
-
-        <label className="ghc-field">
-          Message ({channel === "sms" ? "Plain-text SMS" : "Plain-text Email"})
-          <textarea
-            ref={bodyRef}
-            required
-            rows={5}
-            maxLength={maxBodyLength}
-            value={body}
-            onFocus={() => {
-              activeFieldRef.current = "body";
-            }}
-            onChange={e => setBody(e.target.value)}
-            placeholder={
-              channel === "sms"
-                ? "Hi {{contact.first_name}}, quick update from {{location.name}}…"
-                : "Hi {{contact.first_name}},\n\nSharing an update from {{location.name}}…"
-            }
-          />
-          <div className="bm-counter-row">
-            {channel === "sms" ? (
-              <span>
-                {smsInfo.characters} / {BULK_SMS_MAX_LENGTH} chars · {smsInfo.segments} segment
-                {smsInfo.segments === 1 ? "" : "s"} ({smsInfo.encoding})
-              </span>
-            ) : (
-              <span>
-                {body.length} / {BULK_EMAIL_MAX_LENGTH} chars
-              </span>
-            )}
-            <span>Plain text · replies return to Conversations</span>
-          </div>
-        </label>
-
-        {activePreviewContact && (body.trim() || subject.trim()) && (
-          <div className="bm-preview-box" aria-label="Live message preview">
-            <div className="bm-preview-head">
-              <strong>Live preview</strong>
+            Target Published Workflow
+            {loadingWorkflows ? (
+              <p style={{ margin: "4px 0 0", fontSize: 12 }}>Loading published workflows…</p>
+            ) : publishedWorkflows.length > 0 ? (
               <select
-                aria-label="Preview contact"
-                value={activePreviewContact.id}
-                onChange={e => setPreviewContactId(e.target.value)}
+                aria-label="Target Published Workflow"
+                required
+                value={targetWorkflowId}
+                onChange={e => setTargetWorkflowId(e.target.value)}
               >
-                {previewData?.sample_contacts.map(c => (
-                  <option key={c.id} value={c.id}>
-                    {c.name} ({channel === "sms" ? c.phone : c.email})
+                {publishedWorkflows.map(w => (
+                  <option key={w.id} value={w.id}>
+                    {w.name} (v{w.version})
                   </option>
                 ))}
               </select>
-            </div>
-            {liveRendered && liveRendered.errors.length > 0 && (
+            ) : (
               <div className="bm-alert" role="alert">
                 <AlertTriangle size={14} />
-                <span>Unresolved merge fields: {liveRendered.errors.join("; ")}</span>
+                <span>No published workflows found in this location. Publish a workflow first before launching a workflow drip.</span>
               </div>
             )}
-            {channel === "email" && liveRendered?.subject && (
-              <div>
-                <small>Subject: </small>
-                <strong>{liveRendered.subject}</strong>
+          </label>
+        ) : (
+          <>
+            {channel === "email" && (
+              <label className="ghc-field">
+                Email subject
+                <input
+                  ref={subjectRef}
+                  type="text"
+                  required
+                  maxLength={BULK_SUBJECT_MAX_LENGTH}
+                  value={subject}
+                  onFocus={() => {
+                    activeFieldRef.current = "subject";
+                  }}
+                  onChange={e => setSubject(e.target.value)}
+                  placeholder="Write a clear subject line…"
+                />
+              </label>
+            )}
+
+            <div className="ghc-field">
+              <span>Insert merge field</span>
+              <div className="bm-merge-bar">
+                {BUILTIN_MERGE_FIELDS.map(field => (
+                  <button
+                    key={field.token}
+                    type="button"
+                    className="bm-merge-chip"
+                    onClick={() => insertMergeToken(field.token)}
+                  >
+                    + {field.label}
+                  </button>
+                ))}
+                {(previewData?.custom_definitions.length ?? 0) > 0 && (
+                  <>
+                    <select
+                      aria-label="Choose custom merge field"
+                      value={selectedCustomField}
+                      onChange={e => setSelectedCustomField(e.target.value)}
+                      style={{ width: "auto", minWidth: 160 }}
+                    >
+                      <option value="">Custom field…</option>
+                      {previewData?.custom_definitions.map(def => (
+                        <option key={def.id} value={def.id}>
+                          {def.label} · {def.scope}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      className="ghc-btn"
+                      disabled={!selectedCustomField}
+                      onClick={() => {
+                        if (selectedCustomField) {
+                          insertMergeToken(`{{custom.${selectedCustomField}}}`);
+                        }
+                      }}
+                    >
+                      Insert
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+
+            <label className="ghc-field">
+              Message ({channel === "sms" ? "Plain-text SMS" : "Plain-text Email"})
+              <textarea
+                ref={bodyRef}
+                required
+                rows={5}
+                maxLength={maxBodyLength}
+                value={body}
+                onFocus={() => {
+                  activeFieldRef.current = "body";
+                }}
+                onChange={e => setBody(e.target.value)}
+                placeholder={
+                  channel === "sms"
+                    ? "Hi {{contact.first_name}}, quick update from {{location.name}}…"
+                    : "Hi {{contact.first_name}},\n\nSharing an update from {{location.name}}…"
+                }
+              />
+              <div className="bm-counter-row">
+                {channel === "sms" ? (
+                  <span>
+                    {smsInfo.characters} / {BULK_SMS_MAX_LENGTH} chars · {smsInfo.segments} segment
+                    {smsInfo.segments === 1 ? "" : "s"} ({smsInfo.encoding})
+                  </span>
+                ) : (
+                  <span>
+                    {body.length} / {BULK_EMAIL_MAX_LENGTH} chars
+                  </span>
+                )}
+                <span>Plain text · replies return to Conversations</span>
+              </div>
+            </label>
+
+            {activePreviewContact && (body.trim() || subject.trim()) && (
+              <div className="bm-preview-box" aria-label="Live message preview">
+                <div className="bm-preview-head">
+                  <strong>Live preview</strong>
+                  <select
+                    aria-label="Preview contact"
+                    value={activePreviewContact.id}
+                    onChange={e => setPreviewContactId(e.target.value)}
+                  >
+                    {previewData?.sample_contacts.map(c => (
+                      <option key={c.id} value={c.id}>
+                        {c.name} ({channel === "sms" ? c.phone : c.email})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                {liveRendered && liveRendered.errors.length > 0 && (
+                  <div className="bm-alert" role="alert">
+                    <AlertTriangle size={14} />
+                    <span>Unresolved merge fields: {liveRendered.errors.join("; ")}</span>
+                  </div>
+                )}
+                {channel === "email" && liveRendered?.subject && (
+                  <div>
+                    <small>Subject: </small>
+                    <strong>{liveRendered.subject}</strong>
+                  </div>
+                )}
+                <div className="bm-preview-bubble">{liveRendered?.body || "(empty message)"}</div>
               </div>
             )}
-            <div className="bm-preview-bubble">{liveRendered?.body || "(empty message)"}</div>
-          </div>
+          </>
         )}
 
         <div className="ghc-field">
@@ -681,7 +780,7 @@ export default function CRMBulkMessageModal({
               <input
                 type="number"
                 min={1}
-                max={dripIntervalUnit === "hours" ? 168 : 10080}
+                max={dripIntervalUnit === "days" ? 7 : dripIntervalUnit === "hours" ? 168 : 10080}
                 value={dripIntervalValue}
                 onChange={e => setDripIntervalValue(Math.max(1, Number(e.target.value) || 1))}
               />
@@ -691,12 +790,37 @@ export default function CRMBulkMessageModal({
               <select
                 aria-label="Drip interval unit"
                 value={dripIntervalUnit}
-                onChange={e => setDripIntervalUnit(e.target.value as "minutes" | "hours")}
+                onChange={e => setDripIntervalUnit(e.target.value as "minutes" | "hours" | "days")}
               >
                 <option value="minutes">Minutes</option>
                 <option value="hours">Hours</option>
+                <option value="days">Days</option>
               </select>
             </label>
+            <div className="ghc-field" style={{ gridColumn: "1 / -1" }}>
+              <span>Allowed days ({effectiveTz})</span>
+              <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 4 }}>
+                {BULK_WEEKDAYS.map(({ day, short, label }) => {
+                  const active = allowedDays.includes(day);
+                  return (
+                    <label key={day} style={{ display: "inline-flex", alignItems: "center", gap: 4, cursor: "pointer", fontSize: 12.5 }}>
+                      <input
+                        type="checkbox"
+                        aria-label={`Allow ${label}`}
+                        checked={active}
+                        style={{ width: "auto" }}
+                        onChange={() => {
+                          setAllowedDays(prev =>
+                            active ? prev.filter(d => d !== day) : [...prev, day].sort((a, b) => a - b),
+                          );
+                        }}
+                      />
+                      <span>{short}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
             <label className="ghc-field">
               Start time
               <select
@@ -741,7 +865,8 @@ export default function CRMBulkMessageModal({
             onChange={e => setConfirmed(e.target.checked)}
           />
           <span>
-            Confirm queueing this bulk {channel === "sms" ? "SMS" : "Email"} to{" "}
+            Confirm queueing this{" "}
+            {channel === "workflow_enroll" ? "workflow enrollment drip" : `bulk ${channel === "sms" ? "SMS" : "Email"}`} to{" "}
             <strong>{eligibleCount}</strong> eligible contact{eligibleCount === 1 ? "" : "s"}.
           </span>
         </label>
@@ -754,11 +879,13 @@ export default function CRMBulkMessageModal({
             <Send size={14} />
             {submitting
               ? "Queueing…"
-              : deliveryMode === "scheduled"
-                ? `Schedule ${channel.toUpperCase()} (${eligibleCount})`
-                : deliveryMode === "drip"
-                  ? `Start Drip ${channel.toUpperCase()} (${eligibleCount})`
-                  : `Send ${channel.toUpperCase()} (${eligibleCount})`}
+              : channel === "workflow_enroll"
+                ? `Enroll in Workflow (${eligibleCount})`
+                : deliveryMode === "scheduled"
+                  ? `Schedule ${channel.toUpperCase()} (${eligibleCount})`
+                  : deliveryMode === "drip"
+                    ? `Start Drip ${channel.toUpperCase()} (${eligibleCount})`
+                    : `Send ${channel.toUpperCase()} (${eligibleCount})`}
           </button>
         </div>
       </form>

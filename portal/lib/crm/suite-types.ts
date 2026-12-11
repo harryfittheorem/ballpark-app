@@ -11,15 +11,51 @@ export type SuiteOpportunity = {
   appointment_outcome: string; enrollment_id: string | null; reconciliation: string;
 };
 export type WorkflowStep = {
-  id: string; type: 'wait' | 'branch' | 'reply_or_timeout' | 'task' | 'tag' | 'draft' | 'sms' | 'exit';
-  text?: string; minutes?: number; field?: 'stage' | 'consent' | 'verified' | 'hold';
-  equals?: string; yes?: string; no?: string; unknown?: string; tag_id?: string;
+  id: string;
+  type: 'wait' | 'branch' | 'reply_or_timeout' | 'task' | 'tag' | 'remove_tag' | 'draft' | 'sms' | 'email' | 'find_opportunity' | 'exit';
+  label?: string;
+  text?: string;
+  subject?: string;
+  minutes?: number;
+  field?: 'stage' | 'consent' | 'verified' | 'hold' | 'contact_tag' | 'opportunity_found' | 'opportunity_status';
+  operator?: 'includes_any' | 'excludes_all';
+  tags?: string[];
+  equals?: string;
+  yes?: string;
+  no?: string;
+  unknown?: string;
+  tag_id?: string;
+  status?: string;
+  pipeline_id?: string;
+  stage_id?: string;
+};
+export type WorkflowTrigger = {
+  id: string;
+  type: 'lead_created' | 'stage_changed' | 'tag_changed' | 'booking' | 'attendance' | 'enrollment' | 'customer_replied';
+  filters?: {
+    source?: string;
+    program?: string;
+    stage?: string;
+    tag?: string;
+    replied_to_workflow_id?: string;
+    contains_phrases?: string[];
+    contact_has_tags?: string[];
+  };
+};
+export type WorkflowTimeWindow = {
+  enabled: boolean;
+  start_time: string;
+  end_time: string;
+  days: number[];
 };
 export type SuiteWorkflow = {
   id: string; name: string; trigger: string; version: number; status: string;
+  triggers?: WorkflowTrigger[];
   steps: WorkflowStep[]; published_steps: WorkflowStep[];
   pause_new: boolean; pause_outbound: boolean; reentry: string;filters?:{source?:string;program?:string;stage?:string;tag?:string};
   authority?: "draft" | "delegated"; approved_sms?: boolean; intent?: string;
+  time_window?: WorkflowTimeWindow | null;
+  stop_on_response?: boolean;
 };
 export type SuiteReport = {
   key: string; label: string; value: number | null; denominator: number | null;

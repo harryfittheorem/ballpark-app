@@ -5,12 +5,50 @@ import { assertUUID, literal, localSQL } from './local';
 export async function suiteRPC(ctx: CRMContext, location: string, command?: SuiteCommand, filter: Record<string, string> = {}) {
   const rpc = command ? 'crm_suite_execute' : 'crm_suite_snapshot';
   if (ctx.preview) {
-    return await localSQL(`SELECT ${rpc}('${assertUUID(location)}',${literal(command || filter)});`, ctx) as SuiteSnapshot;
+    const snap = await localSQL(`SELECT ${rpc}('${assertUUID(location)}',${literal(command || filter)});`, ctx) as SuiteSnapshot;
+    if (command?.kind === 'workflow_save' && ('time_window' in command || 'stop_on_response' in command || 'triggers' in command)) {
+      const targetId = typeof command.id === 'string' && command.id
+        ? command.id
+        : snap.workflows.find(w => w.name === command.name)?.id;
+      if (targetId) {
+        try {
+          await localSQL(
+            `SELECT crm_workflow_save_settings('${assertUUID(location)}','${assertUUID(targetId)}',${literal(command.time_window ?? null)},${Boolean(command.stop_on_response)},${literal(command.triggers ?? null)});`,
+            ctx,
+          );
+          return await localSQL(`SELECT crm_suite_snapshot('${assertUUID(location)}',${literal(filter)});`, ctx) as SuiteSnapshot;
+        } catch {
+          // Migration not applied in local preview; return base snapshot.
+        }
+      }
+    }
+    return snap;
   }
   if (!ctx.client) throw new Error('Authenticated staff client required');
   const { data, error } = await ctx.client.rpc(rpc, { p_location: location, [command ? 'p_command' : 'p_filter']: command || filter });
   if (error) throw new Error(error.code === 'PGRST202' ? 'CRM expansion migration is not applied to this target. Use the isolated staging release.' : error.message);
-  return data as SuiteSnapshot;
+  let snap = data as SuiteSnapshot;
+  if (command?.kind === 'workflow_save' && ('time_window' in command || 'stop_on_response' in command || 'triggers' in command)) {
+    const targetId = typeof command.id === 'string' && command.id
+      ? command.id
+      : snap.workflows.find(w => w.name === command.name)?.id;
+    if (targetId) {
+      const settingsRes = await ctx.client.rpc('crm_workflow_save_settings', {
+        p_location: location,
+        p_workflow_id: targetId,
+        p_time_window: command.time_window ?? null,
+        p_stop_on_response: Boolean(command.stop_on_response),
+        ...(Array.isArray(command.triggers) ? { p_triggers: command.triggers } : {}),
+      });
+      if (!settingsRes.error) {
+        const refreshed = await ctx.client.rpc('crm_suite_snapshot', { p_location: location, p_filter: filter });
+        if (!refreshed.error && refreshed.data) snap = refreshed.data as SuiteSnapshot;
+      } else if (settingsRes.error.code !== 'PGRST202') {
+        throw new Error(settingsRes.error.message);
+      }
+    }
+  }
+  return snap;
 }
 export function suiteHandlers(resolve: (request: Request) => Promise<CRMContext>) {
   async function handle(request: Request, write: boolean) {

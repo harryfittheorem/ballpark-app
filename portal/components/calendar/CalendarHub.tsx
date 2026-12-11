@@ -24,7 +24,7 @@ import '@/components/crm/experience.css';
 const VIEWS = [
   { id: 'calendar', label: 'Calendar' },
   { id: 'upcoming', label: 'Upcoming' },
-  { id: 'calendars', label: 'Calendars' },
+  { id: 'calendars', label: 'Calendar Settings' },
 ] as const;
 const LISTS: UpcomingList[] = ['today', 'next7', 'needs-outcome', 'cancelled'];
 const MEMORY = 'ballpark.calendarHub';

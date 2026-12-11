@@ -105,6 +105,12 @@ export default function CRMNormalConversation({locationId,threadId,channel,onCha
   const timelineEntries=mergeMessagesAndMilestones(messages,milestones,showActivity);
   const fmtTime=(v:string)=>{const d=new Date(v);return Number.isNaN(d.getTime())?"":new Intl.DateTimeFormat(undefined,{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}).format(d);};
   const fmtStatus=(m:ConversationMessage)=>m.status==="delivered"?"Delivered":m.status==="accepted"?"Sent · awaiting delivery":m.status==="queued"&&m.historical?"Queued previously":m.status==="unconfirmed"?"Status unavailable":m.status;
+  const fmtAttribution=(m:ConversationMessage)=>{
+    if(m.direction!=="outbound")return "";
+    if(m.workflow_id)return ` · Workflow: ${m.workflow_name||m.workflow_id.slice(0,8)}`;
+    if(m.bulk_batch_id)return ` · Bulk: ${m.bulk_batch_name||m.bulk_batch_id.slice(0,8)}`;
+    return "";
+  };
   return <div className="cx-email-thread">
     <div className="cx-timeline" aria-label={`${channel==="email"?"Email":"Text"} messages`}>
       {timelineEntries.map(entry=>entry.kind==="milestone"
@@ -114,7 +120,7 @@ export default function CRMNormalConversation({locationId,threadId,channel,onCha
           {channel==="email"&&entry.item.subject&&<strong className="cx-msg-subject">{entry.item.subject}</strong>}
           <p>{entry.item.body}</p>
         </div>
-        <small className="cx-msg-meta">{entry.item.direction==="outbound"?"You":"Contact"} · {fmtStatus(entry.item)} · {fmtTime(entry.item.created_at)}</small>
+        <small className="cx-msg-meta">{entry.item.direction==="outbound"?"You":"Contact"} · {fmtStatus(entry.item)} · {fmtTime(entry.item.created_at)}{fmtAttribution(entry.item)}</small>
         {!entry.item.historical&&["unknown","attempting"].includes(entry.item.status)&&<button type="button" className="cx-btn" disabled={busy} onClick={()=>void act("reconcile",{key:entry.item.id})}>Recheck status</button>}
       </article>)}
       {!timelineEntries.length&&<div className="cx-empty-chat"><p>No {channel==="email"?"emails":"texts"} yet. Write your first message below.</p></div>}

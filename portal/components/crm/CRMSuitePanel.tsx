@@ -109,6 +109,7 @@ export default function CRMSuitePanel({ view, locationId, actorId, grantedLocati
   const [drillReport, setDrillReport] = useState<SuiteReport | null>(null);
   const [stagePreview, setStagePreview] = useState<StagePreview | null>(null);
   const pendingCommand = useRef<{ signature: string; key: string } | null>(null);
+  const lastSavedWorkflowId = useRef<string>("");
   const firstLoad = useRef(true);
   const pendingScope = useRef(scope);
 
@@ -251,11 +252,21 @@ export default function CRMSuitePanel({ view, locationId, actorId, grantedLocati
       }
       if (kind === "workflow_save" && !fields.id) {
         const priorIds = new Set(snapshot?.workflows.map(workflow => workflow.id));
-        const created = payload.suite.workflows.find(workflow => !priorIds.has(workflow.id) && workflow.name === fields.name);
+        const created = payload.suite.workflows.find(workflow => !priorIds.has(workflow.id) && workflow.name === fields.name)
+          || payload.suite.workflows.find(workflow => !priorIds.has(workflow.id))
+          || payload.suite.workflows.find(workflow => workflow.name === fields.name);
         if (created) {
+          lastSavedWorkflowId.current = created.id;
           setSelectedWorkflowId(created.id);
-          setDrafts(current => Object.fromEntries(Object.entries(current).filter(([key]) => !key.startsWith("workflow:__new__:"))));
+          setDrafts(current => Object.fromEntries(
+            Object.entries(current).filter(([key]) => !key.startsWith("workflow:__new__:") && !key.startsWith(`workflow:${created.id}:`)),
+          ));
         }
+      } else if ((kind === "workflow_save" || kind === "workflow_publish") && typeof fields.id === "string") {
+        lastSavedWorkflowId.current = fields.id;
+        setDrafts(current => Object.fromEntries(
+          Object.entries(current).filter(([key]) => !key.startsWith(`workflow:${fields.id}:`)),
+        ));
       }
       setNotice(kind === "workflow_simulate" ? "Simulation completed. No actions were executed." : "Saved successfully.");
       onRefresh();
@@ -680,26 +691,53 @@ export default function CRMSuitePanel({ view, locationId, actorId, grantedLocati
     {notice && <p className="cg-notice" role="status">{notice}</p>}
     {onOpenLocationWorkflow ? <CRMWorkflowExperience snapshot={snapshot} state={state} workflow={activeWorkflow}
       steps={editorSteps} selectedId={selectedWorkflowId} busy={busy || loading} readOnly={readOnly}
+      locationId={locationId} preview={preview}
       value={workflowVal} setValue={setWorkflowVal} onOpenLocationWorkflow={onOpenLocationWorkflow}
       onCreateTag={readOnly ? undefined : createWorkflowTag}
       feedback={<>{fmtError}{notice && <p className="cg-notice" role="status">{notice}</p>}</>}
       onSelect={id => {
         setSelectedWorkflowId(id);
+        if (id === "__new__" && !val("workflow:__new__:name", "").trim()) {
+          setVal("workflow:__new__:name", "Untitled workflow");
+        }
       }}
       onSteps={steps => setWorkflowVal("steps", safeJson(steps))}
-      onSave={() => {
+      onSave={(stepsOverride) => {
         const existing = records.find(record => record.id === activeWorkflow?.id);
         const savedAuthority = activeWorkflow?.authority ?? (typeof existing?.data.authority === "string" ? existing.data.authority : "draft");
+        const rawWindow = workflowVal("time_window", "");
+        let timeWindow: unknown = activeWorkflow?.time_window ?? (existing?.data.time_window ?? null);
+        if (rawWindow) {
+          try { timeWindow = JSON.parse(rawWindow); } catch { /* keep fallback */ }
+        }
+        const rawStop = workflowVal("stop_on_response", "");
+        const stopOnResponse = rawStop
+          ? rawStop === "true"
+          : Boolean(activeWorkflow?.stop_on_response ?? existing?.data.stop_on_response ?? false);
+        const rawTriggers = workflowVal("triggers", "");
+        let parsedTriggers: unknown = activeWorkflow?.triggers ?? (Array.isArray(existing?.data.triggers) ? existing?.data.triggers : undefined);
+        if (rawTriggers) {
+          try { parsedTriggers = JSON.parse(rawTriggers); } catch { /* keep fallback */ }
+        }
         return send("workflow_save", {
           ...(activeWorkflow ? { id: activeWorkflow.id } : {}),
-          name: workflowVal("name", activeWorkflow?.name ?? ""), trigger: workflowVal("trigger", activeWorkflow?.trigger ?? "lead_created"),
-          steps: editorSteps, reentry: workflowVal("reentry", activeWorkflow?.reentry ?? "never"),
+          name: workflowVal("name", activeWorkflow?.name ?? "Untitled workflow"), trigger: workflowVal("trigger", activeWorkflow?.trigger ?? "lead_created"),
+          steps: stepsOverride ?? editorSteps, reentry: workflowVal("reentry", activeWorkflow?.reentry ?? "never"),
           filters: Object.fromEntries((["source", "program", "stage", "tag"] as const).map(key => [key, workflowVal(`filter_${key}`, activeFilters[key] ?? "")]).filter(([, value]) => value)),
           authority: savedAuthority, approved_sms: activeWorkflow?.approved_sms ?? existing?.data.approved_sms === true,
           intent: activeWorkflow?.intent ?? (typeof existing?.data.intent === "string" ? existing.data.intent : "campaign"),
+          time_window: timeWindow,
+          stop_on_response: stopOnResponse,
+          ...(Array.isArray(parsedTriggers) ? { triggers: parsedTriggers } : {}),
         });
       }}
+      onPublish={async () => {
+        const targetId = activeWorkflow?.id || lastSavedWorkflowId.current;
+        return targetId ? send("workflow_publish", { id: targetId }) : false;
+      }}
+      onTogglePause={(pauseNew, pauseOutbound) => activeWorkflow ? send("workflow_pause", { id: activeWorkflow.id, pause_new: pauseNew, pause_outbound: pauseOutbound }) : Promise.resolve(false)}
       onTest={threadId => activeWorkflow ? send("workflow_simulate", { id: activeWorkflow.id, thread_id: threadId }) : Promise.resolve(false)}
+      onEnroll={threadId => activeWorkflow ? send("workflow_enroll", { id: activeWorkflow.id, thread_id: threadId }) : Promise.resolve(false)}
     /> : <p role="alert">The location workflow navigation is unavailable.</p>}
     <p className="cg-notice">Stage changes save to this location.</p>
   </section>;
