@@ -1,111 +1,88 @@
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { colors, fontFamilies, fontSizes, spacing } from '@/theme';
+import {
+  colors,
+  fontFamilies,
+  fontSizes,
+  radius,
+  spacing,
+  tracking,
+} from '@/theme';
 
-import { useSessionTypes } from '../hooks/useSessionTypes';
-import SessionTypeCard from './SessionTypeCard';
+import type { BookingMode } from '../utils/bookingDisplay';
 
 type Props = {
-  selectedSessionTypeId: string | null;
-  onSelect: (id: string) => void;
-  categoryFilter?: 'all' | 'private' | 'group' | 'cage';
-  /**
-   * When provided, replaces the dollar-price display on every non-free
-   * session type card. Pass "1 credit" for OTC/EFT limited members,
-   * "Included" for EFT unlimited members, or null for non-members.
-   */
-  memberCreditLabel?: string | null;
+  selectedMode: BookingMode;
+  onSelectMode: (mode: BookingMode) => void;
 };
 
+const OPTIONS: Array<{ mode: BookingMode; label: string }> = [
+  { mode: 'lesson', label: 'Hitting Lesson' },
+  { mode: 'cage', label: 'Cage Rental' },
+];
+
 export default function SessionTypeSection({
-  selectedSessionTypeId,
-  onSelect,
-  categoryFilter = 'all',
-  memberCreditLabel,
+  selectedMode,
+  onSelectMode,
 }: Props) {
-  const { data: raw, isPending, isError, refetch, isRefetching } = useSessionTypes();
-  const data =
-    categoryFilter === 'all' || !raw
-      ? raw
-      : raw.filter((s) => s.type_category === categoryFilter);
-
-  if (isPending) {
-    return (
-      <View style={styles.state}>
-        <ActivityIndicator color={colors.gold} />
-      </View>
-    );
-  }
-
-  if (isError) {
-    return (
-      <View style={styles.state}>
-        <Text style={styles.errorText}>
-          Couldn&apos;t load sessions. Pull down to try again.
-        </Text>
-        <Text
-          style={styles.retry}
-          onPress={() => {
-            if (!isRefetching) void refetch();
-          }}
-        >
-          {isRefetching ? 'Retrying…' : 'Tap to retry'}
-        </Text>
-      </View>
-    );
-  }
-
-  if (!data || data.length === 0) {
-    return (
-      <View style={styles.state}>
-        <Text style={styles.emptyText}>No sessions available.</Text>
-      </View>
-    );
-  }
-
   return (
-    <View style={styles.grid}>
-      {data.map((s) => (
-        <SessionTypeCard
-          key={s.id}
-          name={s.name}
-          durationMinutes={s.duration_minutes}
-          basePriceCents={s.base_price_cents}
-          typeCategory={s.type_category ?? 'private'}
-          selected={selectedSessionTypeId === s.id}
-          priceOverride={memberCreditLabel}
-          onPress={() => onSelect(s.id)}
-        />
-      ))}
+    <View style={styles.row} accessibilityRole="tablist">
+      {OPTIONS.map((opt) => {
+        const active = selectedMode === opt.mode;
+        return (
+          <Pressable
+            key={opt.mode}
+            onPress={() => onSelectMode(opt.mode)}
+            style={({ pressed }) => [
+              styles.tab,
+              active && styles.tabActive,
+              pressed && !active && styles.tabPressed,
+            ]}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: active }}
+            accessibilityLabel={opt.label}
+          >
+            <Text style={[styles.tabText, active && styles.tabTextActive]}>
+              {opt.label}
+            </Text>
+          </Pressable>
+        );
+      })}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  grid: {
+  row: {
     flexDirection: 'row',
-    gap: spacing.lg,
+    borderRadius: radius.xl,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.darker,
+    padding: 3,
+    gap: 4,
   },
-  state: {
-    minHeight: 80,
+  tab: {
+    flex: 1,
+    paddingVertical: spacing.lg,
+    borderRadius: radius.lg,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: spacing.base,
   },
-  errorText: {
-    fontFamily: fontFamilies.interRegular,
-    fontSize: fontSizes.base,
+  tabActive: {
+    backgroundColor: colors.gold,
+  },
+  tabPressed: {
+    backgroundColor: 'rgba(241, 229, 173, 0.1)',
+  },
+  tabText: {
     color: colors.textLight,
-    textAlign: 'center',
+    fontFamily: fontFamilies.oswaldBold,
+    fontSize: fontSizes.sm,
+    letterSpacing: tracking.wider,
+    textTransform: 'uppercase',
   },
-  retry: {
-    fontFamily: fontFamilies.interSemiBold,
-    fontSize: fontSizes.base,
-    color: colors.gold,
-  },
-  emptyText: {
-    fontFamily: fontFamilies.interRegular,
-    fontSize: fontSizes.base,
-    color: colors.textLight,
+  tabTextActive: {
+    color: colors.darkest,
   },
 });

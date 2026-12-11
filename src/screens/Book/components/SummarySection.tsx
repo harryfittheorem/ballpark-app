@@ -16,6 +16,7 @@ import { uuidv4 } from '@/utils/uuid';
 import { useActiveLocation } from '../hooks/useActiveLocation';
 import { bookSessionWithFriend, type BookWithFriendResult } from '@/api/memberships';
 import type { SessionType } from '@/api/bookings';
+import { isWaitlistFullError, MAX_WAITLIST_SPOTS } from '@/api/waitlist';
 import type { Slot } from '../utils/slots';
 import SectionCard from './SectionCard';
 
@@ -28,10 +29,16 @@ type Props = {
   date: string | null;
   slot: Slot | null;
   selectedCoachId: string | null;
-  /** When true the slot is at capacity — show "Join Waitlist" instead of "Confirm Booking" */
+  /** When true the slot is at capacity — show waitlist status / Join Waitlist */
   slotIsFull?: boolean;
   /** Number of remaining spots in the selected slot (for Bring-a-Friend eligibility) */
   slotRemainingSpots?: number | null;
+  /** Active waitlist entries for the selected slot (0..waitlistCapacity) */
+  waitlistCount?: number;
+  /** Maximum waitlist spots per slot (defaults to 2) */
+  waitlistCapacity?: number;
+  /** Caller's existing active waitlist position for this slot, if already joined */
+  existingWaitlistPosition?: number | null;
   onBooked: (formattedWhen: string) => void;
   onWaitlistJoined?: (position: number) => void;
   /** Called after a BAF booking error so the parent can scroll the error into view */
@@ -106,6 +113,9 @@ export default function SummarySection({
   selectedCoachId,
   slotIsFull = false,
   slotRemainingSpots = null,
+  waitlistCount = 0,
+  waitlistCapacity = MAX_WAITLIST_SPOTS,
+  existingWaitlistPosition = null,
   onBooked,
   onWaitlistJoined,
   onBafError,
@@ -120,6 +130,7 @@ export default function SummarySection({
   const qc = useQueryClient();
 
   const [errorVisible, setErrorVisible] = useState(false);
+  const [waitlistErrorMessage, setWaitlistErrorMessage] = useState<string | null>(null);
   const [kidPickerVisible, setKidPickerVisible] = useState(false);
   const [overrideKidId, setOverrideKidId] = useState<string | null>(null);
   const [noCreditsVisible, setNoCreditsVisible] = useState(false);
@@ -128,6 +139,9 @@ export default function SummarySection({
   const [bafPending, setBafPending] = useState(false);
   const [bafBookingError, setBafBookingError] = useState<string | null>(null);
   const [waitlistPosition, setWaitlistPosition] = useState<number | null>(null);
+
+  const effectiveWaitlistPosition = waitlistPosition ?? existingWaitlistPosition;
+  const waitlistIsFull = slotIsFull && waitlistCount >= waitlistCapacity && effectiveWaitlistPosition === null;
 
   // Bring-a-Friend: pre-confirm form state
   const [bafOptedIn, setBafOptedIn] = useState(false);
@@ -239,6 +253,7 @@ export default function SummarySection({
     setBafEmail('');
     setBafError(null);
     setWaitlistPosition(null);
+    setWaitlistErrorMessage(null);
   }, [slot, date, sessionType?.id, selectedCoachId]);
 
   const formattedWhenRef = useRef<string>('');
@@ -333,8 +348,9 @@ export default function SummarySection({
   };
 
   const handleJoinWaitlist = () => {
-    if (!ready || joinWaitlist.isPending) return;
+    if (!ready || joinWaitlist.isPending || waitlistIsFull) return;
     setErrorVisible(false);
+    setWaitlistErrorMessage(null);
 
     const slotKey = `${(slot as Slot).coach_id}_${new Date((slot as Slot).start).toISOString().replace(/\.\d{3}Z$/, 'Z')}`;
 
@@ -352,8 +368,15 @@ export default function SummarySection({
           setWaitlistPosition(entry.position);
           onWaitlistJoined?.(entry.position);
         },
-        onError: () => {
-          setErrorVisible(true);
+        onError: (err) => {
+          if (isWaitlistFullError(err)) {
+            setWaitlistErrorMessage(
+              `This time slot's waitlist is full (${waitlistCapacity}/${waitlistCapacity}).`,
+            );
+            void qc.invalidateQueries({ queryKey: ['slot_availability'] });
+          } else {
+            setErrorVisible(true);
+          }
         },
       },
     );
@@ -449,7 +472,17 @@ export default function SummarySection({
                 valueStyle={hasMembership && !isFreeSession ? styles.lineValueGold : undefined}
               />
             ) : (
-              <SummaryLine label="Status" value="Session Full — Waitlist" />
+              <SummaryLine
+                label="Status"
+                value={
+                  effectiveWaitlistPosition !== null
+                    ? `On Waitlist (#${effectiveWaitlistPosition})`
+                    : waitlistIsFull
+                      ? `Session Full — Waitlist Full (${waitlistCapacity}/${waitlistCapacity})`
+                      : `Session Full — Waitlist (${waitlistCount}/${waitlistCapacity})`
+                }
+                valueStyle={waitlistIsFull ? styles.lineValueDanger : styles.lineValueGold}
+              />
             )}
 
             {/* Kid selector — only shown when family has multiple kids */}
@@ -575,10 +608,10 @@ export default function SummarySection({
         )}
 
         {/* Waitlist success state */}
-        {waitlistPosition !== null ? (
+        {slotIsFull && effectiveWaitlistPosition !== null ? (
           <View style={styles.waitlistSuccess}>
             <Text style={styles.waitlistSuccessTitle}>
-              ✓ You&apos;re #{waitlistPosition} on the waitlist
+              ✓ You&apos;re #{effectiveWaitlistPosition} on the waitlist
             </Text>
             <Text style={styles.waitlistSuccessBody}>
               We&apos;ll notify you if a spot opens. You can leave the waitlist from Me → Bookings.
@@ -589,13 +622,29 @@ export default function SummarySection({
             {slotIsFull ? (
               <>
                 <Button
-                  label={joinWaitlist.isPending ? 'Joining Waitlist…' : 'Join Waitlist'}
+                  label={
+                    waitlistIsFull
+                      ? 'Waitlist Full'
+                      : joinWaitlist.isPending
+                        ? 'Joining Waitlist…'
+                        : 'Join Waitlist'
+                  }
                   onPress={handleJoinWaitlist}
                   variant="primary"
                   loading={joinWaitlist.isPending}
-                  disabled={!ready || joinWaitlist.isPending}
+                  disabled={!ready || joinWaitlist.isPending || waitlistIsFull}
                 />
-                {errorVisible ? (
+                {waitlistIsFull ? (
+                  <View style={styles.errorBlock}>
+                    <Text style={styles.errorText}>
+                      All {waitlistCapacity} waitlist spots are taken for this time slot.
+                    </Text>
+                  </View>
+                ) : waitlistErrorMessage ? (
+                  <View style={styles.errorBlock}>
+                    <Text style={styles.errorText}>{waitlistErrorMessage}</Text>
+                  </View>
+                ) : errorVisible ? (
                   <View style={styles.errorBlock}>
                     <Text style={styles.errorText}>
                       Couldn&apos;t join the waitlist — please try again.

@@ -14,6 +14,7 @@ type Props = {
   durationMinutes: number | null;
   selectedDate: string | null;
   onSelectDate: (ymd: string) => void;
+  title?: string;
 };
 
 export default function DateSection({
@@ -21,6 +22,7 @@ export default function DateSection({
   durationMinutes,
   selectedDate,
   onSelectDate,
+  title = 'Calendar',
 }: Props) {
   const availability = useCoachAvailability();
   const location = useActiveLocation();
@@ -50,7 +52,7 @@ export default function DateSection({
 
   return (
     <SectionCard
-      title="Date"
+      title={title}
       locked={locked}
       lockedHint={locked ? 'Pick a session type first.' : undefined}
     >

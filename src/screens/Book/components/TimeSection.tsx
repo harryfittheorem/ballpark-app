@@ -4,9 +4,10 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-nati
 import { useSlotAvailability } from '@/hooks/useSlotAvailability';
 import { colors, fontFamilies, fontSizes, radius, spacing } from '@/theme';
 
+import { useActiveLocation } from '../hooks/useActiveLocation';
 import { useCoachAvailability } from '../hooks/useCoachAvailability';
 import { useDayBookings } from '../hooks/useDayBookings';
-import { useActiveLocation } from '../hooks/useActiveLocation';
+import { computeSlotSpotStatus } from '../utils/bookingDisplay';
 import {
   formatSlotTime,
   generateDaySlots,
@@ -14,15 +15,18 @@ import {
   type SlotBookingInput,
 } from '../utils/slots';
 import SectionCard from './SectionCard';
-import type { SlotAvailability } from '@/api/waitlist';
 
 type Props = {
   locked: boolean;
   lockedHint?: string;
+  title?: string;
+  subtitle?: string;
   date: string | null;
   sessionTypeId?: string | null;
+  sessionTypeCapacity?: number | null;
   durationMinutes: number | null;
   selectedSlotKey: string | null;
+  familyWaitlistSlotKeys?: Set<string>;
   onSelectSlot: (slot: Slot, eligibleCoachIds: string[]) => void;
 };
 
@@ -30,21 +34,17 @@ function slotKey(slot: Slot): string {
   return `${slot.coach_id}_${new Date(slot.start).toISOString().replace(/\.\d{3}Z$/, 'Z')}`;
 }
 
-function capacityLabel(info: SlotAvailability | undefined): string | null {
-  if (!info) return null;
-  const remaining = info.capacity - info.confirmed_count;
-  if (remaining <= 0) return 'Full';
-  if (info.capacity === 1) return null;
-  return `${remaining} of ${info.capacity}`;
-}
-
 export default function TimeSection({
   locked,
   lockedHint,
+  title = 'Available Times',
+  subtitle,
   date,
   sessionTypeId = null,
+  sessionTypeCapacity = 1,
   durationMinutes,
   selectedSlotKey,
+  familyWaitlistSlotKeys,
   onSelectSlot,
 }: Props) {
   const availability = useCoachAvailability();
@@ -52,7 +52,7 @@ export default function TimeSection({
   const tz = location.data?.timezone ?? null;
   const bookings = useDayBookings(date, tz);
 
-  // Slot availability for capacity labels
+  // Slot availability for spot counts and waitlist counts
   const slotAvail = useSlotAvailability(date, sessionTypeId ?? null, null, tz);
 
   const slots = useMemo<Slot[] | null>(() => {
@@ -96,7 +96,8 @@ export default function TimeSection({
 
   return (
     <SectionCard
-      title="Time"
+      title={title}
+      subtitle={subtitle}
       locked={locked}
       lockedHint={locked ? lockedHint : undefined}
     >
@@ -128,13 +129,29 @@ export default function TimeSection({
         <View style={styles.grid}>
           {uniqueSlots.map((slot) => {
             const key = `${slot.coach_id}|${slot.start}`;
+            const wlKey = slotKey(slot);
             const selected = key === selectedSlotKey;
-            const info = slotAvail.data?.get(slotKey(slot));
-            const isFull = !!info && info.confirmed_count >= info.capacity;
-            const capLabel = capacityLabel(info);
+            const info = slotAvail.data?.get(wlKey);
+            const spotStatus = computeSlotSpotStatus(info, sessionTypeCapacity);
+            const alreadyWaitlisted = familyWaitlistSlotKeys?.has(wlKey) ?? false;
+            const disabled = spotStatus.waitlistIsFull && !alreadyWaitlisted;
+
+            const badgeText = alreadyWaitlisted
+              ? 'On Waitlist'
+              : spotStatus.waitlistLabel;
+
+            const a11ySuffix = !spotStatus.isFull
+              ? `, ${spotStatus.spotLabel} spots available`
+              : alreadyWaitlisted
+                ? `, ${spotStatus.spotLabel}, already on waitlist`
+                : spotStatus.waitlistIsFull
+                  ? `, ${spotStatus.spotLabel}, waitlist full`
+                  : `, ${spotStatus.spotLabel}, ${spotStatus.waitlistLabel}`;
+
             return (
               <Pressable
                 key={key}
+                disabled={disabled}
                 onPress={() => {
                   const eligible = (slots ?? [])
                     .filter((s) => s.start === slot.start)
@@ -142,33 +159,55 @@ export default function TimeSection({
                   onSelectSlot(slot, Array.from(new Set(eligible)));
                 }}
                 accessibilityRole="button"
-                accessibilityState={{ selected }}
-                accessibilityLabel={`${formatSlotTime(slot.start, tz)}${isFull ? ', full — join waitlist' : ''}`}
+                accessibilityState={{ selected, disabled }}
+                accessibilityLabel={`${formatSlotTime(slot.start, tz)}${a11ySuffix}`}
                 style={({ pressed }) => [
                   styles.slot,
+                  spotStatus.isFull && styles.slotFull,
+                  disabled && styles.slotWaitlistFull,
                   selected && styles.slotSelected,
-                  isFull && styles.slotFull,
-                  pressed && !selected && styles.slotPressed,
+                  pressed && !selected && !disabled && styles.slotPressed,
                 ]}
               >
                 <Text
                   style={[
                     styles.slotTime,
+                    spotStatus.isFull && styles.slotTimeFull,
                     selected && styles.slotTimeSelected,
-                    isFull && styles.slotTimeFull,
                   ]}
                 >
                   {formatSlotTime(slot.start, tz)}
                 </Text>
-                {capLabel ? (
+
+                <View
+                  style={[
+                    styles.spotBadge,
+                    spotStatus.isFull && styles.spotBadgeFull,
+                    selected && styles.spotBadgeSelected,
+                  ]}
+                >
                   <Text
                     style={[
                       styles.slotCap,
+                      spotStatus.isFull && styles.slotCapFull,
                       selected && styles.slotCapSelected,
-                      isFull && styles.slotCapFull,
                     ]}
                   >
-                    {capLabel}
+                    {spotStatus.spotLabel}
+                  </Text>
+                </View>
+
+                {badgeText ? (
+                  <Text
+                    style={[
+                      styles.waitlistStatus,
+                      alreadyWaitlisted && styles.waitlistStatusJoined,
+                      disabled && styles.waitlistStatusFull,
+                      selected && styles.waitlistStatusSelected,
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {badgeText}
                   </Text>
                 ) : null}
               </Pressable>
@@ -221,12 +260,13 @@ const styles = StyleSheet.create({
   slot: {
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.base,
-    borderRadius: radius.full,
+    borderRadius: radius['2xl'],
     borderWidth: 1,
     borderColor: colors.borderGold,
     backgroundColor: 'rgba(241, 229, 173, 0.06)',
-    minWidth: 92,
+    minWidth: 102,
     alignItems: 'center',
+    gap: 3,
   },
   slotSelected: {
     backgroundColor: colors.gold,
@@ -234,7 +274,10 @@ const styles = StyleSheet.create({
   },
   slotFull: {
     borderColor: colors.border,
-    backgroundColor: 'rgba(155,149,144,0.06)',
+    backgroundColor: 'rgba(155,149,144,0.08)',
+  },
+  slotWaitlistFull: {
+    opacity: 0.5,
   },
   slotPressed: {
     backgroundColor: 'rgba(241, 229, 173, 0.18)',
@@ -249,18 +292,44 @@ const styles = StyleSheet.create({
     fontFamily: fontFamilies.interBold,
   },
   slotTimeFull: {
-    color: colors.textMuted,
+    color: colors.textOnDark,
+  },
+  spotBadge: {
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 1,
+    borderRadius: radius.full,
+    backgroundColor: 'rgba(241, 229, 173, 0.12)',
+  },
+  spotBadgeFull: {
+    backgroundColor: 'rgba(155,149,144,0.16)',
+  },
+  spotBadgeSelected: {
+    backgroundColor: 'rgba(18,18,18,0.16)',
   },
   slotCap: {
-    fontFamily: fontFamilies.interRegular,
+    fontFamily: fontFamilies.interSemiBold,
     fontSize: fontSizes.xs,
     color: colors.textLight,
-    marginTop: 1,
   },
   slotCapSelected: {
     color: colors.darkest,
   },
   slotCapFull: {
     color: colors.textMuted,
+  },
+  waitlistStatus: {
+    fontFamily: fontFamilies.interMedium,
+    fontSize: 10,
+    color: colors.warning,
+    marginTop: 1,
+  },
+  waitlistStatusJoined: {
+    color: colors.success,
+  },
+  waitlistStatusFull: {
+    color: colors.textMuted,
+  },
+  waitlistStatusSelected: {
+    color: colors.darkest,
   },
 });

@@ -47,6 +47,7 @@ export function useCreateBooking() {
     },
     onSuccess: (_result, input) => {
       void qc.invalidateQueries({ queryKey: ['day_bookings'] });
+      void qc.invalidateQueries({ queryKey: ['slot_availability'] });
       void qc.invalidateQueries({ queryKey: ['upcoming-session'] });
       void qc.invalidateQueries({ queryKey: ['family_bookings'] });
       void qc.invalidateQueries({ queryKey: activeMembershipKey(input.kid_id ?? '') });

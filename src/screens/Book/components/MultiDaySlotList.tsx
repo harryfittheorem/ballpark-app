@@ -8,6 +8,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useCoachAvailability } from '../hooks/useCoachAvailability';
 import { useDayBookings } from '../hooks/useDayBookings';
 import { useActiveLocation } from '../hooks/useActiveLocation';
+import { computeSlotSpotStatus } from '../utils/bookingDisplay';
 import { formatSlotTime, generateDaySlots, dayBoundsUtcISO, type Slot, type AvailabilityForSlots, type SlotBookingInput } from '../utils/slots';
 import type { SessionType } from '@/api/bookings';
 
@@ -57,14 +58,6 @@ function useDaySlotAvailability(
     enabled: !!tenantId && !!date && !!sessionTypeId,
     staleTime: 30_000,
   });
-}
-
-function capacityLabel(info: SlotAvailability | undefined): string | null {
-  if (!info) return null;
-  const remaining = info.capacity - info.confirmed_count;
-  if (remaining <= 0) return 'Full';
-  if (info.capacity === 1) return null;
-  return `${remaining} of ${info.capacity}`;
 }
 
 function slotKey(slot: Slot): string {
@@ -124,26 +117,38 @@ function DayColumn({
           {slots.map((slot) => {
             const key = slotKey(slot);
             const info = slotAvail.data?.get(key);
-            const isFull = !!info && info.confirmed_count >= info.capacity;
-            const capLabel = capacityLabel(info);
+            const spotStatus = computeSlotSpotStatus(info, sessionType.capacity);
+            const disabled = spotStatus.waitlistIsFull;
             return (
               <Pressable
                 key={`${slot.coach_id}|${slot.start}`}
+                disabled={disabled}
                 onPress={() => onPickSlot(slot)}
                 style={({ pressed }) => [
                   styles.chip,
-                  isFull && styles.chipFull,
-                  pressed && !isFull && styles.chipPressed,
+                  spotStatus.isFull && styles.chipFull,
+                  disabled && styles.chipDisabled,
+                  pressed && !disabled && styles.chipPressed,
                 ]}
                 accessibilityRole="button"
-                accessibilityLabel={`${formatSlotTime(slot.start, timezone)}${isFull ? ', full' : ''}`}
+                accessibilityState={{ disabled }}
+                accessibilityLabel={`${formatSlotTime(slot.start, timezone)}, ${spotStatus.spotLabel}${spotStatus.waitlistLabel ? `, ${spotStatus.waitlistLabel}` : ''}`}
               >
-                <Text style={[styles.chipTime, isFull && styles.chipTimeFull]}>
+                <Text style={[styles.chipTime, spotStatus.isFull && styles.chipTimeFull]}>
                   {formatSlotTime(slot.start, timezone)}
                 </Text>
-                {capLabel ? (
-                  <Text style={[styles.chipCapacity, isFull && styles.chipCapacityFull]}>
-                    {capLabel}
+                <Text style={[styles.chipCapacity, spotStatus.isFull && styles.chipCapacityFull]}>
+                  {spotStatus.spotLabel}
+                </Text>
+                {spotStatus.waitlistLabel ? (
+                  <Text
+                    style={[
+                      styles.chipWaitlist,
+                      disabled && styles.chipWaitlistFull,
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {spotStatus.waitlistLabel}
                   </Text>
                 ) : null}
               </Pressable>
@@ -199,7 +204,7 @@ export default function MultiDaySlotList({ sessionType, onPickSlot }: Props) {
   );
 }
 
-const COLUMN_WIDTH = 116;
+const COLUMN_WIDTH = 124;
 
 const styles = StyleSheet.create({
   noTypeHint: {
@@ -281,7 +286,10 @@ const styles = StyleSheet.create({
   },
   chipFull: {
     borderColor: colors.border,
-    backgroundColor: 'rgba(155,149,144,0.06)',
+    backgroundColor: 'rgba(155,149,144,0.08)',
+  },
+  chipDisabled: {
+    opacity: 0.5,
   },
   chipPressed: {
     backgroundColor: 'rgba(241, 229, 173, 0.18)',
@@ -298,12 +306,22 @@ const styles = StyleSheet.create({
   },
   chipCapacity: {
     color: colors.textLight,
-    fontFamily: fontFamilies.interRegular,
+    fontFamily: fontFamilies.interSemiBold,
     fontSize: fontSizes.xs,
     textAlign: 'center',
     marginTop: 2,
   },
   chipCapacityFull: {
+    color: colors.textMuted,
+  },
+  chipWaitlist: {
+    color: colors.warning,
+    fontFamily: fontFamilies.interMedium,
+    fontSize: 10,
+    textAlign: 'center',
+    marginTop: 2,
+  },
+  chipWaitlistFull: {
     color: colors.textMuted,
   },
 });

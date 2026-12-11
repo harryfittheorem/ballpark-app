@@ -1,30 +1,45 @@
 import { useBottomTabBarHeight } from '@react-navigation/bottom-tabs';
 import { useNavigation } from '@react-navigation/native';
-import { Calendar as CalendarIcon, X } from 'lucide-react-native';
+import { Calendar as CalendarIcon } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  Keyboard,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import type { ScrollView as ScrollViewType } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useToast } from '@/components/ui';
+import { useActiveMembership } from '@/hooks/useActiveMembership';
 import { useFamilyBookings } from '@/hooks/useFamilyBookings';
 import { useSelectedKid } from '@/hooks/useSelectedKid';
-import { useActiveMembership } from '@/hooks/useActiveMembership';
+import { useSlotAvailability } from '@/hooks/useSlotAvailability';
+import { useWaitlistEntries } from '@/hooks/useWaitlistEntries';
 import type { MainTabScreenProps } from '@/navigation/types';
 import { colors, fontFamilies, fontSizes, radius, spacing, tracking } from '@/theme';
 
 import BookHeader from './components/BookHeader';
 import DateSection from './components/DateSection';
-import MultiDaySlotList from './components/MultiDaySlotList';
+import DateStrip from './components/DateStrip';
 import SessionTypeSection from './components/SessionTypeSection';
 import SummarySection from './components/SummarySection';
 import TimeSection from './components/TimeSection';
-import { useSessionTypes } from './hooks/useSessionTypes';
 import { useActiveLocation } from './hooks/useActiveLocation';
-import { useSlotAvailability } from '@/hooks/useSlotAvailability';
+import { useSessionTypes } from './hooks/useSessionTypes';
 import { styles as flowStyles } from './styles';
+import { todayInTimezone } from './utils/availability';
+import {
+  computeSlotSpotStatus,
+  resolveBookingSessionTypes,
+  type BookingMode,
+} from './utils/bookingDisplay';
 import type { Slot } from './utils/slots';
-import type { SessionType } from '@/api/bookings';
 
 function statusLabel(status: string): string {
   if (status === 'confirmed') return 'CONFIRMED';
@@ -62,6 +77,27 @@ function dateBadgeLabel(start: Date, today: Date, tomorrow: Date): { top: string
   return { top, bottom };
 }
 
+function formatSelectedDateSubtitle(
+  ymd: string | null,
+  todayYmd: string,
+  timezone: string | null,
+): string | undefined {
+  if (!ymd) return undefined;
+  const [y, m, d] = ymd.split('-').map(Number);
+  const anchor = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
+  try {
+    const formatted = new Intl.DateTimeFormat('en-US', {
+      timeZone: timezone || undefined,
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+    }).format(anchor);
+    return ymd === todayYmd ? `Today · ${formatted}` : formatted;
+  } catch {
+    return ymd;
+  }
+}
+
 export default function BookScreen() {
   const tabBarHeight = useBottomTabBarHeight();
   const navigation = useNavigation<MainTabScreenProps<'Book'>['navigation']>();
@@ -71,22 +107,32 @@ export default function BookScreen() {
   const summaryY = useRef<number>(0);
 
   const [calendarOpen, setCalendarOpen] = useState(false);
-  const [cageMode, setCageMode] = useState(false);
-
-  const [selectedSessionTypeId, setSelectedSessionTypeId] = useState<string | null>(null);
+  const [bookingMode, setBookingMode] = useState<BookingMode>('lesson');
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [selectedSlot, setSelectedSlot] = useState<Slot | null>(null);
   const [selectedCoachId, setSelectedCoachId] = useState<string | null>(null);
 
-  const { data: sessionTypes } = useSessionTypes();
-  const selectedSessionType: SessionType | null =
-    sessionTypes?.find((s) => s.id === selectedSessionTypeId) ?? null;
+  const { data: sessionTypes, isPending: sessionTypesPending } = useSessionTypes();
+  const { hittingLesson, cageRental } = useMemo(
+    () => resolveBookingSessionTypes(sessionTypes),
+    [sessionTypes],
+  );
+  const selectedSessionType = bookingMode === 'cage' ? cageRental : hittingLesson;
+  const selectedSessionTypeId = selectedSessionType?.id ?? null;
 
   const { kid } = useSelectedKid();
   const activeLocationData = useActiveLocation();
   const timezone = activeLocationData.data?.timezone ?? null;
-  const cageRentalEnabled = (activeLocationData.data as { cage_rental_enabled?: boolean } | null)
-    ?.cage_rental_enabled ?? false;
+  const todayYmd = useMemo(() => todayInTimezone(timezone), [timezone]);
+
+  // Default to today in the location's timezone so Mindbody-style slots load immediately
+  useEffect(() => {
+    if (!selectedDate) {
+      setSelectedDate(todayYmd);
+    }
+  }, [selectedDate, todayYmd]);
+
+  const effectiveDate = selectedDate ?? todayYmd;
 
   const { data: membership, weeklyRemaining, weeklyTotal } = useActiveMembership();
   const sessionsRemaining =
@@ -94,41 +140,29 @@ export default function BookScreen() {
       ? membership.sessions_remaining
       : null;
 
-  // Auto-select the first non-cage session type when types load
-  useEffect(() => {
-    if (!sessionTypes || sessionTypes.length === 0) return;
-    if (selectedSessionTypeId) return;
-    const nonCage = sessionTypes.find((s) => s.type_category !== 'cage');
-    if (nonCage) {
-      setSelectedSessionTypeId(nonCage.id);
-    }
-  }, [sessionTypes, selectedSessionTypeId]);
-
-  // When cage mode toggles, switch to appropriate session type
-  useEffect(() => {
-    if (!sessionTypes) return;
-    if (cageMode) {
-      const cage = sessionTypes.find((s) => s.type_category === 'cage');
-      if (cage) {
-        setSelectedSessionTypeId(cage.id);
-        setSelectedDate(null);
-        setSelectedSlot(null);
-        setSelectedCoachId(null);
-      }
-    } else {
-      const nonCage = sessionTypes.find((s) => s.type_category !== 'cage');
-      if (nonCage) {
-        setSelectedSessionTypeId(nonCage.id);
-        setSelectedDate(null);
-        setSelectedSlot(null);
-        setSelectedCoachId(null);
+  const { data: familyWaitlist } = useWaitlistEntries();
+  const familyWaitlistBySlotKey = useMemo(() => {
+    const map = new Map<string, number>();
+    if (!selectedSessionTypeId) return map;
+    for (const entry of familyWaitlist ?? []) {
+      if (
+        entry.session_type_id === selectedSessionTypeId &&
+        (entry.status === 'waiting' || entry.status === 'notified')
+      ) {
+        map.set(entry.session_slot_key, entry.position);
       }
     }
-  }, [cageMode, sessionTypes]);
+    return map;
+  }, [familyWaitlist, selectedSessionTypeId]);
 
-  // Slot availability for the selected date — used for slotIsFull check and BAF
+  const familyWaitlistSlotKeys = useMemo(
+    () => new Set(familyWaitlistBySlotKey.keys()),
+    [familyWaitlistBySlotKey],
+  );
+
+  // Slot availability for the selected date — used for spot counts, full check, and waitlist
   const slotAvailability = useSlotAvailability(
-    selectedDate,
+    effectiveDate,
     selectedSessionTypeId,
     selectedSessionType?.type_category ?? null,
     timezone,
@@ -143,13 +177,15 @@ export default function BookScreen() {
     ? slotAvailability.data?.get(selectedWaitlistSlotKey)
     : null;
 
-  const slotIsFull =
-    !!selectedSlotInfo &&
-    selectedSlotInfo.confirmed_count >= selectedSlotInfo.capacity;
+  const selectedSlotStatus = useMemo(
+    () => computeSlotSpotStatus(selectedSlotInfo, selectedSessionType?.capacity),
+    [selectedSlotInfo, selectedSessionType?.capacity],
+  );
 
-  // Remaining spots in the selected slot (used for Bring-a-Friend eligibility)
-  const slotRemainingSpots = selectedSlotInfo
-    ? Math.max(0, selectedSlotInfo.capacity - selectedSlotInfo.confirmed_count)
+  const slotIsFull = !!selectedSlot && selectedSlotStatus.isFull;
+  const slotRemainingSpots = selectedSlot ? selectedSlotStatus.available : null;
+  const existingWaitlistPosition = selectedWaitlistSlotKey
+    ? (familyWaitlistBySlotKey.get(selectedWaitlistSlotKey) ?? null)
     : null;
 
   const { data: bookings } = useFamilyBookings();
@@ -173,27 +209,44 @@ export default function BookScreen() {
       .slice(0, 3);
   }, [bookings, kid]);
 
+  const handleSelectMode = useCallback((mode: BookingMode) => {
+    setBookingMode(mode);
+    setSelectedSlot(null);
+    setSelectedCoachId(null);
+  }, []);
+
   const handleSelectDate = useCallback((d: string) => {
     setSelectedDate(d);
     setSelectedSlot(null);
     setSelectedCoachId(null);
   }, []);
 
-  const handleSelectSlot = useCallback((slot: Slot, _eligible: string[]) => {
-    setSelectedSlot(slot);
-    // Always auto-assign coach — names are not shown to the member
-    setSelectedCoachId(slot.coach_id);
+  const handleSelectCalendarDate = useCallback((d: string) => {
+    setSelectedDate(d);
+    setSelectedSlot(null);
+    setSelectedCoachId(null);
+    setCalendarOpen(false);
   }, []);
-
-  const selectedSlotKey = selectedSlot
-    ? `${selectedSlot.coach_id}|${selectedSlot.start}`
-    : null;
 
   const scrollToSummary = useCallback(() => {
     setTimeout(() => {
       scrollRef.current?.scrollTo({ y: summaryY.current, animated: true });
     }, 80);
   }, []);
+
+  const handleSelectSlot = useCallback(
+    (slot: Slot, _eligible: string[]) => {
+      setSelectedSlot(slot);
+      // Always auto-assign coach — names are not shown to the member
+      setSelectedCoachId(slot.coach_id);
+      scrollToSummary();
+    },
+    [scrollToSummary],
+  );
+
+  const selectedSlotKey = selectedSlot
+    ? `${selectedSlot.coach_id}|${selectedSlot.start}`
+    : null;
 
   // When the keyboard opens (user tapped a field in the BAF form), scroll
   // to the end so the Confirm button stays visible above the keyboard.
@@ -207,7 +260,6 @@ export default function BookScreen() {
   }, []);
 
   const resetSelection = useCallback(() => {
-    setSelectedDate(null);
     setSelectedSlot(null);
     setSelectedCoachId(null);
     setCalendarOpen(false);
@@ -229,55 +281,13 @@ export default function BookScreen() {
     [showToast],
   );
 
-  const handleMultiDaySlotPick = useCallback(
-    (date: string, slot: Slot) => {
-      handleSelectDate(date);
-      handleSelectSlot(slot, [slot.coach_id]);
-      scrollToSummary();
-    },
-    [handleSelectDate, handleSelectSlot, scrollToSummary],
-  );
-
-  const handleCalendarSlotPick = useCallback(
-    (slot: Slot, eligible: string[]) => {
-      handleSelectSlot(slot, eligible);
-      setCalendarOpen(false);
-      scrollToSummary();
-    },
-    [handleSelectSlot, scrollToSummary],
-  );
-
   const summaryLocked =
-    !selectedSessionTypeId || !selectedDate || !selectedSlot || !selectedCoachId;
+    !selectedSessionTypeId || !effectiveDate || !selectedSlot || !selectedCoachId;
 
-  // Sessions total from the pack (OTC)
   const sessionsTotal =
     membership?.sessions_total !== undefined && membership?.sessions_total !== null
       ? membership.sessions_total
       : null;
-
-  // Credit banner:
-  //   OTC pack    → "N of T credits remaining"
-  //   EFT limited → "N of T credits this week"
-  //   EFT unlimited → "Membership active"
-  //   No membership → null (no banner)
-  // Label passed to session type cards for member price display
-  // OTC and EFT-limited → "1 credit"; EFT-unlimited → "Included"; no membership → null
-  const memberCreditLabel: string | null = (() => {
-    if (!membership) return null;
-    if (membership.plan_type === 'otc') return '1 credit';
-    if (membership.plan_type === 'eft') {
-      return membership.sessions_per_week != null ? '1 credit' : 'Included';
-    }
-    return null;
-  })();
-
-  // Non-cage session types — shown as selectable cards (step 1 of booking flow)
-  const nonCageTypes = useMemo(
-    () => (sessionTypes ?? []).filter((s) => s.type_category !== 'cage'),
-    [sessionTypes],
-  );
-  const showSessionTypeCards = !cageMode && nonCageTypes.length > 1;
 
   const creditsLabel = (() => {
     if (!membership) return null;
@@ -293,6 +303,14 @@ export default function BookScreen() {
     return null;
   })();
 
+  const selectedDateSubtitle = formatSelectedDateSubtitle(
+    effectiveDate,
+    todayYmd,
+    timezone,
+  );
+
+  const modeUnavailable = !sessionTypesPending && !selectedSessionType;
+
   return (
     <SafeAreaView style={flowStyles.safe} edges={['top']}>
       <BookHeader />
@@ -301,233 +319,163 @@ export default function BookScreen() {
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         keyboardVerticalOffset={0}
       >
-      <ScrollView
-        ref={scrollRef}
-        style={flowStyles.scroll}
-        contentContainerStyle={[
-          flowStyles.scrollContent,
-          { paddingBottom: tabBarHeight + spacing['4xl'] },
-        ]}
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
-      >
-        {/* YOUR UPCOMING --------------------------------------------------- */}
-        <View style={flowStyles.section}>
-          <Text style={shellStyles.sectionLabel}>YOUR UPCOMING</Text>
-          {upcoming.length === 0 ? (
-            <View style={shellStyles.emptyCard}>
-              <CalendarIcon size={18} color={colors.gold} />
-              <Text style={shellStyles.emptyText}>
-                No upcoming sessions. Pick one below.
-              </Text>
+        <ScrollView
+          ref={scrollRef}
+          style={flowStyles.scroll}
+          contentContainerStyle={[
+            flowStyles.scrollContent,
+            { paddingBottom: tabBarHeight + spacing['4xl'] },
+          ]}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
+          {/* Credit balance pill --------------------------------------------- */}
+          {creditsLabel ? (
+            <View style={shellStyles.creditsBanner}>
+              <Text style={shellStyles.creditsText}>{creditsLabel}</Text>
             </View>
-          ) : (
-            upcoming.map((b) => {
-              const start = new Date(b.scheduled_start);
-              const badge = dateBadgeLabel(start, today, tomorrow);
-              const sc = statusColors(b.status ?? 'pending');
-              const locationSub = b.location?.name ?? null;
-              return (
-                <Pressable
-                  key={b.id}
-                  onPress={() =>
-                    navigation.navigate('Me', {
-                      screen: 'BookingDetail',
-                      params: { bookingId: b.id },
-                    })
-                  }
-                  style={({ pressed }) => [
-                    shellStyles.upcomingRow,
-                    pressed && { opacity: 0.85 },
-                  ]}
-                >
-                  <View style={shellStyles.dateBadge}>
-                    <Text style={shellStyles.dateBadgeTop}>{badge.top}</Text>
-                    <Text style={shellStyles.dateBadgeBottom}>{badge.bottom}</Text>
-                  </View>
-                  <View style={shellStyles.upcomingMiddle}>
-                    <Text style={shellStyles.upcomingTitle} numberOfLines={1}>
-                      {b.session_type?.name ?? 'Session'}
-                    </Text>
-                    {locationSub ? (
-                      <Text style={shellStyles.upcomingSub} numberOfLines={1}>
-                        {locationSub}
-                      </Text>
-                    ) : null}
-                  </View>
-                  <View style={[shellStyles.statusPill, { backgroundColor: sc.bg }]}>
-                    <Text style={[shellStyles.statusPillText, { color: sc.text }]}>
-                      {statusLabel(b.status ?? 'pending')}
-                    </Text>
-                  </View>
-                </Pressable>
-              );
-            })
-          )}
-        </View>
+          ) : null}
 
-        {/* Credit balance pill --------------------------------------------- */}
-        {creditsLabel ? (
-          <View style={shellStyles.creditsBanner}>
-            <Text style={shellStyles.creditsText}>{creditsLabel}</Text>
-          </View>
-        ) : null}
-
-        {/* Cage mode toggle ------------------------------------------------- */}
-        {cageRentalEnabled ? (
-          <View style={shellStyles.cageToggleRow}>
-            <Pressable
-              onPress={() => setCageMode(false)}
-              style={[shellStyles.cageTab, !cageMode && shellStyles.cageTabActive]}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: !cageMode }}
-            >
-              <Text style={[shellStyles.cageTabText, !cageMode && shellStyles.cageTabTextActive]}>
-                HITTING LESSONS
-              </Text>
-            </Pressable>
-            <Pressable
-              onPress={() => setCageMode(true)}
-              style={[shellStyles.cageTab, cageMode && shellStyles.cageTabActive]}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: cageMode }}
-            >
-              <Text style={[shellStyles.cageTabText, cageMode && shellStyles.cageTabTextActive]}>
-                CAGE RENTALS
-              </Text>
-            </Pressable>
-          </View>
-        ) : null}
-
-        {/* SESSION TYPE SELECTION — shown when > 1 non-cage type available ── */}
-        {showSessionTypeCards ? (
-          <View style={flowStyles.section}>
-            <Text style={shellStyles.sectionLabel}>SELECT SESSION TYPE</Text>
+          {/* Session type selector: Hitting Lesson | Cage Rental ------------- */}
+          <View style={shellStyles.modeWrap}>
             <SessionTypeSection
-              selectedSessionTypeId={selectedSessionTypeId}
-              onSelect={(id) => {
-                setSelectedSessionTypeId(id);
-                setSelectedDate(null);
-                setSelectedSlot(null);
-                setSelectedCoachId(null);
-              }}
-              categoryFilter="all"
-              memberCreditLabel={memberCreditLabel}
+              selectedMode={bookingMode}
+              onSelectMode={handleSelectMode}
             />
           </View>
-        ) : null}
 
-        {/* AVAILABLE SLOTS ------------------------------------------------- */}
-        <View style={flowStyles.section}>
-          <Text style={shellStyles.sectionLabel}>AVAILABLE SLOTS</Text>
-          <MultiDaySlotList
-            sessionType={selectedSessionType}
-            onPickSlot={handleMultiDaySlotPick}
-          />
-        </View>
+          {/* Mindbody-style selectable date strip + top calendar trigger ----- */}
+          <View style={flowStyles.section}>
+            <DateStrip
+              durationMinutes={selectedSessionType?.duration_minutes ?? null}
+              selectedDate={effectiveDate}
+              calendarOpen={calendarOpen}
+              onSelectDate={handleSelectDate}
+              onToggleCalendar={() => setCalendarOpen((v) => !v)}
+            />
 
-        {/* Browse other dates button --------------------------------------- */}
-        <View style={flowStyles.section}>
-          <Pressable
-            onPress={() => {
-              if (!selectedSessionTypeId) {
-                showToast('Session types still loading — please wait.');
-                return;
-              }
-              setCalendarOpen(true);
-            }}
-            style={({ pressed }) => [
-              shellStyles.browseButton,
-              pressed && { opacity: 0.75 },
-            ]}
-            accessibilityRole="button"
-          >
-            <CalendarIcon size={16} color={colors.textLight} />
-            <Text style={shellStyles.browseText}>Browse other dates</Text>
-          </Pressable>
-        </View>
-
-        {/* SUMMARY --------------------------------------------------------- */}
-        <View
-          style={flowStyles.section}
-          onLayout={(e) => {
-            summaryY.current = e.nativeEvent.layout.y;
-          }}
-        >
-          <SummarySection
-            locked={summaryLocked}
-            lockedHint="Tap any slot above to see your booking summary."
-            sessionType={selectedSessionType}
-            date={selectedDate}
-            slot={selectedSlot}
-            selectedCoachId={selectedCoachId}
-            slotIsFull={slotIsFull}
-            slotRemainingSpots={slotRemainingSpots}
-            onBooked={handleBooked}
-            onWaitlistJoined={handleWaitlistJoined}
-            onBafError={scrollToSummary}
-          />
-        </View>
-      </ScrollView>
-      </KeyboardAvoidingView>
-
-      {/* Browse other dates — bottom-sheet modal -------------------------- */}
-      <Modal
-        visible={calendarOpen}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setCalendarOpen(false)}
-      >
-        <View style={shellStyles.modalOverlay}>
-          <Pressable
-            style={shellStyles.modalBackdrop}
-            onPress={() => setCalendarOpen(false)}
-          />
-
-          <View style={shellStyles.modalSheet}>
-            <View style={shellStyles.modalHandle} />
-
-            <View style={shellStyles.modalHeader}>
-              <Text style={shellStyles.modalTitle}>BROWSE DATES</Text>
-              <Pressable
-                onPress={() => setCalendarOpen(false)}
-                style={shellStyles.modalCloseBtn}
-                hitSlop={12}
-                accessibilityRole="button"
-                accessibilityLabel="Close"
-              >
-                <X size={20} color={colors.textLight} />
-              </Pressable>
-            </View>
-
-            <ScrollView
-              style={shellStyles.modalScroll}
-              contentContainerStyle={shellStyles.modalScrollContent}
-              showsVerticalScrollIndicator={false}
-              keyboardShouldPersistTaps="handled"
-            >
-              <DateSection
-                locked={false}
-                durationMinutes={selectedSessionType?.duration_minutes ?? null}
-                selectedDate={selectedDate}
-                onSelectDate={handleSelectDate}
-              />
-              {selectedDate ? (
-                <View style={shellStyles.modalTimeSectionWrap}>
-                  <TimeSection
-                    locked={false}
-                    date={selectedDate}
-                    sessionTypeId={selectedSessionTypeId}
-                    durationMinutes={selectedSessionType?.duration_minutes ?? null}
-                    selectedSlotKey={selectedSlotKey}
-                    onSelectSlot={handleCalendarSlotPick}
-                  />
-                </View>
-              ) : null}
-            </ScrollView>
+            {calendarOpen ? (
+              <View style={shellStyles.topCalendarWrap}>
+                <DateSection
+                  title="Select a Date"
+                  locked={!selectedSessionType}
+                  durationMinutes={selectedSessionType?.duration_minutes ?? null}
+                  selectedDate={effectiveDate}
+                  onSelectDate={handleSelectCalendarDate}
+                />
+              </View>
+            ) : null}
           </View>
-        </View>
-      </Modal>
+
+          {/* Time slots for the selected date -------------------------------- */}
+          <View style={flowStyles.section}>
+            {modeUnavailable ? (
+              <View style={shellStyles.emptyCard}>
+                <CalendarIcon size={18} color={colors.gold} />
+                <Text style={shellStyles.emptyText}>
+                  {bookingMode === 'cage'
+                    ? 'Cage rentals are not currently available at this location.'
+                    : 'Hitting lessons are not currently available at this location.'}
+                </Text>
+              </View>
+            ) : (
+              <TimeSection
+                title="Available Times"
+                subtitle={selectedDateSubtitle}
+                locked={!selectedSessionType}
+                lockedHint="Loading session availability…"
+                date={effectiveDate}
+                sessionTypeId={selectedSessionTypeId}
+                sessionTypeCapacity={selectedSessionType?.capacity ?? 1}
+                durationMinutes={selectedSessionType?.duration_minutes ?? null}
+                selectedSlotKey={selectedSlotKey}
+                familyWaitlistSlotKeys={familyWaitlistSlotKeys}
+                onSelectSlot={handleSelectSlot}
+              />
+            )}
+          </View>
+
+          {/* SUMMARY --------------------------------------------------------- */}
+          <View
+            style={flowStyles.section}
+            onLayout={(e) => {
+              summaryY.current = e.nativeEvent.layout.y;
+            }}
+          >
+            <SummarySection
+              locked={summaryLocked}
+              lockedHint="Tap any time slot above to see your booking summary."
+              sessionType={selectedSessionType}
+              date={effectiveDate}
+              slot={selectedSlot}
+              selectedCoachId={selectedCoachId}
+              slotIsFull={slotIsFull}
+              slotRemainingSpots={slotRemainingSpots}
+              waitlistCount={selectedSlotStatus.waitlistCount}
+              waitlistCapacity={selectedSlotStatus.waitlistCapacity}
+              existingWaitlistPosition={existingWaitlistPosition}
+              onBooked={handleBooked}
+              onWaitlistJoined={handleWaitlistJoined}
+              onBafError={scrollToSummary}
+            />
+          </View>
+
+          {/* YOUR UPCOMING --------------------------------------------------- */}
+          <View style={flowStyles.section}>
+            <Text style={shellStyles.sectionLabel}>YOUR UPCOMING</Text>
+            {upcoming.length === 0 ? (
+              <View style={shellStyles.emptyCard}>
+                <CalendarIcon size={18} color={colors.gold} />
+                <Text style={shellStyles.emptyText}>
+                  No upcoming sessions. Pick a date and time above.
+                </Text>
+              </View>
+            ) : (
+              upcoming.map((b) => {
+                const start = new Date(b.scheduled_start);
+                const badge = dateBadgeLabel(start, today, tomorrow);
+                const sc = statusColors(b.status ?? 'pending');
+                const locationSub = b.location?.name ?? null;
+                return (
+                  <Pressable
+                    key={b.id}
+                    onPress={() =>
+                      navigation.navigate('Me', {
+                        screen: 'BookingDetail',
+                        params: { bookingId: b.id },
+                      })
+                    }
+                    style={({ pressed }) => [
+                      shellStyles.upcomingRow,
+                      pressed && { opacity: 0.85 },
+                    ]}
+                  >
+                    <View style={shellStyles.dateBadge}>
+                      <Text style={shellStyles.dateBadgeTop}>{badge.top}</Text>
+                      <Text style={shellStyles.dateBadgeBottom}>{badge.bottom}</Text>
+                    </View>
+                    <View style={shellStyles.upcomingMiddle}>
+                      <Text style={shellStyles.upcomingTitle} numberOfLines={1}>
+                        {b.session_type?.name ?? 'Session'}
+                      </Text>
+                      {locationSub ? (
+                        <Text style={shellStyles.upcomingSub} numberOfLines={1}>
+                          {locationSub}
+                        </Text>
+                      ) : null}
+                    </View>
+                    <View style={[shellStyles.statusPill, { backgroundColor: sc.bg }]}>
+                      <Text style={[shellStyles.statusPillText, { color: sc.text }]}>
+                        {statusLabel(b.status ?? 'pending')}
+                      </Text>
+                    </View>
+                  </Pressable>
+                );
+              })
+            )}
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
@@ -543,6 +491,28 @@ const shellStyles = StyleSheet.create({
     letterSpacing: tracking.wider,
     marginBottom: spacing.lg,
   },
+  creditsBanner: {
+    marginBottom: spacing.lg,
+    paddingHorizontal: spacing['2xl'],
+    paddingVertical: spacing.base,
+    borderRadius: radius.xl,
+    backgroundColor: 'rgba(241, 229, 173, 0.08)',
+    borderWidth: 1,
+    borderColor: colors.borderGold,
+    alignItems: 'center',
+  },
+  creditsText: {
+    color: colors.gold,
+    fontFamily: fontFamilies.oswaldBold,
+    fontSize: fontSizes.base,
+    letterSpacing: tracking.wide,
+  },
+  modeWrap: {
+    marginBottom: spacing['2xl'],
+  },
+  topCalendarWrap: {
+    marginTop: spacing.lg,
+  },
   emptyCard: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -554,6 +524,7 @@ const shellStyles = StyleSheet.create({
     borderColor: colors.border,
   },
   emptyText: {
+    flex: 1,
     color: colors.textLight,
     fontFamily: fontFamilies.interRegular,
     fontSize: fontSizes.md,
@@ -616,126 +587,5 @@ const shellStyles = StyleSheet.create({
     fontFamily: fontFamilies.oswaldBold,
     fontSize: fontSizes.xs,
     letterSpacing: tracking.wide,
-  },
-  creditsBanner: {
-    marginHorizontal: spacing['3xl'],
-    marginBottom: spacing.lg,
-    paddingHorizontal: spacing['2xl'],
-    paddingVertical: spacing.lg,
-    borderRadius: radius.xl,
-    backgroundColor: 'rgba(241, 229, 173, 0.08)',
-    borderWidth: 1,
-    borderColor: colors.borderGold,
-    alignItems: 'center',
-  },
-  creditsText: {
-    color: colors.gold,
-    fontFamily: fontFamilies.oswaldBold,
-    fontSize: fontSizes.base,
-    letterSpacing: tracking.wide,
-  },
-  cageToggleRow: {
-    flexDirection: 'row',
-    marginHorizontal: spacing['3xl'],
-    marginBottom: spacing.lg,
-    borderRadius: radius.xl,
-    borderWidth: 1,
-    borderColor: colors.border,
-    overflow: 'hidden',
-  },
-  cageTab: {
-    flex: 1,
-    paddingVertical: spacing.lg,
-    alignItems: 'center',
-    backgroundColor: colors.darker,
-  },
-  cageTabActive: {
-    backgroundColor: colors.gold,
-  },
-  cageTabText: {
-    color: colors.textLight,
-    fontFamily: fontFamilies.oswaldBold,
-    fontSize: fontSizes.sm,
-    letterSpacing: tracking.wider,
-  },
-  cageTabTextActive: {
-    color: colors.dark,
-  },
-  browseButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.base,
-    paddingVertical: spacing.lg,
-    paddingHorizontal: spacing['2xl'],
-    borderRadius: radius.xl,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderStyle: 'dashed',
-    backgroundColor: colors.darker,
-  },
-  browseText: {
-    flex: 1,
-    color: colors.textLight,
-    fontFamily: fontFamilies.interMedium,
-    fontSize: fontSizes.base,
-  },
-
-  // Modal styles
-  modalOverlay: {
-    flex: 1,
-    justifyContent: 'flex-end',
-  },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.65)',
-  },
-  modalSheet: {
-    height: '80%',
-    backgroundColor: colors.darkest,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    borderTopWidth: 1,
-    borderLeftWidth: 1,
-    borderRightWidth: 1,
-    borderColor: colors.borderGold,
-    overflow: 'hidden',
-  },
-  modalHandle: {
-    width: 36,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: colors.border,
-    alignSelf: 'center',
-    marginTop: spacing.lg,
-    marginBottom: spacing.base,
-  },
-  modalHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: spacing['3xl'],
-    paddingBottom: spacing.lg,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
-  },
-  modalTitle: {
-    flex: 1,
-    fontFamily: fontFamilies.oswaldBold,
-    fontSize: fontSizes.md,
-    color: colors.gold,
-    letterSpacing: tracking.wider,
-  },
-  modalCloseBtn: {
-    padding: spacing.xs,
-  },
-  modalScroll: {
-    flex: 1,
-  },
-  modalScrollContent: {
-    paddingHorizontal: spacing['3xl'],
-    paddingTop: spacing['2xl'],
-    paddingBottom: spacing['4xl'],
-  },
-  modalTimeSectionWrap: {
-    marginTop: spacing['2xl'],
   },
 });
