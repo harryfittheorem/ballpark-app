@@ -72,7 +72,7 @@ BEGIN
 
     -- Fallback: if caller emitted without payload details, look up latest appointment for thread
     IF v_appt_calendar_id IS NULL OR v_appt_status IS NULL THEN
-      SELECT a.calendar_id::text, c.kind, lower(b.status), COALESCE(b.is_guest, false)
+      SELECT a.calendar_id::text, c.data->>'kind', lower(b.status), COALESCE(b.is_guest, false)
       INTO v_appt_calendar_id, v_appt_event_type, v_appt_status, v_appt_is_guest
       FROM public.crm_lead_appointments a
       JOIN public.bookings b ON b.id = a.booking_id
@@ -327,6 +327,9 @@ $$;
 REVOKE ALL ON FUNCTION public.crm_suite_trigger_matches(uuid, uuid, jsonb, text, jsonb) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.crm_suite_trigger_matches(uuid, uuid, jsonb, text, jsonb) TO service_role;
 
+-- Drop legacy 4-arg overload so 4-arg callers unambiguously resolve to the 5-arg version with DEFAULT '{}'
+DROP FUNCTION IF EXISTS public.crm_suite_emit(uuid, text, uuid, text);
+
 -- Update crm_suite_emit to evaluate appointment_status triggers and enforce same-appointment dedupe
 CREATE OR REPLACE FUNCTION public.crm_suite_emit(
   p_location uuid,
@@ -461,8 +464,8 @@ BEGIN
       'appointment_id', NEW.id,
       'booking_id', NEW.booking_id,
       'calendar_id', NEW.calendar_id,
-      'calendar_name', COALESCE(v_cal.name, ''),
-      'event_type', COALESCE(v_cal.kind, 'Normal'),
+      'calendar_name', COALESCE(v_cal.data->>'name', ''),
+      'event_type', COALESCE(v_cal.data->>'kind', 'Normal'),
       'status', lower(COALESCE(v_booking.status, 'confirmed')),
       'is_guest', COALESCE(v_booking.is_guest, false)
     )
@@ -534,8 +537,8 @@ BEGIN
       'appointment_id', v_appt.id,
       'booking_id', NEW.id,
       'calendar_id', v_appt.calendar_id,
-      'calendar_name', COALESCE(v_cal.name, ''),
-      'event_type', COALESCE(v_cal.kind, 'Normal'),
+      'calendar_name', COALESCE(v_cal.data->>'name', ''),
+      'event_type', COALESCE(v_cal.data->>'kind', 'Normal'),
       'status', lower(NEW.status),
       'previous_status', lower(COALESCE(OLD.status, '')),
       'is_guest', COALESCE(NEW.is_guest, false)

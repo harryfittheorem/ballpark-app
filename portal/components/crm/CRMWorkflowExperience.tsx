@@ -546,12 +546,13 @@ export default function CRMWorkflowExperience(p: Props) {
     let active = true;
     setCalendarsLoading(true);
     const url = `/api/crm/calendars?location_id=${encodeURIComponent(effectiveLocationIdForPipelines)}${p.preview ? "&preview=1" : ""}`;
-    fetch(url, { cache: "no-store" })
+    fetch(url, { credentials: "include", cache: "no-store" })
       .then(res => (res.ok ? res.json() : null))
-      .then((payload: { data?: CalendarSnapshot } | null) => {
-        if (!active || !payload?.data) return;
-        setLocationCalendars(payload.data.calendars || []);
-        setLocationAppointments(payload.data.appointments || []);
+      .then((payload: { snapshot?: CalendarSnapshot; data?: CalendarSnapshot } | null) => {
+        const snap = payload?.snapshot || payload?.data;
+        if (!active || !snap) return;
+        setLocationCalendars(snap.calendars || []);
+        setLocationAppointments(snap.appointments || []);
       })
       .catch(() => {
         /* non-fatal */
@@ -1656,7 +1657,12 @@ export default function CRMWorkflowExperience(p: Props) {
                         <strong>{w.name}</strong>
                         <small>{w.steps.length} steps · v{w.version}</small>
                       </td>
-                      <td>{triggers.find(t => t[0] === w.trigger)?.[1] || w.trigger}</td>
+                      <td>{(() => {
+                        const rec = p.snapshot.records.find(r => r.id === w.id);
+                        const recTrigs = Array.isArray(rec?.data.triggers) ? (rec?.data.triggers as WorkflowTrigger[]) : undefined;
+                        const primaryType = w.triggers?.[0]?.type || recTrigs?.[0]?.type || w.trigger;
+                        return triggers.find(t => t[0] === primaryType)?.[1] || primaryType;
+                      })()}</td>
                       <td>
                         {w.status === "published" && !w.pause_new && !w.pause_outbound ? "Published" : w.status}
                         <small>

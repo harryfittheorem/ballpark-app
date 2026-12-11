@@ -508,3 +508,59 @@ mtime_ms = 1796660704758
 storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/76915318-ff91-42c7-afcb-482b72cb8257/ea22587a-ad3a-45be-8c27-ae32ea194ca7"
 storage_version_token = "1796660724296126"
 content_type = "text/markdown"
+
+[[outputs]]
+id = "06UR0wjVGo31K1w0osEg8"
+uri = "file://attached_assets/testing_screenshot/q5iynp.jpg"
+type = "image"
+title = "Appointment status trigger card"
+description = "Published workflow builder showing the Appointment status trigger card with summary 'Event type is Normal • Status is Confirmed • +1 more'."
+logical_id = "e33da632-a6a9-49ac-a7c7-4e5fd6d5ed66"
+content_hash = "sha256:87f0ab12d0547a05e5ea409b6bd4bab4b3f89dc9d77f8239f25333aa7944b4b2"
+size = 253013
+mtime_ms = 1797029606644
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/e33da632-a6a9-49ac-a7c7-4e5fd6d5ed66/a0a8f523-424e-4e6a-866c-8af419287408"
+storage_version_token = "1797029841439503"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "omR1SfXdxQqNFzpWUGIAd"
+uri = "file://attached_assets/testing_screenshot/edgt2j.jpg"
+type = "image"
+title = "Matching appointment enrolled contact"
+description = "Execution logs confirming 'active · Jadeepak test' enrolled when the appointment in Free HitTrax Evaluation changed to Confirmed."
+logical_id = "b5b98aca-051c-472a-be67-a25dba63cd1d"
+content_hash = "sha256:ca5d33e5bbd5b3aa300ecc64ffdcd56e3f70a2708e58d3d2e10718195e9659e4"
+size = 158408
+mtime_ms = 1797029819317
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/b5b98aca-051c-472a-be67-a25dba63cd1d/d9fea62a-e21a-4161-8059-e22ef0311e1f"
+storage_version_token = "1797029841998059"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "UdSo8bjX5TlrfxsHGvLYe"
+uri = "file://attached_assets/testing_screenshot/eqvxt4.jpg"
+type = "image"
+title = "Non-matching calendar & status did not enroll"
+description = "Enrollment history after changing Test 2 (in Coach Alex · 1-on-1 Hitting Eval) to Cancelled: still only the single earlier enrollment, no enrollment for Test 2."
+logical_id = "bd2fe299-c6c6-4833-805f-352fd060c1e8"
+content_hash = "sha256:f4f596533acf328cb5afda73e70e2c5f2cf646e9b2ec62b40a00bfecaaf36e77"
+size = 147574
+mtime_ms = 1797029819317
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/bd2fe299-c6c6-4833-805f-352fd060c1e8/395b7088-954f-417f-8f04-08d6d1d570b5"
+storage_version_token = "1797029842553018"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "Kv3uoHJrmTiaxRnLpBP3h"
+uri = "file://attached_assets/testing_screenshot/bu1nq1.jpg"
+type = "image"
+title = "Test workflow per-filter failure diagnostics"
+description = "Test workflow showing 'Does not match' with the exact failed filter when testing an appointment in a different calendar."
+logical_id = "066fb533-7103-48c4-9927-d928eaf069a2"
+content_hash = "sha256:ccb5f8559e93e06b6f25f6e113a9d16098d38a768182f8cd589d586178273df6"
+size = 175117
+mtime_ms = 1797029819323
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/066fb533-7103-48c4-9927-d928eaf069a2/7f23fe92-34bd-4e4b-95d9-e634f9815dd0"
+storage_version_token = "1797029843107700"
+content_type = "image/jpeg"
