@@ -1,11 +1,75 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, Check, ChevronDown, ChevronUp, Plus, Search, Trash2, X } from "lucide-react";
+import { ArrowLeft, Check, ChevronDown, ChevronUp, Film, Paperclip, Plus, Search, Tag, Trash2, Upload, X } from "lucide-react";
 import type { CRMState } from "@/lib/crm/types";
-import type { SuiteSnapshot, SuiteWorkflow, WorkflowStep, WorkflowTimeWindow, WorkflowTrigger } from "@/lib/crm/suite-types";
+import type { PipelineSnapshot, SalesOpportunity, SalesPipeline, SalesStage } from "@/lib/crm/pipeline-types";
+import type { StageChangedFilterRow, SuiteSnapshot, SuiteWorkflow, WorkflowSmsAttachment, WorkflowStep, WorkflowTimeWindow, WorkflowTrigger } from "@/lib/crm/suite-types";
+import {
+  formatOpportunityStepSummary,
+  getActivePipelines,
+  getStagesForPipeline,
+  normalizeOpportunityValue,
+  OPPORTUNITY_STATUSES,
+  validateFindOpportunityStep,
+  validateUpsertOpportunityStep,
+} from "@/lib/crm/workflow-opportunity";
+import {
+  createEmptyStageFilter,
+  evaluateStageTriggerMatch,
+  formatStageTriggerSummary,
+  getSelectedPipelineIdFromRows,
+  getStageTriggerFilterRows,
+  pruneStagesForPipeline,
+  STAGE_FILTER_LABELS,
+  STATUS_OPERATOR_LABELS,
+  TAG_OPERATOR_LABELS,
+  validateStageTriggerFilters,
+  type StageFilterKind,
+  type StageStatusOperator,
+  type StageTagOperator,
+} from "@/lib/crm/workflow-stage-trigger";
+import {
+  formatAdvanceWindowSummary,
+  normalizeAdvanceWindow,
+  validateWaitStep,
+} from "@/lib/crm/wait-window";
+import {
+  attachmentDisplayName,
+  formatAttachmentSize,
+  isImageAttachment,
+  isVideoAttachment,
+  MAX_SMS_ATTACHMENTS,
+  MAX_SMS_ATTACHMENT_BYTES,
+  normalizePhoneWithCountryCode,
+  SMS_ATTACHMENT_ACCEPT,
+  TEST_SMS_COUNTRY_CODES,
+  validateAttachmentUrl,
+  validateSmsAttachments,
+} from "@/lib/crm/sms-attachments";
+import {
+  canonicalizeStepTags,
+  canonicalizeTriggerTags,
+  dedupeTagNames,
+  findMissingTagNames,
+  findMissingTriggerTags,
+  normalizeTagName,
+  resolveStepTagNames,
+  tagKey,
+  validateRequiredTags,
+  validateTagTrigger,
+} from "@/lib/crm/workflow-tags";
 import CRMExperienceDialog from "./CRMExperienceDialog";
 import CRMCustomMerge from "./CRMCustomMerge";
+import WorkflowEmailEditor from "./WorkflowEmailEditor";
+import {
+  firstEmailStepError,
+  htmlToPlainText,
+  parseEmailList,
+  plainTextToHtml,
+  validateEmailStepFields,
+  type EmailStepFieldErrors,
+} from "@/lib/crm/workflow-email";
 import type { ReactNode } from "react";
 import "./ghl-experience.css";
 
@@ -15,7 +79,7 @@ type Props = {
   locationId?: string; preview?: boolean;
   value: (key: string, fallback?: string) => string; setValue: (key: string, value: string) => void;
   onSelect: (id: string) => void; onSteps: (steps: WorkflowStep[]) => void;
-  onSave: (stepsOverride?: WorkflowStep[]) => Promise<boolean>; onPublish?: () => Promise<boolean>;
+  onSave: (stepsOverride?: WorkflowStep[], triggersOverride?: WorkflowTrigger[]) => Promise<boolean>; onPublish?: () => Promise<boolean>;
   onTogglePause?: (pauseNew: boolean, pauseOutbound: boolean) => Promise<boolean>;
   onTest: (threadId: string) => Promise<boolean>;
   onEnroll?: (threadId: string) => Promise<boolean>;
@@ -61,46 +125,85 @@ function parseTimeWindow(raw: string, fallback?: WorkflowTimeWindow | null): Wor
 
 type TagOption = { id: string; name: string };
 
+/**
+ * Shared location tag picker used across all workflow tag fields:
+ * - Trigger "Contact has tags" & tag filter
+ * - Add tag action
+ * - Remove tag action
+ * - Tag-based conditions
+ */
 function WorkflowTagPicker({
   label,
-  value,
-  valueMode,
+  values,
   tags,
   disabled,
   placeholder,
-  onSelect,
+  maxTags,
+  onChange,
   onCreateTag,
+  onError,
+  error,
+  searchValue,
+  onSearchChange,
 }: {
   label: string;
-  value: string;
-  valueMode: "id" | "name";
+  values: string[];
   tags: TagOption[];
   disabled: boolean;
   placeholder: string;
-  onSelect: (nextValue: string) => void;
+  maxTags?: number;
+  onChange: (nextValues: string[]) => void;
   onCreateTag?: (name: string) => Promise<{ id: string; name: string } | null>;
+  onError?: (message: string) => void;
+  error?: string;
+  searchValue?: string;
+  onSearchChange?: (next: string) => void;
 }) {
-  const [search, setSearch] = useState("");
+  const [internalSearch, setInternalSearch] = useState("");
+  const search = searchValue !== undefined ? searchValue : internalSearch;
+  const setSearch = (next: string) => {
+    if (onSearchChange) onSearchChange(next);
+    else setInternalSearch(next);
+  };
   const [open, setOpen] = useState(false);
   const [creating, setCreating] = useState(false);
-  const selectedTag = value
-    ? tags.find(t => (valueMode === "id" ? t.id === value : t.name.toLowerCase() === value.toLowerCase()))
+  const trimmed = normalizeTagName(search);
+  const trimmedKey = tagKey(trimmed);
+  const selectedKeys = new Set(values.map(tagKey));
+  const matches = tags.filter(
+    t => !trimmedKey || tagKey(t.name).includes(trimmedKey),
+  );
+  const exactExisting = trimmedKey
+    ? tags.find(t => tagKey(t.name) === trimmedKey)
     : undefined;
-  const selectedLabel = selectedTag?.name || (valueMode === "name" ? value : "");
-  const trimmed = search.trim();
-  const matches = tags.filter(t => !trimmed || t.name.toLowerCase().includes(trimmed.toLowerCase()));
-  const exactMatch = Boolean(trimmed) && tags.some(t => t.name.trim().toLowerCase() === trimmed.toLowerCase());
-  const canCreate = Boolean(onCreateTag && trimmed && !exactMatch && !disabled);
+  const canCreate = Boolean(onCreateTag && trimmed && !exactExisting && !disabled);
+
+  const addTagName = (name: string) => {
+    const next = maxTags === 1
+      ? dedupeTagNames([name], tags)
+      : dedupeTagNames([...values, name], tags);
+    onChange(next);
+    setSearch("");
+    setOpen(false);
+    onError?.("");
+  };
+
+  const removeTagName = (name: string) => {
+    const targetKey = tagKey(name);
+    onChange(values.filter(v => tagKey(v) !== targetKey));
+    onError?.("");
+  };
 
   const handleCreate = async () => {
     if (!canCreate || !onCreateTag || creating) return;
     setCreating(true);
+    onError?.("");
     try {
       const created = await onCreateTag(trimmed);
       if (created) {
-        onSelect(valueMode === "id" ? created.id : created.name);
-        setSearch("");
-        setOpen(false);
+        addTagName(created.name);
+      } else {
+        onError?.(`Could not create tag "${trimmed}" in this location.`);
       }
     } finally {
       setCreating(false);
@@ -110,19 +213,28 @@ function WorkflowTagPicker({
   return (
     <div className="cg-tag-combobox">
       <span className="cg-tag-combobox-label">{label}</span>
-      {selectedLabel && (
-        <div className="cg-tag-selected-row">
-          <span className="cg-tag-pill">{selectedLabel}</span>
-          {!disabled && (
-            <button
-              type="button"
-              className="cg-tag-clear"
-              aria-label={`Clear ${label.toLowerCase()}`}
-              onClick={() => onSelect("")}
+      {values.length > 0 && (
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 6 }}>
+          {values.map(tagName => (
+            <span
+              key={tagKey(tagName)}
+              className="cg-tag-pill"
+              style={{ display: "inline-flex", alignItems: "center", gap: 5 }}
             >
-              <X size={12} />
-            </button>
-          )}
+              <span>{tagName}</span>
+              {!disabled && (
+                <button
+                  type="button"
+                  className="cg-tag-clear"
+                  aria-label={`Remove tag ${tagName}`}
+                  onClick={() => removeTagName(tagName)}
+                  style={{ padding: 0, display: "inline-flex", alignItems: "center" }}
+                >
+                  <X size={11} />
+                </button>
+              )}
+            </span>
+          ))}
         </div>
       )}
       <div className="cg-tag-search-wrap">
@@ -136,11 +248,21 @@ function WorkflowTagPicker({
           value={search}
           onFocus={() => setOpen(true)}
           onBlur={() => window.setTimeout(() => setOpen(false), 160)}
-          onChange={e => { setSearch(e.target.value); setOpen(true); }}
+          onChange={e => {
+            setSearch(e.target.value);
+            setOpen(true);
+            onError?.("");
+          }}
           onKeyDown={e => {
-            if (e.key === "Enter" && canCreate && !matches.length) {
+            if (e.key === "Enter") {
               e.preventDefault();
-              void handleCreate();
+              if (exactExisting) {
+                addTagName(exactExisting.name);
+              } else if (canCreate) {
+                void handleCreate();
+              } else if (matches.length === 1) {
+                addTagName(matches[0].name);
+              }
             }
           }}
         />
@@ -148,7 +270,7 @@ function WorkflowTagPicker({
       {(open || Boolean(trimmed)) && !disabled && (
         <div className="cg-tag-dropdown" role="listbox" aria-label={`${label} options`}>
           {matches.map(tag => {
-            const isSelected = valueMode === "id" ? value === tag.id : value.toLowerCase() === tag.name.toLowerCase();
+            const isSelected = selectedKeys.has(tagKey(tag.name));
             return (
               <button
                 type="button"
@@ -156,9 +278,8 @@ function WorkflowTagPicker({
                 className={isSelected ? "selected" : ""}
                 onMouseDown={e => e.preventDefault()}
                 onClick={() => {
-                  onSelect(valueMode === "id" ? tag.id : tag.name);
-                  setSearch("");
-                  setOpen(false);
+                  if (isSelected) removeTagName(tag.name);
+                  else addTagName(tag.name);
                 }}
               >
                 <span>{tag.name}</span>
@@ -175,11 +296,16 @@ function WorkflowTagPicker({
               onClick={() => void handleCreate()}
             >
               <span className="cg-tag-create-plus"><Plus size={12} /></span>
-              <span>{creating ? "Creating…" : <>Create &amp; select <strong>&ldquo;{trimmed}&rdquo;</strong></>}</span>
+              <span>{creating ? "Creating…" : <>Create tag <strong>&lsquo;{trimmed}&rsquo;</strong></>}</span>
             </button>
           )}
           {!matches.length && !canCreate && <p className="cg-tag-empty">No matching tags.</p>}
         </div>
+      )}
+      {error && (
+        <p role="alert" style={{ margin: "6px 0 0", color: "var(--ui-danger-text, #f87171)", fontSize: 12, fontWeight: 600 }}>
+          {error}
+        </p>
       )}
     </div>
   );
@@ -193,6 +319,7 @@ const kinds: { type: WorkflowStep["type"]; label: string; subtitle: string }[] =
   { type: "tag", label: "Apply tag", subtitle: "Add a specified tag to the contact." },
   { type: "remove_tag", label: "Remove tag", subtitle: "Remove one or more tags from the contact." },
   { type: "find_opportunity", label: "Find opportunity", subtitle: "Check if the contact has a matching opportunity (e.g. Won)." },
+  { type: "upsert_opportunity", label: "Create / Update Opportunity", subtitle: "Create or update an opportunity in a selected pipeline and stage." },
   { type: "draft", label: "Message draft", subtitle: "Prepare a draft message for staff review." },
   { type: "sms", label: "SMS action", subtitle: "Send an automated SMS message to the contact." },
   { type: "email", label: "Send email", subtitle: "Send an automated email via the location's Gmail OAuth." },
@@ -201,8 +328,8 @@ const kinds: { type: WorkflowStep["type"]; label: string; subtitle: string }[] =
 
 const triggers: Array<[WorkflowTrigger["type"], string]> = [
   ["lead_created", "New inquiry"],
-  ["stage_changed", "Stage changed"],
-  ["tag_changed", "Tag changed"],
+  ["stage_changed", "Pipeline stage changed"],
+  ["tag_changed", "Contact tag"],
   ["booking", "Booking updated"],
   ["attendance", "Attendance updated"],
   ["enrollment", "Enrollment updated"],
@@ -233,17 +360,23 @@ function parseWorkflowTriggers(
   ];
 }
 
-function formatWaitSummary(minutes: number | undefined): string {
+function formatWaitSummary(
+  minutes: number | undefined,
+  advanceWindow?: WorkflowTimeWindow | null,
+): string {
   const m = minutes ?? 30;
+  let base: string;
   if (m >= 1440 && m % 1440 === 0) {
     const d = m / 1440;
-    return `Wait ${d} ${d === 1 ? "day" : "days"}`;
-  }
-  if (m >= 60 && m % 60 === 0) {
+    base = `Wait ${d} ${d === 1 ? "day" : "days"}`;
+  } else if (m >= 60 && m % 60 === 0) {
     const h = m / 60;
-    return `Wait ${h} ${h === 1 ? "hour" : "hours"}`;
+    base = `Wait ${h} ${h === 1 ? "hour" : "hours"}`;
+  } else {
+    base = `Wait ${m} ${m === 1 ? "minute" : "minutes"}`;
   }
-  return `Wait ${m} ${m === 1 ? "minute" : "minutes"}`;
+  const windowSummary = formatAdvanceWindowSummary(advanceWindow);
+  return windowSummary ? `${base} · Resume ${windowSummary}` : base;
 }
 
 export default function CRMWorkflowExperience(p: Props) {
@@ -268,19 +401,123 @@ export default function CRMWorkflowExperience(p: Props) {
   const [draftStepIsNew, setDraftStepIsNew] = useState(false);
   const [draftInsertAfter, setDraftInsertAfter] = useState<number>(-1);
   const [drawerError, setDrawerError] = useState("");
+  const [smsAttachmentUrlInput, setSmsAttachmentUrlInput] = useState("");
+  const [smsAttachmentError, setSmsAttachmentError] = useState("");
+  const [smsUploading, setSmsUploading] = useState(false);
+  const [testSmsCountryCode, setTestSmsCountryCode] = useState("+1");
+  const [testSmsPhone, setTestSmsPhone] = useState("");
+  const [testSmsSending, setTestSmsSending] = useState(false);
+  const [testSmsResult, setTestSmsResult] = useState<{ ok: boolean; message: string } | null>(null);
+  const smsFileInputRef = useRef<HTMLInputElement | null>(null);
+  const canvasRef = useRef<HTMLDivElement | null>(null);
+  const [pendingScrollNodeId, setPendingScrollNodeId] = useState<string | null>(null);
+  const scrollNodeIntoCanvas = (nodeId: string) => {
+    setPendingScrollNodeId(nodeId);
+  };
+
+  useEffect(() => {
+    if (!pendingScrollNodeId) return;
+    const container = canvasRef.current;
+    if (!container) return;
+    const frame = window.requestAnimationFrame(() => {
+      const escaped = typeof CSS !== "undefined" && typeof CSS.escape === "function"
+        ? CSS.escape(pendingScrollNodeId)
+        : pendingScrollNodeId.replace(/"/g, '\\"');
+      const target = container.querySelector<HTMLElement>(`[data-wf-node="${escaped}"]`);
+      if (target) {
+        const containerRect = container.getBoundingClientRect();
+        const targetRect = target.getBoundingClientRect();
+        const targetTopInScroll = targetRect.top - containerRect.top + container.scrollTop;
+        const desiredTop = Math.max(
+          0,
+          targetTopInScroll - Math.max(36, (container.clientHeight - targetRect.height) / 2),
+        );
+        container.scrollTo({ top: desiredTop, behavior: "smooth" });
+      }
+      setPendingScrollNodeId(null);
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [pendingScrollNodeId, p.steps.length, drawerMode, draftStep?.id, insert]);
+
+  useEffect(() => {
+    if (insert === null) return;
+    const onPointerDown = (event: MouseEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest(".cg-plus-anchor")) return;
+      setInsert(null);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setInsert(null);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [insert]);
+
+  // Send email drawer UI state
+  const [emailFieldErrors, setEmailFieldErrors] = useState<EmailStepFieldErrors>({});
+  const [emailShowCc, setEmailShowCc] = useState(false);
+  const [emailShowBcc, setEmailShowBcc] = useState(false);
+  const [emailAdditionalOpen, setEmailAdditionalOpen] = useState(false);
+  const [emailTokenField, setEmailTokenField] = useState<"from_name" | "from_email" | "subject" | "preheader" | null>(null);
+  const [emailOpenPendingTag, setEmailOpenPendingTag] = useState("");
+  const [emailClickPendingTag, setEmailClickPendingTag] = useState("");
+  const [testEmailsInput, setTestEmailsInput] = useState("");
+  const [testEmailSending, setTestEmailSending] = useState(false);
+  const [testEmailResult, setTestEmailResult] = useState<{ ok: boolean; message: string } | null>(null);
   const [triggerDraft, setTriggerDraft] = useState<{
     id: string;
+    name: string;
     isNew: boolean;
     type: WorkflowTrigger["type"];
     source: string;
     program: string;
     stage: string;
     tag: string;
+    tag_action: "" | "added" | "removed";
+    stage_filters: StageChangedFilterRow[];
     replied_to_workflow_id: string;
     contains_phrases: string;
-    contact_has_tags: string;
+    contact_has_tags: string[];
   } | null>(null);
+  const [stageFilterFieldErrors, setStageFilterFieldErrors] = useState<Record<string, string>>({});
+  const [triggerPendingTag, setTriggerPendingTag] = useState("");
+  const [stepPendingTag, setStepPendingTag] = useState("");
   const [saveNotice, setSaveNotice] = useState("");
+  const [pipelines, setPipelines] = useState<SalesPipeline[]>([]);
+  const [pipelineStages, setPipelineStages] = useState<SalesStage[]>([]);
+  const [pipelineOpportunities, setPipelineOpportunities] = useState<SalesOpportunity[]>([]);
+  const [pipelinesLoading, setPipelinesLoading] = useState(false);
+
+  const effectiveLocationIdForPipelines = p.locationId || p.state.location.id;
+  useEffect(() => {
+    if (!effectiveLocationIdForPipelines) return;
+    let active = true;
+    setPipelinesLoading(true);
+    const url = `/api/crm/pipelines?location_id=${encodeURIComponent(effectiveLocationIdForPipelines)}${p.preview ? "&preview=1" : ""}`;
+    fetch(url, { cache: "no-store" })
+      .then(res => (res.ok ? res.json() : null))
+      .then((payload: { data?: PipelineSnapshot } | null) => {
+        if (!active || !payload?.data) return;
+        setPipelines(payload.data.pipelines || []);
+        setPipelineStages(payload.data.stages || []);
+        setPipelineOpportunities(payload.data.opportunities || []);
+      })
+      .catch(() => {
+        /* non-fatal; dropdowns show empty state */
+      })
+      .finally(() => {
+        if (active) setPipelinesLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [effectiveLocationIdForPipelines, p.preview]);
+
+  const activePipelines = getActivePipelines(pipelines);
 
   const deepLinkApplied = useRef(false);
   const onSelectRef = useRef(p.onSelect);
@@ -308,8 +545,24 @@ export default function CRMWorkflowExperience(p: Props) {
   const name = p.value("name", workflow?.name ?? "");
   const trigger = p.value("trigger", workflow?.trigger ?? "lead_created");
   const reentry = p.value("reentry", workflow?.reentry ?? "never");
-  const tags = p.snapshot.records.filter(r => r.kind === "tag");
-  const tagOptions: TagOption[] = tags.map(tag => ({ id: tag.id, name: String(tag.data.name || tag.id) }));
+  const tags = p.snapshot.records.filter(r => r.kind === "tag" && r.data.archived !== true);
+  const tagOptions: TagOption[] = tags.map(tag => ({ id: tag.id, name: String(tag.data.name || tag.id).trim() }));
+  const connectedMailboxEmails = Array.from(
+    new Set(
+      p.snapshot.records
+        .filter(r => r.kind === "mailbox")
+        .map(r => String(r.data.mailbox || r.data.email || "").trim())
+        .filter(Boolean),
+    ),
+  );
+  const emailTemplates = p.snapshot.records
+    .filter(r => r.kind === "template")
+    .map(r => ({
+      id: r.id,
+      name: String(r.data.name || "Untitled template"),
+      subject: String(r.data.subject || r.data.name || ""),
+      wording: String(r.data.wording || ""),
+    }));
   const runs = p.snapshot.records.filter(r => r.kind === "run" && r.data.workflow_id === workflow?.id);
   const record = p.snapshot.records.find(r => r.id === workflow?.id);
   const history = Array.isArray(record?.data.history) ? record.data.history as Record<string, unknown>[] : [];
@@ -350,19 +603,33 @@ export default function CRMWorkflowExperience(p: Props) {
     if (["task", "draft", "sms"].includes(step.type) && !String(step.text || "").trim()) {
       return step.type === "task" ? "Enter task instructions before saving this action." : "Enter message wording before saving this action.";
     }
+    if (step.type === "sms") {
+      const attErr = validateSmsAttachments(step.attachments);
+      if (attErr) return attErr;
+    }
     if (step.type === "email") {
-      if (!String(step.subject || "").trim() || /[\r\n]/.test(String(step.subject || ""))) {
-        return "Enter a single-line email subject before saving this action.";
-      }
-      if (!String(step.text || "").trim()) {
-        return "Enter email body wording before saving this action.";
-      }
+      const emailErr = firstEmailStepError(step);
+      if (emailErr) return emailErr;
     }
-    if (["wait", "reply_or_timeout"].includes(step.type) && (!Number.isInteger(step.minutes) || Number(step.minutes) <= 0)) {
-      return "Set a wait duration of at least 1 minute.";
+    if (["wait", "reply_or_timeout"].includes(step.type)) {
+      const waitErr = validateWaitStep(step);
+      if (waitErr) return waitErr;
     }
-    if (step.type === "branch" && step.field === "contact_tag" && (!Array.isArray(step.tags) || step.tags.length === 0)) {
-      return "Add at least one tag name for this condition.";
+    if (step.type === "tag" || step.type === "remove_tag") {
+      const tagErr = validateRequiredTags(resolveStepTagNames(step, tagOptions));
+      if (tagErr) return tagErr;
+    }
+    if (step.type === "branch" && step.field === "contact_tag") {
+      const tagErr = validateRequiredTags(step.tags || []);
+      if (tagErr) return tagErr;
+    }
+    if (step.type === "upsert_opportunity") {
+      const opErr = validateUpsertOpportunityStep(step, pipelineStages);
+      if (opErr) return opErr;
+    }
+    if (step.type === "find_opportunity") {
+      const opErr = validateFindOpportunityStep(step, pipelineStages);
+      if (opErr) return opErr;
     }
     if (!validTargets(step, list)) {
       return "Choose valid branch targets before saving this action.";
@@ -370,25 +637,20 @@ export default function CRMWorkflowExperience(p: Props) {
     return "";
   };
 
-  const missingWording = p.steps.some(
-    step =>
-      (["task", "draft", "sms"].includes(step.type) && !String(step.text || "").trim()) ||
-      (step.type === "email" && (!String(step.subject || "").trim() || !String(step.text || "").trim())),
-  );
-  const invalidWait = p.steps.some(step => ["wait", "reply_or_timeout"].includes(step.type) && (!Number.isInteger(step.minutes) || Number(step.minutes) <= 0));
-  const invalidTargets = p.steps.some(step => !validTargets(step));
-  const valid = Boolean(name.trim() && p.steps.length && !missingWording && !invalidWait && !invalidTargets);
+  const firstStepIssue = p.steps
+    .map((step, index) => {
+      const err = validateSingleStep(step, p.steps);
+      if (!err) return "";
+      const label = step.label || kinds.find(k => k.type === step.type)?.label || step.type;
+      return `Step ${index + 1} (${label}): ${err}`;
+    })
+    .find(Boolean) || "";
+  const valid = Boolean(name.trim() && p.steps.length && !firstStepIssue);
   const saveBlocker = !name.trim()
-    ? "Enter a workflow name above to save."
+    ? "Workflow name: Enter a workflow name above to save."
     : !p.steps.length
-      ? "Add at least one action step and click Save action."
-      : missingWording
-        ? "One or more message/task steps need wording."
-        : invalidWait
-          ? "Set a wait duration of at least 1 minute."
-          : invalidTargets
-            ? "Choose valid branch targets before saving."
-            : "";
+      ? "Steps: Add at least one action step and click Save action."
+      : firstStepIssue;
 
   const isPublishedActive = Boolean(
     workflow && workflow.status === "published" && !workflow.pause_new && !workflow.pause_outbound,
@@ -412,8 +674,34 @@ export default function CRMWorkflowExperience(p: Props) {
 
   function setDraftWaitValue(step: WorkflowStep, displayVal: number, unit: "minutes" | "hours" | "days") {
     const mult = unit === "days" ? 1440 : unit === "hours" ? 60 : 1;
-    setDraftStep({ ...step, minutes: Math.max(1, Math.round(displayVal * mult)) });
+    const minMinutes = step.type === "wait" && step.advance_window?.enabled ? 0 : 1;
+    const safeVal = Number.isFinite(displayVal) ? displayVal : minMinutes;
+    setDraftStep({ ...step, minutes: Math.max(minMinutes, Math.round(safeVal * mult)) });
   }
+
+  function updateDraftAdvanceWindow(step: WorkflowStep, patch: Partial<WorkflowTimeWindow>) {
+    const current = normalizeAdvanceWindow(step.advance_window);
+    const next: WorkflowTimeWindow = { ...current, ...patch };
+    setDraftStep({ ...step, advance_window: next });
+    setDrawerError("");
+  }
+
+  const resetSmsDrawerExtras = () => {
+    setSmsAttachmentUrlInput("");
+    setSmsAttachmentError("");
+    setSmsUploading(false);
+    setTestSmsSending(false);
+    setTestSmsResult(null);
+    setEmailFieldErrors({});
+    setEmailShowCc(false);
+    setEmailShowBcc(false);
+    setEmailAdditionalOpen(false);
+    setEmailTokenField(null);
+    setEmailOpenPendingTag("");
+    setEmailClickPendingTag("");
+    setTestEmailSending(false);
+    setTestEmailResult(null);
+  };
 
   const closeDrawer = () => {
     setDrawerMode("none");
@@ -422,6 +710,133 @@ export default function CRMWorkflowExperience(p: Props) {
     setDrawerError("");
     setMergePickerOpen(false);
     setTriggerDraft(null);
+    setTriggerPendingTag("");
+    setStepPendingTag("");
+    resetSmsDrawerExtras();
+  };
+
+  const handleSmsAttachmentUpload = async (files: FileList | null) => {
+    if (!files || files.length === 0 || !draftStep) return;
+    const current = draftStep.attachments || [];
+    const remaining = MAX_SMS_ATTACHMENTS - current.length;
+    if (remaining <= 0) {
+      setSmsAttachmentError(`You can attach at most ${MAX_SMS_ATTACHMENTS} files.`);
+      return;
+    }
+    const toUpload = Array.from(files).slice(0, remaining);
+    setSmsUploading(true);
+    setSmsAttachmentError("");
+    const added: WorkflowSmsAttachment[] = [];
+    try {
+      for (const file of toUpload) {
+        if (file.size > MAX_SMS_ATTACHMENT_BYTES) {
+          setSmsAttachmentError(`${file.name} exceeds the 5 MB MMS limit.`);
+          continue;
+        }
+        const formData = new FormData();
+        formData.append("file", file);
+        const query = new URLSearchParams({ location_id: effectiveLocationId });
+        if (p.preview) query.set("preview", "1");
+        const res = await fetch(`/api/crm/workflows/attachments?${query.toString()}`, {
+          method: "POST",
+          body: formData,
+        });
+        const data = (await res.json().catch(() => ({}))) as Partial<WorkflowSmsAttachment> & { error?: string };
+        if (!res.ok || !data.url) {
+          setSmsAttachmentError(data.error || `Could not upload ${file.name}.`);
+          continue;
+        }
+        added.push({
+          url: data.url,
+          name: data.name || file.name,
+          content_type: data.content_type || file.type,
+          size: data.size ?? file.size,
+        });
+      }
+      if (added.length > 0) {
+        setDraftStep(prev =>
+          prev
+            ? { ...prev, attachments: [...(prev.attachments || []), ...added].slice(0, MAX_SMS_ATTACHMENTS) }
+            : prev,
+        );
+        setDrawerError("");
+      }
+    } catch {
+      setSmsAttachmentError("Attachment upload failed. Check your connection and try again.");
+    } finally {
+      setSmsUploading(false);
+      if (smsFileInputRef.current) smsFileInputRef.current.value = "";
+    }
+  };
+
+  const handleAddSmsAttachmentUrl = () => {
+    if (!draftStep) return;
+    const current = draftStep.attachments || [];
+    if (current.length >= MAX_SMS_ATTACHMENTS) {
+      setSmsAttachmentError(`You can attach at most ${MAX_SMS_ATTACHMENTS} files.`);
+      return;
+    }
+    const checked = validateAttachmentUrl(smsAttachmentUrlInput);
+    if (!checked.ok) {
+      setSmsAttachmentError(checked.error);
+      return;
+    }
+    if (current.some(item => item.url === checked.url)) {
+      setSmsAttachmentError("That attachment URL is already added.");
+      return;
+    }
+    const nextItem: WorkflowSmsAttachment = { url: checked.url };
+    setDraftStep({ ...draftStep, attachments: [...current, nextItem] });
+    setSmsAttachmentUrlInput("");
+    setSmsAttachmentError("");
+    setDrawerError("");
+  };
+
+  const handleRemoveSmsAttachment = (urlToRemove: string) => {
+    if (!draftStep) return;
+    const next = (draftStep.attachments || []).filter(item => item.url !== urlToRemove);
+    setDraftStep({ ...draftStep, attachments: next.length > 0 ? next : undefined });
+    setSmsAttachmentError("");
+  };
+
+  const handleSendTestSms = async () => {
+    if (!draftStep || testSmsSending) return;
+    const phoneCheck = normalizePhoneWithCountryCode(testSmsCountryCode, testSmsPhone);
+    if (!phoneCheck.ok) {
+      setTestSmsResult({ ok: false, message: phoneCheck.error });
+      return;
+    }
+    const messageText = String(draftStep.text || "").trim();
+    if (!messageText) {
+      setTestSmsResult({ ok: false, message: "Enter message wording before sending a test SMS." });
+      return;
+    }
+    setTestSmsSending(true);
+    setTestSmsResult(null);
+    try {
+      const query = new URLSearchParams({ location_id: effectiveLocationId });
+      if (p.preview) query.set("preview", "1");
+      const res = await fetch(`/api/crm/workflows/test-sms?${query.toString()}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          country_code: testSmsCountryCode,
+          phone: testSmsPhone,
+          text: messageText,
+          attachments: draftStep.attachments || [],
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; message?: string; error?: string };
+      if (!res.ok || !data.ok) {
+        setTestSmsResult({ ok: false, message: data.error || "Test SMS failed to send." });
+      } else {
+        setTestSmsResult({ ok: true, message: data.message || `Test SMS sent to ${phoneCheck.e164}.` });
+      }
+    } catch {
+      setTestSmsResult({ ok: false, message: "Could not reach the server to send test SMS." });
+    } finally {
+      setTestSmsSending(false);
+    }
   };
 
   const choose = (id: string) => {
@@ -443,41 +858,116 @@ export default function CRMWorkflowExperience(p: Props) {
     };
     setTriggerDraft({
       id: t.id,
+      name: t.name || "",
       isNew,
       type: t.type,
       source: t.filters?.source || "",
       program: t.filters?.program || "",
       stage: t.filters?.stage || "",
       tag: t.filters?.tag || "",
+      tag_action: t.filters?.tag_action === "added" || t.filters?.tag_action === "removed" ? t.filters.tag_action : "",
+      stage_filters: getStageTriggerFilterRows(t),
       replied_to_workflow_id: t.filters?.replied_to_workflow_id || "",
       contains_phrases: (t.filters?.contains_phrases || []).join(", "),
-      contact_has_tags: (t.filters?.contact_has_tags || []).join(", "),
+      contact_has_tags: dedupeTagNames(t.filters?.contact_has_tags || [], tagOptions),
     });
+    setStageFilterFieldErrors({});
     setDraftStep(null);
     setDraftStepIsNew(false);
     setDrawerError("");
+    setTriggerPendingTag("");
     setMergePickerOpen(false);
     setDrawerMode("trigger");
   };
 
-  const saveTriggerDrawer = () => {
-    if (!triggerDraft) return;
+  const ensureTagNamesExist = async (
+    candidateNames: string[],
+  ): Promise<{ ok: true; knownTags: TagOption[] } | { ok: false; error: string }> => {
+    const missing = findMissingTagNames(candidateNames, tagOptions);
+    const knownTags: TagOption[] = [...tagOptions];
+    if (missing.length > 0) {
+      if (!p.onCreateTag) {
+        return {
+          ok: false,
+          error: `Tag${missing.length === 1 ? "" : "s"} not found in this location: ${missing.map(t => `"${t}"`).join(", ")}. Create ${missing.length === 1 ? "it" : "them"} in Tags & audiences first.`,
+        };
+      }
+      for (const tagName of missing) {
+        const created = await p.onCreateTag(tagName);
+        if (!created) {
+          return {
+            ok: false,
+            error: `Could not create tag "${tagName}" in this location. Create it in Tags & audiences and try again.`,
+          };
+        }
+        knownTags.push(created);
+      }
+    }
+    return { ok: true, knownTags };
+  };
+
+  const ensureTriggerTagsExist = async (
+    candidateTriggers: WorkflowTrigger[],
+  ): Promise<{ ok: true; triggers: WorkflowTrigger[] } | { ok: false; error: string }> => {
+    const missing = findMissingTriggerTags(candidateTriggers, tagOptions);
+    const checked = await ensureTagNamesExist(missing);
+    if (!checked.ok) return checked;
+    return {
+      ok: true,
+      triggers: canonicalizeTriggerTags(candidateTriggers, checked.knownTags),
+    };
+  };
+
+  const saveTriggerDrawer = async (): Promise<WorkflowTrigger[] | null> => {
+    if (!triggerDraft) return workflowTriggers;
     const phrases = triggerDraft.contains_phrases
       .split(",")
       .map(s => s.trim())
       .filter(Boolean);
-    const hasTags = triggerDraft.contact_has_tags
+    const pendingTags = triggerPendingTag
       .split(",")
-      .map(s => s.trim())
+      .map(s => normalizeTagName(s))
       .filter(Boolean);
+    const hasTags = dedupeTagNames([...triggerDraft.contact_has_tags, ...pendingTags], tagOptions);
+    const cleanTag = normalizeTagName(triggerDraft.tag || triggerPendingTag);
+    let cleanedStageFilters: StageChangedFilterRow[] | undefined;
+    if (triggerDraft.type === "stage_changed") {
+      const normalizedRows = triggerDraft.stage_filters.map(row =>
+        row.kind === "tag" ? { ...row, tags: dedupeTagNames(row.tags || [], tagOptions) } : row,
+      );
+      const { fieldErrors } = validateStageTriggerFilters(normalizedRows, pipelines, pipelineStages, tagOptions, {
+        loaded: !pipelinesLoading,
+      });
+      setStageFilterFieldErrors(fieldErrors);
+      const firstErr = Object.values(fieldErrors)[0];
+      if (firstErr) {
+        setDrawerError(firstErr);
+        return null;
+      }
+      cleanedStageFilters = normalizedRows;
+    }
+
     const built: WorkflowTrigger = {
       id: triggerDraft.id,
+      ...(triggerDraft.name.trim() ? { name: triggerDraft.name.trim() } : {}),
       type: triggerDraft.type,
       filters: {
-        ...(triggerDraft.source.trim() ? { source: triggerDraft.source.trim() } : {}),
-        ...(triggerDraft.program.trim() ? { program: triggerDraft.program.trim() } : {}),
-        ...(triggerDraft.stage.trim() ? { stage: triggerDraft.stage.trim() } : {}),
-        ...(triggerDraft.tag.trim() ? { tag: triggerDraft.tag.trim() } : {}),
+        ...(triggerDraft.type !== "tag_changed" && triggerDraft.type !== "stage_changed" && triggerDraft.source.trim()
+          ? { source: triggerDraft.source.trim() }
+          : {}),
+        ...(triggerDraft.type !== "tag_changed" && triggerDraft.type !== "stage_changed" && triggerDraft.program.trim()
+          ? { program: triggerDraft.program.trim() }
+          : {}),
+        ...(triggerDraft.type !== "tag_changed" && triggerDraft.type !== "stage_changed" && triggerDraft.stage.trim()
+          ? { stage: triggerDraft.stage.trim() }
+          : {}),
+        ...(triggerDraft.type !== "stage_changed" && cleanTag ? { tag: cleanTag } : {}),
+        ...(triggerDraft.type === "tag_changed" && (triggerDraft.tag_action === "added" || triggerDraft.tag_action === "removed")
+          ? { tag_action: triggerDraft.tag_action }
+          : {}),
+        ...(triggerDraft.type === "stage_changed" && cleanedStageFilters && cleanedStageFilters.length > 0
+          ? { stage_filters: cleanedStageFilters }
+          : {}),
         ...(triggerDraft.type === "customer_replied" && triggerDraft.replied_to_workflow_id
           ? { replied_to_workflow_id: triggerDraft.replied_to_workflow_id }
           : {}),
@@ -489,20 +979,32 @@ export default function CRMWorkflowExperience(p: Props) {
           : {}),
       },
     };
+    const tagTrigErr = validateTagTrigger(built);
+    if (tagTrigErr) {
+      setDrawerError(tagTrigErr);
+      return null;
+    }
     const nextTriggers = triggerDraft.isNew
       ? [...workflowTriggers, built]
       : workflowTriggers.map(item => (item.id === built.id ? built : item));
-    p.setValue("triggers", JSON.stringify(nextTriggers));
-    if (nextTriggers[0]) {
-      p.setValue("trigger", nextTriggers[0].type);
-      p.setValue("filter_source", nextTriggers[0].filters?.source || "");
-      p.setValue("filter_program", nextTriggers[0].filters?.program || "");
-      p.setValue("filter_stage", nextTriggers[0].filters?.stage || "");
-      p.setValue("filter_tag", nextTriggers[0].filters?.tag || "");
+    const checked = await ensureTriggerTagsExist(nextTriggers);
+    if (!checked.ok) {
+      setDrawerError(checked.error);
+      return null;
+    }
+    const finalTriggers = checked.triggers;
+    p.setValue("triggers", JSON.stringify(finalTriggers));
+    if (finalTriggers[0]) {
+      p.setValue("trigger", finalTriggers[0].type);
+      p.setValue("filter_source", finalTriggers[0].filters?.source || "");
+      p.setValue("filter_program", finalTriggers[0].filters?.program || "");
+      p.setValue("filter_stage", finalTriggers[0].filters?.stage || "");
+      p.setValue("filter_tag", finalTriggers[0].filters?.tag || "");
     }
     setTestCompleted(false);
     setSaveNotice("Trigger saved — click Save in the top right to save the workflow.");
     closeDrawer();
+    return finalTriggers;
   };
 
   const deleteTriggerDraft = () => {
@@ -517,12 +1019,32 @@ export default function CRMWorkflowExperience(p: Props) {
   };
 
   const openStepDrawer = (step: WorkflowStep, isNew = false, insertAfter = -1) => {
-    setDraftStep({ ...step });
+    let normalizedStep = canonicalizeStepTags({ ...step }, tagOptions);
+    if (normalizedStep.type === "email") {
+      normalizedStep = {
+        ...normalizedStep,
+        email_mode: normalizedStep.email_mode || "quick_compose",
+        body_html: normalizedStep.body_html ?? plainTextToHtml(normalizedStep.text || ""),
+        track_clicks: normalizedStep.track_clicks ?? true,
+        utm_tracking: normalizedStep.utm_tracking ?? false,
+        interaction_tags: normalizedStep.interaction_tags || { enabled: false, on_open: [], on_click: [] },
+      };
+    }
+    setDraftStep(normalizedStep);
     setDraftStepIsNew(isNew);
     setDraftInsertAfter(insertAfter);
     setDrawerError("");
+    setStepPendingTag("");
     setMergePickerOpen(false);
     setTriggerDraft(null);
+    resetSmsDrawerExtras();
+    if (normalizedStep.type === "email") {
+      setEmailShowCc(Boolean(normalizedStep.cc?.trim()));
+      setEmailShowBcc(Boolean(normalizedStep.bcc?.trim()));
+      setEmailAdditionalOpen(
+        Boolean(normalizedStep.utm_tracking || normalizedStep.interaction_tags?.enabled),
+      );
+    }
     setDrawerMode("step");
   };
 
@@ -534,25 +1056,195 @@ export default function CRMWorkflowExperience(p: Props) {
       label: kindMeta?.label || type,
       ...(["wait", "reply_or_timeout"].includes(type) ? { minutes: 30 } : {}),
       ...(type === "branch" ? { field: "contact_tag", operator: "includes_any", tags: [] } : {}),
-      ...(type === "remove_tag" ? { tags: [] } : {}),
+      ...(type === "tag" || type === "remove_tag" ? { tags: [] } : {}),
       ...(type === "find_opportunity" ? { status: "Won" } : {}),
-      ...(type === "email" ? { subject: "", text: "" } : {}),
+      ...(type === "upsert_opportunity"
+        ? (() => {
+            const defaultPipeline = activePipelines.find(pl => pl.is_default) || activePipelines[0];
+            const firstStage = defaultPipeline ? getStagesForPipeline(pipelineStages, defaultPipeline.id)[0] : undefined;
+            return {
+              pipeline_id: defaultPipeline?.id || "",
+              stage_id: firstStage?.id || "",
+              status: "Open",
+              opportunity_name: "",
+              opportunity_source: "",
+              opportunity_value: null,
+              allow_move_previous_stage: true,
+              allow_duplicate_opportunities: false,
+            };
+          })()
+        : {}),
+      ...(type === "email"
+        ? {
+            subject: "",
+            text: "",
+            body_html: "",
+            email_mode: "quick_compose",
+            track_clicks: true,
+            utm_tracking: false,
+            interaction_tags: { enabled: false, on_open: [], on_click: [] },
+          }
+        : {}),
       ...(["draft", "sms", "task", "reply_or_timeout"].includes(type) ? { text: "" } : {}),
     };
     setInsert(null);
     openStepDrawer(step, true, after);
+    scrollNodeIntoCanvas(step.id);
   };
 
-  const commitDraftStep = (): WorkflowStep[] | null => {
+  const handleSendTestEmail = async () => {
+    if (!draftStep || draftStep.type !== "email" || testEmailSending) return;
+    const parsedTo = parseEmailList(testEmailsInput);
+    if (parsedTo.invalid.length > 0) {
+      setTestEmailResult({ ok: false, message: `Invalid test email address: ${parsedTo.invalid.join(", ")}` });
+      return;
+    }
+    if (parsedTo.valid.length === 0) {
+      setTestEmailResult({ ok: false, message: "Enter at least one valid test email address." });
+      return;
+    }
+    const fieldErrs = validateEmailStepFields(draftStep);
+    if (fieldErrs.subject || fieldErrs.body) {
+      setEmailFieldErrors(fieldErrs);
+      setTestEmailResult({ ok: false, message: fieldErrs.subject || fieldErrs.body || "Complete Subject and Body first." });
+      return;
+    }
+    setTestEmailSending(true);
+    setTestEmailResult(null);
+    try {
+      const query = new URLSearchParams({ location_id: effectiveLocationId });
+      if (p.preview) query.set("preview", "1");
+      const sampleThread = p.state.threads[0];
+      const res = await fetch(`/api/crm/workflows/test-email?${query.toString()}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          test_emails: testEmailsInput,
+          from_name: draftStep.from_name || "",
+          from_email: draftStep.from_email || "",
+          cc: draftStep.cc || "",
+          bcc: draftStep.bcc || "",
+          subject: draftStep.subject || "",
+          preheader: draftStep.preheader || "",
+          body_html: draftStep.body_html || "",
+          text: htmlToPlainText(draftStep.body_html || draftStep.text || ""),
+          utm_tracking: Boolean(draftStep.utm_tracking),
+          location_name: p.state.location.name,
+          sample_contact: sampleThread
+            ? { name: sampleThread.parent || "Alex Rivera", phone: sampleThread.phone || "" }
+            : undefined,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; message?: string; error?: string };
+      if (!res.ok || !data.ok) {
+        setTestEmailResult({ ok: false, message: data.error || "Test email failed to send." });
+      } else {
+        setTestEmailResult({ ok: true, message: data.message || `Test email sent to ${parsedTo.valid.join(", ")}.` });
+      }
+    } catch {
+      setTestEmailResult({ ok: false, message: "Could not reach the server to send test email." });
+    } finally {
+      setTestEmailSending(false);
+    }
+  };
+
+  const commitDraftStep = async (): Promise<WorkflowStep[] | null> => {
     if (!draftStep) return p.steps;
+    let nextDraft = draftStep;
+    const isTagStep =
+      nextDraft.type === "tag" ||
+      nextDraft.type === "remove_tag" ||
+      (nextDraft.type === "branch" && nextDraft.field === "contact_tag");
+
+    if (nextDraft.type === "upsert_opportunity" || nextDraft.type === "find_opportunity") {
+      const valCheck = normalizeOpportunityValue(nextDraft.opportunity_value);
+      if (!valCheck.ok) {
+        setDrawerError(valCheck.error);
+        return null;
+      }
+      nextDraft = {
+        ...nextDraft,
+        opportunity_name: nextDraft.opportunity_name?.trim() || undefined,
+        opportunity_source: nextDraft.opportunity_source?.trim() || undefined,
+        opportunity_value: valCheck.value,
+      };
+    }
+
+    if (nextDraft.type === "email") {
+      const openPending = emailOpenPendingTag.split(",").map(s => normalizeTagName(s)).filter(Boolean);
+      const clickPending = emailClickPendingTag.split(",").map(s => normalizeTagName(s)).filter(Boolean);
+      const rawOpen = dedupeTagNames([...(nextDraft.interaction_tags?.on_open || []), ...openPending], tagOptions);
+      const rawClick = dedupeTagNames([...(nextDraft.interaction_tags?.on_click || []), ...clickPending], tagOptions);
+      const htmlContent = String(nextDraft.body_html || "").trim();
+      const plainFallback = htmlToPlainText(htmlContent || nextDraft.text || "");
+      nextDraft = {
+        ...nextDraft,
+        text: plainFallback,
+        body_html: htmlContent || plainTextToHtml(plainFallback),
+        track_clicks: nextDraft.track_clicks ?? true,
+        utm_tracking: Boolean(nextDraft.utm_tracking),
+        interaction_tags: nextDraft.interaction_tags?.enabled
+          ? { enabled: true, on_open: rawOpen, on_click: rawClick }
+          : { enabled: false, on_open: [], on_click: [] },
+      };
+      const fieldErrs = validateEmailStepFields(nextDraft);
+      if (Object.keys(fieldErrs).length > 0) {
+        setEmailFieldErrors(fieldErrs);
+        setDrawerError(firstEmailStepError(nextDraft));
+        return null;
+      }
+      if (nextDraft.interaction_tags?.enabled) {
+        const checked = await ensureTagNamesExist([...rawOpen, ...rawClick]);
+        if (!checked.ok) {
+          setEmailFieldErrors({ interaction_tags: checked.error });
+          setDrawerError(checked.error);
+          return null;
+        }
+        nextDraft = {
+          ...nextDraft,
+          interaction_tags: {
+            enabled: true,
+            on_open: dedupeTagNames(rawOpen, checked.knownTags),
+            on_click: dedupeTagNames(rawClick, checked.knownTags),
+          },
+        };
+      }
+      setEmailFieldErrors({});
+      setEmailOpenPendingTag("");
+      setEmailClickPendingTag("");
+      setDraftStep(nextDraft);
+    } else if (isTagStep) {
+      const pendingTags = stepPendingTag
+        .split(",")
+        .map(s => normalizeTagName(s))
+        .filter(Boolean);
+      const mergedTags = dedupeTagNames(
+        [...resolveStepTagNames(nextDraft, tagOptions), ...pendingTags],
+        tagOptions,
+      );
+      const tagErr = validateRequiredTags(mergedTags);
+      if (tagErr) {
+        setDrawerError(tagErr);
+        return null;
+      }
+      const checked = await ensureTagNamesExist(mergedTags);
+      if (!checked.ok) {
+        setDrawerError(checked.error);
+        return null;
+      }
+      nextDraft = canonicalizeStepTags({ ...nextDraft, tags: mergedTags }, checked.knownTags);
+      setDraftStep(nextDraft);
+      setStepPendingTag("");
+    }
+
     const candidateSteps = draftStepIsNew
       ? (() => {
           const next = [...p.steps];
-          next.splice(draftInsertAfter + 1, 0, draftStep);
+          next.splice(draftInsertAfter + 1, 0, nextDraft);
           return next;
         })()
-      : p.steps.map(s => (s.id === draftStep.id ? draftStep : s));
-    const err = validateSingleStep(draftStep, candidateSteps);
+      : p.steps.map(s => (s.id === nextDraft.id ? nextDraft : s));
+    const err = validateSingleStep(nextDraft, candidateSteps);
     if (err) {
       setDrawerError(err);
       return null;
@@ -560,7 +1252,9 @@ export default function CRMWorkflowExperience(p: Props) {
     p.onSteps(candidateSteps);
     setTestCompleted(false);
     setSaveNotice("Action saved — click Save in the top right to save the workflow.");
+    const savedId = nextDraft.id;
     closeDrawer();
+    scrollNodeIntoCanvas(savedId);
     return candidateSteps;
   };
 
@@ -576,18 +1270,54 @@ export default function CRMWorkflowExperience(p: Props) {
 
   const handleWorkflowSave = async (): Promise<boolean> => {
     let stepsOverride: WorkflowStep[] | undefined;
+    let triggersOverride: WorkflowTrigger[] | undefined;
     // If an action or trigger drawer is open, commit it first so the user's edits are never lost
     if (drawerMode === "step" && draftStep) {
-      const committed = commitDraftStep();
+      const committed = await commitDraftStep();
       if (!committed) return false;
       stepsOverride = committed;
     } else if (drawerMode === "trigger" && triggerDraft) {
-      saveTriggerDrawer();
-      await new Promise(resolve => window.setTimeout(resolve, 20));
+      const committedTriggers = await saveTriggerDrawer();
+      if (!committedTriggers) return false;
+      triggersOverride = committedTriggers;
     }
-    const ok = await p.onSave(stepsOverride);
+    const effectiveSteps = stepsOverride ?? p.steps;
+    const stepTagNames = effectiveSteps.flatMap(step =>
+      step.type === "tag" || step.type === "remove_tag" || (step.type === "branch" && step.field === "contact_tag")
+        ? resolveStepTagNames(step, tagOptions)
+        : [],
+    );
+    const checkedStepTags = await ensureTagNamesExist(stepTagNames);
+    if (!checkedStepTags.ok) {
+      setSaveNotice(checkedStepTags.error);
+      return false;
+    }
+    const normalizedSteps = effectiveSteps.map(step => canonicalizeStepTags(step, checkedStepTags.knownTags));
+    stepsOverride = normalizedSteps;
+    p.onSteps(normalizedSteps);
+    const effectiveTriggersForSave = triggersOverride ?? workflowTriggers;
+    const triggerProblem = effectiveTriggersForSave
+      .map((trig, idx) => {
+        const err = validateTagTrigger(trig);
+        return err ? `Trigger ${idx + 1}: ${err}` : "";
+      })
+      .find(Boolean);
+    if (triggerProblem) {
+      setSaveNotice(triggerProblem);
+      return false;
+    }
+    const checkedTriggers = await ensureTriggerTagsExist(effectiveTriggersForSave);
+    if (!checkedTriggers.ok) {
+      setSaveNotice(checkedTriggers.error);
+      return false;
+    }
+    triggersOverride = checkedTriggers.triggers;
+    p.setValue("triggers", JSON.stringify(triggersOverride));
+    const ok = await p.onSave(stepsOverride, triggersOverride);
     if (ok) {
       setSaveNotice("Workflow saved.");
+    } else {
+      setSaveNotice("Could not save workflow — see the error above.");
     }
     return ok;
   };
@@ -601,26 +1331,80 @@ export default function CRMWorkflowExperience(p: Props) {
       return;
     }
     let stepsOverride: WorkflowStep[] | undefined;
+    let triggersOverride: WorkflowTrigger[] | undefined;
     // Switching ON -> Publish (save unsaved changes first if needed)
     if (drawerMode === "step" && draftStep) {
-      const committed = commitDraftStep();
+      const committed = await commitDraftStep();
       if (!committed) return;
       stepsOverride = committed;
     } else if (drawerMode === "trigger" && triggerDraft) {
-      saveTriggerDrawer();
-      await new Promise(resolve => window.setTimeout(resolve, 20));
+      const committedTriggers = await saveTriggerDrawer();
+      if (!committedTriggers) return;
+      triggersOverride = committedTriggers;
     }
-    if (!valid && !stepsOverride) {
-      setSaveNotice(saveBlocker || "Complete required workflow fields before publishing.");
+    const effectiveSteps = stepsOverride ?? p.steps;
+    if (!name.trim()) {
+      setSaveNotice("Workflow name: Enter a workflow name above before publishing.");
       return;
     }
-    if (!workflow || dirty || stepsOverride) {
-      const saved = await p.onSave(stepsOverride);
-      if (!saved) return;
+    if (!effectiveSteps.length) {
+      setSaveNotice("Steps: Add at least one action step before publishing.");
+      return;
+    }
+    const stepProblem = effectiveSteps
+      .map((step, index) => {
+        const err = validateSingleStep(step, effectiveSteps);
+        if (!err) return "";
+        const label = step.label || kinds.find(k => k.type === step.type)?.label || step.type;
+        return `Step ${index + 1} (${label}): ${err}`;
+      })
+      .find(Boolean);
+    if (stepProblem) {
+      setSaveNotice(`Cannot publish — ${stepProblem}`);
+      return;
+    }
+    const stepTagNames = effectiveSteps.flatMap(step =>
+      step.type === "tag" || step.type === "remove_tag" || (step.type === "branch" && step.field === "contact_tag")
+        ? resolveStepTagNames(step, tagOptions)
+        : [],
+    );
+    const checkedStepTags = await ensureTagNamesExist(stepTagNames);
+    if (!checkedStepTags.ok) {
+      setSaveNotice(`Cannot publish — ${checkedStepTags.error}`);
+      return;
+    }
+    stepsOverride = effectiveSteps.map(step => canonicalizeStepTags(step, checkedStepTags.knownTags));
+    p.onSteps(stepsOverride);
+    const effectiveTriggersForPublish = triggersOverride ?? workflowTriggers;
+    const publishTriggerProblem = effectiveTriggersForPublish
+      .map((trig, idx) => {
+        const err = validateTagTrigger(trig);
+        return err ? `Trigger ${idx + 1}: ${err}` : "";
+      })
+      .find(Boolean);
+    if (publishTriggerProblem) {
+      setSaveNotice(`Cannot publish — ${publishTriggerProblem}`);
+      return;
+    }
+    const checkedTriggers = await ensureTriggerTagsExist(effectiveTriggersForPublish);
+    if (!checkedTriggers.ok) {
+      setSaveNotice(`Cannot publish — ${checkedTriggers.error}`);
+      return;
+    }
+    triggersOverride = checkedTriggers.triggers;
+    p.setValue("triggers", JSON.stringify(triggersOverride));
+    if (!workflow || dirty || stepsOverride || triggersOverride) {
+      const saved = await p.onSave(stepsOverride, triggersOverride);
+      if (!saved) {
+        setSaveNotice("Could not save workflow before publishing — see the error above.");
+        return;
+      }
     }
     const published = await p.onPublish();
     if (published) {
       setSaveNotice("Workflow published.");
+    } else {
+      setSaveNotice("Publish failed — see the error above.");
     }
   };
 
@@ -636,25 +1420,28 @@ export default function CRMWorkflowExperience(p: Props) {
   };
 
   const stepSummary = (step: WorkflowStep): string => {
-    if (step.type === "wait") return formatWaitSummary(step.minutes);
+    if (step.type === "wait") return formatWaitSummary(step.minutes, step.advance_window);
     if (step.type === "tag") {
-      const tagName = tagOptions.find(t => t.id === step.tag_id)?.name;
-      return tagName ? `Add tag: ${tagName}` : "No tag selected yet";
+      const all = resolveStepTagNames(step, tagOptions);
+      return all.length ? `Add tag: ${all.join(", ")}` : "No tag selected yet";
     }
     if (step.type === "remove_tag") {
-      const names = (step.tags || []).filter(Boolean);
-      const legacyName = step.tag_id ? tagOptions.find(t => t.id === step.tag_id)?.name || step.tag_id : "";
-      const all = [...names, ...(legacyName && !names.includes(legacyName) ? [legacyName] : [])];
+      const all = resolveStepTagNames(step, tagOptions);
       return all.length ? `Remove: ${all.join(", ")}` : "No tags selected to remove";
     }
-    if (step.type === "find_opportunity") {
-      return step.status ? `Find ${step.status} opportunity` : "Find any opportunity";
+    if (step.type === "find_opportunity" || step.type === "upsert_opportunity") {
+      return formatOpportunityStepSummary(step, activePipelines, pipelineStages);
     }
     if (step.type === "email") {
       return step.subject?.trim() ? `Subject: ${step.subject.trim()}` : "Click to set subject & body…";
     }
     if (step.type === "sms" || step.type === "draft" || step.type === "task") {
-      return step.text?.trim() ? step.text.trim() : "Click to add wording…";
+      const wording = step.text?.trim() ? step.text.trim() : "Click to add wording…";
+      if (step.type === "sms" && Array.isArray(step.attachments) && step.attachments.length > 0) {
+        const count = step.attachments.length;
+        return `${wording} · ${count} ${count === 1 ? "attachment" : "attachments"}`;
+      }
+      return wording;
     }
     if (step.type === "branch") {
       if (step.field === "contact_tag") {
@@ -676,30 +1463,50 @@ export default function CRMWorkflowExperience(p: Props) {
     return "";
   };
 
-  const insertControl = (index: number) => (
-    <div className="cg-node-wrap">
-      <div className="cg-line" />
-      <button
-        type="button"
-        className="cg-plus"
-        aria-label={index < 0 ? "Add first action" : `Add action after step ${index + 1}`}
-        disabled={p.readOnly || p.busy}
-        onClick={() => setInsert(insert === index ? null : index)}
-      >
-        +
-      </button>
-      {insert === index && (
-        <div className="cg-actions" aria-label="Choose action type" style={{ justifyContent: "center", marginTop: 8 }}>
-          {kinds.map(kind => (
-            <button type="button" className="cg-button" key={kind.type} onClick={() => startAddStep(kind.type, index)}>
-              {kind.label}
-            </button>
-          ))}
+  const insertControl = (index: number) => {
+    const openAbove = p.steps.length >= 2 && index >= p.steps.length - 1;
+    return (
+      <div className="cg-node-wrap" data-wf-node={`insert-${index}`}>
+        <div className="cg-line" />
+        <div className="cg-plus-anchor">
+          <button
+            type="button"
+            className="cg-plus"
+            aria-label={index < 0 ? "Add first action" : `Add action after step ${index + 1}`}
+            aria-expanded={insert === index}
+            disabled={p.readOnly || p.busy}
+            onClick={() => {
+              const next = insert === index ? null : index;
+              setInsert(next);
+              if (next !== null) scrollNodeIntoCanvas(`insert-${index}`);
+            }}
+          >
+            +
+          </button>
+          {insert === index && (
+            <div
+              className={`cg-action-popover${openAbove ? " above" : ""}`}
+              role="menu"
+              aria-label="Choose action type"
+            >
+              {kinds.map(kind => (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="cg-button"
+                  key={kind.type}
+                  onClick={() => startAddStep(kind.type, index)}
+                >
+                  {kind.label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
-      )}
-      <div className="cg-line" />
-    </div>
-  );
+        <div className="cg-line" />
+      </div>
+    );
+  };
 
   const currentStepIndex = draftStep && !draftStepIsNew ? p.steps.findIndex(s => s.id === draftStep.id) : -1;
   const drawerStepList = draftStep && draftStepIsNew ? [...p.steps, draftStep] : p.steps;
@@ -862,8 +1669,10 @@ export default function CRMWorkflowExperience(p: Props) {
             </div>
           </div>
 
+          {p.feedback && <div style={{ marginBottom: 10 }}>{p.feedback}</div>}
+
           {(saveBlocker || saveNotice) && (
-            <div className="cg-notice" style={{ marginBottom: 10, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+            <div className="cg-notice" role="status" style={{ marginBottom: 10, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
               <span>{saveBlocker || saveNotice}</span>
               {saveNotice && !saveBlocker && (
                 <button type="button" className="cg-button" style={{ minHeight: 24, padding: "2px 8px", fontSize: 11 }} onClick={() => setSaveNotice("")}>
@@ -890,7 +1699,7 @@ export default function CRMWorkflowExperience(p: Props) {
 
           {tab === "Builder" ? (
             <div className={`cg-wf-workspace${drawerMode !== "none" ? " has-drawer" : ""}`}>
-              <div className="cg-canvas">
+              <div className="cg-canvas" ref={canvasRef}>
                 <div style={{ display: "flex", gap: 10, flexWrap: "wrap", justifyContent: "center", width: "100%", maxWidth: 780 }}>
                   {workflowTriggers.map((trig, idx) => {
                     const trigLabel = triggers.find(t => t[0] === trig.type)?.[1] || trig.type;
@@ -898,28 +1707,51 @@ export default function CRMWorkflowExperience(p: Props) {
                       ? p.snapshot.workflows.find(w => w.id === trig.filters?.replied_to_workflow_id)?.name
                       : "";
                     const summaryParts: string[] = [];
-                    if (repliedWf) summaryParts.push(`Workflow: ${repliedWf}`);
-                    if (trig.filters?.contains_phrases?.length) summaryParts.push(`Phrases: ${trig.filters.contains_phrases.join(", ")}`);
-                    if (trig.filters?.contact_has_tags?.length) summaryParts.push(`Tags: ${trig.filters.contact_has_tags.join(", ")}`);
-                    if (trig.filters?.stage) summaryParts.push(`Stage: ${trig.filters.stage}`);
-                    if (trig.filters?.tag) summaryParts.push(`Tag: ${trig.filters.tag}`);
+                    let stageWarnings: string[] = [];
+                    if (trig.type === "stage_changed") {
+                      summaryParts.push(formatStageTriggerSummary(trig, activePipelines, pipelineStages));
+                      if (!pipelinesLoading) {
+                        stageWarnings = validateStageTriggerFilters(
+                          getStageTriggerFilterRows(trig),
+                          pipelines,
+                          pipelineStages,
+                          tagOptions,
+                          { loaded: true },
+                        ).warnings;
+                      }
+                    } else {
+                      if (repliedWf) summaryParts.push(`Workflow: ${repliedWf}`);
+                      if (trig.filters?.contains_phrases?.length) summaryParts.push(`Phrases: ${trig.filters.contains_phrases.join(", ")}`);
+                      if (trig.filters?.contact_has_tags?.length) summaryParts.push(`Tags: ${trig.filters.contact_has_tags.join(", ")}`);
+                      if (trig.filters?.stage) summaryParts.push(`Stage: ${trig.filters.stage}`);
+                      if (trig.type === "tag_changed") {
+                        if (trig.filters?.tag_action === "added") {
+                          summaryParts.push(`Tag added${trig.filters.tag ? `: ${trig.filters.tag}` : ""}`);
+                        } else if (trig.filters?.tag_action === "removed") {
+                          summaryParts.push(`Tag removed${trig.filters.tag ? `: ${trig.filters.tag}` : ""}`);
+                        }
+                      } else if (trig.filters?.tag) {
+                        summaryParts.push(`Tag: ${trig.filters.tag}`);
+                      }
+                    }
+                    const trigErr = validateTagTrigger(trig);
                     const isSelected = drawerMode === "trigger" && triggerDraft?.id === trig.id;
                     return (
                       <div key={trig.id} style={{ flex: "1 1 240px", maxWidth: 340 }}>
                         <button
                           type="button"
-                          className={`cg-node-card${isSelected ? " selected" : ""}`}
+                          className={`cg-node-card${isSelected ? " selected" : ""}${trigErr || stageWarnings.length ? " invalid" : ""}`}
                           onClick={() => openTriggerDrawer(trig, false)}
                         >
                           <div className="cg-node-card-head">
                             <span className="cg-node-card-title">
-                              <span>Trigger {workflowTriggers.length > 1 ? idx + 1 : ""}</span>
+                              <span>{trig.name || `Trigger ${workflowTriggers.length > 1 ? idx + 1 : ""}`}</span>
                               <span className="cg-node-badge">{trigLabel}</span>
                             </span>
                             <span className="cg-count" style={{ fontSize: 11 }}>Edit</span>
                           </div>
                           <p className="cg-node-preview">
-                            {summaryParts.length ? summaryParts.join(" · ") : `Starts when: ${trigLabel}`}
+                            {trigErr || (stageWarnings.length ? `⚠ ${stageWarnings[0]}` : summaryParts.length ? summaryParts.join(" · ") : `Starts when: ${trigLabel}`)}
                           </p>
                         </button>
                       </div>
@@ -940,32 +1772,64 @@ export default function CRMWorkflowExperience(p: Props) {
 
                 {insertControl(-1)}
 
-                {p.steps.map((step, index) => {
-                  const kindMeta = kinds.find(k => k.type === step.type);
-                  const isSelected = drawerMode === "step" && draftStep?.id === step.id;
-                  const stepErr = validateSingleStep(step, p.steps);
-                  return (
-                    <div key={step.id} className="cg-node-wrap">
-                      <button
-                        type="button"
-                        className={`cg-node-card${isSelected ? " selected" : ""}${stepErr ? " invalid" : ""}`}
-                        onClick={() => openStepDrawer(step, false)}
-                      >
-                        <div className="cg-node-card-head">
-                          <span className="cg-node-card-title">
-                            <span>{step.label || kindMeta?.label || step.type}</span>
-                            <span className="cg-node-badge">Step {index + 1}</span>
-                          </span>
-                          <span className="cg-count" style={{ fontSize: 11 }}>{kindMeta?.label || step.type}</span>
+                {(() => {
+                  const hasNewDraft = drawerMode === "step" && Boolean(draftStep) && draftStepIsNew;
+                  const renderNewDraftPreview = () => {
+                    if (!hasNewDraft || !draftStep) return null;
+                    const kindMeta = kinds.find(k => k.type === draftStep.type);
+                    const previewNum = draftInsertAfter + 2;
+                    return (
+                      <div key={`draft-${draftStep.id}`} className="cg-node-wrap" data-wf-node={draftStep.id}>
+                        <div className="cg-node-card selected" style={{ borderStyle: "dashed" }}>
+                          <div className="cg-node-card-head">
+                            <span className="cg-node-card-title">
+                              <span>{draftStep.label || kindMeta?.label || draftStep.type}</span>
+                              <span className="cg-node-badge">Step {previewNum} · New</span>
+                            </span>
+                            <span className="cg-count" style={{ fontSize: 11 }}>{kindMeta?.label || draftStep.type}</span>
+                          </div>
+                          <p className="cg-node-preview">{stepSummary(draftStep) || "Configure on the right and click Save action…"}</p>
                         </div>
-                        <p className="cg-node-preview">{stepErr || stepSummary(step)}</p>
-                      </button>
-                      {insertControl(index)}
-                    </div>
-                  );
-                })}
+                        <div className="cg-line" />
+                      </div>
+                    );
+                  };
 
-                {!p.steps.length && (
+                  return (
+                    <>
+                      {draftInsertAfter === -1 && renderNewDraftPreview()}
+                      {p.steps.map((step, index) => {
+                        const isSelected = drawerMode === "step" && !draftStepIsNew && draftStep?.id === step.id;
+                        const displayStep = isSelected && draftStep ? draftStep : step;
+                        const kindMeta = kinds.find(k => k.type === displayStep.type);
+                        const stepErr = validateSingleStep(displayStep, p.steps);
+                        const displayNum = hasNewDraft && index > draftInsertAfter ? index + 2 : index + 1;
+                        return (
+                          <div key={step.id} className="cg-node-wrap" data-wf-node={step.id}>
+                            <button
+                              type="button"
+                              className={`cg-node-card${isSelected ? " selected" : ""}${stepErr ? " invalid" : ""}`}
+                              onClick={() => openStepDrawer(step, false)}
+                            >
+                              <div className="cg-node-card-head">
+                                <span className="cg-node-card-title">
+                                  <span>{displayStep.label || kindMeta?.label || displayStep.type}</span>
+                                  <span className="cg-node-badge">Step {displayNum}</span>
+                                </span>
+                                <span className="cg-count" style={{ fontSize: 11 }}>{kindMeta?.label || displayStep.type}</span>
+                              </div>
+                              <p className="cg-node-preview">{stepErr || stepSummary(displayStep)}</p>
+                            </button>
+                            {insertControl(index)}
+                            {draftInsertAfter === index && renderNewDraftPreview()}
+                          </div>
+                        );
+                      })}
+                    </>
+                  );
+                })()}
+
+                {!p.steps.length && !(drawerMode === "step" && draftStepIsNew) && (
                   <p className="cg-empty">Click + above to add your first action, then click Save action.</p>
                 )}
               </div>
@@ -996,7 +1860,357 @@ export default function CRMWorkflowExperience(p: Props) {
                         ))}
                       </select>
                     </label>
-                    {triggerDraft.type === "customer_replied" ? (
+                    {triggerDraft.type === "stage_changed" ? (() => {
+                      const rows = triggerDraft.stage_filters;
+                      const selectedPipelineId = getSelectedPipelineIdFromRows(rows);
+                      const { warnings: liveWarnings } = validateStageTriggerFilters(rows, pipelines, pipelineStages, tagOptions, {
+                        loaded: !pipelinesLoading,
+                      });
+                      const usedKinds = new Set(rows.map(r => r.kind));
+                      const nextAvailableKind: StageFilterKind =
+                        (["pipeline", "stage", "status", "tag"] as StageFilterKind[]).find(k => !usedKinds.has(k)) || "stage";
+
+                      const updateRow = (rowId: string, nextRow: StageChangedFilterRow) => {
+                        let nextRows = rows.map(r => (r.id === rowId ? nextRow : r));
+                        if (nextRow.kind === "pipeline") {
+                          nextRows = pruneStagesForPipeline(nextRows, nextRow.pipeline_id, pipelineStages);
+                        }
+                        setTriggerDraft({ ...triggerDraft, stage_filters: nextRows });
+                        setStageFilterFieldErrors(prev => {
+                          const copy = { ...prev };
+                          delete copy[rowId];
+                          return copy;
+                        });
+                        setDrawerError("");
+                      };
+
+                      const removeRow = (rowId: string) => {
+                        setTriggerDraft({
+                          ...triggerDraft,
+                          stage_filters: rows.filter(r => r.id !== rowId),
+                        });
+                        setStageFilterFieldErrors(prev => {
+                          const copy = { ...prev };
+                          delete copy[rowId];
+                          return copy;
+                        });
+                        setDrawerError("");
+                      };
+
+                      return (
+                        <>
+                          <label>
+                            WORKFLOW TRIGGER NAME
+                            <input
+                              aria-label="Workflow trigger name"
+                              placeholder="Pipeline Stage Changed"
+                              disabled={p.readOnly || p.busy}
+                              value={triggerDraft.name}
+                              onChange={e => setTriggerDraft({ ...triggerDraft, name: e.target.value })}
+                            />
+                          </label>
+
+                          <div style={{ display: "grid", gap: 10 }}>
+                            <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.04em", color: "var(--cg-muted)" }}>
+                              FILTERS (ALL MUST MATCH)
+                            </span>
+
+                            {liveWarnings.length > 0 && (
+                              <div
+                                role="alert"
+                                style={{
+                                  padding: "8px 10px",
+                                  borderRadius: 8,
+                                  border: "1px solid var(--ui-warning, #eab308)",
+                                  background: "rgba(234, 179, 8, 0.1)",
+                                  color: "var(--ui-warning, #facc15)",
+                                  fontSize: 12,
+                                }}
+                              >
+                                {liveWarnings.map((w, i) => (
+                                  <div key={i}>⚠ {w}</div>
+                                ))}
+                              </div>
+                            )}
+
+                            {rows.length === 0 && (
+                              <p style={{ margin: 0, fontSize: 12, color: "var(--cg-muted)" }}>
+                                No filters: fires on any pipeline stage change
+                              </p>
+                            )}
+
+                            {rows.map(row => {
+                              const rowErr = stageFilterFieldErrors[row.id];
+                              const stagesForPipe = selectedPipelineId
+                                ? getStagesForPipeline(pipelineStages, selectedPipelineId)
+                                : [];
+
+                              return (
+                                <div
+                                  key={row.id}
+                                  style={{
+                                    border: `1px solid ${rowErr ? "var(--ui-danger, #ef4444)" : "var(--cg-line)"}`,
+                                    borderRadius: 8,
+                                    padding: 10,
+                                    background: "var(--ui-surface-2)",
+                                    display: "grid",
+                                    gap: 8,
+                                  }}
+                                >
+                                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                                    <select
+                                      aria-label="Filter field"
+                                      disabled={p.readOnly || p.busy}
+                                      value={row.kind}
+                                      style={{ flex: 1 }}
+                                      onChange={e => {
+                                        const nextKind = e.target.value as StageFilterKind;
+                                        const replacement = { ...createEmptyStageFilter(nextKind), id: row.id };
+                                        updateRow(row.id, replacement);
+                                      }}
+                                    >
+                                      {(["pipeline", "stage", "status", "tag"] as StageFilterKind[]).map(k => (
+                                        <option key={k} value={k}>
+                                          {STAGE_FILTER_LABELS[k]}
+                                        </option>
+                                      ))}
+                                    </select>
+                                    {!p.readOnly && (
+                                      <button
+                                        type="button"
+                                        className="cg-button"
+                                        aria-label={`Remove ${STAGE_FILTER_LABELS[row.kind]} filter`}
+                                        disabled={p.busy}
+                                        style={{ padding: "6px 8px", minHeight: 32 }}
+                                        onClick={() => removeRow(row.id)}
+                                      >
+                                        <Trash2 size={14} />
+                                      </button>
+                                    )}
+                                  </div>
+
+                                  {row.kind === "pipeline" && (
+                                    <select
+                                      aria-label="In pipeline"
+                                      disabled={p.readOnly || p.busy || pipelinesLoading}
+                                      value={row.pipeline_id}
+                                      onChange={e => updateRow(row.id, { ...row, pipeline_id: e.target.value })}
+                                    >
+                                      <option value="">{pipelinesLoading ? "Loading pipelines…" : "Select a pipeline"}</option>
+                                      {activePipelines.map(pl => (
+                                        <option key={pl.id} value={pl.id}>
+                                          {pl.name}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  )}
+
+                                  {row.kind === "stage" && (
+                                    <div style={{ display: "grid", gap: 6 }}>
+                                      <div style={{ display: row.stage_ids.length > 0 ? "flex" : "none", flexWrap: "wrap", gap: 6 }}>
+                                        {row.stage_ids.map(stId => {
+                                          const st = pipelineStages.find(s => s.id === stId);
+                                          const pl = st ? pipelines.find(plItem => plItem.id === st.pipeline_id) : undefined;
+                                          return (
+                                            <span key={stId} className="cg-tag-pill" style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+                                              <span>{st ? (selectedPipelineId ? st.name : `${pl?.name || "Pipeline"}: ${st.name}`) : "Deleted stage"}</span>
+                                              {!p.readOnly && (
+                                                <button
+                                                  type="button"
+                                                  aria-label={`Remove stage ${st?.name || stId}`}
+                                                  style={{ background: "none", border: 0, color: "inherit", cursor: "pointer", padding: 0, display: "inline-flex" }}
+                                                  onClick={() =>
+                                                    updateRow(row.id, {
+                                                      ...row,
+                                                      stage_ids: row.stage_ids.filter(id => id !== stId),
+                                                    })
+                                                  }
+                                                >
+                                                  <X size={12} />
+                                                </button>
+                                              )}
+                                            </span>
+                                          );
+                                        })}
+                                      </div>
+                                      <select
+                                        aria-label="Add pipeline stage"
+                                        disabled={p.readOnly || p.busy || pipelinesLoading}
+                                        value=""
+                                        onChange={e => {
+                                          const picked = e.target.value;
+                                          if (!picked || row.stage_ids.includes(picked)) return;
+                                          updateRow(row.id, { ...row, stage_ids: [...row.stage_ids, picked] });
+                                        }}
+                                      >
+                                        <option value="">
+                                          {row.stage_ids.length ? "+ Add another stage…" : "Select a pipeline stage"}
+                                        </option>
+                                        {selectedPipelineId
+                                          ? stagesForPipe.map(st => {
+                                              const chosen = row.stage_ids.includes(st.id);
+                                              return (
+                                                <option key={st.id} value={st.id} disabled={chosen}>
+                                                  {chosen ? `✓ ${st.name}` : st.name}
+                                                </option>
+                                              );
+                                            })
+                                          : activePipelines.map(pl => {
+                                              const plStages = getStagesForPipeline(pipelineStages, pl.id);
+                                              if (!plStages.length) return null;
+                                              return (
+                                                <optgroup key={pl.id} label={pl.name}>
+                                                  {plStages.map(st => {
+                                                    const chosen = row.stage_ids.includes(st.id);
+                                                    return (
+                                                      <option key={st.id} value={st.id} disabled={chosen}>
+                                                        {chosen ? `✓ ${st.name}` : st.name}
+                                                      </option>
+                                                    );
+                                                  })}
+                                                </optgroup>
+                                              );
+                                            })}
+                                      </select>
+                                    </div>
+                                  )}
+
+                                  {row.kind === "status" && (
+                                    <div style={{ display: "grid", gap: 6 }}>
+                                      <select
+                                        aria-label="Status operator"
+                                        disabled={p.readOnly || p.busy}
+                                        value={row.operator}
+                                        onChange={e =>
+                                          updateRow(row.id, { ...row, operator: e.target.value as StageStatusOperator })
+                                        }
+                                      >
+                                        {(["is", "is_not"] as StageStatusOperator[]).map(op => (
+                                          <option key={op} value={op}>
+                                            {STATUS_OPERATOR_LABELS[op]}
+                                          </option>
+                                        ))}
+                                      </select>
+                                      <select
+                                        aria-label="Status value"
+                                        disabled={p.readOnly || p.busy}
+                                        value={row.value}
+                                        onChange={e =>
+                                          updateRow(row.id, {
+                                            ...row,
+                                            value: e.target.value as (typeof OPPORTUNITY_STATUSES)[number],
+                                          })
+                                        }
+                                      >
+                                        {OPPORTUNITY_STATUSES.map(st => (
+                                          <option key={st} value={st}>
+                                            {st}
+                                          </option>
+                                        ))}
+                                      </select>
+                                    </div>
+                                  )}
+
+                                  {row.kind === "tag" && (
+                                    <div style={{ display: "grid", gap: 6 }}>
+                                      <select
+                                        aria-label="Tag operator"
+                                        disabled={p.readOnly || p.busy}
+                                        value={row.operator}
+                                        onChange={e =>
+                                          updateRow(row.id, { ...row, operator: e.target.value as StageTagOperator })
+                                        }
+                                      >
+                                        {(["equals", "not_equals", "contains_any", "contains_all"] as StageTagOperator[]).map(op => (
+                                          <option key={op} value={op}>
+                                            {TAG_OPERATOR_LABELS[op]}
+                                          </option>
+                                        ))}
+                                      </select>
+                                      <WorkflowTagPicker
+                                        label=""
+                                        values={row.tags}
+                                        tags={tagOptions}
+                                        disabled={p.readOnly || p.busy}
+                                        placeholder="Search or create a tag…"
+                                        onChange={nextTags => updateRow(row.id, { ...row, tags: nextTags })}
+                                        onCreateTag={p.onCreateTag}
+                                        onError={setDrawerError}
+                                      />
+                                    </div>
+                                  )}
+
+                                  {rowErr && (
+                                    <p role="alert" style={{ margin: 0, fontSize: 12, color: "var(--ui-danger-text, #f87171)", fontWeight: 600 }}>
+                                      {rowErr}
+                                    </p>
+                                  )}
+                                </div>
+                              );
+                            })}
+
+                            {!p.readOnly && (
+                              <button
+                                type="button"
+                                className="cg-button"
+                                disabled={p.busy}
+                                style={{ justifySelf: "start" }}
+                                onClick={() =>
+                                  setTriggerDraft({
+                                    ...triggerDraft,
+                                    stage_filters: [...rows, createEmptyStageFilter(nextAvailableKind)],
+                                  })
+                                }
+                              >
+                                <Plus size={14} /> Add filters
+                              </button>
+                            )}
+                          </div>
+                        </>
+                      );
+                    })() : triggerDraft.type === "tag_changed" ? (
+                      <>
+                        <label>
+                          FILTER (REQUIRED)
+                          <select
+                            aria-label="Tag trigger filter"
+                            disabled={p.readOnly || p.busy}
+                            value={triggerDraft.tag_action}
+                            onChange={e => {
+                              setTriggerDraft({
+                                ...triggerDraft,
+                                tag_action: e.target.value as "" | "added" | "removed",
+                              });
+                              setDrawerError("");
+                            }}
+                          >
+                            <option value="">Select Tag added or Tag removed</option>
+                            <option value="added">Tag added</option>
+                            <option value="removed">Tag removed</option>
+                          </select>
+                        </label>
+                        <WorkflowTagPicker
+                          label="TAG (REQUIRED)"
+                          values={triggerDraft.tag ? [triggerDraft.tag] : []}
+                          maxTags={1}
+                          tags={tagOptions}
+                          disabled={p.readOnly || p.busy}
+                          placeholder="Search or type a new tag…"
+                          onChange={nextTags => {
+                            setTriggerDraft({ ...triggerDraft, tag: nextTags[0] || "" });
+                            setDrawerError("");
+                          }}
+                          onCreateTag={p.onCreateTag}
+                          onError={setDrawerError}
+                          error={drawerError}
+                          searchValue={triggerPendingTag}
+                          onSearchChange={setTriggerPendingTag}
+                        />
+                        <small style={{ color: "var(--cg-muted)" }}>
+                          You must select either Tag added or Tag removed and choose a tag. Fires when the tag changes manually or via another workflow.
+                        </small>
+                      </>
+                    ) : triggerDraft.type === "customer_replied" ? (
                       <>
                         <label>
                           Reply to a specific workflow (optional)
@@ -1026,16 +2240,22 @@ export default function CRMWorkflowExperience(p: Props) {
                           />
                           <small style={{ color: "var(--cg-muted)" }}>Fires if the inbound SMS contains any listed phrase. Leave blank to match any reply.</small>
                         </label>
-                        <label>
-                          Contact has tags (comma-separated, all required)
-                          <input
-                            aria-label="Contact has tags"
-                            placeholder="fitt-bot"
-                            disabled={p.readOnly || p.busy}
-                            value={triggerDraft.contact_has_tags}
-                            onChange={e => setTriggerDraft({ ...triggerDraft, contact_has_tags: e.target.value })}
-                          />
-                        </label>
+                        <WorkflowTagPicker
+                          label="Contact has tags (all required)"
+                          values={triggerDraft.contact_has_tags}
+                          tags={tagOptions}
+                          disabled={p.readOnly || p.busy}
+                          placeholder="Search or type a new tag…"
+                          onChange={nextTags => setTriggerDraft({ ...triggerDraft, contact_has_tags: nextTags })}
+                          onCreateTag={p.onCreateTag}
+                          onError={setDrawerError}
+                          error={drawerError}
+                          searchValue={triggerPendingTag}
+                          onSearchChange={setTriggerPendingTag}
+                        />
+                        <small style={{ color: "var(--cg-muted)" }}>
+                          Select existing tags for this location or type a new tag name to create it. Matching is case-insensitive.
+                        </small>
                       </>
                     ) : (
                       <>
@@ -1068,16 +2288,23 @@ export default function CRMWorkflowExperience(p: Props) {
                         </label>
                         <WorkflowTagPicker
                           label="Filter by tag"
-                          value={triggerDraft.tag}
-                          valueMode="name"
+                          values={triggerDraft.tag ? [triggerDraft.tag] : []}
+                          maxTags={1}
                           tags={tagOptions}
                           disabled={p.readOnly || p.busy}
                           placeholder="Search or type a new tag…"
-                          onSelect={next => setTriggerDraft({ ...triggerDraft, tag: next })}
+                          onChange={nextTags => setTriggerDraft({ ...triggerDraft, tag: nextTags[0] || "" })}
                           onCreateTag={p.onCreateTag}
+                          onError={setDrawerError}
+                          error={drawerError}
                         />
                         <small style={{ color: "var(--cg-muted)" }}>Leave blank to match any value. Filters apply before enrollment.</small>
                       </>
+                    )}
+                    {drawerError && (
+                      <p role="alert" style={{ margin: 0, fontSize: 12, color: "var(--cg-danger, #f87171)" }}>
+                        {drawerError}
+                      </p>
                     )}
                   </div>
                   <div className="cg-wf-drawer-foot">
@@ -1094,7 +2321,7 @@ export default function CRMWorkflowExperience(p: Props) {
                     ) : <span />}
                     <div className="cg-actions">
                       <button type="button" className="cg-button" onClick={closeDrawer}>Cancel</button>
-                      <button type="button" className="cg-button primary" disabled={p.readOnly || p.busy} onClick={saveTriggerDrawer}>
+                      <button type="button" className="cg-button primary" disabled={p.readOnly || p.busy} onClick={() => void saveTriggerDrawer()}>
                         Save trigger
                       </button>
                     </div>
@@ -1142,14 +2369,23 @@ export default function CRMWorkflowExperience(p: Props) {
 
                   <div className="cg-wf-drawer-body">
                     <label>
-                      ACTION NAME
+                      {draftStep.type === "email" ? "ACTION NAME *" : "ACTION NAME"}
                       <input
                         aria-label="Action name"
                         value={draftStep.label ?? ""}
                         placeholder={kinds.find(k => k.type === draftStep.type)?.label || draftStep.type}
                         disabled={p.readOnly || p.busy}
-                        onChange={e => { setDraftStep({ ...draftStep, label: e.target.value }); setDrawerError(""); }}
+                        onChange={e => {
+                          setDraftStep({ ...draftStep, label: e.target.value });
+                          setDrawerError("");
+                          if (emailFieldErrors.label) setEmailFieldErrors(prev => ({ ...prev, label: undefined }));
+                        }}
                       />
+                      {draftStep.type === "email" && emailFieldErrors.label && (
+                        <p role="alert" style={{ margin: "4px 0 0", color: "var(--ui-danger-text, #f87171)", fontSize: 12 }}>
+                          {emailFieldErrors.label}
+                        </p>
+                      )}
                     </label>
 
                     {["wait", "reply_or_timeout"].includes(draftStep.type) && (
@@ -1159,7 +2395,7 @@ export default function CRMWorkflowExperience(p: Props) {
                           <input
                             aria-label="Wait amount"
                             type="number"
-                            min={1}
+                            min={draftStep.type === "wait" && draftStep.advance_window?.enabled ? 0 : 1}
                             value={getWaitDisplay(draftStep.id, draftStep.minutes)}
                             disabled={p.readOnly || p.busy}
                             onChange={e => {
@@ -1186,30 +2422,598 @@ export default function CRMWorkflowExperience(p: Props) {
                       </div>
                     )}
 
-                    {draftStep.type === "email" && (
-                      <>
-                        <label>
-                          EMAIL SUBJECT
-                          <input
-                            aria-label="Email subject"
-                            placeholder="Quick update from {{location.name}}"
-                            value={draftStep.subject ?? ""}
+                    {draftStep.type === "wait" && (() => {
+                      const adv = normalizeAdvanceWindow(draftStep.advance_window);
+                      return (
+                        <div style={{ display: "grid", gap: 10, padding: "10px 12px", borderRadius: 8, border: "1px solid var(--cg-border)", background: "var(--cg-surface-subtle, rgba(0,0,0,0.02))" }}>
+                          <label className="cg-wf-toggle-row" style={{ margin: 0 }}>
+                            <input
+                              type="checkbox"
+                              aria-label="Enable Advance window"
+                              checked={adv.enabled}
+                              disabled={p.readOnly || p.busy}
+                              style={{ width: "auto", marginTop: 3 }}
+                              onChange={e => updateDraftAdvanceWindow(draftStep, { enabled: e.target.checked })}
+                            />
+                            <div>
+                              <strong>Advance window</strong>
+                              <p style={{ margin: "2px 0 0", fontSize: 12, color: "var(--cg-muted)" }}>
+                                Only resume this wait during selected days and hours ({p.state.location.timezone}).
+                              </p>
+                            </div>
+                          </label>
+
+                          {adv.enabled && (
+                            <div style={{ display: "grid", gap: 10, paddingLeft: 24 }}>
+                              <div>
+                                <span style={{ display: "block", fontSize: 12, marginBottom: 6, color: "var(--cg-muted)" }}>
+                                  Resume days
+                                </span>
+                                <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                                  {WEEKDAY_LABELS.map(({ day, short, label }) => {
+                                    const activeDay = adv.days.includes(day);
+                                    return (
+                                      <label
+                                        key={day}
+                                        style={{ display: "flex", alignItems: "center", gap: 5, cursor: p.readOnly || p.busy ? "default" : "pointer", fontSize: 13 }}
+                                      >
+                                        <input
+                                          type="checkbox"
+                                          aria-label={`Advance window ${label}`}
+                                          checked={activeDay}
+                                          disabled={p.readOnly || p.busy}
+                                          style={{ width: "auto" }}
+                                          onChange={() => {
+                                            const nextDays = activeDay
+                                              ? adv.days.filter(d => d !== day)
+                                              : [...adv.days, day].sort((a, b) => a - b);
+                                            updateDraftAdvanceWindow(draftStep, { days: nextDays });
+                                          }}
+                                        />
+                                        <span>{short}</span>
+                                      </label>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+
+                              <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
+                                <label style={{ display: "grid", gap: 4, fontSize: 12, color: "var(--cg-muted)", flex: 1, minWidth: 120 }}>
+                                  Start time
+                                  <input
+                                    type="time"
+                                    aria-label="Advance window start time"
+                                    value={adv.start_time}
+                                    disabled={p.readOnly || p.busy}
+                                    onChange={e => updateDraftAdvanceWindow(draftStep, { start_time: e.target.value })}
+                                  />
+                                </label>
+                                <label style={{ display: "grid", gap: 4, fontSize: 12, color: "var(--cg-muted)", flex: 1, minWidth: 120 }}>
+                                  End time
+                                  <input
+                                    type="time"
+                                    aria-label="Advance window end time"
+                                    value={adv.end_time}
+                                    disabled={p.readOnly || p.busy}
+                                    onChange={e => updateDraftAdvanceWindow(draftStep, { end_time: e.target.value })}
+                                  />
+                                </label>
+                              </div>
+
+                              <small style={{ fontSize: 11, color: "var(--cg-muted)" }}>
+                                Location timezone: {p.state.location.timezone}.
+                                {draftStep.minutes === 0 ? " A 0-minute wait resumes immediately at the next eligible window." : ""}
+                              </small>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
+
+                    {draftStep.type === "email" && (() => {
+                      const quickFieldTokens = [
+                        { label: "Contact First Name", token: "{{contact.first_name}}" },
+                        { label: "Contact Full Name", token: "{{contact.name}}" },
+                        { label: "Contact Email", token: "{{contact.email}}" },
+                        { label: "Location Name", token: "{{location.name}}" },
+                      ];
+                      const appendFieldToken = (
+                        field: "from_name" | "from_email" | "subject" | "preheader",
+                        token: string,
+                      ) => {
+                        setDraftStep({ ...draftStep, [field]: `${draftStep[field] || ""}${token}` });
+                        setEmailTokenField(null);
+                        setDrawerError("");
+                      };
+                      const renderTokenBtn = (field: "from_name" | "from_email" | "subject" | "preheader") => (
+                        <div style={{ position: "relative" }}>
+                          <button
+                            type="button"
+                            className="cg-button"
+                            aria-label={`Insert merge token into ${field.replace("_", " ")}`}
+                            title="Insert merge token"
                             disabled={p.readOnly || p.busy}
-                            onChange={e => { setDraftStep({ ...draftStep, subject: e.target.value }); setDrawerError(""); }}
-                          />
-                        </label>
-                        <label>
-                          EMAIL BODY
-                          <textarea
-                            aria-label="Email body"
-                            placeholder="Hi {{contact.first_name}}, …"
-                            value={draftStep.text ?? ""}
-                            disabled={p.readOnly || p.busy}
-                            onChange={e => { setDraftStep({ ...draftStep, text: e.target.value }); setDrawerError(""); }}
-                          />
-                        </label>
-                      </>
-                    )}
+                            style={{ minHeight: 34, padding: "4px 8px" }}
+                            onClick={() => setEmailTokenField(prev => (prev === field ? null : field))}
+                          >
+                            <Tag size={13} />
+                          </button>
+                          {emailTokenField === field && (
+                            <div
+                              style={{
+                                position: "absolute",
+                                right: 0,
+                                top: "100%",
+                                marginTop: 4,
+                                zIndex: 30,
+                                minWidth: 195,
+                                padding: 6,
+                                borderRadius: 8,
+                                border: "1px solid var(--cg-border)",
+                                background: "var(--cg-bg, #141414)",
+                                boxShadow: "0 8px 24px rgba(0,0,0,0.35)",
+                                display: "grid",
+                                gap: 4,
+                              }}
+                            >
+                              {quickFieldTokens.map(item => (
+                                <button
+                                  key={item.token}
+                                  type="button"
+                                  className="cg-button"
+                                  style={{ justifyContent: "flex-start", fontSize: 12, padding: "4px 8px" }}
+                                  onClick={() => appendFieldToken(field, item.token)}
+                                >
+                                  {item.label}
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      );
+
+                      return (
+                        <div style={{ display: "grid", gap: 12 }}>
+                          {/* 1. Sender fields */}
+                          <label>
+                            FROM NAME
+                            <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                              <input
+                                aria-label="From Name"
+                                placeholder="From name"
+                                value={draftStep.from_name ?? ""}
+                                disabled={p.readOnly || p.busy}
+                                style={{ flex: 1 }}
+                                onChange={e => setDraftStep({ ...draftStep, from_name: e.target.value })}
+                              />
+                              {renderTokenBtn("from_name")}
+                            </div>
+                          </label>
+
+                          <label>
+                            FROM EMAIL
+                            <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                              <input
+                                aria-label="From Email"
+                                list="cg-connected-mailboxes"
+                                placeholder="From email"
+                                value={draftStep.from_email ?? ""}
+                                disabled={p.readOnly || p.busy}
+                                style={{ flex: 1 }}
+                                onChange={e => {
+                                  setDraftStep({ ...draftStep, from_email: e.target.value });
+                                  if (emailFieldErrors.from_email) setEmailFieldErrors(prev => ({ ...prev, from_email: undefined }));
+                                }}
+                              />
+                              {renderTokenBtn("from_email")}
+                            </div>
+                            <datalist id="cg-connected-mailboxes">
+                              {connectedMailboxEmails.map(addr => (
+                                <option key={addr} value={addr} />
+                              ))}
+                            </datalist>
+                            {emailFieldErrors.from_email && (
+                              <p role="alert" style={{ margin: "4px 0 0", color: "var(--ui-danger-text, #f87171)", fontSize: 12 }}>
+                                {emailFieldErrors.from_email}
+                              </p>
+                            )}
+                            <small style={{ color: "var(--cg-muted)" }}>
+                              If &lsquo;From Name&rsquo; and &lsquo;From Email&rsquo; fields are empty then Email will be sent using Default Values.
+                            </small>
+                          </label>
+
+                          <div style={{ display: "flex", gap: 8 }}>
+                            <button
+                              type="button"
+                              className={`cg-button${emailShowCc ? " primary" : ""}`}
+                              disabled={p.readOnly || p.busy}
+                              style={{ minHeight: 28, padding: "2px 10px", fontSize: 12 }}
+                              onClick={() => setEmailShowCc(v => !v)}
+                            >
+                              Cc
+                            </button>
+                            <button
+                              type="button"
+                              className={`cg-button${emailShowBcc ? " primary" : ""}`}
+                              disabled={p.readOnly || p.busy}
+                              style={{ minHeight: 28, padding: "2px 10px", fontSize: 12 }}
+                              onClick={() => setEmailShowBcc(v => !v)}
+                            >
+                              Bcc
+                            </button>
+                          </div>
+
+                          {emailShowCc && (
+                            <label>
+                              CC
+                              <input
+                                aria-label="Cc"
+                                placeholder="cc1@example.com, cc2@example.com"
+                                value={draftStep.cc ?? ""}
+                                disabled={p.readOnly || p.busy}
+                                onChange={e => {
+                                  setDraftStep({ ...draftStep, cc: e.target.value });
+                                  if (emailFieldErrors.cc) setEmailFieldErrors(prev => ({ ...prev, cc: undefined }));
+                                }}
+                              />
+                              {emailFieldErrors.cc && (
+                                <p role="alert" style={{ margin: "4px 0 0", color: "var(--ui-danger-text, #f87171)", fontSize: 12 }}>
+                                  {emailFieldErrors.cc}
+                                </p>
+                              )}
+                            </label>
+                          )}
+
+                          {emailShowBcc && (
+                            <label>
+                              BCC
+                              <input
+                                aria-label="Bcc"
+                                placeholder="bcc@example.com"
+                                value={draftStep.bcc ?? ""}
+                                disabled={p.readOnly || p.busy}
+                                onChange={e => {
+                                  setDraftStep({ ...draftStep, bcc: e.target.value });
+                                  if (emailFieldErrors.bcc) setEmailFieldErrors(prev => ({ ...prev, bcc: undefined }));
+                                }}
+                              />
+                              {emailFieldErrors.bcc && (
+                                <p role="alert" style={{ margin: "4px 0 0", color: "var(--ui-danger-text, #f87171)", fontSize: 12 }}>
+                                  {emailFieldErrors.bcc}
+                                </p>
+                              )}
+                            </label>
+                          )}
+
+                          {/* 2. Content fields */}
+                          <label>
+                            SUBJECT *
+                            <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                              <input
+                                aria-label="Email subject"
+                                placeholder="Quick update from {{location.name}}"
+                                value={draftStep.subject ?? ""}
+                                disabled={p.readOnly || p.busy}
+                                style={{ flex: 1 }}
+                                onChange={e => {
+                                  setDraftStep({ ...draftStep, subject: e.target.value });
+                                  setDrawerError("");
+                                  if (emailFieldErrors.subject) setEmailFieldErrors(prev => ({ ...prev, subject: undefined }));
+                                }}
+                              />
+                              {renderTokenBtn("subject")}
+                            </div>
+                            {emailFieldErrors.subject && (
+                              <p role="alert" style={{ margin: "4px 0 0", color: "var(--ui-danger-text, #f87171)", fontSize: 12 }}>
+                                {emailFieldErrors.subject}
+                              </p>
+                            )}
+                          </label>
+
+                          <label>
+                            PRE-HEADER (PREVIEW TEXT)
+                            <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                              <input
+                                aria-label="Pre-header preview text"
+                                placeholder="(Optional)"
+                                value={draftStep.preheader ?? ""}
+                                disabled={p.readOnly || p.busy}
+                                style={{ flex: 1 }}
+                                onChange={e => setDraftStep({ ...draftStep, preheader: e.target.value })}
+                              />
+                              {renderTokenBtn("preheader")}
+                            </div>
+                            <small style={{ color: "var(--cg-muted)" }}>
+                              This will be used as the preview text that displays in some email clients.
+                            </small>
+                          </label>
+
+                          {/* Create email choice: Quick compose vs Saved template */}
+                          <div style={{ display: "grid", gap: 6 }}>
+                            <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.06em", color: "var(--cg-muted)" }}>
+                              CREATE EMAIL
+                            </span>
+                            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                              <button
+                                type="button"
+                                className={`cg-button${(draftStep.email_mode || "quick_compose") === "quick_compose" ? " primary" : ""}`}
+                                disabled={p.readOnly || p.busy}
+                                onClick={() => setDraftStep({ ...draftStep, email_mode: "quick_compose" })}
+                              >
+                                Quick compose
+                              </button>
+                              <button
+                                type="button"
+                                className={`cg-button${draftStep.email_mode === "template" ? " primary" : ""}`}
+                                disabled={p.readOnly || p.busy}
+                                onClick={() => setDraftStep({ ...draftStep, email_mode: "template" })}
+                              >
+                                From template
+                              </button>
+                            </div>
+                            {draftStep.email_mode === "template" && (
+                              <label>
+                                SAVED TEMPLATE
+                                <select
+                                  aria-label="Email template"
+                                  value={draftStep.template_id || ""}
+                                  disabled={p.readOnly || p.busy}
+                                  onChange={e => {
+                                    const chosenId = e.target.value;
+                                    const tpl = emailTemplates.find(t => t.id === chosenId);
+                                    if (tpl) {
+                                      const nextHtml = plainTextToHtml(tpl.wording);
+                                      setDraftStep({
+                                        ...draftStep,
+                                        template_id: tpl.id,
+                                        subject: draftStep.subject?.trim() ? draftStep.subject : tpl.subject,
+                                        body_html: nextHtml,
+                                        text: htmlToPlainText(nextHtml),
+                                      });
+                                      setEmailFieldErrors(prev => ({ ...prev, body: undefined, subject: undefined }));
+                                    } else {
+                                      setDraftStep({ ...draftStep, template_id: undefined });
+                                    }
+                                  }}
+                                >
+                                  <option value="">
+                                    {emailTemplates.length ? "Select a saved template…" : "No saved templates in this location yet"}
+                                  </option>
+                                  {emailTemplates.map(tpl => (
+                                    <option key={tpl.id} value={tpl.id}>{tpl.name}</option>
+                                  ))}
+                                </select>
+                              </label>
+                            )}
+                          </div>
+
+                          {/* 3. Rich-text editor */}
+                          <div style={{ display: "grid", gap: 6 }}>
+                            <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.06em", color: "var(--cg-muted)" }}>
+                              EMAIL BODY *
+                            </span>
+                            <WorkflowEmailEditor
+                              html={draftStep.body_html ?? plainTextToHtml(draftStep.text || "")}
+                              disabled={p.readOnly || p.busy}
+                              locationId={effectiveLocationId}
+                              locationName={p.state.location.name}
+                              preview={Boolean(p.preview)}
+                              currentSubject={draftStep.subject}
+                              error={emailFieldErrors.body}
+                              onOpenCustomMerge={() => setMergePickerOpen(prev => !prev)}
+                              onChange={nextHtml => {
+                                setDraftStep(prev =>
+                                  prev ? { ...prev, body_html: nextHtml, text: htmlToPlainText(nextHtml) } : prev,
+                                );
+                                setDrawerError("");
+                                if (emailFieldErrors.body) setEmailFieldErrors(prev => ({ ...prev, body: undefined }));
+                              }}
+                              onAiDraft={draft => {
+                                setDraftStep(prev =>
+                                  prev
+                                    ? {
+                                        ...prev,
+                                        ...(draft.subject ? { subject: draft.subject } : {}),
+                                        ...(draft.preheader ? { preheader: draft.preheader } : {}),
+                                        body_html: draft.body_html,
+                                        text: htmlToPlainText(draft.body_html),
+                                      }
+                                    : prev,
+                                );
+                                setEmailFieldErrors({});
+                              }}
+                            />
+                          </div>
+
+                          {/* 4. Additional settings (collapsible) */}
+                          <div style={{ border: "1px solid var(--cg-border)", borderRadius: 8, overflow: "hidden" }}>
+                            <button
+                              type="button"
+                              aria-expanded={emailAdditionalOpen}
+                              onClick={() => setEmailAdditionalOpen(v => !v)}
+                              style={{
+                                width: "100%",
+                                display: "flex",
+                                alignItems: "center",
+                                justifyContent: "space-between",
+                                padding: "10px 12px",
+                                background: "transparent",
+                                border: "none",
+                                color: "inherit",
+                                cursor: "pointer",
+                                fontWeight: 600,
+                                fontSize: 13,
+                              }}
+                            >
+                              <span>Additional settings</span>
+                              <ChevronDown
+                                size={15}
+                                style={{ transform: emailAdditionalOpen ? "rotate(180deg)" : "none", transition: "transform 150ms" }}
+                              />
+                            </button>
+                            {emailAdditionalOpen && (
+                              <div style={{ padding: "0 12px 12px", display: "grid", gap: 12, borderTop: "1px solid var(--cg-border)" }}>
+                                <label className="cg-wf-toggle-row" style={{ margin: "10px 0 0" }}>
+                                  <input
+                                    type="checkbox"
+                                    aria-label="Track clicks"
+                                    checked={draftStep.track_clicks ?? true}
+                                    disabled={p.readOnly || p.busy}
+                                    style={{ width: "auto", marginTop: 3 }}
+                                    onChange={e => setDraftStep({ ...draftStep, track_clicks: e.target.checked })}
+                                  />
+                                  <div>
+                                    <strong>Track clicks</strong>
+                                    <p style={{ margin: "2px 0 0", fontSize: 12, color: "var(--cg-muted)" }}>
+                                      Discover which links were clicked, how many times each link was clicked, and who clicked.
+                                    </p>
+                                  </div>
+                                </label>
+
+                                <label className="cg-wf-toggle-row" style={{ margin: 0 }}>
+                                  <input
+                                    type="checkbox"
+                                    aria-label="UTM tracking"
+                                    checked={Boolean(draftStep.utm_tracking)}
+                                    disabled={p.readOnly || p.busy}
+                                    style={{ width: "auto", marginTop: 3 }}
+                                    onChange={e => setDraftStep({ ...draftStep, utm_tracking: e.target.checked })}
+                                  />
+                                  <div>
+                                    <strong>UTM tracking</strong>
+                                    <p style={{ margin: "2px 0 0", fontSize: 12, color: "var(--cg-muted)" }}>
+                                      Automatically append default UTM parameters to every link in this email.
+                                    </p>
+                                  </div>
+                                </label>
+
+                                <label className="cg-wf-toggle-row" style={{ margin: 0 }}>
+                                  <input
+                                    type="checkbox"
+                                    aria-label="Add tags on email interaction"
+                                    checked={Boolean(draftStep.interaction_tags?.enabled)}
+                                    disabled={p.readOnly || p.busy}
+                                    style={{ width: "auto", marginTop: 3 }}
+                                    onChange={e => {
+                                      const enabled = e.target.checked;
+                                      setDraftStep({
+                                        ...draftStep,
+                                        interaction_tags: {
+                                          enabled,
+                                          on_open: draftStep.interaction_tags?.on_open || [],
+                                          on_click: draftStep.interaction_tags?.on_click || [],
+                                        },
+                                      });
+                                      if (!enabled) setEmailFieldErrors(prev => ({ ...prev, interaction_tags: undefined }));
+                                    }}
+                                  />
+                                  <div>
+                                    <strong>Add tags</strong>
+                                    <p style={{ margin: "2px 0 0", fontSize: 12, color: "var(--cg-muted)" }}>
+                                      Automatically add tags to contacts when they open this email or click a link.
+                                    </p>
+                                  </div>
+                                </label>
+
+                                {draftStep.interaction_tags?.enabled && (
+                                  <div style={{ display: "grid", gap: 10, paddingLeft: 24 }}>
+                                    <WorkflowTagPicker
+                                      label="ADD TAGS ON OPEN"
+                                      values={draftStep.interaction_tags.on_open || []}
+                                      tags={tagOptions}
+                                      disabled={p.readOnly || p.busy}
+                                      placeholder="Search or create a tag…"
+                                      onChange={nextTags => {
+                                        setDraftStep({
+                                          ...draftStep,
+                                          interaction_tags: {
+                                            enabled: true,
+                                            on_open: nextTags,
+                                            on_click: draftStep.interaction_tags?.on_click || [],
+                                          },
+                                        });
+                                        setEmailFieldErrors(prev => ({ ...prev, interaction_tags: undefined }));
+                                      }}
+                                      onCreateTag={p.onCreateTag}
+                                      onError={msg => setEmailFieldErrors(prev => ({ ...prev, interaction_tags: msg || undefined }))}
+                                      searchValue={emailOpenPendingTag}
+                                      onSearchChange={setEmailOpenPendingTag}
+                                    />
+                                    <WorkflowTagPicker
+                                      label="ADD TAGS ON CLICK"
+                                      values={draftStep.interaction_tags.on_click || []}
+                                      tags={tagOptions}
+                                      disabled={p.readOnly || p.busy}
+                                      placeholder="Search or create a tag…"
+                                      onChange={nextTags => {
+                                        setDraftStep({
+                                          ...draftStep,
+                                          interaction_tags: {
+                                            enabled: true,
+                                            on_open: draftStep.interaction_tags?.on_open || [],
+                                            on_click: nextTags,
+                                          },
+                                        });
+                                        setEmailFieldErrors(prev => ({ ...prev, interaction_tags: undefined }));
+                                      }}
+                                      onCreateTag={p.onCreateTag}
+                                      onError={msg => setEmailFieldErrors(prev => ({ ...prev, interaction_tags: msg || undefined }))}
+                                      error={emailFieldErrors.interaction_tags}
+                                      searchValue={emailClickPendingTag}
+                                      onSearchChange={setEmailClickPendingTag}
+                                    />
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </div>
+
+                          {/* 5. Test email */}
+                          <div style={{ display: "grid", gap: 6, paddingTop: 4, borderTop: "1px solid var(--cg-border)" }}>
+                            <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.06em", color: "var(--cg-muted)" }}>
+                              TEST EMAILS *
+                            </span>
+                            <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                              <input
+                                type="text"
+                                aria-label="Test Emails"
+                                placeholder="name@example.com, second@example.com"
+                                value={testEmailsInput}
+                                disabled={p.busy || testEmailSending}
+                                style={{ flex: 1 }}
+                                onChange={e => {
+                                  setTestEmailsInput(e.target.value);
+                                  setTestEmailResult(null);
+                                }}
+                              />
+                              <button
+                                type="button"
+                                className="cg-button"
+                                disabled={p.busy || testEmailSending || !testEmailsInput.trim()}
+                                onClick={() => void handleSendTestEmail()}
+                              >
+                                {testEmailSending ? "Sending…" : "Send test mail"}
+                              </button>
+                            </div>
+                            {testEmailResult && (
+                              <p
+                                role="status"
+                                style={{
+                                  margin: 0,
+                                  padding: "6px 10px",
+                                  borderRadius: 6,
+                                  fontSize: 12,
+                                  background: testEmailResult.ok ? "rgba(22, 163, 74, 0.1)" : "rgba(185, 28, 28, 0.1)",
+                                  color: testEmailResult.ok ? "var(--cg-success, #15803d)" : "var(--ui-danger-text, #f87171)",
+                                }}
+                              >
+                                {testEmailResult.message}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })()}
 
                     {["task", "draft", "sms", "reply_or_timeout"].includes(draftStep.type) && (
                       <label>
@@ -1239,8 +3043,16 @@ export default function CRMWorkflowExperience(p: Props) {
                             <CRMCustomMerge
                               locationId={effectiveLocationId}
                               preview={Boolean(p.preview)}
-                              text={draftStep.text ?? ""}
-                              onChange={nextText => { setDraftStep({ ...draftStep, text: nextText }); setDrawerError(""); }}
+                              text={draftStep.type === "email" ? (draftStep.body_html ?? draftStep.text ?? "") : (draftStep.text ?? "")}
+                              onChange={nextText => {
+                                if (draftStep.type === "email") {
+                                  setDraftStep({ ...draftStep, body_html: nextText, text: htmlToPlainText(nextText) });
+                                  setEmailFieldErrors(prev => ({ ...prev, body: undefined }));
+                                } else {
+                                  setDraftStep({ ...draftStep, text: nextText });
+                                }
+                                setDrawerError("");
+                              }}
                               contactOptions={mergeContactOptions}
                               opportunityOptions={mergeOpportunityOptions}
                             />
@@ -1249,43 +3061,526 @@ export default function CRMWorkflowExperience(p: Props) {
                       </div>
                     )}
 
-                    {draftStep.type === "find_opportunity" && (
-                      <>
-                        <label>
-                          OPPORTUNITY STATUS
-                          <select
-                            aria-label="Opportunity status filter"
-                            value={draftStep.status || ""}
-                            disabled={p.readOnly || p.busy}
-                            onChange={e => setDraftStep({ ...draftStep, status: e.target.value || undefined })}
-                          >
-                            <option value="">Any status</option>
-                            <option value="Won">Won</option>
-                            <option value="Open">Open</option>
-                            <option value="Lost">Lost</option>
-                            <option value="Abandoned">Abandoned</option>
-                          </select>
-                        </label>
-                        <label>
-                          PIPELINE ID (OPTIONAL)
-                          <input
-                            placeholder="Leave blank for any pipeline"
-                            value={draftStep.pipeline_id || ""}
-                            disabled={p.readOnly || p.busy}
-                            onChange={e => setDraftStep({ ...draftStep, pipeline_id: e.target.value.trim() || undefined })}
-                          />
-                        </label>
-                        <label>
-                          STAGE ID (OPTIONAL)
-                          <input
-                            placeholder="Leave blank for any stage"
-                            value={draftStep.stage_id || ""}
-                            disabled={p.readOnly || p.busy}
-                            onChange={e => setDraftStep({ ...draftStep, stage_id: e.target.value.trim() || undefined })}
-                          />
-                        </label>
-                      </>
+                    {draftStep.type === "sms" && (
+                      <div style={{ display: "grid", gap: 12, paddingTop: 4 }}>
+                        <div style={{ display: "grid", gap: 8 }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                            <input
+                              ref={smsFileInputRef}
+                              type="file"
+                              aria-label="Upload SMS attachment"
+                              accept={SMS_ATTACHMENT_ACCEPT}
+                              multiple
+                              hidden
+                              disabled={p.readOnly || p.busy || smsUploading}
+                              onChange={e => void handleSmsAttachmentUpload(e.target.files)}
+                            />
+                            <button
+                              type="button"
+                              className="cg-button primary"
+                              disabled={
+                                p.readOnly ||
+                                p.busy ||
+                                smsUploading ||
+                                (draftStep.attachments?.length ?? 0) >= MAX_SMS_ATTACHMENTS
+                              }
+                              onClick={() => smsFileInputRef.current?.click()}
+                              style={{ display: "inline-flex", alignItems: "center", gap: 6 }}
+                            >
+                              <Upload size={14} />
+                              <span>{smsUploading ? "Uploading…" : "Add attachments"}</span>
+                            </button>
+                            <small style={{ fontSize: 11, color: "var(--cg-muted)" }}>
+                              JPG, PNG, GIF, or short video (max 5 MB)
+                            </small>
+                          </div>
+
+                          <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                            <input
+                              type="url"
+                              aria-label="Add files through URL"
+                              placeholder="Add files through URL"
+                              value={smsAttachmentUrlInput}
+                              disabled={
+                                p.readOnly ||
+                                p.busy ||
+                                (draftStep.attachments?.length ?? 0) >= MAX_SMS_ATTACHMENTS
+                              }
+                              style={{ flex: 1 }}
+                              onChange={e => {
+                                setSmsAttachmentUrlInput(e.target.value);
+                                setSmsAttachmentError("");
+                              }}
+                              onKeyDown={e => {
+                                if (e.key === "Enter") {
+                                  e.preventDefault();
+                                  handleAddSmsAttachmentUrl();
+                                }
+                              }}
+                            />
+                            <button
+                              type="button"
+                              className="cg-button"
+                              disabled={
+                                p.readOnly ||
+                                p.busy ||
+                                !smsAttachmentUrlInput.trim() ||
+                                (draftStep.attachments?.length ?? 0) >= MAX_SMS_ATTACHMENTS
+                              }
+                              onClick={handleAddSmsAttachmentUrl}
+                            >
+                              + Add
+                            </button>
+                          </div>
+
+                          {smsAttachmentError && (
+                            <p style={{ margin: 0, fontSize: 12, color: "var(--cg-danger, #b91c1c)" }}>
+                              {smsAttachmentError}
+                            </p>
+                          )}
+
+                          {Array.isArray(draftStep.attachments) && draftStep.attachments.length > 0 && (
+                            <div style={{ display: "grid", gap: 6 }}>
+                              {draftStep.attachments.map(att => {
+                                const displayName = attachmentDisplayName(att);
+                                const sizeLabel = formatAttachmentSize(att.size);
+                                const isImg = isImageAttachment(att);
+                                const isVid = isVideoAttachment(att);
+                                return (
+                                  <div
+                                    key={att.url}
+                                    style={{
+                                      display: "flex",
+                                      alignItems: "center",
+                                      gap: 8,
+                                      padding: "6px 8px",
+                                      borderRadius: 6,
+                                      border: "1px solid var(--cg-border)",
+                                      background: "var(--cg-surface-subtle, rgba(0,0,0,0.02))",
+                                    }}
+                                  >
+                                    {isImg ? (
+                                      <img
+                                        src={att.url}
+                                        alt={displayName}
+                                        style={{
+                                          width: 32,
+                                          height: 32,
+                                          objectFit: "cover",
+                                          borderRadius: 4,
+                                          flexShrink: 0,
+                                        }}
+                                      />
+                                    ) : (
+                                      <span
+                                        style={{
+                                          width: 32,
+                                          height: 32,
+                                          borderRadius: 4,
+                                          display: "inline-flex",
+                                          alignItems: "center",
+                                          justifyContent: "center",
+                                          background: "rgba(0,0,0,0.06)",
+                                          flexShrink: 0,
+                                        }}
+                                      >
+                                        {isVid ? <Film size={15} /> : <Paperclip size={15} />}
+                                      </span>
+                                    )}
+                                    <div style={{ minWidth: 0, flex: 1 }}>
+                                      <a
+                                        href={att.url}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        style={{
+                                          display: "block",
+                                          fontSize: 12,
+                                          fontWeight: 600,
+                                          overflow: "hidden",
+                                          textOverflow: "ellipsis",
+                                          whiteSpace: "nowrap",
+                                          color: "inherit",
+                                          textDecoration: "none",
+                                        }}
+                                        title={att.url}
+                                      >
+                                        {displayName}
+                                      </a>
+                                      <span style={{ fontSize: 11, color: "var(--cg-muted)" }}>
+                                        {isVid ? "Video" : isImg ? "Image" : "Attachment"}
+                                        {sizeLabel ? ` · ${sizeLabel}` : ""}
+                                      </span>
+                                    </div>
+                                    {!p.readOnly && (
+                                      <button
+                                        type="button"
+                                        className="cg-button"
+                                        aria-label={`Remove ${displayName}`}
+                                        disabled={p.busy}
+                                        onClick={() => handleRemoveSmsAttachment(att.url)}
+                                        style={{ padding: "4px 6px", flexShrink: 0 }}
+                                      >
+                                        <X size={13} />
+                                      </button>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+
+                        <div
+                          style={{
+                            display: "grid",
+                            gap: 8,
+                            paddingTop: 10,
+                            borderTop: "1px solid var(--cg-border)",
+                          }}
+                        >
+                          <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.04em", color: "var(--cg-muted)" }}>
+                            TEST PHONE NUMBER
+                          </span>
+                          <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+                            <select
+                              aria-label="Test phone country code"
+                              value={testSmsCountryCode}
+                              disabled={p.busy || testSmsSending}
+                              onChange={e => {
+                                setTestSmsCountryCode(e.target.value);
+                                setTestSmsResult(null);
+                              }}
+                              style={{ width: "auto", minWidth: 108 }}
+                            >
+                              {TEST_SMS_COUNTRY_CODES.map(opt => (
+                                <option key={opt.code} value={opt.code}>
+                                  {opt.label}
+                                </option>
+                              ))}
+                            </select>
+                            <input
+                              type="tel"
+                              aria-label="Test phone number"
+                              placeholder="(201) 555-0123"
+                              value={testSmsPhone}
+                              disabled={p.busy || testSmsSending}
+                              style={{ flex: 1, minWidth: 130 }}
+                              onChange={e => {
+                                setTestSmsPhone(e.target.value);
+                                setTestSmsResult(null);
+                              }}
+                            />
+                            <button
+                              type="button"
+                              className="cg-button"
+                              disabled={p.busy || testSmsSending || !String(draftStep.text || "").trim()}
+                              onClick={() => void handleSendTestSms()}
+                            >
+                              {testSmsSending ? "Sending…" : "Send test SMS"}
+                            </button>
+                          </div>
+                          {testSmsResult && (
+                            <p
+                              role="status"
+                              style={{
+                                margin: 0,
+                                padding: "6px 10px",
+                                borderRadius: 6,
+                                fontSize: 12,
+                                background: testSmsResult.ok
+                                  ? "rgba(22, 163, 74, 0.1)"
+                                  : "rgba(185, 28, 28, 0.1)",
+                                color: testSmsResult.ok
+                                  ? "var(--cg-success, #15803d)"
+                                  : "var(--cg-danger, #b91c1c)",
+                              }}
+                            >
+                              {testSmsResult.message}
+                            </p>
+                          )}
+                        </div>
+                      </div>
                     )}
+
+                    {draftStep.type === "upsert_opportunity" && (() => {
+                      const stagesForSelected = getStagesForPipeline(pipelineStages, draftStep.pipeline_id);
+                      const allowPrev = draftStep.allow_move_previous_stage !== false;
+                      const allowDup = Boolean(draftStep.allow_duplicate_opportunities);
+                      return (
+                        <>
+                          <label>
+                            IN PIPELINE
+                            <select
+                              aria-label="In pipeline"
+                              value={draftStep.pipeline_id || ""}
+                              disabled={p.readOnly || p.busy || pipelinesLoading}
+                              onChange={e => {
+                                const nextPipeId = e.target.value;
+                                const nextStages = getStagesForPipeline(pipelineStages, nextPipeId);
+                                setDraftStep({
+                                  ...draftStep,
+                                  pipeline_id: nextPipeId,
+                                  stage_id: nextStages[0]?.id || "",
+                                });
+                                setDrawerError("");
+                              }}
+                            >
+                              <option value="">
+                                {pipelinesLoading ? "Loading pipelines…" : activePipelines.length ? "Select a pipeline" : "No pipelines configured"}
+                              </option>
+                              {activePipelines.map(pl => (
+                                <option key={pl.id} value={pl.id}>
+                                  {pl.name}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                          <label>
+                            IN PIPELINE STAGE
+                            <select
+                              aria-label="In pipeline stage"
+                              value={draftStep.stage_id || ""}
+                              disabled={p.readOnly || p.busy || !draftStep.pipeline_id || stagesForSelected.length === 0}
+                              onChange={e => {
+                                setDraftStep({ ...draftStep, stage_id: e.target.value });
+                                setDrawerError("");
+                              }}
+                            >
+                              <option value="">
+                                {!draftStep.pipeline_id
+                                  ? "Select a pipeline first"
+                                  : stagesForSelected.length
+                                    ? "Select a stage"
+                                    : "No stages in this pipeline"}
+                              </option>
+                              {stagesForSelected.map(st => (
+                                <option key={st.id} value={st.id}>
+                                  {st.name}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                          <label>
+                            OPPORTUNITY NAME
+                            <input
+                              aria-label="Opportunity name"
+                              placeholder="e.g. {{contact.name}} — Membership (optional)"
+                              maxLength={160}
+                              value={draftStep.opportunity_name || ""}
+                              disabled={p.readOnly || p.busy}
+                              onChange={e => {
+                                setDraftStep({ ...draftStep, opportunity_name: e.target.value });
+                                setDrawerError("");
+                              }}
+                            />
+                            <small style={{ color: "var(--cg-muted)", fontWeight: 400 }}>
+                              Leave blank to use the contact&apos;s name on create (or keep existing name on update).
+                            </small>
+                          </label>
+                          <label>
+                            OPPORTUNITY SOURCE
+                            <input
+                              aria-label="Opportunity source"
+                              placeholder="e.g. Facebook Ad, Website, Referral"
+                              maxLength={120}
+                              value={draftStep.opportunity_source || ""}
+                              disabled={p.readOnly || p.busy}
+                              onChange={e => {
+                                setDraftStep({ ...draftStep, opportunity_source: e.target.value });
+                                setDrawerError("");
+                              }}
+                            />
+                            <small style={{ color: "var(--cg-muted)", fontWeight: 400 }}>
+                              If the source is empty, it remains unchanged on update or uses the contact&apos;s source on create.
+                            </small>
+                          </label>
+                          <label>
+                            OPPORTUNITY VALUE
+                            <input
+                              aria-label="Opportunity value"
+                              type="number"
+                              min="0"
+                              step="0.01"
+                              placeholder="e.g. 250.00"
+                              value={draftStep.opportunity_value ?? ""}
+                              disabled={p.readOnly || p.busy}
+                              onChange={e => {
+                                const raw = e.target.value;
+                                setDraftStep({
+                                  ...draftStep,
+                                  opportunity_value: raw === "" ? null : raw,
+                                });
+                                setDrawerError("");
+                              }}
+                            />
+                          </label>
+                          <label>
+                            STATUS
+                            <select
+                              aria-label="Opportunity status"
+                              value={draftStep.status || "Open"}
+                              disabled={p.readOnly || p.busy}
+                              onChange={e => {
+                                setDraftStep({ ...draftStep, status: e.target.value });
+                                setDrawerError("");
+                              }}
+                            >
+                              {OPPORTUNITY_STATUSES.map(st => (
+                                <option key={st} value={st}>
+                                  {st}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                          <label
+                            className="cg-wf-toggle-row"
+                            style={{ display: "flex", alignItems: "center", gap: 10, cursor: p.readOnly || p.busy ? "not-allowed" : "pointer" }}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={allowPrev}
+                              disabled={p.readOnly || p.busy}
+                              style={{ width: "auto" }}
+                              onChange={e => setDraftStep({ ...draftStep, allow_move_previous_stage: e.target.checked })}
+                            />
+                            <span>ALLOW OPPORTUNITY TO MOVE TO ANY PREVIOUS STAGE IN PIPELINE</span>
+                          </label>
+                          <label
+                            className="cg-wf-toggle-row"
+                            style={{ display: "flex", alignItems: "center", gap: 10, cursor: p.readOnly || p.busy ? "not-allowed" : "pointer" }}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={allowDup}
+                              disabled={p.readOnly || p.busy}
+                              style={{ width: "auto" }}
+                              onChange={e => setDraftStep({ ...draftStep, allow_duplicate_opportunities: e.target.checked })}
+                            />
+                            <span>ALLOW DUPLICATE OPPORTUNITIES</span>
+                          </label>
+                        </>
+                      );
+                    })()}
+
+                    {draftStep.type === "find_opportunity" && (() => {
+                      const stagesForFilter = getStagesForPipeline(pipelineStages, draftStep.pipeline_id);
+                      return (
+                        <>
+                          <label>
+                            IN PIPELINE (OPTIONAL)
+                            <select
+                              aria-label="Find opportunity pipeline filter"
+                              value={draftStep.pipeline_id || ""}
+                              disabled={p.readOnly || p.busy || pipelinesLoading}
+                              onChange={e => {
+                                const nextPipeId = e.target.value || undefined;
+                                setDraftStep({
+                                  ...draftStep,
+                                  pipeline_id: nextPipeId,
+                                  stage_id: undefined,
+                                });
+                                setDrawerError("");
+                              }}
+                            >
+                              <option value="">{pipelinesLoading ? "Loading pipelines…" : "Any pipeline"}</option>
+                              {activePipelines.map(pl => (
+                                <option key={pl.id} value={pl.id}>
+                                  {pl.name}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                          <label>
+                            IN PIPELINE STAGE (OPTIONAL)
+                            <select
+                              aria-label="Find opportunity stage filter"
+                              value={draftStep.stage_id || ""}
+                              disabled={p.readOnly || p.busy || !draftStep.pipeline_id || stagesForFilter.length === 0}
+                              onChange={e => {
+                                setDraftStep({ ...draftStep, stage_id: e.target.value || undefined });
+                                setDrawerError("");
+                              }}
+                            >
+                              <option value="">
+                                {!draftStep.pipeline_id ? "Select a pipeline first (any stage)" : "Any stage"}
+                              </option>
+                              {stagesForFilter.map(st => (
+                                <option key={st.id} value={st.id}>
+                                  {st.name}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                          <label>
+                            OPPORTUNITY NAME (OPTIONAL)
+                            <input
+                              aria-label="Find opportunity name filter"
+                              placeholder="Leave blank for any name"
+                              maxLength={160}
+                              value={draftStep.opportunity_name || ""}
+                              disabled={p.readOnly || p.busy}
+                              onChange={e => {
+                                setDraftStep({ ...draftStep, opportunity_name: e.target.value || undefined });
+                                setDrawerError("");
+                              }}
+                            />
+                          </label>
+                          <label>
+                            OPPORTUNITY SOURCE (OPTIONAL)
+                            <input
+                              aria-label="Find opportunity source filter"
+                              placeholder="Leave blank for any source"
+                              maxLength={120}
+                              value={draftStep.opportunity_source || ""}
+                              disabled={p.readOnly || p.busy}
+                              onChange={e => {
+                                setDraftStep({ ...draftStep, opportunity_source: e.target.value || undefined });
+                                setDrawerError("");
+                              }}
+                            />
+                          </label>
+                          <label>
+                            OPPORTUNITY VALUE (OPTIONAL)
+                            <input
+                              aria-label="Find opportunity value filter"
+                              type="number"
+                              min="0"
+                              step="0.01"
+                              placeholder="Leave blank for any value"
+                              value={draftStep.opportunity_value ?? ""}
+                              disabled={p.readOnly || p.busy}
+                              onChange={e => {
+                                const raw = e.target.value;
+                                setDraftStep({
+                                  ...draftStep,
+                                  opportunity_value: raw === "" ? null : raw,
+                                });
+                                setDrawerError("");
+                              }}
+                            />
+                          </label>
+                          <label>
+                            OPPORTUNITY STATUS
+                            <select
+                              aria-label="Opportunity status filter"
+                              value={draftStep.status || ""}
+                              disabled={p.readOnly || p.busy}
+                              onChange={e => {
+                                setDraftStep({ ...draftStep, status: e.target.value || undefined });
+                                setDrawerError("");
+                              }}
+                            >
+                              <option value="">Any status</option>
+                              {OPPORTUNITY_STATUSES.map(st => (
+                                <option key={st} value={st}>
+                                  {st}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        </>
+                      );
+                    })()}
 
                     {draftStep.type === "branch" && (
                       <>
@@ -1330,20 +3625,22 @@ export default function CRMWorkflowExperience(p: Props) {
                                 <option value="excludes_all">Excludes all of these tags</option>
                               </select>
                             </label>
-                            <label>
-                              TAG NAMES (COMMA-SEPARATED)
-                              <input
-                                aria-label="Condition tag names"
-                                placeholder="Won, Member, Booked, Showed, No-show, Canceled"
-                                value={(draftStep.tags || []).join(", ")}
-                                disabled={p.readOnly || p.busy}
-                                onChange={e => {
-                                  const nextTags = e.target.value.split(",").map(s => s.trim()).filter(Boolean);
-                                  setDraftStep({ ...draftStep, tags: nextTags });
-                                  setDrawerError("");
-                                }}
-                              />
-                            </label>
+                            <WorkflowTagPicker
+                              label="CONDITION TAGS"
+                              values={draftStep.tags || []}
+                              tags={tagOptions}
+                              disabled={p.readOnly || p.busy}
+                              placeholder="Search or type a new tag…"
+                              onChange={nextTags => {
+                                setDraftStep({ ...draftStep, tags: nextTags });
+                                setDrawerError("");
+                              }}
+                              onCreateTag={p.onCreateTag}
+                              onError={setDrawerError}
+                              error={drawerError}
+                              searchValue={stepPendingTag}
+                              onSearchChange={setStepPendingTag}
+                            />
                           </>
                         ) : draftStep.field === "opportunity_found" ? (
                           <label>
@@ -1396,33 +3693,45 @@ export default function CRMWorkflowExperience(p: Props) {
 
                     {draftStep.type === "tag" && (
                       <WorkflowTagPicker
-                        label="TAGS"
-                        value={draftStep.tag_id || ""}
-                        valueMode="id"
+                        label="TAGS TO ADD"
+                        values={resolveStepTagNames(draftStep, tagOptions)}
                         tags={tagOptions}
                         disabled={p.readOnly || p.busy}
                         placeholder="Search or type a new tag…"
-                        onSelect={next => { setDraftStep({ ...draftStep, tag_id: next }); setDrawerError(""); }}
+                        onChange={nextTags => {
+                          setDraftStep(canonicalizeStepTags({ ...draftStep, tags: nextTags }, tagOptions));
+                          setDrawerError("");
+                        }}
                         onCreateTag={p.onCreateTag}
+                        onError={setDrawerError}
+                        error={drawerError}
+                        searchValue={stepPendingTag}
+                        onSearchChange={setStepPendingTag}
                       />
                     )}
 
                     {draftStep.type === "remove_tag" && (
-                      <label>
-                        TAGS TO REMOVE (COMMA-SEPARATED NAMES)
-                        <input
-                          aria-label="Tags to remove"
-                          placeholder="e.g. cold-lead, fitt-bot"
-                          value={(draftStep.tags || []).join(", ")}
+                      <>
+                        <WorkflowTagPicker
+                          label="TAGS TO REMOVE"
+                          values={resolveStepTagNames(draftStep, tagOptions)}
+                          tags={tagOptions}
                           disabled={p.readOnly || p.busy}
-                          onChange={e => {
-                            const nextTags = e.target.value.split(",").map(s => s.trim()).filter(Boolean);
-                            setDraftStep({ ...draftStep, tags: nextTags });
+                          placeholder="Search or type a new tag…"
+                          onChange={nextTags => {
+                            setDraftStep({ ...draftStep, tags: nextTags, tag_id: undefined });
                             setDrawerError("");
                           }}
+                          onCreateTag={p.onCreateTag}
+                          onError={setDrawerError}
+                          error={drawerError}
+                          searchValue={stepPendingTag}
+                          onSearchChange={setStepPendingTag}
                         />
-                        <small style={{ color: "var(--cg-muted)" }}>Deletes matching contact taggings when this step executes.</small>
-                      </label>
+                        <small style={{ color: "var(--cg-muted)" }}>
+                          Removes matching tags from the contact. Tags not on the contact are skipped automatically.
+                        </small>
+                      </>
                     )}
 
                     {draftStep.type === "exit" && <p style={{ margin: 0, color: "var(--cg-muted)" }}>Ends this workflow run for the contact.</p>}
@@ -1506,12 +3815,12 @@ export default function CRMWorkflowExperience(p: Props) {
                   ))}
                   <WorkflowTagPicker
                     label="Filter by tag"
-                    value={p.value("filter_tag", workflow?.filters?.tag || "")}
-                    valueMode="name"
+                    values={p.value("filter_tag", workflow?.filters?.tag || "") ? [p.value("filter_tag", workflow?.filters?.tag || "")] : []}
+                    maxTags={1}
                     tags={tagOptions}
                     disabled={p.readOnly || p.busy}
                     placeholder="Search or type a new tag…"
-                    onSelect={next => p.setValue("filter_tag", next)}
+                    onChange={nextTags => p.setValue("filter_tag", nextTags[0] || "")}
                     onCreateTag={p.onCreateTag}
                   />
                 </div>
@@ -1695,6 +4004,48 @@ export default function CRMWorkflowExperience(p: Props) {
               ))}
             </select>
           </label>
+          {(() => {
+            const stageTrig = workflowTriggers.find(t => t.type === "stage_changed");
+            if (!stageTrig || !testThread) return null;
+            const opp = pipelineOpportunities.find(
+              o => o.thread_id === testThread || o.contact_id === `thread:${testThread}`,
+            );
+            const tagNameById = new Map(tagOptions.map(t => [t.id, t.name]));
+            const contactTags = p.snapshot.records
+              .filter(
+                rec =>
+                  rec.kind === "tagging" &&
+                  (String(rec.data.entity_id || "") === testThread ||
+                    String(rec.data.entity_id || "") === `thread:${testThread}`),
+              )
+              .map(rec => {
+                const raw = String(rec.data.tag_id || "");
+                return tagNameById.get(raw) || raw;
+              })
+              .filter(Boolean);
+            const evalResult = evaluateStageTriggerMatch(stageTrig, opp, contactTags, activePipelines, pipelineStages);
+            return (
+              <div
+                className="cg-notice"
+                style={{
+                  marginTop: 8,
+                  borderColor: evalResult.matched ? "var(--cg-green)" : "var(--ui-danger, #ef4444)",
+                }}
+              >
+                <strong>
+                  Trigger filter check: {evalResult.matched ? "Matches all filters" : "Does not match"}
+                </strong>
+                {evalResult.passedFilters.map((msg, i) => (
+                  <p key={`p-${i}`} style={{ margin: "4px 0 0", fontSize: 12 }}>✓ {msg}</p>
+                ))}
+                {evalResult.failedFilters.map((msg, i) => (
+                  <p key={`f-${i}`} style={{ margin: "4px 0 0", fontSize: 12, color: "var(--ui-danger-text, #f87171)" }}>
+                    ✗ {msg}
+                  </p>
+                ))}
+              </div>
+            );
+          })()}
           <div className="cg-actions">
             <button
               type="button"
@@ -1757,6 +4108,48 @@ export default function CRMWorkflowExperience(p: Props) {
                 ))}
             </select>
           </label>
+          {(() => {
+            const stageTrig = workflowTriggers.find(t => t.type === "stage_changed");
+            if (!stageTrig || !testEnrollThread) return null;
+            const opp = pipelineOpportunities.find(
+              o => o.thread_id === testEnrollThread || o.contact_id === `thread:${testEnrollThread}`,
+            );
+            const tagNameById = new Map(tagOptions.map(t => [t.id, t.name]));
+            const contactTags = p.snapshot.records
+              .filter(
+                rec =>
+                  rec.kind === "tagging" &&
+                  (String(rec.data.entity_id || "") === testEnrollThread ||
+                    String(rec.data.entity_id || "") === `thread:${testEnrollThread}`),
+              )
+              .map(rec => {
+                const raw = String(rec.data.tag_id || "");
+                return tagNameById.get(raw) || raw;
+              })
+              .filter(Boolean);
+            const evalResult = evaluateStageTriggerMatch(stageTrig, opp, contactTags, activePipelines, pipelineStages);
+            return (
+              <div
+                className="cg-notice"
+                style={{
+                  marginTop: 8,
+                  borderColor: evalResult.matched ? "var(--cg-green)" : "var(--ui-danger, #ef4444)",
+                }}
+              >
+                <strong>
+                  Trigger filter check: {evalResult.matched ? "Matches all filters" : "Does not match"}
+                </strong>
+                {evalResult.passedFilters.map((msg, i) => (
+                  <p key={`ep-${i}`} style={{ margin: "4px 0 0", fontSize: 12 }}>✓ {msg}</p>
+                ))}
+                {evalResult.failedFilters.map((msg, i) => (
+                  <p key={`ef-${i}`} style={{ margin: "4px 0 0", fontSize: 12, color: "var(--ui-danger-text, #f87171)" }}>
+                    ✗ {msg}
+                  </p>
+                ))}
+              </div>
+            );
+          })()}
           {(() => {
             const firstSms = p.steps.find(s => s.type === "sms");
             const selected = p.state.threads.find(t => t.id === testEnrollThread);

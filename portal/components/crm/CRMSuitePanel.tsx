@@ -25,8 +25,8 @@ type WorkflowFilters = { source?: string; program?: string; stage?: string };
 type WorkflowWithFilters = SuiteWorkflow & { filters?: WorkflowFilters };
 const DEFAULT_STAGES = ["New inquiry", "In follow-up", "Evaluation booked", "Evaluated", "Decision pending", "Enrolled", "Lost"];
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const TRIGGERS = ["lead_created", "stage_changed", "tag_changed", "booking", "attendance", "enrollment"];
-const STEP_TYPES: WorkflowStep["type"][] = ["wait", "branch", "reply_or_timeout", "task", "tag", "draft", "sms", "exit"];
+const TRIGGERS = ["lead_created", "stage_changed", "tag_changed", "booking", "attendance", "enrollment", "customer_replied"];
+const STEP_TYPES: WorkflowStep["type"][] = ["wait", "branch", "reply_or_timeout", "task", "tag", "remove_tag", "draft", "sms", "email", "find_opportunity", "upsert_opportunity", "exit"];
 const recordValue = (record: SuiteRecord, key: string) => record.data[key];
 const stringValue = (value: unknown, fallback = "") => typeof value === "string" || typeof value === "number" ? String(value) : fallback;
 const dataString = (record: SuiteRecord, key: string, fallback = "") => stringValue(recordValue(record, key), fallback);
@@ -282,6 +282,12 @@ export default function CRMSuitePanel({ view, locationId, actorId, grantedLocati
   const createWorkflowTag = async (rawName: string): Promise<{ id: string; name: string } | null> => {
     const trimmed = rawName.trim();
     if (!trimmed) return null;
+    const existingTag = (snapshot?.records || []).find(
+      r => r.kind === "tag" && r.data.archived !== true && String(r.data.name || "").trim().toLowerCase() === trimmed.toLowerCase(),
+    );
+    if (existingTag) {
+      return { id: existingTag.id, name: String(existingTag.data.name || trimmed).trim() };
+    }
     setBusy(true); setNotice(""); setError("");
     try {
       const command = { kind: "tag_define", key: crypto.randomUUID(), name: trimmed, entity: "adult" };
@@ -702,7 +708,7 @@ export default function CRMSuitePanel({ view, locationId, actorId, grantedLocati
         }
       }}
       onSteps={steps => setWorkflowVal("steps", safeJson(steps))}
-      onSave={(stepsOverride) => {
+      onSave={(stepsOverride, triggersOverride) => {
         const existing = records.find(record => record.id === activeWorkflow?.id);
         const savedAuthority = activeWorkflow?.authority ?? (typeof existing?.data.authority === "string" ? existing.data.authority : "draft");
         const rawWindow = workflowVal("time_window", "");
@@ -715,15 +721,27 @@ export default function CRMSuitePanel({ view, locationId, actorId, grantedLocati
           ? rawStop === "true"
           : Boolean(activeWorkflow?.stop_on_response ?? existing?.data.stop_on_response ?? false);
         const rawTriggers = workflowVal("triggers", "");
-        let parsedTriggers: unknown = activeWorkflow?.triggers ?? (Array.isArray(existing?.data.triggers) ? existing?.data.triggers : undefined);
-        if (rawTriggers) {
+        let parsedTriggers: unknown = triggersOverride ?? activeWorkflow?.triggers ?? (Array.isArray(existing?.data.triggers) ? existing?.data.triggers : undefined);
+        if (!triggersOverride && rawTriggers) {
           try { parsedTriggers = JSON.parse(rawTriggers); } catch { /* keep fallback */ }
         }
+        const primaryTrigger = Array.isArray(parsedTriggers) && parsedTriggers[0]?.type
+          ? String(parsedTriggers[0].type)
+          : workflowVal("trigger", activeWorkflow?.trigger ?? "lead_created");
+        const primaryFilters = Array.isArray(parsedTriggers) && parsedTriggers[0]?.filters && typeof parsedTriggers[0].filters === "object"
+          ? Object.fromEntries(
+              (["source", "program", "stage", "tag"] as const)
+                .map(key => [key, String((parsedTriggers[0].filters as Record<string, unknown>)[key] || "").trim()])
+                .filter(([, value]) => value),
+            )
+          : Object.fromEntries((["source", "program", "stage", "tag"] as const).map(key => [key, workflowVal(`filter_${key}`, activeFilters[key] ?? "")]).filter(([, value]) => value));
         return send("workflow_save", {
           ...(activeWorkflow ? { id: activeWorkflow.id } : {}),
-          name: workflowVal("name", activeWorkflow?.name ?? "Untitled workflow"), trigger: workflowVal("trigger", activeWorkflow?.trigger ?? "lead_created"),
-          steps: stepsOverride ?? editorSteps, reentry: workflowVal("reentry", activeWorkflow?.reentry ?? "never"),
-          filters: Object.fromEntries((["source", "program", "stage", "tag"] as const).map(key => [key, workflowVal(`filter_${key}`, activeFilters[key] ?? "")]).filter(([, value]) => value)),
+          name: workflowVal("name", activeWorkflow?.name ?? "Untitled workflow"),
+          trigger: primaryTrigger,
+          steps: stepsOverride ?? editorSteps,
+          reentry: workflowVal("reentry", activeWorkflow?.reentry ?? "never"),
+          filters: primaryFilters,
           authority: savedAuthority, approved_sms: activeWorkflow?.approved_sms ?? existing?.data.approved_sms === true,
           intent: activeWorkflow?.intent ?? (typeof existing?.data.intent === "string" ? existing.data.intent : "campaign"),
           time_window: timeWindow,

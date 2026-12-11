@@ -198,14 +198,90 @@ export async function revokeGoogleGrant(refreshToken: string, request: Transport
     return response.status===200;
   } catch { return false; }
 }
-export function newMailEnvelope(mailbox: string, recipient: string, subject: string, text: string, operation: string) {
+export type MailEnvelopeOptions = {
+  html?: string;
+  fromName?: string;
+  cc?: string[];
+  bcc?: string[];
+  preheader?: string;
+  allowSelf?: boolean;
+};
+
+function sanitizeHeaderValue(value: string): string {
+  return String(value || '').replace(/[\r\n]+/g, ' ').trim();
+}
+
+function encodeBase64Lines(content: string): string {
+  const b64 = Buffer.from(content, 'utf8').toString('base64');
+  return (b64.match(/.{1,76}/g) || ['']).join('\r\n');
+}
+
+export function newMailEnvelope(
+  mailbox: string,
+  recipient: string,
+  subject: string,
+  text: string,
+  operation: string,
+  options: MailEnvelopeOptions = {},
+) {
   const from = staffEmail(mailbox), to = staffEmail(recipient);
-  if (to === from || !text.trim() || text.length > 4000 || !/^[a-f0-9-]{36}$/.test(operation) ||
-    !subject.trim() || /[\r\n]/.test(subject) || subject.length > 200) throw new GoogleMailError('invalid_message');
+  const plain = String(text || '').trim();
+  const htmlBody = String(options.html || '').trim();
+  if ((!options.allowSelf && to === from) || (!plain && !htmlBody) || plain.length > 8000 || htmlBody.length > 60000 ||
+    !/^[a-f0-9-]{36}$/.test(operation) || !subject.trim() || /[\r\n]/.test(subject) || subject.length > 240) {
+    throw new GoogleMailError('invalid_message');
+  }
   const rfc_message_id = `<clubhouse.${operation}@${from.split('@')[1]}>`;
-  const mime = [`From: ${from}`, `To: ${to}`, `Subject: =?UTF-8?B?${Buffer.from(subject).toString('base64')}?=`,
-    `Message-ID: ${rfc_message_id}`, 'MIME-Version: 1.0', 'Content-Type: text/plain; charset=UTF-8',
-    'Content-Transfer-Encoding: base64', '', Buffer.from(text).toString('base64').match(/.{1,76}/g)!.join('\r\n')].join('\r\n');
+  const cleanFromName = sanitizeHeaderValue(options.fromName || '');
+  const fromHeader = cleanFromName
+    ? `From: =?UTF-8?B?${Buffer.from(cleanFromName).toString('base64')}?= <${from}>`
+    : `From: ${from}`;
+  const ccList = (options.cc || []).map(addr => staffEmail(addr));
+  const bccList = (options.bcc || []).map(addr => staffEmail(addr));
+
+  const headers = [
+    fromHeader,
+    `To: ${to}`,
+    ...(ccList.length ? [`Cc: ${ccList.join(', ')}`] : []),
+    ...(bccList.length ? [`Bcc: ${bccList.join(', ')}`] : []),
+    `Subject: =?UTF-8?B?${Buffer.from(subject).toString('base64')}?=`,
+    `Message-ID: ${rfc_message_id}`,
+    'MIME-Version: 1.0',
+  ];
+
+  let mime: string;
+  if (htmlBody) {
+    const boundary = `clubhouse_${operation.replace(/-/g, '')}`;
+    const preheader = sanitizeHeaderValue(options.preheader || '');
+    const finalHtml = preheader
+      ? `<div style="display:none;max-height:0;overflow:hidden;opacity:0;mso-hide:all;">${preheader.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;</div>${htmlBody}`
+      : htmlBody;
+    const fallbackText = plain || htmlBody.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    mime = [
+      ...headers,
+      `Content-Type: multipart/alternative; boundary="${boundary}"`,
+      '',
+      `--${boundary}`,
+      'Content-Type: text/plain; charset=UTF-8',
+      'Content-Transfer-Encoding: base64',
+      '',
+      encodeBase64Lines(fallbackText),
+      `--${boundary}`,
+      'Content-Type: text/html; charset=UTF-8',
+      'Content-Transfer-Encoding: base64',
+      '',
+      encodeBase64Lines(finalHtml),
+      `--${boundary}--`,
+    ].join('\r\n');
+  } else {
+    mime = [
+      ...headers,
+      'Content-Type: text/plain; charset=UTF-8',
+      'Content-Transfer-Encoding: base64',
+      '',
+      encodeBase64Lines(plain),
+    ].join('\r\n');
+  }
   return { rfc_message_id, raw: Buffer.from(mime).toString('base64url') };
 }
 export async function sendNewMail(access: string, envelope: ReturnType<typeof newMailEnvelope>, request: Transport = fetch) {

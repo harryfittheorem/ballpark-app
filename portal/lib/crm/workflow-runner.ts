@@ -1,10 +1,20 @@
 import { randomUUID } from "node:crypto";
 import type { CRMContext } from "./http";
 import { assertUUID, literal, localSQL } from "./local";
+import { applyUtmParameters, htmlToPlainText, parseEmailList } from "./workflow-email";
 import { explicitMessage } from "./messaging";
 import { resolveCustom, type CustomDefinition, type CustomValue } from "./custom-data";
 import { resolveBulkMergeText, type BulkMergeContext } from "./bulk-messaging-types";
-import type { WorkflowTimeWindow } from "./suite-types";
+import type { WorkflowSmsAttachment } from "./suite-types";
+import { extractMediaUrls } from "./sms-attachments";
+import {
+  computeWaitResumeAt,
+  nextWorkflowWindowStart,
+  validateAdvanceWindow,
+  validateWaitStep,
+} from "./wait-window";
+
+export { computeWaitResumeAt, nextWorkflowWindowStart, validateAdvanceWindow, validateWaitStep };
 
 export type ClaimedWorkflowSms = {
   run_id: string;
@@ -16,6 +26,7 @@ export type ClaimedWorkflowSms = {
   cursor: number;
   step_id: string;
   text: string;
+  attachments?: WorkflowSmsAttachment[];
   attempt_key: string;
   actor_id: string | null;
   contact_id: string;
@@ -36,6 +47,12 @@ export type ClaimedWorkflowEmail = {
   step_id: string;
   subject: string;
   text: string;
+  body_html?: string | null;
+  from_name?: string | null;
+  cc?: string | null;
+  bcc?: string | null;
+  preheader?: string | null;
+  utm_tracking?: boolean;
   attempt_key: string;
   actor_id: string | null;
   contact_id: string;
@@ -64,7 +81,6 @@ export type AdvanceWorkflowsSummary = {
 const SAFE_BUILTINS = new Set(["contact.name", "contact.first_name", "location.name"]);
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const KEY_RE = /^[a-z][a-z0-9_]{0,63}$/;
-const TIME_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
 /** Validate workflow template wording for safe merge tokens (mirrors crm_suite_validate_tokens). */
 export function validateWorkflowMergeTokens(
@@ -133,93 +149,6 @@ export function resolveWorkflowMessageText(
     return { ok: false, text: "", errors };
   }
   return { ok: true, text, errors: [] };
-}
-
-function localWallParts(date: Date, timezone: string) {
-  const tz = timezone || "America/Chicago";
-  const fmt = new Intl.DateTimeFormat("en-US", {
-    timeZone: tz,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    weekday: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hourCycle: "h23",
-  });
-  const parts = fmt.formatToParts(date);
-  const get = (type: string) => parts.find(p => p.type === type)?.value ?? "";
-  const dowMap: Record<string, number> = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
-  return {
-    year: Number(get("year")),
-    month: Number(get("month")),
-    day: Number(get("day")),
-    dow: dowMap[get("weekday")] ?? 0,
-    hour: Number(get("hour")),
-    minute: Number(get("minute")),
-    second: Number(get("second")),
-  };
-}
-
-function wallTimeToUtc(year: number, month: number, day: number, hour: number, minute: number, timezone: string): Date {
-  const desired = Date.UTC(year, month - 1, day, hour, minute, 0);
-  let guess = desired;
-  for (let i = 0; i < 4; i++) {
-    const p = localWallParts(new Date(guess), timezone);
-    const actual = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
-    const diff = desired - actual;
-    if (diff === 0) break;
-    guess += diff;
-  }
-  return new Date(guess);
-}
-
-/**
- * Pure mirror of PostgreSQL crm_workflow_next_window_start(p_now, p_tz, p_window).
- * Returns null if `now` is inside the window (or window is disabled).
- * Otherwise returns the next valid window start Date in UTC for the given IANA timezone.
- */
-export function nextWorkflowWindowStart(
-  now: Date,
-  timezone: string,
-  window?: WorkflowTimeWindow | null,
-): Date | null {
-  if (!window || !window.enabled) return null;
-  const startMatch = TIME_RE.exec(window.start_time || "");
-  const endMatch = TIME_RE.exec(window.end_time || "");
-  if (!startMatch || !endMatch) return null;
-  const startMin = Number(startMatch[1]) * 60 + Number(startMatch[2]);
-  const endMin = Number(endMatch[1]) * 60 + Number(endMatch[2]);
-  if (startMin >= endMin) return null;
-  const days = new Set((window.days || []).filter(d => Number.isInteger(d) && d >= 0 && d <= 6));
-  if (days.size === 0) return null;
-
-  let tz = timezone || "America/Chicago";
-  try {
-    new Intl.DateTimeFormat("en-US", { timeZone: tz });
-  } catch {
-    tz = "America/Chicago";
-  }
-
-  const local = localWallParts(now, tz);
-  const nowMin = local.hour * 60 + local.minute;
-
-  if (days.has(local.dow) && nowMin >= startMin && nowMin < endMin) {
-    return null;
-  }
-
-  for (let offset = 0; offset <= 7; offset++) {
-    const baseUtc = new Date(Date.UTC(local.year, local.month - 1, local.day + offset, 12, 0, 0));
-    const candYear = baseUtc.getUTCFullYear();
-    const candMonth = baseUtc.getUTCMonth() + 1;
-    const candDay = baseUtc.getUTCDate();
-    const candDow = baseUtc.getUTCDay();
-    if (days.has(candDow) && (offset > 0 || nowMin < startMin)) {
-      return wallTimeToUtc(candYear, candMonth, candDay, Number(startMatch[1]), Number(startMatch[2]), tz);
-    }
-  }
-  return null;
 }
 
 export type WorkflowRunnerDeps = {
@@ -582,6 +511,7 @@ export async function advanceWorkflowsAcrossLocations(
         method: "POST",
         headers: { origin },
       });
+      const mediaUrls = extractMediaUrls(item.attachments);
       const result = await sendLive(
         workerCtx,
         item.location_id,
@@ -592,6 +522,7 @@ export async function advanceWorkflowsAcrossLocations(
           thread_id: item.thread_id,
           thread_revision: item.thread_revision,
           text: rendered.text,
+          ...(mediaUrls.length > 0 ? { media_urls: mediaUrls } : {}),
           workflow_id: item.workflow_id,
           workflow_run_id: item.run_id,
         },
@@ -646,10 +577,31 @@ export async function advanceWorkflowsAcrossLocations(
       };
       const renderedSubject = resolveWorkflowMessageText(item.subject, mergeCtx);
       const renderedBody = resolveWorkflowMessageText(item.text, mergeCtx);
+      const renderedHtmlRes = item.body_html
+        ? resolveWorkflowMessageText(item.body_html, mergeCtx)
+        : null;
+      const renderedFromName = item.from_name
+        ? resolveWorkflowMessageText(item.from_name, mergeCtx)
+        : null;
+      const renderedPreheader = item.preheader
+        ? resolveWorkflowMessageText(item.preheader, mergeCtx)
+        : null;
 
-      if (!renderedSubject.ok || !renderedBody.ok) {
+      if (
+        !renderedSubject.ok ||
+        !renderedBody.ok ||
+        (renderedHtmlRes && !renderedHtmlRes.ok) ||
+        (renderedFromName && !renderedFromName.ok) ||
+        (renderedPreheader && !renderedPreheader.ok)
+      ) {
         summary.failed += 1;
-        const firstErr = renderedSubject.errors[0] || renderedBody.errors[0] || "missing required value";
+        const firstErr =
+          renderedSubject.errors[0] ||
+          renderedBody.errors[0] ||
+          renderedHtmlRes?.errors[0] ||
+          renderedFromName?.errors[0] ||
+          renderedPreheader?.errors[0] ||
+          "missing required value";
         await finishEmail({
           runId: item.run_id,
           ok: false,
@@ -658,6 +610,16 @@ export async function advanceWorkflowsAcrossLocations(
         });
         continue;
       }
+
+      let finalHtml = renderedHtmlRes?.text || "";
+      if (finalHtml && item.utm_tracking) {
+        finalHtml = applyUtmParameters(finalHtml, {
+          source: "clubhouse_workflow",
+          medium: "email",
+          campaign: item.workflow_name || "workflow_email",
+        });
+      }
+      const finalPlain = renderedBody.text || htmlToPlainText(finalHtml);
 
       if (preview) {
         summary.sent += 1;
@@ -695,6 +657,8 @@ export async function advanceWorkflowsAcrossLocations(
         method: "POST",
         headers: { origin },
       });
+      const ccParsed = parseEmailList(item.cc || "");
+      const bccParsed = parseEmailList(item.bcc || "");
       const result = await sendLive(
         workerCtx,
         item.location_id,
@@ -705,7 +669,12 @@ export async function advanceWorkflowsAcrossLocations(
           thread_id: item.thread_id,
           thread_revision: item.thread_revision,
           subject: renderedSubject.text,
-          text: renderedBody.text,
+          text: finalPlain,
+          ...(finalHtml ? { body_html: finalHtml } : {}),
+          ...(renderedFromName?.text ? { from_name: renderedFromName.text } : {}),
+          ...(renderedPreheader?.text ? { preheader: renderedPreheader.text } : {}),
+          ...(ccParsed.valid.length ? { cc: ccParsed.valid } : {}),
+          ...(bccParsed.valid.length ? { bcc: bccParsed.valid } : {}),
           workflow_id: item.workflow_id,
           workflow_run_id: item.run_id,
         },

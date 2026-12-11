@@ -10,13 +10,39 @@ export type SuiteOpportunity = {
   next_action: string; due_at: string | null; booking_id: string | null;
   appointment_outcome: string; enrollment_id: string | null; reconciliation: string;
 };
+export type WorkflowSmsAttachment = {
+  url: string;
+  name?: string;
+  content_type?: string;
+  size?: number;
+};
+
+export type WorkflowEmailInteractionTags = {
+  enabled: boolean;
+  on_open?: string[];
+  on_click?: string[];
+};
+
 export type WorkflowStep = {
   id: string;
-  type: 'wait' | 'branch' | 'reply_or_timeout' | 'task' | 'tag' | 'remove_tag' | 'draft' | 'sms' | 'email' | 'find_opportunity' | 'exit';
+  type: 'wait' | 'branch' | 'reply_or_timeout' | 'task' | 'tag' | 'remove_tag' | 'draft' | 'sms' | 'email' | 'find_opportunity' | 'upsert_opportunity' | 'exit';
   label?: string;
   text?: string;
   subject?: string;
+  from_name?: string;
+  from_email?: string;
+  cc?: string;
+  bcc?: string;
+  preheader?: string;
+  email_mode?: 'quick_compose' | 'template';
+  template_id?: string;
+  body_html?: string;
+  track_clicks?: boolean;
+  utm_tracking?: boolean;
+  interaction_tags?: WorkflowEmailInteractionTags;
+  attachments?: WorkflowSmsAttachment[];
   minutes?: number;
+  advance_window?: WorkflowTimeWindow | null;
   field?: 'stage' | 'consent' | 'verified' | 'hold' | 'contact_tag' | 'opportunity_found' | 'opportunity_status';
   operator?: 'includes_any' | 'excludes_all';
   tags?: string[];
@@ -28,15 +54,35 @@ export type WorkflowStep = {
   status?: string;
   pipeline_id?: string;
   stage_id?: string;
+  opportunity_name?: string;
+  opportunity_source?: string;
+  opportunity_value?: number | string | null;
+  allow_move_previous_stage?: boolean;
+  allow_duplicate_opportunities?: boolean;
 };
+export type StageChangedFilterRow =
+  | { id: string; kind: 'pipeline'; pipeline_id: string }
+  | { id: string; kind: 'stage'; stage_ids: string[] }
+  | { id: string; kind: 'status'; operator: 'is' | 'is_not'; value: 'Open' | 'Won' | 'Lost' | 'Abandoned' }
+  | { id: string; kind: 'tag'; operator: 'equals' | 'not_equals' | 'contains_any' | 'contains_all'; tags: string[] };
+
 export type WorkflowTrigger = {
   id: string;
+  name?: string;
   type: 'lead_created' | 'stage_changed' | 'tag_changed' | 'booking' | 'attendance' | 'enrollment' | 'customer_replied';
   filters?: {
     source?: string;
     program?: string;
     stage?: string;
     tag?: string;
+    tag_action?: 'added' | 'removed';
+    pipeline_id?: string;
+    stage_ids?: string[];
+    status_operator?: 'is' | 'is_not';
+    status_value?: string;
+    tag_operator?: 'equals' | 'not_equals' | 'contains_any' | 'contains_all';
+    tag_values?: string[];
+    stage_filters?: StageChangedFilterRow[];
     replied_to_workflow_id?: string;
     contains_phrases?: string[];
     contact_has_tags?: string[];

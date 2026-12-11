@@ -2,10 +2,37 @@ import type { CRMContext } from './http';
 import type { SuiteCommand, SuiteSnapshot } from './suite-types';
 import { assertUUID, literal, localSQL } from './local';
 
+const LEGACY_WORKFLOW_TRIGGERS = new Set([
+  'lead_created',
+  'stage_changed',
+  'tag_changed',
+  'booking',
+  'attendance',
+  'enrollment',
+]);
+
+function toLegacySafeWorkflowSave(command: SuiteCommand): SuiteCommand {
+  const trigger = typeof command.trigger === 'string' && LEGACY_WORKFLOW_TRIGGERS.has(command.trigger)
+    ? command.trigger
+    : 'tag_changed';
+  const rawFilters = command.filters && typeof command.filters === 'object' && !Array.isArray(command.filters)
+    ? (command.filters as Record<string, unknown>)
+    : undefined;
+  const filters = rawFilters
+    ? Object.fromEntries(Object.entries(rawFilters).filter(([k]) => ['source', 'program', 'stage'].includes(k)))
+    : undefined;
+  return {
+    ...command,
+    trigger,
+    ...(filters ? { filters } : {}),
+  };
+}
+
 export async function suiteRPC(ctx: CRMContext, location: string, command?: SuiteCommand, filter: Record<string, string> = {}) {
   const rpc = command ? 'crm_suite_execute' : 'crm_suite_snapshot';
   if (ctx.preview) {
-    const snap = await localSQL(`SELECT ${rpc}('${assertUUID(location)}',${literal(command || filter)});`, ctx) as SuiteSnapshot;
+    const baseCommand = command?.kind === 'workflow_save' ? toLegacySafeWorkflowSave(command) : command;
+    const snap = await localSQL(`SELECT ${rpc}('${assertUUID(location)}',${literal(baseCommand || filter)});`, ctx) as SuiteSnapshot;
     if (command?.kind === 'workflow_save' && ('time_window' in command || 'stop_on_response' in command || 'triggers' in command)) {
       const targetId = typeof command.id === 'string' && command.id
         ? command.id
@@ -25,7 +52,8 @@ export async function suiteRPC(ctx: CRMContext, location: string, command?: Suit
     return snap;
   }
   if (!ctx.client) throw new Error('Authenticated staff client required');
-  const { data, error } = await ctx.client.rpc(rpc, { p_location: location, [command ? 'p_command' : 'p_filter']: command || filter });
+  const baseCommand = command?.kind === 'workflow_save' ? toLegacySafeWorkflowSave(command) : command;
+  const { data, error } = await ctx.client.rpc(rpc, { p_location: location, [command ? 'p_command' : 'p_filter']: baseCommand || filter });
   if (error) throw new Error(error.code === 'PGRST202' ? 'CRM expansion migration is not applied to this target. Use the isolated staging release.' : error.message);
   let snap = data as SuiteSnapshot;
   if (command?.kind === 'workflow_save' && ('time_window' in command || 'stop_on_response' in command || 'triggers' in command)) {
