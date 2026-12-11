@@ -4,86 +4,473 @@ import { GlassInlineLoading } from '@/components/glass/GlassLoader';
 import { useEffect, useRef, useState } from 'react';
 import { OButton } from '@/components/owner/ui';
 import { getSchedulingOptions } from '../actions';
-import { archiveCampDraft, fetchCampEvents } from './actions';
+import {
+  archiveCampDraft,
+  disableCampSales,
+  enableCampSales,
+  fetchCampEvents,
+} from './actions';
 import { CampDraftForm } from './CampDraftForm';
 import { CampRoster } from './CampRoster';
 
 type Options = Awaited<ReturnType<typeof getSchedulingOptions>>;
 type Event = Awaited<ReturnType<typeof fetchCampEvents>>[number];
 
-export function CampManager({ basePath = '/owner/schedule', checkInHref = '/admin/check-in' }: { basePath?: string; checkInHref?: string }) {
+export function CampManager({
+  basePath = '/owner/schedule',
+  checkInHref = '/admin/check-in',
+}: {
+  basePath?: string;
+  checkInHref?: string;
+}) {
   const [options, setOptions] = useState<Options | null>(null);
   const [location, setLocation] = useState('');
   const [events, setEvents] = useState<Event[] | null>(null);
   const [editing, setEditing] = useState<Event | null>(null);
   const [showForm, setShowForm] = useState(false);
+  const [enablingId, setEnablingId] = useState<string | null>(null);
+  const [enablePrice, setEnablePrice] = useState('');
+  const [enableDescription, setEnableDescription] = useState('');
+  const [enablePolicy, setEnablePolicy] = useState('Standard camp policy — manual staff refunds');
   const [roster, setRoster] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const locationRef = useRef(location);
   locationRef.current = location;
+
+  const announcementsHref = basePath.startsWith('/admin')
+    ? '/admin/announcements'
+    : '/owner/announcements';
+
   useEffect(() => {
     let active = true;
-    getSchedulingOptions().then(data => { if (active) { setOptions(data); setLocation(data.locations[0]?.id ?? ''); } })
-      .catch(() => { if (active) setError('Camp options could not be loaded.'); });
-    return () => { active = false; };
+    getSchedulingOptions()
+      .then((data) => {
+        if (active) {
+          setOptions(data);
+          setLocation(data.locations[0]?.id ?? '');
+        }
+      })
+      .catch(() => {
+        if (active) setError('Camp options could not be loaded.');
+      });
+    return () => {
+      active = false;
+    };
   }, []);
+
   useEffect(() => {
     setEvents(null);
     if (!location) return;
     let active = true;
-    fetchCampEvents(location).then(data => { if (active) setEvents(data); })
-      .catch(() => { if (active) setError('Camp events could not be loaded.'); });
-    return () => { active = false; };
+    fetchCampEvents(location)
+      .then((data) => {
+        if (active) setEvents(data);
+      })
+      .catch(() => {
+        if (active) setError('Camp events could not be loaded.');
+      });
+    return () => {
+      active = false;
+    };
   }, [location]);
+
   const reload = async () => {
     const requestedLocation = location;
     try {
       const data = await fetchCampEvents(requestedLocation);
       if (locationRef.current === requestedLocation) setEvents(data);
-    } catch { if (locationRef.current === requestedLocation) setError('The change was saved, but the event list could not refresh. Select the location again to retry.'); }
+    } catch {
+      if (locationRef.current === requestedLocation) {
+        setError('The change was saved, but the event list could not refresh. Select the location again to retry.');
+      }
+    }
   };
+
   const archive = async (event: Event) => {
     if (!confirm('Archive this draft? Its dates remain in history. No enrollment or payment will be cancelled.')) return;
-    setBusy(true); setError(''); setMessage('');
+    setBusy(true);
+    setError('');
+    setMessage('');
     try {
       const result = await archiveCampDraft(event.id);
-      if (!result.ok) { setError(result.error); return; }
-      setMessage('Draft archived. No payments or attendance were changed.'); await reload();
-    } catch { setError('The draft could not be archived.'); }
-    finally { setBusy(false); }
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      setMessage('Draft archived. No payments or attendance were changed.');
+      await reload();
+    } catch {
+      setError('The draft could not be archived.');
+    } finally {
+      setBusy(false);
+    }
   };
-  return <div style={{ padding: 24, maxWidth: 980 }}>
-    <h1>Camps & clinics</h1>
-    <p role="status"><strong>Paid camp sales are disabled.</strong> Drafts do not collect money, enroll athletes or mark attendance.
-      Refund, cancellation, partial-attendance and payment/capacity-failure policies still need approval.</p>
-    <p><a href={basePath}>Back to Schedule</a></p>
-    {error && <p role="alert" style={{ color: '#b91c1c' }}>{error}</p>}
-    {message && <p role="status">{message}</p>}
-    {!options ? (error ? <p>Options unavailable.</p> : <GlassInlineLoading label="Loading locations…" />) : <>
-      <label>Location<select disabled={busy || showForm} value={location} style={{ margin: 12, padding: 8 }} onChange={e => {
-        setLocation(e.target.value); setEvents(null); setRoster(null); setEditing(null); setError(''); setMessage('');
-      }}><option value="">Select location</option>{options.locations.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}</select></label>
-      {options.canConfigureOverrides && !showForm && <OButton disabled={!location || busy} variant="gold" onClick={() => { setEditing(null); setShowForm(true); }}>New event draft</OButton>}
-      {showForm && <CampDraftForm key={editing?.id ?? 'new'} locationId={location} options={options} event={editing}
-        onCancel={() => { setShowForm(false); setEditing(null); }} onSaved={() => {
-          setShowForm(false); setEditing(null); setMessage('Event draft saved. Paid sales remain disabled.'); void reload();
-        }} />}
-      {location && !events && (error ? <p>Events unavailable.</p> : <GlassInlineLoading label="Loading events…" />)}
-      {events?.length === 0 && <p>No camp or clinic drafts at this location.</p>}
-      {events && <p>Showing the latest 100 events, including archived drafts.</p>}
-      {events?.map(event => <section key={event.id} style={{ border: '1px solid #3A3836', borderRadius: 8, padding: 18, marginTop: 16, background: '#2D2B2A', color: '#FAF6E8' }}>
-        <h2>{event.name} · {event.offering_category}</h2>
-        <p>{event.status} · {event.enrolled}/{event.capacity} enrolled · {event.camp_event_days.length} day windows · Sales disabled in this release</p>
-        <ol>{event.camp_event_days.map(day => <li key={day.id}>{new Date(day.starts_at).toLocaleString()} – {new Date(day.ends_at).toLocaleString()} · {day.cage_number ? `Cage ${day.cage_number}` : 'Resource unassigned'}</li>)}</ol>
-        {options.canConfigureOverrides && event.status === 'draft' && !event.sales_enabled && event.enrolled === 0 && !showForm && <>
-          <OButton disabled={busy} onClick={() => { setEditing(event); setShowForm(true); }}>Edit draft</OButton>
-          <OButton disabled={busy} onClick={() => { void archive(event); }}>Archive draft</OButton>
-        </>}
-        <OButton disabled={busy} onClick={() => setRoster(current => current === event.id ? null : event.id)}>Daily roster</OButton>
-        {roster === event.id && <CampRoster eventId={event.id} locationId={location} checkInHref={checkInHref} />}
-      </section>)}
-    </>}
-  </div>;
+
+  const openEnableSales = (event: Event) => {
+    setEnablingId(event.id);
+    setEnablePrice(event.price_cents != null ? (event.price_cents / 100).toFixed(2) : '');
+    setEnableDescription(event.description ?? '');
+    setEnablePolicy(event.financial_policy_reference || 'Standard camp policy — manual staff refunds');
+    setError('');
+    setMessage('');
+  };
+
+  const confirmEnableSales = async (event: Event) => {
+    const priceCents = Math.round(Number(enablePrice) * 100);
+    if (!Number.isSafeInteger(priceCents) || priceCents < 50) {
+      setError('Enter a valid price of at least $0.50 to enable paid sales.');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    setMessage('');
+    try {
+      const res = await enableCampSales({
+        eventId: event.id,
+        priceCents,
+        description: enableDescription.trim() || null,
+        policyReference: enablePolicy.trim() || 'Standard camp policy — manual staff refunds',
+      });
+      if (!res.ok) {
+        setError(res.error);
+        return;
+      }
+      setEnablingId(null);
+      setMessage(`Paid Stripe sales enabled for "${event.name}". Families at this location can now purchase it from Home.`);
+      await reload();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const pauseSales = async (event: Event) => {
+    if (!confirm(`Pause paid sales for "${event.name}"? Existing enrollments and daily bookings will stay intact.`)) return;
+    setBusy(true);
+    setError('');
+    setMessage('');
+    try {
+      const res = await disableCampSales(event.id);
+      if (!res.ok) {
+        setError(res.error);
+        return;
+      }
+      setMessage(`Paid sales paused for "${event.name}".`);
+      await reload();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div style={{ padding: 24, maxWidth: 980 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
+        <div>
+          <h1 style={{ margin: 0 }}>Camps &amp; clinics</h1>
+          <p style={{ marginTop: 6, opacity: 0.85 }}>
+            Create multi-day camps and clinics, set pricing, and enable live Stripe checkout on the mobile Home screen.
+            Refunds and partial-attendance adjustments are handled manually by staff.
+          </p>
+        </div>
+        <div style={{ display: 'flex', gap: 14, alignItems: 'center' }}>
+          <a href={announcementsHref} style={{ color: '#E8A747', fontSize: 14 }}>
+            Announcements
+          </a>
+          <a href={basePath} style={{ color: '#FAF6E8', fontSize: 14, opacity: 0.8 }}>
+            Back to Schedule
+          </a>
+        </div>
+      </div>
+
+      {error && (
+        <p role="alert" style={{ color: '#f87171', marginTop: 12 }}>
+          {error}
+        </p>
+      )}
+      {message && (
+        <p role="status" style={{ color: '#34d399', marginTop: 12 }}>
+          {message}
+        </p>
+      )}
+
+      {!options ? (
+        error ? (
+          <p>Options unavailable.</p>
+        ) : (
+          <GlassInlineLoading label="Loading locations…" />
+        )
+      ) : (
+        <>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 14, flexWrap: 'wrap' }}>
+            <label>
+              Location
+              <select
+                disabled={busy || showForm}
+                value={location}
+                style={{
+                  marginLeft: 12,
+                  padding: 8,
+                  background: '#1C1B1A',
+                  color: '#FAF6E8',
+                  border: '1px solid #3A3836',
+                  borderRadius: 6,
+                }}
+                onChange={(e) => {
+                  setLocation(e.target.value);
+                  setEvents(null);
+                  setRoster(null);
+                  setEditing(null);
+                  setEnablingId(null);
+                  setError('');
+                  setMessage('');
+                }}
+              >
+                <option value="">Select location</option>
+                {options.locations.map((row) => (
+                  <option key={row.id} value={row.id}>
+                    {row.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {options.canConfigureOverrides && !showForm && (
+              <OButton
+                disabled={!location || busy}
+                variant="gold"
+                onClick={() => {
+                  setEditing(null);
+                  setEnablingId(null);
+                  setShowForm(true);
+                }}
+              >
+                New camp / clinic
+              </OButton>
+            )}
+          </div>
+
+          {showForm && (
+            <CampDraftForm
+              key={editing?.id ?? 'new'}
+              locationId={location}
+              options={options}
+              event={editing}
+              onCancel={() => {
+                setShowForm(false);
+                setEditing(null);
+              }}
+              onSaved={() => {
+                setShowForm(false);
+                setEditing(null);
+                setMessage('Camp saved. Enable paid sales when ready to publish to mobile Home.');
+                void reload();
+              }}
+            />
+          )}
+
+          {location && !events && (error ? <p>Events unavailable.</p> : <GlassInlineLoading label="Loading events…" />)}
+          {events?.length === 0 && <p style={{ marginTop: 16 }}>No camps or clinics at this location yet.</p>}
+          {events && events.length > 0 && (
+            <p style={{ marginTop: 16, fontSize: 13, opacity: 0.75 }}>
+              Showing the latest {events.length} events (including archived drafts).
+            </p>
+          )}
+
+          {events?.map((event) => {
+            const priceLabel =
+              event.price_cents != null ? `$${(event.price_cents / 100).toFixed(2)}` : 'Price not set';
+            const salesBadge = event.sales_enabled
+              ? { label: 'Live for Sale', bg: 'rgba(52,211,153,0.16)', fg: '#34D399' }
+              : event.status === 'archived'
+                ? { label: 'Archived', bg: 'rgba(156,163,175,0.16)', fg: '#9CA3AF' }
+                : { label: event.status === 'ready' ? 'Sales Paused' : 'Draft', bg: 'rgba(232,167,71,0.16)', fg: '#E8A747' };
+
+            return (
+              <section
+                key={event.id}
+                style={{
+                  border: '1px solid #3A3836',
+                  borderRadius: 10,
+                  padding: 18,
+                  marginTop: 16,
+                  background: '#2D2B2A',
+                  color: '#FAF6E8',
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                  <h2 style={{ margin: 0 }}>
+                    {event.name} · {event.offering_category}
+                  </h2>
+                  <span
+                    style={{
+                      fontSize: 12,
+                      fontWeight: 700,
+                      padding: '4px 10px',
+                      borderRadius: 999,
+                      background: salesBadge.bg,
+                      color: salesBadge.fg,
+                    }}
+                  >
+                    {salesBadge.label}
+                  </span>
+                </div>
+
+                <p style={{ marginTop: 8, marginBottom: 8, opacity: 0.9 }}>
+                  <strong>{priceLabel}</strong> · {event.enrolled}/{event.capacity} enrolled ·{' '}
+                  {event.camp_event_days.length} day window{event.camp_event_days.length === 1 ? '' : 's'}
+                </p>
+
+                {event.description && (
+                  <p style={{ marginTop: 0, marginBottom: 10, opacity: 0.85 }}>{event.description}</p>
+                )}
+
+                <ol style={{ paddingLeft: 20, marginBottom: 14 }}>
+                  {event.camp_event_days.map((day) => (
+                    <li key={day.id}>
+                      {new Date(day.starts_at).toLocaleString()} – {new Date(day.ends_at).toLocaleString()} ·{' '}
+                      {day.cage_number ? `Cage ${day.cage_number}` : 'Resource unassigned'}
+                    </li>
+                  ))}
+                </ol>
+
+                {enablingId === event.id && (
+                  <div
+                    style={{
+                      border: '1px solid #E8A747',
+                      borderRadius: 8,
+                      padding: 14,
+                      marginBottom: 14,
+                      background: '#1C1B1A',
+                    }}
+                  >
+                    <h3 style={{ marginTop: 0, color: '#E8A747' }}>Enable live Stripe checkout</h3>
+                    <label style={{ display: 'block', marginBottom: 10 }}>
+                      Price (USD)
+                      <input
+                        type="number"
+                        min="0.50"
+                        step="0.01"
+                        disabled={busy || event.enrolled > 0}
+                        value={enablePrice}
+                        onChange={(e) => setEnablePrice(e.target.value)}
+                        style={{
+                          display: 'block',
+                          width: '100%',
+                          padding: 8,
+                          marginTop: 4,
+                          background: '#2D2B2A',
+                          color: '#FAF6E8',
+                          border: '1px solid #3A3836',
+                          borderRadius: 6,
+                        }}
+                      />
+                    </label>
+                    <label style={{ display: 'block', marginBottom: 10 }}>
+                      Description (shown on mobile Home)
+                      <textarea
+                        rows={2}
+                        maxLength={1000}
+                        disabled={busy}
+                        value={enableDescription}
+                        onChange={(e) => setEnableDescription(e.target.value)}
+                        style={{
+                          display: 'block',
+                          width: '100%',
+                          padding: 8,
+                          marginTop: 4,
+                          background: '#2D2B2A',
+                          color: '#FAF6E8',
+                          border: '1px solid #3A3836',
+                          borderRadius: 6,
+                        }}
+                      />
+                    </label>
+                    <label style={{ display: 'block', marginBottom: 12 }}>
+                      Refund / policy reference
+                      <input
+                        type="text"
+                        maxLength={200}
+                        disabled={busy}
+                        value={enablePolicy}
+                        onChange={(e) => setEnablePolicy(e.target.value)}
+                        style={{
+                          display: 'block',
+                          width: '100%',
+                          padding: 8,
+                          marginTop: 4,
+                          background: '#2D2B2A',
+                          color: '#FAF6E8',
+                          border: '1px solid #3A3836',
+                          borderRadius: 6,
+                        }}
+                      />
+                    </label>
+                    <div style={{ display: 'flex', gap: 10 }}>
+                      <OButton disabled={busy} variant="gold" onClick={() => void confirmEnableSales(event)}>
+                        {busy ? 'Enabling…' : 'Confirm & Go Live'}
+                      </OButton>
+                      <OButton disabled={busy} variant="secondary" onClick={() => setEnablingId(null)}>
+                        Cancel
+                      </OButton>
+                    </div>
+                  </div>
+                )}
+
+                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                  {options.canConfigureOverrides &&
+                    event.status !== 'archived' &&
+                    !event.sales_enabled &&
+                    !showForm &&
+                    enablingId !== event.id && (
+                      <OButton disabled={busy} variant="gold" onClick={() => openEnableSales(event)}>
+                        Enable Paid Sales
+                      </OButton>
+                    )}
+
+                  {options.canConfigureOverrides && event.sales_enabled && (
+                    <OButton disabled={busy} variant="secondary" onClick={() => void pauseSales(event)}>
+                      Pause Sales
+                    </OButton>
+                  )}
+
+                  {options.canConfigureOverrides &&
+                    event.status === 'draft' &&
+                    !event.sales_enabled &&
+                    event.enrolled === 0 &&
+                    !showForm && (
+                      <>
+                        <OButton
+                          disabled={busy}
+                          onClick={() => {
+                            setEditing(event);
+                            setEnablingId(null);
+                            setShowForm(true);
+                          }}
+                        >
+                          Edit draft
+                        </OButton>
+                        <OButton disabled={busy} onClick={() => void archive(event)}>
+                          Archive draft
+                        </OButton>
+                      </>
+                    )}
+
+                  <OButton
+                    disabled={busy}
+                    onClick={() => setRoster((current) => (current === event.id ? null : event.id))}
+                  >
+                    Daily roster
+                  </OButton>
+                </div>
+
+                {roster === event.id && (
+                  <CampRoster eventId={event.id} locationId={location} checkInHref={checkInHref} />
+                )}
+              </section>
+            );
+          })}
+        </>
+      )}
+    </div>
+  );
 }

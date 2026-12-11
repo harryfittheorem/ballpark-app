@@ -38,7 +38,8 @@ async function fetchUpcomingSession(kidId: string): Promise<UpcomingSession | nu
         scheduled_start,
         scheduled_end,
         coach:coaches!bookings_coach_id_fkey ( first_name, last_name ),
-        location:locations!bookings_location_id_fkey ( name )
+        location:locations!bookings_location_id_fkey ( name ),
+        session_type:session_types ( name )
       `,
     )
     .eq('kid_id', kidId)
@@ -62,12 +63,18 @@ async function fetchUpcomingSession(kidId: string): Promise<UpcomingSession | nu
   const locationRaw = data.location as { name: string } | { name: string }[] | null;
   const location = Array.isArray(locationRaw) ? locationRaw[0] ?? null : locationRaw;
 
-  // If the joined coach/location metadata is missing for any reason
-  // (RLS, deleted row, etc.), treat as "no upcoming session" so the
-  // card renders its clean empty state instead of a half-blank row.
-  const coachName = coach ? `${coach.first_name} ${coach.last_name}`.trim() : '';
+  const sessionTypeRaw = (data as Record<string, unknown>).session_type as
+    | { name: string }
+    | { name: string }[]
+    | null;
+  const sessionType = Array.isArray(sessionTypeRaw) ? sessionTypeRaw[0] ?? null : sessionTypeRaw;
+
   const locationName = location?.name ?? '';
-  if (!coachName || !locationName) return null;
+  if (!locationName) return null;
+
+  const coachName = coach
+    ? `${coach.first_name} ${coach.last_name}`.trim()
+    : sessionType?.name || 'Camp / Group Session';
 
   const start = new Date(data.scheduled_start);
   const end = new Date(data.scheduled_end);

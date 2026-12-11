@@ -69,6 +69,8 @@ export function portalDestinations(role: 'owner' | 'admin', options?: Destinatio
     page('Reports', 'Marketing', '/marketing'),
     ...(!hub ? [page('Operations', 'Session Schedule', '/schedule')] : []),
     ...(!hub ? [{ section: 'Operations' as const, label: 'Check-In', href: '/admin/check-in' }] : []),
+    page('Operations', 'Announcements', '/announcements'),
+    page('Operations', 'Camps & Clinics', '/schedule/camps'),
     ...(role === 'owner' ? [page('Operations', 'Coaches', '/coaches')] : []),
     { section: 'Training Playbook', label: 'Training Playbook', href: '/training' },
     ...(!hub ? [crm('Operations', 'Lead Calendars', 'calendars')] : []),
