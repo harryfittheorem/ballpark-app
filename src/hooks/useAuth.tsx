@@ -92,9 +92,10 @@ async function getSessionWithTimeout(): Promise<
   | { timedOut: true; data: { session: null } }
 > {
   const TIMEOUT_MS = 8_000;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<{ timedOut: true; data: { session: null } }>(
     (resolve) => {
-      setTimeout(() => {
+      timer = setTimeout(() => {
         console.warn(
           "[auth] getSession timed out — network may be unavailable on resume",
         );
@@ -102,11 +103,21 @@ async function getSessionWithTimeout(): Promise<
       }, TIMEOUT_MS);
     },
   );
-  const real = supabase.auth.getSession().then((result) => ({
-    timedOut: false as const,
-    data: result.data,
-  }));
-  return Promise.race([real, timeout]);
+  const real = supabase.auth
+    .getSession()
+    .then((result) => ({
+      timedOut: false as const,
+      data: result.data,
+    }))
+    .catch((err) => {
+      console.warn("[auth] getSession failed", err);
+      return { timedOut: false as const, data: { session: null } };
+    });
+  try {
+    return await Promise.race([real, timeout]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {

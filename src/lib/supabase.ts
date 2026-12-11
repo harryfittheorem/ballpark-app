@@ -34,27 +34,52 @@ if (!supabaseUrl || !supabaseAnonKey) {
  * SecureStore-backed storage adapter for Supabase auth.
  *
  * SecureStore is unavailable on web; fall back to localStorage there so the
- * Expo web preview still works for development.
+ * Expo web preview still works for development. In cross-origin iframes where
+ * third-party storage is blocked, localStorage throws a SecurityError — fall
+ * back to an in-memory map so sign-in still succeeds in the preview pane.
  */
+const webMemoryStorage = new Map<string, string>();
+
 const secureStorage: SupportedStorage = {
   getItem: (key) => {
     if (Platform.OS === 'web') {
-      return Promise.resolve(
-        typeof window !== 'undefined' ? window.localStorage.getItem(key) : null,
-      );
+      try {
+        if (typeof window !== 'undefined' && window.localStorage) {
+          return Promise.resolve(window.localStorage.getItem(key));
+        }
+      } catch {
+        // Blocked by browser iframe storage policy; use in-memory fallback.
+      }
+      return Promise.resolve(webMemoryStorage.get(key) ?? null);
     }
     return SecureStore.getItemAsync(key);
   },
   setItem: (key, value) => {
     if (Platform.OS === 'web') {
-      if (typeof window !== 'undefined') window.localStorage.setItem(key, value);
+      try {
+        if (typeof window !== 'undefined' && window.localStorage) {
+          window.localStorage.setItem(key, value);
+          return Promise.resolve();
+        }
+      } catch {
+        // Blocked by browser iframe storage policy; use in-memory fallback.
+      }
+      webMemoryStorage.set(key, value);
       return Promise.resolve();
     }
     return SecureStore.setItemAsync(key, value);
   },
   removeItem: (key) => {
     if (Platform.OS === 'web') {
-      if (typeof window !== 'undefined') window.localStorage.removeItem(key);
+      try {
+        if (typeof window !== 'undefined' && window.localStorage) {
+          window.localStorage.removeItem(key);
+          return Promise.resolve();
+        }
+      } catch {
+        // Blocked by browser iframe storage policy; use in-memory fallback.
+      }
+      webMemoryStorage.delete(key);
       return Promise.resolve();
     }
     return SecureStore.deleteItemAsync(key);
