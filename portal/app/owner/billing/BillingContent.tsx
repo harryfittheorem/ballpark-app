@@ -3,9 +3,9 @@
 import { useState, useEffect } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { brand, fonts } from '@/lib/ownerBrandTokens';
-import { KPICard, OButton, PageHeader, SectionHeader, OCard, OTable, DonutChart, Chip, FlashToast } from '@/components/owner/ui';
+import { KPICard, OButton, PageHeader, SectionHeader, OCard, OTable, DonutChart, Chip, FlashToast, OOverlay } from '@/components/owner/ui';
 import type { TableColumn } from '@/components/owner/ui';
-import { DollarSign, CheckCircle2, Activity, AlertCircle, Download, FileText, TrendingUp, ShoppingBag } from 'lucide-react';
+import { DollarSign, CheckCircle2, Activity, AlertCircle, Download, FileText, ShoppingBag, X, ChevronRight } from 'lucide-react';
 import type { BillingData, RecentTransaction, MembershipPackage } from '@/lib/supabase/ownerQueries';
 import { exportCsv } from '@/lib/exportCsv';
 import { PlayerLink } from '@/components/owner/PlayerLink';
@@ -87,6 +87,7 @@ export function BillingContent({ data }: Props) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [toast, setToast] = useState<string | null>(null);
+  const [autoCollectModal, setAutoCollectModal] = useState<'all' | 'paid' | 'failed' | null>(null);
   const [txRange, setTxRange] = useState<'all' | 'today' | 'mtd'>(() => {
     const r = searchParams.get('range');
     return r === 'today' || r === 'mtd' ? r : 'all';
@@ -111,6 +112,15 @@ export function BillingContent({ data }: Props) {
   useEffect(() => {
     if (toast) { const t = setTimeout(() => setToast(null), 3500); return () => clearTimeout(t); }
   }, [toast]);
+
+  useEffect(() => {
+    if (autoCollectModal === null) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setAutoCollectModal(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [autoCollectModal]);
 
   const hasLiveData = data.kpis.mrr > 0 || data.packages.length > 0 || data.recentTransactions.length > 0;
 
@@ -149,6 +159,12 @@ export function BillingContent({ data }: Props) {
   const totalMrr       = packages.reduce((s, p) => s + p.mrr, 0) || kpis.mrr;
   const totalAttempted = paidCount + failedCount;
   const successRate    = totalAttempted > 0 ? Math.round((paidCount / totalAttempted) * 100) : 100;
+  const autoCollectAttempts = allTransactions.filter(tx => tx.status === 'paid' || tx.status === 'failed');
+  const filteredAutoCollectAttempts = autoCollectModal === 'paid'
+    ? autoCollectAttempts.filter(tx => tx.status === 'paid')
+    : autoCollectModal === 'failed'
+    ? autoCollectAttempts.filter(tx => tx.status === 'failed')
+    : autoCollectAttempts;
 
   const handleExport = () => {
     exportCsv(`billing-transactions-${new Date().toISOString().slice(0, 10)}.csv`,
@@ -199,9 +215,8 @@ export function BillingContent({ data }: Props) {
 
       <div style={{ padding: 24 }}>
         <BillingSafetyPanel />
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 16, marginBottom: 24 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 16, marginBottom: 24 }}>
           <KPICard label="MRR"                  value={`$${kpis.mrr.toLocaleString()}`}             icon={DollarSign}   color="gold"    href="/owner/revenue-reports" />
-          <KPICard label="Annual Projection"    value={`$${(kpis.mrr * 12).toLocaleString()}`}       icon={TrendingUp}   color="gold"    href="/owner/revenue-reports" />
           <KPICard
             label="Collected (MTD)"
             value={`$${kpis.collectedMtd.toLocaleString()}`}
@@ -248,42 +263,70 @@ export function BillingContent({ data }: Props) {
 
           {/* Auto-collect + MRR summary */}
           <div>
-            <SectionHeader title="Auto-Collect Health" />
-            <OCard>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 20, marginBottom: 16 }}>
-                <div style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                  {totalAttempted > 0 && <DonutChart data={[
-                    { value: Math.max(paidCount, 1), color: brand.success },
-                    { value: Math.max(failedCount, 0.01), color: brand.danger },
-                  ]} size={120} />}
-                  <div style={{ position: totalAttempted > 0 ? 'absolute' : 'relative', textAlign: 'center' }}>
-                    <div style={{ fontSize: 22, fontWeight: 700, fontFamily: fonts.display, color: totalAttempted > 0 ? brand.success : brand.textMuted }}>{totalAttempted > 0 ? `${successRate}%` : 'Unavailable'}</div>
-                    <div style={{ fontSize: 11, color: brand.textMuted, fontWeight: 700, letterSpacing: 0.5 }}>{totalAttempted > 0 ? 'SUCCESS' : 'No payment attempts recorded'}</div>
+            <SectionHeader
+              title="Auto-Collect Health"
+              action={<OButton variant="ghost" size="sm" onClick={() => setAutoCollectModal('all')}>View attempts →</OButton>}
+            />
+            <div
+              role="button"
+              tabIndex={0}
+              aria-label="Inspect Auto-Collect Health payment attempts"
+              onClick={() => setAutoCollectModal('all')}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  setAutoCollectModal('all');
+                }
+              }}
+              style={{ cursor: 'pointer' }}
+            >
+              <OCard>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 20, marginBottom: 16 }}>
+                  <div style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                    {totalAttempted > 0 && <DonutChart data={[
+                      { value: Math.max(paidCount, 1), color: brand.success },
+                      { value: Math.max(failedCount, 0.01), color: brand.danger },
+                    ]} size={120} />}
+                    <div style={{ position: totalAttempted > 0 ? 'absolute' : 'relative', textAlign: 'center' }}>
+                      <div style={{ fontSize: 22, fontWeight: 700, fontFamily: fonts.display, color: totalAttempted > 0 ? brand.success : brand.textMuted }}>{totalAttempted > 0 ? `${successRate}%` : 'Unavailable'}</div>
+                      <div style={{ fontSize: 11, color: brand.textMuted, fontWeight: 700, letterSpacing: 0.5 }}>{totalAttempted > 0 ? 'SUCCESS' : 'No payment attempts recorded'}</div>
+                    </div>
+                  </div>
+                  <div style={{ flex: 1 }}>
+                    {([
+                      { color: brand.success, label: 'Charged successfully', value: paidCount,   filter: 'paid' as const },
+                      { color: brand.danger,  label: 'Failed',               value: failedCount, filter: 'failed' as const },
+                    ]).map((row) => (
+                      <button
+                        key={row.filter}
+                        type="button"
+                        onClick={(e) => { e.stopPropagation(); setAutoCollectModal(row.filter); }}
+                        style={{
+                          width: '100%', padding: '8px 6px', margin: '0 -6px', display: 'flex', alignItems: 'center', gap: 8,
+                          background: 'transparent', border: 'none', borderRadius: 6, cursor: 'pointer', textAlign: 'left', color: brand.text,
+                        }}
+                      >
+                        <div style={{ width: 8, height: 8, borderRadius: 4, background: row.color, flexShrink: 0 }} />
+                        <div style={{ fontSize: 12, flex: 1 }}>{row.label}</div>
+                        <div style={{ fontSize: 13, fontWeight: 700, fontFamily: fonts.mono }}>{row.value}</div>
+                        <ChevronRight size={13} color={brand.textMuted} />
+                      </button>
+                    ))}
                   </div>
                 </div>
-                <div style={{ flex: 1 }}>
-                  {[
-                    { color: brand.success, label: 'Charged successfully', value: paidCount },
-                    { color: brand.danger,  label: 'Failed',               value: failedCount },
-                  ].map((row, i) => (
-                    <div key={i} style={{ padding: '8px 0', display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <div style={{ width: 8, height: 8, borderRadius: 4, background: row.color }} />
-                      <div style={{ fontSize: 12, flex: 1 }}>{row.label}</div>
-                      <div style={{ fontSize: 13, fontWeight: 700, fontFamily: fonts.mono }}>{row.value}</div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-              {kpis.failedPaymentsCount > 0 && (
-                <OButton
-                  variant="secondary" size="sm" icon={AlertCircle}
-                  onClick={() => router.push('/owner/failed-payments')}
-                  style={{ width: '100%', justifyContent: 'center' }}
-                >
-                  Review {kpis.failedPaymentsCount} Failed Payment{kpis.failedPaymentsCount !== 1 ? 's' : ''} →
-                </OButton>
-              )}
-            </OCard>
+                {kpis.failedPaymentsCount > 0 && (
+                  <div onClick={(e) => e.stopPropagation()}>
+                    <OButton
+                      variant="secondary" size="sm" icon={AlertCircle}
+                      onClick={() => router.push('/owner/failed-payments')}
+                      style={{ width: '100%', justifyContent: 'center' }}
+                    >
+                      Review {kpis.failedPaymentsCount} Failed Payment{kpis.failedPaymentsCount !== 1 ? 's' : ''} →
+                    </OButton>
+                  </div>
+                )}
+              </OCard>
+            </div>
 
             <div style={{ marginTop: 20 }}>
               <SectionHeader title="MRR Summary" />
@@ -379,6 +422,116 @@ export function BillingContent({ data }: Props) {
         )}
         </section>
       </div>
+
+      <OOverlay
+        open={autoCollectModal !== null}
+        zIndex={400}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="auto-collect-modal-title"
+        onClick={() => setAutoCollectModal(null)}
+      >
+        {autoCollectModal !== null ? (
+          <div
+            onClick={e => e.stopPropagation()}
+            style={{
+              width: 'min(840px, calc(100vw - 32px))',
+              maxHeight: '88dvh',
+              display: 'flex',
+              flexDirection: 'column',
+              background: brand.surface,
+              borderRadius: 12,
+              border: `1px solid ${brand.border}`,
+              boxShadow: '0 16px 48px rgba(0,0,0,0.25)',
+              overflow: 'hidden',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 16, padding: '18px 24px', borderBottom: `1px solid ${brand.border}` }}>
+              <div>
+                <div id="auto-collect-modal-title" style={{ fontSize: 16, fontWeight: 700, fontFamily: fonts.display }}>
+                  Auto-Collect Health — Payment Attempts
+                </div>
+                <div style={{ fontSize: 12, color: brand.textMuted, marginTop: 3 }}>
+                  {totalAttempted > 0
+                    ? `${successRate}% success rate · ${paidCount} charged successfully · ${failedCount} failed`
+                    : 'No payment attempts recorded yet'}
+                </div>
+              </div>
+              <button
+                type="button"
+                aria-label="Close payment attempts modal"
+                onClick={() => setAutoCollectModal(null)}
+                style={{ background: 'transparent', border: 'none', cursor: 'pointer', padding: 4, color: brand.textMuted }}
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '12px 24px', borderBottom: `1px solid ${brand.border}`, flexWrap: 'wrap' }}>
+              {([
+                { id: 'all',    label: 'All',    count: autoCollectAttempts.length },
+                { id: 'paid',   label: 'Paid',   count: paidCount },
+                { id: 'failed', label: 'Failed', count: failedCount },
+              ] as const).map(tab => {
+                const active = autoCollectModal === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setAutoCollectModal(tab.id)}
+                    style={{
+                      padding: '6px 12px',
+                      borderRadius: 16,
+                      fontSize: 12,
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      fontFamily: fonts.display,
+                      letterSpacing: 0.4,
+                      textTransform: 'uppercase',
+                      background: active ? brand.dark : brand.surfaceAlt,
+                      color: active ? brand.gold : brand.textMuted,
+                      border: `1px solid ${active ? brand.dark : brand.border}`,
+                    }}
+                  >
+                    {tab.label} <span style={{ opacity: 0.75, marginLeft: 4 }}>{tab.count}</span>
+                  </button>
+                );
+              })}
+              <div style={{ marginLeft: 'auto' }}>
+                <OButton
+                  variant="secondary"
+                  size="sm"
+                  icon={AlertCircle}
+                  onClick={() => {
+                    setAutoCollectModal(null);
+                    router.push('/owner/failed-payments');
+                  }}
+                >
+                  Open Failed Payments →
+                </OButton>
+              </div>
+            </div>
+
+            <div style={{ padding: '16px 24px 24px', overflowY: 'auto', flex: 1 }}>
+              {filteredAutoCollectAttempts.length > 0 ? (
+                <OTable
+                  columns={txColumns as TableColumn<Record<string, unknown>>[]}
+                  rows={filteredAutoCollectAttempts as unknown as Record<string, unknown>[]}
+                />
+              ) : (
+                <div role="status" style={{ padding: '32px 16px', textAlign: 'center', fontSize: 13, color: brand.textMuted }}>
+                  {autoCollectModal === 'failed'
+                    ? 'No failed payment attempts in recent billing history.'
+                    : autoCollectModal === 'paid'
+                    ? 'No successful payment attempts in recent billing history.'
+                    : 'No payment attempts recorded yet.'}
+                </div>
+              )}
+            </div>
+          </div>
+        ) : null}
+      </OOverlay>
 
       <FlashToast message={toast} />
     </div>

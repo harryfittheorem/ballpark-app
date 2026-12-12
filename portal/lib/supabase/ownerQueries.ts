@@ -146,6 +146,7 @@ export type OwnerMember = {
   cancelRequestedAt?: string | null;
   cancelEffectiveAt?: string | null;
   competitionLevel?: 'Rec' | 'Travel' | 'Both' | null;
+  sportType?: string | null;
   noReeval?: boolean;
   daysSinceReeval?: number | null;
   lastReevalDate?: string | null;
@@ -420,7 +421,7 @@ export async function getOwnerMembers(supabase: SupabaseClient, tenantId: string
       pause_end,
       cancel_requested_at,
       cancel_effective_at,
-      kids!inner(first_name, last_name, age_group, competition_level),
+      kids!inner(first_name, last_name, age_group, competition_level, sport_type),
       families!inner(parent_first_name, parent_last_name, parent_email, parent_phone, card_last4, card_brand, card_exp_month, card_exp_year, last_active_at)
     `)
     .eq('tenant_id', tenantId)
@@ -501,7 +502,7 @@ export async function getOwnerMembers(supabase: SupabaseClient, tenantId: string
   }
 
   return rows.map(r => {
-    const kid = r.kids as unknown as { first_name: string; last_name: string | null; age_group: string | null; competition_level: string | null };
+    const kid = r.kids as unknown as { first_name: string; last_name: string | null; age_group: string | null; competition_level: string | null; sport_type: string | null };
     const fam = r.families as unknown as {
       parent_first_name: string;
       parent_last_name: string | null;
@@ -583,6 +584,7 @@ export async function getOwnerMembers(supabase: SupabaseClient, tenantId: string
       pauseStart: (r as unknown as { pause_start?: string | null }).pause_start ?? null,
       pauseEnd: (r as unknown as { pause_end?: string | null }).pause_end ?? null,
       competitionLevel: (kid.competition_level as 'Rec' | 'Travel' | 'Both' | null) ?? null,
+      sportType: kid.sport_type ?? null,
       cancelRequestedAt: (r as unknown as { cancel_requested_at?: string | null }).cancel_requested_at ?? null,
       cancelEffectiveAt: (r as unknown as { cancel_effective_at?: string | null }).cancel_effective_at ?? null,
       noReeval,
