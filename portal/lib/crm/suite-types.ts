@@ -73,6 +73,13 @@ export type AppointmentStatusFilterRow =
   | { id: string; kind: 'status'; operator: 'is' | 'is_not'; statuses: AppointmentStatusValue[] }
   | { id: string; kind: 'calendar'; calendar_ids: string[] };
 
+export type ContactCreatedFilterRow = {
+  id: string;
+  kind: 'tag';
+  operator: 'equals' | 'not_equals' | 'contains_any';
+  tags: string[];
+};
+
 export type WorkflowTrigger = {
   id: string;
   name?: string;
@@ -90,6 +97,7 @@ export type WorkflowTrigger = {
     tag_operator?: 'equals' | 'not_equals' | 'contains_any' | 'contains_all';
     tag_values?: string[];
     stage_filters?: StageChangedFilterRow[];
+    contact_filters?: ContactCreatedFilterRow[];
     who_to_enroll?: AppointmentEnrollTarget;
     appointment_filters?: AppointmentStatusFilterRow[];
     replied_to_workflow_id?: string;

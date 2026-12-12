@@ -5,7 +5,7 @@ import { ArrowLeft, Check, ChevronDown, ChevronUp, Film, Paperclip, Plus, Search
 import type { CRMState } from "@/lib/crm/types";
 import type { CalendarAppointment, CalendarSnapshot, LeadCalendar } from "@/lib/crm/calendar-types";
 import type { PipelineSnapshot, SalesOpportunity, SalesPipeline, SalesStage } from "@/lib/crm/pipeline-types";
-import type { AppointmentEnrollTarget, AppointmentStatusFilterRow, AppointmentStatusValue, StageChangedFilterRow, SuiteSnapshot, SuiteWorkflow, WorkflowSmsAttachment, WorkflowStep, WorkflowTimeWindow, WorkflowTrigger } from "@/lib/crm/suite-types";
+import type { AppointmentEnrollTarget, AppointmentStatusFilterRow, AppointmentStatusValue, ContactCreatedFilterRow, StageChangedFilterRow, SuiteSnapshot, SuiteWorkflow, WorkflowSmsAttachment, WorkflowStep, WorkflowTimeWindow, WorkflowTrigger } from "@/lib/crm/suite-types";
 import {
   APPOINTMENT_ENROLL_TARGETS,
   APPOINTMENT_EVENT_TYPES,
@@ -343,7 +343,7 @@ const kinds: { type: WorkflowStep["type"]; label: string; subtitle: string }[] =
 ];
 
 const triggers: Array<[WorkflowTrigger["type"], string]> = [
-  ["lead_created", "New inquiry"],
+  ["lead_created", "Contact created"],
   ["stage_changed", "Pipeline stage changed"],
   ["tag_changed", "Contact tag"],
   ["appointment_status", "Appointment status"],
@@ -352,6 +352,41 @@ const triggers: Array<[WorkflowTrigger["type"], string]> = [
   ["enrollment", "Enrollment updated"],
   ["customer_replied", "Customer Replied"],
 ];
+
+const LEGACY_HIDDEN_TRIGGERS = new Set<WorkflowTrigger["type"]>([
+  "booking",
+  "attendance",
+  "enrollment",
+]);
+
+function getContactTriggerFilterRows(t?: WorkflowTrigger): ContactCreatedFilterRow[] {
+  if (!t || t.type !== "lead_created") return [];
+  if (Array.isArray(t.filters?.contact_filters) && t.filters.contact_filters.length > 0) {
+    return t.filters.contact_filters.map(r => ({
+      id: r.id || crypto.randomUUID(),
+      kind: "tag" as const,
+      operator: r.operator === "not_equals" || r.operator === "contains_any" ? r.operator : "equals",
+      tags: Array.isArray(r.tags) ? r.tags : [],
+    }));
+  }
+  if (t.filters?.tag && t.filters.tag.trim()) {
+    return [{ id: "legacy-tag-filter", kind: "tag", operator: "equals", tags: [t.filters.tag.trim()] }];
+  }
+  return [];
+}
+
+function formatContactTriggerSummary(t: WorkflowTrigger): string {
+  const rows = getContactTriggerFilterRows(t).filter(r => r.tags.length > 0);
+  const parts: string[] = [];
+  for (const r of rows) {
+    const opLabel = r.operator === "not_equals" ? "not equal to" : r.operator === "contains_any" ? "includes any of" : "equals to";
+    parts.push(`Tag ${opLabel} ${r.tags.join(", ")}`);
+  }
+  if (t.filters?.source) parts.push(`Source: ${t.filters.source}`);
+  if (t.filters?.program) parts.push(`Program: ${t.filters.program}`);
+  if (t.filters?.stage) parts.push(`Stage: ${t.filters.stage}`);
+  return parts.length > 0 ? parts.join(" · ") : "Any new contact in this location";
+}
 
 function parseWorkflowTriggers(
   raw: string,
@@ -496,6 +531,7 @@ export default function CRMWorkflowExperience(p: Props) {
     tag: string;
     tag_action: "" | "added" | "removed";
     stage_filters: StageChangedFilterRow[];
+    contact_filters: ContactCreatedFilterRow[];
     who_to_enroll: AppointmentEnrollTarget;
     appointment_filters: AppointmentStatusFilterRow[];
     replied_to_workflow_id: string;
@@ -915,6 +951,7 @@ export default function CRMWorkflowExperience(p: Props) {
       tag: t.filters?.tag || "",
       tag_action: t.filters?.tag_action === "added" || t.filters?.tag_action === "removed" ? t.filters.tag_action : "",
       stage_filters: getStageTriggerFilterRows(t),
+      contact_filters: getContactTriggerFilterRows(t),
       who_to_enroll: getAppointmentEnrollTarget(t),
       appointment_filters: getAppointmentTriggerFilterRows(t),
       replied_to_workflow_id: t.filters?.replied_to_workflow_id || "",
@@ -1012,6 +1049,16 @@ export default function CRMWorkflowExperience(p: Props) {
       cleanedApptFilters = triggerDraft.appointment_filters;
     }
 
+    let cleanedContactFilters: ContactCreatedFilterRow[] | undefined;
+    if (triggerDraft.type === "lead_created") {
+      cleanedContactFilters = triggerDraft.contact_filters
+        .map(row => ({
+          ...row,
+          tags: dedupeTagNames(row.tags || [], tagOptions),
+        }))
+        .filter(row => row.tags.length > 0);
+    }
+
     const built: WorkflowTrigger = {
       id: triggerDraft.id,
       ...(triggerDraft.name.trim() ? { name: triggerDraft.name.trim() } : {}),
@@ -1026,7 +1073,10 @@ export default function CRMWorkflowExperience(p: Props) {
         ...(triggerDraft.type !== "tag_changed" && triggerDraft.type !== "stage_changed" && triggerDraft.type !== "appointment_status" && triggerDraft.stage.trim()
           ? { stage: triggerDraft.stage.trim() }
           : {}),
-        ...(triggerDraft.type !== "stage_changed" && triggerDraft.type !== "appointment_status" && cleanTag ? { tag: cleanTag } : {}),
+        ...(triggerDraft.type !== "stage_changed" && triggerDraft.type !== "appointment_status" && triggerDraft.type !== "lead_created" && cleanTag ? { tag: cleanTag } : {}),
+        ...(triggerDraft.type === "lead_created" && cleanedContactFilters && cleanedContactFilters.length > 0
+          ? { contact_filters: cleanedContactFilters }
+          : {}),
         ...(triggerDraft.type === "tag_changed" && (triggerDraft.tag_action === "added" || triggerDraft.tag_action === "removed")
           ? { tag_action: triggerDraft.tag_action }
           : {}),
@@ -1804,6 +1854,8 @@ export default function CRMWorkflowExperience(p: Props) {
                           { loaded: true },
                         ).warnings;
                       }
+                    } else if (trig.type === "lead_created") {
+                      summaryParts.push(formatContactTriggerSummary(trig));
                     } else {
                       if (repliedWf) summaryParts.push(`Workflow: ${repliedWf}`);
                       if (trig.filters?.contains_phrases?.length) summaryParts.push(`Phrases: ${trig.filters.contains_phrases.join(", ")}`);
@@ -1941,15 +1993,148 @@ export default function CRMWorkflowExperience(p: Props) {
                         onChange={e => setTriggerDraft({ ...triggerDraft, type: e.target.value as WorkflowTrigger["type"] })}
                       >
                         {triggers
-                          .filter(([val]) => val !== "booking" || triggerDraft.type === "booking")
+                          .filter(([val]) => !LEGACY_HIDDEN_TRIGGERS.has(val) || triggerDraft.type === val)
                           .map(([val, label]) => (
                             <option key={val} value={val}>
-                              {val === "booking" ? `${label} (legacy)` : label}
+                              {LEGACY_HIDDEN_TRIGGERS.has(val) ? `${label} (legacy)` : label}
                             </option>
                           ))}
                       </select>
                     </label>
-                    {triggerDraft.type === "appointment_status" ? (() => {
+                    {triggerDraft.type === "lead_created" ? (() => {
+                      const rows = triggerDraft.contact_filters;
+                      const updateRow = (rowId: string, nextRow: ContactCreatedFilterRow) => {
+                        setTriggerDraft({
+                          ...triggerDraft,
+                          contact_filters: rows.map(r => (r.id === rowId ? nextRow : r)),
+                        });
+                        setDrawerError("");
+                      };
+                      const removeRow = (rowId: string) => {
+                        setTriggerDraft({
+                          ...triggerDraft,
+                          contact_filters: rows.filter(r => r.id !== rowId),
+                        });
+                        setDrawerError("");
+                      };
+                      return (
+                        <>
+                          <p style={{ margin: 0, fontSize: 12, color: "var(--cg-muted)" }}>
+                            Activates the moment a new contact record is added in this location.
+                          </p>
+                          <label>
+                            WORKFLOW TRIGGER NAME
+                            <input
+                              aria-label="Workflow trigger name"
+                              placeholder="Contact Created"
+                              disabled={p.readOnly || p.busy}
+                              value={triggerDraft.name}
+                              onChange={e => setTriggerDraft({ ...triggerDraft, name: e.target.value })}
+                            />
+                          </label>
+
+                          <div style={{ display: "grid", gap: 10 }}>
+                            <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.04em", color: "var(--cg-muted)" }}>
+                              FILTERS (OPTIONAL)
+                            </span>
+
+                            {rows.length === 0 && (
+                              <p style={{ margin: 0, fontSize: 12, color: "var(--cg-muted)" }}>
+                                No filters: fires whenever any new contact is created in this location.
+                              </p>
+                            )}
+
+                            {rows.map(row => (
+                              <div
+                                key={row.id}
+                                style={{
+                                  border: "1px solid var(--cg-line)",
+                                  borderRadius: 8,
+                                  padding: 10,
+                                  background: "var(--ui-surface-2)",
+                                  display: "grid",
+                                  gap: 8,
+                                }}
+                              >
+                                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                                  <select
+                                    aria-label="Contact created filter field"
+                                    disabled={p.readOnly || p.busy}
+                                    value={row.kind}
+                                    style={{ flex: 1 }}
+                                    onChange={() => {}}
+                                  >
+                                    <option value="tag">Tag</option>
+                                  </select>
+                                  {!p.readOnly && (
+                                    <button
+                                      type="button"
+                                      className="cg-button"
+                                      aria-label="Remove Tag filter"
+                                      disabled={p.busy}
+                                      style={{ padding: "6px 8px", minHeight: 32 }}
+                                      onClick={() => removeRow(row.id)}
+                                    >
+                                      <Trash2 size={14} />
+                                    </button>
+                                  )}
+                                </div>
+                                <select
+                                  aria-label="Tag operator"
+                                  disabled={p.readOnly || p.busy}
+                                  value={row.operator}
+                                  onChange={e =>
+                                    updateRow(row.id, {
+                                      ...row,
+                                      operator: e.target.value as ContactCreatedFilterRow["operator"],
+                                    })
+                                  }
+                                >
+                                  <option value="equals">Equals to</option>
+                                  <option value="not_equals">Not equal to</option>
+                                  <option value="contains_any">Includes any of</option>
+                                </select>
+                                <WorkflowTagPicker
+                                  label=""
+                                  values={row.tags}
+                                  tags={tagOptions}
+                                  disabled={p.readOnly || p.busy}
+                                  placeholder="Search or create a tag…"
+                                  onChange={nextTags => updateRow(row.id, { ...row, tags: nextTags })}
+                                  onCreateTag={p.onCreateTag}
+                                  onError={setDrawerError}
+                                />
+                              </div>
+                            ))}
+
+                            {!p.readOnly && (
+                              <button
+                                type="button"
+                                className="cg-button"
+                                disabled={p.busy}
+                                style={{ justifySelf: "start" }}
+                                onClick={() =>
+                                  setTriggerDraft({
+                                    ...triggerDraft,
+                                    contact_filters: [
+                                      ...rows,
+                                      {
+                                        id: crypto.randomUUID(),
+                                        kind: "tag",
+                                        operator: "equals",
+                                        tags: [],
+                                      },
+                                    ],
+                                  })
+                                }
+                              >
+                                <Plus size={14} /> Add filters
+                              </button>
+                            )}
+                          </div>
+                        </>
+                      );
+                    })() : triggerDraft.type === "appointment_status" ? (() => {
                       const rows = triggerDraft.appointment_filters;
                       const { warnings: liveWarnings } = validateAppointmentTriggerFilters(rows, locationCalendars, {
                         loaded: !calendarsLoading,

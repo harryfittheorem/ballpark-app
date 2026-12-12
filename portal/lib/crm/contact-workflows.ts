@@ -23,7 +23,7 @@ export type ContactWorkflowGroups = {
 const ACTIVE_STATUSES = new Set(['active', 'waiting', 'held']);
 
 const TRIGGER_LABELS: Record<string, string> = {
-  lead_created: 'New inquiry',
+  lead_created: 'Contact created',
   stage_changed: 'Stage changed',
   tag_changed: 'Tag changed',
   booking: 'Booking updated',

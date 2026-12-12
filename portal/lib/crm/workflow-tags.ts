@@ -118,6 +118,13 @@ export function findMissingTriggerTags(
         }
       }
     }
+    if (Array.isArray(trig.filters?.contact_filters)) {
+      for (const cf of trig.filters.contact_filters) {
+        if (cf.kind === "tag" && Array.isArray(cf.tags)) {
+          collected.push(...cf.tags);
+        }
+      }
+    }
   }
   return findMissingTagNames(collected, existingTags);
 }
@@ -149,6 +156,14 @@ export function canonicalizeTriggerTags(
           ? { ...sf, tags: dedupeTagNames(sf.tags || [], existingTags) }
           : sf,
       );
+    }
+    if (Array.isArray(nextFilters.contact_filters)) {
+      nextFilters.contact_filters = nextFilters.contact_filters
+        .map(cf => ({ ...cf, tags: dedupeTagNames(cf.tags || [], existingTags) }))
+        .filter(cf => cf.tags.length > 0);
+      if (nextFilters.contact_filters.length === 0) {
+        delete nextFilters.contact_filters;
+      }
     }
     return { ...trig, filters: nextFilters };
   });

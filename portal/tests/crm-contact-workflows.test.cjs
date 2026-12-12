@@ -136,6 +136,6 @@ test('returns empty groups when snapshot or thread list is empty and formats lab
   assert.deepEqual(groupContactWorkflowRuns({ workflows: [], records: [] }, []), { active: [], past: [] });
   assert.equal(workflowRunStatusLabel('waiting'), 'Waiting');
   assert.equal(workflowRunStatusLabel('exited'), 'Exited');
-  assert.equal(workflowTriggerLabel('lead_created'), 'New inquiry');
+  assert.equal(workflowTriggerLabel('lead_created'), 'Contact created');
   assert.equal(workflowTriggerLabel('booking'), 'Booking updated');
 });
