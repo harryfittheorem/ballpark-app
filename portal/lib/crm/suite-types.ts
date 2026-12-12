@@ -80,10 +80,14 @@ export type ContactCreatedFilterRow = {
   tags: string[];
 };
 
+export type FacebookLeadFormFilterRow =
+  | { id: string; kind: 'page'; page_id: string }
+  | { id: string; kind: 'form'; form_ids: string[] };
+
 export type WorkflowTrigger = {
   id: string;
   name?: string;
-  type: 'lead_created' | 'stage_changed' | 'tag_changed' | 'booking' | 'appointment_status' | 'attendance' | 'enrollment' | 'customer_replied';
+  type: 'lead_created' | 'stage_changed' | 'tag_changed' | 'booking' | 'appointment_status' | 'facebook_lead_form_submitted' | 'attendance' | 'enrollment' | 'customer_replied';
   filters?: {
     source?: string;
     program?: string;
@@ -100,6 +104,7 @@ export type WorkflowTrigger = {
     contact_filters?: ContactCreatedFilterRow[];
     who_to_enroll?: AppointmentEnrollTarget;
     appointment_filters?: AppointmentStatusFilterRow[];
+    facebook_filters?: FacebookLeadFormFilterRow[];
     replied_to_workflow_id?: string;
     contains_phrases?: string[];
     contact_has_tags?: string[];

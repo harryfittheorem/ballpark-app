@@ -5,7 +5,20 @@ import { ArrowLeft, Check, ChevronDown, ChevronUp, Film, Paperclip, Plus, Search
 import type { CRMState } from "@/lib/crm/types";
 import type { CalendarAppointment, CalendarSnapshot, LeadCalendar } from "@/lib/crm/calendar-types";
 import type { PipelineSnapshot, SalesOpportunity, SalesPipeline, SalesStage } from "@/lib/crm/pipeline-types";
-import type { AppointmentEnrollTarget, AppointmentStatusFilterRow, AppointmentStatusValue, ContactCreatedFilterRow, StageChangedFilterRow, SuiteSnapshot, SuiteWorkflow, WorkflowSmsAttachment, WorkflowStep, WorkflowTimeWindow, WorkflowTrigger } from "@/lib/crm/suite-types";
+import type { AppointmentEnrollTarget, AppointmentStatusFilterRow, AppointmentStatusValue, ContactCreatedFilterRow, FacebookLeadFormFilterRow, StageChangedFilterRow, SuiteSnapshot, SuiteWorkflow, WorkflowSmsAttachment, WorkflowStep, WorkflowTimeWindow, WorkflowTrigger } from "@/lib/crm/suite-types";
+import type { MetaLeadAdsSnapshot } from "@/lib/crm/meta-lead-ads-types";
+import {
+  createEmptyFacebookFilter,
+  FACEBOOK_FILTER_LABELS,
+  formatFacebookTriggerSummary,
+  getFacebookTriggerFilterRows,
+  getFormsForFacebookPage,
+  getSelectedFacebookPageId,
+  pruneFormsForFacebookPage,
+  type FacebookFilterKind,
+  type FacebookFormOption,
+  type FacebookPageOption,
+} from "@/lib/crm/workflow-facebook-trigger";
 import {
   APPOINTMENT_ENROLL_TARGETS,
   APPOINTMENT_EVENT_TYPES,
@@ -347,6 +360,7 @@ const triggers: Array<[WorkflowTrigger["type"], string]> = [
   ["stage_changed", "Pipeline stage changed"],
   ["tag_changed", "Contact tag"],
   ["appointment_status", "Appointment status"],
+  ["facebook_lead_form_submitted", "Facebook lead form submitted"],
   ["booking", "Booking updated"],
   ["attendance", "Attendance updated"],
   ["enrollment", "Enrollment updated"],
@@ -534,6 +548,7 @@ export default function CRMWorkflowExperience(p: Props) {
     contact_filters: ContactCreatedFilterRow[];
     who_to_enroll: AppointmentEnrollTarget;
     appointment_filters: AppointmentStatusFilterRow[];
+    facebook_filters: FacebookLeadFormFilterRow[];
     replied_to_workflow_id: string;
     contains_phrases: string;
     contact_has_tags: string[];
@@ -551,6 +566,9 @@ export default function CRMWorkflowExperience(p: Props) {
   const [locationAppointments, setLocationAppointments] = useState<CalendarAppointment[]>([]);
   const [calendarsLoading, setCalendarsLoading] = useState(false);
   const [testAppointmentId, setTestAppointmentId] = useState("");
+  const [facebookPages, setFacebookPages] = useState<FacebookPageOption[]>([]);
+  const [facebookForms, setFacebookForms] = useState<FacebookFormOption[]>([]);
+  const [facebookLoading, setFacebookLoading] = useState(false);
 
   const effectiveLocationIdForPipelines = p.locationId || p.state.location.id;
   useEffect(() => {
@@ -595,6 +613,53 @@ export default function CRMWorkflowExperience(p: Props) {
       })
       .finally(() => {
         if (active) setCalendarsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [effectiveLocationIdForPipelines, p.preview]);
+
+  useEffect(() => {
+    if (!effectiveLocationIdForPipelines) return;
+    let active = true;
+    setFacebookLoading(true);
+    const url = `/api/crm/meta-lead-ads?location_id=${encodeURIComponent(effectiveLocationIdForPipelines)}${p.preview ? "&preview=1" : ""}`;
+    fetch(url, { credentials: "include", cache: "no-store" })
+      .then(res => (res.ok ? res.json() : null))
+      .then((payload: { data?: MetaLeadAdsSnapshot } | null) => {
+        if (!active || !payload?.data) return;
+        const conn = payload.data.connection;
+        const forms = payload.data.forms || [];
+        const pageMap = new Map<string, FacebookPageOption>();
+        if (conn?.page_id) {
+          pageMap.set(conn.page_id, { id: conn.page_id, name: conn.page_name || conn.page_id });
+        }
+        for (const pg of conn?.available_pages || []) {
+          if (pg?.id && !pageMap.has(pg.id)) {
+            pageMap.set(pg.id, { id: pg.id, name: pg.name || pg.id });
+          }
+        }
+        for (const f of forms) {
+          if (f.page_id && !pageMap.has(f.page_id)) {
+            pageMap.set(f.page_id, { id: f.page_id, name: f.page_id });
+          }
+        }
+        setFacebookPages(Array.from(pageMap.values()));
+        setFacebookForms(
+          forms.map(f => ({
+            id: f.id,
+            meta_form_id: f.meta_form_id,
+            page_id: f.page_id,
+            name: f.name,
+            active: f.active,
+          })),
+        );
+      })
+      .catch(() => {
+        /* non-fatal; dropdowns still allow Any */
+      })
+      .finally(() => {
+        if (active) setFacebookLoading(false);
       });
     return () => {
       active = false;
@@ -954,6 +1019,7 @@ export default function CRMWorkflowExperience(p: Props) {
       contact_filters: getContactTriggerFilterRows(t),
       who_to_enroll: getAppointmentEnrollTarget(t),
       appointment_filters: getAppointmentTriggerFilterRows(t),
+      facebook_filters: getFacebookTriggerFilterRows(t, true),
       replied_to_workflow_id: t.filters?.replied_to_workflow_id || "",
       contains_phrases: (t.filters?.contains_phrases || []).join(", "),
       contact_has_tags: dedupeTagNames(t.filters?.contact_has_tags || [], tagOptions),
@@ -1064,16 +1130,19 @@ export default function CRMWorkflowExperience(p: Props) {
       ...(triggerDraft.name.trim() ? { name: triggerDraft.name.trim() } : {}),
       type: triggerDraft.type,
       filters: {
-        ...(triggerDraft.type !== "tag_changed" && triggerDraft.type !== "stage_changed" && triggerDraft.type !== "appointment_status" && triggerDraft.source.trim()
+        ...(triggerDraft.type !== "tag_changed" && triggerDraft.type !== "stage_changed" && triggerDraft.type !== "appointment_status" && triggerDraft.type !== "facebook_lead_form_submitted" && triggerDraft.source.trim()
           ? { source: triggerDraft.source.trim() }
           : {}),
-        ...(triggerDraft.type !== "tag_changed" && triggerDraft.type !== "stage_changed" && triggerDraft.type !== "appointment_status" && triggerDraft.program.trim()
+        ...(triggerDraft.type !== "tag_changed" && triggerDraft.type !== "stage_changed" && triggerDraft.type !== "appointment_status" && triggerDraft.type !== "facebook_lead_form_submitted" && triggerDraft.program.trim()
           ? { program: triggerDraft.program.trim() }
           : {}),
-        ...(triggerDraft.type !== "tag_changed" && triggerDraft.type !== "stage_changed" && triggerDraft.type !== "appointment_status" && triggerDraft.stage.trim()
+        ...(triggerDraft.type !== "tag_changed" && triggerDraft.type !== "stage_changed" && triggerDraft.type !== "appointment_status" && triggerDraft.type !== "facebook_lead_form_submitted" && triggerDraft.stage.trim()
           ? { stage: triggerDraft.stage.trim() }
           : {}),
-        ...(triggerDraft.type !== "stage_changed" && triggerDraft.type !== "appointment_status" && triggerDraft.type !== "lead_created" && cleanTag ? { tag: cleanTag } : {}),
+        ...(triggerDraft.type !== "stage_changed" && triggerDraft.type !== "appointment_status" && triggerDraft.type !== "lead_created" && triggerDraft.type !== "facebook_lead_form_submitted" && cleanTag ? { tag: cleanTag } : {}),
+        ...(triggerDraft.type === "facebook_lead_form_submitted" && triggerDraft.facebook_filters.length > 0
+          ? { facebook_filters: triggerDraft.facebook_filters }
+          : {}),
         ...(triggerDraft.type === "lead_created" && cleanedContactFilters && cleanedContactFilters.length > 0
           ? { contact_filters: cleanedContactFilters }
           : {}),
@@ -1856,6 +1925,8 @@ export default function CRMWorkflowExperience(p: Props) {
                       }
                     } else if (trig.type === "lead_created") {
                       summaryParts.push(formatContactTriggerSummary(trig));
+                    } else if (trig.type === "facebook_lead_form_submitted") {
+                      summaryParts.push(formatFacebookTriggerSummary(trig, facebookPages, facebookForms));
                     } else {
                       if (repliedWf) summaryParts.push(`Workflow: ${repliedWf}`);
                       if (trig.filters?.contains_phrases?.length) summaryParts.push(`Phrases: ${trig.filters.contains_phrases.join(", ")}`);
@@ -2125,6 +2196,254 @@ export default function CRMWorkflowExperience(p: Props) {
                                         tags: [],
                                       },
                                     ],
+                                  })
+                                }
+                              >
+                                <Plus size={14} /> Add filters
+                              </button>
+                            )}
+                          </div>
+                        </>
+                      );
+                    })() : triggerDraft.type === "facebook_lead_form_submitted" ? (() => {
+                      const rows = triggerDraft.facebook_filters;
+                      const selectedPageId = getSelectedFacebookPageId(rows);
+                      const availableForms = getFormsForFacebookPage(facebookForms, selectedPageId);
+                      const usedKinds = new Set(rows.map(r => r.kind));
+                      const nextAvailableKind: FacebookFilterKind | null =
+                        (["page", "form"] as FacebookFilterKind[]).find(k => !usedKinds.has(k)) || null;
+
+                      const updateRow = (rowId: string, nextRow: FacebookLeadFormFilterRow) => {
+                        let nextRows = rows.map(r => (r.id === rowId ? nextRow : r));
+                        if (nextRow.kind === "page") {
+                          nextRows = pruneFormsForFacebookPage(nextRows, nextRow.page_id, facebookForms);
+                        }
+                        setTriggerDraft({ ...triggerDraft, facebook_filters: nextRows });
+                        setDrawerError("");
+                      };
+
+                      const removeRow = (rowId: string) => {
+                        setTriggerDraft({
+                          ...triggerDraft,
+                          facebook_filters: rows.filter(r => r.id !== rowId),
+                        });
+                        setDrawerError("");
+                      };
+
+                      return (
+                        <>
+                          <p style={{ margin: 0, fontSize: 12, color: "var(--cg-muted)" }}>
+                            Fires each time your FB lead ad form is submitted.
+                          </p>
+                          <label>
+                            WORKFLOW TRIGGER NAME
+                            <input
+                              aria-label="Workflow trigger name"
+                              placeholder="Facebook Lead Form Submitted"
+                              disabled={p.readOnly || p.busy}
+                              value={triggerDraft.name}
+                              onChange={e => setTriggerDraft({ ...triggerDraft, name: e.target.value })}
+                            />
+                          </label>
+
+                          <div style={{ display: "grid", gap: 10 }}>
+                            <div style={{ display: "grid", gap: 3 }}>
+                              <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.04em", color: "var(--cg-muted)" }}>
+                                FILTERS
+                              </span>
+                              <small style={{ color: "var(--cg-muted)", fontSize: 11 }}>
+                                Please ensure your Facebook form fields are mapped in Lead Capture → Facebook Lead Ads.
+                              </small>
+                            </div>
+
+                            {rows.length === 0 && (
+                              <p style={{ margin: 0, fontSize: 12, color: "var(--cg-muted)" }}>
+                                No filters: fires for any Facebook page and any lead form in this location.
+                              </p>
+                            )}
+
+                            {rows.map(row => (
+                              <div
+                                key={row.id}
+                                style={{
+                                  border: "1px solid var(--cg-line)",
+                                  borderRadius: 8,
+                                  padding: 10,
+                                  background: "var(--ui-surface-2)",
+                                  display: "grid",
+                                  gap: 8,
+                                }}
+                              >
+                                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                                  <select
+                                    aria-label="Facebook trigger filter field"
+                                    disabled={p.readOnly || p.busy}
+                                    value={row.kind}
+                                    style={{ flex: 1 }}
+                                    onChange={e => {
+                                      const nextKind = e.target.value as FacebookFilterKind;
+                                      const replacement = { ...createEmptyFacebookFilter(nextKind), id: row.id };
+                                      updateRow(row.id, replacement);
+                                    }}
+                                  >
+                                    {(["page", "form"] as FacebookFilterKind[]).map(k => (
+                                      <option key={k} value={k}>
+                                        {FACEBOOK_FILTER_LABELS[k]}
+                                      </option>
+                                    ))}
+                                  </select>
+                                  {!p.readOnly && (
+                                    <button
+                                      type="button"
+                                      className="cg-button"
+                                      aria-label={`Remove ${FACEBOOK_FILTER_LABELS[row.kind]} filter`}
+                                      disabled={p.busy}
+                                      style={{ padding: "6px 8px", minHeight: 32 }}
+                                      onClick={() => removeRow(row.id)}
+                                    >
+                                      <Trash2 size={14} />
+                                    </button>
+                                  )}
+                                </div>
+
+                                {row.kind === "page" && (
+                                  <select
+                                    aria-label="Facebook page"
+                                    disabled={p.readOnly || p.busy}
+                                    value={row.page_id}
+                                    onChange={e => updateRow(row.id, { ...row, page_id: e.target.value })}
+                                  >
+                                    <option value="">Any</option>
+                                    {facebookPages.map(pg => (
+                                      <option key={pg.id} value={pg.id}>
+                                        {pg.name}
+                                      </option>
+                                    ))}
+                                    {row.page_id && !facebookPages.some(pg => pg.id === row.page_id) && (
+                                      <option value={row.page_id}>{row.page_id} (saved)</option>
+                                    )}
+                                  </select>
+                                )}
+
+                                {row.kind === "form" && (
+                                  <div style={{ display: "grid", gap: 6 }}>
+                                    <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                                      {row.form_ids.length === 0 ? (
+                                        <span
+                                          style={{
+                                            display: "inline-flex",
+                                            alignItems: "center",
+                                            gap: 6,
+                                            padding: "3px 9px",
+                                            borderRadius: 999,
+                                            background: "rgba(37, 99, 235, 0.14)",
+                                            border: "1px solid rgba(37, 99, 235, 0.35)",
+                                            fontSize: 12,
+                                            fontWeight: 600,
+                                          }}
+                                        >
+                                          Any
+                                        </span>
+                                      ) : (
+                                        row.form_ids.map(fid => {
+                                          const found = facebookForms.find(f => f.meta_form_id === fid || f.id === fid);
+                                          return (
+                                            <span
+                                              key={fid}
+                                              style={{
+                                                display: "inline-flex",
+                                                alignItems: "center",
+                                                gap: 6,
+                                                padding: "3px 9px",
+                                                borderRadius: 999,
+                                                background: "rgba(37, 99, 235, 0.14)",
+                                                border: "1px solid rgba(37, 99, 235, 0.35)",
+                                                fontSize: 12,
+                                                fontWeight: 600,
+                                              }}
+                                            >
+                                              {found?.name || fid}
+                                              {!p.readOnly && (
+                                                <button
+                                                  type="button"
+                                                  aria-label={`Remove form ${found?.name || fid}`}
+                                                  disabled={p.busy}
+                                                  style={{
+                                                    border: "none",
+                                                    background: "transparent",
+                                                    color: "inherit",
+                                                    cursor: "pointer",
+                                                    padding: 0,
+                                                    lineHeight: 1,
+                                                    fontWeight: 700,
+                                                  }}
+                                                  onClick={() =>
+                                                    updateRow(row.id, {
+                                                      ...row,
+                                                      form_ids: row.form_ids.filter(id => id !== fid),
+                                                    })
+                                                  }
+                                                >
+                                                  ×
+                                                </button>
+                                              )}
+                                            </span>
+                                          );
+                                        })
+                                      )}
+                                    </div>
+                                    <select
+                                      aria-label="Add Facebook form"
+                                      disabled={p.readOnly || p.busy}
+                                      value=""
+                                      onChange={e => {
+                                        const val = e.target.value;
+                                        if (!val) return;
+                                        if (val === "__ANY__") {
+                                          updateRow(row.id, { ...row, form_ids: [] });
+                                          return;
+                                        }
+                                        if (!row.form_ids.includes(val)) {
+                                          updateRow(row.id, { ...row, form_ids: [...row.form_ids, val] });
+                                        }
+                                      }}
+                                    >
+                                      <option value="">
+                                        {facebookLoading
+                                          ? "Loading Facebook forms…"
+                                          : availableForms.length === 0
+                                            ? "Any (no synced Facebook forms yet)"
+                                            : row.form_ids.length === 0
+                                              ? "Any — select specific form(s)…"
+                                              : "Add another form or reset to Any…"}
+                                      </option>
+                                      {row.form_ids.length > 0 && <option value="__ANY__">Any (match all forms)</option>}
+                                      {availableForms
+                                        .filter(f => !row.form_ids.includes(f.meta_form_id || f.id))
+                                        .map(f => {
+                                          const formKey = f.meta_form_id || f.id;
+                                          return (
+                                            <option key={formKey} value={formKey}>
+                                              {f.name}
+                                            </option>
+                                          );
+                                        })}
+                                    </select>
+                                  </div>
+                                )}
+                              </div>
+                            ))}
+
+                            {!p.readOnly && nextAvailableKind && (
+                              <button
+                                type="button"
+                                className="cg-button"
+                                disabled={p.busy}
+                                style={{ justifySelf: "start" }}
+                                onClick={() =>
+                                  setTriggerDraft({
+                                    ...triggerDraft,
+                                    facebook_filters: [...rows, createEmptyFacebookFilter(nextAvailableKind)],
                                   })
                                 }
                               >
