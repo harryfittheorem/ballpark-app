@@ -23,6 +23,25 @@ export type WorkflowEmailInteractionTags = {
   on_click?: string[];
 };
 
+export type ConditionRuleOperator = 'includes' | 'does_not_include';
+export type ConditionRule = {
+  id: string;
+  field: 'tags';
+  operator: ConditionRuleOperator;
+  tags: string[];
+};
+export type ConditionSegment = {
+  id: string;
+  combinator: 'and' | 'or';
+  rules: ConditionRule[];
+};
+export type ConditionBranch = {
+  id: string;
+  name: string;
+  segments: ConditionSegment[];
+  target?: string;
+};
+
 export type WorkflowStep = {
   id: string;
   type: 'wait' | 'branch' | 'reply_or_timeout' | 'task' | 'tag' | 'remove_tag' | 'draft' | 'sms' | 'email' | 'find_opportunity' | 'upsert_opportunity' | 'exit';
@@ -44,12 +63,15 @@ export type WorkflowStep = {
   minutes?: number;
   advance_window?: WorkflowTimeWindow | null;
   field?: 'stage' | 'consent' | 'verified' | 'hold' | 'contact_tag' | 'opportunity_found' | 'opportunity_status';
-  operator?: 'includes_any' | 'excludes_all';
+  operator?: 'includes_any' | 'excludes_all' | 'includes' | 'does_not_include';
   tags?: string[];
   equals?: string;
   yes?: string;
   no?: string;
   unknown?: string;
+  branches?: ConditionBranch[];
+  none_label?: string;
+  none_target?: string;
   tag_id?: string;
   status?: string;
   pipeline_id?: string;

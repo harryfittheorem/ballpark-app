@@ -51,3 +51,4 @@
 - [CRM DND-only messaging](crm-dnd-only-messaging.md) — owner wants GoHighLevel-style messaging: block only on STOP (DND), never require manual consent or identity-review gates.
 - [Sales status mapping](sales-status-mapping.md) — historical evaluation stages are not sales-status judgments; preserve lifecycle evidence without inferring deal outcomes or values.
 - [CRM projection composition](crm-projection-composition.md) — optional Contacts annotations must compose stable bases; capturing mutable wrappers can recurse after registry/sales upgrades.
+- [CRM If/Else condition architecture](crm-if-else-conditions.md) — Condition steps use GHL Branches + Segments + None model; Tags (`Includes`/`Does not include`) first, future CRM metrics slot into the same system.

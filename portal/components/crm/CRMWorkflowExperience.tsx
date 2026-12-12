@@ -1,11 +1,22 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, Check, ChevronDown, ChevronUp, Film, Paperclip, Plus, Search, Tag, Trash2, Upload, User, Users, X } from "lucide-react";
+import { ArrowLeft, Check, ChevronDown, ChevronUp, Film, GitBranch, Paperclip, Plus, Search, Tag, Trash2, Upload, User, Users, X } from "lucide-react";
 import type { CRMState } from "@/lib/crm/types";
 import type { CalendarAppointment, CalendarSnapshot, LeadCalendar } from "@/lib/crm/calendar-types";
 import type { PipelineSnapshot, SalesOpportunity, SalesPipeline, SalesStage } from "@/lib/crm/pipeline-types";
-import type { AppointmentEnrollTarget, AppointmentStatusFilterRow, AppointmentStatusValue, ContactCreatedFilterRow, FacebookLeadFormFilterRow, StageChangedFilterRow, SuiteSnapshot, SuiteWorkflow, WorkflowSmsAttachment, WorkflowStep, WorkflowTimeWindow, WorkflowTrigger } from "@/lib/crm/suite-types";
+import type { AppointmentEnrollTarget, AppointmentStatusFilterRow, AppointmentStatusValue, ConditionBranch, ConditionRule, ConditionRuleOperator, ConditionSegment, ContactCreatedFilterRow, FacebookLeadFormFilterRow, StageChangedFilterRow, SuiteSnapshot, SuiteWorkflow, WorkflowSmsAttachment, WorkflowStep, WorkflowTimeWindow, WorkflowTrigger } from "@/lib/crm/suite-types";
+import {
+  CONDITION_OPERATOR_META,
+  createDefaultConditionBranch,
+  createDefaultConditionRule,
+  createDefaultConditionSegment,
+  formatConditionBranchSummary,
+  formatConditionStepSummary,
+  getConditionBranches,
+  isStructuredConditionStep,
+  validateConditionStep,
+} from "@/lib/crm/workflow-condition";
 import type { MetaLeadAdsSnapshot } from "@/lib/crm/meta-lead-ads-types";
 import {
   createEmptyFacebookFilter,
@@ -743,10 +754,12 @@ export default function CRMWorkflowExperience(p: Props) {
     JSON.stringify(workflowTriggers) !== JSON.stringify(parseWorkflowTriggers("", savedTriggers, workflow.trigger, workflow.filters)) ||
     (["source", "program", "stage", "tag"] as const).some(key => p.value(`filter_${key}`, workflow.filters?.[key] ?? "") !== (workflow.filters?.[key] ?? ""));
 
-  const validTargets = (step: WorkflowStep, list: WorkflowStep[] = p.steps) =>
-    !["branch", "reply_or_timeout"].includes(step.type) ||
-    Boolean(step.yes && step.no && list.some(s => s.id === step.yes) && list.some(s => s.id === step.no) &&
-      (!step.unknown || list.some(s => s.id === step.unknown)));
+  const validTargets = (step: WorkflowStep, list: WorkflowStep[] = p.steps) => {
+    if (isStructuredConditionStep(step)) return true;
+    return !["branch", "reply_or_timeout"].includes(step.type) ||
+      Boolean(step.yes && step.no && list.some(s => s.id === step.yes) && list.some(s => s.id === step.no) &&
+        (!step.unknown || list.some(s => s.id === step.unknown)));
+  };
 
   const validateSingleStep = (step: WorkflowStep, list: WorkflowStep[]): string => {
     if (["task", "draft", "sms"].includes(step.type) && !String(step.text || "").trim()) {
@@ -768,7 +781,10 @@ export default function CRMWorkflowExperience(p: Props) {
       const tagErr = validateRequiredTags(resolveStepTagNames(step, tagOptions));
       if (tagErr) return tagErr;
     }
-    if (step.type === "branch" && step.field === "contact_tag") {
+    if (isStructuredConditionStep(step)) {
+      const condErr = validateConditionStep(step, list);
+      if (condErr) return condErr;
+    } else if (step.type === "branch" && step.field === "contact_tag") {
       const tagErr = validateRequiredTags(step.tags || []);
       if (tagErr) return tagErr;
     }
@@ -1245,7 +1261,13 @@ export default function CRMWorkflowExperience(p: Props) {
       type,
       label: kindMeta?.label || type,
       ...(["wait", "reply_or_timeout"].includes(type) ? { minutes: 30 } : {}),
-      ...(type === "branch" ? { field: "contact_tag", operator: "includes_any", tags: [] } : {}),
+      ...(type === "branch"
+        ? {
+            branches: [createDefaultConditionBranch("Branch")],
+            none_label: "None",
+            none_target: "",
+          }
+        : {}),
       ...(type === "tag" || type === "remove_tag" ? { tags: [] } : {}),
       ...(type === "find_opportunity" ? { status: "Won" } : {}),
       ...(type === "upsert_opportunity"
@@ -1634,6 +1656,9 @@ export default function CRMWorkflowExperience(p: Props) {
       return wording;
     }
     if (step.type === "branch") {
+      if (isStructuredConditionStep(step)) {
+        return formatConditionStepSummary(step);
+      }
       if (step.field === "contact_tag") {
         const op = step.operator === "excludes_all" ? "excludes all" : "includes any";
         return `Contact tags ${op}: ${(step.tags || []).join(", ") || "…"}`;
@@ -2028,6 +2053,128 @@ export default function CRMWorkflowExperience(p: Props) {
                               </div>
                               <p className="cg-node-preview">{stepErr || stepSummary(displayStep)}</p>
                             </button>
+                            {isStructuredConditionStep(displayStep) && (() => {
+                              const condBranches = getConditionBranches(displayStep);
+                              const noneLabel = displayStep.none_label?.trim() || "None";
+                              const resolveTargetLabel = (targetId?: string) => {
+                                if (!targetId) return "";
+                                const targetIdx = p.steps.findIndex(s => s.id === targetId);
+                                if (targetIdx < 0) return "";
+                                const targetStep = p.steps[targetIdx];
+                                return `Step ${targetIdx + 1}: ${targetStep.label || kinds.find(k => k.type === targetStep.type)?.label || targetStep.type}`;
+                              };
+                              return (
+                                <div className="cg-cond-fork" style={{ display: "flex", flexDirection: "column", alignItems: "center", width: "100%", maxWidth: 680 }}>
+                                  <div className="cg-line" style={{ height: 18 }} />
+                                  <div
+                                    style={{
+                                      display: "flex",
+                                      alignItems: "flex-start",
+                                      justifyContent: "center",
+                                      gap: 16,
+                                      flexWrap: "wrap",
+                                      width: "100%",
+                                      borderTop: "2px solid var(--cg-line, rgba(255,255,255,0.16))",
+                                      paddingTop: 14,
+                                    }}
+                                  >
+                                    {condBranches.map((br) => {
+                                      const targetText = resolveTargetLabel(br.target);
+                                      return (
+                                        <div
+                                          key={br.id}
+                                          style={{ display: "flex", flexDirection: "column", alignItems: "center", flex: "1 1 200px", maxWidth: 260 }}
+                                        >
+                                          <button
+                                            type="button"
+                                            onClick={() => openStepDrawer(step, false)}
+                                            style={{
+                                              width: "100%",
+                                              textAlign: "center",
+                                              padding: "10px 12px",
+                                              borderRadius: 10,
+                                              border: "1px solid rgba(139, 92, 246, 0.45)",
+                                              borderBottom: "3px solid rgba(139, 92, 246, 0.85)",
+                                              background: "var(--cg-surface, rgba(255,255,255,0.04))",
+                                              color: "inherit",
+                                              cursor: "pointer",
+                                            }}
+                                          >
+                                            <div style={{ display: "inline-flex", alignItems: "center", gap: 6, fontWeight: 600, fontSize: 13 }}>
+                                              <GitBranch size={13} style={{ color: "#a78bfa" }} />
+                                              <span>{br.name || "Branch"}</span>
+                                            </div>
+                                            <p style={{ margin: "4px 0 0", fontSize: 11.5, color: "var(--cg-muted)", lineHeight: 1.35 }}>
+                                              {formatConditionBranchSummary(br)}
+                                            </p>
+                                          </button>
+                                          <div className="cg-line" style={{ height: 14 }} />
+                                          <span
+                                            style={{
+                                              fontSize: 11,
+                                              fontWeight: 600,
+                                              padding: "3px 10px",
+                                              borderRadius: 999,
+                                              background: targetText ? "rgba(139, 92, 246, 0.16)" : "rgba(255,255,255,0.08)",
+                                              color: targetText ? "#c4b5fd" : "var(--cg-muted)",
+                                              border: "1px solid rgba(255,255,255,0.1)",
+                                            }}
+                                          >
+                                            {targetText || "END"}
+                                          </span>
+                                        </div>
+                                      );
+                                    })}
+                                    <div
+                                      style={{ display: "flex", flexDirection: "column", alignItems: "center", flex: "1 1 200px", maxWidth: 260 }}
+                                    >
+                                      <button
+                                        type="button"
+                                        onClick={() => openStepDrawer(step, false)}
+                                        style={{
+                                          width: "100%",
+                                          textAlign: "center",
+                                          padding: "10px 12px",
+                                          borderRadius: 10,
+                                          border: "1px solid rgba(139, 92, 246, 0.35)",
+                                          borderBottom: "3px solid rgba(139, 92, 246, 0.65)",
+                                          background: "var(--cg-surface, rgba(255,255,255,0.03))",
+                                          color: "inherit",
+                                          cursor: "pointer",
+                                        }}
+                                      >
+                                        <div style={{ display: "inline-flex", alignItems: "center", gap: 6, fontWeight: 600, fontSize: 13 }}>
+                                          <GitBranch size={13} style={{ color: "#a78bfa" }} />
+                                          <span>{noneLabel}</span>
+                                        </div>
+                                        <p style={{ margin: "4px 0 0", fontSize: 11.5, color: "var(--cg-muted)", lineHeight: 1.35 }}>
+                                          When none of the conditions are met
+                                        </p>
+                                      </button>
+                                      <div className="cg-line" style={{ height: 14 }} />
+                                      {(() => {
+                                        const noneTargetText = resolveTargetLabel(displayStep.none_target);
+                                        return (
+                                          <span
+                                            style={{
+                                              fontSize: 11,
+                                              fontWeight: 600,
+                                              padding: "3px 10px",
+                                              borderRadius: 999,
+                                              background: noneTargetText ? "rgba(139, 92, 246, 0.16)" : "rgba(255,255,255,0.08)",
+                                              color: noneTargetText ? "#c4b5fd" : "var(--cg-muted)",
+                                              border: "1px solid rgba(255,255,255,0.1)",
+                                            }}
+                                          >
+                                            {noneTargetText || "END"}
+                                          </span>
+                                        );
+                                      })()}
+                                    </div>
+                                  </div>
+                                </div>
+                              );
+                            })()}
                             {insertControl(index)}
                             {draftInsertAfter === index && renderNewDraftPreview()}
                           </div>
@@ -4509,7 +4656,320 @@ export default function CRMWorkflowExperience(p: Props) {
                       );
                     })()}
 
-                    {draftStep.type === "branch" && (
+                    {draftStep.type === "branch" && isStructuredConditionStep(draftStep) && (() => {
+                      const condBranches = getConditionBranches(draftStep);
+                      const otherSteps = p.steps.filter(s => s.id !== draftStep.id);
+                      const updateBranches = (nextBranches: ConditionBranch[]) => {
+                        setDraftStep({ ...draftStep, branches: nextBranches });
+                        setDrawerError("");
+                      };
+                      const updateBranch = (branchId: string, patch: Partial<ConditionBranch>) => {
+                        updateBranches(condBranches.map(b => (b.id === branchId ? { ...b, ...patch } : b)));
+                      };
+                      const updateSegment = (branchId: string, segId: string, patch: Partial<ConditionSegment>) => {
+                        updateBranches(
+                          condBranches.map(b =>
+                            b.id !== branchId
+                              ? b
+                              : { ...b, segments: b.segments.map(seg => (seg.id === segId ? { ...seg, ...patch } : seg)) },
+                          ),
+                        );
+                      };
+                      const updateRule = (branchId: string, segId: string, ruleId: string, patch: Partial<ConditionRule>) => {
+                        updateBranches(
+                          condBranches.map(b =>
+                            b.id !== branchId
+                              ? b
+                              : {
+                                  ...b,
+                                  segments: b.segments.map(seg =>
+                                    seg.id !== segId
+                                      ? seg
+                                      : { ...seg, rules: seg.rules.map(r => (r.id === ruleId ? { ...r, ...patch } : r)) },
+                                  ),
+                                },
+                          ),
+                        );
+                      };
+                      return (
+                        <div style={{ display: "grid", gap: 14 }}>
+                          <label>
+                            SCENARIO RECIPE
+                            <select
+                              aria-label="Scenario recipe"
+                              value="build_your_own"
+                              disabled={p.readOnly || p.busy}
+                              onChange={() => {}}
+                            >
+                              <option value="build_your_own">Build your own</option>
+                            </select>
+                            <small style={{ color: "var(--cg-muted)" }}>
+                              Build custom If/Else branches. More condition metrics will appear alongside Tags in upcoming updates.
+                            </small>
+                          </label>
+
+                          <div style={{ display: "grid", gap: 10 }}>
+                            <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.06em", color: "var(--cg-muted)" }}>
+                              BRANCHES
+                            </span>
+
+                            {condBranches.map((br, brIndex) => (
+                              <div
+                                key={br.id}
+                                style={{
+                                  display: "grid",
+                                  gap: 10,
+                                  padding: 12,
+                                  borderRadius: 10,
+                                  border: "1px solid var(--cg-line, rgba(255,255,255,0.12))",
+                                  background: "rgba(255,255,255,0.02)",
+                                }}
+                              >
+                                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                                  <input
+                                    aria-label={`Branch ${brIndex + 1} name`}
+                                    value={br.name}
+                                    disabled={p.readOnly || p.busy}
+                                    placeholder="Branch"
+                                    onChange={e => updateBranch(br.id, { name: e.target.value })}
+                                    style={{ flex: 1 }}
+                                  />
+                                  {condBranches.length > 1 && (
+                                    <button
+                                      type="button"
+                                      className="cg-button"
+                                      aria-label={`Remove branch ${br.name || brIndex + 1}`}
+                                      disabled={p.readOnly || p.busy}
+                                      onClick={() => updateBranches(condBranches.filter(b => b.id !== br.id))}
+                                      style={{ padding: "6px 8px" }}
+                                    >
+                                      <Trash2 size={14} />
+                                    </button>
+                                  )}
+                                </div>
+
+                                {br.segments.map((seg, segIndex) => (
+                                  <div
+                                    key={seg.id}
+                                    style={{
+                                      display: "grid",
+                                      gap: 8,
+                                      padding: 10,
+                                      borderRadius: 8,
+                                      border: "1px solid var(--cg-line, rgba(255,255,255,0.09))",
+                                      background: "rgba(255,255,255,0.02)",
+                                    }}
+                                  >
+                                    {segIndex > 0 && (
+                                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                                        <span style={{ fontSize: 11, fontWeight: 700, color: "#a78bfa" }}>OR SEGMENT</span>
+                                        <button
+                                          type="button"
+                                          className="cg-button"
+                                          disabled={p.readOnly || p.busy}
+                                          onClick={() => updateBranch(br.id, { segments: br.segments.filter(s => s.id !== seg.id) })}
+                                          style={{ padding: "2px 6px", fontSize: 11 }}
+                                        >
+                                          Remove segment
+                                        </button>
+                                      </div>
+                                    )}
+
+                                    {seg.rules.map((rule, ruleIndex) => {
+                                      const opMeta = CONDITION_OPERATOR_META[rule.operator] || CONDITION_OPERATOR_META.includes;
+                                      return (
+                                        <div key={rule.id} style={{ display: "grid", gap: 8 }}>
+                                          {ruleIndex > 0 && (
+                                            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                                              <span style={{ fontSize: 11, fontWeight: 700, color: "var(--cg-muted)" }}>
+                                                {seg.combinator.toUpperCase()}
+                                              </span>
+                                              <button
+                                                type="button"
+                                                className="cg-button"
+                                                disabled={p.readOnly || p.busy}
+                                                onClick={() =>
+                                                  updateSegment(br.id, seg.id, {
+                                                    rules: seg.rules.filter(r => r.id !== rule.id),
+                                                  })
+                                                }
+                                                style={{ padding: "2px 6px", fontSize: 11 }}
+                                              >
+                                                <Trash2 size={12} />
+                                              </button>
+                                            </div>
+                                          )}
+
+                                          <select
+                                            aria-label="Condition metric"
+                                            value={rule.field}
+                                            disabled={p.readOnly || p.busy}
+                                            onChange={() => {}}
+                                          >
+                                            <option value="tags">Tags</option>
+                                          </select>
+
+                                          <select
+                                            aria-label="Condition operator"
+                                            value={rule.operator}
+                                            disabled={p.readOnly || p.busy}
+                                            onChange={e =>
+                                              updateRule(br.id, seg.id, rule.id, {
+                                                operator: e.target.value as ConditionRuleOperator,
+                                              })
+                                            }
+                                          >
+                                            <option value="includes">Includes</option>
+                                            <option value="does_not_include">Does not include</option>
+                                          </select>
+
+                                          <WorkflowTagPicker
+                                            label=""
+                                            values={rule.tags || []}
+                                            tags={tagOptions}
+                                            disabled={p.readOnly || p.busy}
+                                            placeholder="Select or create tags…"
+                                            onChange={nextTags => updateRule(br.id, seg.id, rule.id, { tags: nextTags })}
+                                            onCreateTag={p.onCreateTag}
+                                            onError={setDrawerError}
+                                          />
+                                          <small style={{ fontSize: 11.5, color: "var(--cg-muted)", lineHeight: 1.35 }}>
+                                            {opMeta.helperText}
+                                          </small>
+                                        </div>
+                                      );
+                                    })}
+
+                                    <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 2 }}>
+                                      <select
+                                        aria-label="Segment combinator"
+                                        value={seg.combinator}
+                                        disabled={p.readOnly || p.busy}
+                                        onChange={e =>
+                                          updateSegment(br.id, seg.id, {
+                                            combinator: e.target.value === "or" ? "or" : "and",
+                                          })
+                                        }
+                                        style={{ width: "auto", minWidth: 74 }}
+                                      >
+                                        <option value="and">AND</option>
+                                        <option value="or">OR</option>
+                                      </select>
+                                      <button
+                                        type="button"
+                                        className="cg-button"
+                                        aria-label="Add condition to segment"
+                                        disabled={p.readOnly || p.busy}
+                                        onClick={() =>
+                                          updateSegment(br.id, seg.id, {
+                                            rules: [...seg.rules, createDefaultConditionRule()],
+                                          })
+                                        }
+                                        style={{ padding: "5px 9px" }}
+                                      >
+                                        <Plus size={13} />
+                                      </button>
+                                    </div>
+                                  </div>
+                                ))}
+
+                                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+                                  <button
+                                    type="button"
+                                    className="cg-button"
+                                    disabled={p.readOnly || p.busy}
+                                    onClick={() =>
+                                      updateBranch(br.id, {
+                                        segments: [...br.segments, createDefaultConditionSegment()],
+                                      })
+                                    }
+                                    style={{ fontSize: 12 }}
+                                  >
+                                    + Add segment
+                                  </button>
+                                </div>
+
+                                <label style={{ fontSize: 11.5 }}>
+                                  WHEN TRUE, GO TO
+                                  <select
+                                    aria-label={`Branch ${br.name || brIndex + 1} next step`}
+                                    value={br.target || ""}
+                                    disabled={p.readOnly || p.busy}
+                                    onChange={e => updateBranch(br.id, { target: e.target.value })}
+                                  >
+                                    <option value="">End of branch (END)</option>
+                                    {otherSteps.map(s => (
+                                      <option key={s.id} value={s.id}>
+                                        {s.label || kinds.find(k => k.type === s.type)?.label || s.type}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </label>
+                              </div>
+                            ))}
+
+                            <div>
+                              <button
+                                type="button"
+                                className="cg-button"
+                                disabled={p.readOnly || p.busy}
+                                onClick={() =>
+                                  updateBranches([
+                                    ...condBranches,
+                                    createDefaultConditionBranch(`Branch ${condBranches.length + 1}`),
+                                  ])
+                                }
+                              >
+                                + Add branch
+                              </button>
+                            </div>
+                          </div>
+
+                          <div
+                            style={{
+                              display: "grid",
+                              gap: 8,
+                              padding: 12,
+                              borderRadius: 10,
+                              border: "1px solid var(--cg-line, rgba(255,255,255,0.12))",
+                              background: "rgba(255,255,255,0.02)",
+                            }}
+                          >
+                            <div>
+                              <strong style={{ fontSize: 13 }}>None branch</strong>
+                              <p style={{ margin: "2px 0 0", fontSize: 11.5, color: "var(--cg-muted)" }}>
+                                When no condition is met
+                              </p>
+                            </div>
+                            <input
+                              aria-label="None branch name"
+                              value={draftStep.none_label ?? "None"}
+                              disabled={p.readOnly || p.busy}
+                              placeholder="None"
+                              onChange={e => setDraftStep({ ...draftStep, none_label: e.target.value })}
+                            />
+                            <label style={{ fontSize: 11.5 }}>
+                              WHEN FALSE / NONE, GO TO
+                              <select
+                                aria-label="None branch next step"
+                                value={draftStep.none_target || ""}
+                                disabled={p.readOnly || p.busy}
+                                onChange={e => setDraftStep({ ...draftStep, none_target: e.target.value })}
+                              >
+                                <option value="">End of branch (END)</option>
+                                {otherSteps.map(s => (
+                                  <option key={s.id} value={s.id}>
+                                    {s.label || kinds.find(k => k.type === s.type)?.label || s.type}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                          </div>
+                        </div>
+                      );
+                    })()}
+
+                    {draftStep.type === "branch" && !isStructuredConditionStep(draftStep) && (
                       <>
                         <label>
                           CONDITION FIELD
@@ -4610,7 +5070,7 @@ export default function CRMWorkflowExperience(p: Props) {
                       </>
                     )}
 
-                    {["branch", "reply_or_timeout"].includes(draftStep.type) && (
+                    {((draftStep.type === "branch" && !isStructuredConditionStep(draftStep)) || draftStep.type === "reply_or_timeout") && (
                       <>
                         {drawerTargetSelect(draftStep, "yes", draftStep.type === "branch" ? "If yes" : "If contact replies")}
                         {drawerTargetSelect(draftStep, "no", draftStep.type === "branch" ? "If no" : "If time expires")}
