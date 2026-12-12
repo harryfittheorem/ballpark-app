@@ -33,9 +33,21 @@ type Row = {
   created_at: string;
 };
 
-const CATEGORIES = ["hitting", "mental", "situational", "fielding"] as const;
+const CATEGORIES = ["hitting", "mlb_player"] as const;
+const CATEGORY_LABELS: Record<string, string> = {
+  all: "All",
+  hitting: "Hitting",
+  mlb_player: "MLB Player Videos",
+  mental: "Mental (Legacy)",
+  situational: "Situational (Legacy)",
+  fielding: "Fielding (Legacy)",
+};
 const STATUSES = ["all", "published", "draft", "featured"] as const;
 type Status = (typeof STATUSES)[number];
+
+function categoryLabel(cat: string): string {
+  return CATEGORY_LABELS[cat] ?? cat;
+}
 
 function fmtDuration(sec: number | null): string {
   if (!sec || sec <= 0) return "—";
@@ -87,9 +99,9 @@ export default async function AdminTrainingVideosPage({
     <StaffPage>
       <StaffPageHeader
         back={{ href: "/admin", label: "Back to admin" }}
-        eyebrow="Train tab"
+        eyebrow="Drills catalog"
         title="Training videos"
-        description="HQ-curated catalog. Parents and coaches see published rows in the Train tab."
+        description="HQ-curated hitting drills and MLB Player Videos. Parents and athletes see published Hitting and MLB Player Videos in the Drills tab."
         actions={<LinkButton href="/admin/training-videos/new" icon={<Plus size={15} aria-hidden="true" />}>New video</LinkButton>}
       />
 
@@ -103,9 +115,9 @@ export default async function AdminTrainingVideosPage({
                 key={c}
                 href={buildHref({ category: c, status: activeStatus })}
                 aria-current={activeCategory === c ? "page" : undefined}
-                className="st-chip capitalize"
+                className="st-chip"
               >
-                {c}
+                {categoryLabel(c)}
               </Link>
             ))}
           </div>
@@ -153,7 +165,7 @@ export default async function AdminTrainingVideosPage({
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
                         <CardSectionLabel>
-                          {r.category} · {r.level}
+                          {categoryLabel(r.category)} · {r.level}
                         </CardSectionLabel>
                         {r.published_at ? (
                           <Badge tone="success" pill dot>Published</Badge>

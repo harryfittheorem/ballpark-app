@@ -17,23 +17,26 @@ import { redirect } from "next/navigation";
 import { MessageSquare, MessagesSquare, PlayCircle } from "lucide-react";
 
 import { Badge } from "@/components/ui/Badge";
+import { LinkButton } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Notice, StaffPage, StaffPageHeader } from "@/components/staff/StaffUI";
-import { readAppRole, readTenantId } from "@/lib/auth";
-import { createClient } from "@/lib/supabase/server";
+import { readAppRole, readTenantId, type AppRole } from "@/lib/auth";
+import { getRequestAuth } from "@/lib/supabase/requestAuth";
 import { createServiceClient } from "@/lib/supabase/serviceClient";
 
 type MsgRow = {
   id: string;
   sender_user_id: string;
   sender_display: string | null;
+  recipient_kid_id: string | null;
   recipient_coach_user_id: string | null;
   message_text: string | null;
   viewed_at: string | null;
   created_at: string;
   label: string | null;
   recipient_kid: { first_name: string; last_name: string | null } | null;
+  recipient_family: { primary_location_id: string | null } | null;
   video: { mux_playback_id: string | null } | null;
 };
 
@@ -81,30 +84,49 @@ export default async function AdminMessagesPage({
   const sp = await searchParams;
 
   // Auth guard (admin layout also checks but belt-and-suspenders for direct hits).
-  const supabase = await createClient();
-  const {
-    data: { session },
-  } = await supabase.auth.getSession();
-  if (!session) redirect("/login?reason=unauthenticated");
-  if (readAppRole(session) !== "admin") redirect("/logout?reason=forbidden");
+  const { client: supabase, user, session } = await getRequestAuth();
+  if (!user || !session) redirect("/login?reason=unauthenticated");
+  let role: AppRole = readAppRole(session);
+  if (role === "parent" && typeof user.app_metadata?.app_role === "string") {
+    const meta = user.app_metadata.app_role as AppRole;
+    if (meta === "admin" || meta === "owner" || meta === "super_admin") role = meta;
+  }
+  if (role !== "admin" && role !== "owner" && role !== "super_admin") {
+    redirect("/logout?reason=forbidden");
+  }
   const tenantId = readTenantId(session);
   if (!tenantId) redirect("/logout?reason=no-tenant");
+
+  // Location-scoped GMs (admin) fail closed: only families at explicitly
+  // granted staff_locations are visible (empty or error => zero threads).
+  let allowedLocationIds: Set<string> | null = null;
+  if (role === "admin") {
+    const { data: grants, error: grantsError } = await supabase
+      .from("staff_locations")
+      .select("location_id")
+      .eq("user_id", user.id);
+    const ids = grantsError
+      ? []
+      : (grants ?? []).map((g) => g.location_id).filter(Boolean);
+    allowedLocationIds = new Set(ids);
+  }
 
   const activeDir: Direction =
     sp.direction && (DIRECTIONS as readonly string[]).includes(sp.direction)
       ? (sp.direction as Direction)
       : "all";
 
-  // Service client to read all coach_messages regardless of RLS.
+  // Service client to read coach_messages for this tenant.
   const svc = createServiceClient();
 
-  // Load messages + kid name + video mux_playback_id.
+  // Load messages + kid name + family location + video mux_playback_id.
   let q = svc
     .from("coach_messages")
     .select(
-      "id, sender_user_id, sender_display, recipient_coach_user_id, " +
+      "id, sender_user_id, sender_display, recipient_kid_id, recipient_coach_user_id, " +
         "message_text, viewed_at, created_at, label, " +
         "recipient_kid:recipient_kid_id(first_name, last_name), " +
+        "recipient_family:recipient_family_id(primary_location_id), " +
         "video:video_id(mux_playback_id)",
     )
     .eq("tenant_id", tenantId)
@@ -132,15 +154,23 @@ export default async function AdminMessagesPage({
     return acc;
   }, {});
 
-  const rows = (msgData ?? []) as unknown as MsgRow[];
+  const allRows = (msgData ?? []) as unknown as MsgRow[];
+  const rows = allowedLocationIds
+    ? allRows.filter((r) => {
+        const fam = Array.isArray(r.recipient_family)
+          ? r.recipient_family[0]
+          : r.recipient_family;
+        return !!fam?.primary_location_id && allowedLocationIds!.has(fam.primary_location_id);
+      })
+    : allRows;
 
   return (
     <StaffPage>
       <StaffPageHeader
         back={{ href: "/admin", label: "Back to admin" }}
-        eyebrow="Read-only"
+        eyebrow="GM Inbox"
         title="Messages"
-        description="All coach↔family messages for this location — read-only view, newest first."
+        description="Parent and athlete messages routed to your location's General Manager. Open any conversation to view the full thread and reply."
       />
 
       {/* Direction filter */}
@@ -253,7 +283,7 @@ export default async function AdminMessagesPage({
                     ) : null}
                   </div>
 
-                  {/* Meta: time + viewed */}
+                  {/* Meta: time + viewed + open thread */}
                   <div className="st-row-aside">
                     <span>{relativeTime(row.created_at)}</span>
                     {row.viewed_at ? (
@@ -264,6 +294,11 @@ export default async function AdminMessagesPage({
                         Unread
                       </span>
                     )}
+                    {row.recipient_kid_id ? (
+                      <LinkButton href={`/admin/messages/${row.recipient_kid_id}`} variant="secondary" size="sm">
+                        Reply
+                      </LinkButton>
+                    ) : null}
                   </div>
                 </li>
               );

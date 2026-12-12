@@ -12,7 +12,7 @@ export type TrainingVideoFormDefaults = {
   id?: string;
   title?: string;
   description?: string | null;
-  category?: "hitting" | "mental" | "situational" | "fielding" | "";
+  category?: "hitting" | "mlb_player" | "mental" | "situational" | "fielding" | "";
   level?: "beginner" | "intermediate" | "advanced";
   coachName?: string | null;
   durationSec?: number | null;
@@ -74,16 +74,18 @@ export function TrainingVideoForm({
             id="category"
             name="category"
             required
-            defaultValue={defaults.category ?? ""}
+            defaultValue={
+              defaults.category === "hitting" || defaults.category === "mlb_player"
+                ? defaults.category
+                : ""
+            }
             label="Category"
           >
             <option value="" disabled>
               Choose…
             </option>
             <option value="hitting">Hitting</option>
-            <option value="mental">Mental</option>
-            <option value="situational">Situational</option>
-            <option value="fielding">Fielding</option>
+            <option value="mlb_player">MLB Player Videos</option>
           </Select>
 
           <Select
@@ -104,8 +106,8 @@ export function TrainingVideoForm({
             name="coach_name"
             type="text"
             defaultValue={defaults.coachName ?? ""}
-            placeholder="Coach Mike"
-            label="Coach name"
+            placeholder="Coach Mike or Shohei Ohtani"
+            label="Coach or player name"
             optional
           />
           <Input

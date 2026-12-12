@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
-import { getRequestAuth } from "@/lib/supabase/requestAuth";
+import { isStaffPreset } from "@/lib/auth";
+import { getRequestAuth, getRequestCoachCapabilities } from "@/lib/supabase/requestAuth";
 import { BackLink, Initials, Notice, StaffPage } from "@/components/staff/StaffUI";
 import { InboxReplyForm } from "../InboxReplyForm";
 import { ThreadMessages, type ThreadMessage } from "./ThreadMessages";
@@ -47,6 +48,8 @@ export default async function CoachInboxThreadPage({
   const { kidId } = await params;
   // Shared with the layout for this request: one verified getUser() call.
   const { client: supabase, user } = await getRequestAuth();
+  const caps = await getRequestCoachCapabilities(user!.id);
+  const isGm = isStaffPreset(caps);
 
   // Fetch kid info for the header
   const { data: kid } = await supabase
@@ -57,17 +60,20 @@ export default async function CoachInboxThreadPage({
 
   if (!kid) notFound();
 
-  // Fetch bidirectional thread — same logic as listCoachMessageThread on mobile
-  const { data, error } = await supabase
+  // Fetch bidirectional thread — location GMs see the full location thread via RLS.
+  let q = supabase
     .from("coach_messages")
     .select(
       "id, created_at, sender_user_id, sender_display, recipient_family_id, recipient_kid_id, recipient_coach_user_id, message_text, viewed_at, video:videos(id, status, mux_playback_id, duration_seconds, purpose)",
     )
     .eq("recipient_kid_id", kidId)
-    .or(
-      `sender_user_id.eq.${user!.id},recipient_coach_user_id.eq.${user!.id}`,
-    )
     .order("created_at", { ascending: true });
+
+  if (!isGm) {
+    q = q.or(`sender_user_id.eq.${user!.id},recipient_coach_user_id.eq.${user!.id}`);
+  }
+
+  const { data, error } = await q;
 
   const raw = (data ?? []) as unknown as RawMessageRow[];
 
@@ -114,6 +120,7 @@ export default async function CoachInboxThreadPage({
             initialMessages={initialMessages}
             kidId={kidId}
             coachUserId={user!.id}
+            staffMode={isGm}
           />
         )}
 

@@ -20,9 +20,12 @@
  * because the policy WITH CHECK requires it on the row itself.
  */
 
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { supabase, supabaseExt } from '@/lib/supabase';
 import type { Tables } from '@/types/database';
 import type { DatabaseExt } from '@/types/databaseExt';
+
+const sbRpc = supabase as unknown as SupabaseClient;
 
 // `supabaseExt` is the same connection / session as `supabase` but typed
 // against `DatabaseExt`, which augments the generated types with the
@@ -48,6 +51,37 @@ export const COMPOSER_LABELS: { value: ComposerLabel; label: string }[] = [
   { value: 'question', label: 'Question' },
   { value: 'other', label: 'Other' },
 ];
+
+/** Resolved General Manager recipient for the family's primary location. */
+export type FacilityGmRecipient = {
+  userId: string;
+  locationId: string;
+  locationName: string | null;
+};
+
+type LocationGmRpcRow = {
+  user_id: string;
+  location_id: string;
+  location_name: string | null;
+};
+
+/**
+ * Resolve the General Manager assigned to the signed-in parent's primary
+ * location via `get_family_location_gm()` SECURITY DEFINER RPC.
+ * Returns null if the family has no primary location or no GM is assigned yet.
+ */
+export async function getLocationGmForParent(): Promise<FacilityGmRecipient | null> {
+  const { data, error } = await sbRpc.rpc('get_family_location_gm');
+  if (error) throw error;
+  const rows = (Array.isArray(data) ? data : data ? [data] : []) as LocationGmRpcRow[];
+  const first = rows[0];
+  if (!first?.user_id) return null;
+  return {
+    userId: first.user_id,
+    locationId: first.location_id,
+    locationName: first.location_name ?? null,
+  };
+}
 
 /** Lightweight coach projection for the composer + inbox. */
 export type TenantCoach = {
@@ -234,6 +268,28 @@ export async function listMessageThread(opts: {
     .or(
       `sender_user_id.eq.${coachUserId},and(sender_user_id.eq.${selfUserId},recipient_coach_user_id.eq.${coachUserId})`,
     )
+    .order('created_at', { ascending: true });
+  if (error) throw error;
+  return ((data ?? []) as unknown as ThreadJoinRow[]).map(mapThreadRow);
+}
+
+/**
+ * Full facility conversation thread for a kid. Returns every message for
+ * `recipient_kid_id = kidId` visible to the parent via RLS (parent's own sent
+ * messages + replies from any location GM, admin, or owner). Avoids hiding
+ * replies when an owner or alternate GM replies, or when the assigned GM
+ * changes.
+ */
+export async function listFacilityMessageThread(opts: {
+  kidId: string;
+}): Promise<ThreadMessage[]> {
+  const { kidId } = opts;
+  const { data, error } = await supabaseExt
+    .from('coach_messages')
+    .select(
+      'id, created_at, sender_user_id, recipient_family_id, recipient_kid_id, recipient_coach_user_id, message_text, label, sender_display, viewed_at, video:videos(id, status, mux_playback_id, duration_seconds, purpose)',
+    )
+    .eq('recipient_kid_id', kidId)
     .order('created_at', { ascending: true });
   if (error) throw error;
   return ((data ?? []) as unknown as ThreadJoinRow[]).map(mapThreadRow);

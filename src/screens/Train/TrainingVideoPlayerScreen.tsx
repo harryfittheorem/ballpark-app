@@ -27,7 +27,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { TRAINING_CATEGORIES } from '@/api/trainingVideos';
+import { trainingCategoryLabel } from '@/api/trainingVideos';
 import { useSelectedKid } from '@/hooks/useSelectedKid';
 import { useRecordTrainingView, useTrainingVideo } from '@/hooks/useTrainingVideos';
 import type { WorkStackScreenProps } from '@/navigation/types';
@@ -43,7 +43,7 @@ function muxHlsUrl(id: string): string {
 }
 
 function categoryLabel(cat: string): string {
-  return TRAINING_CATEGORIES.find((c) => c.value === cat)?.label ?? cat;
+  return trainingCategoryLabel(cat);
 }
 
 function fmtDuration(sec: number | null): string {

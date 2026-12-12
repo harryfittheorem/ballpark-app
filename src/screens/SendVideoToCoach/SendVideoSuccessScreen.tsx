@@ -72,7 +72,7 @@ export default function SendVideoSuccessScreen() {
             paddingHorizontal: spacing['4xl'],
           }}
         >
-          Your coach gets a push notification and an inbox card. The clip
+          Infinite Hitting gets a push notification and an inbox card. The clip
           finishes processing in a minute or two. Opening your thread…
         </Text>
         <View style={{ width: '100%', gap: spacing['2xl'] }}>
