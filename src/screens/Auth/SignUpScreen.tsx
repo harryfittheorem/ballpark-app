@@ -1,4 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod';
+import { useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import {
   Alert,
@@ -20,7 +21,7 @@ import {
   type SignUpFormOutput,
   type SignUpFormValues,
 } from '@/screens/Auth/schemas';
-import { colors, fontFamilies, fontSizes, spacing } from '@/theme';
+import { colors, fontFamilies, fontSizes, radius, spacing } from '@/theme';
 import { errorMessage } from '@/utils/error';
 
 const TENANT_SLUG = process.env.EXPO_PUBLIC_TENANT_SLUG ?? '';
@@ -28,6 +29,8 @@ const TENANT_SLUG = process.env.EXPO_PUBLIC_TENANT_SLUG ?? '';
 type Props = AuthStackScreenProps<'SignUp'>;
 
 export default function SignUpScreen({ navigation }: Props) {
+  const [submitError, setSubmitError] = useState<string | null>(null);
+
   const { control, handleSubmit, formState } = useForm<
     SignUpFormValues,
     unknown,
@@ -46,6 +49,7 @@ export default function SignUpScreen({ navigation }: Props) {
   });
 
   const onSubmit = handleSubmit(async (values) => {
+    setSubmitError(null);
     try {
       const signUpData = {
         email: values.email,
@@ -90,17 +94,26 @@ export default function SignUpScreen({ navigation }: Props) {
         }
 
         // Exactly one location — auto-select and skip the picker.
-        await signUpParent({
+        const result = await signUpParent({
           ...signUpData,
           locationId: locs[0].id,
         });
+        if (!result?.session) {
+          setSubmitError(
+            `Account created for ${signUpData.email}. Please check your email to confirm your account, then sign in.`,
+          );
+        }
         // Auth state listener routes us into the app.
       } else {
         // Multi-tenant: navigate to location picker first.
         navigation.navigate('LocationPicker', { signUpData });
       }
     } catch (err) {
-      Alert.alert('Sign-up failed', errorMessage(err));
+      const msg = errorMessage(err);
+      setSubmitError(msg);
+      if (Platform.OS !== 'web') {
+        Alert.alert('Sign-up failed', msg);
+      }
     }
   });
 
@@ -200,6 +213,12 @@ export default function SignUpScreen({ navigation }: Props) {
             )}
           />
 
+          {submitError ? (
+            <View style={styles.errorBanner} accessibilityRole="alert" testID="signup-error">
+              <Text style={styles.errorBannerText}>{submitError}</Text>
+            </View>
+          ) : null}
+
           <Button
             label={TENANT_SLUG ? 'Sign up' : 'Choose your location →'}
             onPress={onSubmit}
@@ -248,5 +267,19 @@ const styles = StyleSheet.create({
   },
   linkWrap: {
     marginTop: spacing['3xl'],
+  },
+  errorBanner: {
+    borderWidth: 1,
+    borderColor: colors.danger,
+    backgroundColor: colors.darker,
+    borderRadius: radius.lg,
+    paddingVertical: spacing.xl,
+    paddingHorizontal: spacing['2xl'],
+    marginBottom: spacing['2xl'],
+  },
+  errorBannerText: {
+    color: colors.danger,
+    fontFamily: fontFamilies.interMedium,
+    fontSize: fontSizes.sm,
   },
 });
