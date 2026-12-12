@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, Bell, Check, ChevronDown, ChevronUp, Film, GitBranch, Paperclip, Plus, Search, Tag, Trash2, Upload, User, Users, X } from "lucide-react";
+import { ArrowLeft, Bell, Briefcase, Check, CheckSquare, ChevronDown, ChevronRight, ChevronUp, Clock, FileText, Film, GitBranch, LogOut, Mail, MessageSquare, Paperclip, Plus, PlusCircle, Search, Tag, Trash2, Upload, User, Users, Workflow, X, XCircle } from "lucide-react";
 import type { CRMState } from "@/lib/crm/types";
 import type { CalendarAppointment, CalendarSnapshot, LeadCalendar } from "@/lib/crm/calendar-types";
 import type { PipelineSnapshot, SalesOpportunity, SalesPipeline, SalesStage } from "@/lib/crm/pipeline-types";
@@ -370,23 +370,59 @@ function WorkflowTagPicker({
   );
 }
 
-const kinds: { type: WorkflowStep["type"]; label: string; subtitle: string }[] = [
-  { type: "wait", label: "Wait", subtitle: "Pause this workflow run for a set duration." },
-  { type: "branch", label: "Condition", subtitle: "Route contacts down yes, no, or unknown paths." },
-  { type: "reply_or_timeout", label: "Reply or timeout", subtitle: "Wait for a reply or branch when time expires." },
-  { type: "task", label: "Staff task", subtitle: "Create an internal follow-up task for staff." },
-  { type: "tag", label: "Apply tag", subtitle: "Add a specified tag to the contact." },
-  { type: "remove_tag", label: "Remove tag", subtitle: "Remove one or more tags from the contact." },
-  { type: "find_opportunity", label: "Find opportunity", subtitle: "Check if the contact has a matching opportunity (e.g. Won)." },
-  { type: "upsert_opportunity", label: "Create / Update Opportunity", subtitle: "Create or update an opportunity in a selected pipeline and stage." },
-  { type: "draft", label: "Message draft", subtitle: "Prepare a draft message for staff review." },
-  { type: "sms", label: "SMS action", subtitle: "Send an automated SMS message to the contact." },
-  { type: "email", label: "Send email", subtitle: "Send an automated email via the location's Gmail OAuth." },
-  { type: "internal_notification", label: "Internal Notification", subtitle: "Send a notification to someone other than the contact." },
-  { type: "add_to_workflow", label: "Add to Workflow", subtitle: "Adds the Contact to another workflow." },
-  { type: "remove_from_workflow", label: "Remove from Workflow", subtitle: "Removes the Contact from a specific workflow." },
-  { type: "exit", label: "Exit", subtitle: "End this workflow run for the contact." },
+type ActionCategory = "Communication" | "Contact" | "Opportunities" | "Workflow & Flow";
+
+const ACTION_CATEGORIES: ActionCategory[] = [
+  "Communication",
+  "Contact",
+  "Opportunities",
+  "Workflow & Flow",
 ];
+
+const kinds: { type: WorkflowStep["type"]; label: string; subtitle: string; category: ActionCategory }[] = [
+  { type: "wait", label: "Wait", subtitle: "Pause this workflow run for a set duration.", category: "Workflow & Flow" },
+  { type: "branch", label: "Condition", subtitle: "Route contacts down yes, no, or unknown paths.", category: "Workflow & Flow" },
+  { type: "reply_or_timeout", label: "Reply or timeout", subtitle: "Wait for a reply or branch when time expires.", category: "Workflow & Flow" },
+  { type: "task", label: "Staff task", subtitle: "Create an internal follow-up task for staff.", category: "Contact" },
+  { type: "tag", label: "Apply tag", subtitle: "Add a specified tag to the contact.", category: "Contact" },
+  { type: "remove_tag", label: "Remove tag", subtitle: "Remove one or more tags from the contact.", category: "Contact" },
+  { type: "find_opportunity", label: "Find opportunity", subtitle: "Check if the contact has a matching opportunity (e.g. Won).", category: "Opportunities" },
+  { type: "upsert_opportunity", label: "Create / Update Opportunity", subtitle: "Create or update an opportunity in a selected pipeline and stage.", category: "Opportunities" },
+  { type: "draft", label: "Message draft", subtitle: "Prepare a draft message for staff review.", category: "Communication" },
+  { type: "sms", label: "SMS action", subtitle: "Send an automated SMS message to the contact.", category: "Communication" },
+  { type: "email", label: "Send email", subtitle: "Send an automated email via the location's Gmail OAuth.", category: "Communication" },
+  { type: "internal_notification", label: "Internal Notification", subtitle: "Send a notification to someone other than the contact.", category: "Communication" },
+  { type: "add_to_workflow", label: "Add to Workflow", subtitle: "Adds the Contact to another workflow.", category: "Workflow & Flow" },
+  { type: "remove_from_workflow", label: "Remove from Workflow", subtitle: "Removes the Contact from a specific workflow.", category: "Workflow & Flow" },
+  { type: "exit", label: "Exit", subtitle: "End this workflow run for the contact.", category: "Workflow & Flow" },
+];
+
+function renderActionIcon(type: WorkflowStep["type"]) {
+  switch (type) {
+    case "sms": return <MessageSquare size={15} />;
+    case "email": return <Mail size={15} />;
+    case "draft": return <FileText size={15} />;
+    case "internal_notification": return <Bell size={15} />;
+    case "tag": return <Tag size={15} />;
+    case "remove_tag": return <Tag size={15} />;
+    case "task": return <CheckSquare size={15} />;
+    case "find_opportunity": return <Search size={15} />;
+    case "upsert_opportunity": return <Briefcase size={15} />;
+    case "branch": return <GitBranch size={15} />;
+    case "wait": return <Clock size={15} />;
+    case "reply_or_timeout": return <Clock size={15} />;
+    case "add_to_workflow": return <PlusCircle size={15} />;
+    case "remove_from_workflow": return <XCircle size={15} />;
+    case "exit": return <LogOut size={15} />;
+    default: return <Workflow size={15} />;
+  }
+}
+
+type ActionPickerTarget =
+  | { kind: "main"; afterIndex: number; label: string }
+  | { kind: "branch"; pickerKey: string; ctx: BranchInsertContext; label: string };
+
+const RECENT_ACTIONS_STORAGE_KEY = "cg_wf_recent_action_types_v1";
 
 const triggers: Array<[WorkflowTrigger["type"], string]> = [
   ["lead_created", "Contact created"],
@@ -497,7 +533,20 @@ export default function CRMWorkflowExperience(p: Props) {
   const [mergePickerOpen, setMergePickerOpen] = useState(false);
 
   // Right-hand inspector drawer state (step-level save like GoHighLevel)
-  const [drawerMode, setDrawerMode] = useState<"none" | "trigger" | "step">("none");
+  const [drawerMode, setDrawerMode] = useState<"none" | "trigger" | "step" | "actions">("none");
+  const [actionPickerTarget, setActionPickerTarget] = useState<ActionPickerTarget | null>(null);
+  const [actionSearch, setActionSearch] = useState("");
+  const [recentActionTypes, setRecentActionTypes] = useState<WorkflowStep["type"][]>(() => {
+    if (typeof window === "undefined") return [];
+    try {
+      const raw = window.localStorage.getItem(RECENT_ACTIONS_STORAGE_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed.filter((t): t is WorkflowStep["type"] => typeof t === "string").slice(0, 5) : [];
+    } catch {
+      return [];
+    }
+  });
   const [draftStep, setDraftStep] = useState<WorkflowStep | null>(null);
   const [draftStepIsNew, setDraftStepIsNew] = useState(false);
   const [draftInsertAfter, setDraftInsertAfter] = useState<number>(-1);
@@ -541,26 +590,19 @@ export default function CRMWorkflowExperience(p: Props) {
   }, [pendingScrollNodeId, p.steps.length, drawerMode, draftStep?.id, insert]);
 
   useEffect(() => {
-    if (insert === null && branchPickerKey === null) return;
-    const onPointerDown = (event: MouseEvent) => {
-      const target = event.target as HTMLElement | null;
-      if (target?.closest(".cg-plus-anchor")) return;
-      setInsert(null);
-      setBranchPickerKey(null);
-    };
+    if (drawerMode !== "actions") return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
-        setInsert(null);
-        setBranchPickerKey(null);
+        setDrawerMode("none");
+        setActionPickerTarget(null);
+        setActionSearch("");
       }
     };
-    document.addEventListener("mousedown", onPointerDown);
     document.addEventListener("keydown", onKeyDown);
     return () => {
-      document.removeEventListener("mousedown", onPointerDown);
       document.removeEventListener("keydown", onKeyDown);
     };
-  }, [insert, branchPickerKey]);
+  }, [drawerMode]);
 
   // Send email drawer UI state
   const [emailFieldErrors, setEmailFieldErrors] = useState<EmailStepFieldErrors>({});
@@ -904,8 +946,31 @@ export default function CRMWorkflowExperience(p: Props) {
     setTestEmailResult(null);
   };
 
+  const openActionPicker = (target: ActionPickerTarget) => {
+    const isSame =
+      drawerMode === "actions" &&
+      actionPickerTarget &&
+      ((target.kind === "main" && actionPickerTarget.kind === "main" && target.afterIndex === actionPickerTarget.afterIndex) ||
+        (target.kind === "branch" && actionPickerTarget.kind === "branch" && target.pickerKey === actionPickerTarget.pickerKey));
+    if (isSame) {
+      closeDrawer();
+      return;
+    }
+    setInsert(null);
+    setBranchPickerKey(null);
+    setDraftStep(null);
+    setDraftStepIsNew(false);
+    setTriggerDraft(null);
+    setDrawerError("");
+    setActionPickerTarget(target);
+    setActionSearch("");
+    setDrawerMode("actions");
+  };
+
   const closeDrawer = () => {
     setDrawerMode("none");
+    setActionPickerTarget(null);
+    setActionSearch("");
     setDraftStep(null);
     setDraftStepIsNew(false);
     setDrawerError("");
@@ -1369,6 +1434,15 @@ export default function CRMWorkflowExperience(p: Props) {
     };
     setInsert(null);
     setBranchPickerKey(null);
+    setActionPickerTarget(null);
+    setActionSearch("");
+    setRecentActionTypes(prev => {
+      const next = [type, ...prev.filter(t => t !== type)].slice(0, 5);
+      if (typeof window !== "undefined") {
+        try { window.localStorage.setItem(RECENT_ACTIONS_STORAGE_KEY, JSON.stringify(next)); } catch {}
+      }
+      return next;
+    });
     setBranchInsert(branchCtx ?? null);
     openStepDrawer(step, true, after);
     scrollNodeIntoCanvas(step.id);
@@ -1767,44 +1841,25 @@ export default function CRMWorkflowExperience(p: Props) {
   };
 
   const insertControl = (index: number) => {
-    const openAbove = p.steps.length >= 2 && index >= p.steps.length - 1;
+    const isActive =
+      drawerMode === "actions" &&
+      actionPickerTarget?.kind === "main" &&
+      actionPickerTarget.afterIndex === index;
+    const slotLabel = index < 0 ? "Insert as first action" : `Insert after Step ${index + 1}`;
     return (
       <div className="cg-node-wrap" data-wf-node={`insert-${index}`}>
         <div className="cg-line" />
         <div className="cg-plus-anchor">
           <button
             type="button"
-            className="cg-plus"
+            className={`cg-plus${isActive ? " active" : ""}`}
             aria-label={index < 0 ? "Add first action" : `Add action after step ${index + 1}`}
-            aria-expanded={insert === index}
+            aria-expanded={isActive}
             disabled={p.readOnly || p.busy}
-            onClick={() => {
-              const next = insert === index ? null : index;
-              setInsert(next);
-              if (next !== null) scrollNodeIntoCanvas(`insert-${index}`);
-            }}
+            onClick={() => openActionPicker({ kind: "main", afterIndex: index, label: slotLabel })}
           >
             +
           </button>
-          {insert === index && (
-            <div
-              className={`cg-action-popover${openAbove ? " above" : ""}`}
-              role="menu"
-              aria-label="Choose action type"
-            >
-              {kinds.map(kind => (
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="cg-button"
-                  key={kind.type}
-                  onClick={() => startAddStep(kind.type, index)}
-                >
-                  {kind.label}
-                </button>
-              ))}
-            </div>
-          )}
         </div>
         <div className="cg-line" />
       </div>
@@ -1966,7 +2021,7 @@ export default function CRMWorkflowExperience(p: Props) {
                   role="switch"
                   aria-checked={isPublishedActive}
                   aria-label={isPublishedActive ? "Workflow is published; click to switch to draft" : "Workflow is draft; click to publish"}
-                  className={`cg-wf-publish-toggle${p.busy || p.readOnly || !p.onPublish || (!isPublishedActive && !valid && drawerMode === "none") ? " disabled" : ""}`}
+                  className={`cg-wf-publish-toggle${p.busy || p.readOnly || !p.onPublish || (!isPublishedActive && !valid && drawerMode !== "trigger" && drawerMode !== "step") ? " disabled" : ""}`}
                   disabled={p.busy || p.readOnly || !p.onPublish}
                   title={isPublishedActive ? "Switch to Draft (pauses workflow)" : saveBlocker || "Publish workflow"}
                   onClick={() => void handlePublishToggle()}
@@ -1978,12 +2033,12 @@ export default function CRMWorkflowExperience(p: Props) {
                 <button
                   type="button"
                   className="cg-button primary cg-wf-save-btn"
-                  disabled={p.busy || p.readOnly || (!dirty && drawerMode === "none") || (!valid && drawerMode === "none")}
+                  disabled={p.busy || p.readOnly || (!dirty && drawerMode !== "trigger" && drawerMode !== "step") || (!valid && drawerMode !== "trigger" && drawerMode !== "step")}
                   title={saveBlocker || (dirty ? "Save all workflow changes" : "All changes saved")}
                   onClick={() => void handleWorkflowSave()}
                 >
                   {p.busy ? "Saving…" : "Save"}
-                  {(dirty || drawerMode !== "none") && <span className="cg-unsaved-dot" aria-label="Unsaved changes" />}
+                  {(dirty || drawerMode === "trigger" || drawerMode === "step") && <span className="cg-unsaved-dot" aria-label="Unsaved changes" />}
                 </button>
               </div>
             </div>
@@ -2135,42 +2190,30 @@ export default function CRMWorkflowExperience(p: Props) {
                     pickerKey: string,
                     ctx: BranchInsertContext,
                     ariaLabel: string,
-                  ) => (
-                    <div className="cg-node-wrap" style={{ width: "100%" }} data-wf-node={`branch-insert-${pickerKey}`}>
-                      <div className="cg-line" style={{ height: 14 }} />
-                      <div className="cg-plus-anchor">
-                        <button
-                          type="button"
-                          className="cg-plus"
-                          aria-label={ariaLabel}
-                          aria-expanded={branchPickerKey === pickerKey}
-                          disabled={p.readOnly || p.busy}
-                          onClick={() => {
-                            setInsert(null);
-                            setBranchPickerKey(branchPickerKey === pickerKey ? null : pickerKey);
-                          }}
-                        >
-                          +
-                        </button>
-                        {branchPickerKey === pickerKey && (
-                          <div className="cg-action-popover" role="menu" aria-label="Choose action type">
-                            {kinds.map(kind => (
-                              <button
-                                type="button"
-                                role="menuitem"
-                                className="cg-button"
-                                key={kind.type}
-                                onClick={() => startAddStep(kind.type, p.steps.length - 1, ctx)}
-                              >
-                                {kind.label}
-                              </button>
-                            ))}
-                          </div>
-                        )}
+                  ) => {
+                    const isActive =
+                      drawerMode === "actions" &&
+                      actionPickerTarget?.kind === "branch" &&
+                      actionPickerTarget.pickerKey === pickerKey;
+                    return (
+                      <div className="cg-node-wrap" style={{ width: "100%" }} data-wf-node={`branch-insert-${pickerKey}`}>
+                        <div className="cg-line" style={{ height: 14 }} />
+                        <div className="cg-plus-anchor">
+                          <button
+                            type="button"
+                            className={`cg-plus${isActive ? " active" : ""}`}
+                            aria-label={ariaLabel}
+                            aria-expanded={isActive}
+                            disabled={p.readOnly || p.busy}
+                            onClick={() => openActionPicker({ kind: "branch", pickerKey, ctx, label: ariaLabel })}
+                          >
+                            +
+                          </button>
+                        </div>
+                        <div className="cg-line" style={{ height: 14 }} />
                       </div>
-                      <div className="cg-line" style={{ height: 14 }} />
-                    </div>
-                  );
+                    );
+                  };
 
                   const renderBranchChain = (
                     condStepId: string,
@@ -2373,6 +2416,121 @@ export default function CRMWorkflowExperience(p: Props) {
                   <p className="cg-empty">Click + above to add your first action, then click Save action.</p>
                 )}
               </div>
+
+              {/* Right-Hand Action Picker Drawer (GoHighLevel-style searchable & categorized catalog) */}
+              {drawerMode === "actions" && actionPickerTarget && (() => {
+                const q = actionSearch.trim().toLowerCase();
+                const matchesQuery = (k: (typeof kinds)[number]) =>
+                  !q ||
+                  k.label.toLowerCase().includes(q) ||
+                  k.subtitle.toLowerCase().includes(q) ||
+                  k.category.toLowerCase().includes(q);
+                const pickAction = (type: WorkflowStep["type"]) => {
+                  if (actionPickerTarget.kind === "main") {
+                    startAddStep(type, actionPickerTarget.afterIndex);
+                  } else {
+                    startAddStep(type, p.steps.length - 1, actionPickerTarget.ctx);
+                  }
+                };
+                const recentItems = !q
+                  ? recentActionTypes
+                      .map(t => kinds.find(k => k.type === t))
+                      .filter((k): k is (typeof kinds)[number] => Boolean(k))
+                  : [];
+                const filteredGroups = ACTION_CATEGORIES
+                  .map(category => ({
+                    category,
+                    items: kinds.filter(k => k.category === category && matchesQuery(k)),
+                  }))
+                  .filter(g => g.items.length > 0);
+                return (
+                  <aside className="cg-wf-drawer cg-wf-actions-drawer" aria-label="Choose workflow action">
+                    <div className="cg-wf-drawer-head">
+                      <div>
+                        <h3>Actions</h3>
+                        <p>{actionPickerTarget.label}</p>
+                      </div>
+                      <button type="button" className="cg-button" aria-label="Close actions panel" onClick={closeDrawer}>
+                        <X size={15} />
+                      </button>
+                    </div>
+                    <div className="cg-action-search-wrap">
+                      <label className="cg-action-search">
+                        <Search size={14} aria-hidden="true" />
+                        <input
+                          type="search"
+                          value={actionSearch}
+                          onChange={e => setActionSearch(e.target.value)}
+                          placeholder="Search actions…"
+                          aria-label="Search workflow actions"
+                          autoFocus
+                        />
+                        {actionSearch && (
+                          <button
+                            type="button"
+                            className="cg-action-search-clear"
+                            aria-label="Clear search"
+                            onClick={() => setActionSearch("")}
+                          >
+                            <X size={13} />
+                          </button>
+                        )}
+                      </label>
+                    </div>
+                    <div className="cg-wf-drawer-body cg-action-catalog-body">
+                      {recentItems.length > 0 && (
+                        <div className="cg-action-group">
+                          <div className="cg-action-group-title">Recent actions</div>
+                          <div className="cg-action-list">
+                            {recentItems.map(kind => (
+                              <button
+                                type="button"
+                                key={`recent-${kind.type}`}
+                                className="cg-action-row"
+                                onClick={() => pickAction(kind.type)}
+                              >
+                                <span className="cg-action-row-icon">{renderActionIcon(kind.type)}</span>
+                                <span className="cg-action-row-text">
+                                  <span className="cg-action-row-label">{kind.label}</span>
+                                  <span className="cg-action-row-sub">{kind.subtitle}</span>
+                                </span>
+                                <ChevronRight size={14} className="cg-action-row-chev" />
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                      {filteredGroups.map(group => (
+                        <div key={group.category} className="cg-action-group">
+                          <div className="cg-action-group-title">{group.category}</div>
+                          <div className="cg-action-list">
+                            {group.items.map(kind => (
+                              <button
+                                type="button"
+                                key={kind.type}
+                                className="cg-action-row"
+                                onClick={() => pickAction(kind.type)}
+                              >
+                                <span className="cg-action-row-icon">{renderActionIcon(kind.type)}</span>
+                                <span className="cg-action-row-text">
+                                  <span className="cg-action-row-label">{kind.label}</span>
+                                  <span className="cg-action-row-sub">{kind.subtitle}</span>
+                                </span>
+                                <ChevronRight size={14} className="cg-action-row-chev" />
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      ))}
+                      {filteredGroups.length === 0 && (
+                        <p className="cg-empty" style={{ margin: "12px 0" }}>
+                          No actions match &ldquo;{actionSearch}&rdquo;.
+                        </p>
+                      )}
+                    </div>
+                  </aside>
+                );
+              })()}
 
               {/* Right-Hand Step / Trigger Inspector Drawer (GoHighLevel-style Save action) */}
               {drawerMode === "trigger" && triggerDraft && (
