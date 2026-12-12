@@ -560,6 +560,8 @@ export default function CRMWorkflowExperience(p: Props) {
   const [testSmsResult, setTestSmsResult] = useState<{ ok: boolean; message: string } | null>(null);
   const smsFileInputRef = useRef<HTMLInputElement | null>(null);
   const canvasRef = useRef<HTMLDivElement | null>(null);
+  const editorSectionRef = useRef<HTMLElement | null>(null);
+  const [editorViewportHeight, setEditorViewportHeight] = useState<number | null>(null);
   const [pendingScrollNodeId, setPendingScrollNodeId] = useState<string | null>(null);
   const scrollNodeIntoCanvas = (nodeId: string) => {
     setPendingScrollNodeId(nodeId);
@@ -1893,15 +1895,44 @@ export default function CRMWorkflowExperience(p: Props) {
     .filter(k => Boolean(p.value(`filter_${k}`, workflow?.filters?.[k] || "").trim())).length;
 
   useEffect(() => {
-    if (!editing || tab !== "Builder" || typeof document === "undefined") return;
+    if (!editing || tab !== "Builder" || typeof document === "undefined") {
+      setEditorViewportHeight(null);
+      return;
+    }
     const portalMain = document.getElementById("portal-main");
     if (portalMain) portalMain.scrollTop = 0;
     window.scrollTo({ top: 0 });
-  }, [editing, tab, workflow?.id]);
+
+    const measure = () => {
+      if (window.innerWidth <= 960) {
+        setEditorViewportHeight(null);
+        return;
+      }
+      const el = editorSectionRef.current;
+      if (!el) return;
+      const top = el.getBoundingClientRect().top;
+      const available = Math.floor(window.innerHeight - top - 12);
+      setEditorViewportHeight(Math.max(300, available));
+    };
+
+    const raf = window.requestAnimationFrame(measure);
+    window.addEventListener("resize", measure);
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;
+    if (ro && portalMain) ro.observe(portalMain);
+    if (ro && document.body) ro.observe(document.body);
+
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.removeEventListener("resize", measure);
+      ro?.disconnect();
+    };
+  }, [editing, tab, workflow?.id, p.feedback, saveNotice, saveBlocker]);
 
   return (
     <section
+      ref={editorSectionRef}
       className={`crm-ghl-live${editing && tab === "Builder" ? " cg-wf-editor-locked" : ""}`}
+      style={editing && tab === "Builder" && editorViewportHeight ? { height: `${editorViewportHeight}px` } : undefined}
       aria-label="Workflow workspace"
     >
       {!editing ? (
