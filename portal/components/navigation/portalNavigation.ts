@@ -66,6 +66,7 @@ export function portalDestinations(role: 'owner' | 'admin', options?: Destinatio
     ] : []),
     crm('Reports', 'Lead Conversion', 'reports'),
     page('Reports', 'Marketing', '/marketing'),
+    page('Operations', 'Daily Checklist', '/checklist'),
     ...(!hub ? [page('Operations', 'Session Schedule', '/schedule')] : []),
     ...(!hub ? [{ section: 'Operations' as const, label: 'Check-In', href: '/admin/check-in' }] : []),
     ...(role === 'owner' ? [page('Operations', 'Coaches', '/coaches')] : []),

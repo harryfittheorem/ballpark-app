@@ -15,6 +15,7 @@ import { ActionScopeError, proposeAction, type ActionProposal } from './actions'
 
 import { day, frontDesk, id, obj, roles, str, ToolInputError, type AssistantTool } from './toolKit';
 import { ACTION_TOOLS } from './actionTools';
+import { CHECKLIST_TOOLS } from './checklistTools';
 import { CALL_TOOLS, callScopedTool, type CallAssistantContext, type CallAssistantTool } from './callTools';
 
 /** Owner pages read with the service client, always filtered to the verified tenant. */
@@ -368,6 +369,7 @@ export const ASSISTANT_TOOLS: AssistantTool[] = [
     },
   },
   ...ACTION_TOOLS,
+  ...CHECKLIST_TOOLS,
 ];
 
 export function toolsFor(ctx: AssistantContext): AssistantTool[];

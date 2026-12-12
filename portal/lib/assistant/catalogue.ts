@@ -8,6 +8,7 @@ export interface Feature { label: string; href: string; section: string; about?:
 const ABOUT: Record<string, string> = {
   Dashboard: 'Location overview: monthly recurring revenue, active members, failed payments, at-risk members, today’s sessions and collections.',
   Today: 'Today at a glance: today’s and upcoming bookings, check-ins, re-evaluations due before the next charge, membership anniversaries.',
+  'Daily Checklist': 'Today’s must-do and nice-to-have GM checklist, generated from location rules. Owners and managers can edit those rules.',
   'Network Overview': 'Franchisor view comparing the owner’s locations.',
   Overview: 'Leads CRM overview of new leads, conversations and pipeline.',
   Conversations: 'Leads inbox for SMS/email conversations with prospects.',

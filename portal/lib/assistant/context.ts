@@ -76,3 +76,18 @@ export async function assistantContextFromBearer(token: string): Promise<Assista
   const session = { access_token: token } as Parameters<typeof readAppRole>[0];
   return finish(client, user, readAppRole(session), readTenantId(session));
 }
+
+/** Location owners and managers (admin) may edit that location's checklist rules. */
+export function canEditLocationChecklist(ctx: AssistantContext): boolean {
+  return ctx.role === 'owner' || ctx.role === 'admin';
+}
+
+/** Front desk (owner, admin, or a coach with the staff preset) may check items off. */
+export function canCheckChecklistItem(ctx: AssistantContext): boolean {
+  return ctx.role === 'owner' || ctx.role === 'admin' || (ctx.role === 'coach' && ctx.isStaff);
+}
+
+/** HQ manages network default rules, including the locked flag. */
+export function canManageHqChecklist(ctx: AssistantContext): boolean {
+  return ctx.role === 'hq';
+}
