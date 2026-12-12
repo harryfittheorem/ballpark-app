@@ -1,10 +1,10 @@
--- Rolls back supabase/migrations/20261217000000_gm_checklist.sql.
+-- Rolls back supabase/migrations/20261222000000_gm_checklist.sql.
 -- Drops checklist tables, the location-tenant trigger, the hourly cron job,
 -- and the family-confirmation columns on bookings.
 -- Does not touch other tables or release locks.
 -- Apply only with the same approval as the forward migration. Not run by the agent.
 --
---   psql -v ON_ERROR_STOP=1 -f supabase/rollbacks/20261217_gm_checklist.sql
+--   psql -v ON_ERROR_STOP=1 -f supabase/rollbacks/20261222_gm_checklist.sql
 \set ON_ERROR_STOP on
 BEGIN;
 

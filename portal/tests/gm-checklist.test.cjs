@@ -200,8 +200,8 @@ test('regeneration keeps checked items and drops stale open ones', () => {
 });
 
 test('migration, rollback, assistant routes, and edge function stay in step', () => {
-  const migration = fs.readFileSync(path.join(repo, 'supabase/migrations/20261217000000_gm_checklist.sql'), 'utf8');
-  const rollback = fs.readFileSync(path.join(repo, 'supabase/rollbacks/20261217_gm_checklist.sql'), 'utf8');
+  const migration = fs.readFileSync(path.join(repo, 'supabase/migrations/20261222000000_gm_checklist.sql'), 'utf8');
+  const rollback = fs.readFileSync(path.join(repo, 'supabase/rollbacks/20261222_gm_checklist.sql'), 'utf8');
   for (const table of ['gm_checklist_rules', 'gm_checklist_runs', 'gm_checklist_items', 'gm_checklist_rule_audit']) {
     assert.match(migration, new RegExp(`CREATE TABLE IF NOT EXISTS public\\.${table}`));
     assert.match(rollback, new RegExp(`DROP TABLE IF EXISTS public\\.${table}`));
