@@ -1940,9 +1940,13 @@ export default function CRMWorkflowExperience(p: Props) {
                         value={triggerDraft.type}
                         onChange={e => setTriggerDraft({ ...triggerDraft, type: e.target.value as WorkflowTrigger["type"] })}
                       >
-                        {triggers.map(([val, label]) => (
-                          <option key={val} value={val}>{label}</option>
-                        ))}
+                        {triggers
+                          .filter(([val]) => val !== "booking" || triggerDraft.type === "booking")
+                          .map(([val, label]) => (
+                            <option key={val} value={val}>
+                              {val === "booking" ? `${label} (legacy)` : label}
+                            </option>
+                          ))}
                       </select>
                     </label>
                     {triggerDraft.type === "appointment_status" ? (() => {
