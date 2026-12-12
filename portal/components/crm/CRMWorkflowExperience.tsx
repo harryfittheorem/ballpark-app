@@ -1,11 +1,20 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, Check, ChevronDown, ChevronUp, Film, GitBranch, Paperclip, Plus, Search, Tag, Trash2, Upload, User, Users, X } from "lucide-react";
+import { ArrowLeft, Bell, Check, ChevronDown, ChevronUp, Film, GitBranch, Paperclip, Plus, Search, Tag, Trash2, Upload, User, Users, X } from "lucide-react";
 import type { CRMState } from "@/lib/crm/types";
 import type { CalendarAppointment, CalendarSnapshot, LeadCalendar } from "@/lib/crm/calendar-types";
 import type { PipelineSnapshot, SalesOpportunity, SalesPipeline, SalesStage } from "@/lib/crm/pipeline-types";
-import type { AppointmentEnrollTarget, AppointmentStatusFilterRow, AppointmentStatusValue, ConditionBranch, ConditionRule, ConditionRuleOperator, ConditionSegment, ContactCreatedFilterRow, FacebookLeadFormFilterRow, StageChangedFilterRow, SuiteSnapshot, SuiteWorkflow, WorkflowSmsAttachment, WorkflowStep, WorkflowTimeWindow, WorkflowTrigger } from "@/lib/crm/suite-types";
+import type { AppointmentEnrollTarget, AppointmentStatusFilterRow, AppointmentStatusValue, ConditionBranch, ConditionRule, ConditionRuleOperator, ConditionSegment, ContactCreatedFilterRow, FacebookLeadFormFilterRow, InternalNotificationChannel, InternalNotificationRedirect, InternalNotificationUserType, StageChangedFilterRow, SuiteSnapshot, SuiteWorkflow, WorkflowSmsAttachment, WorkflowStep, WorkflowTimeWindow, WorkflowTrigger } from "@/lib/crm/suite-types";
+import {
+  formatInternalNotificationSummary,
+  getDefaultUserTypeForChannel,
+  getUserTypeOptionsForChannel,
+  INTERNAL_NOTIFICATION_CHANNELS,
+  INTERNAL_NOTIFICATION_REDIRECTS,
+  normalizeCustomPhone,
+  validateInternalNotificationStep,
+} from "@/lib/crm/workflow-internal-notification";
 import {
   collectBranchChain,
   CONDITION_OPERATOR_META,
@@ -368,6 +377,7 @@ const kinds: { type: WorkflowStep["type"]; label: string; subtitle: string }[] =
   { type: "draft", label: "Message draft", subtitle: "Prepare a draft message for staff review." },
   { type: "sms", label: "SMS action", subtitle: "Send an automated SMS message to the contact." },
   { type: "email", label: "Send email", subtitle: "Send an automated email via the location's Gmail OAuth." },
+  { type: "internal_notification", label: "Internal Notification", subtitle: "Send a notification to someone other than the contact." },
   { type: "exit", label: "Exit", subtitle: "End this workflow run for the contact." },
 ];
 
@@ -806,6 +816,10 @@ export default function CRMWorkflowExperience(p: Props) {
     if (step.type === "find_opportunity") {
       const opErr = validateFindOpportunityStep(step, pipelineStages);
       if (opErr) return opErr;
+    }
+    if (step.type === "internal_notification") {
+      const notifErr = validateInternalNotificationStep(step);
+      if (notifErr) return notifErr;
     }
     if (!validTargets(step, list)) {
       return "Choose valid branch targets before saving this action.";
@@ -1308,6 +1322,26 @@ export default function CRMWorkflowExperience(p: Props) {
             interaction_tags: { enabled: false, on_open: [], on_click: [] },
           }
         : {}),
+      ...(type === "internal_notification"
+        ? {
+            notification_channel: "sms" as InternalNotificationChannel,
+            notify_user_type: "custom_number" as InternalNotificationUserType,
+            notify_custom_number: "",
+            notify_custom_email: "",
+            notify_user_id: "",
+            notify_contact_followers: false,
+            notify_opportunity_followers: false,
+            notification_title: "",
+            notification_redirect: "contact" as InternalNotificationRedirect,
+            from_name: "",
+            from_email: "",
+            cc: "",
+            bcc: "",
+            subject: "",
+            text: "",
+            attachments: [],
+          }
+        : {}),
       ...(["draft", "sms", "task", "reply_or_timeout"].includes(type) ? { text: "" } : {}),
     };
     setInsert(null);
@@ -1318,7 +1352,7 @@ export default function CRMWorkflowExperience(p: Props) {
   };
 
   const handleSendTestEmail = async () => {
-    if (!draftStep || draftStep.type !== "email" || testEmailSending) return;
+    if (!draftStep || (draftStep.type !== "email" && !(draftStep.type === "internal_notification" && draftStep.notification_channel === "email")) || testEmailSending) return;
     const parsedTo = parseEmailList(testEmailsInput);
     if (parsedTo.invalid.length > 0) {
       setTestEmailResult({ ok: false, message: `Invalid test email address: ${parsedTo.invalid.join(", ")}` });
@@ -1438,6 +1472,14 @@ export default function CRMWorkflowExperience(p: Props) {
       setEmailOpenPendingTag("");
       setEmailClickPendingTag("");
       setDraftStep(nextDraft);
+    } else if (nextDraft.type === "internal_notification") {
+      if (nextDraft.notification_channel === "sms" && nextDraft.notify_user_type === "custom_number") {
+        const normalized = normalizeCustomPhone(String(nextDraft.notify_custom_number || ""));
+        if (normalized) {
+          nextDraft = { ...nextDraft, notify_custom_number: normalized };
+          setDraftStep(nextDraft);
+        }
+      }
     } else if (isTagStep) {
       const pendingTags = stepPendingTag
         .split(",")
@@ -1690,6 +1732,9 @@ export default function CRMWorkflowExperience(p: Props) {
     }
     if (step.type === "reply_or_timeout") {
       return `${formatWaitSummary(step.minutes)} for reply`;
+    }
+    if (step.type === "internal_notification") {
+      return formatInternalNotificationSummary(step);
     }
     if (step.type === "exit") return "End this workflow run";
     return "";
@@ -5222,6 +5267,509 @@ export default function CRMWorkflowExperience(p: Props) {
                         </small>
                       </>
                     )}
+
+                    {draftStep.type === "internal_notification" && (() => {
+                      const channel: InternalNotificationChannel = draftStep.notification_channel || "sms";
+                      const userTypeOptions = getUserTypeOptionsForChannel(channel);
+                      const userType: InternalNotificationUserType =
+                        draftStep.notify_user_type && userTypeOptions.some(o => o.value === draftStep.notify_user_type)
+                          ? draftStep.notify_user_type
+                          : getDefaultUserTypeForChannel(channel);
+                      const messageText = draftStep.text || "";
+                      const wordCount = messageText.trim() ? messageText.trim().split(/\s+/).length : 0;
+                      const staffOwners = Array.from(
+                        new Set(p.state.threads.map(t => (t.owner || "").trim()).filter(Boolean)),
+                      );
+                      const insertNotifToken = (token: string) => {
+                        setDraftStep({ ...draftStep, text: `${messageText}${messageText && !messageText.endsWith(" ") ? " " : ""}${token}` });
+                      };
+                      const followersBlock = (
+                        <div
+                          style={{
+                            display: "grid",
+                            gap: 8,
+                            padding: 10,
+                            borderRadius: 8,
+                            border: "1px solid var(--cg-line, rgba(255,255,255,0.12))",
+                            background: "rgba(255,255,255,0.02)",
+                          }}
+                        >
+                          <strong style={{ fontSize: 12 }}>Notify followers</strong>
+                          <label className="cg-wf-toggle-row" style={{ margin: 0, alignItems: "center" }}>
+                            <input
+                              type="checkbox"
+                              aria-label="Notify contact followers"
+                              checked={Boolean(draftStep.notify_contact_followers)}
+                              disabled={p.readOnly || p.busy}
+                              style={{ width: "auto" }}
+                              onChange={e => setDraftStep({ ...draftStep, notify_contact_followers: e.target.checked })}
+                            />
+                            <span style={{ fontSize: 12.5 }}>Contact followers</span>
+                          </label>
+                          <label className="cg-wf-toggle-row" style={{ margin: 0, alignItems: "center" }}>
+                            <input
+                              type="checkbox"
+                              aria-label="Notify opportunity followers"
+                              checked={Boolean(draftStep.notify_opportunity_followers)}
+                              disabled={p.readOnly || p.busy}
+                              style={{ width: "auto" }}
+                              onChange={e => setDraftStep({ ...draftStep, notify_opportunity_followers: e.target.checked })}
+                            />
+                            <span style={{ fontSize: 12.5 }}>Opportunity followers</span>
+                          </label>
+                        </div>
+                      );
+                      const userTypeBlock = (
+                        <>
+                          <label>
+                            TO USER TYPE
+                            <select
+                              aria-label="Notification recipient type"
+                              value={userType}
+                              disabled={p.readOnly || p.busy}
+                              onChange={e => {
+                                setDraftStep({
+                                  ...draftStep,
+                                  notify_user_type: e.target.value as InternalNotificationUserType,
+                                });
+                                setDrawerError("");
+                              }}
+                            >
+                              {userTypeOptions.map(opt => (
+                                <option key={opt.value} value={opt.value}>{opt.label}</option>
+                              ))}
+                            </select>
+                          </label>
+
+                          {userType === "particular_user" && (
+                            <label>
+                              PARTICULAR USER
+                              <input
+                                aria-label="Particular staff user"
+                                list="cg-notif-staff-list"
+                                placeholder="Enter staff name or user ID…"
+                                value={draftStep.notify_user_id || ""}
+                                disabled={p.readOnly || p.busy}
+                                onChange={e => {
+                                  setDraftStep({ ...draftStep, notify_user_id: e.target.value });
+                                  setDrawerError("");
+                                }}
+                              />
+                              {staffOwners.length > 0 && (
+                                <datalist id="cg-notif-staff-list">
+                                  {staffOwners.map(o => <option key={o} value={o} />)}
+                                </datalist>
+                              )}
+                            </label>
+                          )}
+
+                          {channel === "sms" && userType === "custom_number" && (
+                            <label>
+                              TO CUSTOM NUMBER
+                              <input
+                                type="tel"
+                                aria-label="Custom SMS number"
+                                placeholder="+1 (201) 555-0123"
+                                value={draftStep.notify_custom_number || ""}
+                                disabled={p.readOnly || p.busy}
+                                onChange={e => {
+                                  setDraftStep({ ...draftStep, notify_custom_number: e.target.value });
+                                  setDrawerError("");
+                                }}
+                              />
+                              <small style={{ color: "var(--cg-muted)" }}>
+                                Enter the phone number that should receive this internal SMS notification.
+                              </small>
+                            </label>
+                          )}
+
+                          {channel === "email" && userType === "custom_email" && (
+                            <label>
+                              TO CUSTOM EMAIL
+                              <input
+                                type="text"
+                                aria-label="Custom email address"
+                                placeholder="gm@facility.com, owner@facility.com"
+                                value={draftStep.notify_custom_email || ""}
+                                disabled={p.readOnly || p.busy}
+                                onChange={e => {
+                                  setDraftStep({ ...draftStep, notify_custom_email: e.target.value });
+                                  setDrawerError("");
+                                }}
+                              />
+                              <small style={{ color: "var(--cg-muted)" }}>
+                                Separate multiple email addresses with commas.
+                              </small>
+                            </label>
+                          )}
+                        </>
+                      );
+
+                      return (
+                        <div style={{ display: "grid", gap: 12 }}>
+                          <label>
+                            TYPE OF NOTIFICATION
+                            <select
+                              aria-label="Type of notification"
+                              value={channel}
+                              disabled={p.readOnly || p.busy}
+                              onChange={e => {
+                                const nextChannel = e.target.value as InternalNotificationChannel;
+                                const nextAllowed = getUserTypeOptionsForChannel(nextChannel).map(o => o.value);
+                                const nextUserType =
+                                  draftStep.notify_user_type && nextAllowed.includes(draftStep.notify_user_type)
+                                    ? draftStep.notify_user_type
+                                    : getDefaultUserTypeForChannel(nextChannel);
+                                setDraftStep({
+                                  ...draftStep,
+                                  notification_channel: nextChannel,
+                                  notify_user_type: nextUserType,
+                                });
+                                setDrawerError("");
+                              }}
+                            >
+                              {INTERNAL_NOTIFICATION_CHANNELS.map(ch => (
+                                <option key={ch.value} value={ch.value}>{ch.label}</option>
+                              ))}
+                            </select>
+                          </label>
+
+                          {channel === "sms" && (
+                            <>
+                              {userTypeBlock}
+                              {followersBlock}
+                              <label>
+                                MESSAGE
+                                <textarea
+                                  aria-label="Internal SMS notification message"
+                                  rows={5}
+                                  placeholder="Type your internal SMS notification…"
+                                  value={messageText}
+                                  disabled={p.readOnly || p.busy}
+                                  onChange={e => {
+                                    setDraftStep({ ...draftStep, text: e.target.value });
+                                    setDrawerError("");
+                                  }}
+                                />
+                                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, flexWrap: "wrap", marginTop: 4 }}>
+                                  <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+                                    {[
+                                      { label: "Contact Name", token: "{{contact.name}}" },
+                                      { label: "First Name", token: "{{contact.first_name}}" },
+                                      { label: "Location", token: "{{location.name}}" },
+                                    ].map(tk => (
+                                      <button
+                                        key={tk.token}
+                                        type="button"
+                                        className="cg-button"
+                                        style={{ padding: "2px 6px", fontSize: 11 }}
+                                        disabled={p.readOnly || p.busy}
+                                        onClick={() => insertNotifToken(tk.token)}
+                                      >
+                                        + {tk.label}
+                                      </button>
+                                    ))}
+                                  </div>
+                                  <small style={{ color: "var(--cg-muted)" }}>
+                                    {messageText.length} characters | {wordCount} {wordCount === 1 ? "word" : "words"}
+                                  </small>
+                                </div>
+                              </label>
+
+                              <div style={{ display: "grid", gap: 6 }}>
+                                <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.04em", color: "var(--cg-muted)" }}>
+                                  ATTACHMENTS
+                                </span>
+                                <div style={{ display: "flex", gap: 6 }}>
+                                  <input
+                                    type="url"
+                                    aria-label="Add attachment URL"
+                                    placeholder="Add files through URL (https://…)"
+                                    value={smsAttachmentUrlInput}
+                                    disabled={p.readOnly || p.busy}
+                                    onChange={e => setSmsAttachmentUrlInput(e.target.value)}
+                                    style={{ flex: 1 }}
+                                  />
+                                  <button
+                                    type="button"
+                                    className="cg-button"
+                                    disabled={p.readOnly || p.busy || !smsAttachmentUrlInput.trim()}
+                                    onClick={handleAddSmsAttachmentUrl}
+                                  >
+                                    + Add
+                                  </button>
+                                </div>
+                                {Array.isArray(draftStep.attachments) && draftStep.attachments.length > 0 && (
+                                  <div style={{ display: "grid", gap: 4 }}>
+                                    {draftStep.attachments.map((att, attIdx) => (
+                                      <div
+                                        key={`${att.url}-${attIdx}`}
+                                        style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, fontSize: 12 }}
+                                      >
+                                        <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                                          <Paperclip size={12} style={{ marginRight: 4 }} />
+                                          {att.name || att.url}
+                                        </span>
+                                        <button
+                                          type="button"
+                                          className="cg-button"
+                                          style={{ padding: "2px 6px", fontSize: 11 }}
+                                          onClick={() =>
+                                            setDraftStep({
+                                              ...draftStep,
+                                              attachments: (draftStep.attachments || []).filter((_, i) => i !== attIdx),
+                                            })
+                                          }
+                                        >
+                                          <X size={12} />
+                                        </button>
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+
+                              <div style={{ display: "grid", gap: 6 }}>
+                                <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.04em", color: "var(--cg-muted)" }}>
+                                  TEST PHONE NUMBER
+                                </span>
+                                <div style={{ display: "flex", gap: 6 }}>
+                                  <input
+                                    type="tel"
+                                    aria-label="Test phone number for internal SMS"
+                                    placeholder="+1 (201) 555-0123"
+                                    value={testSmsPhone}
+                                    disabled={p.busy || testSmsSending}
+                                    onChange={e => setTestSmsPhone(e.target.value)}
+                                    style={{ flex: 1 }}
+                                  />
+                                  <button
+                                    type="button"
+                                    className="cg-button"
+                                    disabled={p.busy || testSmsSending || !testSmsPhone.trim() || !messageText.trim()}
+                                    onClick={() => void handleSendTestSms()}
+                                  >
+                                    {testSmsSending ? "Sending…" : "Send test SMS"}
+                                  </button>
+                                </div>
+                                {testSmsResult && (
+                                  <small style={{ color: testSmsResult.ok ? "var(--cg-green)" : "var(--ui-danger-text, #f87171)" }}>
+                                    {testSmsResult.message}
+                                  </small>
+                                )}
+                              </div>
+                            </>
+                          )}
+
+                          {channel === "email" && (
+                            <>
+                              <label>
+                                From Name
+                                <input
+                                  aria-label="Internal email From Name"
+                                  placeholder="From name"
+                                  value={draftStep.from_name || ""}
+                                  disabled={p.readOnly || p.busy}
+                                  onChange={e => setDraftStep({ ...draftStep, from_name: e.target.value })}
+                                />
+                                <small style={{ color: "var(--cg-muted)" }}>
+                                  If &apos;From Name&apos; and &apos;From Email&apos; fields are empty then Email will be sent using Default Values
+                                </small>
+                              </label>
+                              <label>
+                                From Email
+                                <input
+                                  type="email"
+                                  aria-label="Internal email From Email"
+                                  placeholder="From email"
+                                  value={draftStep.from_email || ""}
+                                  disabled={p.readOnly || p.busy}
+                                  onChange={e => setDraftStep({ ...draftStep, from_email: e.target.value })}
+                                />
+                              </label>
+                              {userTypeBlock}
+                              {followersBlock}
+                              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                                <label>
+                                  Cc
+                                  <input
+                                    aria-label="Internal email Cc"
+                                    placeholder="cc@facility.com"
+                                    value={draftStep.cc || ""}
+                                    disabled={p.readOnly || p.busy}
+                                    onChange={e => setDraftStep({ ...draftStep, cc: e.target.value })}
+                                  />
+                                </label>
+                                <label>
+                                  Bcc
+                                  <input
+                                    aria-label="Internal email Bcc"
+                                    placeholder="bcc@facility.com"
+                                    value={draftStep.bcc || ""}
+                                    disabled={p.readOnly || p.busy}
+                                    onChange={e => setDraftStep({ ...draftStep, bcc: e.target.value })}
+                                  />
+                                </label>
+                              </div>
+                              <label>
+                                Subject *
+                                <input
+                                  aria-label="Internal email subject"
+                                  placeholder="Subject"
+                                  value={draftStep.subject || ""}
+                                  disabled={p.readOnly || p.busy}
+                                  onChange={e => {
+                                    setDraftStep({ ...draftStep, subject: e.target.value });
+                                    setDrawerError("");
+                                  }}
+                                />
+                              </label>
+                              <label>
+                                Message
+                                <textarea
+                                  aria-label="Internal email notification message"
+                                  rows={6}
+                                  placeholder="Type a message…"
+                                  value={messageText}
+                                  disabled={p.readOnly || p.busy}
+                                  onChange={e => {
+                                    setDraftStep({ ...draftStep, text: e.target.value });
+                                    setDrawerError("");
+                                  }}
+                                />
+                                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, flexWrap: "wrap", marginTop: 4 }}>
+                                  <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+                                    {[
+                                      { label: "Contact Name", token: "{{contact.name}}" },
+                                      { label: "First Name", token: "{{contact.first_name}}" },
+                                      { label: "Location", token: "{{location.name}}" },
+                                    ].map(tk => (
+                                      <button
+                                        key={tk.token}
+                                        type="button"
+                                        className="cg-button"
+                                        style={{ padding: "2px 6px", fontSize: 11 }}
+                                        disabled={p.readOnly || p.busy}
+                                        onClick={() => insertNotifToken(tk.token)}
+                                      >
+                                        + {tk.label}
+                                      </button>
+                                    ))}
+                                  </div>
+                                  <small style={{ color: "var(--cg-muted)" }}>
+                                    {messageText.length} characters | {wordCount} {wordCount === 1 ? "word" : "words"}
+                                  </small>
+                                </div>
+                              </label>
+                              <div style={{ display: "grid", gap: 6 }}>
+                                <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.04em", color: "var(--cg-muted)" }}>
+                                  TEST EMAILS
+                                </span>
+                                <div style={{ display: "flex", gap: 6 }}>
+                                  <input
+                                    type="email"
+                                    aria-label="Test email address for internal notification"
+                                    placeholder="Test emails"
+                                    value={testEmailsInput}
+                                    disabled={p.busy || testEmailSending}
+                                    onChange={e => setTestEmailsInput(e.target.value)}
+                                    style={{ flex: 1 }}
+                                  />
+                                  <button
+                                    type="button"
+                                    className="cg-button"
+                                    disabled={p.busy || testEmailSending || !testEmailsInput.trim() || !String(draftStep.subject || "").trim() || !messageText.trim()}
+                                    onClick={() => void handleSendTestEmail()}
+                                  >
+                                    {testEmailSending ? "Sending…" : "Send test mail"}
+                                  </button>
+                                </div>
+                                {testEmailResult && (
+                                  <small style={{ color: testEmailResult.ok ? "var(--cg-green)" : "var(--ui-danger-text, #f87171)" }}>
+                                    {testEmailResult.message}
+                                  </small>
+                                )}
+                              </div>
+                            </>
+                          )}
+
+                          {channel === "in_app" && (
+                            <>
+                              <label>
+                                TITLE
+                                <input
+                                  aria-label="In-app notification title"
+                                  placeholder="Enter notification title…"
+                                  value={draftStep.notification_title || ""}
+                                  disabled={p.readOnly || p.busy}
+                                  onChange={e => {
+                                    setDraftStep({ ...draftStep, notification_title: e.target.value });
+                                    setDrawerError("");
+                                  }}
+                                />
+                              </label>
+                              <label>
+                                MESSAGE
+                                <textarea
+                                  aria-label="In-app notification message"
+                                  rows={5}
+                                  placeholder="Type a message…"
+                                  value={messageText}
+                                  disabled={p.readOnly || p.busy}
+                                  onChange={e => {
+                                    setDraftStep({ ...draftStep, text: e.target.value });
+                                    setDrawerError("");
+                                  }}
+                                />
+                                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, flexWrap: "wrap", marginTop: 4 }}>
+                                  <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+                                    {[
+                                      { label: "Contact Name", token: "{{contact.name}}" },
+                                      { label: "First Name", token: "{{contact.first_name}}" },
+                                      { label: "Location", token: "{{location.name}}" },
+                                    ].map(tk => (
+                                      <button
+                                        key={tk.token}
+                                        type="button"
+                                        className="cg-button"
+                                        style={{ padding: "2px 6px", fontSize: 11 }}
+                                        disabled={p.readOnly || p.busy}
+                                        onClick={() => insertNotifToken(tk.token)}
+                                      >
+                                        + {tk.label}
+                                      </button>
+                                    ))}
+                                  </div>
+                                  <small style={{ color: "var(--cg-muted)" }}>
+                                    {messageText.length} characters | {wordCount} {wordCount === 1 ? "word" : "words"}
+                                  </small>
+                                </div>
+                              </label>
+                              <label>
+                                REDIRECT PAGE
+                                <select
+                                  aria-label="Notification redirect page"
+                                  value={draftStep.notification_redirect || "contact"}
+                                  disabled={p.readOnly || p.busy}
+                                  onChange={e =>
+                                    setDraftStep({
+                                      ...draftStep,
+                                      notification_redirect: e.target.value as InternalNotificationRedirect,
+                                    })
+                                  }
+                                >
+                                  {INTERNAL_NOTIFICATION_REDIRECTS.map(r => (
+                                    <option key={r.value} value={r.value}>{r.label}</option>
+                                  ))}
+                                </select>
+                              </label>
+                              {userTypeBlock}
+                              {followersBlock}
+                            </>
+                          )}
+                        </div>
+                      );
+                    })()}
 
                     {draftStep.type === "exit" && <p style={{ margin: 0, color: "var(--cg-muted)" }}>Ends this workflow run for the contact.</p>}
                     {draftStep.type === "sms" && <small style={{ color: "var(--cg-muted)" }}>Sending remains subject to DND (STOP), time window, and location transport policy.</small>}

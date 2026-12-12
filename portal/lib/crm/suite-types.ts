@@ -42,9 +42,18 @@ export type ConditionBranch = {
   target?: string;
 };
 
+export type InternalNotificationChannel = 'sms' | 'email' | 'in_app';
+export type InternalNotificationUserType =
+  | 'all_users'
+  | 'assigned_user'
+  | 'particular_user'
+  | 'custom_number'
+  | 'custom_email';
+export type InternalNotificationRedirect = 'contact' | 'conversation' | 'opportunity';
+
 export type WorkflowStep = {
   id: string;
-  type: 'wait' | 'branch' | 'reply_or_timeout' | 'task' | 'tag' | 'remove_tag' | 'draft' | 'sms' | 'email' | 'find_opportunity' | 'upsert_opportunity' | 'exit';
+  type: 'wait' | 'branch' | 'reply_or_timeout' | 'task' | 'tag' | 'remove_tag' | 'draft' | 'sms' | 'email' | 'internal_notification' | 'find_opportunity' | 'upsert_opportunity' | 'exit';
   label?: string;
   text?: string;
   subject?: string;
@@ -82,6 +91,15 @@ export type WorkflowStep = {
   opportunity_value?: number | string | null;
   allow_move_previous_stage?: boolean;
   allow_duplicate_opportunities?: boolean;
+  notification_channel?: InternalNotificationChannel;
+  notify_user_type?: InternalNotificationUserType;
+  notify_user_id?: string;
+  notify_custom_number?: string;
+  notify_custom_email?: string;
+  notify_contact_followers?: boolean;
+  notify_opportunity_followers?: boolean;
+  notification_title?: string;
+  notification_redirect?: InternalNotificationRedirect;
 };
 export type StageChangedFilterRow =
   | { id: string; kind: 'pipeline'; pipeline_id: string }
