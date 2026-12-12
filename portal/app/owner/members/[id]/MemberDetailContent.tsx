@@ -13,6 +13,13 @@ import { useRouter } from 'next/navigation';
 import type { MemberDetail, BookingFormOptions } from '@/lib/supabase/ownerQueries';
 import type { DemoMemberDetail } from './demoMemberDetails';
 import { NewBookingForm } from '../../schedule/NewBookingForm';
+import {
+  calculatePauseSchedule,
+  extractIsoDate,
+  formatIsoDateLong,
+  parseDollarInputToCents,
+  toLocalIsoDate,
+} from '@/lib/owner/membershipLifecycle';
 
 type Props = {
   member: MemberDetail | DemoMemberDetail;
@@ -935,13 +942,30 @@ function ChangeBillingDateSection({ member }: { member: MemberDetail }) {
   );
 }
 
-function SubscriptionSection({ member }: { member: MemberDetail }) {
+function SubscriptionSection({
+  member,
+  onPriceChanged,
+}: {
+  member: MemberDetail;
+  onPriceChanged?: (newMrr: number) => void;
+}) {
+  const router = useRouter();
   const [cancelling, setCancelling] = useState(false);
+  const [cancelModalOpen, setCancelModalOpen] = useState(false);
+  const [cancelDate, setCancelDate] = useState('');
   const [cancelDone, setCancelDone] = useState<string | null>(null);
   const [cancelErr, setCancelErr] = useState<string | null>(null);
   const [activating, setActivating] = useState(false);
   const [activateDone, setActivateDone] = useState<{ subId: string; nextBilling: string | null } | null>(null);
   const [activateErr, setActivateErr] = useState<string | null>(null);
+
+  // ── Change billing price modal state ───────────────────────────────────────
+  const [priceModalOpen, setPriceModalOpen] = useState(false);
+  const [priceInput, setPriceInput] = useState('');
+  const [priceNote, setPriceNote] = useState('');
+  const [priceSaving, setPriceSaving] = useState(false);
+  const [priceErr, setPriceErr] = useState<string | null>(null);
+  const [priceSuccess, setPriceSuccess] = useState<string | null>(null);
 
   // ── Promo code state ───────────────────────────────────────────────────────
   const [promoInput, setPromoInput] = useState('');
@@ -952,6 +976,62 @@ function SubscriptionSection({ member }: { member: MemberDetail }) {
     code: string;
   } | null>(null);
   const [promoErr, setPromoErr] = useState<string | null>(null);
+
+  const todayIso = toLocalIsoDate();
+  const periodEndIso = extractIsoDate(member.nextBillingAt);
+  const hasFuturePeriodEnd = Boolean(periodEndIso && periodEndIso >= todayIso);
+
+  const openPriceModal = useCallback(() => {
+    setPriceInput(member.mrr > 0 ? member.mrr.toFixed(2) : '');
+    setPriceNote('');
+    setPriceErr(null);
+    setPriceModalOpen(true);
+  }, [member.mrr]);
+
+  const currentAmountCents = Math.round(member.mrr * 100);
+  const parsedNewPriceCents = parseDollarInputToCents(priceInput);
+  const isPriceChanged = parsedNewPriceCents !== null && parsedNewPriceCents !== currentAmountCents;
+
+  const handleConfirmPriceChange = useCallback(async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!parsedNewPriceCents || parsedNewPriceCents === currentAmountCents) return;
+
+    setPriceSaving(true);
+    setPriceErr(null);
+    try {
+      const res = await fetch(`/api/owner/memberships/${member.id}/price`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          amount_cents: parsedNewPriceCents,
+          note: priceNote.trim() || undefined,
+        }),
+      });
+      const data = await res.json() as {
+        ok?: boolean;
+        amount_cents?: number;
+        stripe_updated?: boolean;
+        error?: string;
+      };
+      if (!res.ok || !data.ok) {
+        setPriceErr(data.error ?? `Error ${res.status}`);
+      } else {
+        const updatedMrr = (data.amount_cents ?? parsedNewPriceCents) / 100;
+        onPriceChanged?.(updatedMrr);
+        setPriceSuccess(
+          data.stripe_updated
+            ? `Recurring price updated to $${updatedMrr.toFixed(2)}/mo for the next billing cycle.`
+            : `Stored recurring price updated to $${updatedMrr.toFixed(2)}/mo.`,
+        );
+        setPriceModalOpen(false);
+        router.refresh();
+      }
+    } catch (err) {
+      setPriceErr(err instanceof Error ? err.message : 'Unknown error');
+    } finally {
+      setPriceSaving(false);
+    }
+  }, [parsedNewPriceCents, currentAmountCents, member.id, priceNote, onPriceChanged, router]);
 
   const handleValidatePromo = useCallback(async () => {
     const code = promoInput.trim().toUpperCase();
@@ -997,32 +1077,55 @@ function SubscriptionSection({ member }: { member: MemberDetail }) {
     }
   }, [promoInput, member.program]);
 
-  const handleCancel = useCallback(async () => {
-    if (!confirm('Cancel this subscription at the end of the current billing period? The member will keep access until then.')) return;
+  const openCancelModal = useCallback(() => {
+    setCancelDate('');
+    setCancelErr(null);
+    setCancelModalOpen(true);
+  }, []);
+
+  const handleConfirmCancel = useCallback(async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!cancelDate) return;
 
     setCancelling(true);
     setCancelErr(null);
     try {
+      const isImmediate = cancelDate === todayIso;
       const res = await fetch('/api/stripe/subscription/cancel', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ membership_id: member.id }),
+        body: JSON.stringify({
+          membership_id: member.id,
+          cancel_date: cancelDate,
+          immediate: isImmediate,
+        }),
       });
-      const data = await res.json() as { ok?: boolean; cancel_at?: string; error?: string };
+      const data = await res.json() as {
+        ok?: boolean;
+        cancel_at?: string;
+        cancel_effective_at?: string;
+        cancelled_immediately?: boolean;
+        error?: string;
+      };
       if (!res.ok || !data.ok) {
         setCancelErr(data.error ?? `Error ${res.status}`);
       } else {
-        const label = data.cancel_at
-          ? `Cancels ${formatNextBilling(data.cancel_at)}`
-          : 'Cancelled';
+        const effective = data.cancel_effective_at ?? data.cancel_at;
+        const label = data.cancelled_immediately
+          ? 'Cancelled immediately'
+          : effective
+            ? `Cancels ${formatNextBilling(effective)}`
+            : `Cancels ${formatIsoDateLong(cancelDate)}`;
         setCancelDone(label);
+        setCancelModalOpen(false);
+        router.refresh();
       }
     } catch (err) {
       setCancelErr(err instanceof Error ? err.message : 'Unknown error');
     } finally {
       setCancelling(false);
     }
-  }, [member.id]);
+  }, [member.id, cancelDate, todayIso, router]);
 
   const handleActivate = useCallback(async () => {
     const promoLabel = promoValid
@@ -1088,6 +1191,197 @@ function SubscriptionSection({ member }: { member: MemberDetail }) {
   // Use in-session cancelDone if set, otherwise fall back to persisted DB value.
   const effectiveCancelDone = cancelDone ?? persistedCancelLabel;
 
+  const canChangePrice = member.planType === 'eft' && subscriptionStatus !== 'cancelled';
+
+  const changePriceModal = priceModalOpen ? (
+    <ModalShell title="Change Recurring Billing Price" onClose={() => { if (!priceSaving) setPriceModalOpen(false); }}>
+      <form onSubmit={handleConfirmPriceChange}>
+        <div style={{ marginBottom: 14 }}>
+          <div style={modalLabelStyle}>Current Monthly Price</div>
+          <div style={{ fontSize: 15, fontWeight: 700, color: brand.text }}>
+            ${member.mrr.toFixed(2)}/mo
+          </div>
+        </div>
+        <div style={{ marginBottom: 14 }}>
+          <label htmlFor="change-price-input" style={modalLabelStyle}>New Monthly Price (USD)</label>
+          <input
+            id="change-price-input"
+            type="number"
+            step="0.01"
+            min="0.01"
+            max="100000"
+            required
+            placeholder="e.g. 175.00"
+            value={priceInput}
+            onChange={e => { setPriceInput(e.target.value); setPriceErr(null); }}
+            style={modalInputStyle}
+          />
+        </div>
+        <div style={{ marginBottom: 14 }}>
+          <label htmlFor="change-price-note" style={modalLabelStyle}>Reason / Note (Optional)</label>
+          <input
+            id="change-price-note"
+            type="text"
+            maxLength={300}
+            placeholder="e.g. Sibling discount or rate adjustment"
+            value={priceNote}
+            onChange={e => setPriceNote(e.target.value)}
+            style={modalInputStyle}
+          />
+        </div>
+        {isPriceChanged && parsedNewPriceCents !== null && (
+          <div style={{
+            padding: '10px 12px',
+            borderRadius: 8,
+            background: brand.surfaceAlt,
+            border: `1px solid ${brand.border}`,
+            marginBottom: 14,
+            fontSize: 12,
+            color: brand.text,
+            lineHeight: 1.5,
+          }}>
+            <div style={{ fontWeight: 700, marginBottom: 2 }}>
+              ${member.mrr.toFixed(2)}/mo → ${(parsedNewPriceCents / 100).toFixed(2)}/mo
+            </div>
+            <div style={{ fontSize: 11, color: brand.textMuted }}>
+              {stripeSubscriptionId
+                ? 'Updates the active Stripe subscription for the next billing cycle with no proration, and records an audit entry.'
+                : 'Updates the stored membership price and records an audit entry (no Stripe subscription linked yet).'}
+            </div>
+          </div>
+        )}
+        {priceErr && (
+          <div style={{
+            padding: '8px 10px',
+            background: brand.dangerBg,
+            borderRadius: 6,
+            fontSize: 12,
+            color: brand.danger,
+            marginBottom: 12,
+          }}>
+            {priceErr}
+          </div>
+        )}
+        <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
+          <OButton type="button" variant="secondary" size="sm" onClick={() => setPriceModalOpen(false)} disabled={priceSaving}>
+            Cancel
+          </OButton>
+          <OButton type="submit" variant="gold" size="sm" disabled={priceSaving || !isPriceChanged}>
+            {priceSaving ? 'Updating…' : 'Confirm Price Change'}
+          </OButton>
+        </div>
+      </form>
+    </ModalShell>
+  ) : null;
+
+  const cancelModal = cancelModalOpen ? (
+    <ModalShell title="Cancel Membership" onClose={() => { if (!cancelling) setCancelModalOpen(false); }}>
+      <form onSubmit={handleConfirmCancel}>
+        <div style={{ fontSize: 12, color: brand.textMuted, marginBottom: 14, lineHeight: 1.5 }}>
+          Select the effective cancellation date for <strong style={{ color: brand.text }}>{member.name}</strong>.
+        </div>
+        <div style={{ marginBottom: 12 }}>
+          <label htmlFor="cancel-membership-date" style={modalLabelStyle}>Cancellation Date (Required)</label>
+          <input
+            id="cancel-membership-date"
+            type="date"
+            required
+            min={todayIso}
+            value={cancelDate}
+            onChange={e => { setCancelDate(e.target.value); setCancelErr(null); }}
+            style={modalInputStyle}
+          />
+        </div>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 14 }}>
+          {hasFuturePeriodEnd && periodEndIso && (
+            <button
+              type="button"
+              onClick={() => { setCancelDate(periodEndIso); setCancelErr(null); }}
+              style={{
+                padding: '5px 10px',
+                borderRadius: 6,
+                border: `1px solid ${cancelDate === periodEndIso ? brand.gold : brand.border}`,
+                background: cancelDate === periodEndIso ? withAlpha(brand.gold, '14%') : brand.surfaceAlt,
+                color: brand.text,
+                fontSize: 11,
+                fontWeight: 600,
+                cursor: 'pointer',
+              }}
+            >
+              End of billing period ({formatIsoDateLong(periodEndIso)})
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => { setCancelDate(todayIso); setCancelErr(null); }}
+            style={{
+              padding: '5px 10px',
+              borderRadius: 6,
+              border: `1px solid ${cancelDate === todayIso ? brand.danger : brand.border}`,
+              background: cancelDate === todayIso ? brand.dangerBg : brand.surfaceAlt,
+              color: cancelDate === todayIso ? brand.danger : brand.text,
+              fontSize: 11,
+              fontWeight: 600,
+              cursor: 'pointer',
+            }}
+          >
+            Today (immediate)
+          </button>
+        </div>
+        {cancelDate && (
+          <div style={{
+            padding: '10px 12px',
+            borderRadius: 8,
+            background: cancelDate === todayIso ? brand.dangerBg : brand.surfaceAlt,
+            border: `1px solid ${cancelDate === todayIso ? brand.danger : brand.border}`,
+            marginBottom: 14,
+            fontSize: 12,
+            color: cancelDate === todayIso ? brand.danger : brand.text,
+            lineHeight: 1.5,
+          }}>
+            {cancelDate === todayIso
+              ? 'Choosing today will cancel the Stripe subscription immediately and mark the membership as cancelled right away.'
+              : `The Stripe subscription will be scheduled to cancel on ${formatIsoDateLong(cancelDate)}. The member will keep access until then.`}
+          </div>
+        )}
+        {cancelErr && (
+          <div style={{
+            padding: '8px 10px',
+            background: brand.dangerBg,
+            borderRadius: 6,
+            fontSize: 12,
+            color: brand.danger,
+            marginBottom: 12,
+          }}>
+            {cancelErr}
+          </div>
+        )}
+        <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
+          <OButton type="button" variant="secondary" size="sm" onClick={() => setCancelModalOpen(false)} disabled={cancelling}>
+            Keep Membership
+          </OButton>
+          <button
+            type="submit"
+            disabled={cancelling || !cancelDate}
+            style={{
+              padding: '7px 14px',
+              borderRadius: 7,
+              border: `1px solid ${brand.danger}`,
+              background: brand.danger,
+              color: '#fff',
+              fontSize: 12,
+              fontWeight: 700,
+              cursor: cancelling || !cancelDate ? 'not-allowed' : 'pointer',
+              opacity: cancelling || !cancelDate ? 0.5 : 1,
+            }}
+          >
+            {cancelling ? 'Cancelling…' : cancelDate === todayIso ? 'Cancel Immediately' : 'Confirm Cancellation'}
+          </button>
+        </div>
+      </form>
+    </ModalShell>
+  ) : null;
+
   // ── No subscription yet — offer to activate ──────────────────────────────
   if (subscriptionStatus === 'none' && !activateDone) {
     const discountLabel = promoValid
@@ -1105,6 +1399,44 @@ function SubscriptionSection({ member }: { member: MemberDetail }) {
             and automatically start recurring billing on Stripe — provided the family has
             saved a payment card in Clubhouse by Infinite Hitting (Me → Payment Method).
           </div>
+
+          {canChangePrice && (
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+              <span style={{ fontSize: 11, color: brand.textMuted }}>
+                Monthly amount: <strong style={{ color: brand.text }}>${member.mrr.toFixed(2)}/mo</strong>
+              </span>
+              <button
+                type="button"
+                onClick={openPriceModal}
+                style={{
+                  padding: '4px 10px',
+                  borderRadius: 6,
+                  border: `1px solid ${brand.border}`,
+                  background: 'transparent',
+                  color: brand.text,
+                  fontSize: 11,
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                }}
+              >
+                Change Price
+              </button>
+            </div>
+          )}
+
+          {priceSuccess && (
+            <div style={{
+              padding: '8px 10px',
+              background: brand.successBg,
+              borderRadius: 6,
+              fontSize: 11,
+              color: brand.success,
+              fontWeight: 600,
+              marginBottom: 10,
+            }}>
+              {priceSuccess}
+            </div>
+          )}
 
           {/* ── Promo code input ───────────────────────────────────────── */}
           <div style={{ marginBottom: 12 }}>
@@ -1176,6 +1508,7 @@ function SubscriptionSection({ member }: { member: MemberDetail }) {
             {activating ? 'Activating…' : promoValid ? `Activate with ${promoValid.code}` : 'Activate & Start Billing'}
           </OButton>
         </OCard>
+        {changePriceModal}
       </div>
     );
   }
@@ -1241,9 +1574,29 @@ function SubscriptionSection({ member }: { member: MemberDetail }) {
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 12 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span style={{ fontSize: 11, color: brand.textMuted }}>Monthly amount</span>
-            <span style={{ fontSize: 11, fontWeight: 700, color: brand.text }}>
-              {member.mrr > 0 ? `$${member.mrr.toFixed(2)}/mo` : '—'}
-            </span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <span style={{ fontSize: 11, fontWeight: 700, color: brand.text }}>
+                {member.mrr > 0 ? `$${member.mrr.toFixed(2)}/mo` : '—'}
+              </span>
+              {canChangePrice && (
+                <button
+                  type="button"
+                  onClick={openPriceModal}
+                  style={{
+                    padding: '3px 8px',
+                    borderRadius: 5,
+                    border: `1px solid ${brand.border}`,
+                    background: 'transparent',
+                    color: brand.goldDeep,
+                    fontSize: 10,
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                  }}
+                >
+                  Change Price
+                </button>
+              )}
+            </div>
           </div>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span style={{ fontSize: 11, color: brand.textMuted }}>
@@ -1338,9 +1691,24 @@ function SubscriptionSection({ member }: { member: MemberDetail }) {
           </div>
         )}
 
+        {priceSuccess && (
+          <div style={{
+            padding: '8px 10px',
+            background: brand.successBg,
+            borderRadius: 6,
+            fontSize: 11,
+            color: brand.success,
+            fontWeight: 600,
+            marginBottom: 8,
+          }}>
+            {priceSuccess}
+          </div>
+        )}
+
         {canCancel && (
           <button
-            onClick={handleCancel}
+            type="button"
+            onClick={openCancelModal}
             disabled={cancelling}
             style={{
               width: '100%',
@@ -1356,10 +1724,12 @@ function SubscriptionSection({ member }: { member: MemberDetail }) {
               letterSpacing: 0.5,
             }}
           >
-            {cancelling ? 'Cancelling…' : 'Cancel Subscription'}
+            {cancelling ? 'Cancelling…' : 'Cancel Membership'}
           </button>
         )}
       </OCard>
+      {changePriceModal}
+      {cancelModal}
     </div>
   );
 }
@@ -1422,185 +1792,38 @@ function ReviewReferralSection({ member }: { member: MemberDetail }) {
   );
 }
 
-type GameRow = {
-  id: string;
-  game_date: string;
-  opponent: string | null;
-  result: string | null;
-  at_bats: number | null;
-  hits: number | null;
-  home_runs: number | null;
-  rbi: number | null;
-  avg_exit_velo: number | null;
-  peak_exit_velo: number | null;
-  notes: string | null;
-  source: string;
-};
-
-type GameForm = {
-  gameDate: string; opponent: string; result: string;
-  atBats: string; hits: string; homeRuns: string; rbi: string;
-  avgExitVelo: string; peakExitVelo: string; notes: string;
-};
-
-const GAME_RESULT_COLOR: Record<string, 'success' | 'danger' | 'default'> = {
-  win: 'success', loss: 'danger', tie: 'default', scrimmage: 'default',
-};
-
-function GameStatsSection({ kidId }: { kidId: string }) {
-  const [games, setGames] = useState<GameRow[]>([]);
-  const [modalOpen, setModalOpen] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [form, setForm] = useState<GameForm>({
-    gameDate: new Date().toISOString().slice(0, 10), opponent: '', result: '',
-    atBats: '', hits: '', homeRuns: '', rbi: '', avgExitVelo: '', peakExitVelo: '', notes: '',
-  });
-
-  const loadGames = useCallback(() => {
-    if (!kidId) return;
-    fetch(`/api/owner/game-stats?kidId=${kidId}`)
-      .then(r => r.json())
-      .then(d => { if ((d as { games?: GameRow[] }).games) setGames((d as { games: GameRow[] }).games); })
-      .catch(() => {});
-  }, [kidId]);
-
-  useEffect(() => { loadGames(); }, [loadGames]);
-
-  async function save() {
-    setSaving(true);
-    try {
-      const res = await fetch('/api/owner/game-stats', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          kidId,
-          gameDate: form.gameDate,
-          opponent: form.opponent || undefined,
-          result: form.result || undefined,
-          atBats: form.atBats ? parseInt(form.atBats, 10) : undefined,
-          hits: form.hits ? parseInt(form.hits, 10) : undefined,
-          homeRuns: form.homeRuns ? parseInt(form.homeRuns, 10) : undefined,
-          rbi: form.rbi ? parseInt(form.rbi, 10) : undefined,
-          avgExitVelo: form.avgExitVelo ? parseFloat(form.avgExitVelo) : undefined,
-          peakExitVelo: form.peakExitVelo ? parseFloat(form.peakExitVelo) : undefined,
-          notes: form.notes || undefined,
-        }),
-      });
-      const data = await res.json() as { ok?: boolean };
-      if (data.ok) { setModalOpen(false); loadGames(); }
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <div style={{ marginTop: 20 }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
-        <SectionHeader title="Game Stats" subtitle={games.length > 0 ? `${games.length} logged` : undefined} />
-        <OButton variant="secondary" size="sm" onClick={() => setModalOpen(true)}>Log Game Stats</OButton>
-      </div>
-      {games.length === 0 ? (
-        <OCard style={{ padding: 24, textAlign: 'center' }}>
-          <div style={{ fontSize: 12, color: brand.textMuted }}>No game stats recorded yet.</div>
-        </OCard>
-      ) : (
-        <OTable
-          columns={[
-            { key: 'game_date', label: 'Date', render: (r: GameRow) => new Date(r.game_date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) },
-            { key: 'opponent', label: 'Opponent', render: (r: GameRow) => r.opponent ?? <span style={{ color: brand.textMuted }}>—</span> },
-            { key: 'result', label: 'Result', render: (r: GameRow) => r.result ? <Chip color={GAME_RESULT_COLOR[r.result] ?? 'default'} size="sm">{r.result.toUpperCase()}</Chip> : <span style={{ color: brand.textMuted }}>—</span> },
-            { key: 'at_bats', label: 'AB/H', render: (r: GameRow) => (r.at_bats != null || r.hits != null) ? `${r.at_bats ?? '—'}/${r.hits ?? '—'}` : '—' },
-            { key: 'home_runs', label: 'HR', render: (r: GameRow) => r.home_runs != null ? String(r.home_runs) : '—' },
-            { key: 'avg_exit_velo', label: 'Avg EV', render: (r: GameRow) => r.avg_exit_velo != null ? `${r.avg_exit_velo} mph` : '—' },
-          ]}
-          rows={games.slice(0, 10)}
-        />
-      )}
-
-      <OOverlay open={!!modalOpen} zIndex={600}
-          onClick={e => { if (e.target === e.currentTarget) setModalOpen(false); }}
-        >{modalOpen ? (<>
-          <div style={{ background: brand.surface, border: `1px solid ${brand.border}`, borderRadius: 14, padding: 24, width: '100%', maxWidth: 480 }}>
-            <div style={{ fontSize: 15, fontWeight: 800, fontFamily: fonts.display, marginBottom: 16, color: brand.text }}>Log Game Stats</div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 16 }}>
-              <div style={{ gridColumn: '1 / -1' }}>
-                <label style={{ display: 'block', fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, marginBottom: 4 }}>GAME DATE</label>
-                <input type="date" value={form.gameDate} onChange={e => setForm(p => ({ ...p, gameDate: e.target.value }))}
-                  style={{ width: '100%', padding: '8px 10px', background: brand.surfaceAlt, border: `1px solid ${brand.border}`, borderRadius: 8, color: brand.text, fontSize: 13 }} />
-              </div>
-              <div>
-                <label style={{ display: 'block', fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, marginBottom: 4 }}>OPPONENT</label>
-                <input type="text" placeholder="Team name" value={form.opponent} onChange={e => setForm(p => ({ ...p, opponent: e.target.value }))}
-                  style={{ width: '100%', padding: '8px 10px', background: brand.surfaceAlt, border: `1px solid ${brand.border}`, borderRadius: 8, color: brand.text, fontSize: 13 }} />
-              </div>
-              <div>
-                <label style={{ display: 'block', fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, marginBottom: 4 }}>RESULT</label>
-                <select value={form.result} onChange={e => setForm(p => ({ ...p, result: e.target.value }))}
-                  style={{ width: '100%', padding: '8px 10px', background: brand.surfaceAlt, border: `1px solid ${brand.border}`, borderRadius: 8, color: brand.text, fontSize: 13 }}>
-                  <option value="">—</option>
-                  <option value="win">Win</option>
-                  <option value="loss">Loss</option>
-                  <option value="tie">Tie</option>
-                  <option value="scrimmage">Scrimmage</option>
-                </select>
-              </div>
-              {(['atBats', 'hits', 'homeRuns', 'rbi'] as const).map(f => (
-                <div key={f}>
-                  <label style={{ display: 'block', fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, marginBottom: 4 }}>
-                    {f === 'atBats' ? 'AT BATS' : f === 'hits' ? 'HITS' : f === 'homeRuns' ? 'HOME RUNS' : 'RBI'}
-                  </label>
-                  <input type="number" min="0" placeholder="0" value={form[f]} onChange={e => setForm(p => ({ ...p, [f]: e.target.value }))}
-                    style={{ width: '100%', padding: '8px 10px', background: brand.surfaceAlt, border: `1px solid ${brand.border}`, borderRadius: 8, color: brand.text, fontSize: 13 }} />
-                </div>
-              ))}
-              <div>
-                <label style={{ display: 'block', fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, marginBottom: 4 }}>AVG EV (mph)</label>
-                <input type="number" step="0.1" placeholder="e.g. 78.5" value={form.avgExitVelo} onChange={e => setForm(p => ({ ...p, avgExitVelo: e.target.value }))}
-                  style={{ width: '100%', padding: '8px 10px', background: brand.surfaceAlt, border: `1px solid ${brand.border}`, borderRadius: 8, color: brand.text, fontSize: 13 }} />
-              </div>
-              <div>
-                <label style={{ display: 'block', fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, marginBottom: 4 }}>PEAK EV (mph)</label>
-                <input type="number" step="0.1" placeholder="e.g. 85.0" value={form.peakExitVelo} onChange={e => setForm(p => ({ ...p, peakExitVelo: e.target.value }))}
-                  style={{ width: '100%', padding: '8px 10px', background: brand.surfaceAlt, border: `1px solid ${brand.border}`, borderRadius: 8, color: brand.text, fontSize: 13 }} />
-              </div>
-              <div style={{ gridColumn: '1 / -1' }}>
-                <label style={{ display: 'block', fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, marginBottom: 4 }}>NOTES</label>
-                <textarea value={form.notes} onChange={e => setForm(p => ({ ...p, notes: e.target.value }))} rows={3} placeholder="Any observations..."
-                  style={{ width: '100%', padding: '8px 10px', background: brand.surfaceAlt, border: `1px solid ${brand.border}`, borderRadius: 8, color: brand.text, fontSize: 13, resize: 'vertical' }} />
-              </div>
-            </div>
-            <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
-              <OButton variant="ghost" size="sm" onClick={() => setModalOpen(false)}>Cancel</OButton>
-              <OButton variant="gold" size="sm" disabled={saving || !form.gameDate} onClick={() => void save()}>
-                {saving ? 'Saving…' : 'Save'}
-              </OButton>
-            </div>
-          </div>
-        </>) : null}</OOverlay>
-    </div>
-  );
-}
-
 function PauseMembershipButton({ membershipId, onPaused }: { membershipId: string; onPaused: () => void }) {
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveErr, setSaveErr] = useState<string | null>(null);
-  const [startDate, setStartDate] = useState(new Date().toISOString().slice(0, 10));
-  const [resumeDate, setResumeDate] = useState('');
+  const [startDate, setStartDate] = useState(() => toLocalIsoDate());
+  const [pauseMonthsInput, setPauseMonthsInput] = useState('1');
   const [reason, setReason] = useState('');
 
+  const parsedMonths = /^\d+$/.test(pauseMonthsInput.trim()) ? Number(pauseMonthsInput.trim()) : NaN;
+  const pauseCalc = calculatePauseSchedule(startDate, parsedMonths);
+
   async function submit() {
+    if (!pauseCalc) return;
     setSaving(true);
     setSaveErr(null);
     try {
       const res = await fetch('/api/owner/memberships/pause', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ membershipId, pauseStartDate: startDate, expectedResumeDate: resumeDate || undefined, reason: reason || undefined }),
+        body: JSON.stringify({
+          membershipId,
+          pauseStartDate: pauseCalc.pauseStartDate,
+          pauseMonths: pauseCalc.pauseMonths,
+          expectedResumeDate: pauseCalc.expectedResumeDate,
+          reason: reason || undefined,
+        }),
       });
       const data = await res.json() as { ok?: boolean; error?: string };
       if (data.ok) { setOpen(false); onPaused(); }
       else setSaveErr(data.error ?? 'Failed to pause membership');
+    } catch (err) {
+      setSaveErr(err instanceof Error ? err.message : 'Failed to pause membership');
     } finally {
       setSaving(false);
     }
@@ -1612,22 +1835,56 @@ function PauseMembershipButton({ membershipId, onPaused }: { membershipId: strin
       <OOverlay open={!!open} zIndex={600}
           onClick={e => { if (e.target === e.currentTarget) setOpen(false); }}
         >{open ? (<>
-          <div style={{ background: brand.surface, border: `1px solid ${brand.border}`, borderRadius: 14, padding: 24, width: '100%', maxWidth: 400 }}>
+          <div style={{ background: brand.surface, border: `1px solid ${brand.border}`, borderRadius: 14, padding: 24, width: '100%', maxWidth: 420 }}>
             <div style={{ fontSize: 15, fontWeight: 800, fontFamily: fonts.display, marginBottom: 16, color: brand.text }}>Pause Membership</div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginBottom: 20 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginBottom: 18 }}>
               <div>
-                <label style={{ display: 'block', fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, marginBottom: 4 }}>PAUSE START DATE</label>
-                <input type="date" value={startDate} onChange={e => setStartDate(e.target.value)}
+                <label htmlFor="pause-start-date" style={{ display: 'block', fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, marginBottom: 4 }}>PAUSE START DATE</label>
+                <input id="pause-start-date" type="date" value={startDate} onChange={e => setStartDate(e.target.value)}
                   style={{ width: '100%', padding: '8px 10px', background: brand.surfaceAlt, border: `1px solid ${brand.border}`, borderRadius: 8, color: brand.text, fontSize: 13 }} />
               </div>
               <div>
-                <label style={{ display: 'block', fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, marginBottom: 4 }}>EXPECTED RESUME DATE</label>
-                <input type="date" value={resumeDate} onChange={e => setResumeDate(e.target.value)}
-                  style={{ width: '100%', padding: '8px 10px', background: brand.surfaceAlt, border: `1px solid ${brand.border}`, borderRadius: 8, color: brand.text, fontSize: 13 }} />
+                <label htmlFor="pause-months" style={{ display: 'block', fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, marginBottom: 4 }}>NUMBER OF MONTHS TO PAUSE</label>
+                <input
+                  id="pause-months"
+                  type="number"
+                  min="1"
+                  max="12"
+                  step="1"
+                  value={pauseMonthsInput}
+                  onChange={e => setPauseMonthsInput(e.target.value)}
+                  style={{ width: '100%', padding: '8px 10px', background: brand.surfaceAlt, border: `1px solid ${brand.border}`, borderRadius: 8, color: brand.text, fontSize: 13 }}
+                />
               </div>
+              {pauseCalc ? (
+                <div style={{
+                  padding: '10px 12px',
+                  borderRadius: 8,
+                  background: brand.surfaceAlt,
+                  border: `1px solid ${brand.border}`,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 6,
+                }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12 }}>
+                    <span style={{ color: brand.textMuted }}>Pause duration</span>
+                    <strong style={{ color: brand.text }}>
+                      {pauseCalc.pauseMonths} {pauseCalc.pauseMonths === 1 ? 'month' : 'months'} ({pauseCalc.durationDays} days)
+                    </strong>
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12 }}>
+                    <span style={{ color: brand.textMuted }}>Resumption date</span>
+                    <strong style={{ color: brand.goldDeep }}>{formatIsoDateLong(pauseCalc.expectedResumeDate)}</strong>
+                  </div>
+                </div>
+              ) : (
+                <div style={{ fontSize: 11, color: brand.danger }}>
+                  Enter a valid start date and between 1 and 12 months.
+                </div>
+              )}
               <div>
-                <label style={{ display: 'block', fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, marginBottom: 4 }}>REASON</label>
-                <select value={reason} onChange={e => setReason(e.target.value)}
+                <label htmlFor="pause-reason" style={{ display: 'block', fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, marginBottom: 4 }}>REASON</label>
+                <select id="pause-reason" value={reason} onChange={e => setReason(e.target.value)}
                   style={{ width: '100%', padding: '8px 10px', background: brand.surfaceAlt, border: `1px solid ${brand.border}`, borderRadius: 8, color: brand.text, fontSize: 13 }}>
                   <option value="">—</option>
                   <option value="travel">Travel / Out of town</option>
@@ -1641,8 +1898,8 @@ function PauseMembershipButton({ membershipId, onPaused }: { membershipId: strin
             {saveErr && <div style={{ fontSize: 12, color: brand.danger, marginBottom: 8 }}>{saveErr}</div>}
             <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
               <OButton variant="ghost" size="sm" onClick={() => setOpen(false)}>Cancel</OButton>
-              <OButton variant="secondary" size="sm" disabled={saving || !startDate} onClick={() => void submit()}>
-                {saving ? '⏳ Saving…' : 'Pause Membership'}
+              <OButton variant="secondary" size="sm" disabled={saving || !pauseCalc} onClick={() => void submit()}>
+                {saving ? 'Saving…' : 'Pause Membership'}
               </OButton>
             </div>
           </div>
@@ -2175,11 +2432,6 @@ export function MemberDetailContent({ member: initialMember, waiverStatus, waive
           {/* Re-Evaluations */}
           {!demo && <ReEvalSection member={m as MemberDetail} />}
 
-          {/* Game Stats (W21) */}
-          {!demo && (m as MemberDetail).kidId && (
-            <GameStatsSection kidId={(m as MemberDetail).kidId} />
-          )}
-
           {/* Status History */}
           {!demo && (m as MemberDetail).adminEvents.length > 0 && (
             <div style={{ marginTop: 20 }}>
@@ -2536,7 +2788,10 @@ export function MemberDetailContent({ member: initialMember, waiverStatus, waive
 
           {/* Subscription (Phase 3) */}
           {!demo && (m as MemberDetail).subscriptionStatus !== 'paused' && (
-            <SubscriptionSection member={m as MemberDetail} />
+            <SubscriptionSection
+              member={m as MemberDetail}
+              onPriceChanged={newMrr => setM(prev => ({ ...prev, mrr: newMrr }))}
+            />
           )}
 
           {/* Scheduled balance payments (split OTC) */}

@@ -66,6 +66,96 @@ async function stripePost(
   return data;
 }
 
+async function stripeDelete(
+  path: string,
+  secretKey: string,
+  stripeAccountId?: string,
+): Promise<Record<string, unknown>> {
+  const headers: Record<string, string> = {
+    'Authorization': `Bearer ${secretKey}`,
+    'Stripe-Version': STRIPE_API_VERSION,
+  };
+  if (stripeAccountId) headers['Stripe-Account'] = stripeAccountId;
+
+  const res = await fetch(`https://api.stripe.com/v1/${path}`, {
+    method: 'DELETE',
+    headers,
+  });
+
+  const data = await res.json() as Record<string, unknown>;
+  if (!res.ok) {
+    const err = data.error as { message?: string; code?: string } | undefined;
+    if ((err as { code?: string })?.code === 'resource_missing') {
+      throw Object.assign(new Error(err?.message ?? 'Not found'), { code: 'resource_missing' });
+    }
+    throw new Error(err?.message ?? `Stripe error ${res.status}`);
+  }
+  return data;
+}
+
+function parseIsoDate(dateStr: string): { year: number; month: number; day: number } | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr.trim());
+  if (!m) return null;
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+  const probe = new Date(Date.UTC(year, month - 1, day));
+  if (
+    probe.getUTCFullYear() !== year ||
+    probe.getUTCMonth() !== month - 1 ||
+    probe.getUTCDate() !== day
+  ) {
+    return null;
+  }
+  return { year, month, day };
+}
+
+export function resolveCancelTiming(
+  cancelDate: string | undefined,
+  immediate: boolean | undefined,
+  now: Date = new Date(),
+): { isImmediate: boolean; futureCancelAtUnix: number | null; futureCancelIso: string | null } {
+  const nowSec = Math.floor(now.getTime() / 1000);
+  const todayUtc = now.toISOString().slice(0, 10);
+  const parsed = cancelDate ? parseIsoDate(cancelDate) : null;
+
+  if (immediate === true) {
+    return { isImmediate: true, futureCancelAtUnix: null, futureCancelIso: null };
+  }
+
+  if (!parsed || !cancelDate) {
+    return { isImmediate: false, futureCancelAtUnix: null, futureCancelIso: null };
+  }
+
+  const endOfDayUnix = Math.floor(
+    Date.UTC(parsed.year, parsed.month - 1, parsed.day, 23, 59, 59) / 1000,
+  );
+
+  // Respect explicit immediate === false whenever end-of-day UTC is still strictly in the future
+  // (e.g. US evening hours when local tomorrow equals todayUtc).
+  if (immediate === false) {
+    if (endOfDayUnix > nowSec) {
+      return {
+        isImmediate: false,
+        futureCancelAtUnix: endOfDayUnix,
+        futureCancelIso: new Date(endOfDayUnix * 1000).toISOString(),
+      };
+    }
+    return { isImmediate: true, futureCancelAtUnix: null, futureCancelIso: null };
+  }
+
+  if (cancelDate <= todayUtc || endOfDayUnix <= nowSec) {
+    return { isImmediate: true, futureCancelAtUnix: null, futureCancelIso: null };
+  }
+
+  return {
+    isImmediate: false,
+    futureCancelAtUnix: endOfDayUnix,
+    futureCancelIso: new Date(endOfDayUnix * 1000).toISOString(),
+  };
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response(null, {
@@ -137,17 +227,46 @@ Deno.serve(async (req) => {
     return json({ error: { code: 'forbidden', message: 'No tenant in token — re-authenticate' } }, 403);
   }
 
-  let body: { membership_id?: string };
+  let body: { membership_id?: string; cancel_date?: string; immediate?: boolean };
   try {
     body = await req.json();
   } catch {
     return json({ error: { code: 'bad_json', message: 'Invalid request body' } }, 400);
   }
 
-  const { membership_id } = body;
+  const { membership_id, cancel_date, immediate } = body;
   if (!membership_id) {
     return json({ error: { code: 'missing_param', message: 'membership_id required' } }, 422);
   }
+
+  const now = new Date();
+  const nowIso = now.toISOString();
+  const todayUtc = nowIso.slice(0, 10);
+  const yesterdayUtc = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 1))
+    .toISOString()
+    .slice(0, 10);
+
+  let parsedCancelDate: { year: number; month: number; day: number } | null = null;
+  if (cancel_date !== undefined) {
+    if (typeof cancel_date !== 'string') {
+      return json({ error: { code: 'invalid_param', message: 'cancel_date must be a YYYY-MM-DD string' } }, 422);
+    }
+    parsedCancelDate = parseIsoDate(cancel_date);
+    if (!parsedCancelDate) {
+      return json({ error: { code: 'invalid_param', message: 'cancel_date must be a valid YYYY-MM-DD date' } }, 422);
+    }
+    // Allow 1-day buffer behind UTC for US timezones picking their local "today",
+    // while rejecting dates strictly in the past.
+    if (cancel_date < yesterdayUtc) {
+      return json({ error: { code: 'invalid_param', message: 'Cancellation date cannot be in the past' } }, 422);
+    }
+  }
+
+  const { isImmediate, futureCancelAtUnix, futureCancelIso } = resolveCancelTiming(
+    cancel_date,
+    immediate,
+    now,
+  );
 
   const supabase = createClient(supabaseUrl, serviceKey);
 
@@ -166,14 +285,58 @@ Deno.serve(async (req) => {
     return json({ error: { code: 'not_found', message: 'Membership not found or access denied' } }, 404);
   }
 
+  const recordAudit = async (eventType: string, note: string) => {
+    await supabase.from('membership_admin_events').insert({
+      tenant_id: callerTenantId,
+      membership_id,
+      event_type: eventType,
+      note,
+      created_by: user.email ?? user.id,
+    }).then(null, () => {});
+  };
+
   if (!mem.stripe_subscription_id) {
-    // No Stripe subscription — just mark as cancelled in DB (tenant-scoped update)
+    if (futureCancelIso) {
+      await supabase
+        .from('memberships')
+        .update({
+          cancel_at: futureCancelIso,
+          cancel_effective_at: futureCancelIso,
+          cancel_requested_at: nowIso,
+          updated_at: nowIso,
+        })
+        .eq('id', membership_id)
+        .eq('tenant_id', callerTenantId);
+      await recordAudit('cancellation_scheduled', `Scheduled cancellation for ${cancel_date} (no Stripe subscription linked).`);
+      return json({
+        ok: true,
+        cancel_at_period_end: false,
+        cancelled_immediately: false,
+        cancel_at: futureCancelIso,
+        cancel_effective_at: futureCancelIso,
+      });
+    }
+
+    // Immediate cancellation with no Stripe subscription
     await supabase
       .from('memberships')
-      .update({ status: 'cancelled', cancelled_at: new Date().toISOString(), updated_at: new Date().toISOString() })
+      .update({
+        status: 'cancelled',
+        cancelled_at: nowIso,
+        cancel_at: nowIso,
+        cancel_effective_at: nowIso,
+        updated_at: nowIso,
+      })
       .eq('id', membership_id)
       .eq('tenant_id', callerTenantId);
-    return json({ ok: true, cancel_at_period_end: false, cancelled_immediately: true });
+    await recordAudit('cancelled', 'Cancelled membership immediately (no Stripe subscription linked).');
+    return json({
+      ok: true,
+      cancel_at_period_end: false,
+      cancelled_immediately: true,
+      cancel_at: nowIso,
+      cancel_effective_at: nowIso,
+    });
   }
 
   const fam = mem.families as unknown as { id: string; primary_location_id: string };
@@ -192,7 +355,75 @@ Deno.serve(async (req) => {
   if (!connectedAccountId) return json({ error: { code: 'merchant_unverified', message: 'Originating merchant required' } }, 409);
 
   try {
-    // Cancel at period end (family keeps access until the end of the period paid for)
+    if (isImmediate) {
+      // Cancel immediately on Stripe
+      await stripeDelete(
+        `subscriptions/${mem.stripe_subscription_id}`,
+        stripeKey,
+        connectedAccountId ?? undefined,
+      );
+
+      await supabase
+        .from('memberships')
+        .update({
+          status: 'cancelled',
+          cancelled_at: nowIso,
+          cancel_at: nowIso,
+          cancel_effective_at: nowIso,
+          updated_at: nowIso,
+        })
+        .eq('id', membership_id)
+        .eq('tenant_id', callerTenantId);
+
+      await recordAudit('cancelled', `Cancelled Stripe subscription immediately (${cancel_date ?? todayUtc}).`);
+      console.log(`[stripe-cancel-subscription] sub=${mem.stripe_subscription_id} immediate=true tenant=${callerTenantId}`);
+
+      return json({
+        ok: true,
+        cancel_at_period_end: false,
+        cancelled_immediately: true,
+        cancel_at: nowIso,
+        cancel_effective_at: nowIso,
+      });
+    }
+
+    if (futureCancelAtUnix && futureCancelIso) {
+      // Schedule Stripe subscription cancellation for the explicit cancellation date
+      const cancelled = await stripePost(
+        `subscriptions/${mem.stripe_subscription_id}`,
+        stripeKey,
+        { cancel_at: futureCancelAtUnix },
+        connectedAccountId ?? undefined,
+      );
+
+      const cancelAt = cancelled.cancel_at
+        ? new Date((cancelled.cancel_at as number) * 1000).toISOString()
+        : futureCancelIso;
+
+      await supabase
+        .from('memberships')
+        .update({
+          cancel_at: cancelAt,
+          cancel_effective_at: cancelAt,
+          cancel_requested_at: nowIso,
+          updated_at: nowIso,
+        })
+        .eq('id', membership_id)
+        .eq('tenant_id', callerTenantId);
+
+      await recordAudit('cancellation_scheduled', `Scheduled Stripe subscription cancellation for ${cancel_date}.`);
+      console.log(`[stripe-cancel-subscription] sub=${mem.stripe_subscription_id} cancel_at=${cancelAt} tenant=${callerTenantId}`);
+
+      return json({
+        ok: true,
+        cancel_at_period_end: false,
+        cancelled_immediately: false,
+        cancel_at: cancelAt,
+        cancel_effective_at: cancelAt,
+      });
+    }
+
+    // Legacy fallback when no cancel_date was supplied: cancel at period end
     const cancelled = await stripePost(
       `subscriptions/${mem.stripe_subscription_id}`,
       stripeKey,
@@ -204,20 +435,26 @@ Deno.serve(async (req) => {
       ? new Date((cancelled.cancel_at as number) * 1000).toISOString()
       : null;
 
-    // Persist cancel_at to the membership row so the portal can show a consistent
-    // "Cancels on <date>" badge across page reloads without re-querying Stripe.
     await supabase
       .from('memberships')
-      .update({ cancel_at: cancelAt, updated_at: new Date().toISOString() })
+      .update({
+        cancel_at: cancelAt,
+        cancel_effective_at: cancelAt,
+        cancel_requested_at: nowIso,
+        updated_at: nowIso,
+      })
       .eq('id', membership_id)
       .eq('tenant_id', callerTenantId);
 
+    await recordAudit('cancellation_scheduled', `Scheduled Stripe subscription cancellation at period end${cancelAt ? ` (${cancelAt.slice(0, 10)})` : ''}.`);
     console.log(`[stripe-cancel-subscription] sub=${mem.stripe_subscription_id} cancel_at=${cancelAt} tenant=${callerTenantId}`);
 
     return json({
       ok: true,
       cancel_at_period_end: true,
+      cancelled_immediately: false,
       cancel_at: cancelAt,
+      cancel_effective_at: cancelAt,
     });
   } catch (err) {
     const e = err as Error & { code?: string };
@@ -226,10 +463,22 @@ Deno.serve(async (req) => {
       // Subscription already gone — clean up DB (tenant-scoped)
       await supabase
         .from('memberships')
-        .update({ status: 'cancelled', cancelled_at: new Date().toISOString(), updated_at: new Date().toISOString() })
+        .update({
+          status: 'cancelled',
+          cancelled_at: nowIso,
+          cancel_at: nowIso,
+          cancel_effective_at: nowIso,
+          updated_at: nowIso,
+        })
         .eq('id', membership_id)
         .eq('tenant_id', callerTenantId);
-      return json({ ok: true, cancel_at_period_end: false, cancelled_immediately: true });
+      return json({
+        ok: true,
+        cancel_at_period_end: false,
+        cancelled_immediately: true,
+        cancel_at: nowIso,
+        cancel_effective_at: nowIso,
+      });
     }
     console.error(`[stripe-cancel-subscription] Stripe error: ${e.message}`);
     return json({ error: { code: 'stripe_error', message: e.message } }, 500);
