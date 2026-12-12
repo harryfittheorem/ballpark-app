@@ -1912,97 +1912,99 @@ export default function CRMWorkflowExperience(p: Props) {
         </>
       ) : (
         <>
-          {/* Persistent Workflow-Level Header Bar (visible across Builder, Settings, History, Logs) */}
-          <div className="cg-wf-header">
-            <div className="cg-wf-header-left">
-              <button type="button" className="cg-button" onClick={handleBackToList}>
-                <ArrowLeft size={15} /> Workflows list
-              </button>
-            </div>
-            <div className="cg-wf-name-wrap">
-              <input
-                className="cg-wf-name-input"
-                aria-label="Workflow name"
-                value={name}
-                placeholder="Enter workflow name…"
-                disabled={p.readOnly || p.busy}
-                onChange={e => p.setValue("name", e.target.value)}
-              />
-            </div>
-            <div className="cg-wf-header-right">
-              <button
-                type="button"
-                className="cg-button"
-                disabled={p.busy || !workflow || dirty}
-                title={dirty ? "Save workflow before testing" : "Simulate this saved workflow"}
-                onClick={() => { setTestOpen(true); setTestCompleted(false); }}
-              >
-                Test workflow
-              </button>
-              {p.onEnroll && (
+          {/* Sticky Workflow-Level Header & Tabs (floats over all scroll depth across Builder, Settings, History, Logs) */}
+          <div className="cg-wf-sticky-chrome">
+            <div className="cg-wf-header">
+              <div className="cg-wf-header-left">
+                <button type="button" className="cg-button" onClick={handleBackToList}>
+                  <ArrowLeft size={15} /> Workflows list
+                </button>
+              </div>
+              <div className="cg-wf-name-wrap">
+                <input
+                  className="cg-wf-name-input"
+                  aria-label="Workflow name"
+                  value={name}
+                  placeholder="Enter workflow name…"
+                  disabled={p.readOnly || p.busy}
+                  onChange={e => p.setValue("name", e.target.value)}
+                />
+              </div>
+              <div className="cg-wf-header-right">
                 <button
                   type="button"
                   className="cg-button"
-                  disabled={p.busy || p.readOnly || !workflow || workflow.status !== "published" || dirty}
-                  title={!workflow || workflow.status !== "published" ? "Publish this workflow first to test-enroll a contact" : "Enroll 1 test contact into this published workflow"}
-                  onClick={() => { setTestEnrollOpen(true); setTestEnrollDone(false); setTestEnrollSearch(""); }}
+                  disabled={p.busy || !workflow || dirty}
+                  title={dirty ? "Save workflow before testing" : "Simulate this saved workflow"}
+                  onClick={() => { setTestOpen(true); setTestCompleted(false); }}
                 >
-                  Test Enroll (1 Contact)
+                  Test workflow
                 </button>
-              )}
-              <button
-                type="button"
-                role="switch"
-                aria-checked={isPublishedActive}
-                aria-label={isPublishedActive ? "Workflow is published; click to switch to draft" : "Workflow is draft; click to publish"}
-                className={`cg-wf-publish-toggle${p.busy || p.readOnly || !p.onPublish || (!isPublishedActive && !valid && drawerMode === "none") ? " disabled" : ""}`}
-                disabled={p.busy || p.readOnly || !p.onPublish}
-                title={isPublishedActive ? "Switch to Draft (pauses workflow)" : saveBlocker || "Publish workflow"}
-                onClick={() => void handlePublishToggle()}
-              >
-                <span className={!isPublishedActive ? "active-label" : ""}>Draft</span>
-                <span className={`cg-switch${isPublishedActive ? " on" : ""}`} />
-                <span className={isPublishedActive ? "active-label" : ""}>Publish</span>
-              </button>
-              <button
-                type="button"
-                className="cg-button primary cg-wf-save-btn"
-                disabled={p.busy || p.readOnly || (!dirty && drawerMode === "none") || (!valid && drawerMode === "none")}
-                title={saveBlocker || (dirty ? "Save all workflow changes" : "All changes saved")}
-                onClick={() => void handleWorkflowSave()}
-              >
-                {p.busy ? "Saving…" : "Save"}
-                {(dirty || drawerMode !== "none") && <span className="cg-unsaved-dot" aria-label="Unsaved changes" />}
-              </button>
-            </div>
-          </div>
-
-          {p.feedback && <div style={{ marginBottom: 10 }}>{p.feedback}</div>}
-
-          {(saveBlocker || saveNotice) && (
-            <div className="cg-notice" role="status" style={{ marginBottom: 10, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
-              <span>{saveBlocker || saveNotice}</span>
-              {saveNotice && !saveBlocker && (
-                <button type="button" className="cg-button" style={{ minHeight: 24, padding: "2px 8px", fontSize: 11 }} onClick={() => setSaveNotice("")}>
-                  Dismiss
+                {p.onEnroll && (
+                  <button
+                    type="button"
+                    className="cg-button"
+                    disabled={p.busy || p.readOnly || !workflow || workflow.status !== "published" || dirty}
+                    title={!workflow || workflow.status !== "published" ? "Publish this workflow first to test-enroll a contact" : "Enroll 1 test contact into this published workflow"}
+                    onClick={() => { setTestEnrollOpen(true); setTestEnrollDone(false); setTestEnrollSearch(""); }}
+                  >
+                    Test Enroll (1 Contact)
+                  </button>
+                )}
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={isPublishedActive}
+                  aria-label={isPublishedActive ? "Workflow is published; click to switch to draft" : "Workflow is draft; click to publish"}
+                  className={`cg-wf-publish-toggle${p.busy || p.readOnly || !p.onPublish || (!isPublishedActive && !valid && drawerMode === "none") ? " disabled" : ""}`}
+                  disabled={p.busy || p.readOnly || !p.onPublish}
+                  title={isPublishedActive ? "Switch to Draft (pauses workflow)" : saveBlocker || "Publish workflow"}
+                  onClick={() => void handlePublishToggle()}
+                >
+                  <span className={!isPublishedActive ? "active-label" : ""}>Draft</span>
+                  <span className={`cg-switch${isPublishedActive ? " on" : ""}`} />
+                  <span className={isPublishedActive ? "active-label" : ""}>Publish</span>
                 </button>
-              )}
+                <button
+                  type="button"
+                  className="cg-button primary cg-wf-save-btn"
+                  disabled={p.busy || p.readOnly || (!dirty && drawerMode === "none") || (!valid && drawerMode === "none")}
+                  title={saveBlocker || (dirty ? "Save all workflow changes" : "All changes saved")}
+                  onClick={() => void handleWorkflowSave()}
+                >
+                  {p.busy ? "Saving…" : "Save"}
+                  {(dirty || drawerMode !== "none") && <span className="cg-unsaved-dot" aria-label="Unsaved changes" />}
+                </button>
+              </div>
             </div>
-          )}
 
-          <div className="cg-tabs" role="tablist">
-            {["Builder", "Settings", "Enrollment history", "Execution logs"].map(label => (
-              <button
-                type="button"
-                key={label}
-                role="tab"
-                aria-selected={tab === label}
-                className={tab === label ? "active" : ""}
-                onClick={() => setTab(label)}
-              >
-                {label}
-              </button>
-            ))}
+            {p.feedback && <div style={{ marginBottom: 8 }}>{p.feedback}</div>}
+
+            {(saveBlocker || saveNotice) && (
+              <div className="cg-notice" role="status" style={{ marginBottom: 8, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+                <span>{saveBlocker || saveNotice}</span>
+                {saveNotice && !saveBlocker && (
+                  <button type="button" className="cg-button" style={{ minHeight: 24, padding: "2px 8px", fontSize: 11 }} onClick={() => setSaveNotice("")}>
+                    Dismiss
+                  </button>
+                )}
+              </div>
+            )}
+
+            <div className="cg-tabs" role="tablist" style={{ marginBottom: 0 }}>
+              {["Builder", "Settings", "Enrollment history", "Execution logs"].map(label => (
+                <button
+                  type="button"
+                  key={label}
+                  role="tab"
+                  aria-selected={tab === label}
+                  className={tab === label ? "active" : ""}
+                  onClick={() => setTab(label)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
 
           {tab === "Builder" ? (
