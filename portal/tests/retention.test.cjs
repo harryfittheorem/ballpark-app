@@ -20,7 +20,8 @@ function load(file, mocks = {}) {
     }, mod, mod.exports);
   return mod.exports;
 }
-const { buildRetentionReport: report, tenureBand, monthBoundary, lastCompletedMonth } = load('lib/retention/engine.ts');
+const { buildRetentionReport: report, tenureBand, monthBoundary, lastCompletedMonth, normalizeSport, SPORTS } = load('lib/retention/engine.ts');
+const { computeCancellationDropOff } = load('lib/retention/dropOff.ts');
 const policy = {
   version: 'fixture-only-not-approved', effectiveFrom: '2026-01-01T00:00:00Z', approvalReference: 'TEST FIXTURE ONLY',
   entity: 'player', loss: 'absent_at_close', pauses: 'retained', expiry: 'expires_at',
@@ -256,12 +257,125 @@ test('rendered owner and network surfaces expose unavailable states without fabr
   const html = renderToStaticMarkup(React.createElement(RetentionReportContent, { data: d }));
   assert.match(html, /Unavailable/);
   assert.match(html, /Rec \/ Travel \/ Both/);
-  assert.match(html, /High School/);
+  assert.match(html, /HS/);
   assert.match(html, /Last completed month/);
+  assert.match(html, /Baseball/);
+  assert.match(html, /Fastpitch Softball/);
+  assert.match(html, /Slowpitch Softball/);
+  assert.doesNotMatch(html, /aria-label="Gender"/);
+  assert.doesNotMatch(html, /Pause analytics/);
   assert.doesNotMatch(html, /91\.2|5880|100\.0%|Sample data|vs last month/);
   const { NetworkRetentionContent } = load('app/hq/churn-analysis/NetworkRetentionContent.tsx');
   const network = renderToStaticMarkup(React.createElement(NetworkRetentionContent, { data: { ...d, scope: 'network' }, searchParams: {} }));
   assert.match(network, /Network Churn/); assert.match(network, /LTV/);
   assert.doesNotMatch(network, /Average Retention|Avg Retention|Player One|k1|t1:k1|membership_id/);
   assert.doesNotThrow(() => renderToStaticMarkup(React.createElement(NetworkRetentionContent, { data: { ...d, scope: 'network' }, searchParams: { endMonth: 'bad' } })));
+});
+
+test('canonical sport normalization matches case variants and shorthand values', () => {
+  assert.deepEqual(SPORTS, ['Baseball', 'Fastpitch Softball', 'Slowpitch Softball']);
+  assert.equal(normalizeSport('baseball'), 'Baseball');
+  assert.equal(normalizeSport('Fastpitch'), 'Fastpitch Softball');
+  assert.equal(normalizeSport('fastpitch softball'), 'Fastpitch Softball');
+  assert.equal(normalizeSport('slowpitch'), 'Slowpitch Softball');
+  assert.equal(normalizeSport('Slowpitch Softball'), 'Slowpitch Softball');
+  assert.equal(normalizeSport(''), 'unknown');
+  assert.equal(normalizeSport(null), 'unknown');
+
+  const d = data();
+  d.segments = [
+    segment('k1', '2026-01-10T00:00:00Z', { sport: 'baseball' }),
+    segment('k2', '2026-01-10T00:00:00Z', { sport: 'fastpitch' }),
+  ];
+  assert.equal(report(d, { ...filters, sport: 'Baseball' }).opening, 1);
+  assert.equal(report(d, { ...filters, sport: 'Fastpitch Softball' }).opening, 1);
+  assert.equal(report(d, { ...filters, sport: 'Slowpitch Softball' }).opening, 0);
+});
+
+test('cancellation drop-off computes tenure months, fallbacks, overflow and peak ties', () => {
+  const dropOff = computeCancellationDropOff([
+    // Month 1 (15 days) using cancel_effective_at
+    { started_at: '2026-01-01T00:00:00Z', cancel_effective_at: '2026-01-16T00:00:00Z', cancelled_at: '2026-01-05T00:00:00Z' },
+    // Month 2 (45 days) falling back to cancelled_at
+    { started_at: '2026-01-01T00:00:00Z', cancel_effective_at: null, cancelled_at: '2026-02-15T00:00:00Z' },
+    // Month 2 (40 days)
+    { started_at: '2026-01-01T00:00:00Z', cancel_effective_at: '2026-02-10T00:00:00Z', cancelled_at: null },
+    // Month 4 (100 days)
+    { started_at: '2026-01-01T00:00:00Z', cancel_effective_at: '2026-04-11T00:00:00Z', cancelled_at: null },
+    // Ignored: missing cancel date or negative duration
+    { started_at: '2026-01-01T00:00:00Z', cancel_effective_at: null, cancelled_at: null },
+    { started_at: '2026-02-01T00:00:00Z', cancel_effective_at: '2026-01-15T00:00:00Z', cancelled_at: null },
+  ]);
+  assert.equal(dropOff.totalCancelled, 4);
+  assert.deepEqual(dropOff.buckets.map(b => [b.label, b.count, b.percentage, b.isPeak]), [
+    ['Month 1', 1, 25, false],
+    ['Month 2', 2, 50, true],
+    ['Month 3', 0, 0, false],
+    ['Month 4', 1, 25, false],
+  ]);
+  assert.deepEqual(dropOff.peakMonths, ['Month 2']);
+  assert.equal(dropOff.peakCount, 2);
+  assert.equal(dropOff.peakPercentage, 50);
+
+  // Ties and 13+ overflow bucket
+  const tied = computeCancellationDropOff([
+    { started_at: '2025-01-01T00:00:00Z', cancel_effective_at: '2025-01-10T00:00:00Z', cancelled_at: null },
+    { started_at: '2025-01-01T00:00:00Z', cancel_effective_at: '2026-06-01T00:00:00Z', cancelled_at: null },
+  ]);
+  assert.equal(tied.totalCancelled, 2);
+  assert.deepEqual(tied.peakMonths, ['Month 1', 'Month 13+']);
+  assert.equal(tied.buckets[tied.buckets.length - 1].label, 'Month 13+');
+
+  // Empty
+  const empty = computeCancellationDropOff([]);
+  assert.equal(empty.totalCancelled, 0);
+  assert.deepEqual(empty.buckets, []);
+  assert.deepEqual(empty.peakMonths, []);
+});
+
+test('owner RetentionContent places Pause Analytics at top, removes Nationwide, and renders Drop-Off', () => {
+  const React = require('react');
+  const { renderToStaticMarkup } = require('react-dom/server');
+  const d = data();
+  d.pauseAnalytics = { totalEverPaused: 3, currentlyPaused: 1, avgTenureBeforePauseDays: 45, pauseToCancelRate: 33, reactivationRate: 67 };
+  const uiMock = {
+    PageHeader: ({ title, subtitle }) => React.createElement('header', null, title, subtitle),
+    OCard: ({ children }) => React.createElement('div', null, children),
+    KPICard: ({ label, value }) => React.createElement('div', null, `${label}: ${value}`),
+  };
+  const linkMock = { __esModule: true, default: ({ href, children }) => React.createElement('a', { href }, children) };
+  const { RetentionReportContent } = load('components/owner/RetentionReportContent.tsx', {
+    '@/components/owner/ui': uiMock,
+    'next/link': linkMock,
+  });
+  const { RetentionContent } = load('app/owner/retention/RetentionContent.tsx', {
+    '@/components/owner/ui': uiMock,
+    '@/components/owner/RetentionReportContent': { RetentionReportContent },
+  });
+  const html = renderToStaticMarkup(React.createElement(RetentionContent, {
+    data: d,
+    ltvData: { activeMemberCount: 10, avgMrrCents: 20000, avgTenureMonths: 6.5, ltv: 1300, cancelledMemberCount: 4, ltvSource: 'formula' },
+    pauseAnalytics: {
+      kpis: { currentlyPaused: 2, pauseToCancelRate: 25, avgPauseDurationDays: 30, reactivationRate: 75 },
+      rows: [{ month: 'Feb 2026', newPauses: 4, reactivated: 3, convertedToCancel: 1, avgDurationDays: 30 }],
+    },
+    cancellationDropOff: computeCancellationDropOff([
+      { started_at: '2026-01-01T00:00:00Z', cancel_effective_at: '2026-02-15T00:00:00Z', cancelled_at: null },
+      { started_at: '2026-01-01T00:00:00Z', cancel_effective_at: '2026-02-20T00:00:00Z', cancelled_at: null },
+      { started_at: '2026-01-01T00:00:00Z', cancel_effective_at: '2026-01-20T00:00:00Z', cancelled_at: null },
+    ]),
+  }));
+  assert.doesNotMatch(html, /Nationwide/);
+  assert.doesNotMatch(html, /aria-label="Gender"/);
+  assert.doesNotMatch(html, /Ever paused/);
+  assert.match(html, /Pause Activity — Last 90 Days/);
+  assert.match(html, /Cancellation Drop-Off by Membership Month/);
+  assert.match(html, /Peak drop-off occurs in/);
+  assert.match(html, /Month 2/);
+  // Pause Analytics appears before Lifetime Value, which appears before Drop-Off and Report controls
+  const pauseIdx = html.indexOf('Pause Analytics');
+  const ltvIdx = html.indexOf('Lifetime Value');
+  const dropOffIdx = html.indexOf('Cancellation Drop-Off by Membership Month');
+  const controlsIdx = html.indexOf('Report controls');
+  assert.ok(pauseIdx > 0 && pauseIdx < ltvIdx && ltvIdx < dropOffIdx && dropOffIdx < controlsIdx);
 });

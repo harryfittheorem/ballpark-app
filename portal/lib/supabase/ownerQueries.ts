@@ -10,6 +10,13 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { getRetentionDataset } from '@/lib/retention/queries';
 import { buildRetentionReport, lastCompletedMonth } from '@/lib/retention/engine';
 import {
+  computeCancellationDropOff,
+  type CancellationDropOffBucket,
+  type CancellationDropOffData,
+  type CancelledMembershipTenureRow,
+} from '@/lib/retention/dropOff';
+export type { CancellationDropOffBucket, CancellationDropOffData };
+import {
   buildMemberTimeline,
   type BookingStatus,
   type PaymentStatus,
@@ -2993,4 +3000,26 @@ export async function getPauseAnalytics(
     },
     rows: analyticsRows,
   };
+}
+
+export async function getCancellationDropOff(
+  supabase: SupabaseClient,
+  tenantId: string,
+): Promise<CancellationDropOffData> {
+  const rows: CancelledMembershipTenureRow[] = [];
+  for (let offset = 0; ; offset += 1000) {
+    const { data, error } = await supabase
+      .from('memberships')
+      .select('started_at, cancel_effective_at, cancelled_at')
+      .eq('tenant_id', tenantId)
+      .eq('status', 'cancelled')
+      .not('started_at', 'is', null)
+      .order('id')
+      .range(offset, offset + 999);
+    if (error) throw error;
+    const batch = (data ?? []) as CancelledMembershipTenureRow[];
+    rows.push(...batch);
+    if (batch.length < 1000) break;
+  }
+  return computeCancellationDropOff(rows);
 }
