@@ -4728,6 +4728,40 @@ export default function CRMWorkflowExperience(p: Props) {
                   </div>
                 </label>
 
+                {workflow && p.onTogglePause && (
+                  <>
+                    <label className="cg-wf-toggle-row">
+                      <input
+                        type="checkbox"
+                        aria-label="Pause new enrollments"
+                        checked={Boolean(workflow.pause_new)}
+                        disabled={p.readOnly || p.busy}
+                        style={{ width: "auto", marginTop: 3 }}
+                        onChange={e => { void p.onTogglePause?.(e.target.checked, Boolean(workflow.pause_outbound)); }}
+                      />
+                      <div>
+                        <strong>Pause new enrollments</strong>
+                        <p>Stops new contacts from entering this workflow while existing runs remain unaffected.</p>
+                      </div>
+                    </label>
+
+                    <label className="cg-wf-toggle-row">
+                      <input
+                        type="checkbox"
+                        aria-label="Pause outbound messages"
+                        checked={Boolean(workflow.pause_outbound)}
+                        disabled={p.readOnly || p.busy}
+                        style={{ width: "auto", marginTop: 3 }}
+                        onChange={e => { void p.onTogglePause?.(Boolean(workflow.pause_new), e.target.checked); }}
+                      />
+                      <div>
+                        <strong>Pause outbound messages</strong>
+                        <p>Holds automated SMS and email dispatches from this workflow until resumed.</p>
+                      </div>
+                    </label>
+                  </>
+                )}
+
                 <div className="cg-form">
                   {(["source", "program", "stage"] as const).map(key => (
                     <label key={key}>

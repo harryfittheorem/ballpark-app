@@ -1,6 +1,7 @@
 import type { CRMContext } from './http';
 import type { SuiteCommand, SuiteSnapshot } from './suite-types';
 import { assertUUID, literal, localSQL } from './local';
+import { advanceWorkflowsAcrossLocations } from './workflow-runner';
 
 const LEGACY_WORKFLOW_TRIGGERS = new Set([
   'lead_created',
@@ -49,6 +50,14 @@ export async function suiteRPC(ctx: CRMContext, location: string, command?: Suit
         }
       }
     }
+    if (command?.kind === 'workflow_enroll') {
+      try {
+        await advanceWorkflowsAcrossLocations({ locationId: location, preview: true });
+        return await localSQL(`SELECT crm_suite_snapshot('${assertUUID(location)}',${literal(filter)});`, ctx) as SuiteSnapshot;
+      } catch {
+        // Best-effort immediate advancement; background worker will retry.
+      }
+    }
     return snap;
   }
   if (!ctx.client) throw new Error('Authenticated staff client required');
@@ -56,6 +65,15 @@ export async function suiteRPC(ctx: CRMContext, location: string, command?: Suit
   const { data, error } = await ctx.client.rpc(rpc, { p_location: location, [command ? 'p_command' : 'p_filter']: baseCommand || filter });
   if (error) throw new Error(error.code === 'PGRST202' ? 'CRM expansion migration is not applied to this target. Use the isolated staging release.' : error.message);
   let snap = data as SuiteSnapshot;
+  if (command?.kind === 'workflow_enroll') {
+    try {
+      await advanceWorkflowsAcrossLocations({ locationId: location, preview: false });
+      const refreshed = await ctx.client.rpc('crm_suite_snapshot', { p_location: location, p_filter: filter });
+      if (!refreshed.error && refreshed.data) snap = refreshed.data as SuiteSnapshot;
+    } catch {
+      // Best-effort immediate advancement; pg_cron worker will retry.
+    }
+  }
   if (command?.kind === 'workflow_save' && ('time_window' in command || 'stop_on_response' in command || 'triggers' in command)) {
     const targetId = typeof command.id === 'string' && command.id
       ? command.id

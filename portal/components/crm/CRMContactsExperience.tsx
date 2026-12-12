@@ -384,7 +384,7 @@ export default function CRMContactsExperience(props: Props) {
         {tags.filter(tag => tag.entity === "adult" && checked.every(id => contacts.find(c => c.id === id)?.tag_scopes?.adult !== false) || tag.entity === "family" && checked.every(id => contacts.find(c => c.id === id)?.family_id)).map(tag => <option key={tag.id} value={tag.id}>{tag.name} · {tagScopeLabel(tag.entity)}</option>)}</select>
       {(["add", "remove"] as const).map(operation => <button className="ghc-btn" key={operation} disabled={busy || !bulkTag || selectAllMatching || checked.length > 100} onClick={() => void command({
         kind: "tag_update", key: crypto.randomUUID(), tag_id: bulkTag, operation, targets: checked.map(contact_id => ({ contact_id })),
-      }).then(ok => { if (ok) { clearSelection(); setNotice("Tags updated. No message was sent and no workflow was started."); } })}>{operation === "add" ? "Add tag" : "Remove tag"}</button>)}
+      }).then(ok => { if (ok) { clearSelection(); setNotice("Tags updated."); } })}>{operation === "add" ? "Add tag" : "Remove tag"}</button>)}
       <span className="ghc-bulk-actions-sep" aria-hidden="true" />
       <button type="button" className="ghc-btn primary" disabled={busy} onClick={() => setBulkComposerChannel("sms")}><MessageSquare size={14}/>Send SMS</button>
       <button type="button" className="ghc-btn primary" disabled={busy} onClick={() => setBulkComposerChannel("email")}><Mail size={14}/>Send Email</button>
@@ -538,7 +538,7 @@ export default function CRMContactsExperience(props: Props) {
         <ContactWorkflowsPanel locationId={props.locationId} preview={props.preview} threadIds={conversationOptions.map(o => o.thread_id)} timezone={props.locationTimezone} refreshToken={snapshot?.generated_at} />
       </>}
       {contactTab === "tags" && <ContactTagsEditor key={`${selected.id}:${tagAthlete}`} initialAthlete={tagAthlete} contact={selected} tags={tags} busy={busy} canCreate={snapshot?.permissions?.manage_tags === true} onCommand={async value => {
-        const ok = await command(value); if (ok) setNotice("Tags updated. No message was sent and no workflow was started."); return ok;
+        const ok = await command(value); if (ok) setNotice("Tags updated."); return ok;
       }} onCreateAndApply={async (entity, tagName, athleteId) => {
         const nextSnap = await commandWithSnapshot({ kind: "tag_define", key: crypto.randomUUID(), entity, name: tagName });
         if (!nextSnap) return false;
