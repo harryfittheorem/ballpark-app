@@ -9,6 +9,7 @@ const ADMIN_NAV: NavSection[] = [
   {
     items: [
       { label: 'Check-In', href: '/admin/check-in', icon: ClipboardCheck },
+      { label: 'Daily Checklist', href: '/admin/checklist', icon: ClipboardList },
       { label: 'Marketing', href: '/admin/marketing', icon: Megaphone },
       { label: 'Schedule', href: '/admin/schedule', icon: Calendar },
       { label: 'Redemptions', href: '/admin/redemptions', icon: Sparkles },
@@ -27,6 +28,7 @@ const OWNER_NAV: NavSection[] = [
     items: [
       { label: 'Dashboard', href: '/owner', icon: LayoutDashboard },
       { label: 'Today',     href: '/owner/dashboard',  icon: LayoutDashboard },
+      { label: 'Daily Checklist', href: '/owner/checklist', icon: ClipboardList },
       { label: 'Members',   href: '/owner/members',    icon: Users },
       { label: 'Staff CRM', href: '/owner/crm',        icon: MessageSquare },
       { label: 'Schedule',  href: '/owner/schedule',   icon: Calendar },
