@@ -388,3 +388,19 @@ BEGIN
   END IF;
 END;
 $$;
+
+-- ---------------------------------------------------------------------------
+-- 5. Allow 'task' and 'workflow_log' in crm_suite_records_kind_check
+-- ---------------------------------------------------------------------------
+ALTER TABLE public.crm_suite_records
+  DROP CONSTRAINT IF EXISTS crm_suite_records_kind_check;
+ALTER TABLE public.crm_suite_records
+  ADD CONSTRAINT crm_suite_records_kind_check CHECK (
+    kind = ANY (ARRAY[
+      'opportunity'::text, 'workflow'::text, 'run'::text, 'tag'::text, 'tagging'::text,
+      'template'::text, 'proposal'::text, 'import'::text, 'import_task'::text, 'policy'::text,
+      'source'::text, 'mailbox'::text, 'email'::text, 'match'::text, 'audit'::text,
+      'stage'::text, 'lead_event'::text, 'assistant_draft'::text,
+      'task'::text, 'workflow_log'::text
+    ])
+  );
