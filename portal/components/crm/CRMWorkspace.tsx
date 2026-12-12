@@ -204,7 +204,7 @@ export default function CRMWorkspace({ preview = false, portal = false, interfac
     if(!draftKey)return;
     let saved=draftCache.current.get(draftKey);
     try{const raw=sessionStorage.getItem(draftKey);if(!saved&&raw)saved=JSON.parse(raw);}catch{setActionError("Browser draft storage is unavailable. Save drafts before leaving this page.");}
-    setSmsDraft(saved?.sms??savedSMS);setNoteDraft(saved?.note??savedNote);
+    setSmsDraft(saved?.sms ? saved.sms : savedSMS);setNoteDraft(saved?.note ? saved.note : savedNote);
   },[draftKey,savedSMS,savedNote]);
   const editDraft=(kind:"sms"|"note",text:string)=>{
     const updated={sms:smsDraft,note:noteDraft,[kind]:text};
