@@ -304,9 +304,11 @@ export function wireStepIntoBranch(
     return s;
   });
 
+  const existingIds = new Set(steps.map(s => s.id));
+  const cleanPrevNext = prevNext && prevNext !== END_SENTINEL && existingIds.has(prevNext) ? prevNext : "";
   const wiredNewStep: WorkflowStep = isStructuredConditionStep(newStep)
     ? { ...newStep }
-    : { ...newStep, next: prevNext || END_SENTINEL };
+    : { ...newStep, next: cleanPrevNext || END_SENTINEL };
 
   return [...updated, wiredNewStep];
 }

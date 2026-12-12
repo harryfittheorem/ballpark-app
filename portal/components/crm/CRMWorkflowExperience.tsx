@@ -854,7 +854,7 @@ export default function CRMWorkflowExperience(p: Props) {
       : firstStepIssue;
 
   const isPublishedActive = Boolean(
-    workflow && workflow.status === "published" && !workflow.pause_new && !workflow.pause_outbound,
+    workflow && workflow.status === "published" && !workflow.pause_new,
   );
 
   function getWaitUnit(stepId: string, minutes: number | undefined): "minutes" | "hours" | "days" {
@@ -1620,7 +1620,7 @@ export default function CRMWorkflowExperience(p: Props) {
     if (p.busy || p.readOnly || !p.onPublish) return;
     if (isPublishedActive) {
       if (!p.onTogglePause) return;
-      const ok = await p.onTogglePause(true, true);
+      const ok = await p.onTogglePause(true, Boolean(workflow?.pause_outbound));
       if (ok) setSaveNotice("Workflow set to Draft (paused).");
       return;
     }
