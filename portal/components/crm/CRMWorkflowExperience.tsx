@@ -1837,8 +1837,18 @@ export default function CRMWorkflowExperience(p: Props) {
   const activeTriggerFiltersCount = (["source", "program", "stage", "tag"] as const)
     .filter(k => Boolean(p.value(`filter_${k}`, workflow?.filters?.[k] || "").trim())).length;
 
+  useEffect(() => {
+    if (!editing || tab !== "Builder" || typeof document === "undefined") return;
+    const portalMain = document.getElementById("portal-main");
+    if (portalMain) portalMain.scrollTop = 0;
+    window.scrollTo({ top: 0 });
+  }, [editing, tab, workflow?.id]);
+
   return (
-    <section className="crm-ghl-live" aria-label="Workflow workspace">
+    <section
+      className={`crm-ghl-live${editing && tab === "Builder" ? " cg-wf-editor-locked" : ""}`}
+      aria-label="Workflow workspace"
+    >
       {!editing ? (
         <>
           <header className="cg-heading">
