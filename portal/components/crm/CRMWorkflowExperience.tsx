@@ -7,15 +7,20 @@ import type { CalendarAppointment, CalendarSnapshot, LeadCalendar } from "@/lib/
 import type { PipelineSnapshot, SalesOpportunity, SalesPipeline, SalesStage } from "@/lib/crm/pipeline-types";
 import type { AppointmentEnrollTarget, AppointmentStatusFilterRow, AppointmentStatusValue, ConditionBranch, ConditionRule, ConditionRuleOperator, ConditionSegment, ContactCreatedFilterRow, FacebookLeadFormFilterRow, StageChangedFilterRow, SuiteSnapshot, SuiteWorkflow, WorkflowSmsAttachment, WorkflowStep, WorkflowTimeWindow, WorkflowTrigger } from "@/lib/crm/suite-types";
 import {
+  collectBranchChain,
   CONDITION_OPERATOR_META,
   createDefaultConditionBranch,
   createDefaultConditionRule,
   createDefaultConditionSegment,
   formatConditionBranchSummary,
   formatConditionStepSummary,
+  getBranchOwnedStepIds,
   getConditionBranches,
   isStructuredConditionStep,
+  removeStepFromBranchGraph,
   validateConditionStep,
+  wireStepIntoBranch,
+  type BranchInsertContext,
 } from "@/lib/crm/workflow-condition";
 import type { MetaLeadAdsSnapshot } from "@/lib/crm/meta-lead-ads-types";
 import {
@@ -461,6 +466,8 @@ export default function CRMWorkflowExperience(p: Props) {
   const [tab, setTab] = useState("Builder");
   const [query, setQuery] = useState("");
   const [insert, setInsert] = useState<number | null>(null);
+  const [branchPickerKey, setBranchPickerKey] = useState<string | null>(null);
+  const [branchInsert, setBranchInsert] = useState<BranchInsertContext | null>(null);
   const [testOpen, setTestOpen] = useState(false);
   const [testThread, setTestThread] = useState("");
   const [testCompleted, setTestCompleted] = useState(false);
@@ -517,14 +524,18 @@ export default function CRMWorkflowExperience(p: Props) {
   }, [pendingScrollNodeId, p.steps.length, drawerMode, draftStep?.id, insert]);
 
   useEffect(() => {
-    if (insert === null) return;
+    if (insert === null && branchPickerKey === null) return;
     const onPointerDown = (event: MouseEvent) => {
       const target = event.target as HTMLElement | null;
       if (target?.closest(".cg-plus-anchor")) return;
       setInsert(null);
+      setBranchPickerKey(null);
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setInsert(null);
+      if (event.key === "Escape") {
+        setInsert(null);
+        setBranchPickerKey(null);
+      }
     };
     document.addEventListener("mousedown", onPointerDown);
     document.addEventListener("keydown", onKeyDown);
@@ -532,7 +543,7 @@ export default function CRMWorkflowExperience(p: Props) {
       document.removeEventListener("mousedown", onPointerDown);
       document.removeEventListener("keydown", onKeyDown);
     };
-  }, [insert]);
+  }, [insert, branchPickerKey]);
 
   // Send email drawer UI state
   const [emailFieldErrors, setEmailFieldErrors] = useState<EmailStepFieldErrors>({});
@@ -1254,7 +1265,7 @@ export default function CRMWorkflowExperience(p: Props) {
     setDrawerMode("step");
   };
 
-  const startAddStep = (type: WorkflowStep["type"], after: number) => {
+  const startAddStep = (type: WorkflowStep["type"], after: number, branchCtx?: BranchInsertContext | null) => {
     const kindMeta = kinds.find(k => k.type === type);
     const step: WorkflowStep = {
       id: crypto.randomUUID(),
@@ -1300,6 +1311,8 @@ export default function CRMWorkflowExperience(p: Props) {
       ...(["draft", "sms", "task", "reply_or_timeout"].includes(type) ? { text: "" } : {}),
     };
     setInsert(null);
+    setBranchPickerKey(null);
+    setBranchInsert(branchCtx ?? null);
     openStepDrawer(step, true, after);
     scrollNodeIntoCanvas(step.id);
   };
@@ -1450,11 +1463,13 @@ export default function CRMWorkflowExperience(p: Props) {
     }
 
     const candidateSteps = draftStepIsNew
-      ? (() => {
-          const next = [...p.steps];
-          next.splice(draftInsertAfter + 1, 0, nextDraft);
-          return next;
-        })()
+      ? branchInsert
+        ? wireStepIntoBranch(p.steps, branchInsert, nextDraft)
+        : (() => {
+            const next = [...p.steps];
+            next.splice(draftInsertAfter + 1, 0, nextDraft);
+            return next;
+          })()
       : p.steps.map(s => (s.id === nextDraft.id ? nextDraft : s));
     const err = validateSingleStep(nextDraft, candidateSteps);
     if (err) {
@@ -1462,6 +1477,7 @@ export default function CRMWorkflowExperience(p: Props) {
       return null;
     }
     p.onSteps(candidateSteps);
+    setBranchInsert(null);
     setTestCompleted(false);
     setSaveNotice("Action saved — click Save in the top right to save the workflow.");
     const savedId = nextDraft.id;
@@ -1473,10 +1489,11 @@ export default function CRMWorkflowExperience(p: Props) {
   const deleteDraftStep = () => {
     if (!draftStep) return;
     if (!draftStepIsNew) {
-      p.onSteps(p.steps.filter(s => s.id !== draftStep.id));
+      p.onSteps(removeStepFromBranchGraph(p.steps, draftStep.id));
       setTestCompleted(false);
       setSaveNotice("Action removed — click Save in the top right to save the workflow.");
     }
+    setBranchInsert(null);
     closeDrawer();
   };
 
@@ -2028,17 +2045,218 @@ export default function CRMWorkflowExperience(p: Props) {
                     );
                   };
 
+                  const stepById = new Map(p.steps.map(s => [s.id, s]));
+                  const branchOwnedIds = getBranchOwnedStepIds(p.steps);
+
+                  const renderBranchInsertControl = (
+                    pickerKey: string,
+                    ctx: BranchInsertContext,
+                    ariaLabel: string,
+                  ) => (
+                    <div className="cg-node-wrap" style={{ width: "100%" }} data-wf-node={`branch-insert-${pickerKey}`}>
+                      <div className="cg-line" style={{ height: 14 }} />
+                      <div className="cg-plus-anchor">
+                        <button
+                          type="button"
+                          className="cg-plus"
+                          aria-label={ariaLabel}
+                          aria-expanded={branchPickerKey === pickerKey}
+                          disabled={p.readOnly || p.busy}
+                          onClick={() => {
+                            setInsert(null);
+                            setBranchPickerKey(branchPickerKey === pickerKey ? null : pickerKey);
+                          }}
+                        >
+                          +
+                        </button>
+                        {branchPickerKey === pickerKey && (
+                          <div className="cg-action-popover" role="menu" aria-label="Choose action type">
+                            {kinds.map(kind => (
+                              <button
+                                type="button"
+                                role="menuitem"
+                                className="cg-button"
+                                key={kind.type}
+                                onClick={() => startAddStep(kind.type, p.steps.length - 1, ctx)}
+                              >
+                                {kind.label}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                      <div className="cg-line" style={{ height: 14 }} />
+                    </div>
+                  );
+
+                  const renderBranchChain = (
+                    condStepId: string,
+                    branchKey: BranchInsertContext["branchKey"],
+                    startStepId: string | undefined,
+                    branchLabel: string,
+                  ): React.ReactNode => {
+                    const chain = collectBranchChain(startStepId, stepById);
+                    const keyPrefix = branchKey.kind === "none" ? `${condStepId}:none` : `${condStepId}:${branchKey.branchId}`;
+                    const headInsertMatchesDraft =
+                      hasNewDraft &&
+                      branchInsert?.condStepId === condStepId &&
+                      branchInsert.afterStepId === null &&
+                      ((branchKey.kind === "none" && branchInsert.branchKey.kind === "none") ||
+                        (branchKey.kind === "branch" &&
+                          branchInsert.branchKey.kind === "branch" &&
+                          branchInsert.branchKey.branchId === branchKey.branchId));
+
+                    return (
+                      <>
+                        {renderBranchInsertControl(
+                          `${keyPrefix}:head`,
+                          { condStepId, branchKey, afterStepId: null },
+                          `Add action to ${branchLabel}`,
+                        )}
+                        {headInsertMatchesDraft && renderNewDraftPreview()}
+                        {chain.map((bStep) => {
+                          const bIdx = p.steps.findIndex(s => s.id === bStep.id);
+                          const bSelected = drawerMode === "step" && !draftStepIsNew && draftStep?.id === bStep.id;
+                          const bDisplay = bSelected && draftStep ? draftStep : bStep;
+                          const bKindMeta = kinds.find(k => k.type === bDisplay.type);
+                          const bErr = validateSingleStep(bDisplay, p.steps);
+                          const afterMatchesDraft =
+                            hasNewDraft &&
+                            branchInsert?.condStepId === condStepId &&
+                            branchInsert.afterStepId === bStep.id;
+
+                          return (
+                            <div
+                              key={bStep.id}
+                              className={`cg-node-wrap${isStructuredConditionStep(bDisplay) ? " is-fork" : ""}`}
+                              style={isStructuredConditionStep(bDisplay) ? undefined : { width: "100%" }}
+                              data-wf-node={bStep.id}
+                            >
+                              <button
+                                type="button"
+                                className={`cg-node-card${bSelected ? " selected" : ""}${bErr ? " invalid" : ""}`}
+                                onClick={() => openStepDrawer(bStep, false)}
+                              >
+                                <div className="cg-node-card-head">
+                                  <span className="cg-node-card-title">
+                                    <span>{bDisplay.label || bKindMeta?.label || bDisplay.type}</span>
+                                    <span className="cg-node-badge">Step {bIdx + 1}</span>
+                                  </span>
+                                  <span className="cg-count" style={{ fontSize: 11 }}>{bKindMeta?.label || bDisplay.type}</span>
+                                </div>
+                                <p className="cg-node-preview">{bErr || stepSummary(bDisplay)}</p>
+                              </button>
+                              {isStructuredConditionStep(bDisplay) ? (
+                                renderConditionFork(bDisplay)
+                              ) : (
+                                <>
+                                  {renderBranchInsertControl(
+                                    `${keyPrefix}:after:${bStep.id}`,
+                                    { condStepId, branchKey, afterStepId: bStep.id },
+                                    `Add action after ${bDisplay.label || bDisplay.type} in ${branchLabel}`,
+                                  )}
+                                  {afterMatchesDraft && renderNewDraftPreview()}
+                                </>
+                              )}
+                            </div>
+                          );
+                        })}
+                        {!(chain.length > 0 && isStructuredConditionStep(chain[chain.length - 1])) && (
+                          <span className="cg-cond-end-pill">END</span>
+                        )}
+                      </>
+                    );
+                  };
+
+                  const renderConditionFork = (condStep: WorkflowStep): React.ReactNode => {
+                    const condBranches = getConditionBranches(condStep);
+                    const noneLabel = condStep.none_label?.trim() || "None";
+                    return (
+                      <div className="cg-cond-fork">
+                        <div className="cg-line" style={{ height: 18 }} />
+                        <div className="cg-cond-fork-row">
+                          {condBranches.map((br) => (
+                            <div key={br.id} className="cg-cond-branch-col">
+                              <button
+                                type="button"
+                                onClick={() => openStepDrawer(condStep, false)}
+                                style={{
+                                  width: "100%",
+                                  textAlign: "center",
+                                  padding: "10px 12px",
+                                  borderRadius: 10,
+                                  border: "1px solid rgba(139, 92, 246, 0.45)",
+                                  borderBottom: "3px solid rgba(139, 92, 246, 0.85)",
+                                  background: "var(--cg-surface, rgba(255,255,255,0.04))",
+                                  color: "inherit",
+                                  cursor: "pointer",
+                                }}
+                              >
+                                <div style={{ display: "inline-flex", alignItems: "center", gap: 6, fontWeight: 600, fontSize: 13 }}>
+                                  <GitBranch size={13} style={{ color: "#8b5cf6" }} />
+                                  <span>{br.name || "Branch"}</span>
+                                </div>
+                                <p style={{ margin: "4px 0 0", fontSize: 11.5, color: "var(--cg-muted)", lineHeight: 1.35 }}>
+                                  {formatConditionBranchSummary(br)}
+                                </p>
+                              </button>
+                              {renderBranchChain(
+                                condStep.id,
+                                { kind: "branch", branchId: br.id },
+                                br.target,
+                                br.name || "Branch",
+                              )}
+                            </div>
+                          ))}
+                          <div className="cg-cond-branch-col">
+                            <button
+                              type="button"
+                              onClick={() => openStepDrawer(condStep, false)}
+                              style={{
+                                width: "100%",
+                                textAlign: "center",
+                                padding: "10px 12px",
+                                borderRadius: 10,
+                                border: "1px solid rgba(139, 92, 246, 0.35)",
+                                borderBottom: "3px solid rgba(139, 92, 246, 0.65)",
+                                background: "var(--cg-surface, rgba(255,255,255,0.03))",
+                                color: "inherit",
+                                cursor: "pointer",
+                              }}
+                            >
+                              <div style={{ display: "inline-flex", alignItems: "center", gap: 6, fontWeight: 600, fontSize: 13 }}>
+                                <GitBranch size={13} style={{ color: "#8b5cf6" }} />
+                                <span>{noneLabel}</span>
+                              </div>
+                              <p style={{ margin: "4px 0 0", fontSize: 11.5, color: "var(--cg-muted)", lineHeight: 1.35 }}>
+                                When none of the conditions are met
+                              </p>
+                            </button>
+                            {renderBranchChain(
+                              condStep.id,
+                              { kind: "none" },
+                              condStep.none_target,
+                              noneLabel,
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  };
+
                   return (
                     <>
-                      {draftInsertAfter === -1 && renderNewDraftPreview()}
+                      {draftInsertAfter === -1 && !branchInsert && renderNewDraftPreview()}
                       {p.steps.map((step, index) => {
+                        if (branchOwnedIds.has(step.id)) return null;
                         const isSelected = drawerMode === "step" && !draftStepIsNew && draftStep?.id === step.id;
                         const displayStep = isSelected && draftStep ? draftStep : step;
                         const kindMeta = kinds.find(k => k.type === displayStep.type);
                         const stepErr = validateSingleStep(displayStep, p.steps);
-                        const displayNum = hasNewDraft && index > draftInsertAfter ? index + 2 : index + 1;
+                        const displayNum = hasNewDraft && !branchInsert && index > draftInsertAfter ? index + 2 : index + 1;
+                        const isFork = isStructuredConditionStep(displayStep);
                         return (
-                          <div key={step.id} className="cg-node-wrap" data-wf-node={step.id}>
+                          <div key={step.id} className={`cg-node-wrap${isFork ? " is-fork" : ""}`} data-wf-node={step.id}>
                             <button
                               type="button"
                               className={`cg-node-card${isSelected ? " selected" : ""}${stepErr ? " invalid" : ""}`}
@@ -2053,130 +2271,14 @@ export default function CRMWorkflowExperience(p: Props) {
                               </div>
                               <p className="cg-node-preview">{stepErr || stepSummary(displayStep)}</p>
                             </button>
-                            {isStructuredConditionStep(displayStep) && (() => {
-                              const condBranches = getConditionBranches(displayStep);
-                              const noneLabel = displayStep.none_label?.trim() || "None";
-                              const resolveTargetLabel = (targetId?: string) => {
-                                if (!targetId) return "";
-                                const targetIdx = p.steps.findIndex(s => s.id === targetId);
-                                if (targetIdx < 0) return "";
-                                const targetStep = p.steps[targetIdx];
-                                return `Step ${targetIdx + 1}: ${targetStep.label || kinds.find(k => k.type === targetStep.type)?.label || targetStep.type}`;
-                              };
-                              return (
-                                <div className="cg-cond-fork" style={{ display: "flex", flexDirection: "column", alignItems: "center", width: "100%", maxWidth: 680 }}>
-                                  <div className="cg-line" style={{ height: 18 }} />
-                                  <div
-                                    style={{
-                                      display: "flex",
-                                      alignItems: "flex-start",
-                                      justifyContent: "center",
-                                      gap: 16,
-                                      flexWrap: "wrap",
-                                      width: "100%",
-                                      borderTop: "2px solid var(--cg-line, rgba(255,255,255,0.16))",
-                                      paddingTop: 14,
-                                    }}
-                                  >
-                                    {condBranches.map((br) => {
-                                      const targetText = resolveTargetLabel(br.target);
-                                      return (
-                                        <div
-                                          key={br.id}
-                                          style={{ display: "flex", flexDirection: "column", alignItems: "center", flex: "1 1 200px", maxWidth: 260 }}
-                                        >
-                                          <button
-                                            type="button"
-                                            onClick={() => openStepDrawer(step, false)}
-                                            style={{
-                                              width: "100%",
-                                              textAlign: "center",
-                                              padding: "10px 12px",
-                                              borderRadius: 10,
-                                              border: "1px solid rgba(139, 92, 246, 0.45)",
-                                              borderBottom: "3px solid rgba(139, 92, 246, 0.85)",
-                                              background: "var(--cg-surface, rgba(255,255,255,0.04))",
-                                              color: "inherit",
-                                              cursor: "pointer",
-                                            }}
-                                          >
-                                            <div style={{ display: "inline-flex", alignItems: "center", gap: 6, fontWeight: 600, fontSize: 13 }}>
-                                              <GitBranch size={13} style={{ color: "#a78bfa" }} />
-                                              <span>{br.name || "Branch"}</span>
-                                            </div>
-                                            <p style={{ margin: "4px 0 0", fontSize: 11.5, color: "var(--cg-muted)", lineHeight: 1.35 }}>
-                                              {formatConditionBranchSummary(br)}
-                                            </p>
-                                          </button>
-                                          <div className="cg-line" style={{ height: 14 }} />
-                                          <span
-                                            style={{
-                                              fontSize: 11,
-                                              fontWeight: 600,
-                                              padding: "3px 10px",
-                                              borderRadius: 999,
-                                              background: targetText ? "rgba(139, 92, 246, 0.16)" : "rgba(255,255,255,0.08)",
-                                              color: targetText ? "#c4b5fd" : "var(--cg-muted)",
-                                              border: "1px solid rgba(255,255,255,0.1)",
-                                            }}
-                                          >
-                                            {targetText || "END"}
-                                          </span>
-                                        </div>
-                                      );
-                                    })}
-                                    <div
-                                      style={{ display: "flex", flexDirection: "column", alignItems: "center", flex: "1 1 200px", maxWidth: 260 }}
-                                    >
-                                      <button
-                                        type="button"
-                                        onClick={() => openStepDrawer(step, false)}
-                                        style={{
-                                          width: "100%",
-                                          textAlign: "center",
-                                          padding: "10px 12px",
-                                          borderRadius: 10,
-                                          border: "1px solid rgba(139, 92, 246, 0.35)",
-                                          borderBottom: "3px solid rgba(139, 92, 246, 0.65)",
-                                          background: "var(--cg-surface, rgba(255,255,255,0.03))",
-                                          color: "inherit",
-                                          cursor: "pointer",
-                                        }}
-                                      >
-                                        <div style={{ display: "inline-flex", alignItems: "center", gap: 6, fontWeight: 600, fontSize: 13 }}>
-                                          <GitBranch size={13} style={{ color: "#a78bfa" }} />
-                                          <span>{noneLabel}</span>
-                                        </div>
-                                        <p style={{ margin: "4px 0 0", fontSize: 11.5, color: "var(--cg-muted)", lineHeight: 1.35 }}>
-                                          When none of the conditions are met
-                                        </p>
-                                      </button>
-                                      <div className="cg-line" style={{ height: 14 }} />
-                                      {(() => {
-                                        const noneTargetText = resolveTargetLabel(displayStep.none_target);
-                                        return (
-                                          <span
-                                            style={{
-                                              fontSize: 11,
-                                              fontWeight: 600,
-                                              padding: "3px 10px",
-                                              borderRadius: 999,
-                                              background: noneTargetText ? "rgba(139, 92, 246, 0.16)" : "rgba(255,255,255,0.08)",
-                                              color: noneTargetText ? "#c4b5fd" : "var(--cg-muted)",
-                                              border: "1px solid rgba(255,255,255,0.1)",
-                                            }}
-                                          >
-                                            {noneTargetText || "END"}
-                                          </span>
-                                        );
-                                      })()}
-                                    </div>
-                                  </div>
-                                </div>
-                              );
-                            })()}
-                            {insertControl(index)}
-                            {draftInsertAfter === index && renderNewDraftPreview()}
+                            {isFork ? (
+                              renderConditionFork(displayStep)
+                            ) : (
+                              <>
+                                {insertControl(index)}
+                                {draftInsertAfter === index && !branchInsert && renderNewDraftPreview()}
+                              </>
+                            )}
                           </div>
                         );
                       })}

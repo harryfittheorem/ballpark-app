@@ -214,3 +214,130 @@ export function evaluateConditionStep(
     target: step.none_target || "",
   };
 }
+
+export const END_SENTINEL = "__end__";
+
+export type BranchInsertContext = {
+  condStepId: string;
+  branchKey: { kind: "branch"; branchId: string } | { kind: "none" };
+  afterStepId: string | null;
+};
+
+/** Walk a branch's step chain starting at `startId` following `step.next` until `__end__` or cycle. */
+export function collectBranchChain(
+  startId: string | undefined,
+  stepById: Map<string, WorkflowStep>,
+  outerVisited?: Set<string>,
+): WorkflowStep[] {
+  const chain: WorkflowStep[] = [];
+  const seen = new Set<string>(outerVisited);
+  let curId = (startId || "").trim();
+  while (curId && curId !== END_SENTINEL && !seen.has(curId)) {
+    const step = stepById.get(curId);
+    if (!step) break;
+    seen.add(curId);
+    chain.push(step);
+    // A nested structured Condition forks into its own sub-branches; stop linear chain here.
+    if (isStructuredConditionStep(step)) break;
+    curId = (step.next || "").trim();
+  }
+  return chain;
+}
+
+/** Collect all step IDs owned by any structured Condition branch so they render inside branch columns instead of the main trunk. */
+export function getBranchOwnedStepIds(steps: WorkflowStep[]): Set<string> {
+  const stepById = new Map(steps.map(s => [s.id, s]));
+  const owned = new Set<string>();
+
+  const walk = (startId: string | undefined) => {
+    let curId = (startId || "").trim();
+    while (curId && curId !== END_SENTINEL && !owned.has(curId)) {
+      const step = stepById.get(curId);
+      if (!step) break;
+      owned.add(curId);
+      if (isStructuredConditionStep(step)) {
+        for (const br of step.branches || []) walk(br.target);
+        walk(step.none_target);
+        break;
+      }
+      curId = (step.next || "").trim();
+    }
+  };
+
+  for (const step of steps) {
+    if (isStructuredConditionStep(step)) {
+      for (const br of step.branches || []) walk(br.target);
+      walk(step.none_target);
+    }
+  }
+  return owned;
+}
+
+/** Insert `newStep` into a Condition's left/right branch chain with isolated `__end__` termination. */
+export function wireStepIntoBranch(
+  steps: WorkflowStep[],
+  ctx: BranchInsertContext,
+  newStep: WorkflowStep,
+): WorkflowStep[] {
+  let prevNext = "";
+  const updated = steps.map(s => {
+    if (ctx.afterStepId === null) {
+      if (s.id !== ctx.condStepId) return s;
+      if (ctx.branchKey.kind === "none") {
+        prevNext = (s.none_target || "").trim();
+        return { ...s, none_target: newStep.id };
+      }
+      const targetBranchId = ctx.branchKey.branchId;
+      return {
+        ...s,
+        branches: (s.branches || []).map(br => {
+          if (br.id !== targetBranchId) return br;
+          prevNext = (br.target || "").trim();
+          return { ...br, target: newStep.id };
+        }),
+      };
+    }
+    if (s.id === ctx.afterStepId) {
+      prevNext = (s.next || "").trim();
+      return { ...s, next: newStep.id };
+    }
+    return s;
+  });
+
+  const wiredNewStep: WorkflowStep = isStructuredConditionStep(newStep)
+    ? { ...newStep }
+    : { ...newStep, next: prevNext || END_SENTINEL };
+
+  return [...updated, wiredNewStep];
+}
+
+/** Remove `deletedId` and relink any Condition branch or `step.next` pointing to it. */
+export function removeStepFromBranchGraph(
+  steps: WorkflowStep[],
+  deletedId: string,
+): WorkflowStep[] {
+  const deleted = steps.find(s => s.id === deletedId);
+  const replacementRaw = (deleted?.next || "").trim();
+  const replacementTarget = replacementRaw === END_SENTINEL ? "" : replacementRaw;
+
+  return steps
+    .filter(s => s.id !== deletedId)
+    .map(s => {
+      let nextStep = s;
+      if ((s.next || "").trim() === deletedId) {
+        nextStep = { ...nextStep, next: replacementRaw || END_SENTINEL };
+      }
+      if (isStructuredConditionStep(nextStep)) {
+        const nextBranches = (nextStep.branches || []).map(br =>
+          (br.target || "").trim() === deletedId ? { ...br, target: replacementTarget } : br,
+        );
+        const nextNone =
+          (nextStep.none_target || "").trim() === deletedId
+            ? replacementTarget
+            : nextStep.none_target;
+        nextStep = { ...nextStep, branches: nextBranches, none_target: nextNone };
+      }
+      return nextStep;
+    });
+}
+

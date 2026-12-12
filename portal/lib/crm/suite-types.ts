@@ -72,6 +72,7 @@ export type WorkflowStep = {
   branches?: ConditionBranch[];
   none_label?: string;
   none_target?: string;
+  next?: string;
   tag_id?: string;
   status?: string;
   pipeline_id?: string;
