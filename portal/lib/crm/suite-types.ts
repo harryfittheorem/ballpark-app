@@ -51,9 +51,11 @@ export type InternalNotificationUserType =
   | 'custom_email';
 export type InternalNotificationRedirect = 'contact' | 'conversation' | 'opportunity';
 
+export type RemoveWorkflowScope = 'current' | 'another' | 'all_except_current' | 'all';
+
 export type WorkflowStep = {
   id: string;
-  type: 'wait' | 'branch' | 'reply_or_timeout' | 'task' | 'tag' | 'remove_tag' | 'draft' | 'sms' | 'email' | 'internal_notification' | 'find_opportunity' | 'upsert_opportunity' | 'exit';
+  type: 'wait' | 'branch' | 'reply_or_timeout' | 'task' | 'tag' | 'remove_tag' | 'draft' | 'sms' | 'email' | 'internal_notification' | 'add_to_workflow' | 'remove_from_workflow' | 'find_opportunity' | 'upsert_opportunity' | 'exit';
   label?: string;
   text?: string;
   subject?: string;
@@ -100,6 +102,9 @@ export type WorkflowStep = {
   notify_opportunity_followers?: boolean;
   notification_title?: string;
   notification_redirect?: InternalNotificationRedirect;
+  target_workflow_id?: string;
+  pass_trigger_params?: boolean;
+  remove_workflow_scope?: RemoveWorkflowScope;
 };
 export type StageChangedFilterRow =
   | { id: string; kind: 'pipeline'; pipeline_id: string }

@@ -5,7 +5,12 @@ import { ArrowLeft, Bell, Check, ChevronDown, ChevronUp, Film, GitBranch, Paperc
 import type { CRMState } from "@/lib/crm/types";
 import type { CalendarAppointment, CalendarSnapshot, LeadCalendar } from "@/lib/crm/calendar-types";
 import type { PipelineSnapshot, SalesOpportunity, SalesPipeline, SalesStage } from "@/lib/crm/pipeline-types";
-import type { AppointmentEnrollTarget, AppointmentStatusFilterRow, AppointmentStatusValue, ConditionBranch, ConditionRule, ConditionRuleOperator, ConditionSegment, ContactCreatedFilterRow, FacebookLeadFormFilterRow, InternalNotificationChannel, InternalNotificationRedirect, InternalNotificationUserType, StageChangedFilterRow, SuiteSnapshot, SuiteWorkflow, WorkflowSmsAttachment, WorkflowStep, WorkflowTimeWindow, WorkflowTrigger } from "@/lib/crm/suite-types";
+import type { AppointmentEnrollTarget, AppointmentStatusFilterRow, AppointmentStatusValue, ConditionBranch, ConditionRule, ConditionRuleOperator, ConditionSegment, ContactCreatedFilterRow, FacebookLeadFormFilterRow, InternalNotificationChannel, InternalNotificationRedirect, InternalNotificationUserType, RemoveWorkflowScope, StageChangedFilterRow, SuiteSnapshot, SuiteWorkflow, WorkflowSmsAttachment, WorkflowStep, WorkflowTimeWindow, WorkflowTrigger } from "@/lib/crm/suite-types";
+import {
+  formatWorkflowEnrollmentSummary,
+  REMOVE_WORKFLOW_SCOPES,
+  validateWorkflowEnrollmentStep,
+} from "@/lib/crm/workflow-enrollment-actions";
 import {
   formatInternalNotificationSummary,
   getDefaultUserTypeForChannel,
@@ -378,6 +383,8 @@ const kinds: { type: WorkflowStep["type"]; label: string; subtitle: string }[] =
   { type: "sms", label: "SMS action", subtitle: "Send an automated SMS message to the contact." },
   { type: "email", label: "Send email", subtitle: "Send an automated email via the location's Gmail OAuth." },
   { type: "internal_notification", label: "Internal Notification", subtitle: "Send a notification to someone other than the contact." },
+  { type: "add_to_workflow", label: "Add to Workflow", subtitle: "Adds the Contact to another workflow." },
+  { type: "remove_from_workflow", label: "Remove from Workflow", subtitle: "Removes the Contact from a specific workflow." },
   { type: "exit", label: "Exit", subtitle: "End this workflow run for the contact." },
 ];
 
@@ -820,6 +827,10 @@ export default function CRMWorkflowExperience(p: Props) {
     if (step.type === "internal_notification") {
       const notifErr = validateInternalNotificationStep(step);
       if (notifErr) return notifErr;
+    }
+    if (step.type === "add_to_workflow" || step.type === "remove_from_workflow") {
+      const enrollErr = validateWorkflowEnrollmentStep(step, p.snapshot.workflows, workflow?.id);
+      if (enrollErr) return enrollErr;
     }
     if (!validTargets(step, list)) {
       return "Choose valid branch targets before saving this action.";
@@ -1342,6 +1353,18 @@ export default function CRMWorkflowExperience(p: Props) {
             attachments: [],
           }
         : {}),
+      ...(type === "add_to_workflow"
+        ? {
+            target_workflow_id: p.snapshot.workflows.find(w => w.id !== workflow?.id)?.id || "",
+            pass_trigger_params: false,
+          }
+        : {}),
+      ...(type === "remove_from_workflow"
+        ? {
+            remove_workflow_scope: "current" as RemoveWorkflowScope,
+            target_workflow_id: "",
+          }
+        : {}),
       ...(["draft", "sms", "task", "reply_or_timeout"].includes(type) ? { text: "" } : {}),
     };
     setInsert(null);
@@ -1735,6 +1758,9 @@ export default function CRMWorkflowExperience(p: Props) {
     }
     if (step.type === "internal_notification") {
       return formatInternalNotificationSummary(step);
+    }
+    if (step.type === "add_to_workflow" || step.type === "remove_from_workflow") {
+      return formatWorkflowEnrollmentSummary(step, p.snapshot.workflows);
     }
     if (step.type === "exit") return "End this workflow run";
     return "";
@@ -5766,6 +5792,108 @@ export default function CRMWorkflowExperience(p: Props) {
                               {userTypeBlock}
                               {followersBlock}
                             </>
+                          )}
+                        </div>
+                      );
+                    })()}
+
+                    {draftStep.type === "add_to_workflow" && (() => {
+                      const otherWorkflows = p.snapshot.workflows.filter(w => w.id !== workflow?.id);
+                      return (
+                        <div style={{ display: "grid", gap: 12 }}>
+                          <label>
+                            WORKFLOW
+                            <select
+                              aria-label="Target workflow to add contact to"
+                              value={draftStep.target_workflow_id || ""}
+                              disabled={p.readOnly || p.busy}
+                              onChange={e => {
+                                setDraftStep({ ...draftStep, target_workflow_id: e.target.value });
+                                setDrawerError("");
+                              }}
+                            >
+                              <option value="">Select workflow</option>
+                              {otherWorkflows.map(w => (
+                                <option key={w.id} value={w.id}>
+                                  {w.name} ({w.status === "published" ? "Published" : "Draft"})
+                                </option>
+                              ))}
+                            </select>
+                            {otherWorkflows.length === 0 && (
+                              <small style={{ color: "var(--cg-muted)" }}>
+                                Create another workflow in this location to enroll contacts into it.
+                              </small>
+                            )}
+                          </label>
+                          <label className="cg-wf-toggle-row" style={{ margin: 0, alignItems: "center" }}>
+                            <input
+                              type="checkbox"
+                              aria-label="Pass input trigger parameters"
+                              checked={Boolean(draftStep.pass_trigger_params)}
+                              disabled={p.readOnly || p.busy}
+                              style={{ width: "auto" }}
+                              onChange={e => setDraftStep({ ...draftStep, pass_trigger_params: e.target.checked })}
+                            />
+                            <div>
+                              <strong style={{ fontSize: 12 }}>PASS INPUT TRIGGER PARAMETERS</strong>
+                              <p style={{ margin: "2px 0 0", fontSize: 11.5, color: "var(--cg-muted)" }}>
+                                Carry the originating trigger context into the target workflow run.
+                              </p>
+                            </div>
+                          </label>
+                        </div>
+                      );
+                    })()}
+
+                    {draftStep.type === "remove_from_workflow" && (() => {
+                      const scope: RemoveWorkflowScope = draftStep.remove_workflow_scope || "current";
+                      const otherWorkflows = p.snapshot.workflows.filter(w => w.id !== workflow?.id);
+                      return (
+                        <div style={{ display: "grid", gap: 12 }}>
+                          <label>
+                            WORKFLOW
+                            <select
+                              aria-label="Remove from workflow scope"
+                              value={scope}
+                              disabled={p.readOnly || p.busy}
+                              onChange={e => {
+                                const nextScope = e.target.value as RemoveWorkflowScope;
+                                setDraftStep({
+                                  ...draftStep,
+                                  remove_workflow_scope: nextScope,
+                                  target_workflow_id:
+                                    nextScope === "another"
+                                      ? draftStep.target_workflow_id || otherWorkflows[0]?.id || ""
+                                      : "",
+                                });
+                                setDrawerError("");
+                              }}
+                            >
+                              {REMOVE_WORKFLOW_SCOPES.map(opt => (
+                                <option key={opt.value} value={opt.value}>{opt.label}</option>
+                              ))}
+                            </select>
+                          </label>
+                          {scope === "another" && (
+                            <label>
+                              SELECT WORKFLOW
+                              <select
+                                aria-label="Specific workflow to remove contact from"
+                                value={draftStep.target_workflow_id || ""}
+                                disabled={p.readOnly || p.busy}
+                                onChange={e => {
+                                  setDraftStep({ ...draftStep, target_workflow_id: e.target.value });
+                                  setDrawerError("");
+                                }}
+                              >
+                                <option value="">Select workflow</option>
+                                {otherWorkflows.map(w => (
+                                  <option key={w.id} value={w.id}>
+                                    {w.name} ({w.status === "published" ? "Published" : "Draft"})
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
                           )}
                         </div>
                       );

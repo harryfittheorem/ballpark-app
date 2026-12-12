@@ -1,4 +1,4 @@
--- Internal Notification workflow action (SMS, Email, and In-app Notification)
+-- Workflow actions: Internal Notification (SMS/Email/In-app), Add to Workflow, Remove from Workflow
 ALTER TABLE public.crm_suite_records
   DROP CONSTRAINT IF EXISTS crm_suite_records_kind_check;
 ALTER TABLE public.crm_suite_records
@@ -39,7 +39,7 @@ BEGIN
     IF COALESCE(s->>'id', '') !~ '^[a-zA-Z0-9_-]{1,60}$'
        OR COALESCE(s->>'type', '') NOT IN (
          'wait', 'branch', 'reply_or_timeout', 'task', 'tag', 'remove_tag',
-         'draft', 'sms', 'email', 'internal_notification', 'find_opportunity', 'upsert_opportunity', 'exit'
+         'draft', 'sms', 'email', 'internal_notification', 'add_to_workflow', 'remove_from_workflow', 'find_opportunity', 'upsert_opportunity', 'exit'
        ) THEN
       RAISE EXCEPTION 'Unsupported step or channel';
     END IF;
@@ -109,6 +109,24 @@ BEGIN
       END IF;
       IF s ? 'attachments' AND s->'attachments' IS NOT NULL AND s->'attachments' <> 'null'::jsonb THEN
         PERFORM public.crm_workflow_validate_sms_attachments(s->'attachments');
+      END IF;
+    END IF;
+
+    IF s->>'type' = 'add_to_workflow' THEN
+      IF NULLIF(trim(COALESCE(s->>'target_workflow_id', '')), '') IS NULL
+         OR trim(s->>'target_workflow_id') !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
+        RAISE EXCEPTION 'Add to Workflow requires a valid target workflow';
+      END IF;
+    END IF;
+
+    IF s->>'type' = 'remove_from_workflow' THEN
+      IF COALESCE(s->>'remove_workflow_scope', 'current') NOT IN ('current', 'another', 'all_except_current', 'all') THEN
+        RAISE EXCEPTION 'Remove from Workflow requires a valid scope';
+      END IF;
+      IF COALESCE(s->>'remove_workflow_scope', 'current') = 'another'
+         AND (NULLIF(trim(COALESCE(s->>'target_workflow_id', '')), '') IS NULL
+              OR trim(s->>'target_workflow_id') !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$') THEN
+        RAISE EXCEPTION 'Remove from another workflow requires a valid target workflow';
       END IF;
     END IF;
 
@@ -270,6 +288,8 @@ DECLARE
   v_str_val text;
   v_matched boolean;
   v_cond_eval jsonb;
+  v_target_wf_id uuid;
+  v_remove_scope text;
 BEGIN
   SELECT * INTO l FROM public.crm_locations WHERE location_id = p_location;
 
@@ -656,6 +676,76 @@ BEGIN
           )
         );
         result := 'Internal notification (' || COALESCE(s->>'notification_channel', 'sms') || ')';
+
+      ELSIF s->>'type' = 'add_to_workflow' THEN
+        v_target_wf_id := NULLIF(trim(COALESCE(s->>'target_workflow_id', '')), '')::uuid;
+        IF v_target_wf_id IS NOT NULL AND v_target_wf_id <> w.id THEN
+          BEGIN
+            PERFORM public.crm_suite_enroll(p_location, v_target_wf_id, t.id, 'workflow-action:' || r.id::text || ':' || (s->>'id'));
+            result := 'Added contact to workflow ' || v_target_wf_id::text;
+          EXCEPTION WHEN raise_exception THEN
+            result := 'Skipped add to workflow: ' || SQLERRM;
+          END;
+        ELSE
+          result := 'Skipped add to workflow (invalid target)';
+        END IF;
+
+      ELSIF s->>'type' = 'remove_from_workflow' THEN
+        v_remove_scope := COALESCE(s->>'remove_workflow_scope', 'current');
+        IF v_remove_scope = 'another' THEN
+          v_target_wf_id := NULLIF(trim(COALESCE(s->>'target_workflow_id', '')), '')::uuid;
+          IF v_target_wf_id IS NOT NULL THEN
+            UPDATE public.crm_suite_records
+            SET data = data || jsonb_build_object('status', 'exited', 'reason', 'Removed by workflow action'),
+                updated_at = now()
+            WHERE location_id = p_location
+              AND kind = 'run'
+              AND id <> r.id
+              AND data->>'thread_id' = t.id::text
+              AND data->>'workflow_id' = v_target_wf_id::text
+              AND data->>'status' IN ('active', 'waiting', 'pending_sms', 'pending_email');
+          END IF;
+          result := 'Removed contact from workflow ' || COALESCE(v_target_wf_id::text, 'unknown');
+        ELSIF v_remove_scope = 'all_except_current' THEN
+          UPDATE public.crm_suite_records
+          SET data = data || jsonb_build_object('status', 'exited', 'reason', 'Removed from all other workflows'),
+              updated_at = now()
+          WHERE location_id = p_location
+            AND kind = 'run'
+            AND id <> r.id
+            AND data->>'thread_id' = t.id::text
+            AND data->>'workflow_id' <> w.id::text
+            AND data->>'status' IN ('active', 'waiting', 'pending_sms', 'pending_email');
+          result := 'Removed contact from all workflows except current';
+        ELSIF v_remove_scope = 'all' THEN
+          UPDATE public.crm_suite_records
+          SET data = data || jsonb_build_object('status', 'exited', 'reason', 'Removed from all workflows'),
+              updated_at = now()
+          WHERE location_id = p_location
+            AND kind = 'run'
+            AND id <> r.id
+            AND data->>'thread_id' = t.id::text
+            AND data->>'status' IN ('active', 'waiting', 'pending_sms', 'pending_email');
+          d := d || jsonb_build_object(
+            'status', 'exited',
+            'reason', 'Removed from all workflows',
+            'visits', visits,
+            'history', COALESCE(d->'history', '[]'::jsonb) || jsonb_build_array(
+              jsonb_build_object('step', s->>'id', 'type', 'remove_from_workflow', 'result', 'Removed from all workflows', 'at', now())
+            )
+          );
+          EXIT;
+        ELSE
+          d := d || jsonb_build_object(
+            'status', 'exited',
+            'reason', 'Removed from current workflow',
+            'visits', visits,
+            'history', COALESCE(d->'history', '[]'::jsonb) || jsonb_build_array(
+              jsonb_build_object('step', s->>'id', 'type', 'remove_from_workflow', 'result', 'Removed from current workflow', 'at', now())
+            )
+          );
+          EXIT;
+        END IF;
 
       ELSIF s->>'type' = 'exit' THEN
         d := d || jsonb_build_object(
