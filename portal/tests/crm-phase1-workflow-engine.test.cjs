@@ -346,7 +346,7 @@ test('5. Bulk dispatcher records bulk_batch_id across multiple locations without
 
 test('6. SQL migrations define attribution columns/indexes, stop_on_response, time_window, and guarded pg_cron schedules', () => {
   const engineSql = fs.readFileSync(
-    path.join(ROOT, 'supabase/migrations/20261216000000_crm_phase1_workflow_engine.sql'),
+    path.join(ROOT, 'supabase/migrations/20261216000010_crm_phase1_workflow_engine.sql'),
     'utf8',
   );
   const cronSql = fs.readFileSync(

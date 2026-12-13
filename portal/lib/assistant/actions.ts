@@ -215,3 +215,27 @@ async function proposeBooking(ctx: AssistantContext, tenantId: string, request: 
     reviewHref: `/${ctx.role}/schedule`,
   };
 }
+
+export interface ChecklistProposalInput {
+  kind: 'save_rule' | 'toggle_rule' | 'regenerate' | 'set_item';
+  title: string;
+  details: { label: string; value: string }[];
+  confirmLabel: string;
+  endpoint: string;
+  body: Record<string, unknown>;
+  reviewHref?: string;
+}
+
+/** Confirmation card for a checklist change. The endpoint re-checks the signed-in role. */
+export function checklistProposal(input: ChecklistProposalInput): ActionProposal {
+  return {
+    id: randomUUID(),
+    type: input.kind,
+    title: input.title,
+    details: input.details,
+    confirmLabel: input.confirmLabel,
+    endpoint: input.endpoint,
+    body: input.body,
+    reviewHref: input.reviewHref,
+  };
+}
