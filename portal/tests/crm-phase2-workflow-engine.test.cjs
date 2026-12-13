@@ -362,7 +362,7 @@ test("3. customer_replied trigger fires when replying YES to outreach workflow a
 
 test("4. Phase 2 SQL migration and UI components expose workflow_enroll, Test Enroll, multi-trigger customer_replied, and new steps", () => {
   const sql = fs.readFileSync(
-    path.resolve(__dirname, "../../supabase/migrations/20261217000000_crm_phase2_workflow_engine.sql"),
+    path.resolve(__dirname, "../../supabase/migrations/20261217000010_crm_phase2_workflow_engine.sql"),
     "utf8",
   );
   assert.match(sql, /'workflow_enroll'/);

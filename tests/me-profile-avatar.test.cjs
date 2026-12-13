@@ -8,7 +8,7 @@ const ROOT = path.resolve(__dirname, '..');
 test('kid-avatars migration creates a private image-only bucket with family+kid RLS policies', () => {
   const migrationPath = path.join(
     ROOT,
-    'supabase/migrations/20261220000000_kid_avatars_storage.sql',
+    'supabase/migrations/20261220000020_kid_avatars_storage.sql',
   );
   const sql = fs.readFileSync(migrationPath, 'utf8');
 

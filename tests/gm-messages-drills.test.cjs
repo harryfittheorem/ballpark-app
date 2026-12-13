@@ -8,7 +8,7 @@ const path = require('node:path');
 const ROOT = path.resolve(__dirname, '..');
 const MIGRATION_PATH = path.join(
   ROOT,
-  'supabase/migrations/20261219070000_gm_messages_and_mlb_videos.sql',
+  'supabase/migrations/20261219070020_gm_messages_and_mlb_videos.sql',
 );
 
 function findPgBin(name) {

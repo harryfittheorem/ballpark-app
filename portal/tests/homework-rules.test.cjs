@@ -100,7 +100,7 @@ test('loadHomeworkRulesForTenant seeds starter defaults when tenant has no rules
 
 test('automated homework migration defines schema, RLS, starter defaults, and idempotent RPCs', () => {
   const sql = fs.readFileSync(
-    path.join(repoRoot, 'supabase/migrations/20261220000000_automated_homework_rules.sql'),
+    path.join(repoRoot, 'supabase/migrations/20261220000010_automated_homework_rules.sql'),
     'utf8',
   );
   for (const snippet of [

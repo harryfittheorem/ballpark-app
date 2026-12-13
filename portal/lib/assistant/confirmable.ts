@@ -18,6 +18,9 @@ const ROUTES: { method: 'POST' | 'PATCH'; pattern: RegExp }[] = [
   { method: 'POST', pattern: /^\/api\/owner\/send-(reengagement|renewal-reminder)$/ },
   { method: 'POST', pattern: /^\/api\/owner\/settings\/(invite-staff|staff-access|notifications|location)$/ },
   { method: 'POST', pattern: /^\/api\/owner\/scheduling$/ },
+  { method: 'POST', pattern: /^\/api\/owner\/checklist\/rules$/ },
+  { method: 'POST', pattern: /^\/api\/owner\/checklist\/regenerate$/ },
+  { method: 'POST', pattern: /^\/api\/owner\/checklist\/items$/ },
 ];
 
 export function isConfirmable(method: string, endpoint: string): boolean {

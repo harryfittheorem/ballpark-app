@@ -181,7 +181,7 @@ test('SQL migration enforces atomic 2-spot waitlist cap for Hitting Lesson and C
 
     // Apply original waitlist migration + our new 2-spot cap migration
     sql(fs.readFileSync(path.join(__dirname, '../supabase/migrations/20260603000000_booking_waitlist.sql'), 'utf8'));
-    sql(fs.readFileSync(path.join(__dirname, '../supabase/migrations/20261219070000_booking_waitlist_two_spot_cap.sql'), 'utf8'));
+    sql(fs.readFileSync(path.join(__dirname, '../supabase/migrations/20261219070010_booking_waitlist_two_spot_cap.sql'), 'utf8'));
 
     const tenant = '00000000-0000-0000-0000-000000000001';
     const otherTenant = '00000000-0000-0000-0000-000000000099';
