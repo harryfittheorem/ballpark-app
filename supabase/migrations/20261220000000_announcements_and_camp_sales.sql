@@ -93,7 +93,7 @@ CREATE POLICY announcements_family_read ON public.announcements
       location_id IS NULL
       OR EXISTS (
         SELECT 1 FROM public.families f
-        WHERE f.user_id = auth.uid()
+        WHERE f.parent_user_id = auth.uid()
           AND f.tenant_id = announcements.tenant_id
           AND f.primary_location_id = announcements.location_id
       )
@@ -126,7 +126,7 @@ CREATE POLICY camp_events_family_read ON public.camp_events
     AND price_cents IS NOT NULL
     AND EXISTS (
       SELECT 1 FROM public.families f
-      WHERE f.user_id = auth.uid()
+      WHERE f.parent_user_id = auth.uid()
         AND f.tenant_id = camp_events.tenant_id
         AND f.primary_location_id = camp_events.location_id
     )
@@ -144,7 +144,7 @@ CREATE POLICY camp_days_family_read ON public.camp_event_days
         AND e.status = 'ready'
         AND e.sales_enabled = true
         AND e.price_cents IS NOT NULL
-        AND f.user_id = auth.uid()
+        AND f.parent_user_id = auth.uid()
     )
   );
 
@@ -155,7 +155,7 @@ CREATE POLICY camp_enrollments_family_read ON public.camp_enrollments
       SELECT 1 FROM public.kids k
       JOIN public.families f ON f.id = k.family_id
       WHERE k.id = camp_enrollments.kid_id
-        AND f.user_id = auth.uid()
+        AND f.parent_user_id = auth.uid()
     )
   );
 
@@ -360,7 +360,7 @@ CREATE POLICY camp_checkout_intents_family_read ON public.camp_checkout_intents
     EXISTS (
       SELECT 1 FROM public.families f
       WHERE f.id = camp_checkout_intents.family_id
-        AND f.user_id = auth.uid()
+        AND f.parent_user_id = auth.uid()
     )
   );
 
@@ -377,7 +377,7 @@ DECLARE
 BEGIN
   SELECT * INTO v_family
   FROM public.families
-  WHERE user_id = auth.uid()
+  WHERE parent_user_id = auth.uid()
   LIMIT 1;
 
   IF NOT FOUND OR v_family.primary_location_id IS NULL THEN
