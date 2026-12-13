@@ -36,20 +36,22 @@ export default function CRMAppointmentReschedule({ appointment, snapshot, locati
     finally { setBusy(false); }
   }
   if (appointment.status !== "confirmed" || new Date(appointment.starts_at).getTime() <= Date.now()) return null;
-  return <div>
-    <button className="crm-btn" onClick={() => setOpen(!open)}>Reschedule</button>
-    {open && <section className="clc-section" aria-label={`Reschedule ${appointment.parent}`}>
-      <p>Original appointment stays reserved until the new time is confirmed. Dates use {calendar?.timezone}.</p>
-      <label>New date<input aria-label="Reschedule date" className="clc-field" type="date" value={date} disabled={busy} onChange={e => void load(e.target.value)}/></label>
-      <label>Available time<select aria-label="Reschedule time" className="clc-field" disabled={busy} value={start} onChange={e => setStart(e.target.value)}>
+  return <div className="cal-reschedule">
+    <button type="button" className="ui-btn ui-btn--secondary ui-btn--sm" aria-expanded={open} onClick={() => setOpen(!open)}>Reschedule</button>
+    {open && <section className="cal-reschedule-panel" aria-label={`Reschedule ${appointment.parent}`}>
+      <p className="cal-reschedule-note">Original appointment stays reserved until the new time is confirmed. Dates use {calendar?.timezone}.</p>
+      <label className="cal-reschedule-field"><span>New date</span><input aria-label="Reschedule date" className="ui-input" type="date" value={date} disabled={busy} onChange={e => void load(e.target.value)}/></label>
+      <label className="cal-reschedule-field"><span>Available time</span><select aria-label="Reschedule time" className="ui-input" disabled={busy} value={start} onChange={e => setStart(e.target.value)}>
         <option value="">Select a time</option>{slots.map(s => <option key={s.starts_at} value={s.starts_at}>
           {new Intl.DateTimeFormat(undefined, { timeZone: calendar?.timezone, dateStyle: "medium", timeStyle: "long" }).format(new Date(s.starts_at))}
         </option>)}
       </select></label>
-      {date && !busy && !slots.length && <p>No times available. Choose another date.</p>}
-      {error && <p role="alert">{error}</p>}
-      <button className="crm-btn" disabled={busy || !start} onClick={() => void save()}>Confirm new time</button>
-      <button className="crm-btn" onClick={() => setOpen(false)}>Keep original</button>
+      {date && !busy && !slots.length && <p className="cal-reschedule-note">No times available. Choose another date.</p>}
+      {error && <p className="cal-reschedule-error" role="alert">{error}</p>}
+      <div className="cal-reschedule-actions">
+        <button type="button" className="ui-btn ui-btn--primary ui-btn--sm" disabled={busy || !start} onClick={() => void save()}>Confirm new time</button>
+        <button type="button" className="ui-btn ui-btn--secondary ui-btn--sm" onClick={() => setOpen(false)}>Keep original</button>
+      </div>
     </section>}
   </div>;
 }

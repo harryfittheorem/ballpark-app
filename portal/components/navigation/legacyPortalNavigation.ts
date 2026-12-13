@@ -1,5 +1,5 @@
 import type { ElementType } from 'react';
-import { Activity, AlertCircle, Bot, AlertTriangle, BarChart3, Battery, BookOpen, Calendar, CalendarClock, ClipboardCheck, ClipboardList, Clock, CreditCard, FileSearch, GraduationCap, LayoutDashboard, Megaphone, MessageSquare, Package, Settings, Sparkles, Tag, TrendingDown, TrendingUp, UserCog, Users, Video, XCircle } from 'lucide-react';
+import { Activity, AlertCircle, Bot, AlertTriangle, BarChart3, Battery, BookOpen, Calendar, CalendarClock, ClipboardCheck, ClipboardList, Clock, CreditCard, FileSearch, GraduationCap, LayoutDashboard, Megaphone, MessageSquare, Package, Settings, ShoppingBag, Sparkles, Tag, TrendingDown, TrendingUp, UserCog, Users, Video, XCircle } from 'lucide-react';
 
 interface NavSection { label?: string; items: { label: string; href: string; icon: ElementType; badge?: number }[] }
 
@@ -10,10 +10,13 @@ const ADMIN_NAV: NavSection[] = [
     items: [
       { label: 'Check-In', href: '/admin/check-in', icon: ClipboardCheck },
       { label: 'Daily Checklist', href: '/admin/checklist', icon: ClipboardList },
+      { label: 'Quick Sale (POS)', href: '/admin/pos', icon: ShoppingBag },
       { label: 'Marketing', href: '/admin/marketing', icon: Megaphone },
+      { label: 'Announcements', href: '/admin/announcements', icon: Megaphone },
       { label: 'Schedule', href: '/admin/schedule', icon: Calendar },
       { label: 'Redemptions', href: '/admin/redemptions', icon: Sparkles },
       { label: 'Training Videos', href: '/admin/training-videos', icon: Video },
+      { label: 'Homework Rules', href: '/admin/homework-rules', icon: ClipboardList },
       { label: 'Messages', href: '/admin/messages', icon: MessageSquare },
       { label: 'Staff CRM', href: '/admin/crm', icon: MessageSquare },
       { label: 'Promo Codes', href: '/admin/promo-codes', icon: Tag },
@@ -32,6 +35,7 @@ const OWNER_NAV: NavSection[] = [
       { label: 'Members',   href: '/owner/members',    icon: Users },
       { label: 'Staff CRM', href: '/owner/crm',        icon: MessageSquare },
       { label: 'Schedule',  href: '/owner/schedule',   icon: Calendar },
+      { label: 'Announcements', href: '/owner/announcements', icon: Megaphone },
       { label: 'Check-In',  href: '/admin/check-in',   icon: ClipboardCheck },
       { label: 'Coaches',   href: '/owner/coaches',    icon: UserCog },
       { label: 'Training Playbook',  href: '/training', icon: BookOpen },
@@ -40,6 +44,7 @@ const OWNER_NAV: NavSection[] = [
   {
     label: 'Revenue',
     items: [
+      { label: 'Quick Sale (POS)', href: '/owner/pos', icon: ShoppingBag },
       { label: 'Billing', href: '/owner/billing', icon: CreditCard },
       { label: 'Failed Payments', href: '/owner/failed-payments', icon: AlertCircle },
       { label: 'Session Packs', href: '/owner/packs', icon: Package },
@@ -72,6 +77,7 @@ const OWNER_NAV: NavSection[] = [
     label: 'Config',
     items: [
       { label: 'Points & Rewards', href: '/owner/points-rewards', icon: Sparkles },
+      { label: 'Homework Rules', href: '/owner/homework-rules', icon: ClipboardList },
       { label: 'Payments', href: '/owner/payments', icon: CreditCard },
       { label: 'Settings', href: '/owner/settings', icon: Settings },
       { label: 'Assistant Learning', href: '/owner/assistant', icon: GraduationCap },

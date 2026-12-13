@@ -13,7 +13,6 @@ import { colors, fontFamilies, fontSizes, radius, spacing, tracking } from '@/th
 
 import AssignBody from './subtabs/AssignBody';
 import DrillsBody from './subtabs/DrillsBody';
-import HwBody from './subtabs/HwBody';
 import MessagesBody from './subtabs/MessagesBody';
 
 type SubTab = NonNullable<WorkStackScreenProps<'WorkHome'>['route']['params']>['initialSubTab'];
@@ -21,11 +20,15 @@ type Route = WorkStackScreenProps<'WorkHome'>['route'];
 
 type TabKey = NonNullable<SubTab>;
 const TABS: { key: TabKey; label: string }[] = [
-  { key: 'assign', label: 'Assign' },
+  { key: 'assign', label: 'Homework' },
   { key: 'messages', label: 'Messages' },
-  { key: 'hw', label: 'HW' },
   { key: 'drills', label: 'Drills' },
 ];
+
+function normalizeTab(t: SubTab): TabKey {
+  if (!t || t === 'hw' || t === 'swings') return 'assign';
+  return t;
+}
 
 function fmtCount(n: number): string {
   if (n <= 0) return '';
@@ -35,12 +38,12 @@ function fmtCount(n: number): string {
 
 export default function WorkScreen() {
   const route = useRoute<Route>();
-  const initial = route.params?.initialSubTab ?? 'assign';
+  const initial = normalizeTab(route.params?.initialSubTab);
   const [tab, setTab] = useState<TabKey>(initial);
 
   // If the tab is re-focused with a new initialSubTab param, honour it.
   useEffect(() => {
-    if (route.params?.initialSubTab) setTab(route.params.initialSubTab);
+    if (route.params?.initialSubTab) setTab(normalizeTab(route.params.initialSubTab));
   }, [route.params?.initialSubTab]);
 
   // Sub-tab count badges. We fan out the same hooks the bodies already
@@ -53,15 +56,12 @@ export default function WorkScreen() {
   const counts = useMemo<Record<TabKey, string>>(() => {
     const pendingAssign = (assignments ?? []).filter((a) => a.status === 'pending').length;
     const newMsgs = (coachMsgs ?? []).filter((m) => !m.viewedAt).length;
-    const reviewed = (assignments ?? []).filter(
-      (a) => a.status === 'submitted' || a.status === 'reviewed',
-    ).length;
     const drillsTotal = drills?.length ?? 0;
     return {
       swings: '',
       assign: fmtCount(pendingAssign),
       messages: fmtCount(newMsgs),
-      hw: fmtCount(reviewed),
+      hw: '',
       drills: fmtCount(drillsTotal),
     };
   }, [assignments, coachMsgs, drills]);
@@ -72,8 +72,6 @@ export default function WorkScreen() {
         return AssignBody;
       case 'messages':
         return MessagesBody;
-      case 'hw':
-        return HwBody;
       case 'drills':
         return DrillsBody;
       default:
@@ -90,10 +88,10 @@ export default function WorkScreen() {
     <SafeAreaView style={styles.safe} edges={['top']}>
       <View style={styles.header}>
         <View style={styles.titleRow}>
-          <Text style={styles.title}>Work</Text>
+          <Text style={styles.title}>Data</Text>
           <KidSwitcherPill />
         </View>
-        <Text style={styles.subtitle}>Train, review, and message your coach</Text>
+        <Text style={styles.subtitle}>Personal bests, homework, and coach messages</Text>
       </View>
       <View style={styles.tabBarWrapper}>
         <ScrollView

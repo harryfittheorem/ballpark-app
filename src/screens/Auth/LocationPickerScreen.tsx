@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Alert,
   FlatList,
+  Platform,
   StyleSheet,
   Text,
   TextInput,
@@ -13,7 +14,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { signUpParent } from '@/api/auth';
 import { supabase } from '@/lib/supabase';
-import { colors, fontFamilies, fontSizes, spacing } from '@/theme';
+import { colors, fontFamilies, fontSizes, radius, spacing } from '@/theme';
 import { errorMessage } from '@/utils/error';
 import type { AuthStackScreenProps } from '@/navigation/types';
 
@@ -31,7 +32,7 @@ type LocationRow = {
 type Props = AuthStackScreenProps<'LocationPicker'>;
 
 export default function LocationPickerScreen({ route, navigation }: Props) {
-  const { signUpData } = route.params;
+  const signUpData = route.params?.signUpData;
 
   const [locations, setLocations] = useState<LocationRow[]>([]);
   const [filtered, setFiltered] = useState<LocationRow[]>([]);
@@ -39,6 +40,8 @@ export default function LocationPickerScreen({ route, navigation }: Props) {
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [fetchError, setFetchError] = useState<string | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [infoMessage, setInfoMessage] = useState<string | null>(null);
 
   useEffect(() => {
     async function fetchLocations() {
@@ -131,13 +134,25 @@ export default function LocationPickerScreen({ route, navigation }: Props) {
 
   async function handleSelect(loc: LocationRow) {
     if (submitting) return;
+    setSubmitError(null);
+    setInfoMessage(null);
+
+    if (!signUpData) {
+      setSubmitError('Your registration details were cleared (for example after refreshing the page). Please go back and re-enter your details, or sign in if you already created an account.');
+      return;
+    }
+
     if (!loc.tenantSlug) {
-      Alert.alert('Error', 'This location is not configured correctly. Please contact support.');
+      const msg = 'This location is not configured correctly. Please contact support.';
+      setSubmitError(msg);
+      if (Platform.OS !== 'web') {
+        Alert.alert('Error', msg);
+      }
       return;
     }
     setSubmitting(true);
     try {
-      await signUpParent({
+      const result = await signUpParent({
         email: signUpData.email,
         password: signUpData.password,
         firstName: signUpData.firstName,
@@ -146,9 +161,21 @@ export default function LocationPickerScreen({ route, navigation }: Props) {
         tenantSlug: loc.tenantSlug,
         locationId: loc.id,
       });
-      // Auth state listener in RootNavigator routes the user into the app.
+      // When email confirmation is enabled, Supabase returns no session yet.
+      // Surface clear guidance instead of leaving the spinner stuck.
+      if (!result?.session) {
+        setSubmitting(false);
+        setInfoMessage(
+          `Account created for ${signUpData.email}. Please check your email to confirm your account, then sign in.`,
+        );
+      }
+      // Otherwise the auth state listener in RootNavigator routes the user into the app.
     } catch (err) {
-      Alert.alert('Sign-up failed', errorMessage(err));
+      const msg = errorMessage(err);
+      setSubmitError(msg);
+      if (Platform.OS !== 'web') {
+        Alert.alert('Sign-up failed', msg);
+      }
       setSubmitting(false);
     }
   }
@@ -156,7 +183,13 @@ export default function LocationPickerScreen({ route, navigation }: Props) {
   function renderItem({ item }: { item: LocationRow }) {
     const region = [item.city, item.state].filter(Boolean).join(', ');
     return (
-      <TouchableOpacity style={styles.row} onPress={() => void handleSelect(item)} activeOpacity={0.7} disabled={submitting}>
+      <TouchableOpacity
+        style={styles.row}
+        onPress={() => void handleSelect(item)}
+        activeOpacity={0.7}
+        disabled={submitting}
+        accessibilityRole="button"
+      >
         <View style={styles.iconWrap}>
           <Text style={styles.iconText}>📍</Text>
         </View>
@@ -170,13 +203,44 @@ export default function LocationPickerScreen({ route, navigation }: Props) {
     );
   }
 
+  const isAlreadyRegistered =
+    !!submitError && /already\s+registered|already\s+exists/i.test(submitError);
+
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <View style={styles.header}>
         <Text style={styles.brand}>CLUBHOUSE</Text>
         <Text style={styles.title}>Choose your location</Text>
-        <Text style={styles.subtitle}>Select the facility where you train.</Text>
+        <Text style={styles.subtitle}>Tap the facility where you train to finish creating your account.</Text>
       </View>
+
+      {submitError ? (
+        <View style={styles.errorBanner} accessibilityRole="alert" testID="location-picker-error">
+          <Text style={styles.errorBannerText}>{submitError}</Text>
+          {isAlreadyRegistered || !signUpData ? (
+            <TouchableOpacity
+              style={styles.bannerAction}
+              onPress={() => navigation.navigate('SignIn')}
+              accessibilityRole="button"
+            >
+              <Text style={styles.bannerActionText}>Go to Sign in →</Text>
+            </TouchableOpacity>
+          ) : null}
+        </View>
+      ) : null}
+
+      {infoMessage ? (
+        <View style={styles.infoBanner} accessibilityRole="alert" testID="location-picker-info">
+          <Text style={styles.infoBannerText}>{infoMessage}</Text>
+          <TouchableOpacity
+            style={styles.bannerAction}
+            onPress={() => navigation.navigate('SignIn')}
+            accessibilityRole="button"
+          >
+            <Text style={styles.bannerActionText}>Go to Sign in →</Text>
+          </TouchableOpacity>
+        </View>
+      ) : null}
 
       <View style={styles.searchWrap}>
         <Text style={styles.searchIcon}>🔍</Text>
@@ -316,6 +380,45 @@ const styles = StyleSheet.create({
     fontFamily: fontFamilies.interRegular,
     fontSize: fontSizes.md,
     textAlign: 'center',
+  },
+  errorBanner: {
+    marginHorizontal: spacing['3xl'],
+    marginBottom: spacing.lg,
+    borderWidth: 1,
+    borderColor: colors.danger,
+    backgroundColor: colors.darker,
+    borderRadius: radius.lg,
+    paddingVertical: spacing.lg,
+    paddingHorizontal: spacing.xl,
+  },
+  errorBannerText: {
+    color: colors.danger,
+    fontFamily: fontFamilies.interMedium,
+    fontSize: fontSizes.sm,
+  },
+  infoBanner: {
+    marginHorizontal: spacing['3xl'],
+    marginBottom: spacing.lg,
+    borderWidth: 1,
+    borderColor: colors.gold,
+    backgroundColor: colors.darker,
+    borderRadius: radius.lg,
+    paddingVertical: spacing.lg,
+    paddingHorizontal: spacing.xl,
+  },
+  infoBannerText: {
+    color: colors.textOnDark,
+    fontFamily: fontFamilies.interMedium,
+    fontSize: fontSizes.sm,
+  },
+  bannerAction: {
+    marginTop: spacing.md,
+    alignSelf: 'flex-start',
+  },
+  bannerActionText: {
+    color: colors.gold,
+    fontFamily: fontFamilies.interBold,
+    fontSize: fontSizes.sm,
   },
   submittingOverlay: {
     position: 'absolute',

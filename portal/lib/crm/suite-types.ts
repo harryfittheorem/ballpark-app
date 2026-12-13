@@ -10,16 +10,142 @@ export type SuiteOpportunity = {
   next_action: string; due_at: string | null; booking_id: string | null;
   appointment_outcome: string; enrollment_id: string | null; reconciliation: string;
 };
+export type WorkflowSmsAttachment = {
+  url: string;
+  name?: string;
+  content_type?: string;
+  size?: number;
+};
+
+export type WorkflowEmailInteractionTags = {
+  enabled: boolean;
+  on_open?: string[];
+  on_click?: string[];
+};
+
+export type ConditionRuleOperator = 'includes' | 'does_not_include';
+export type ConditionRule = {
+  id: string;
+  field: 'tags';
+  operator: ConditionRuleOperator;
+  tags: string[];
+};
+export type ConditionSegment = {
+  id: string;
+  combinator: 'and' | 'or';
+  rules: ConditionRule[];
+};
+export type ConditionBranch = {
+  id: string;
+  name: string;
+  segments: ConditionSegment[];
+  target?: string;
+};
+
 export type WorkflowStep = {
-  id: string; type: 'wait' | 'branch' | 'reply_or_timeout' | 'task' | 'tag' | 'draft' | 'sms' | 'exit';
-  text?: string; minutes?: number; field?: 'stage' | 'consent' | 'verified' | 'hold';
-  equals?: string; yes?: string; no?: string; unknown?: string; tag_id?: string;
+  id: string;
+  type: 'wait' | 'branch' | 'reply_or_timeout' | 'task' | 'tag' | 'remove_tag' | 'draft' | 'sms' | 'email' | 'find_opportunity' | 'upsert_opportunity' | 'exit';
+  label?: string;
+  text?: string;
+  subject?: string;
+  from_name?: string;
+  from_email?: string;
+  cc?: string;
+  bcc?: string;
+  preheader?: string;
+  email_mode?: 'quick_compose' | 'template';
+  template_id?: string;
+  body_html?: string;
+  track_clicks?: boolean;
+  utm_tracking?: boolean;
+  interaction_tags?: WorkflowEmailInteractionTags;
+  attachments?: WorkflowSmsAttachment[];
+  minutes?: number;
+  advance_window?: WorkflowTimeWindow | null;
+  field?: 'stage' | 'consent' | 'verified' | 'hold' | 'contact_tag' | 'opportunity_found' | 'opportunity_status';
+  operator?: 'includes_any' | 'excludes_all' | 'includes' | 'does_not_include';
+  tags?: string[];
+  equals?: string;
+  yes?: string;
+  no?: string;
+  unknown?: string;
+  branches?: ConditionBranch[];
+  none_label?: string;
+  none_target?: string;
+  tag_id?: string;
+  status?: string;
+  pipeline_id?: string;
+  stage_id?: string;
+  opportunity_name?: string;
+  opportunity_source?: string;
+  opportunity_value?: number | string | null;
+  allow_move_previous_stage?: boolean;
+  allow_duplicate_opportunities?: boolean;
+};
+export type StageChangedFilterRow =
+  | { id: string; kind: 'pipeline'; pipeline_id: string }
+  | { id: string; kind: 'stage'; stage_ids: string[] }
+  | { id: string; kind: 'status'; operator: 'is' | 'is_not'; value: 'Open' | 'Won' | 'Lost' | 'Abandoned' }
+  | { id: string; kind: 'tag'; operator: 'equals' | 'not_equals' | 'contains_any' | 'contains_all'; tags: string[] };
+
+export type AppointmentEnrollTarget = 'contact_only' | 'contact_and_guests' | 'guests_only';
+export type AppointmentStatusValue = 'confirmed' | 'completed' | 'no_show' | 'cancelled';
+export type AppointmentStatusFilterRow =
+  | { id: string; kind: 'event_type'; event_type: string }
+  | { id: string; kind: 'status'; operator: 'is' | 'is_not'; statuses: AppointmentStatusValue[] }
+  | { id: string; kind: 'calendar'; calendar_ids: string[] };
+
+export type ContactCreatedFilterRow = {
+  id: string;
+  kind: 'tag';
+  operator: 'equals' | 'not_equals' | 'contains_any';
+  tags: string[];
+};
+
+export type FacebookLeadFormFilterRow =
+  | { id: string; kind: 'page'; page_id: string }
+  | { id: string; kind: 'form'; form_ids: string[] };
+
+export type WorkflowTrigger = {
+  id: string;
+  name?: string;
+  type: 'lead_created' | 'stage_changed' | 'tag_changed' | 'booking' | 'appointment_status' | 'facebook_lead_form_submitted' | 'attendance' | 'enrollment' | 'customer_replied';
+  filters?: {
+    source?: string;
+    program?: string;
+    stage?: string;
+    tag?: string;
+    tag_action?: 'added' | 'removed';
+    pipeline_id?: string;
+    stage_ids?: string[];
+    status_operator?: 'is' | 'is_not';
+    status_value?: string;
+    tag_operator?: 'equals' | 'not_equals' | 'contains_any' | 'contains_all';
+    tag_values?: string[];
+    stage_filters?: StageChangedFilterRow[];
+    contact_filters?: ContactCreatedFilterRow[];
+    who_to_enroll?: AppointmentEnrollTarget;
+    appointment_filters?: AppointmentStatusFilterRow[];
+    facebook_filters?: FacebookLeadFormFilterRow[];
+    replied_to_workflow_id?: string;
+    contains_phrases?: string[];
+    contact_has_tags?: string[];
+  };
+};
+export type WorkflowTimeWindow = {
+  enabled: boolean;
+  start_time: string;
+  end_time: string;
+  days: number[];
 };
 export type SuiteWorkflow = {
   id: string; name: string; trigger: string; version: number; status: string;
+  triggers?: WorkflowTrigger[];
   steps: WorkflowStep[]; published_steps: WorkflowStep[];
   pause_new: boolean; pause_outbound: boolean; reentry: string;filters?:{source?:string;program?:string;stage?:string;tag?:string};
   authority?: "draft" | "delegated"; approved_sms?: boolean; intent?: string;
+  time_window?: WorkflowTimeWindow | null;
+  stop_on_response?: boolean;
 };
 export type SuiteReport = {
   key: string; label: string; value: number | null; denominator: number | null;

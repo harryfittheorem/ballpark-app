@@ -7,7 +7,7 @@ require.extensions['.ts'] = (module, file) => module._compile(ts.transpileModule
 }).outputText, file);
 const {
   applyCalendarDefaults, blankCalendar, calendarToForm, calendarDetailsErrors, calendarHoursErrors,
-  calendarLinkErrors, calendarPayload, calendarDraftKey, readCalendarDraft,
+  calendarLinkErrors, calendarPayload, calendarDraftKey, calendarTimezoneOptions, readCalendarDraft,
 } = require('../lib/crm/calendar-form.ts');
 const snapshot = {
   timezone: 'America/New_York', hosts: [{ id: 'coach-a' }, { id: 'coach-b' }],
@@ -83,7 +83,7 @@ test('special dates validate exact dates, host scope, duplicate entries and mult
   form.exceptions[0].windows[1].start = '10:00';
   assert.match(calendarHoursErrors(form).availability, /overlapping/);
 });
-test('editing preserves revision, immutable link, timezone, status and every time window', () => {
+test('editing preserves revision, timezone, status and every time window while allowing custom URL slug updates', () => {
   const original = { ...calendarPayload(complete()), id: 'existing', slug: 'immutable-public-link', revision: 7, timezone: 'America/Denver', active: false };
   original.weekly[1].windows.push({ start: '14:00', end: '17:00' });
   original.exceptions = [{ date: '2026-12-25', host_id: 'coach-a', windows: [] }];
@@ -92,7 +92,29 @@ test('editing preserves revision, immutable link, timezone, status and every tim
   form.weekly[1].windows[0].start = '08:00';
   assert.equal(original.weekly[1].windows[0].start, '09:00');
   assert.deepEqual(calendarLinkErrors(form), {});
+  assert.deepEqual(calendarLinkErrors({ ...form, slug: 'custom-eval-link' }), {});
+  assert.equal(calendarPayload({ ...form, slug: 'custom-eval-link' }).slug, 'custom-eval-link');
   assert.ok(calendarLinkErrors({ ...form, slug: 'INVALID URL' }).slug);
+});
+test('calendar editor renders Description, editable Custom URL, and selectable Timezone on Step 1', () => {
+  const editorSrc = fs.readFileSync(require('node:path').join(__dirname, '../components/crm/CRMCalendarEditor.tsx'), 'utf8');
+  const step1 = editorSrc.slice(editorSrc.indexOf('{step === 1 &&'), editorSrc.indexOf('{step === 2 &&'));
+  assert.match(step1, /label="Description"/);
+  assert.match(step1, /label="Custom URL"/);
+  assert.match(step1, /\/book-lead\//);
+  assert.doesNotMatch(step1, /readOnly=\{\!\!form\.id\}/);
+  assert.match(step1, /<select id="ccp-timezone"/);
+  const nameIdx = step1.indexOf('label="Calendar name"');
+  const descIdx = step1.indexOf('label="Description"');
+  const slugIdx = step1.indexOf('label="Custom URL"');
+  assert.ok(nameIdx !== -1 && descIdx > nameIdx && slugIdx > descIdx);
+
+  const tzOptions = calendarTimezoneOptions('Asia/Kolkata', 'America/Chicago');
+  assert.equal(tzOptions.common[0], 'America/Chicago');
+  assert.ok(tzOptions.common.includes('Asia/Kolkata'));
+  assert.ok(tzOptions.common.includes('America/Los_Angeles'));
+  assert.equal(calendarDetailsErrors({ ...complete(), timezone: 'Asia/Kolkata' }, snapshot).timezone, undefined);
+  assert.ok(calendarDetailsErrors({ ...complete(), timezone: 'Invalid/Zone' }, snapshot).timezone);
 });
 test('session drafts stay scoped to user and location and malformed drafts fail explicitly', () => {
   assert.notEqual(calendarDraftKey('a', 'one'), calendarDraftKey('b', 'one'));

@@ -23,7 +23,7 @@ export async function listSessionTypes(): Promise<SessionType[]> {
     .from('session_types')
     .select('*')
     .eq('is_active', true)
-    .in('type_category', ['private', 'cage'])
+    .in('type_category', ['private', 'group', 'cage'])
     .order('type_category', { ascending: true })
     .order('name', { ascending: true });
   if (error) throw error;

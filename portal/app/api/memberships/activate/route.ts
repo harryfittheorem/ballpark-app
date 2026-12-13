@@ -33,6 +33,7 @@ import { enrollmentAuth } from '@/lib/enrollmentAuth';
 import { readAppRole, readTenantId } from '@/lib/auth';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { AGENT_CEILING_HEADER } from '@/lib/agent/ceiling';
+import { validateFutureChargeDate } from '@/lib/futureChargeDate';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -97,17 +98,24 @@ export async function POST(req: NextRequest) {
   const tenantId = readTenantId(session);
   if (!tenantId) return err(401, 'No tenant in session');
 
-  let body: { membership_id?: string; promo_code?: string };
+  let body: { membership_id?: string; promo_code?: string; first_charge_date?: string };
   try {
     body = await req.json();
   } catch {
     return err(400, 'Invalid JSON body');
   }
 
-  const { membership_id, promo_code } = body;
+  const { membership_id, promo_code, first_charge_date } = body;
   if (!membership_id) return err(422, 'membership_id required');
 
   const trimmedPromoCode = promo_code?.trim() || null;
+
+  let validatedFirstChargeDate: string | null = null;
+  if (first_charge_date !== undefined && first_charge_date !== null && first_charge_date !== '') {
+    const check = validateFutureChargeDate(first_charge_date, { label: 'First charge date' });
+    if (!check.ok) return err(422, check.error);
+    validatedFirstChargeDate = check.dateStr;
+  }
 
   // ── 1. Load membership (tenant-scoped, include plan_name for promo plan check) ──
   const { data: mem, error: memErr } = await supabase
@@ -118,6 +126,9 @@ export async function POST(req: NextRequest) {
     .single();
 
   if (memErr || !mem) return err(404, 'Membership not found or access denied');
+  if (validatedFirstChargeDate && mem.plan_type !== 'eft') {
+    return err(422, 'First charge date is only supported for recurring EFT memberships');
+  }
   // Authenticated staff have SELECT-only access to billing tables. Keep that
   // boundary: after verified role/tenant and RLS-scoped membership lookup,
   // perform narrowly tenant-scoped writes exclusively on the server.
@@ -206,6 +217,7 @@ export async function POST(req: NextRequest) {
   try {
     const fnBody: Record<string, unknown> = { membership_id };
     if (stripePromotionCodeId) fnBody.stripe_promotion_code_id = stripePromotionCodeId;
+    if (validatedFirstChargeDate) fnBody.first_charge_date = validatedFirstChargeDate;
 
     const fnRes = await fetch(`${supabaseUrl}/functions/v1/stripe-create-subscription`, {
       method: 'POST',

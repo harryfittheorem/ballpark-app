@@ -7,6 +7,14 @@ import CRMExperienceDialog from "./CRMExperienceDialog";
 import CRMCustomFields from "./CRMCustomFields";
 import "./CRMConfigurablePipeline.css";
 
+export type OpportunityPrefillContact = {
+  contactId: string;
+  name: string;
+  email?: string;
+  phone?: string;
+  threadId?: string;
+};
+
 type Props = {
   locationId: string;
   preview: boolean;
@@ -14,6 +22,8 @@ type Props = {
   refreshToken?: string;
   onOpenThread: (id: string) => void;
   selectedOpportunityId?: string;
+  createNew?: boolean;
+  prefillContact?: OpportunityPrefillContact | null;
   editorOnly?: boolean;
   onEditorClose?: () => void;
   onOpportunityHandled?: () => void;
@@ -38,7 +48,7 @@ const toLocalInput = (value: string | null) => {
 const inputToISO = (value: string) => value ? new Date(value).toISOString() : null;
 const money = (value: number, currency: string) => new Intl.NumberFormat(undefined, { style: "currency", currency, maximumFractionDigits: 2 }).format(value);
 
-export default function CRMConfigurablePipeline({ locationId, preview, locationName, onOpenThread, selectedOpportunityId, onOpportunityHandled, editorOnly, onEditorClose, refreshToken }: Props) {
+export default function CRMConfigurablePipeline({ locationId, preview, locationName, onOpenThread, selectedOpportunityId, createNew, prefillContact, onOpportunityHandled, editorOnly, onEditorClose, refreshToken }: Props) {
   const [snapshot, setSnapshot] = useState<PipelineSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -170,15 +180,43 @@ export default function CRMConfigurablePipeline({ locationId, preview, locationN
   const editOpportunityRef = useRef(editOpportunity);
   editOpportunityRef.current = editOpportunity;
   useEffect(() => {
-    if (!snapshot || !selectedOpportunityId) return;
-    const key = `${url}:${selectedOpportunityId}`;
-    if (handledSelection.current === key) return;
-    const selected = snapshot.opportunities.find(item => item.id === selectedOpportunityId);
-    if (!selected) return;
-    handledSelection.current = key;
-    editOpportunityRef.current(selected);
-    onHandledRef.current?.();
-  }, [snapshot, selectedOpportunityId, url]);
+    if (!snapshot) return;
+    if (selectedOpportunityId) {
+      const key = `${url}:edit:${selectedOpportunityId}`;
+      if (handledSelection.current === key) return;
+      const selected = snapshot.opportunities.find(item => item.id === selectedOpportunityId || item.thread_id === selectedOpportunityId);
+      if (!selected) return;
+      handledSelection.current = key;
+      editOpportunityRef.current(selected);
+      onHandledRef.current?.();
+      return;
+    }
+    if (createNew && prefillContact) {
+      const key = `${url}:create:${prefillContact.contactId}:${prefillContact.threadId || ""}`;
+      if (handledSelection.current === key) return;
+      handledSelection.current = key;
+      const activePipelines = snapshot.pipelines.filter(p => !p.archived).sort((a, b) => a.position - b.position);
+      const defaultPipeline = activePipelines.find(p => p.is_default) ?? activePipelines[0];
+      const defaultPipelineId = defaultPipeline?.id ?? "";
+      const defaultStageId = defaultPipelineId ? (stagesFor(snapshot.stages, defaultPipelineId)[0]?.id ?? "") : "";
+      const matchedContact = snapshot.contacts.find(
+        c => c.id === prefillContact.contactId || (prefillContact.threadId ? c.threads.some(t => t.id === prefillContact.threadId) : false)
+      );
+      setEditing(null);
+      setDraft({
+        ...emptyDraft(defaultPipelineId, defaultStageId),
+        name: (prefillContact.name || matchedContact?.name || "").trim(),
+        contact_mode: matchedContact ? "existing" : "new",
+        contact_id: matchedContact?.id ?? "",
+        new_contact_name: matchedContact ? "" : (prefillContact.name || "").trim(),
+        new_contact_phone: matchedContact ? "" : (prefillContact.phone || "").trim(),
+        new_contact_email: matchedContact ? "" : (prefillContact.email || "").trim(),
+        thread_id: prefillContact.threadId || matchedContact?.threads[0]?.id || "",
+        status: "Open",
+      });
+      setEditorOpen(true);
+    }
+  }, [snapshot, selectedOpportunityId, createNew, prefillContact, url]);
   const saveOpportunity = async (event: FormEvent) => {
     event.preventDefault();
     const fields: Record<string, unknown> = {
@@ -284,34 +322,122 @@ export default function CRMConfigurablePipeline({ locationId, preview, locationN
     <p className="cg-notice">Stage labels organize sales only. Booking, attendance, enrollment, memberships and payments require their own verified records.</p></div>
 
     {editorOnly && !editorOpen && !loading && <button className="cg-button" onClick={onEditorClose}>Return to Contacts</button>}
-    {editorOpen && <CRMExperienceDialog label={editing ? "Edit opportunity" : "New opportunity"} busy={saving} onClose={() => { setEditorOpen(false); setEditing(null); if (editorOnly) onEditorClose?.(); }} drawer>
+    {editorOpen && <CRMExperienceDialog label={editing ? "Edit opportunity" : "Add new opportunity"} busy={saving} onClose={() => { setEditorOpen(false); setEditing(null); if (editorOnly) onEditorClose?.(); }} drawer>
       <div className="cp-dialog">
-        <header><div><span className="cg-eyebrow">{editing ? "Edit opportunity" : "New opportunity"}</span><h2 id="cp-form-title">{editing?.name ?? "Add sales opportunity"}</h2></div></header>
+        <header><div><span className="cg-eyebrow">{editing ? "Edit opportunity" : "Add new opportunity"}</span><h2 id="cp-form-title">{editing?.name ?? "Add new opportunity"}</h2></div></header>
         {error && <div className="cp-error" role="alert">{error} <button className="cg-button" type="button" onClick={() => setError("")}>Dismiss</button></div>}
         {notice && <p className="cg-notice" role="status">{notice}</p>}
         <form onSubmit={saveOpportunity} className="cp-form">
-          <label>Opportunity name<input required maxLength={160} value={draft.name} onChange={e => setDraft({ ...draft, name: e.target.value })}/></label>
-          <div className="cp-inline">
-            <label>Contact selection<select aria-label="Choose existing or new contact" value={draft.contact_mode} disabled={!!editing} onChange={e => setDraft({ ...draft, contact_mode: e.target.value as Draft["contact_mode"], contact_id: "", kid_id: "", thread_id: "" })}><option value="existing">Existing contact</option><option value="new" disabled={!!editing}>Create new contact</option></select></label>
-            <label hidden={draft.contact_mode !== "existing"}>Contact<select required={draft.contact_mode === "existing"} disabled={draft.contact_mode !== "existing"} aria-label="Contact" value={draft.contact_id} onChange={e => setDraft({ ...draft, contact_id: e.target.value, kid_id: "", thread_id: "" })}><option value="">Select a contact</option>{contacts.map(contact => <option key={contact.id} value={contact.id}>{`${contact.name}${contact.phone ? ` · ${contact.phone}` : ""}`}</option>)}</select></label>
+          {(() => {
+            const matched = contactFor(draft.contact_id);
+            const isPrefilledContact = Boolean(
+              prefillContact && (
+                draft.contact_id === prefillContact.contactId ||
+                (prefillContact.threadId && matched?.threads.some(t => t.id === prefillContact.threadId))
+              )
+            );
+            const displayPhone = matched?.phone || (isPrefilledContact ? (prefillContact?.phone || "") : "");
+            const displayEmail = (matched as { email?: string } | undefined)?.email || (isPrefilledContact ? (prefillContact?.email || "") : "");
+            return (
+              <div className="cp-section-block">
+                <h3 className="cp-section-title">Contact details</h3>
+                <div className="cp-grid">
+                  {draft.contact_mode === "existing" ? (
+                    <>
+                      <label>Primary contact name *
+                        <select
+                          required
+                          disabled={!!editing}
+                          aria-label="Primary contact name"
+                          value={draft.contact_id}
+                          onChange={e => {
+                            const nextId = e.target.value;
+                            const nextContact = contactFor(nextId);
+                            setDraft(current => ({
+                              ...current,
+                              contact_id: nextId,
+                              kid_id: "",
+                              thread_id: nextContact?.threads[0]?.id ?? "",
+                              name: current.name.trim() ? current.name : (nextContact?.name ?? ""),
+                            }));
+                          }}
+                        >
+                          <option value="">Select a contact</option>
+                          {contacts.map(contact => <option key={contact.id} value={contact.id}>{contact.name}</option>)}
+                        </select>
+                      </label>
+                      <label>Primary email
+                        <input
+                          type="email"
+                          readOnly
+                          value={displayEmail}
+                          placeholder="Enter email"
+                          aria-label="Primary email"
+                        />
+                      </label>
+                      <label>Primary phone
+                        <input
+                          type="tel"
+                          readOnly
+                          value={displayPhone}
+                          placeholder="Enter phone"
+                          aria-label="Primary phone"
+                        />
+                      </label>
+                      {!editing && !prefillContact && (
+                        <label>Contact mode
+                          <select aria-label="Choose existing or new contact" value={draft.contact_mode} onChange={e => setDraft({ ...draft, contact_mode: e.target.value as Draft["contact_mode"], contact_id: "", kid_id: "", thread_id: "" })}>
+                            <option value="existing">Existing contact</option>
+                            <option value="new">Create new contact</option>
+                          </select>
+                        </label>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <label>Primary contact name *
+                        <input required maxLength={120} value={draft.new_contact_name} placeholder="Enter contact name" onChange={e => setDraft({ ...draft, new_contact_name: e.target.value })}/>
+                      </label>
+                      <label>Primary email
+                        <input type="email" value={draft.new_contact_email} placeholder="Enter email" onChange={e => setDraft({ ...draft, new_contact_email: e.target.value })}/>
+                      </label>
+                      <label>Primary phone
+                        <input type="tel" value={draft.new_contact_phone} placeholder="Enter phone" onChange={e => setDraft({ ...draft, new_contact_phone: e.target.value })}/>
+                      </label>
+                      {!editing && !prefillContact && (
+                        <label>Contact mode
+                          <select aria-label="Choose existing or new contact" value={draft.contact_mode} onChange={e => setDraft({ ...draft, contact_mode: e.target.value as Draft["contact_mode"], contact_id: "", kid_id: "", thread_id: "" })}>
+                            <option value="existing">Existing contact</option>
+                            <option value="new">Create new contact</option>
+                          </select>
+                        </label>
+                      )}
+                    </>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
+          <div className="cp-section-block">
+            <h3 className="cp-section-title">Opportunity details</h3>
+            <label>Opportunity name *<input required maxLength={160} value={draft.name} placeholder="Enter opportunity name" onChange={e => setDraft({ ...draft, name: e.target.value })}/></label>
+            <div className="cp-grid">
+              <label>Pipeline<select value={draft.pipeline_id} onChange={e => { const next = stagesFor(snapshot?.stages ?? [], e.target.value); setDraft({ ...draft, pipeline_id: e.target.value, stage_id: next[0]?.id ?? "" }); }}>{pipelines.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+              <label>Stage<select required value={draft.stage_id} onChange={e => setDraft({ ...draft, stage_id: e.target.value })}>{(snapshot?.stages ?? []).filter(s => s.pipeline_id === draft.pipeline_id && !s.archived).sort((a,b) => a.position-b.position).map(stage => <option key={stage.id} value={stage.id}>{stage.name}</option>)}</select></label>
+              <label>Status<select value={draft.status} onChange={e => setDraft({ ...draft, status: e.target.value as Draft["status"] })}>{(["Open", "Won", "Lost", "Abandoned"] as const).map(status => <option key={status}>{status}</option>)}</select></label>
+              <label>Value<input inputMode="decimal" pattern="^[0-9]+(\.[0-9]{1,2})?$" placeholder="$ 0.00" value={draft.value} onChange={e => setDraft({ ...draft, value: e.target.value })}/></label>
+              <label>Owner<select value={draft.owner_id} onChange={e => setDraft({ ...draft, owner_id: e.target.value })}><option value="">Unassigned</option>{owners.map(owner => <option key={owner.id} value={owner.id}>{owner.name}</option>)}</select></label>
+              <label>Source<input value={draft.source} placeholder="Enter source" onChange={e => setDraft({ ...draft, source: e.target.value })}/></label>
+              <label>Expected close date<input type="date" value={draft.expected_close} onChange={e => setDraft({ ...draft, expected_close: e.target.value })}/></label>
+              <label>Currency<input required pattern="^[A-Za-z]{3}$" maxLength={3} value={draft.currency} onChange={e => setDraft({ ...draft, currency: e.target.value.toUpperCase() })}/></label>
+              <label>Athlete / child<select value={draft.kid_id} disabled={!draft.contact_id} onChange={e => setDraft({ ...draft, kid_id: e.target.value })}><option value="">None selected</option>{(contactFor(draft.contact_id)?.athletes ?? []).map(athlete => <option key={athlete.id} value={athlete.id}>{athlete.name}</option>)}</select></label>
+              <label>Conversation<select value={draft.thread_id} disabled={!draft.contact_id} onChange={e => setDraft({ ...draft, thread_id: e.target.value })}><option value="">No conversation linked</option>{(contactFor(draft.contact_id)?.threads ?? []).map(thread => <option key={thread.id} value={thread.id}>{thread.label}</option>)}</select></label>
+              <label>Next action<input value={draft.next_action} placeholder="Optional next step" onChange={e => setDraft({ ...draft, next_action: e.target.value })}/></label>
+              <label>Action due<input type="datetime-local" value={draft.due_at} onChange={e => setDraft({ ...draft, due_at: e.target.value })}/></label>
+              <label className="cp-full">Loss reason{draft.status === "Lost" && <span className="cp-required">Required for Lost</span>}<textarea required={draft.status === "Lost"} value={draft.loss_reason} onChange={e => setDraft({ ...draft, loss_reason: e.target.value })}/></label>
+            </div>
           </div>
-          <fieldset hidden={draft.contact_mode !== "new" || !!editing} disabled={draft.contact_mode !== "new" || !!editing} style={{ border: 0, padding: 0 }}><div className="cp-grid"><label>New contact name<input required={draft.contact_mode === "new"} maxLength={120} value={draft.new_contact_name} onChange={e => setDraft({ ...draft, new_contact_name: e.target.value })}/></label><label>Phone<input type="tel" value={draft.new_contact_phone} onChange={e => setDraft({ ...draft, new_contact_phone: e.target.value })}/></label><label>Email<input type="email" value={draft.new_contact_email} onChange={e => setDraft({ ...draft, new_contact_email: e.target.value })}/></label></div></fieldset>
-          <div className="cp-grid">
-            <label>Athlete / child<select value={draft.kid_id} disabled={!draft.contact_id} onChange={e => setDraft({ ...draft, kid_id: e.target.value })}><option value="">None selected</option>{(contactFor(draft.contact_id)?.athletes ?? []).map(athlete => <option key={athlete.id} value={athlete.id}>{athlete.name}</option>)}</select></label>
-            <label>Conversation<select value={draft.thread_id} disabled={!draft.contact_id} onChange={e => setDraft({ ...draft, thread_id: e.target.value })}><option value="">No conversation linked</option>{(contactFor(draft.contact_id)?.threads ?? []).map(thread => <option key={thread.id} value={thread.id}>{thread.label}</option>)}</select></label>
-            <label>Pipeline<select value={draft.pipeline_id} onChange={e => { const next = stagesFor(snapshot?.stages ?? [], e.target.value); setDraft({ ...draft, pipeline_id: e.target.value, stage_id: next[0]?.id ?? "" }); }}>{pipelines.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
-            <label>Stage<select required value={draft.stage_id} onChange={e => setDraft({ ...draft, stage_id: e.target.value })}>{(snapshot?.stages ?? []).filter(s => s.pipeline_id === draft.pipeline_id && !s.archived).sort((a,b) => a.position-b.position).map(stage => <option key={stage.id} value={stage.id}>{stage.name}</option>)}</select></label>
-            <label>Status<select value={draft.status} onChange={e => setDraft({ ...draft, status: e.target.value as Draft["status"] })}>{(["Open", "Won", "Lost", "Abandoned"] as const).map(status => <option key={status}>{status}</option>)}</select></label>
-            <label>Owner<select value={draft.owner_id} onChange={e => setDraft({ ...draft, owner_id: e.target.value })}><option value="">Unassigned</option>{owners.map(owner => <option key={owner.id} value={owner.id}>{owner.name}</option>)}</select></label>
-            <label>Source<input value={draft.source} onChange={e => setDraft({ ...draft, source: e.target.value })}/></label>
-            <label>Estimated value<input inputMode="decimal" pattern="^[0-9]+(\.[0-9]{1,2})?$" placeholder="Optional" value={draft.value} onChange={e => setDraft({ ...draft, value: e.target.value })}/></label>
-            <label>Currency<input required pattern="^[A-Za-z]{3}$" maxLength={3} value={draft.currency} onChange={e => setDraft({ ...draft, currency: e.target.value.toUpperCase() })}/></label>
-            <label>Expected close<input type="date" value={draft.expected_close} onChange={e => setDraft({ ...draft, expected_close: e.target.value })}/></label>
-            <label>Next action<input value={draft.next_action} onChange={e => setDraft({ ...draft, next_action: e.target.value })}/></label>
-            <label>Action due<input type="datetime-local" value={draft.due_at} onChange={e => setDraft({ ...draft, due_at: e.target.value })}/></label>
-            <label className="cp-full">Loss reason{draft.status === "Lost" && <span className="cp-required">Required for Lost</span>}<textarea required={draft.status === "Lost"} value={draft.loss_reason} onChange={e => setDraft({ ...draft, loss_reason: e.target.value })}/></label>
-          </div>
-          <footer><button type="button" className="cg-button" onClick={() => { setEditing(null); setEditorOpen(false); if (editorOnly) onEditorClose?.(); }}>Cancel</button><button className="cg-button primary" disabled={saving || loading || !draft.name.trim() || (draft.contact_mode === "existing" && !draft.contact_id) || !draft.stage_id || (draft.status === "Lost" && !draft.loss_reason.trim())}>{saving ? "Saving…" : editing ? "Save opportunity" : "Create opportunity"}</button></footer>
+          <footer><button type="button" className="cg-button" onClick={() => { setEditing(null); setEditorOpen(false); if (editorOnly) onEditorClose?.(); }}>Cancel</button><button className="cg-button primary" disabled={saving || loading || !draft.name.trim() || (draft.contact_mode === "existing" && !draft.contact_id) || !draft.stage_id || (draft.status === "Lost" && !draft.loss_reason.trim())}>{saving ? "Saving…" : editing ? "Save opportunity" : "Create"}</button></footer>
         </form>
         {editing && snapshot?.custom_fields_ready && <CRMCustomFields locationId={locationId} preview={preview} scope="opportunity" subjectId={editing.id} title="Opportunity custom fields"/>}
       </div>

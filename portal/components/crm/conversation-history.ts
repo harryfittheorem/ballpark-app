@@ -1,6 +1,8 @@
 export type ConversationMessage = {
   id:string; body:string; subject?:string; status:string; created_at:string;
   direction:string; historical?:boolean; attemptId?:string;
+  workflow_id?:string|null; workflow_run_id?:string|null; bulk_batch_id?:string|null;
+  workflow_name?:string|null; bulk_batch_name?:string|null;
 };
 
 /** Read-only old history never becomes queued work in the new transport. */

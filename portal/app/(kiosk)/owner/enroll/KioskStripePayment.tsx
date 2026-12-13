@@ -48,6 +48,7 @@ function PaymentForm({
   splitDueDate,
   deferredChargeDate,
   deferredAmountCents,
+  firstChargeDate,
   onSuccess,
   onBack,
 }: {
@@ -61,7 +62,8 @@ function PaymentForm({
   splitDueDate: string | null;
   deferredChargeDate: string | null;
   deferredAmountCents: number | null;
-  onSuccess: (deferred?: { chargeDate: string; amountCents: number }) => void;
+  firstChargeDate: string | null;
+  onSuccess: (scheduled?: { chargeDate: string; amountCents: number; kind: 'otc_deferred' | 'eft_future' }) => void;
   onBack: () => void;
 }) {
   const stripe = useStripe();
@@ -73,6 +75,7 @@ function PaymentForm({
   const isSplit = splitDepositCents != null && splitDueDate != null;
   const splitBalance = isSplit && selectedPlan ? selectedPlan.amount_cents - splitDepositCents! : null;
   const isDeferred = deferredChargeDate != null && deferredAmountCents != null;
+  const isFutureEft = selectedPlan?.plan_type === 'eft' && firstChargeDate != null;
 
   const handleConfirm = async () => {
     if (!stripe || !elements || !enrollmentIds) return;
@@ -138,6 +141,7 @@ function PaymentForm({
         connected_account_id: connectedAccountId,
         ...(isSplit ? { split_deposit_cents: splitDepositCents, split_due_date: splitDueDate } : {}),
         ...(isDeferred ? { deferred_charge_date: deferredChargeDate } : {}),
+        ...(isFutureEft && firstChargeDate ? { first_charge_date: firstChargeDate } : {}),
       }),
     });
 
@@ -157,7 +161,9 @@ function PaymentForm({
 
     onSuccess(
       isDeferred && deferredChargeDate && deferredAmountCents
-        ? { chargeDate: deferredChargeDate, amountCents: deferredAmountCents }
+        ? { chargeDate: deferredChargeDate, amountCents: deferredAmountCents, kind: 'otc_deferred' }
+        : isFutureEft && firstChargeDate && selectedPlan
+        ? { chargeDate: firstChargeDate, amountCents: selectedPlan.amount_cents, kind: 'eft_future' }
         : undefined
     );
   };
@@ -169,13 +175,15 @@ function PaymentForm({
       {selectedPlan && (
         <div style={{
           background: `${withAlpha(brand.gold, '14')}`, border: `1px solid ${brand.goldDeep}`,
-          borderRadius: 8, padding: '12px 16px', marginBottom: (isSplit || isDeferred) ? 8 : 20,
+          borderRadius: 8, padding: '12px 16px', marginBottom: (isSplit || isDeferred || isFutureEft) ? 8 : 20,
           display: 'flex', justifyContent: 'space-between', alignItems: 'center',
         }}>
           <div>
             <div style={{ fontSize: 13, fontWeight: 700, color: brand.gold }}>{selectedPlan.name}</div>
             <div style={{ fontSize: 11, color: brand.textMuted, marginTop: 2 }}>
-              {isDeferred
+              {isFutureEft
+                ? 'Membership starts today — card saved for future first charge'
+                : isDeferred
                 ? 'Card saved now — charge on future date'
                 : isSplit
                 ? 'Split payment — deposit due today'
@@ -185,7 +193,22 @@ function PaymentForm({
             </div>
           </div>
           <div style={{ fontFamily: fonts.display, fontSize: 20, fontWeight: 700, color: brand.gold }}>
-            {isDeferred ? 'Card only' : `$${(chargeAmount / 100).toFixed(2)}`}
+            {isFutureEft || isDeferred ? '$0.00 today' : `$${(chargeAmount / 100).toFixed(2)}`}
+          </div>
+        </div>
+      )}
+
+      {isFutureEft && firstChargeDate && selectedPlan && (
+        <div style={{
+          background: brand.surface, border: `1px solid ${brand.goldDeep}`,
+          borderRadius: 8, padding: '10px 16px', marginBottom: 20,
+          display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+        }}>
+          <div style={{ fontSize: 12, color: brand.textMuted }}>
+            First monthly charge on <strong style={{ color: brand.gold }}>{firstChargeDate}</strong> (no proration)
+          </div>
+          <div style={{ fontFamily: fonts.display, fontSize: 16, fontWeight: 700, color: brand.gold }}>
+            ${(selectedPlan.amount_cents / 100).toFixed(2)}/mo
           </div>
         </div>
       )}
@@ -240,6 +263,8 @@ function PaymentForm({
         >
           {submitting
             ? 'Processing…'
+            : isFutureEft
+            ? 'Save Card & Activate Membership'
             : isDeferred
             ? 'Save Card & Schedule Charge'
             : selectedPlan?.plan_type === 'eft'

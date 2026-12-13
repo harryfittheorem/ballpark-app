@@ -45,7 +45,17 @@ export function contactWorkspaceHandlers(resolve: (request: Request) => Promise<
     } catch (e) {
       const raw = e instanceof Error ? e.message : "Contact workspace unavailable";
       const error = (raw.includes("ERROR:") ? raw.split("ERROR:")[1].split("\n")[0].trim() : raw).slice(0, 350);
-      return Response.json({ error }, { status: /authorized|sign-in|permission required/i.test(error) ? 403 : 409, headers: { "Cache-Control": "no-store" } });
+      const code = /contact changed/i.test(error)
+        ? "version_conflict"
+        : /shared or duplicate recipient/i.test(error)
+          ? "duplicate_recipient"
+          : /valid name|e\.164|timezone|required/i.test(error)
+            ? "validation_error"
+            : undefined;
+      return Response.json(
+        { error, ...(code ? { code } : {}) },
+        { status: /authorized|sign-in|permission required/i.test(error) ? 403 : 409, headers: { "Cache-Control": "no-store" } }
+      );
     }
   }
   return { GET: (r: Request) => handle(r, false), POST: (r: Request) => handle(r, true) };

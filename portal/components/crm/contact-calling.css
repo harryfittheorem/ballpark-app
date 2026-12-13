@@ -1,7 +1,12 @@
 .cc-control{min-width:0;margin:10px 0 2px;padding:10px 0;border-top:1px solid var(--ui-border);color:var(--ui-text)}
 .cc-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .cc-call,.cc-mode select,.cc-options-toggle,.cc-options button,.cc-persistent button{min-height:36px;border:1px solid var(--ui-border);border-radius:7px;background:var(--ui-surface-1);color:var(--ui-text);font:inherit;font-size:11px}
-.cc-call{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:0 13px;background:var(--ui-accent);border-color:var(--ui-accent);color:var(--ui-on-accent);font-weight:700}
+.cc-call,
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .cc-call{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:0 14px;background:var(--ui-accent);border-color:var(--ui-accent);color:var(--ui-on-accent);font-weight:700;box-shadow:0 1px 2px rgba(0,0,0,.12)}
+.cc-call:hover:not(:disabled),
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .cc-call:hover:not(:disabled){background:var(--ui-accent-hover);border-color:var(--ui-accent-hover);color:var(--ui-on-accent)}
+.cc-call:disabled,
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .cc-call:disabled{color:var(--ui-on-accent);opacity:.55;box-shadow:none}
 .cc-mode select{max-width:100%;padding:0 8px}
 .cc-options-toggle{padding:0 9px;background:transparent}
 .cc-status{margin:6px 0 0;color:var(--ui-text-2);font-size:10px;line-height:1.45}

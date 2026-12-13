@@ -15,7 +15,7 @@ type Row = {
   id: string;
   title: string;
   description: string | null;
-  category: "hitting" | "mental" | "situational" | "fielding";
+  category: "hitting" | "mlb_player" | "mental" | "situational" | "fielding";
   level: "beginner" | "intermediate" | "advanced";
   coach_name: string | null;
   duration_sec: number | null;

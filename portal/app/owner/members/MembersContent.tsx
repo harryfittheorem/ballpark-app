@@ -225,8 +225,24 @@ const labelStyle: React.CSSProperties = {
 
 // ── Component ──────────────────────────────────────────────────────────────
 
-type MemberFilter = 'all' | 'active' | 'paused' | 'pending-cancel' | 'at-risk' | 'new-mtd' | 'card-expiring' | 'rec' | 'travel';
-const VALID_MEMBER_FILTERS = new Set<MemberFilter>(['all', 'active', 'paused', 'pending-cancel', 'at-risk', 'new-mtd', 'card-expiring', 'rec', 'travel']);
+export type MemberFilter = 'all' | 'active' | 'paused' | 'pending-cancel' | 'at-risk' | 'new-mtd' | 'card-expiring' | 'rec' | 'travel' | 'baseball' | 'softball';
+const VALID_MEMBER_FILTERS = new Set<MemberFilter>(['all', 'active', 'paused', 'pending-cancel', 'at-risk', 'new-mtd', 'card-expiring', 'rec', 'travel', 'baseball', 'softball']);
+
+export function matchesSportFilter(sportType: string | null | undefined, target: 'baseball' | 'softball'): boolean {
+  if (!sportType) return false;
+  const normalized = sportType.trim().toLowerCase();
+  if (!normalized) return false;
+  if (normalized === 'both') return true;
+  if (target === 'baseball') {
+    return normalized === 'baseball' || normalized.includes('baseball');
+  }
+  return (
+    normalized === 'softball' ||
+    normalized.includes('softball') ||
+    normalized.includes('fastpitch') ||
+    normalized.includes('slowpitch')
+  );
+}
 
 function isJoinedMtd(joinedDate: string): boolean {
   if (!joinedDate) return false;
@@ -246,10 +262,20 @@ export function MembersContent({ members }: Props) {
 
   useEffect(() => {
     const param = searchParams.get('filter') as MemberFilter | null;
-    if (param && VALID_MEMBER_FILTERS.has(param)) {
-      setFilter(param);
-    }
+    setFilter(param && VALID_MEMBER_FILTERS.has(param) ? param : 'all');
   }, [searchParams]);
+
+  const handleSelectFilter = (nextFilter: MemberFilter) => {
+    setFilter(nextFilter);
+    const params = new URLSearchParams(searchParams.toString());
+    if (nextFilter === 'all') {
+      params.delete('filter');
+    } else {
+      params.set('filter', nextFilter);
+    }
+    const qs = params.toString();
+    router.replace(qs ? `/owner/members?${qs}` : '/owner/members', { scroll: false });
+  };
   const [showAddModal, setShowAddModal] = useState(false);
   const [toast, setToast]   = useState<string | null>(null);
   const [form, setForm]     = useState({
@@ -269,6 +295,8 @@ export function MembersContent({ members }: Props) {
     if (filter === 'new-mtd')        return isJoinedMtd(m.joinedDate);
     if (filter === 'rec')           return (m as OwnerMember).competitionLevel === 'Rec' || (m as OwnerMember).competitionLevel === 'Both';
     if (filter === 'travel')        return (m as OwnerMember).competitionLevel === 'Travel' || (m as OwnerMember).competitionLevel === 'Both';
+    if (filter === 'baseball')      return matchesSportFilter((m as OwnerMember).sportType, 'baseball');
+    if (filter === 'softball')      return matchesSportFilter((m as OwnerMember).sportType, 'softball');
     if (filter === 'card-expiring') {
       return (
         isCardExpiringSoon(m.cardExpMonth, m.cardExpYear) ||
@@ -298,6 +326,8 @@ export function MembersContent({ members }: Props) {
     { id: 'card-expiring',   label: 'Card Expiring Soon', count: cardExpiringSoonCount },
     { id: 'rec',             label: 'Rec',                count: source.filter(m => (m as OwnerMember).competitionLevel === 'Rec' || (m as OwnerMember).competitionLevel === 'Both').length },
     { id: 'travel',          label: 'Travel',             count: source.filter(m => (m as OwnerMember).competitionLevel === 'Travel' || (m as OwnerMember).competitionLevel === 'Both').length },
+    { id: 'baseball',        label: 'Baseball',           count: source.filter(m => matchesSportFilter((m as OwnerMember).sportType, 'baseball')).length },
+    { id: 'softball',        label: 'Softball',           count: source.filter(m => matchesSportFilter((m as OwnerMember).sportType, 'softball')).length },
   ];
 
   const handleExport = () => {
@@ -355,7 +385,7 @@ export function MembersContent({ members }: Props) {
             return (
               <button type="button" aria-pressed={isActive}
                 key={f.id}
-                onClick={() => setFilter(f.id as typeof filter)}
+                onClick={() => handleSelectFilter(f.id as MemberFilter)}
                 style={{
                   padding: '8px 14px', borderRadius: 20, fontSize: 12, fontWeight: 700,
                   background: isActive ? brand.dark : brand.surface,

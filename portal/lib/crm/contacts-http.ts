@@ -39,6 +39,40 @@ export function contactsHandlers(resolve: (request: Request) => Promise<CRMConte
         if (!result.data) throw new Error("Contacts service returned no snapshot.");
         data = result.data as ContactsSnapshot;
       }
+      const dndThreadIds = new Set<string>();
+      try {
+        if (ctx.preview) {
+          const rows = await localSQL(
+            `SELECT COALESCE(jsonb_agg(id::text), '[]'::jsonb) FROM crm_threads WHERE location_id='${location}' AND data->>'hold'='STOP';`,
+            ctx,
+          );
+          if (Array.isArray(rows)) rows.forEach(id => dndThreadIds.add(String(id)));
+        } else if (ctx.client) {
+          const dndRes = await ctx.client
+            .from("crm_threads")
+            .select("id,data")
+            .eq("location_id", location);
+          for (const row of dndRes.data || []) {
+            if ((row.data as Record<string, unknown> | null)?.hold === "STOP") {
+              dndThreadIds.add(String(row.id));
+            }
+          }
+        }
+      } catch {
+        // Non-fatal: keep existing contact.dnd / sms_permission if thread lookup is unavailable.
+      }
+      if (dndThreadIds.size > 0) {
+        data = {
+          ...data,
+          contacts: data.contacts.map(c => ({
+            ...c,
+            dnd:
+              c.dnd === true ||
+              (c.id.startsWith("thread:") && dndThreadIds.has(c.id.slice(7))) ||
+              c.opportunities.some(o => Boolean(o.thread_id) && dndThreadIds.has(o.thread_id)),
+          })),
+        };
+      }
       const cutoff = Date.parse(data.generated_at);
       // One evaluator is used by the API and the UI. Saved audiences are
       // recalculated from current authorized records, never cached member IDs.

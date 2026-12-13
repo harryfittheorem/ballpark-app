@@ -228,6 +228,7 @@ export function PaymentsContent({ locations }: Props) {
 
         {/* Quick nav links */}
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 20 }}>
+          <Link href="/owner/pos"><OButton variant="gold" size="sm">Front-Desk Quick Sale (POS)</OButton></Link>
           <Link href="/owner/billing#transaction-history"><OButton variant="ghost" size="sm">Payment History</OButton></Link>
           <Link href="/owner/failed-payments"><OButton variant="ghost" size="sm">Failed Payments</OButton></Link>
           <Link href="/owner/members"><OButton variant="ghost" size="sm">Player Billing</OButton></Link>

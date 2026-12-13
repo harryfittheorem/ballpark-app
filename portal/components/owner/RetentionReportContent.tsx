@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { CalendarDays, CircleHelp, Filter, Users } from 'lucide-react';
 import { PageHeader } from '@/components/owner/ui';
 import { brand, fonts } from '@/lib/ownerBrandTokens';
-import { buildRetentionReport, DIVISIONS, lastCompletedMonth, shiftMonth } from '@/lib/retention/engine';
+import { buildRetentionReport, DIVISIONS, lastCompletedMonth, normalizeSport, shiftMonth, SPORTS } from '@/lib/retention/engine';
 import type { RetentionDataset, RetentionFilters, RetentionReport, RetentionRow } from '@/lib/retention/types';
 import { playerHref } from '@/lib/playerLinks';
 
@@ -63,7 +63,6 @@ export function RetentionReportContent({ data, mode = data.scope === 'network' ?
   const [locationId, setLocationId] = useState('');
   const [division, setDivision] = useState('');
   const [sport, setSport] = useState('');
-  const [gender, setGender] = useState('');
   const [competition, setCompetition] = useState('');
 
   const periodRange = useMemo(() => {
@@ -74,12 +73,15 @@ export function RetentionReportContent({ data, mode = data.scope === 'network' ?
   const optionsSegments = useMemo(() => data.segments.filter(s => s.recorded_at <= data.asOf && s.effective_at.slice(0, 7) <= periodRange.endMonth), [data.segments, data.asOf, periodRange.endMonth]);
   const recordedDivisions = unique(optionsSegments.map(s => s.state.division));
   const divisions = [...DIVISIONS, ...recordedDivisions.filter(value => !DIVISIONS.includes(value))];
-  const sports = unique(optionsSegments.map(s => s.state.sport));
-  const genders = unique(optionsSegments.map(s => s.state.gender));
+  const recordedSports = unique(optionsSegments.map(s => {
+    const normalized = normalizeSport(s.state.sport);
+    return normalized === 'unknown' ? null : normalized;
+  }));
+  const sports = [...SPORTS, ...recordedSports.filter(value => !SPORTS.includes(value))];
   const competitions = unique(optionsSegments.map(s => s.state.competition));
-  const filters: RetentionFilters = { ...periodRange, locationId: locationId || undefined, division: division || undefined, sport: sport || undefined, gender: gender || undefined, competition: competition || undefined };
-  const report = useMemo(() => buildRetentionReport(data, filters), [data, periodRange.startMonth, periodRange.endMonth, locationId, division, sport, gender, competition]);
-  const benchmark = useMemo(() => buildRetentionReport(data, { ...filters, locationId: undefined }), [data, periodRange.startMonth, periodRange.endMonth, division, sport, gender, competition]);
+  const filters: RetentionFilters = { ...periodRange, locationId: locationId || undefined, division: division || undefined, sport: sport || undefined, competition: competition || undefined };
+  const report = useMemo(() => buildRetentionReport(data, filters), [data, periodRange.startMonth, periodRange.endMonth, locationId, division, sport, competition]);
+  const benchmark = useMemo(() => buildRetentionReport(data, { ...filters, locationId: undefined }), [data, periodRange.startMonth, periodRange.endMonth, division, sport, competition]);
   const isNetwork = mode === 'network' || data.scope === 'network';
   const primaryName = isNetwork ? 'Network Churn' : mode === 'churn' ? 'Member Churn' : 'Retention';
   const primaryRate = isNetwork || mode === 'churn' ? report.churnRate : report.retentionRate;
@@ -102,7 +104,6 @@ export function RetentionReportContent({ data, mode = data.scope === 'network' ?
           <SelectField label="Location" value={locationId} onChange={setLocationId} options={[{ value: '', label: 'All permitted locations' }, ...data.locations.map(l => ({ value: l.id, label: l.name }))]} />
           <SelectField label="Division / age" value={division} onChange={setDivision} options={[{ value: '', label: 'All recorded divisions' }, ...divisions.map(v => ({ value: v, label: v })) , { value: 'unknown', label: 'Unknown / not recorded' }]} />
           <SelectField label="Sport" value={sport} onChange={setSport} options={[{ value: '', label: 'All recorded sports' }, ...sports.map(v => ({ value: v, label: v })), { value: 'unknown', label: 'Unknown / not recorded' }]} />
-          <SelectField label="Gender" value={gender} onChange={setGender} options={[{ value: '', label: 'All recorded genders' }, ...genders.map(v => ({ value: v, label: v })), { value: 'unknown', label: 'Unknown / not recorded' }]} />
           <SelectField label="Rec / Travel / Both" value={competition} onChange={setCompetition} options={[{ value: '', label: 'All competition types' }, ...unique(['Rec', 'Travel', 'Both', ...competitions]).map(v => ({ value: v, label: v })), { value: 'unknown', label: 'Unknown / not recorded' }]} />
         </div>
         <div style={{ marginTop: 12, display: 'flex', gap: 8, alignItems: 'center', color: brand.textMuted, fontSize: 11 }}><CalendarDays size={14}/><span>Showing {periodText}. Latest fully completed month across permitted location timezones: <strong style={{ color: brand.text }}>{fmtMonth(completedMonth)}</strong>.</span></div>
@@ -168,24 +169,6 @@ export function RetentionReportContent({ data, mode = data.scope === 'network' ?
             return [href ? <Link key={loss.key} href={href} style={{ color: brand.gold, textDecoration: 'underline', textUnderlineOffset: 3 }}>{loss.name || 'Open player record'}</Link> : loss.name || 'Name unavailable', fmtMonth(loss.month), <span key={`${loss.key}:date`} title={`${loss.effectiveAt} · ${timezone}`}>{new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: timezone }).format(new Date(loss.effectiveAt))} ({timezone})</span>, loss.reason === 'cancellation' ? 'Cancellation' : 'Nonrenewal'];
           })} empty="No evidence-backed loss rows are available. This does not mean there were zero losses; review coverage and policy notices above."/>}
       </section>
-
-      {!isNetwork && data.pauseAnalytics && (() => {
-        const pa = data.pauseAnalytics;
-        const fmt = (v: number | null, suffix = '%') => v == null ? '—' : `${v}${suffix}`;
-        const fmtDays = (v: number | null) => v == null ? '—' : v >= 365 ? `${(v / 365).toFixed(1)} yr` : v >= 30 ? `${Math.round(v / 30)} mo` : `${v}d`;
-        return (
-          <section style={panel}>
-            <div style={{ marginBottom: 13 }}><h2 style={sectionTitle}>Pause analytics</h2><p style={sectionSub}>Members who have ever been paused — tenure before pausing, likelihood of cancellation vs reactivation.</p></div>
-            <div className="retention-metrics" style={{ marginBottom: 0 }}>
-              <Metric title="Ever paused" value={String(pa.totalEverPaused)} sub="Members who have been paused at least once" accent={brand.warning} />
-              <Metric title="Currently paused" value={String(pa.currentlyPaused)} sub="Memberships in paused status right now" accent={brand.warning} />
-              <Metric title="Avg tenure before pause" value={fmtDays(pa.avgTenureBeforePauseDays)} sub="Days from start to first pause event" accent={brand.goldDeep} />
-              <Metric title="Pause→cancel rate" value={fmt(pa.pauseToCancelRate)} sub="Of all paused, % who eventually cancelled" accent={brand.danger} />
-              <Metric title="Reactivation rate" value={fmt(pa.reactivationRate)} sub="Of all paused, % who returned to active" accent={brand.success ?? '#4ade80'} />
-            </div>
-          </section>
-        );
-      })()}
 
       {!isNetwork && <section className="retention-availability" aria-label="Unavailable dimensions">
         <div style={panel}><h2 style={sectionTitle}>Finance</h2><p style={sectionSub}>{data.finance.reason}</p><div style={eyebrow}>LTV and revenue impact unavailable</div></div>

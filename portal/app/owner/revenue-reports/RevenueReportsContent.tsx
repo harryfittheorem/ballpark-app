@@ -286,7 +286,10 @@ export function RevenueReportsContent({ data, transactions, startDate, endDate, 
               <MomBadge pct={otcMomPct} />
             </div>
             <div style={{ marginTop: 12, padding: 10, background: brand.surface, borderRadius: 6, fontSize: 11, color: brand.textMuted, lineHeight: 1.5 }}>
-              New business, packages, camps, and drop-ins. {otcCount} OTC transactions this month.
+              New business, packages, retail merch, and drop-ins. {otcCount} OTC packages
+              {(eftVsOtc.retailCount ?? 0) > 0 && (
+                <> · <strong style={{ color: brand.gold }}>${(eftVsOtc.retailTotal ?? 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong> from {eftVsOtc.retailCount} retail/POS {eftVsOtc.retailCount === 1 ? 'sale' : 'sales'}</>
+              )}
             </div>
           </OCard>
 
@@ -504,9 +507,15 @@ export function RevenueReportsContent({ data, transactions, startDate, endDate, 
                 {transactions.slice(txPage * txPageSize, (txPage + 1) * txPageSize).map((t, i) => (
                   <tr key={t.id} style={{ borderBottom: i < Math.min(txPageSize, transactions.length - txPage * txPageSize) - 1 ? `1px solid ${brand.border}` : 'none' }}>
                     <td style={{ padding: '13px 16px', fontSize: 12, fontFamily: fonts.mono, color: brand.textMuted, whiteSpace: 'nowrap' }}>{t.date}</td>
-                    <td style={{ padding: '13px 16px', fontSize: 13, fontWeight: 700, color: brand.text }}><PlayerLink name={t.memberName} reference={t} section="payment-history" /></td>
+                    <td style={{ padding: '13px 16px', fontSize: 13, fontWeight: 700, color: brand.text }}>
+                      {t.kidId || t.membershipId ? (
+                        <PlayerLink name={t.memberName} reference={t} section="payment-history" />
+                      ) : (
+                        <span>{t.memberName}</span>
+                      )}
+                    </td>
                     <td style={{ padding: '13px 16px', fontSize: 12, color: brand.text }}>{t.planName}</td>
-                    <td style={{ padding: '13px 16px', fontSize: 11, fontFamily: fonts.mono, color: brand.textMuted }}>{t.planType}</td>
+                    <td style={{ padding: '13px 16px', fontSize: 11, fontFamily: fonts.mono, color: t.planType === 'RETAIL' || t.planType === 'DROP-IN' || t.planType === 'MISC' ? brand.gold : brand.textMuted, fontWeight: t.planType === 'RETAIL' || t.planType === 'DROP-IN' || t.planType === 'MISC' ? 700 : 400 }}>{t.planType}</td>
                     <td style={{ padding: '13px 16px', fontSize: 13, fontFamily: fonts.mono, fontWeight: 700, color: brand.text, textAlign: 'right' }}>
                       {t.amountDollars.toFixed(2)}
                     </td>

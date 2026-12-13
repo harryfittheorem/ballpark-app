@@ -5,10 +5,11 @@ import { createClient } from '@/lib/supabase/client';
 import { brand, fonts } from '@/lib/ownerBrandTokens';
 import { KPICard, OButton, PageHeader, SectionHeader, OCard, OTable, BarChart, FlashToast, OOverlay } from '@/components/owner/ui';
 import type { TableColumn } from '@/components/owner/ui';
-import { UserCog, Activity, Download, Plus, Star, X, Shield, GraduationCap, TrendingUp } from 'lucide-react';
+import { UserCog, Activity, Download, Plus, Star, X, Shield, GraduationCap, TrendingUp, Clock3 } from 'lucide-react';
 import type { OwnerCoach } from '@/lib/supabase/ownerQueries';
 import { exportCsv } from '@/lib/exportCsv';
 import { updateCoachPreset } from './actions';
+import { CoachAvailabilityModal } from '@/components/coaches/CoachAvailabilityModal';
 
 type Props = { coaches: OwnerCoach[]; tenantId: string };
 
@@ -125,6 +126,7 @@ export function CoachesContent({ coaches: rawCoaches }: Props) {
     }));
 
   const [showHireModal, setShowHireModal] = useState(false);
+  const [availabilityCoach, setAvailabilityCoach] = useState<{ id: string; name: string } | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
   // Add Coach form state
@@ -283,6 +285,18 @@ export function CoachesContent({ coaches: rawCoaches }: Props) {
     {
       label: 'Joined', key: 'joinedDate',
       render: (r) => <span style={{ fontSize: 11, color: brand.textMuted }}>{r.joinedDate as string}</span>,
+    },
+    {
+      label: 'Availability', key: 'availability', align: 'right',
+      render: (r) => (
+        <button
+          type="button"
+          className="ui-btn ui-btn--secondary ui-btn--sm"
+          onClick={() => setAvailabilityCoach({ id: r.id as string, name: r.name as string })}
+        >
+          <Clock3 size={13} /> Edit hours
+        </button>
+      ),
     },
   ];
 
@@ -468,6 +482,13 @@ export function CoachesContent({ coaches: rawCoaches }: Props) {
             </form>
           </div>
         </>) : null}</OOverlay>
+
+      <CoachAvailabilityModal
+        coachId={availabilityCoach?.id ?? null}
+        coachName={availabilityCoach?.name}
+        onClose={() => setAvailabilityCoach(null)}
+        onSaved={(msg) => setToast(msg)}
+      />
 
       <FlashToast message={toast} />
     </div>

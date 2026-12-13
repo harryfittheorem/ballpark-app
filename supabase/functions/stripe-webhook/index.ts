@@ -597,9 +597,109 @@ Deno.serve(async (req) => {
       amount: number;
       currency: string;
       amount_received?: number;
+      metadata?: Record<string, string>;
     };
 
     const amountCents = pi.amount_received ?? pi.amount;
+
+    // Camp checkout fulfillment fallback (idempotent with /api/mobile/camps/confirm)
+    if (pi.metadata?.type === 'camp_purchase') {
+      const { data: campIntent, error: campFindErr } = await supabase
+        .from('camp_checkout_intents')
+        .select('id, tenant_id, event_id, family_id, kid_id, amount_cents, confirmation_id, enrollment_id, status')
+        .eq('stripe_payment_intent_id', pi.id)
+        .maybeSingle();
+
+      if (campFindErr) {
+        console.error('[stripe-webhook] camp_checkout_intents lookup error:', campFindErr.message);
+        return json({ error: { code: 'db_error', message: campFindErr.message } }, 500);
+      }
+      if (!campIntent) {
+        console.log(`[stripe-webhook] camp_purchase pi=${pi.id}: no camp_checkout_intents row, ignoring`);
+        return json({ ok: true, ignored: true });
+      }
+      if (campIntent.status === 'succeeded' && campIntent.enrollment_id) {
+        return json({ ok: true, already_fulfilled: true });
+      }
+
+      let confirmationId = campIntent.confirmation_id as string | null;
+      if (!confirmationId) {
+        const { data: existingConf } = await supabase
+          .from('camp_purchase_confirmations')
+          .select('id')
+          .eq('tenant_id', campIntent.tenant_id)
+          .eq('external_reference', pi.id)
+          .maybeSingle();
+        if (existingConf?.id) {
+          confirmationId = existingConf.id as string;
+        } else {
+          const { data: insertedConf, error: confErr } = await supabase
+            .from('camp_purchase_confirmations')
+            .insert({
+              tenant_id: campIntent.tenant_id,
+              event_id: campIntent.event_id,
+              kid_id: campIntent.kid_id,
+              external_reference: pi.id,
+              status: 'confirmed',
+            })
+            .select('id')
+            .single();
+          if (confErr || !insertedConf) {
+            console.error('[stripe-webhook] camp confirmation insert error:', confErr?.message);
+            return json({ error: { code: 'db_error', message: confErr?.message ?? 'insert failed' } }, 500);
+          }
+          confirmationId = insertedConf.id as string;
+        }
+      }
+
+      const { data: fulfilled, error: fulfillErr } = await supabase.rpc('fulfill_confirmed_camp_purchase', {
+        p_confirmation_id: confirmationId,
+      });
+      if (fulfillErr || !fulfilled) {
+        console.error('[stripe-webhook] fulfill_confirmed_camp_purchase error:', fulfillErr?.message);
+        await supabase
+          .from('camp_checkout_intents')
+          .update({ confirmation_id: confirmationId, failure_reason: fulfillErr?.message ?? 'fulfillment_failed', updated_at: new Date().toISOString() })
+          .eq('id', campIntent.id);
+        return json({ ok: true, warning: fulfillErr?.message ?? 'fulfillment_failed' });
+      }
+
+      const enrollmentId = (fulfilled as { enrollment_id?: string }).enrollment_id ?? null;
+      await supabase
+        .from('camp_checkout_intents')
+        .update({
+          status: 'succeeded',
+          confirmation_id: confirmationId,
+          enrollment_id: enrollmentId,
+          failure_reason: null,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', campIntent.id);
+
+      const { data: existingPe } = await supabase
+        .from('payment_events')
+        .select('id')
+        .eq('tenant_id', campIntent.tenant_id)
+        .eq('stripe_payment_intent_id', pi.id)
+        .maybeSingle();
+      if (!existingPe) {
+        const { data: ev } = await supabase.from('camp_events').select('name').eq('id', campIntent.event_id).maybeSingle();
+        await supabase.from('payment_events').insert({
+          tenant_id: campIntent.tenant_id,
+          family_id: campIntent.family_id,
+          membership_id: null,
+          amount_cents: amountCents,
+          status: 'paid',
+          payment_method: 'card',
+          stripe_payment_intent_id: pi.id,
+          revenue_category: 'camp',
+          description: `Camp enrollment: ${(ev as { name?: string } | null)?.name ?? 'Camp'}`,
+        });
+      }
+
+      console.log(`[stripe-webhook] camp_purchase fulfilled pi=${pi.id} enrollment=${enrollmentId}`);
+      return json({ ok: true, enrollment_id: enrollmentId });
+    }
 
     const { data: order, error: findErr } = await supabase
       .from('orders')

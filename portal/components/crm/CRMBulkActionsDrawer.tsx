@@ -10,6 +10,7 @@ import {
   Pause,
   Play,
   RefreshCw,
+  Workflow,
 } from "lucide-react";
 import CRMExperienceDialog from "./CRMExperienceDialog";
 import { readJsonResponse } from "@/lib/crm/safe-json";
@@ -45,7 +46,9 @@ function formatRecipientStatus(status: BulkRecipientRecord["status"]): string {
     case "claiming":
       return "Sending";
     case "sent":
-      return "Sent";
+      return "Sent / Enrolled";
+    case "skipped":
+      return "Skipped (Rule)";
     case "skipped_dnd":
       return "Skipped (DND)";
     case "skipped_missing_endpoint":
@@ -193,7 +196,7 @@ export default function CRMBulkActionsDrawer({
           <h2>{selectedBatch ? selectedBatch.name : "Bulk Messaging History"}</h2>
           <p>
             {selectedBatch
-              ? `${selectedBatch.channel.toUpperCase()} · ${selectedBatch.delivery_mode} · Created ${formatDateTime(selectedBatch.created_at)}`
+              ? `${selectedBatch.channel === "workflow_enroll" ? "WORKFLOW DRIP" : selectedBatch.channel.toUpperCase()} · ${selectedBatch.delivery_mode} · Created ${formatDateTime(selectedBatch.created_at)}`
               : "Monitor live progress, inspect per-recipient results, and pause or cancel active sends."}
           </p>
         </div>
@@ -358,6 +361,8 @@ export default function CRMBulkActionsDrawer({
                     <strong>
                       {batch.channel === "sms" ? (
                         <MessageSquare size={13} style={{ display: "inline", marginRight: 5 }} />
+                      ) : batch.channel === "workflow_enroll" ? (
+                        <Workflow size={13} style={{ display: "inline", marginRight: 5 }} />
                       ) : (
                         <Mail size={13} style={{ display: "inline", marginRight: 5 }} />
                       )}

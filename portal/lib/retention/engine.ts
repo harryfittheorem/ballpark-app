@@ -4,6 +4,17 @@ import type {
 } from './types';
 
 export const DIVISIONS = ['8U', '10U', '12U', '14U', 'HS', 'College'];
+export const SPORTS = ['Baseball', 'Fastpitch Softball', 'Slowpitch Softball'];
+export function normalizeSport(value: string | null | undefined): string {
+  const trimmed = value?.trim();
+  if (!trimmed) return 'unknown';
+  const lower = trimmed.toLowerCase();
+  if (lower === 'baseball') return 'Baseball';
+  if (lower === 'fastpitch softball' || lower === 'fastpitch') return 'Fastpitch Softball';
+  if (lower === 'slowpitch softball' || lower === 'slowpitch') return 'Slowpitch Softball';
+  if (lower === 'unknown') return 'unknown';
+  return trimmed;
+}
 export const TENURE_BANDS = ['0–30 days', '31–90 days', '91–180 days', '181–270 days', '271–360 days', 'After 360 days — policy pending', 'Unknown prior history'];
 export function tenureBand(days: number | null): string {
   if (days === null || days < 0) return TENURE_BANDS[6];
@@ -66,8 +77,11 @@ function eligible(row: MembershipEvidence | undefined, at: number, p: RetentionP
   return !end || end.at > at;
 }
 function matches(segment: SegmentEvidence | undefined, filters: RetentionFilters): boolean {
-  return (['division', 'sport', 'gender', 'competition'] as const).every(key =>
-    !filters[key] || (segment?.state[key] || 'unknown') === filters[key]);
+  return (['division', 'sport', 'gender', 'competition'] as const).every(key => {
+    if (!filters[key]) return true;
+    if (key === 'sport') return normalizeSport(segment?.state.sport) === normalizeSport(filters.sport);
+    return (segment?.state[key] || 'unknown') === filters[key];
+  });
 }
 function observedSpellDays(groups: MembershipEvidence[][], at: number, coverage: number, policy: RetentionPolicy): number | null {
   const events = groups.flat().filter(r => dateValue(r.recorded_at) <= at);

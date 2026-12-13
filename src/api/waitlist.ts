@@ -34,12 +34,36 @@ export type WaitlistEntryRich = WaitlistEntry & {
   session_type: { id: string; name: string; type_category: string; duration_minutes: number } | null;
 };
 
+export const MAX_WAITLIST_SPOTS = 2;
+
 export type SlotAvailability = {
   session_slot_key: string;
   confirmed_count: number;
   waitlist_count: number;
   capacity: number;
+  waitlist_capacity: number;
 };
+
+export function isWaitlistFullError(err: unknown): boolean {
+  if (!err) return false;
+  const text =
+    typeof err === 'string'
+      ? err
+      : typeof err === 'object'
+        ? [
+            (err as { message?: unknown }).message,
+            (err as { details?: unknown }).details,
+            (err as { code?: unknown }).code,
+          ]
+            .filter((v): v is string => typeof v === 'string')
+            .join(' ')
+        : '';
+  return (
+    text.includes('waitlist_full') ||
+    text.includes('P0005') ||
+    text.toLowerCase().includes('maximum 2 spots')
+  );
+}
 
 export type JoinWaitlistResult = WaitlistEntry;
 
@@ -138,8 +162,16 @@ export async function getDaySlotAvailability(params: {
   });
   if (error) throw error;
   const map = new Map<string, SlotAvailability>();
-  for (const row of (data ?? []) as SlotAvailability[]) {
-    map.set(row.session_slot_key, row);
+  for (const row of (data ?? []) as Array<
+    Omit<SlotAvailability, 'waitlist_capacity'> & { waitlist_capacity?: number }
+  >) {
+    map.set(row.session_slot_key, {
+      ...row,
+      confirmed_count: Number(row.confirmed_count ?? 0),
+      waitlist_count: Number(row.waitlist_count ?? 0),
+      capacity: Number(row.capacity ?? 1),
+      waitlist_capacity: Number(row.waitlist_capacity ?? MAX_WAITLIST_SPOTS),
+    });
   }
   return map;
 }

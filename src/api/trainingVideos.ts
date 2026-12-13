@@ -21,15 +21,35 @@ import { supabase } from '@/lib/supabase';
 // after the migration runs in CI.
 const sb = supabase as unknown as SupabaseClient;
 
-export type TrainingVideoCategory = 'hitting' | 'mental' | 'situational' | 'fielding';
+export type ActiveTrainingVideoCategory = 'hitting' | 'mlb_player';
+export type TrainingVideoCategory =
+  | ActiveTrainingVideoCategory
+  | 'mental'
+  | 'situational'
+  | 'fielding';
 export type TrainingVideoLevel = 'beginner' | 'intermediate' | 'advanced';
 
-export const TRAINING_CATEGORIES: { value: TrainingVideoCategory; label: string }[] = [
-  { value: 'hitting',     label: 'Hitting' },
-  { value: 'mental',      label: 'Mental' },
-  { value: 'situational', label: 'Situational' },
-  { value: 'fielding',    label: 'Fielding' },
+export const ACTIVE_TRAINING_CATEGORY_VALUES: ActiveTrainingVideoCategory[] = [
+  'hitting',
+  'mlb_player',
 ];
+
+export const TRAINING_CATEGORIES: { value: ActiveTrainingVideoCategory; label: string }[] = [
+  { value: 'hitting', label: 'Hitting' },
+  { value: 'mlb_player', label: 'MLB Player Videos' },
+];
+
+const CATEGORY_LABELS: Record<string, string> = {
+  hitting: 'Hitting',
+  mlb_player: 'MLB Player Videos',
+  mental: 'Mental',
+  situational: 'Situational',
+  fielding: 'Fielding',
+};
+
+export function trainingCategoryLabel(cat: string): string {
+  return CATEGORY_LABELS[cat] ?? cat;
+}
 
 export type TrainingVideo = {
   id: string;
@@ -89,7 +109,7 @@ function toCamel(r: Row): TrainingVideo {
  * scope is enforced by RLS — we never pass tenant_id from the client.
  */
 export async function listTrainingVideos(
-  opts: { category?: TrainingVideoCategory } = {},
+  opts: { category?: ActiveTrainingVideoCategory } = {},
 ): Promise<TrainingVideo[]> {
   let q = sb
     .from('training_videos')
@@ -97,7 +117,13 @@ export async function listTrainingVideos(
     .not('published_at', 'is', null)
     .order('featured', { ascending: false })
     .order('published_at', { ascending: false });
-  if (opts.category) q = q.eq('category', opts.category);
+  if (opts.category) {
+    q = q.eq('category', opts.category);
+  } else {
+    // Filter out legacy categories (mental, situational, fielding) from active UI
+    // while preserving historical rows in the database.
+    q = q.in('category', ACTIVE_TRAINING_CATEGORY_VALUES);
+  }
   const { data, error } = await q;
   if (error) throw error;
   return ((data ?? []) as unknown as Row[]).map(toCamel);

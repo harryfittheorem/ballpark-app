@@ -1,13 +1,14 @@
 import type { CRMContact, ContactFilters } from "./contacts-model";
 import { resolveCustom, type CustomDefinition, type CustomScope, type CustomValue } from "./custom-data";
 
-export type BulkChannel = "sms" | "email";
+export type BulkChannel = "sms" | "email" | "workflow_enroll";
 export type BulkDeliveryMode = "immediate" | "scheduled" | "drip";
 export type BulkBatchStatus = "queued" | "sending" | "paused" | "completed" | "cancelled" | "failed";
 export type BulkRecipientStatus =
   | "queued"
   | "claiming"
   | "sent"
+  | "skipped"
   | "skipped_dnd"
   | "skipped_missing_endpoint"
   | "failed"
@@ -106,6 +107,8 @@ export type BulkBatchSummary = {
   scheduled_at: string | null;
   drip_batch_size: number | null;
   drip_interval_minutes: number | null;
+  target_workflow_id?: string | null;
+  allowed_days?: number[] | null;
   selection_mode: "ids" | "filters";
   selection_summary: string | null;
   total_selected: number;
@@ -132,6 +135,7 @@ export type BulkRecipientRecord = {
   skip_or_error_reason: string | null;
   scheduled_for: string;
   attempt_id: string | null;
+  workflow_run_id?: string | null;
   provider_id: string | null;
   sent_at: string | null;
   created_at: string;
@@ -365,14 +369,34 @@ export function classifyBulkRecipients(
       continue;
     }
 
-    const endpoint = channel === "sms" ? phone : email;
-    if (!endpoint) {
+    const endpoint = channel === "sms" ? phone : channel === "email" ? email : (phone || email);
+    if (channel !== "workflow_enroll" && !endpoint) {
       skipped_missing_endpoint += 1;
       const reason = channel === "sms" ? "Missing valid phone number" : "Missing valid email address";
       recipients.push({
         contact_id: contact.id,
         family_id: contact.family_id || null,
         thread_id: primaryThreadId,
+        contact_name: contact.name || "Contact",
+        endpoint: null,
+        status: "skipped_missing_endpoint",
+        reason,
+      });
+      skipped.push({
+        contact_id: contact.id,
+        name: contact.name || "Contact",
+        status: "skipped_missing_endpoint",
+        reason,
+      });
+      continue;
+    }
+    if (channel === "workflow_enroll" && !endpoint && !primaryThreadId) {
+      skipped_missing_endpoint += 1;
+      const reason = "Missing phone, email, or conversation thread to enroll";
+      recipients.push({
+        contact_id: contact.id,
+        family_id: contact.family_id || null,
+        thread_id: null,
         contact_name: contact.name || "Contact",
         endpoint: null,
         status: "skipped_missing_endpoint",
@@ -411,6 +435,31 @@ export function classifyBulkRecipients(
   };
 }
 
+function localWeekdayInTz(date: Date, timeZone: string): number {
+  const tz = (() => {
+    try {
+      new Intl.DateTimeFormat("en-US", { timeZone }).format(date);
+      return timeZone;
+    } catch {
+      return "UTC";
+    }
+  })();
+  const weekday = new Intl.DateTimeFormat("en-US", { timeZone: tz, weekday: "short" }).format(date);
+  const map: Record<string, number> = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+  return map[weekday] ?? date.getUTCDay();
+}
+
+function advanceToAllowedDay(date: Date, allowedSet: Set<number>, timeZone: string): Date {
+  let cursor = new Date(date.getTime());
+  for (let guard = 0; guard < 8; guard++) {
+    if (allowedSet.has(localWeekdayInTz(cursor, timeZone))) {
+      return cursor;
+    }
+    cursor = new Date(cursor.getTime() + 24 * 60 * 60 * 1000);
+  }
+  return cursor;
+}
+
 export function computeScheduledTimestamps(
   count: number,
   mode: BulkDeliveryMode,
@@ -419,9 +468,17 @@ export function computeScheduledTimestamps(
     scheduledAt?: Date | null;
     dripBatchSize?: number;
     dripIntervalMinutes?: number;
+    allowedDays?: number[] | null;
+    timeZone?: string;
   },
 ): string[] {
   if (count <= 0) return [];
+  const tz = opts.timeZone || "UTC";
+  const allowedList = Array.isArray(opts.allowedDays)
+    ? opts.allowedDays.filter(d => Number.isInteger(d) && d >= 0 && d <= 6)
+    : [];
+  const allowedSet = allowedList.length > 0 ? new Set(allowedList) : null;
+
   const baseMs =
     mode === "scheduled" && opts.scheduledAt
       ? opts.scheduledAt.getTime()
@@ -430,16 +487,26 @@ export function computeScheduledTimestamps(
         : opts.now.getTime();
 
   if (mode !== "drip") {
-    const iso = new Date(baseMs).toISOString();
+    const target = allowedSet ? advanceToAllowedDay(new Date(baseMs), allowedSet, tz) : new Date(baseMs);
+    const iso = target.toISOString();
     return Array.from({ length: count }, () => iso);
   }
 
   const batchSize = Math.max(1, Math.min(500, Math.floor(opts.dripBatchSize || 25)));
   const intervalMs = Math.max(1, Math.min(10080, Math.floor(opts.dripIntervalMinutes || 15))) * 60_000;
-  return Array.from({ length: count }, (_, index) => {
-    const wave = Math.floor(index / batchSize);
-    return new Date(baseMs + wave * intervalMs).toISOString();
-  });
+  const totalWaves = Math.ceil(count / batchSize);
+  const waveTimestamps: string[] = [];
+
+  let currentWaveDate = allowedSet ? advanceToAllowedDay(new Date(baseMs), allowedSet, tz) : new Date(baseMs);
+  for (let w = 0; w < totalWaves; w++) {
+    if (w > 0) {
+      const nextRaw = new Date(currentWaveDate.getTime() + intervalMs);
+      currentWaveDate = allowedSet ? advanceToAllowedDay(nextRaw, allowedSet, tz) : nextRaw;
+    }
+    waveTimestamps.push(currentWaveDate.toISOString());
+  }
+
+  return Array.from({ length: count }, (_, index) => waveTimestamps[Math.floor(index / batchSize)]);
 }
 
 /**

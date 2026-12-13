@@ -11,6 +11,7 @@ import { newMailEnvelope, sendNewMail, refreshGoogleGrant, googleMailboxProfile,
   staffEmail, reconcileNewMail, type GoogleMailConfig, type GoogleMailGrant } from './googleMail';
 import { assertUUID } from './local';
 import { diagnosticReference, diagnosticScope, recordDiagnostic, diagnosticCategory } from './diagnostics';
+import { MAX_SMS_ATTACHMENTS, validateAttachmentUrl } from './sms-attachments';
 
 export type MessagingChannel = 'sms' | 'email';
 export class MessagingPolicyError extends Error {
@@ -104,10 +105,30 @@ export async function explicitMessage(ctx:CRMContext,location:string,channel:Mes
   assertResolvedCustomWording(String(body.text || ''),String(body.subject || ''));
   await requireReady(ctx,channel);
   const key=assertUUID(String(body.key)),text=String(body.text || ''),subject=String(body.subject || 'Clubhouse conversation');
-  if(!text.trim() || text.length>(channel==='sms'?1600:4000) || channel==='email'&&(!subject.trim() || subject.length>200 || /[\r\n]/.test(subject)))
+  const bodyHtml = typeof body.body_html === 'string' ? body.body_html : '';
+  const fromName = typeof body.from_name === 'string' ? body.from_name.trim() : '';
+  const preheader = typeof body.preheader === 'string' ? body.preheader.trim() : '';
+  const ccList = Array.isArray(body.cc) ? body.cc.map(v => String(v || '').trim()).filter(Boolean) : [];
+  const bccList = Array.isArray(body.bcc) ? body.bcc.map(v => String(v || '').trim()).filter(Boolean) : [];
+  if(!text.trim() || text.length>(channel==='sms'?1600:8000) || channel==='email'&&(!subject.trim() || subject.length>240 || /[\r\n]/.test(subject)))
     throw new Error('Review message length and subject before sending');
-  const fingerprint=createHash('sha256').update(JSON.stringify([location,channel,body.thread_id,body.thread_revision,text,subject])).digest('hex');
-  const args={key,thread_id:assertUUID(String(body.thread_id)),thread_revision:body.thread_revision,text,subject,fingerprint};
+  const rawMediaUrls = Array.isArray(body.media_urls) ? body.media_urls : [];
+  const mediaUrls: string[] = [];
+  if (channel === 'sms' && rawMediaUrls.length > 0) {
+    if (rawMediaUrls.length > MAX_SMS_ATTACHMENTS) {
+      throw new Error(`You can attach at most ${MAX_SMS_ATTACHMENTS} files to an SMS.`);
+    }
+    for (const rawUrl of rawMediaUrls) {
+      const checked = validateAttachmentUrl(String(rawUrl || ''));
+      if (!checked.ok) throw new Error(checked.error);
+      if (!mediaUrls.includes(checked.url)) mediaUrls.push(checked.url);
+    }
+  }
+  const fingerprint=createHash('sha256').update(JSON.stringify([location,channel,body.thread_id,body.thread_revision,text,subject,mediaUrls])).digest('hex');
+  const args:Record<string,unknown>={key,thread_id:assertUUID(String(body.thread_id)),thread_revision:body.thread_revision,text,subject,fingerprint};
+  if(typeof body.workflow_id==='string' && body.workflow_id.trim())args.workflow_id=assertUUID(body.workflow_id.trim());
+  if(typeof body.workflow_run_id==='string' && body.workflow_run_id.trim())args.workflow_run_id=assertUUID(body.workflow_run_id.trim());
+  if(typeof body.bulk_batch_id==='string' && body.bulk_batch_id.trim())args.bulk_batch_id=assertUUID(body.bulk_batch_id.trim());
   const row=await messagingRPC(ctx,location,channel,'prepare',args) as Attempt;
   // An identical click may only observe its existing evidence, never resend it.
   if(row.status!=='queued')return {status:row.status};
@@ -120,20 +141,30 @@ export async function explicitMessage(ctx:CRMContext,location:string,channel:Mes
       const credential=await connectionCredential(location,ctx.tenantId,false);
       const callback=new URL(claim.callback_url);callback.searchParams.set('attempt_id',key);
       try {
+        const twilioForm = new URLSearchParams({From:claim.sender,To:claim.endpoint,Body:claim.body,StatusCallback:callback.toString()});
+        for (const mediaUrl of mediaUrls) {
+          twilioForm.append('MediaUrl', mediaUrl);
+        }
         const response=await fetch(`https://api.twilio.com/2010-04-01/Accounts/${credential.account}/Messages.json`,{
           method:'POST',redirect:'error',signal:AbortSignal.timeout(15000),
           headers:{Authorization:'Basic '+Buffer.from(`${credential.account}:${credential.token}`).toString('base64'),'Content-Type':'application/x-www-form-urlencoded'},
-          body:new URLSearchParams({From:claim.sender,To:claim.endpoint,Body:claim.body,StatusCallback:callback.toString()}),
+          body:twilioForm,
         });
         if(!response.ok)result={status:response.status<500?'failed':'unknown'};
         else {
           const sent=await response.json();
-          result=sent.account_sid===credential.account && /^SM[a-f0-9]{32}$/i.test(sent.sid) && sent.to===claim.endpoint && sent.from===claim.sender
+          result=sent.account_sid===credential.account && /^(?:SM|MM)[a-f0-9]{32}$/i.test(sent.sid) && sent.to===claim.endpoint && sent.from===claim.sender
             ? {status:'accepted',provider_id:sent.sid} : {status:'unknown'};
         }
       } catch {result={status:'unknown'};}
     } else {
-      const envelope=newMailEnvelope(mailbox!.info.mailbox,claim.endpoint,subject,text,key);
+      const envelope=newMailEnvelope(mailbox!.info.mailbox,claim.endpoint,subject,text,key,{
+        html: bodyHtml || undefined,
+        fromName: fromName || undefined,
+        cc: ccList.length ? ccList : undefined,
+        bcc: bccList.length ? bccList : undefined,
+        preheader: preheader || undefined,
+      });
       const sent=await sendNewMail(access!,envelope);
       result={status:sent.status,provider_id:'id' in sent?sent.id:undefined,provider_thread:'thread_id' in sent?sent.thread_id:undefined};
       invalidGrant='authorization_required' in sent && sent.authorization_required===true;
@@ -328,4 +359,51 @@ async function reconcileAttempt(ctx:CRMContext,location:string,channel:Messaging
     const found=await reconcileNewMail(access,newMailEnvelope(mailbox.info.mailbox,data.endpoint,data.subject,data.body,key).rfc_message_id);
     if(found)await messagingRPC(ctx,location,channel,'finish',{key,status:'accepted',provider_id:found.id,provider_thread:found.thread_id});
   },true);
+}
+
+export async function sendWorkflowTestEmail(
+  ctx: CRMContext,
+  location: string,
+  request: Request,
+  args: {
+    to: string;
+    subject: string;
+    text: string;
+    html?: string;
+    fromName?: string;
+    cc?: string[];
+    bcc?: string[];
+    preheader?: string;
+    operationId: string;
+  },
+): Promise<{ ok: boolean; id?: string; error?: string }> {
+  await requireReady(ctx, 'email');
+  return withGrant(ctx, location, request, async (access, mailbox) => {
+    const envelope = newMailEnvelope(
+      mailbox.info.mailbox,
+      args.to,
+      args.subject,
+      args.text,
+      args.operationId,
+      {
+        html: args.html,
+        fromName: args.fromName,
+        cc: args.cc,
+        bcc: args.bcc,
+        preheader: args.preheader,
+        allowSelf: true,
+      },
+    );
+    const sent = await sendNewMail(access, envelope);
+    if (sent.status === 'accepted') {
+      return { ok: true, id: 'id' in sent ? sent.id : undefined };
+    }
+    return {
+      ok: false,
+      error:
+        'authorization_required' in sent && sent.authorization_required
+          ? 'Google mailbox authorization expired. Reconnect this location in Settings.'
+          : 'Gmail rejected or could not confirm the test email.',
+    };
+  });
 }

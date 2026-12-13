@@ -16,7 +16,7 @@
  * off the stack.
  */
 
-import { useNavigation, useRoute } from '@react-navigation/native';
+import { useNavigation } from '@react-navigation/native';
 import * as ImagePicker from 'expo-image-picker';
 import {
   ArrowLeft,
@@ -27,7 +27,7 @@ import {
   Tag,
   User as UserIcon,
 } from 'lucide-react-native';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -46,8 +46,8 @@ import { createMuxUpload } from '@/api/mux';
 import { COMPOSER_LABELS, type ComposerLabel } from '@/api/parentMessages';
 import { useSelectedKid } from '@/hooks/useSelectedKid';
 import {
+  useLocationGmForParent,
   useSendParentMessage,
-  useTenantCoachesForParent,
 } from '@/hooks/useParentMessages';
 import type { WorkStackScreenProps } from '@/navigation/types';
 import { colors, fontFamilies, fontSizes, radius, spacing, tracking } from '@/theme';
@@ -58,7 +58,6 @@ import { uuidv4 } from '@/utils/uuid';
 import { styles } from './styles';
 
 type Nav = WorkStackScreenProps<'SendVideoToCoach'>['navigation'];
-type Route = WorkStackScreenProps<'SendVideoToCoach'>['route'];
 
 type Step = 1 | 2 | 3 | 4;
 
@@ -66,17 +65,16 @@ type PickedAsset = { uri: string; mimeType: string };
 
 export default function SendVideoToCoachScreen() {
   const navigation = useNavigation<Nav>();
-  const route = useRoute<Route>();
-  const initialCoachId = route.params?.coachUserId ?? null;
-
   const { family, kid } = useSelectedKid();
-  
-  const { data: coaches, isPending: coachesPending } = useTenantCoachesForParent();
+
+  const { data: locationGm, isPending: gmPending } = useLocationGmForParent(
+    family?.primary_location_id,
+  );
+  const gmUserId = locationGm?.userId ?? null;
 
   const [step, setStep] = useState<Step>(1);
   const [asset, setAsset] = useState<PickedAsset | null>(null);
   const [label, setLabel] = useState<ComposerLabel | null>(null);
-  const [coachId, setCoachId] = useState<string | null>(initialCoachId);
   const [caption, setCaption] = useState('');
   // Sent-from selector (Step 4). Options surface the parent's actual name
   // (from the family row), generic Mom/Dad chips so multi-parent
@@ -106,14 +104,8 @@ export default function SendVideoToCoachScreen() {
   const [submitting, setSubmitting] = useState(false);
   const idemKeyRef = useRef<string | null>(null);
 
-  // Pre-select a coach if the picker only has one or pre-fill from route.
-  useEffect(() => {
-    if (coachId || !coaches) return;
-    if (coaches.length === 1) setCoachId(coaches[0].userId);
-  }, [coachId, coaches]);
-
   const sendMutation = useSendParentMessage(
-    kid && coachId ? { kidId: kid.id, coachUserId: coachId } : null,
+    kid && gmUserId ? { kidId: kid.id, coachUserId: gmUserId } : null,
   );
 
   const pick = useCallback(async (source: 'camera' | 'library') => {
@@ -167,8 +159,11 @@ export default function SendVideoToCoachScreen() {
   }, []);
 
   const onSend = useCallback(async () => {
-    if (!asset || !kid || !family || !coachId) {
-      Alert.alert('Missing info', 'Pick a video and a coach before sending.');
+    if (!asset || !kid || !family || !gmUserId) {
+      Alert.alert(
+        'Messaging unavailable',
+        'A General Manager must be assigned to your location before you can send a video.',
+      );
       return;
     }
     setSubmitting(true);
@@ -192,20 +187,14 @@ export default function SendVideoToCoachScreen() {
         videoId: video_id,
         recipientFamilyId: family.id,
         recipientKidId: kid.id,
-        recipientCoachUserId: coachId,
+        recipientCoachUserId: gmUserId,
         label,
         senderDisplay: resolvedSender,
         messageText: caption.trim() || null,
       });
 
-      // Coach push fan-out is delivered server-side from `mux-webhook` once
-      // the Mux asset reaches `ready` (see fanOutParentToCoachNotifications
-      // in supabase/functions/mux-webhook/index.ts). We intentionally do NOT
-      // call send-push-notification from the client — that endpoint requires
-      // a service-role bearer the client cannot hold.
-
       navigation.replace('SendVideoSuccess', {
-        coachUserId: coachId,
+        coachUserId: gmUserId,
         kidId: kid.id,
       });
     } catch (err) {
@@ -217,7 +206,7 @@ export default function SendVideoToCoachScreen() {
     asset,
     kid,
     family,
-    coachId,
+    gmUserId,
     label,
     senderDisplay,
     sentFromMode,
@@ -228,7 +217,7 @@ export default function SendVideoToCoachScreen() {
   ]);
 
   const stepTitle = useMemo(
-    () => ({ 1: 'PICK A CLIP', 2: 'TAG IT', 3: 'CAPTION & COACH', 4: 'SENT FROM' }),
+    () => ({ 1: 'PICK A CLIP', 2: 'TAG IT', 3: 'CAPTION', 4: 'SENT FROM' }),
     [],
   )[step];
 
@@ -306,43 +295,25 @@ export default function SendVideoToCoachScreen() {
             <View style={{ gap: spacing['3xl'] }}>
               <View>
                 <Text style={styles.fieldLabel}>SEND TO</Text>
-                {coachesPending ? (
+                {gmPending ? (
                   <ActivityIndicator color={colors.gold} />
-                ) : !coaches || coaches.length === 0 ? (
+                ) : !gmUserId ? (
                   <>
                     <Text style={styles.helperText}>
-                      No coach is configured at your facility yet.
+                      No General Manager is assigned to your location yet.
                     </Text>
                     <Text style={[styles.helperText, { marginTop: spacing.base }]}>
-                      Ask your facility admin to add a coach before sending a video.
+                      Ask Infinite Hitting staff to assign a General Manager before sending a video.
                     </Text>
                   </>
                 ) : (
-                  <View style={{ gap: spacing.base }}>
-                    {coaches.map((c) => (
-                      <Pressable
-                        key={c.userId}
-                        onPress={() => setCoachId(c.userId)}
-                        style={({ pressed }) => [
-                          styles.coachRow,
-                          coachId === c.userId && styles.coachRowActive,
-                          pressed && { opacity: 0.85 },
-                        ]}
-                      >
-                        <UserIcon
-                          size={18}
-                          color={coachId === c.userId ? colors.dark : colors.gold}
-                        />
-                        <Text
-                          style={[
-                            styles.coachLabel,
-                            { color: coachId === c.userId ? colors.dark : colors.textOnDark },
-                          ]}
-                        >
-                          {[c.firstName, c.lastName].filter(Boolean).join(' ') || 'Coach'}
-                        </Text>
-                      </Pressable>
-                    ))}
+                  <View style={[styles.coachRow, styles.coachRowActive]}>
+                    <UserIcon size={18} color={colors.dark} />
+                    <Text style={[styles.coachLabel, { color: colors.dark }]}>
+                      {locationGm?.locationName
+                        ? `Infinite Hitting · ${locationGm.locationName}`
+                        : 'Infinite Hitting'}
+                    </Text>
                   </View>
                 )}
               </View>
@@ -353,18 +324,18 @@ export default function SendVideoToCoachScreen() {
                   onChangeText={setCaption}
                   multiline
                   maxLength={500}
-                  placeholder="Anything you want your coach to know?"
+                  placeholder="Anything you want Infinite Hitting to know?"
                   placeholderTextColor={colors.textLight}
                   style={styles.textArea}
                 />
               </View>
               <Pressable
-                onPress={() => coachId && setStep(4)}
-                disabled={!coachId}
+                onPress={() => gmUserId && setStep(4)}
+                disabled={!gmUserId}
                 style={({ pressed }) => [
                   styles.primaryBtn,
-                  !coachId && { opacity: 0.4 },
-                  coachId && pressed && { opacity: 0.85 },
+                  !gmUserId && { opacity: 0.4 },
+                  gmUserId && pressed && { opacity: 0.85 },
                 ]}
               >
                 <Text style={styles.primaryBtnLabel}>NEXT</Text>
@@ -479,7 +450,7 @@ export default function SendVideoToCoachScreen() {
                     ? progress != null
                       ? `UPLOADING ${Math.round(progress * 100)}%`
                       : 'SENDING…'
-                    : 'SEND TO COACH'}
+                    : 'SEND TO INFINITE HITTING'}
                 </Text>
               </Pressable>
             </View>

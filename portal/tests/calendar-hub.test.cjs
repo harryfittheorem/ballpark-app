@@ -130,7 +130,7 @@ test('a booking shows one contact and an attendee line only when the names diffe
   assert.equal(bookingOutcomeRoute({}), 'record_booking_attendance');
 });
 
-test('the Calendars tab renders inside the CRM wrapper without a second page shell', () => {
+test('the Calendar Settings tab renders inside the CRM wrapper without a second page shell', () => {
   const React = require('react');
   const { renderToStaticMarkup } = require('react-dom/server');
   const root = path.resolve(__dirname, '..');
@@ -180,6 +180,8 @@ test('the Calendars tab renders inside the CRM wrapper without a second page she
     './UpcomingPanel': { UpcomingPanel: () => React.createElement('div', null, 'Upcoming list') },
   });
   const calendars = renderToStaticMarkup(React.createElement(load('components/calendar/CalendarHub.tsx', mocks('view=calendars&location=20000000-0000-0000-0000-000000000001')).CalendarHub, props));
+  assert.match(calendars, /role="tab"[^>]*aria-selected="true"[^>]*>Calendar Settings<\/button>/);
+  assert.doesNotMatch(calendars, /role="tab"[^>]*>Calendars<\/button>/);
   const open = calendars.indexOf('class="clubhouse-crm crm-integrated calendar-hub-calendars"');
   const lead = calendars.indexOf('class="clc"');
   assert.ok(open !== -1 && lead > open, calendars);

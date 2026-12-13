@@ -1,6 +1,52 @@
 import type { CalendarSnapshot, LeadCalendar } from "./calendar-types";
 
 export const CALENDAR_DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+export const COMMON_CALENDAR_TIMEZONES = [
+  "America/New_York",
+  "America/Chicago",
+  "America/Denver",
+  "America/Phoenix",
+  "America/Los_Angeles",
+  "America/Anchorage",
+  "Pacific/Honolulu",
+  "America/Toronto",
+  "America/Vancouver",
+  "America/Mexico_City",
+  "America/Sao_Paulo",
+  "Europe/London",
+  "Europe/Paris",
+  "Europe/Berlin",
+  "Asia/Dubai",
+  "Asia/Kolkata",
+  "Asia/Singapore",
+  "Asia/Tokyo",
+  "Australia/Sydney",
+  "Pacific/Auckland",
+  "UTC",
+] as const;
+
+export function formatTimezoneLabel(zone: string, accountDefault?: string): string {
+  let offset = "";
+  try {
+    const parts = new Intl.DateTimeFormat("en-US", { timeZone: zone, timeZoneName: "shortOffset" }).formatToParts(new Date());
+    offset = parts.find(p => p.type === "timeZoneName")?.value ?? "";
+  } catch { /* fallback to bare IANA name */ }
+  const cleanName = zone.replaceAll("_", " ");
+  const base = offset ? `${cleanName} (${offset})` : cleanName;
+  return accountDefault && zone === accountDefault ? `${base} — Account default` : base;
+}
+
+export function calendarTimezoneOptions(current?: string, accountDefault?: string): { common: string[]; other: string[] } {
+  const commonSet = new Set<string>();
+  if (accountDefault) commonSet.add(accountDefault);
+  if (current) commonSet.add(current);
+  for (const zone of COMMON_CALENDAR_TIMEZONES) commonSet.add(zone);
+  const allSupported = typeof Intl !== "undefined" && typeof Intl.supportedValuesOf === "function"
+    ? Intl.supportedValuesOf("timeZone")
+    : [];
+  const other = allSupported.filter(zone => !commonSet.has(zone));
+  return { common: Array.from(commonSet), other };
+}
 export type CalendarForm = Omit<LeadCalendar, "duration" | "before" | "after" | "notice" | "horizon"> & {
   duration: string; before: string; after: string; notice: string; horizon: string;
 };
@@ -59,7 +105,7 @@ export function calendarDetailsErrors(form: CalendarForm, snapshot: CalendarSnap
   try {
     if (!form.timezone) throw new Error("missing");
     new Intl.DateTimeFormat("en-US", { timeZone: form.timezone });
-  } catch { errors.timezone = "The account timezone is not configured. Ask your administrator to update the account settings."; }
+  } catch { errors.timezone = "Choose a valid timezone for this calendar."; }
   if (form.description.length > 2000) errors.description = "Use no more than 2,000 characters.";
   return errors;
 }

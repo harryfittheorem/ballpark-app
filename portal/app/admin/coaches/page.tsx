@@ -12,6 +12,7 @@ import { Badge } from "@/components/ui/Badge";
 import { LinkButton } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Initials, StaffPage, StaffPageHeader, StaffSection } from "@/components/staff/StaffUI";
+import { CoachAvailabilityButton } from "@/components/coaches/CoachAvailabilityModal";
 import { createClient } from "@/lib/supabase/server";
 import { readAppRole, readTenantId } from "@/lib/auth";
 
@@ -98,9 +99,12 @@ export default async function AdminCoachesPage() {
                         {coach.specialty ? ` · ${coach.specialty}` : ""}
                       </p>
                     </div>
-                    <LinkButton href={`/admin/coaches/${coach.id}/locations`} variant="secondary" size="sm">
-                      Manage locations
-                    </LinkButton>
+                    <div className="flex items-center gap-2">
+                      <CoachAvailabilityButton coachId={coach.id} coachName={name} />
+                      <LinkButton href={`/admin/coaches/${coach.id}/locations`} variant="secondary" size="sm">
+                        Manage locations
+                      </LinkButton>
+                    </div>
                   </li>
                 );
               })}

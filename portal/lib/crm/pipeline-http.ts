@@ -21,7 +21,7 @@ export function pipelineHandlers(resolve: (request: Request) => Promise<CRMConte
       else {
         if (!ctx.client) throw new Error("Staff sign-in required");
         const result = await ctx.client.rpc(name, { p_location: location, ...(write ? { p_command: command } : {}) });
-        if (result.error) throw new Error(["PGRST202", "42883"].includes(result.error.code)
+        if (result.error) throw new Error(result.error.code === "PGRST202"
           ? "Configurable pipelines require separately approved database setup. No staging data was substituted."
           : result.error.message);
         data = result.data;

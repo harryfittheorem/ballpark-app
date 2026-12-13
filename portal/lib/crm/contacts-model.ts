@@ -16,7 +16,7 @@ export type ContactProfile = { name: string; email: string; phone: string; timez
 export type CRMContact = Omit<ContactProfile, "timezone"> & {
   id: string; family_id: string | null; phone: string; timezone?: string; version: number; updated_at: string | null;
   athletes: ContactAthlete[]; opportunities: ContactOpportunity[]; tags?: ContactTag[];
-  created_at?: string | null; last_activity_at?: string | null; sms_permission?: string;
+  created_at?: string | null; last_activity_at?: string | null; sms_permission?: string; dnd?: boolean;
   tag_scopes?: { family: boolean; adult: boolean };
   custom_definitions?: CustomDefinition[]; custom_values?: CustomValue[];
 };
@@ -74,7 +74,9 @@ export function filterContacts(contacts: CRMContact[], f: ContactFilters, now: n
     && (!f.stage || f.plan || c.opportunities.some(o => opportunityInStage(o, f.stage)))
     && `${c.name} ${c.phone} ${c.email} ${contactOwners(c)} ${contactSources(c)} ${(c.tags || []).map(t => t.name)} ${c.athletes.map(a => `${a.name} ${a.memberships.map(m => m.plan)} ${(a.tags || []).map(t => t.name)}`)} ${c.opportunities.map(o => `${o.athlete} ${o.program} ${o.next_action}`)}`.toLowerCase().includes(f.query.trim().toLowerCase())
     && matchesContactRules(c, f.advanced, now, f.plan, f.stage)
-  ).sort((a, b) => f.sort === "name" ? a.name.localeCompare(b.name) : f.sort === "owner"
-    ? contactOwners(a).join().localeCompare(contactOwners(b).join()) || a.name.localeCompare(b.name)
+  ).sort((a, b) => f.sort === "name" ? a.name.localeCompare(b.name)
+    : f.sort === "owner" ? contactOwners(a).join().localeCompare(contactOwners(b).join()) || a.name.localeCompare(b.name)
+    : f.sort === "created_desc" ? (Date.parse(b.created_at || "") || 0) - (Date.parse(a.created_at || "") || 0) || a.name.localeCompare(b.name)
+    : f.sort === "created_asc" ? (Date.parse(a.created_at || "") || 0) - (Date.parse(b.created_at || "") || 0) || a.name.localeCompare(b.name)
     : (Date.parse(b.updated_at || "") || 0) - (Date.parse(a.updated_at || "") || 0) || a.name.localeCompare(b.name));
 }

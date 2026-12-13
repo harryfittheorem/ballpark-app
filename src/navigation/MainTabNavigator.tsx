@@ -1,5 +1,5 @@
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { Briefcase, Calendar, Home, Sparkles, User } from 'lucide-react-native';
+import { BarChart3, Calendar, Home, Sparkles, User } from 'lucide-react-native';
 
 import BookScreen from '@/screens/Book/BookScreen';
 import { colors, fontFamilies, fontSizes } from '@/theme';
@@ -43,7 +43,9 @@ export default function MainTabNavigator() {
         name="Work"
         component={WorkStackNavigator}
         options={{
-          tabBarIcon: ({ color, size }) => <Briefcase color={color} size={size} />,
+          title: 'Data',
+          tabBarLabel: 'Data',
+          tabBarIcon: ({ color, size }) => <BarChart3 color={color} size={size} />,
         }}
       />
       <Tab.Screen

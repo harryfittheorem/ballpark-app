@@ -30,7 +30,7 @@ if (__DEV__) {
 const STRIPE_PUBLISHABLE_KEY = process.env.EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY ?? '';
 
 export default function App() {
-  const [fontsLoaded] = useAppFonts();
+  const [fontsLoaded, fontError] = useAppFonts();
 
   useEffect(() => {
     updateLastActive();
@@ -40,7 +40,7 @@ export default function App() {
     return () => sub.remove();
   }, []);
 
-  if (!fontsLoaded) {
+  if (!fontsLoaded && !fontError) {
     return (
       <View style={styles.splash}>
         <ActivityIndicator color={colors.gold} size="large" />

@@ -1,7 +1,9 @@
+import * as ImagePicker from 'expo-image-picker';
 import {
   Award,
   BookOpen,
   CalendarCheck,
+  Camera,
   ChevronRight,
   CreditCard,
   Gauge,
@@ -23,9 +25,12 @@ import {
   Activity,
   UserPlus,
 } from 'lucide-react-native';
-import { useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  ActivityIndicator,
   Alert,
+  Image,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -45,7 +50,8 @@ import {
   useAchievementsCatalog,
   useEarnedAchievements,
 } from '@/hooks/useAchievements';
-import { usePersonalBestsForKid, useSwingsForKid } from '@/hooks/useSwings';
+import { useKidAvatarUrls, useUploadKidAvatar } from '@/hooks/useKidAvatars';
+import { usePersonalBestsForKid } from '@/hooks/useSwings';
 import { useSelectedKid } from '@/hooks/useSelectedKid';
 import type { MeStackScreenProps } from '@/navigation/types';
 import { usePrimaryLocation } from '@/screens/Book/hooks/usePrimaryLocation';
@@ -74,8 +80,7 @@ const ICONS: Record<string, LucideIcon> = {
 
 type PbMetric =
   | 'exit_velocity_mph'
-  | 'distance_ft'
-  | 'contact_rate';
+  | 'distance_ft';
 
 const PB_TILES: Array<{
   metric: PbMetric;
@@ -84,9 +89,8 @@ const PB_TILES: Array<{
   icon: LucideIcon;
   digits: number;
 }> = [
-  { metric: 'exit_velocity_mph', label: 'EXIT VELO',    unit: 'MPH', icon: Gauge,      digits: 1 },
-  { metric: 'distance_ft',       label: 'DISTANCE',     unit: 'FT',  icon: Ruler,      digits: 0 },
-  { metric: 'contact_rate',      label: 'CONTACT RATE', unit: '%',   icon: Target,     digits: 0 },
+  { metric: 'exit_velocity_mph', label: 'EXIT VELO', unit: 'MPH', icon: Gauge, digits: 1 },
+  { metric: 'distance_ft',       label: 'DISTANCE',  unit: 'FT',  icon: Ruler, digits: 0 },
 ];
 
 function fmtPb(v: number, digits: number): string {
@@ -104,26 +108,102 @@ export default function ProfileScreen({ navigation }: Props) {
   });
   const pendingLessonRatings = coachingRecords?.lessons.filter(lesson => !lesson.rating).length ?? 0;
   const deleteKid = useDeleteKid();
+  const { data: resolvedAvatarUrls } = useKidAvatarUrls(kids);
+  const uploadAvatar = useUploadKidAvatar();
+  const [localAvatarUris, setLocalAvatarUris] = useState<Record<string, string>>({});
+  const [failedHeaderUri, setFailedHeaderUri] = useState<string | null>(null);
 
   const { data: primaryLocation } = usePrimaryLocation();
-
-
 
   const { data: activeMembership } = useActiveMembership();
 
   const { data: prs } = usePersonalBestsForKid(kid?.id);
-  const { data: swings } = useSwingsForKid(kid?.id);
-
-  const contactRate = useMemo<number | null>(() => {
-    if (!swings || swings.length === 0) return null;
-    const total = swings.length;
-    const contact = swings.filter(
-      (s) => typeof s.exit_velocity_mph === 'number' && s.exit_velocity_mph > 0,
-    ).length;
-    return Math.round((contact / total) * 100);
-  }, [swings]);
   const { data: catalog } = useAchievementsCatalog();
   const { data: earned } = useEarnedAchievements(kid?.id);
+
+  const avatarUrls = useMemo(
+    () => ({ ...(resolvedAvatarUrls ?? {}), ...localAvatarUris }),
+    [resolvedAvatarUrls, localAvatarUris],
+  );
+  const activeAvatarUri = kid ? (avatarUrls[kid.id] ?? null) : null;
+  const showHeaderAvatar = Boolean(activeAvatarUri) && failedHeaderUri !== activeAvatarUri;
+
+  useEffect(() => {
+    setFailedHeaderUri(null);
+  }, [activeAvatarUri]);
+
+  const pickAndUploadAvatar = useCallback(
+    async (source: 'camera' | 'library') => {
+      if (!kid || !family || uploadAvatar.isPending) return;
+      try {
+        if (source === 'camera') {
+          const perm = await ImagePicker.requestCameraPermissionsAsync();
+          if (!perm.granted) {
+            Alert.alert(
+              'Camera access needed',
+              'Please allow camera access in Settings to take a profile photo.',
+            );
+            return;
+          }
+        } else {
+          const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+          if (!perm.granted) {
+            Alert.alert(
+              'Photo library access needed',
+              'Please allow photo library access in Settings to choose a profile photo.',
+            );
+            return;
+          }
+        }
+
+        const pickerOptions: ImagePicker.ImagePickerOptions = {
+          mediaTypes: ['images'],
+          allowsEditing: true,
+          aspect: [1, 1],
+          quality: 0.7,
+        };
+        const picked =
+          source === 'camera'
+            ? await ImagePicker.launchCameraAsync(pickerOptions)
+            : await ImagePicker.launchImageLibraryAsync(pickerOptions);
+
+        if (picked.canceled || !picked.assets?.[0]) return;
+        const asset = picked.assets[0];
+
+        const result = await uploadAvatar.mutateAsync({
+          familyId: family.id,
+          kidId: kid.id,
+          uri: asset.uri,
+          mimeType: asset.mimeType,
+          fileSize: asset.fileSize,
+          previousAvatarPath: kid.avatar_url,
+        });
+
+        const nextUri = result.signedUrl ?? asset.uri;
+        setLocalAvatarUris((prev) => ({ ...prev, [kid.id]: nextUri }));
+      } catch (err) {
+        Alert.alert('Could not update photo', errorMessage(err));
+      }
+    },
+    [family, kid, uploadAvatar],
+  );
+
+  const handleAvatarPress = useCallback(() => {
+    if (!kid || !family || uploadAvatar.isPending) return;
+    if (Platform.OS === 'web') {
+      void pickAndUploadAvatar('library');
+      return;
+    }
+    Alert.alert(
+      'Update profile photo',
+      `Choose a photo for ${kid.first_name}`,
+      [
+        { text: 'Take Photo', onPress: () => void pickAndUploadAvatar('camera') },
+        { text: 'Choose from Library', onPress: () => void pickAndUploadAvatar('library') },
+        { text: 'Cancel', style: 'cancel' },
+      ],
+    );
+  }, [family, kid, pickAndUploadAvatar, uploadAvatar.isPending]);
 
   const earnedSet = useMemo(
     () => new Set((earned ?? []).map((e) => e.achievement_id)),
@@ -191,9 +271,42 @@ export default function ProfileScreen({ navigation }: Props) {
       >
         {/* Header --------------------------------------------------------- */}
         <View style={styles.header}>
-          <View style={styles.avatarTile}>
-            <Text style={styles.avatarInitial}>{initial}</Text>
-          </View>
+          {kid ? (
+            <TouchableOpacity
+              onPress={handleAvatarPress}
+              disabled={uploadAvatar.isPending}
+              activeOpacity={0.8}
+              style={styles.avatarButton}
+              accessibilityRole="button"
+              accessibilityLabel={`Change profile photo for ${kid.first_name}`}
+              testID="profile-avatar-button"
+            >
+              <View style={styles.avatarTile}>
+                {showHeaderAvatar && activeAvatarUri ? (
+                  <Image
+                    source={{ uri: activeAvatarUri }}
+                    style={styles.avatarImage}
+                    resizeMode="cover"
+                    onError={() => setFailedHeaderUri(activeAvatarUri)}
+                  />
+                ) : (
+                  <Text style={styles.avatarInitial}>{initial}</Text>
+                )}
+                {uploadAvatar.isPending ? (
+                  <View style={styles.avatarLoadingOverlay}>
+                    <ActivityIndicator size="small" color={colors.gold} />
+                  </View>
+                ) : null}
+              </View>
+              <View style={styles.avatarEditBadge}>
+                <Camera size={14} color={colors.dark} strokeWidth={2.4} />
+              </View>
+            </TouchableOpacity>
+          ) : (
+            <View style={[styles.avatarTile, styles.avatarStandalone]}>
+              <Text style={styles.avatarInitial}>{initial}</Text>
+            </View>
+          )}
           <Text style={styles.name}>{fullName}</Text>
           <Text style={styles.subtitle}>{subtitle}</Text>
           {kid ? (
@@ -216,6 +329,7 @@ export default function ProfileScreen({ navigation }: Props) {
               <KidCard
                 key={k.id}
                 kid={k}
+                avatarUri={avatarUrls[k.id] ?? null}
                 isSelected={k.id === kid?.id}
                 onSwitch={() => setSelectedKid(k.id)}
                 onEdit={() => navigation.navigate('EditKid', { kidId: k.id })}
@@ -270,10 +384,7 @@ export default function ProfileScreen({ navigation }: Props) {
         <Text style={styles.sectionLabel}>PERSONAL BESTS</Text>
         <View style={styles.pbGrid}>
           {PB_TILES.map((tile) => {
-            const v =
-              tile.metric === 'contact_rate'
-                ? contactRate ?? undefined
-                : prsByMetric.get(tile.metric);
+            const v = prsByMetric.get(tile.metric);
             const Icon = tile.icon;
             return (
               <View key={tile.metric} style={styles.pbTile}>
@@ -423,26 +534,39 @@ export default function ProfileScreen({ navigation }: Props) {
 
 function KidCard({
   kid,
+  avatarUri,
   isSelected,
   onSwitch,
   onEdit,
   onDelete,
 }: {
   kid: Kid;
+  avatarUri: string | null;
   isSelected: boolean;
   onSwitch: () => void;
   onEdit: () => void;
   onDelete: () => void;
 }) {
+  const [failedUri, setFailedUri] = useState<string | null>(null);
+  const showAvatar = Boolean(avatarUri) && failedUri !== avatarUri;
   const initial = (kid.first_name?.[0] ?? '?').toUpperCase();
   const fullName = `${kid.first_name} ${kid.last_name ?? ''}`.trim();
   const meta = [kid.age_group, kid.primary_position].filter(Boolean).join(' · ');
   return (
     <View style={[styles.kidCard, isSelected && styles.kidCardSelected]}>
       <View style={[styles.kidAvatar, isSelected && styles.kidAvatarSelected]}>
-        <Text style={[styles.kidAvatarText, isSelected && styles.kidAvatarTextSelected]}>
-          {initial}
-        </Text>
+        {showAvatar && avatarUri ? (
+          <Image
+            source={{ uri: avatarUri }}
+            style={styles.kidAvatarImage}
+            resizeMode="cover"
+            onError={() => setFailedUri(avatarUri)}
+          />
+        ) : (
+          <Text style={[styles.kidAvatarText, isSelected && styles.kidAvatarTextSelected]}>
+            {initial}
+          </Text>
+        )}
       </View>
       <View style={{ flex: 1 }}>
         <Text style={[styles.kidName, isSelected && styles.kidNameSelected]}>{fullName}</Text>
@@ -528,6 +652,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingVertical: spacing['3xl'],
   },
+  avatarButton: {
+    position: 'relative',
+    marginBottom: spacing['2xl'],
+  },
+  avatarStandalone: {
+    marginBottom: spacing['2xl'],
+  },
   avatarTile: {
     width: 92,
     height: 92,
@@ -535,7 +666,30 @@ const styles = StyleSheet.create({
     backgroundColor: colors.gold,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: spacing['2xl'],
+    overflow: 'hidden',
+  },
+  avatarImage: {
+    width: '100%',
+    height: '100%',
+  },
+  avatarLoadingOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(15,14,14,0.6)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarEditBadge: {
+    position: 'absolute',
+    right: -4,
+    bottom: -4,
+    width: 28,
+    height: 28,
+    borderRadius: radius.full,
+    backgroundColor: colors.gold,
+    borderWidth: 2,
+    borderColor: colors.darkest,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   avatarInitial: {
     fontFamily: fontFamilies.oswaldBold,
@@ -617,7 +771,12 @@ const styles = StyleSheet.create({
     backgroundColor: colors.border,
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'hidden',
     flexShrink: 0,
+  },
+  kidAvatarImage: {
+    width: '100%',
+    height: '100%',
   },
   kidAvatarSelected: { backgroundColor: colors.gold },
   kidAvatarText: {

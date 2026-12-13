@@ -47,9 +47,11 @@ interface Props {
   initialMessages: ThreadMessage[];
   kidId: string;
   coachUserId: string;
+  /** When true (GM/staff view), treat any staff-authored message (recipient_coach_user_id === null) as outbound. */
+  staffMode?: boolean;
 }
 
-export function ThreadMessages({ initialMessages, kidId, coachUserId }: Props) {
+export function ThreadMessages({ initialMessages, kidId, coachUserId, staffMode = false }: Props) {
   const [messages, setMessages] = useState<ThreadMessage[]>(initialMessages);
   const scrollRef = useRef<HTMLDivElement>(null);
   const hasScrolledRef = useRef(false);
@@ -89,8 +91,9 @@ export function ThreadMessages({ initialMessages, kidId, coachUserId }: Props) {
         (payload) => {
           const row = payload.new as Record<string, unknown>;
 
-          // Guard: only messages in this (kid, coach) thread.
+          // Guard: only messages in this (kid, coach) thread (unless viewing full GM thread).
           if (
+            !staffMode &&
             row.sender_user_id !== coachUserId &&
             row.recipient_coach_user_id !== coachUserId
           ) {
@@ -129,7 +132,7 @@ export function ThreadMessages({ initialMessages, kidId, coachUserId }: Props) {
     return () => {
       void supabase.removeChannel(channel);
     };
-  }, [kidId, coachUserId]);
+  }, [kidId, coachUserId, staffMode]);
 
   if (messages.length === 0) {
     return (
@@ -146,7 +149,9 @@ export function ThreadMessages({ initialMessages, kidId, coachUserId }: Props) {
   return (
     <div ref={scrollRef} className="st-chat-scroll" role="log" aria-live="polite" aria-label="Conversation">
       {messages.map((msg) => {
-        const isSelf = msg.sender_user_id === coachUserId;
+        const isSelf = staffMode
+          ? msg.sender_user_id === coachUserId || msg.recipient_coach_user_id === null
+          : msg.sender_user_id === coachUserId;
         const video = msg.video;
         const created = new Date(msg.created_at);
         const valid = !Number.isNaN(created.getTime());

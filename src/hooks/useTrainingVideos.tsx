@@ -14,20 +14,20 @@ import {
   getTrainingVideo,
   listTrainingVideos,
   recordTrainingView,
+  type ActiveTrainingVideoCategory,
   type TrainingVideo,
-  type TrainingVideoCategory,
 } from '@/api/trainingVideos';
 import { readProgress, type TrainingProgressMap } from '@/store/trainingProgress';
 
 export const trainingVideoKeys = {
   all: ['trainingVideos'] as const,
-  list: (cat: TrainingVideoCategory | 'all') =>
+  list: (cat: ActiveTrainingVideoCategory | 'all') =>
     [...trainingVideoKeys.all, 'list', cat] as const,
   detail: (id: string) => [...trainingVideoKeys.all, 'detail', id] as const,
   progress: (kidId: string) => [...trainingVideoKeys.all, 'progress', kidId] as const,
 };
 
-export function useTrainingVideos(category: TrainingVideoCategory | 'all' = 'all') {
+export function useTrainingVideos(category: ActiveTrainingVideoCategory | 'all' = 'all') {
   return useQuery<TrainingVideo[]>({
     queryKey: trainingVideoKeys.list(category),
     queryFn: () =>

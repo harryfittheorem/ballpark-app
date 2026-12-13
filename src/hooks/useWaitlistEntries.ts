@@ -42,6 +42,7 @@ export function useJoinWaitlist() {
     mutationFn: joinWaitlist,
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: [WAITLIST_QUERY_KEY] });
+      void queryClient.invalidateQueries({ queryKey: ['slot_availability'] });
     },
   });
 }
@@ -53,6 +54,7 @@ export function useLeaveWaitlist() {
     mutationFn: leaveWaitlist,
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: [WAITLIST_QUERY_KEY] });
+      void queryClient.invalidateQueries({ queryKey: ['slot_availability'] });
     },
   });
 }
@@ -69,6 +71,7 @@ export function useClaimWaitlistSpot() {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: [WAITLIST_QUERY_KEY] });
       void queryClient.invalidateQueries({ queryKey: ['family_bookings'] });
+      void queryClient.invalidateQueries({ queryKey: ['slot_availability'] });
     },
   });
 }

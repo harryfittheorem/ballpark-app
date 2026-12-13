@@ -1,4 +1,5 @@
-import { getRequestAuth } from "@/lib/supabase/requestAuth";
+import { getRequestAuth, getRequestCoachCapabilities } from "@/lib/supabase/requestAuth";
+import { isStaffPreset } from "@/lib/auth";
 import { Badge } from "@/components/ui/Badge";
 import { Notice, StaffPage, StaffPageHeader } from "@/components/staff/StaffUI";
 import { InboxList, type ConversationRow } from "./InboxList";
@@ -30,14 +31,23 @@ function kidNameFromRow(row: RawRow): string {
 export default async function CoachInboxPage() {
   // Shared with the layout for this request: one verified getUser() call.
   const { client: supabase, user } = await getRequestAuth();
+  const caps = await getRequestCoachCapabilities(user!.id);
+  const isGm = isStaffPreset(caps);
 
-  const { data, error } = await supabase
+  let q = supabase
     .from("coach_messages")
     .select(
       "id, message_text, video_id, viewed_at, created_at, sender_user_id, recipient_kid_id, recipient_family_id, recipient_coach_user_id, recipient_kid:recipient_kid_id(first_name, last_name)",
     )
-    .or(`sender_user_id.eq.${user!.id},recipient_coach_user_id.eq.${user!.id}`)
     .order("created_at", { ascending: false });
+
+  // Location GMs see all parent threads for their location via RLS; regular
+  // coaches only see threads where they are the sender or named recipient.
+  if (!isGm) {
+    q = q.or(`sender_user_id.eq.${user!.id},recipient_coach_user_id.eq.${user!.id}`);
+  }
+
+  const { data, error } = await q;
 
   if (error) {
     return (

@@ -1,4 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod';
+import { useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import {
   Alert,
@@ -19,12 +20,14 @@ import {
   type SignInFormOutput,
   type SignInFormValues,
 } from '@/screens/Auth/schemas';
-import { colors, fontFamilies, fontSizes, spacing } from '@/theme';
+import { colors, fontFamilies, fontSizes, radius, spacing } from '@/theme';
 import { errorMessage } from '@/utils/error';
 
 type Props = AuthStackScreenProps<'SignIn'>;
 
 export default function SignInScreen({ navigation }: Props) {
+  const [submitError, setSubmitError] = useState<string | null>(null);
+
   const { control, handleSubmit, formState } = useForm<
     SignInFormValues,
     unknown,
@@ -37,10 +40,15 @@ export default function SignInScreen({ navigation }: Props) {
   });
 
   const onSubmit = handleSubmit(async (values) => {
+    setSubmitError(null);
     try {
       await signInParent(values.email, values.password);
     } catch (err) {
-      Alert.alert('Sign-in failed', errorMessage(err));
+      const msg = errorMessage(err);
+      setSubmitError(msg);
+      if (Platform.OS !== 'web') {
+        Alert.alert('Sign-in failed', msg);
+      }
     }
   });
 
@@ -83,6 +91,8 @@ export default function SignInScreen({ navigation }: Props) {
                 value={field.value}
                 onChangeText={field.onChange}
                 onBlur={field.onBlur}
+                onSubmitEditing={onSubmit}
+                returnKeyType="go"
                 secureTextEntry
                 autoCapitalize="none"
                 autoComplete="password"
@@ -92,6 +102,12 @@ export default function SignInScreen({ navigation }: Props) {
               />
             )}
           />
+
+          {submitError ? (
+            <View style={styles.errorBanner} accessibilityRole="alert" testID="signin-error">
+              <Text style={styles.errorBannerText}>{submitError}</Text>
+            </View>
+          ) : null}
 
           <Button
             label="Sign in"
@@ -135,5 +151,19 @@ const styles = StyleSheet.create({
   },
   linkWrap: {
     marginTop: spacing['3xl'],
+  },
+  errorBanner: {
+    borderWidth: 1,
+    borderColor: colors.danger,
+    backgroundColor: colors.darker,
+    borderRadius: radius.lg,
+    paddingVertical: spacing.xl,
+    paddingHorizontal: spacing['2xl'],
+    marginBottom: spacing['2xl'],
+  },
+  errorBannerText: {
+    color: colors.danger,
+    fontFamily: fontFamilies.interMedium,
+    fontSize: fontSizes.sm,
   },
 });

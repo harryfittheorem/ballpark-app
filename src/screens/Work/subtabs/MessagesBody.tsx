@@ -1,7 +1,7 @@
 import { useNavigation } from '@react-navigation/native';
 import * as ImagePicker from 'expo-image-picker';
 import { Camera, MessageCircle, PlayCircle, Send } from 'lucide-react-native';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -19,10 +19,9 @@ import { useToast } from '@/components/ui';
 import { useAuth } from '@/hooks/useAuth';
 import { useSelectedKid } from '@/hooks/useSelectedKid';
 import {
-  useMessageThread,
-  useParentInbox,
+  useFacilityMessageThread,
+  useLocationGmForParent,
   useSendParentMessage,
-  useTenantCoachesForParent,
 } from '@/hooks/useParentMessages';
 import type { WorkStackScreenProps } from '@/navigation/types';
 import { colors, fontFamilies, fontSizes, radius, spacing, tracking } from '@/theme';
@@ -31,6 +30,7 @@ import { uploadVideoToMux } from '@/utils/uploadVideo';
 
 type Nav = WorkStackScreenProps<'WorkHome'>['navigation'];
 
+const FACILITY_NAME = 'Infinite Hitting';
 const POSTER_WIDTH = 480;
 const muxPoster = (id: string) =>
   `https://image.mux.com/${id}/thumbnail.jpg?width=${POSTER_WIDTH}`;
@@ -41,26 +41,15 @@ export default function MessagesBody() {
   const { user } = useAuth();
   const { family, kid } = useSelectedKid();
 
-  const { data: coaches, isPending: coachesPending } = useTenantCoachesForParent();
-  const { data: inbox } = useParentInbox(kid?.id);
+  const {
+    data: locationGm,
+    isPending: gmPending,
+    isError: gmError,
+    error: gmErrorObj,
+    refetch: refetchGm,
+  } = useLocationGmForParent(family?.primary_location_id);
 
-  const [coachUserId, setCoachUserId] = useState<string | null>(null);
-
-  // Auto-select the right coach: the most recent inbox row that has any
-  // history, else the only tenant coach, else the first coach. Re-runs
-  // whenever the inputs change but only when the user hasn't explicitly
-  // picked someone yet.
-  useEffect(() => {
-    if (coachUserId) return;
-    const fromInbox = (inbox ?? []).find((r) => r.lastCreatedAt)?.coachUserId;
-    if (fromInbox) {
-      setCoachUserId(fromInbox);
-      return;
-    }
-    if (coaches && coaches.length > 0) {
-      setCoachUserId(coaches[0].userId);
-    }
-  }, [coachUserId, inbox, coaches]);
+  const gmUserId = locationGm?.userId ?? null;
 
   const {
     data: messages,
@@ -68,10 +57,10 @@ export default function MessagesBody() {
     isError: threadError,
     error: threadErrorObj,
     refetch: refetchThread,
-  } = useMessageThread(kid?.id, coachUserId ?? undefined);
+  } = useFacilityMessageThread(kid?.id);
 
   const sendMutation = useSendParentMessage(
-    kid && coachUserId ? { kidId: kid.id, coachUserId } : null,
+    kid && gmUserId ? { kidId: kid.id, coachUserId: gmUserId } : null,
   );
 
   const [draft, setDraft] = useState('');
@@ -79,20 +68,10 @@ export default function MessagesBody() {
   const [uploadPct, setUploadPct] = useState(0);
   const idemKeyRef = useRef<string | null>(null);
 
-  const activeCoach = useMemo(
-    () => coaches?.find((c) => c.userId === coachUserId) ?? null,
-    [coaches, coachUserId],
-  );
-  const coachName = useMemo(() => {
-    if (!activeCoach) return 'Your coach';
-    const n = [activeCoach.firstName, activeCoach.lastName].filter(Boolean).join(' ');
-    return n || 'Your coach';
-  }, [activeCoach]);
-
   const onPickAndSendVideo = useCallback(async () => {
     if (uploading) return;
-    if (!kid || !family || !coachUserId) {
-      showToast("Couldn't send — missing recipient.");
+    if (!kid || !family || !gmUserId) {
+      showToast('Messaging is not available until a General Manager is assigned to your location.');
       return;
     }
     const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -130,7 +109,7 @@ export default function MessagesBody() {
             videoId: video_id,
             recipientFamilyId: family.id,
             recipientKidId: kid.id,
-            recipientCoachUserId: coachUserId,
+            recipientCoachUserId: gmUserId,
             label: null,
             senderDisplay: null,
             messageText: null,
@@ -139,7 +118,7 @@ export default function MessagesBody() {
         );
       });
       idemKeyRef.current = null;
-      showToast('Video sent — your coach will see it once it finishes processing.');
+      showToast(`Video sent — ${FACILITY_NAME} will see it once it finishes processing.`);
     } catch (err) {
       idemKeyRef.current = null;
       showToast(errorMessage(err));
@@ -147,7 +126,7 @@ export default function MessagesBody() {
       setUploading(false);
       setUploadPct(0);
     }
-  }, [uploading, kid, family, coachUserId, sendMutation, showToast]);
+  }, [uploading, kid, family, gmUserId, sendMutation, showToast]);
 
   // Navigate within the Work stack so pressing X returns here, not Home.
   const onPlayCoachVideo = useCallback(
@@ -158,8 +137,8 @@ export default function MessagesBody() {
   const onSend = () => {
     const text = draft.trim();
     if (!text) return;
-    if (!kid || !family || !coachUserId) {
-      showToast("Couldn't send — missing recipient.");
+    if (!kid || !family || !gmUserId) {
+      showToast('Messaging is not available until a General Manager is assigned to your location.');
       return;
     }
     sendMutation.mutate(
@@ -167,7 +146,7 @@ export default function MessagesBody() {
         videoId: null,
         recipientFamilyId: family.id,
         recipientKidId: kid.id,
-        recipientCoachUserId: coachUserId,
+        recipientCoachUserId: gmUserId,
         label: null,
         senderDisplay: null,
         messageText: text,
@@ -186,55 +165,40 @@ export default function MessagesBody() {
   if (!kid) {
     return (
       <View style={styles.centered}>
-        <Text style={styles.muted}>Add a kid to start messaging your coach.</Text>
+        <Text style={styles.muted}>Add a kid to start messaging {FACILITY_NAME}.</Text>
       </View>
     );
   }
-
-  const showCoachPicker = (coaches?.length ?? 0) > 1;
 
   // Keyboard avoidance is handled by the parent WorkScreen's
   // KeyboardAvoidingView, so this component is a plain View.
   return (
     <View style={styles.flex}>
-      {showCoachPicker ? (
-        <View style={styles.pickerRow}>
-          {coaches!.map((c) => {
-            const active = c.userId === coachUserId;
-            const label =
-              [c.firstName, c.lastName].filter(Boolean).join(' ') || 'Coach';
-            return (
-              <Pressable
-                key={c.userId}
-                onPress={() => setCoachUserId(c.userId)}
-                style={[styles.pickerPill, active && styles.pickerPillActive]}
-              >
-                <Text
-                  style={[styles.pickerPillText, active && styles.pickerPillTextActive]}
-                >
-                  {label.toUpperCase()}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-      ) : (
-        <View style={styles.headerRow}>
-          <Text style={styles.headerName}>{coachName.toUpperCase()}</Text>
-        </View>
-      )}
+      <View style={styles.headerRow}>
+        <Text style={styles.headerName}>{FACILITY_NAME.toUpperCase()}</Text>
+        {locationGm?.locationName ? (
+          <Text style={styles.headerSub}>{locationGm.locationName}</Text>
+        ) : null}
+      </View>
 
       <View style={styles.flex}>
-        {coachesPending || (threadPending && !!coachUserId) ? (
+        {gmPending || (threadPending && !!gmUserId) ? (
           <View style={styles.centered}>
             <ActivityIndicator color={colors.gold} />
           </View>
-        ) : !coachUserId ? (
+        ) : gmError ? (
+          <View style={styles.centered}>
+            <Text style={styles.errorText}>{errorMessage(gmErrorObj)}</Text>
+            <Pressable onPress={() => refetchGm()}>
+              <Text style={styles.retry}>RETRY</Text>
+            </Pressable>
+          </View>
+        ) : !gmUserId ? (
           <View style={styles.centered}>
             <MessageCircle size={36} color={colors.goldDeep} />
-            <Text style={styles.emptyTitle}>NO COACH YET</Text>
+            <Text style={styles.emptyTitle}>NO GENERAL MANAGER ASSIGNED</Text>
             <Text style={styles.muted}>
-              Your facility admin needs to configure a coach before you can start messaging.
+              Messaging isn&rsquo;t set up for your location yet. Ask {FACILITY_NAME} staff to assign a General Manager to your location.
             </Text>
           </View>
         ) : threadError ? (
@@ -247,7 +211,7 @@ export default function MessagesBody() {
         ) : (messages ?? []).length === 0 ? (
           <View style={styles.centered}>
             <MessageCircle size={36} color={colors.goldDeep} />
-            <Text style={styles.emptyTitle}>SAY HI TO {coachName.toUpperCase()}</Text>
+            <Text style={styles.emptyTitle}>Say hi to Infinite Hitting.</Text>
             <Text style={styles.muted}>
               Send a quick text or a video — game footage, a swing check, or a question.
             </Text>
@@ -280,10 +244,10 @@ export default function MessagesBody() {
       <View style={styles.composer}>
         <Pressable
           onPress={onPickAndSendVideo}
-          disabled={uploading}
+          disabled={uploading || !gmUserId}
           style={({ pressed }) => [
             styles.iconBtn,
-            uploading && { opacity: 0.4 },
+            (uploading || !gmUserId) && { opacity: 0.4 },
             pressed && { opacity: 0.85 },
           ]}
           accessibilityRole="button"
@@ -294,18 +258,18 @@ export default function MessagesBody() {
         <TextInput
           value={draft}
           onChangeText={setDraft}
-          placeholder={`Message ${coachName}…`}
+          placeholder={`Message ${FACILITY_NAME}…`}
           placeholderTextColor={colors.textMuted}
           multiline
           style={styles.input}
-          editable={!sendMutation.isPending}
+          editable={!sendMutation.isPending && !!gmUserId}
         />
         <Pressable
           onPress={onSend}
-          disabled={!draft.trim() || sendMutation.isPending || !coachUserId}
+          disabled={!draft.trim() || sendMutation.isPending || !gmUserId}
           style={({ pressed }) => [
             styles.sendBtn,
-            (!draft.trim() || sendMutation.isPending || !coachUserId) && { opacity: 0.4 },
+            (!draft.trim() || sendMutation.isPending || !gmUserId) && { opacity: 0.4 },
             pressed && { opacity: 0.85 },
           ]}
           accessibilityRole="button"
@@ -427,31 +391,6 @@ const styles = StyleSheet.create({
     letterSpacing: tracking.wide,
     textAlign: 'center',
   },
-  pickerRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.base,
-    paddingHorizontal: spacing['3xl'],
-    paddingVertical: spacing.lg,
-    borderBottomWidth: 1,
-    borderColor: colors.border,
-  },
-  pickerPill: {
-    paddingHorizontal: spacing['2xl'],
-    paddingVertical: spacing.base,
-    borderRadius: radius.full,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.darker,
-  },
-  pickerPillActive: { backgroundColor: colors.gold, borderColor: colors.gold },
-  pickerPillText: {
-    color: colors.textLight,
-    fontFamily: fontFamilies.oswaldBold,
-    fontSize: fontSizes.sm,
-    letterSpacing: tracking.wider,
-  },
-  pickerPillTextActive: { color: colors.dark },
   headerRow: {
     paddingHorizontal: spacing['3xl'],
     paddingVertical: spacing.lg,
@@ -463,6 +402,12 @@ const styles = StyleSheet.create({
     fontFamily: fontFamilies.oswaldBold,
     fontSize: fontSizes.lg,
     letterSpacing: tracking.wide,
+  },
+  headerSub: {
+    color: colors.textLight,
+    fontFamily: fontFamilies.interRegular,
+    fontSize: fontSizes.sm,
+    marginTop: 2,
   },
   threadContent: {
     padding: spacing['3xl'],
@@ -501,43 +446,42 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: colors.dark,
     borderWidth: 1,
-    borderColor: colors.borderGold,
+    borderColor: colors.border,
   },
   input: {
     flex: 1,
-    minHeight: 40,
-    maxHeight: 120,
+    maxHeight: 110,
     paddingHorizontal: spacing['2xl'],
-    paddingVertical: spacing.base,
+    paddingVertical: spacing.lg,
     borderRadius: radius['2xl'],
     backgroundColor: colors.dark,
     borderWidth: 1,
     borderColor: colors.border,
     color: colors.textOnDark,
     fontFamily: fontFamilies.interRegular,
-    fontSize: fontSizes.md,
-  },
-  uploadBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.lg,
-    paddingHorizontal: spacing['2xl'],
-    paddingVertical: spacing.base,
-    backgroundColor: colors.darker,
-    borderTopWidth: 1,
-    borderColor: colors.border,
-  },
-  uploadText: {
-    color: colors.textOnDark,
-    fontFamily: fontFamilies.interMedium,
-    fontSize: fontSizes.sm,
+    fontSize: fontSizes.lg,
   },
   sendBtn: {
     width: 40,
     height: 40,
     borderRadius: 20,
+    backgroundColor: colors.gold,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.gold,
+  },
+  uploadBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.lg,
+    paddingHorizontal: spacing['3xl'],
+    paddingVertical: spacing.base,
+    backgroundColor: colors.dark,
+    borderTopWidth: 1,
+    borderColor: colors.border,
+  },
+  uploadText: {
+    color: colors.gold,
+    fontFamily: fontFamilies.interMedium,
+    fontSize: fontSizes.sm,
   },
 });

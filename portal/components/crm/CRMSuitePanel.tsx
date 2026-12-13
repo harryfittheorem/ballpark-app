@@ -25,8 +25,8 @@ type WorkflowFilters = { source?: string; program?: string; stage?: string };
 type WorkflowWithFilters = SuiteWorkflow & { filters?: WorkflowFilters };
 const DEFAULT_STAGES = ["New inquiry", "In follow-up", "Evaluation booked", "Evaluated", "Decision pending", "Enrolled", "Lost"];
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const TRIGGERS = ["lead_created", "stage_changed", "tag_changed", "booking", "attendance", "enrollment"];
-const STEP_TYPES: WorkflowStep["type"][] = ["wait", "branch", "reply_or_timeout", "task", "tag", "draft", "sms", "exit"];
+const TRIGGERS = ["lead_created", "stage_changed", "tag_changed", "booking", "appointment_status", "facebook_lead_form_submitted", "attendance", "enrollment", "customer_replied"];
+const STEP_TYPES: WorkflowStep["type"][] = ["wait", "branch", "reply_or_timeout", "task", "tag", "remove_tag", "draft", "sms", "email", "find_opportunity", "upsert_opportunity", "exit"];
 const recordValue = (record: SuiteRecord, key: string) => record.data[key];
 const stringValue = (value: unknown, fallback = "") => typeof value === "string" || typeof value === "number" ? String(value) : fallback;
 const dataString = (record: SuiteRecord, key: string, fallback = "") => stringValue(recordValue(record, key), fallback);
@@ -109,6 +109,7 @@ export default function CRMSuitePanel({ view, locationId, actorId, grantedLocati
   const [drillReport, setDrillReport] = useState<SuiteReport | null>(null);
   const [stagePreview, setStagePreview] = useState<StagePreview | null>(null);
   const pendingCommand = useRef<{ signature: string; key: string } | null>(null);
+  const lastSavedWorkflowId = useRef<string>("");
   const firstLoad = useRef(true);
   const pendingScope = useRef(scope);
 
@@ -251,11 +252,21 @@ export default function CRMSuitePanel({ view, locationId, actorId, grantedLocati
       }
       if (kind === "workflow_save" && !fields.id) {
         const priorIds = new Set(snapshot?.workflows.map(workflow => workflow.id));
-        const created = payload.suite.workflows.find(workflow => !priorIds.has(workflow.id) && workflow.name === fields.name);
+        const created = payload.suite.workflows.find(workflow => !priorIds.has(workflow.id) && workflow.name === fields.name)
+          || payload.suite.workflows.find(workflow => !priorIds.has(workflow.id))
+          || payload.suite.workflows.find(workflow => workflow.name === fields.name);
         if (created) {
+          lastSavedWorkflowId.current = created.id;
           setSelectedWorkflowId(created.id);
-          setDrafts(current => Object.fromEntries(Object.entries(current).filter(([key]) => !key.startsWith("workflow:__new__:"))));
+          setDrafts(current => Object.fromEntries(
+            Object.entries(current).filter(([key]) => !key.startsWith("workflow:__new__:") && !key.startsWith(`workflow:${created.id}:`)),
+          ));
         }
+      } else if ((kind === "workflow_save" || kind === "workflow_publish") && typeof fields.id === "string") {
+        lastSavedWorkflowId.current = fields.id;
+        setDrafts(current => Object.fromEntries(
+          Object.entries(current).filter(([key]) => !key.startsWith(`workflow:${fields.id}:`)),
+        ));
       }
       setNotice(kind === "workflow_simulate" ? "Simulation completed. No actions were executed." : "Saved successfully.");
       onRefresh();
@@ -265,6 +276,42 @@ export default function CRMSuitePanel({ view, locationId, actorId, grantedLocati
       setDenied(status === 401 || status === 403);
       setError(caught instanceof Error ? caught.message : "Action was not confirmed. Your draft is still available.");
       return false;
+    } finally { setBusy(false); }
+  };
+
+  const createWorkflowTag = async (rawName: string): Promise<{ id: string; name: string } | null> => {
+    const trimmed = rawName.trim();
+    if (!trimmed) return null;
+    const existingTag = (snapshot?.records || []).find(
+      r => r.kind === "tag" && r.data.archived !== true && String(r.data.name || "").trim().toLowerCase() === trimmed.toLowerCase(),
+    );
+    if (existingTag) {
+      return { id: existingTag.id, name: String(existingTag.data.name || trimmed).trim() };
+    }
+    setBusy(true); setNotice(""); setError("");
+    try {
+      const command = { kind: "tag_define", key: crypto.randomUUID(), name: trimmed, entity: "adult" };
+      const response = await fetch(queryUrl(), {
+        method: "POST", credentials: "include", headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ location_id: locationId, command }),
+      });
+      const payload = await response.json() as ApiPayload;
+      if (!response.ok || payload.error || !payload.suite) {
+        throw Object.assign(new Error(payload.error || `Could not create tag (${response.status}).`), { status: response.status });
+      }
+      setSnapshot(payload.suite);
+      setSnapshotScope(scope);
+      const created = payload.suite.records.find(
+        r => r.kind === "tag" && String(r.data.name || "").trim().toLowerCase() === trimmed.toLowerCase()
+      );
+      setNotice(`Created tag "${trimmed}".`);
+      onRefresh();
+      return created ? { id: created.id, name: String(created.data.name || trimmed) } : null;
+    } catch (caught) {
+      const status = caught && typeof caught === "object" && "status" in caught ? Number((caught as { status: unknown }).status) : 0;
+      setDenied(status === 401 || status === 403);
+      setError(caught instanceof Error ? caught.message : "Could not create tag.");
+      return null;
     } finally { setBusy(false); }
   };
 
@@ -417,7 +464,7 @@ export default function CRMSuitePanel({ view, locationId, actorId, grantedLocati
         <div className="suite-record-head"><div><span className="suite-kicker">{activeWorkflow ? `Journey · version ${activeWorkflow.version}` : "Draft editor"}</span><h3>{activeWorkflow?.name ?? "New workflow"}</h3></div>{activeWorkflow && status(activeWorkflow.status)}</div>
         <div className="suite-grid-2" style={{ marginTop: 12 }}>
           <label className="suite-field"><span>Workflow name</span><input aria-label="Workflow name" value={workflowVal("name", activeWorkflow?.name ?? "")} onChange={(event) => setWorkflowVal("name", event.target.value)} placeholder="Name" /></label>
-          <label className="suite-field"><span>Trigger</span><select aria-label="Trigger" value={workflowVal("trigger", activeWorkflow?.trigger ?? TRIGGERS[0])} onChange={(event) => setWorkflowVal("trigger", event.target.value)}>{TRIGGERS.map((trigger) => <option key={trigger} value={trigger}>{trigger}</option>)}</select></label>
+          <label className="suite-field"><span>Trigger</span><select aria-label="Trigger" value={workflowVal("trigger", activeWorkflow?.trigger ?? TRIGGERS[0])} onChange={(event) => setWorkflowVal("trigger", event.target.value)}>{TRIGGERS.filter((trigger) => !["booking", "attendance", "enrollment"].includes(trigger) || workflowVal("trigger", activeWorkflow?.trigger ?? TRIGGERS[0]) === trigger).map((trigger) => <option key={trigger} value={trigger}>{trigger}</option>)}</select></label>
           <label className="suite-field"><span>Re-entry</span><select aria-label="Re-entry" value={workflowVal("reentry", activeWorkflow?.reentry ?? "never")} onChange={(event) => setWorkflowVal("reentry", event.target.value)}><option value="never">never</option><option value="after_exit">after_exit</option></select></label>
           <label className="suite-field"><span>Source filter · optional</span><select aria-label="Workflow source filter" value={workflowVal("filter_source", activeFilters.source ?? "")} onChange={(event) => setWorkflowVal("filter_source", event.target.value)}><option value="">Any source</option>{activeFilters.source && !workflowSourceValues.includes(activeFilters.source) && <option value={activeFilters.source}>{activeFilters.source}</option>}{workflowSourceValues.map((source) => <option key={source} value={source}>{sources.find((record) => record.id === source) ? dataString(sources.find((record) => record.id === source)!, "name", source) : source}</option>)}</select></label>
           <label className="suite-field"><span>Program filter · optional</span><select aria-label="Workflow program filter" value={workflowVal("filter_program", activeFilters.program ?? "")} onChange={(event) => setWorkflowVal("filter_program", event.target.value)}><option value="">Any program</option>{activeFilters.program && !workflowProgramValues.includes(activeFilters.program) && <option value={activeFilters.program}>{activeFilters.program}</option>}{workflowProgramValues.map((program) => <option key={program} value={program}>{program}</option>)}</select></label>
@@ -581,8 +628,56 @@ export default function CRMSuitePanel({ view, locationId, actorId, grantedLocati
   if (error && !snapshot) return <section className="suite-wrap"><div className="suite-banner error" role="alert"><strong>{denied ? "This location is not available to your role." : "CRM suite unavailable."}</strong><p>{error}</p><button className="suite-btn" onClick={() => void reload()}>Retry</button></div></section>;
   if (!snapshot) return <section className="suite-wrap">{empty("No suite data", "The endpoint returned no snapshot.")}</section>;
 
+  const dndByThread = Object.fromEntries(state.threads.map(t => [t.id, t.hold === "STOP"]));
+
+  const toggleContactDnd = async (threadIds: string[], enabled: boolean): Promise<boolean> => {
+    const ids = [...new Set(threadIds.map(id => id.trim()).filter(Boolean))];
+    if (!ids.length) return false;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const crmUrl = `/api/crm?location_id=${encodeURIComponent(locationId)}${preview ? "&preview=1" : ""}`;
+      for (const threadId of ids) {
+        const res = await fetch(crmUrl, {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json", Accept: "application/json" },
+          body: JSON.stringify({
+            location_id: locationId,
+            command: { kind: "set_dnd", key: crypto.randomUUID(), thread_id: threadId, enabled },
+          }),
+        });
+        const payload = await res.json().catch(() => null) as { error?: string } | null;
+        if (!res.ok || payload?.error) {
+          throw new Error(payload?.error || `Could not update DND (${res.status}).`);
+        }
+      }
+      onRefresh();
+      return true;
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Could not update DND.");
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const renderContactExperience = () => <CRMContactsExperience key={`${preview}:${actorId}:${locationId}`} preview={preview} locationId={locationId} actorId={actorId} locationName={state.location.name} locationTimezone={state.location.timezone}
-    opportunityEditor={(id, close) => <CRMConfigurablePipeline key={id} locationId={locationId} preview={preview} locationName={state.location.name} onOpenThread={onOpenThread} selectedOpportunityId={id} editorOnly onEditorClose={close}/>}
+    dndByThread={dndByThread}
+    onToggleDnd={toggleContactDnd}
+    opportunityEditor={(req, close) => (
+      <CRMConfigurablePipeline
+        key={req.mode === "edit" ? `edit:${req.id}` : `create:${req.contact.contactId}:${req.contact.threadId || ""}`}
+        locationId={locationId}
+        preview={preview}
+        locationName={state.location.name}
+        onOpenThread={onOpenThread}
+        selectedOpportunityId={req.mode === "edit" ? req.id : undefined}
+        createNew={req.mode === "create"}
+        prefillContact={req.contact}
+        editorOnly
+        onEditorClose={close}
+      />
+    )}
     refreshToken={snapshot.generated_at} privateAccess={corporatePrivate} busy={busy} active={contactsActive}
     onCreated={() => { void reload(); onRefresh(); }} selectedContactId={selectedContactId} onContactHandled={onContactHandled}
     intake={intakeForm} detail={stageForm} feedback={<>{fmtError}{notice && <p className="cg-notice" role="status">{notice}</p>}</>}
@@ -602,25 +697,65 @@ export default function CRMSuitePanel({ view, locationId, actorId, grantedLocati
     {notice && <p className="cg-notice" role="status">{notice}</p>}
     {onOpenLocationWorkflow ? <CRMWorkflowExperience snapshot={snapshot} state={state} workflow={activeWorkflow}
       steps={editorSteps} selectedId={selectedWorkflowId} busy={busy || loading} readOnly={readOnly}
+      locationId={locationId} preview={preview}
       value={workflowVal} setValue={setWorkflowVal} onOpenLocationWorkflow={onOpenLocationWorkflow}
+      onCreateTag={readOnly ? undefined : createWorkflowTag}
       feedback={<>{fmtError}{notice && <p className="cg-notice" role="status">{notice}</p>}</>}
       onSelect={id => {
         setSelectedWorkflowId(id);
+        if (id === "__new__" && !val("workflow:__new__:name", "").trim()) {
+          setVal("workflow:__new__:name", "Untitled workflow");
+        }
       }}
       onSteps={steps => setWorkflowVal("steps", safeJson(steps))}
-      onSave={() => {
+      onSave={(stepsOverride, triggersOverride) => {
         const existing = records.find(record => record.id === activeWorkflow?.id);
         const savedAuthority = activeWorkflow?.authority ?? (typeof existing?.data.authority === "string" ? existing.data.authority : "draft");
+        const rawWindow = workflowVal("time_window", "");
+        let timeWindow: unknown = activeWorkflow?.time_window ?? (existing?.data.time_window ?? null);
+        if (rawWindow) {
+          try { timeWindow = JSON.parse(rawWindow); } catch { /* keep fallback */ }
+        }
+        const rawStop = workflowVal("stop_on_response", "");
+        const stopOnResponse = rawStop
+          ? rawStop === "true"
+          : Boolean(activeWorkflow?.stop_on_response ?? existing?.data.stop_on_response ?? false);
+        const rawTriggers = workflowVal("triggers", "");
+        let parsedTriggers: unknown = triggersOverride ?? activeWorkflow?.triggers ?? (Array.isArray(existing?.data.triggers) ? existing?.data.triggers : undefined);
+        if (!triggersOverride && rawTriggers) {
+          try { parsedTriggers = JSON.parse(rawTriggers); } catch { /* keep fallback */ }
+        }
+        const primaryTrigger = Array.isArray(parsedTriggers) && parsedTriggers[0]?.type
+          ? String(parsedTriggers[0].type)
+          : workflowVal("trigger", activeWorkflow?.trigger ?? "lead_created");
+        const primaryFilters = Array.isArray(parsedTriggers) && parsedTriggers[0]?.filters && typeof parsedTriggers[0].filters === "object"
+          ? Object.fromEntries(
+              (["source", "program", "stage", "tag"] as const)
+                .map(key => [key, String((parsedTriggers[0].filters as Record<string, unknown>)[key] || "").trim()])
+                .filter(([, value]) => value),
+            )
+          : Object.fromEntries((["source", "program", "stage", "tag"] as const).map(key => [key, workflowVal(`filter_${key}`, activeFilters[key] ?? "")]).filter(([, value]) => value));
         return send("workflow_save", {
           ...(activeWorkflow ? { id: activeWorkflow.id } : {}),
-          name: workflowVal("name", activeWorkflow?.name ?? ""), trigger: workflowVal("trigger", activeWorkflow?.trigger ?? "lead_created"),
-          steps: editorSteps, reentry: workflowVal("reentry", activeWorkflow?.reentry ?? "never"),
-          filters: Object.fromEntries((["source", "program", "stage"] as const).map(key => [key, workflowVal(`filter_${key}`, activeFilters[key] ?? "")]).filter(([, value]) => value)),
+          name: workflowVal("name", activeWorkflow?.name ?? "Untitled workflow"),
+          trigger: primaryTrigger,
+          steps: stepsOverride ?? editorSteps,
+          reentry: workflowVal("reentry", activeWorkflow?.reentry ?? "never"),
+          filters: primaryFilters,
           authority: savedAuthority, approved_sms: activeWorkflow?.approved_sms ?? existing?.data.approved_sms === true,
           intent: activeWorkflow?.intent ?? (typeof existing?.data.intent === "string" ? existing.data.intent : "campaign"),
+          time_window: timeWindow,
+          stop_on_response: stopOnResponse,
+          ...(Array.isArray(parsedTriggers) ? { triggers: parsedTriggers } : {}),
         });
       }}
+      onPublish={async () => {
+        const targetId = activeWorkflow?.id || lastSavedWorkflowId.current;
+        return targetId ? send("workflow_publish", { id: targetId }) : false;
+      }}
+      onTogglePause={(pauseNew, pauseOutbound) => activeWorkflow ? send("workflow_pause", { id: activeWorkflow.id, pause_new: pauseNew, pause_outbound: pauseOutbound }) : Promise.resolve(false)}
       onTest={threadId => activeWorkflow ? send("workflow_simulate", { id: activeWorkflow.id, thread_id: threadId }) : Promise.resolve(false)}
+      onEnroll={threadId => activeWorkflow ? send("workflow_enroll", { id: activeWorkflow.id, thread_id: threadId }) : Promise.resolve(false)}
     /> : <p role="alert">The location workflow navigation is unavailable.</p>}
     <p className="cg-notice">Stage changes save to this location.</p>
   </section>;

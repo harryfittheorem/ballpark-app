@@ -14,6 +14,22 @@ export type CalendarAppointment = {
   id: string; calendar_id: string; calendar_name: string; kind: string; thread_id: string;
   parent: string; athlete: string; starts_at: string; ends_at: string; host: string; status: string;
 };
+export type BookingAppointmentDetail = {
+  booking_id: string;
+  appointment_id: string | null;
+  calendar_id: string | null;
+  calendar_name: string | null;
+  calendar_kind: string | null;
+  service_name: string | null;
+  host_name: string | null;
+  starts_at: string | null;
+  ends_at: string | null;
+  duration_minutes: number | null;
+  cage: string | null;
+  location_name: string | null;
+  status: string | null;
+  note: string;
+};
 export type CalendarSnapshot = {
   calendars: LeadCalendar[]; hosts: { id: string; name: string }[];
   services: { id: string; name: string; duration: number }[];

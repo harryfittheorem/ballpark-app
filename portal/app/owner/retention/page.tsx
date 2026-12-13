@@ -1,15 +1,22 @@
 import { requireOwnerContext } from '@/lib/ownerAccess';
 import { getRetentionDataset } from '@/lib/retention/queries';
-import { getLTVData, getPauseAnalytics } from '@/lib/supabase/ownerQueries';
+import { getCancellationDropOff, getLTVData, getPauseAnalytics } from '@/lib/supabase/ownerQueries';
 import { RetentionContent } from './RetentionContent';
 
 export default async function RetentionPage() {
   const { client, tenantId } = await requireOwnerContext();
-  const [data, ltvData, networkData, pauseAnalytics] = await Promise.all([
+  const [data, ltvData, pauseAnalytics, cancellationDropOff] = await Promise.all([
     getRetentionDataset(client, { kind: 'owner', tenantId }),
     getLTVData(client, tenantId),
-    getRetentionDataset(client, { kind: 'network' }).catch(() => null),
     getPauseAnalytics(client, tenantId).catch(() => null),
+    getCancellationDropOff(client, tenantId).catch(() => null),
   ]);
-  return <RetentionContent data={data} ltvData={ltvData} networkData={networkData} pauseAnalytics={pauseAnalytics} />;
+  return (
+    <RetentionContent
+      data={data}
+      ltvData={ltvData}
+      pauseAnalytics={pauseAnalytics}
+      cancellationDropOff={cancellationDropOff}
+    />
+  );
 }

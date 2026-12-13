@@ -1,31 +1,46 @@
 import { useBottomTabBarHeight } from '@react-navigation/bottom-tabs';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useMemo, useState } from 'react';
-import { ActivityIndicator, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { useQuery } from '@tanstack/react-query';
 import { getFamilyCoachingRecords } from '@/api/coaching';
+import type { FamilyUpcomingCamp } from '@/api/homeFeed';
+import KidSwitcherSheet from '@/components/ui/KidSwitcherSheet';
 import { useAssignments } from '@/hooks/useAssignments';
 import { useAuth } from '@/hooks/useAuth';
+import {
+  homeFeedKeys,
+  useFamilyAnnouncements,
+  useFamilyUpcomingCamps,
+} from '@/hooks/useHomeFeed';
 import { useLeaderboard } from '@/hooks/useLeaderboard';
 import { useMembership } from '@/hooks/useMembership';
 import { useProducts } from '@/hooks/useProducts';
+import { useSelectedKid } from '@/hooks/useSelectedKid';
 import { personalBestsKeys, useLatestPersonalBest } from '@/hooks/useSwings';
 import { upcomingSessionKey, useUpcomingSession } from '@/hooks/useUpcomingSession';
-import { useSelectedKid } from '@/hooks/useSelectedKid';
 import type { HomeStackScreenProps } from '@/navigation/types';
 import { colors, fontFamilies, fontSizes, radius, spacing } from '@/theme';
 
-import KidSwitcherSheet from '@/components/ui/KidSwitcherSheet';
+import AnnouncementsAndCampsSection from './components/AnnouncementsAndCampsSection';
+import CampCheckoutSheet from './components/CampCheckoutSheet';
 import CoachMessageToast from './components/CoachMessageToast';
 import EmptyHomeCard from './components/EmptyHomeCard';
 import FailedPaymentCard from './components/FailedPaymentCard';
 import HeroCard from './components/HeroCard';
 import HomeAssignmentsCard from './components/HomeAssignmentsCard';
 import HomeHeader from './components/HomeHeader';
-import LatestPersonalBestCard from './components/LatestPersonalBestCard';
+import MetricExplanationSheet, { type MetricKey } from './components/MetricExplanationSheet';
 import StatTilesRow from './components/StatTilesRow';
 import UpcomingSessionCard from './components/UpcomingSessionCard';
 import { styles } from './styles';
@@ -38,6 +53,8 @@ export default function HomeScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [switcherVisible, setSwitcherVisible] = useState(false);
   const [paymentAlertDismissed, setPaymentAlertDismissed] = useState(false);
+  const [activeMetric, setActiveMetric] = useState<MetricKey | null>(null);
+  const [selectedCamp, setSelectedCamp] = useState<FamilyUpcomingCamp | null>(null);
   const qc = useQueryClient();
   const { user } = useAuth();
 
@@ -51,19 +68,22 @@ export default function HomeScreen() {
       void refreshMembership();
     }, [refreshMembership]),
   );
+
   const showEmpty = !kid && !familyLoading;
   const { session: upcoming } = useUpcomingSession(kid?.id);
   const { data: assignments } = useAssignments(kid?.id, ['pending']);
   const { data: latestPr } = useLatestPersonalBest(kid?.id);
   const { data: products } = useProducts();
   const { data: leaderboard } = useLeaderboard();
+  const { data: announcements } = useFamilyAnnouncements(!!user?.id);
+  const { data: upcomingCamps } = useFamilyUpcomingCamps(kid?.id);
   const { data: coachingRecords } = useQuery({
     queryKey: ['family-coaching-records', user?.id, kid?.id],
     queryFn: () => getFamilyCoachingRecords(kid!.id),
     enabled: !!user?.id && !!kid?.id,
     staleTime: 45_000,
   });
-  const unratedLessons = coachingRecords?.lessons.filter(l => !l.rating) ?? [];
+  const unratedLessons = coachingRecords?.lessons.filter((l) => !l.rating) ?? [];
 
   const nextReward = useMemo(() => {
     if (!products || !kid) return null;
@@ -81,33 +101,47 @@ export default function HomeScreen() {
   }, [leaderboard, kid]);
 
   const exitVeloMph =
-    latestPr && latestPr.metric === 'exit_velocity_mph'
-      ? Number(latestPr.value)
-      : null;
+    latestPr && latestPr.metric === 'exit_velocity_mph' ? Number(latestPr.value) : null;
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
     try {
       await Promise.all([
-        user
-          ? qc.invalidateQueries({ queryKey: ['family', user.id] })
-          : Promise.resolve(),
-        kid
-          ? qc.invalidateQueries({ queryKey: upcomingSessionKey(kid.id) })
-          : Promise.resolve(),
-        kid
-          ? qc.invalidateQueries({ queryKey: ['assignments', kid.id] })
-          : Promise.resolve(),
+        user ? qc.invalidateQueries({ queryKey: ['family', user.id] }) : Promise.resolve(),
+        kid ? qc.invalidateQueries({ queryKey: upcomingSessionKey(kid.id) }) : Promise.resolve(),
+        kid ? qc.invalidateQueries({ queryKey: ['assignments', kid.id] }) : Promise.resolve(),
         kid
           ? qc.invalidateQueries({ queryKey: personalBestsKeys.latestByKid(kid.id) })
           : Promise.resolve(),
         qc.invalidateQueries({ queryKey: ['products'] }),
         qc.invalidateQueries({ queryKey: ['leaderboard'] }),
+        qc.invalidateQueries({ queryKey: homeFeedKeys.announcements }),
+        kid ? qc.invalidateQueries({ queryKey: homeFeedKeys.upcomingCamps(kid.id) }) : Promise.resolve(),
       ]);
     } finally {
       setRefreshing(false);
     }
   }, [qc, user, kid]);
+
+  const handleCampEnrolled = useCallback(() => {
+    if (!kid) return;
+    void Promise.all([
+      qc.invalidateQueries({ queryKey: homeFeedKeys.upcomingCamps(kid.id) }),
+      qc.invalidateQueries({ queryKey: upcomingSessionKey(kid.id) }),
+      qc.invalidateQueries({ queryKey: ['bookings'] }),
+    ]);
+  }, [qc, kid]);
+
+  const handleUpcomingSessionPress = useCallback(() => {
+    if (upcoming) {
+      navigation.navigate('Me', {
+        screen: 'BookingDetail',
+        params: { bookingId: upcoming.id },
+      });
+    } else {
+      navigation.navigate('Book');
+    }
+  }, [navigation, upcoming]);
 
   const handleAddAthlete = () => {
     navigation.navigate('AddKid', { fromMe: false });
@@ -151,6 +185,18 @@ export default function HomeScreen() {
                 />
               </View>
             ) : null}
+
+            {/* Upcoming Sessions — front and center near the top of Home */}
+            <View style={styles.section}>
+              <UpcomingSessionCard
+                date={upcoming?.scheduledStart}
+                durationMinutes={upcoming?.durationMinutes}
+                coachName={upcoming?.coachName}
+                location={upcoming?.locationName}
+                onPress={handleUpcomingSessionPress}
+              />
+            </View>
+
             <View style={styles.section}>
               <HeroCard
                 pointsBalance={kid.points_balance}
@@ -159,13 +205,16 @@ export default function HomeScreen() {
                 onPress={() => navigation.navigate('Earn', { screen: 'EarnHome' })}
               />
             </View>
+
             <View style={styles.section}>
               <StatTilesRow
                 currentStreakDays={kid.current_streak_days}
                 rank={rank}
                 exitVeloMph={exitVeloMph}
+                onMetricPress={setActiveMetric}
               />
             </View>
+
             {unratedLessons.length > 0 ? (
               <View style={styles.section}>
                 <Pressable
@@ -185,14 +234,7 @@ export default function HomeScreen() {
                 </Pressable>
               </View>
             ) : null}
-            <View style={styles.section}>
-              <UpcomingSessionCard
-                date={upcoming?.scheduledStart}
-                durationMinutes={upcoming?.durationMinutes}
-                coachName={upcoming?.coachName}
-                location={upcoming?.locationName}
-              />
-            </View>
+
             {assignments && assignments.some((a) => a.status === 'pending') ? (
               <View style={styles.section}>
                 <HomeAssignmentsCard
@@ -206,22 +248,12 @@ export default function HomeScreen() {
                 />
               </View>
             ) : null}
+
             <View style={styles.section}>
-              <LatestPersonalBestCard
-                pr={latestPr ?? null}
-                onPress={
-                  latestPr?.swing_id
-                    ? () =>
-                        navigation.navigate('Work', {
-                          screen: 'SwingDetail',
-                          params: { swingId: latestPr.swing_id as string },
-                        })
-                    : () =>
-                        navigation.navigate('Work', {
-                          screen: 'WorkHome',
-                          params: { initialSubTab: 'assign' },
-                        })
-                }
+              <AnnouncementsAndCampsSection
+                announcements={announcements ?? []}
+                camps={upcomingCamps ?? []}
+                onSelectCamp={setSelectedCamp}
               />
             </View>
           </>
@@ -244,11 +276,29 @@ export default function HomeScreen() {
         onAddAthlete={handleAddAthlete}
         onClose={() => setSwitcherVisible(false)}
       />
+
+      {kid ? (
+        <>
+          <MetricExplanationSheet
+            metric={activeMetric}
+            currentStreakDays={kid.current_streak_days}
+            rank={rank}
+            exitVeloMph={exitVeloMph}
+            onClose={() => setActiveMetric(null)}
+          />
+          <CampCheckoutSheet
+            camp={selectedCamp}
+            kidId={kid.id}
+            kidFirstName={kid.first_name}
+            onClose={() => setSelectedCamp(null)}
+            onEnrolled={handleCampEnrolled}
+          />
+        </>
+      ) : null}
     </SafeAreaView>
   );
 }
 
-import { StyleSheet } from 'react-native';
 const ratingCardStyles = StyleSheet.create({
   card: {
     flexDirection: 'row',

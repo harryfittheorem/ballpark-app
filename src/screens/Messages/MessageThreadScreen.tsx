@@ -28,7 +28,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import type { ThreadMessage } from '@/api/parentMessages';
 import { useAuth } from '@/hooks/useAuth';
 import {
-  useMessageThread,
+  useFacilityMessageThread,
 } from '@/hooks/useParentMessages';
 import type { WorkStackScreenProps } from '@/navigation/types';
 import { colors, fontFamilies, fontSizes, radius, spacing, tracking } from '@/theme';
@@ -50,10 +50,8 @@ export default function MessageThreadScreen() {
   const { kidId, coachUserId } = route.params;
   const { user } = useAuth();
 
-  const { data: messages, isPending, isError, error, refetch } = useMessageThread(
-    kidId,
-    coachUserId,
-  );
+  const { data: messages, isPending, isError, error, refetch } =
+    useFacilityMessageThread(kidId);
 
   const data = useMemo(() => messages ?? [], [messages]);
 

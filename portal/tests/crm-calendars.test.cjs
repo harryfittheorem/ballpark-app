@@ -181,11 +181,90 @@ test('persisted lead calendar scheduling contract', async t => {
     const [_, appointment] = await Promise.all([editing, execute(payload('2030-07-01T18:00Z'), 'config-race')]);
     assert.equal(await localSQL(`SELECT before_minutes FROM crm_lead_appointments WHERE id='${appointment.id}';`), 30);
   });
+  await t.test('booking detail lookup returns calendar metadata, direct booking fallback, and enforces location boundaries', async () => {
+    const handlers = calendarHandlers(async () => staff);
+    const booked = await execute(payload('2030-08-01T18:00Z', 'Detail'), 'detail-token');
+    const bookingId = await localSQL(`SELECT to_json(booking_id) FROM crm_lead_appointments WHERE id='${booked.id}';`);
+
+    // Lead-calendar appointment detail lookup
+    const leadRes = await handlers.GET(new Request(`http://fixture/api/crm/calendars?location_id=${L}&booking_id=${bookingId}`));
+    assert.equal(leadRes.status, 200);
+    const leadJson = await leadRes.json();
+    assert.equal(leadJson.appointment.booking_id, bookingId);
+    assert.equal(leadJson.appointment.appointment_id, booked.id);
+    assert.equal(leadJson.appointment.calendar_name, cfg.name);
+    assert.equal(leadJson.appointment.calendar_kind, 'Assessment');
+    assert.equal(leadJson.appointment.duration_minutes, 60);
+    assert.equal(leadJson.appointment.cage, 'Evaluation cage');
+    assert.ok(leadJson.appointment.host_name);
+    assert.ok(leadJson.appointment.location_name);
+    assert.equal(leadJson.appointment.status, 'confirmed');
+
+    // Direct booking without a lead calendar falls back to service & booking metadata
+    const directId = randomUUID();
+    await sql(`INSERT INTO bookings(id,tenant_id,location_id,kid_id,coach_id,session_type_id,scheduled_start,scheduled_end,status,notes)
+      VALUES('${directId}','${T}','${L}','40000000-0000-0000-0000-000000000001','${H}',
+      '60000000-0000-0000-0000-000000000001','2030-08-02T18:00Z','2030-08-02T19:00Z','confirmed','Direct note'); SELECT true;`);
+    const directRes = await handlers.GET(new Request(`http://fixture/api/crm/calendars?location_id=${L}&booking_id=${directId}`));
+    assert.equal(directRes.status, 200);
+    const directJson = await directRes.json();
+    assert.equal(directJson.appointment.booking_id, directId);
+    assert.equal(directJson.appointment.appointment_id, null);
+    assert.equal(directJson.appointment.calendar_name, null);
+    assert.equal(directJson.appointment.calendar_kind, null);
+    assert.ok(directJson.appointment.service_name);
+    assert.ok(directJson.appointment.host_name);
+    assert.equal(directJson.appointment.duration_minutes, 60);
+    assert.equal(directJson.note, 'Direct note');
+
+    // Unauthorized location booking is never returned
+    const otherLoc = '20000000-0000-0000-0000-000000000002';
+    const otherHandlers = calendarHandlers(async () => ({ ...staff, locations: [{ id: otherLoc }] }));
+    const unauthBookingRes = await otherHandlers.GET(new Request(`http://fixture/api/crm/calendars?location_id=${otherLoc}&booking_id=${directId}`));
+    assert.equal(unauthBookingRes.status, 200);
+    assert.equal((await unauthBookingRes.json()).appointment, null);
+    const unauthStatusRes = await otherHandlers.POST(new Request(`http://fixture/api/crm/calendars?location_id=${otherLoc}`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ command: { kind: 'booking_outcome', booking_id: directId, status: 'cancelled' } }),
+    }));
+    assert.equal(unauthStatusRes.status, 409);
+
+    // Status updates by booking_id: future lead appointment rejects completed, allows cancelled
+    const post = (command) => handlers.POST(new Request(`http://fixture/api/crm/calendars?location_id=${L}`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ command }),
+    }));
+    const badFuture = await post({ kind: 'booking_outcome', booking_id: bookingId, status: 'completed' });
+    assert.equal(badFuture.status, 409);
+    const cancelLead = await post({ kind: 'booking_outcome', booking_id: bookingId, status: 'cancelled' });
+    assert.equal(cancelLead.status, 200);
+    const afterLeadCancel = await (await handlers.GET(new Request(`http://fixture/api/crm/calendars?location_id=${L}&booking_id=${bookingId}`))).json();
+    assert.equal(afterLeadCancel.appointment.status, 'cancelled');
+
+    // Status updates for direct booking: Showed (completed) and No-show
+    const directShowed = await post({ kind: 'booking_outcome', booking_id: directId, status: 'completed' });
+    assert.equal(directShowed.status, 200);
+    const afterDirect = await (await handlers.GET(new Request(`http://fixture/api/crm/calendars?location_id=${L}&booking_id=${directId}`))).json();
+    assert.equal(afterDirect.appointment.status, 'completed');
+
+    const directNoShowId = randomUUID();
+    await sql(`INSERT INTO bookings(id,tenant_id,location_id,kid_id,coach_id,session_type_id,scheduled_start,scheduled_end,status)
+      VALUES('${directNoShowId}','${T}','${L}','40000000-0000-0000-0000-000000000001','${H}',
+      '60000000-0000-0000-0000-000000000001','2030-08-04T18:00Z','2030-08-04T19:00Z','confirmed'); SELECT true;`);
+    const directNoShow = await post({ kind: 'booking_outcome', booking_id: directNoShowId, status: 'no_show' });
+    assert.equal(directNoShow.status, 200);
+    const afterNoShow = await (await handlers.GET(new Request(`http://fixture/api/crm/calendars?location_id=${L}&booking_id=${directNoShowId}`))).json();
+    assert.equal(afterNoShow.appointment.status, 'no_show');
+  });
 });
 test('staging calendar and legacy suite contrast overrides stay explicitly scoped', () => {
   const calendars = fs.readFileSync('portal/components/crm/crm-lead-calendars.css', 'utf8');
   const suite = fs.readFileSync('portal/components/crm/suite.css', 'utf8');
+  const reschedule = fs.readFileSync('portal/components/crm/CRMAppointmentReschedule.tsx', 'utf8');
   assert.match(calendars, /\.clubhouse-crm\.crm-integrated \.clc \.clc-field \{ background:var\(--ui-surface-1\);color:var\(--ui-text\)/);
   assert.match(suite, /\.clubhouse-crm\.crm-integrated \.clubhouse-suite \{/);
   assert.match(suite, /--suite-cream:var\(--ui-text\)/);
+  assert.doesNotMatch(reschedule, /className="crm-btn"/);
+  assert.match(reschedule, /ui-btn ui-btn--secondary/);
+  assert.match(reschedule, /ui-btn ui-btn--primary/);
+  assert.match(reschedule, /className="ui-input"/);
 });

@@ -15,15 +15,16 @@ import {
 
 import {
   TRAINING_CATEGORIES,
+  trainingCategoryLabel,
+  type ActiveTrainingVideoCategory,
   type TrainingVideo,
-  type TrainingVideoCategory,
 } from '@/api/trainingVideos';
 import { useSelectedKid } from '@/hooks/useSelectedKid';
 import { useTrainingProgress, useTrainingVideos } from '@/hooks/useTrainingVideos';
 import type { WorkStackScreenProps } from '@/navigation/types';
 import { colors, fontFamilies, fontSizes, radius, spacing, tracking } from '@/theme';
 
-type Filter = 'all' | TrainingVideoCategory;
+type Filter = 'all' | ActiveTrainingVideoCategory;
 type Nav = WorkStackScreenProps<'WorkHome'>['navigation'];
 
 const FILTERS: { value: Filter; label: string }[] = [
@@ -33,10 +34,6 @@ const FILTERS: { value: Filter; label: string }[] = [
 
 function muxThumb(playbackId: string, w = 480): string {
   return `https://image.mux.com/${playbackId}/thumbnail.jpg?width=${w}&fit_mode=smartcrop`;
-}
-
-function categoryLabel(cat: TrainingVideoCategory): string {
-  return TRAINING_CATEGORIES.find((c) => c.value === cat)?.label ?? cat;
 }
 
 function fmtDuration(sec: number | null): string {
@@ -60,10 +57,28 @@ export default function DrillsBody() {
     }, [refreshProgress]),
   );
 
+  const hittingVideos = useMemo<TrainingVideo[]>(
+    () => (videos ?? []).filter((v) => v.category === 'hitting'),
+    [videos],
+  );
+
+  const mlbVideos = useMemo<TrainingVideo[]>(
+    () => (videos ?? []).filter((v) => v.category === 'mlb_player'),
+    [videos],
+  );
+
   const featured = useMemo<TrainingVideo | null>(() => {
     if (!videos || videos.length === 0) return null;
+    if (filter === 'all') {
+      return (
+        hittingVideos.find((v) => v.featured) ??
+        videos.find((v) => v.featured) ??
+        hittingVideos[0] ??
+        videos[0]
+      );
+    }
     return videos.find((v) => v.featured) ?? videos[0];
-  }, [videos]);
+  }, [videos, hittingVideos, filter]);
 
   const continueWatching = useMemo<TrainingVideo[]>(() => {
     if (!videos) return [];
@@ -78,7 +93,10 @@ export default function DrillsBody() {
       .slice(0, 8);
   }, [videos, progress]);
 
-  const grid = videos ?? [];
+  const grid = useMemo<TrainingVideo[]>(() => {
+    if (filter === 'all') return hittingVideos;
+    return videos ?? [];
+  }, [filter, hittingVideos, videos]);
 
   const onPlay = useCallback(
     (v: TrainingVideo) => {
@@ -132,7 +150,7 @@ export default function DrillsBody() {
         </View>
       ) : null}
 
-      {featured ? (
+      {featured && filter !== 'mlb_player' ? (
         <View style={{ marginTop: spacing['3xl'] }}>
           <Text style={styles.sectionLabel}>NEW THIS WEEK</Text>
           <Pressable
@@ -156,7 +174,7 @@ export default function DrillsBody() {
                 {featured.title}
               </Text>
               <Text style={styles.heroSub}>
-                {fmtDuration(featured.durationSec)} · {categoryLabel(featured.category)} ·{' '}
+                {fmtDuration(featured.durationSec)} · {trainingCategoryLabel(featured.category)} ·{' '}
                 {featured.level}
               </Text>
             </View>
@@ -190,7 +208,7 @@ export default function DrillsBody() {
                       {v.title}
                     </Text>
                     <Text style={styles.cwMeta}>
-                      {fmtDuration(v.durationSec)} · {categoryLabel(v.category)} · {v.level}
+                      {fmtDuration(v.durationSec)} · {trainingCategoryLabel(v.category)} · {v.level}
                     </Text>
                     <View style={styles.cwBarTrack}>
                       <View
@@ -205,13 +223,76 @@ export default function DrillsBody() {
         </View>
       ) : null}
 
+      {/* Dedicated MLB Player Videos showcase on the All view */}
+      {filter === 'all' && !isPending ? (
+        <View style={{ marginTop: spacing['4xl'] }}>
+          <View style={styles.sectionHeaderRow}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.sectionLabel}>MLB PLAYER VIDEOS</Text>
+              <Text style={styles.sectionSub}>
+                Example swings and mechanics to study and emulate.
+              </Text>
+            </View>
+            {mlbVideos.length > 0 ? (
+              <Pressable onPress={() => setFilter('mlb_player')} hitSlop={8}>
+                <Text style={styles.seeAll}>SEE ALL</Text>
+              </Pressable>
+            ) : null}
+          </View>
+          {mlbVideos.length > 0 ? (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.mlbRow}
+            >
+              {mlbVideos.map((v) => (
+                <Pressable
+                  key={v.id}
+                  onPress={() => onPlay(v)}
+                  style={({ pressed }) => [styles.mlbCard, pressed && { opacity: 0.9 }]}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Play ${v.title}`}
+                >
+                  <View style={styles.mlbThumbWrap}>
+                    <Image
+                      source={{ uri: muxThumb(v.muxPlaybackId, 480) }}
+                      style={styles.mlbThumb}
+                      resizeMode="cover"
+                    />
+                    <View style={styles.mlbPlayPill}>
+                      <Play size={14} color={colors.dark} fill={colors.dark} />
+                    </View>
+                  </View>
+                  <Text style={styles.gridTitle} numberOfLines={2}>
+                    {v.title}
+                  </Text>
+                  <Text style={styles.gridMeta} numberOfLines={1}>
+                    {fmtDuration(v.durationSec)}
+                    {v.coachName ? ` · ${v.coachName}` : ' · MLB Example'}
+                  </Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+          ) : (
+            <View style={styles.mlbEmptyCard}>
+              <Text style={styles.mlbEmptyText}>
+                MLB swing examples will appear here as soon as your facility publishes them.
+              </Text>
+            </View>
+          )}
+        </View>
+      ) : null}
+
       {grid.length > 0 ? (
         <View style={{ marginTop: spacing['4xl'] }}>
           <Text style={styles.sectionLabel}>
-            {filter === 'all'
-              ? 'ALL TRAINING'
-              : `ALL IN ${categoryLabel(filter as TrainingVideoCategory).toUpperCase()}`}
+            {filter === 'mlb_player' ? 'MLB PLAYER VIDEOS' : 'HITTING DRILLS'}
           </Text>
+          {filter === 'mlb_player' ? (
+            <Text style={styles.sectionSub}>
+              Example swings and mechanics to study and emulate.
+            </Text>
+          ) : null}
           <FlatList
             data={grid}
             keyExtractor={(v) => v.id}
@@ -233,17 +314,22 @@ export default function DrillsBody() {
                   {item.title}
                 </Text>
                 <Text style={styles.gridMeta} numberOfLines={1}>
-                  {fmtDuration(item.durationSec)} · {categoryLabel(item.category)}
+                  {fmtDuration(item.durationSec)} ·{' '}
+                  {item.category === 'mlb_player' && item.coachName
+                    ? item.coachName
+                    : trainingCategoryLabel(item.category)}
                 </Text>
               </Pressable>
             )}
           />
         </View>
-      ) : !isPending ? (
+      ) : !isPending && (filter !== 'all' || mlbVideos.length === 0) ? (
         <View style={[styles.loadingBox, { marginTop: spacing['4xl'] }]}>
           <Text style={styles.empty}>No videos here yet.</Text>
           <Text style={styles.emptySub}>
-            Your facility hasn&rsquo;t published any training videos in this category yet.
+            {filter === 'mlb_player'
+              ? 'Your facility hasn\u2019t published any MLB Player Videos yet.'
+              : 'Your facility hasn\u2019t published any hitting videos yet.'}
           </Text>
         </View>
       ) : null}
@@ -270,10 +356,28 @@ const styles = StyleSheet.create({
     letterSpacing: tracking.wide,
   },
   chipLabelActive: { color: colors.dark },
+  sectionHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    justifyContent: 'space-between',
+    gap: spacing.lg,
+  },
   sectionLabel: {
     color: colors.gold,
     fontFamily: fontFamilies.oswaldBold,
     fontSize: fontSizes.lg,
+    letterSpacing: tracking.wider,
+  },
+  sectionSub: {
+    color: colors.textLight,
+    fontFamily: fontFamilies.interRegular,
+    fontSize: fontSizes.sm,
+    marginTop: 2,
+  },
+  seeAll: {
+    color: colors.gold,
+    fontFamily: fontFamilies.oswaldBold,
+    fontSize: fontSizes.sm,
     letterSpacing: tracking.wider,
   },
   hero: {
@@ -354,6 +458,50 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   cwBarFill: { height: '100%', backgroundColor: colors.gold },
+  mlbRow: {
+    gap: spacing.lg,
+    paddingTop: spacing.lg,
+    paddingRight: spacing['3xl'],
+  },
+  mlbCard: {
+    width: 220,
+    backgroundColor: colors.darker,
+    borderRadius: radius['2xl'],
+    borderWidth: 1,
+    borderColor: colors.borderGold,
+    overflow: 'hidden',
+  },
+  mlbThumbWrap: {
+    position: 'relative',
+    width: '100%',
+    aspectRatio: 16 / 10,
+    backgroundColor: colors.dark,
+  },
+  mlbThumb: { width: '100%', height: '100%' },
+  mlbPlayPill: {
+    position: 'absolute',
+    right: spacing.base,
+    bottom: spacing.base,
+    width: 32,
+    height: 32,
+    borderRadius: radius.full,
+    backgroundColor: colors.gold,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  mlbEmptyCard: {
+    marginTop: spacing.lg,
+    padding: spacing['2xl'],
+    borderRadius: radius['2xl'],
+    backgroundColor: colors.darker,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  mlbEmptyText: {
+    color: colors.textLight,
+    fontFamily: fontFamilies.interRegular,
+    fontSize: fontSizes.sm,
+  },
   gridCard: {
     flex: 1,
     backgroundColor: colors.darker,

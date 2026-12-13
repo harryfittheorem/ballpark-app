@@ -6,13 +6,20 @@ import {
   Calendar, MessageCircle, Edit2, Activity, Clock,
   CheckCircle, XCircle, CreditCard, Star, Zap, TrendingUp,
   AlertCircle, PauseCircle, PlayCircle, Package, Phone, Mail, X,
-  CheckSquare, Square, MessageSquare,
+  CheckSquare, Square, MessageSquare, Award, GitBranch,
 } from 'lucide-react';
 import { useState, useCallback, useRef, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import type { MemberDetail, BookingFormOptions } from '@/lib/supabase/ownerQueries';
 import type { DemoMemberDetail } from './demoMemberDetails';
 import { NewBookingForm } from '../../schedule/NewBookingForm';
+import {
+  calculatePauseSchedule,
+  extractIsoDate,
+  formatIsoDateLong,
+  parseDollarInputToCents,
+  toLocalIsoDate,
+} from '@/lib/owner/membershipLifecycle';
 
 type Props = {
   member: MemberDetail | DemoMemberDetail;
@@ -935,13 +942,30 @@ function ChangeBillingDateSection({ member }: { member: MemberDetail }) {
   );
 }
 
-function SubscriptionSection({ member }: { member: MemberDetail }) {
+function SubscriptionSection({
+  member,
+  onPriceChanged,
+}: {
+  member: MemberDetail;
+  onPriceChanged?: (newMrr: number) => void;
+}) {
+  const router = useRouter();
   const [cancelling, setCancelling] = useState(false);
+  const [cancelModalOpen, setCancelModalOpen] = useState(false);
+  const [cancelDate, setCancelDate] = useState('');
   const [cancelDone, setCancelDone] = useState<string | null>(null);
   const [cancelErr, setCancelErr] = useState<string | null>(null);
   const [activating, setActivating] = useState(false);
   const [activateDone, setActivateDone] = useState<{ subId: string; nextBilling: string | null } | null>(null);
   const [activateErr, setActivateErr] = useState<string | null>(null);
+
+  // ── Change billing price modal state ───────────────────────────────────────
+  const [priceModalOpen, setPriceModalOpen] = useState(false);
+  const [priceInput, setPriceInput] = useState('');
+  const [priceNote, setPriceNote] = useState('');
+  const [priceSaving, setPriceSaving] = useState(false);
+  const [priceErr, setPriceErr] = useState<string | null>(null);
+  const [priceSuccess, setPriceSuccess] = useState<string | null>(null);
 
   // ── Promo code state ───────────────────────────────────────────────────────
   const [promoInput, setPromoInput] = useState('');
@@ -952,6 +976,62 @@ function SubscriptionSection({ member }: { member: MemberDetail }) {
     code: string;
   } | null>(null);
   const [promoErr, setPromoErr] = useState<string | null>(null);
+
+  const todayIso = toLocalIsoDate();
+  const periodEndIso = extractIsoDate(member.nextBillingAt);
+  const hasFuturePeriodEnd = Boolean(periodEndIso && periodEndIso >= todayIso);
+
+  const openPriceModal = useCallback(() => {
+    setPriceInput(member.mrr > 0 ? member.mrr.toFixed(2) : '');
+    setPriceNote('');
+    setPriceErr(null);
+    setPriceModalOpen(true);
+  }, [member.mrr]);
+
+  const currentAmountCents = Math.round(member.mrr * 100);
+  const parsedNewPriceCents = parseDollarInputToCents(priceInput);
+  const isPriceChanged = parsedNewPriceCents !== null && parsedNewPriceCents !== currentAmountCents;
+
+  const handleConfirmPriceChange = useCallback(async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!parsedNewPriceCents || parsedNewPriceCents === currentAmountCents) return;
+
+    setPriceSaving(true);
+    setPriceErr(null);
+    try {
+      const res = await fetch(`/api/owner/memberships/${member.id}/price`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          amount_cents: parsedNewPriceCents,
+          note: priceNote.trim() || undefined,
+        }),
+      });
+      const data = await res.json() as {
+        ok?: boolean;
+        amount_cents?: number;
+        stripe_updated?: boolean;
+        error?: string;
+      };
+      if (!res.ok || !data.ok) {
+        setPriceErr(data.error ?? `Error ${res.status}`);
+      } else {
+        const updatedMrr = (data.amount_cents ?? parsedNewPriceCents) / 100;
+        onPriceChanged?.(updatedMrr);
+        setPriceSuccess(
+          data.stripe_updated
+            ? `Recurring price updated to $${updatedMrr.toFixed(2)}/mo for the next billing cycle.`
+            : `Stored recurring price updated to $${updatedMrr.toFixed(2)}/mo.`,
+        );
+        setPriceModalOpen(false);
+        router.refresh();
+      }
+    } catch (err) {
+      setPriceErr(err instanceof Error ? err.message : 'Unknown error');
+    } finally {
+      setPriceSaving(false);
+    }
+  }, [parsedNewPriceCents, currentAmountCents, member.id, priceNote, onPriceChanged, router]);
 
   const handleValidatePromo = useCallback(async () => {
     const code = promoInput.trim().toUpperCase();
@@ -997,32 +1077,55 @@ function SubscriptionSection({ member }: { member: MemberDetail }) {
     }
   }, [promoInput, member.program]);
 
-  const handleCancel = useCallback(async () => {
-    if (!confirm('Cancel this subscription at the end of the current billing period? The member will keep access until then.')) return;
+  const openCancelModal = useCallback(() => {
+    setCancelDate('');
+    setCancelErr(null);
+    setCancelModalOpen(true);
+  }, []);
+
+  const handleConfirmCancel = useCallback(async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!cancelDate) return;
 
     setCancelling(true);
     setCancelErr(null);
     try {
+      const isImmediate = cancelDate === todayIso;
       const res = await fetch('/api/stripe/subscription/cancel', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ membership_id: member.id }),
+        body: JSON.stringify({
+          membership_id: member.id,
+          cancel_date: cancelDate,
+          immediate: isImmediate,
+        }),
       });
-      const data = await res.json() as { ok?: boolean; cancel_at?: string; error?: string };
+      const data = await res.json() as {
+        ok?: boolean;
+        cancel_at?: string;
+        cancel_effective_at?: string;
+        cancelled_immediately?: boolean;
+        error?: string;
+      };
       if (!res.ok || !data.ok) {
         setCancelErr(data.error ?? `Error ${res.status}`);
       } else {
-        const label = data.cancel_at
-          ? `Cancels ${formatNextBilling(data.cancel_at)}`
-          : 'Cancelled';
+        const effective = data.cancel_effective_at ?? data.cancel_at;
+        const label = data.cancelled_immediately
+          ? 'Cancelled immediately'
+          : effective
+            ? `Cancels ${formatNextBilling(effective)}`
+            : `Cancels ${formatIsoDateLong(cancelDate)}`;
         setCancelDone(label);
+        setCancelModalOpen(false);
+        router.refresh();
       }
     } catch (err) {
       setCancelErr(err instanceof Error ? err.message : 'Unknown error');
     } finally {
       setCancelling(false);
     }
-  }, [member.id]);
+  }, [member.id, cancelDate, todayIso, router]);
 
   const handleActivate = useCallback(async () => {
     const promoLabel = promoValid
@@ -1088,6 +1191,197 @@ function SubscriptionSection({ member }: { member: MemberDetail }) {
   // Use in-session cancelDone if set, otherwise fall back to persisted DB value.
   const effectiveCancelDone = cancelDone ?? persistedCancelLabel;
 
+  const canChangePrice = member.planType === 'eft' && subscriptionStatus !== 'cancelled';
+
+  const changePriceModal = priceModalOpen ? (
+    <ModalShell title="Change Recurring Billing Price" onClose={() => { if (!priceSaving) setPriceModalOpen(false); }}>
+      <form onSubmit={handleConfirmPriceChange}>
+        <div style={{ marginBottom: 14 }}>
+          <div style={modalLabelStyle}>Current Monthly Price</div>
+          <div style={{ fontSize: 15, fontWeight: 700, color: brand.text }}>
+            ${member.mrr.toFixed(2)}/mo
+          </div>
+        </div>
+        <div style={{ marginBottom: 14 }}>
+          <label htmlFor="change-price-input" style={modalLabelStyle}>New Monthly Price (USD)</label>
+          <input
+            id="change-price-input"
+            type="number"
+            step="0.01"
+            min="0.01"
+            max="100000"
+            required
+            placeholder="e.g. 175.00"
+            value={priceInput}
+            onChange={e => { setPriceInput(e.target.value); setPriceErr(null); }}
+            style={modalInputStyle}
+          />
+        </div>
+        <div style={{ marginBottom: 14 }}>
+          <label htmlFor="change-price-note" style={modalLabelStyle}>Reason / Note (Optional)</label>
+          <input
+            id="change-price-note"
+            type="text"
+            maxLength={300}
+            placeholder="e.g. Sibling discount or rate adjustment"
+            value={priceNote}
+            onChange={e => setPriceNote(e.target.value)}
+            style={modalInputStyle}
+          />
+        </div>
+        {isPriceChanged && parsedNewPriceCents !== null && (
+          <div style={{
+            padding: '10px 12px',
+            borderRadius: 8,
+            background: brand.surfaceAlt,
+            border: `1px solid ${brand.border}`,
+            marginBottom: 14,
+            fontSize: 12,
+            color: brand.text,
+            lineHeight: 1.5,
+          }}>
+            <div style={{ fontWeight: 700, marginBottom: 2 }}>
+              ${member.mrr.toFixed(2)}/mo → ${(parsedNewPriceCents / 100).toFixed(2)}/mo
+            </div>
+            <div style={{ fontSize: 11, color: brand.textMuted }}>
+              {stripeSubscriptionId
+                ? 'Updates the active Stripe subscription for the next billing cycle with no proration, and records an audit entry.'
+                : 'Updates the stored membership price and records an audit entry (no Stripe subscription linked yet).'}
+            </div>
+          </div>
+        )}
+        {priceErr && (
+          <div style={{
+            padding: '8px 10px',
+            background: brand.dangerBg,
+            borderRadius: 6,
+            fontSize: 12,
+            color: brand.danger,
+            marginBottom: 12,
+          }}>
+            {priceErr}
+          </div>
+        )}
+        <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
+          <OButton type="button" variant="secondary" size="sm" onClick={() => setPriceModalOpen(false)} disabled={priceSaving}>
+            Cancel
+          </OButton>
+          <OButton type="submit" variant="gold" size="sm" disabled={priceSaving || !isPriceChanged}>
+            {priceSaving ? 'Updating…' : 'Confirm Price Change'}
+          </OButton>
+        </div>
+      </form>
+    </ModalShell>
+  ) : null;
+
+  const cancelModal = cancelModalOpen ? (
+    <ModalShell title="Cancel Membership" onClose={() => { if (!cancelling) setCancelModalOpen(false); }}>
+      <form onSubmit={handleConfirmCancel}>
+        <div style={{ fontSize: 12, color: brand.textMuted, marginBottom: 14, lineHeight: 1.5 }}>
+          Select the effective cancellation date for <strong style={{ color: brand.text }}>{member.name}</strong>.
+        </div>
+        <div style={{ marginBottom: 12 }}>
+          <label htmlFor="cancel-membership-date" style={modalLabelStyle}>Cancellation Date (Required)</label>
+          <input
+            id="cancel-membership-date"
+            type="date"
+            required
+            min={todayIso}
+            value={cancelDate}
+            onChange={e => { setCancelDate(e.target.value); setCancelErr(null); }}
+            style={modalInputStyle}
+          />
+        </div>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 14 }}>
+          {hasFuturePeriodEnd && periodEndIso && (
+            <button
+              type="button"
+              onClick={() => { setCancelDate(periodEndIso); setCancelErr(null); }}
+              style={{
+                padding: '5px 10px',
+                borderRadius: 6,
+                border: `1px solid ${cancelDate === periodEndIso ? brand.gold : brand.border}`,
+                background: cancelDate === periodEndIso ? withAlpha(brand.gold, '14%') : brand.surfaceAlt,
+                color: brand.text,
+                fontSize: 11,
+                fontWeight: 600,
+                cursor: 'pointer',
+              }}
+            >
+              End of billing period ({formatIsoDateLong(periodEndIso)})
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => { setCancelDate(todayIso); setCancelErr(null); }}
+            style={{
+              padding: '5px 10px',
+              borderRadius: 6,
+              border: `1px solid ${cancelDate === todayIso ? brand.danger : brand.border}`,
+              background: cancelDate === todayIso ? brand.dangerBg : brand.surfaceAlt,
+              color: cancelDate === todayIso ? brand.danger : brand.text,
+              fontSize: 11,
+              fontWeight: 600,
+              cursor: 'pointer',
+            }}
+          >
+            Today (immediate)
+          </button>
+        </div>
+        {cancelDate && (
+          <div style={{
+            padding: '10px 12px',
+            borderRadius: 8,
+            background: cancelDate === todayIso ? brand.dangerBg : brand.surfaceAlt,
+            border: `1px solid ${cancelDate === todayIso ? brand.danger : brand.border}`,
+            marginBottom: 14,
+            fontSize: 12,
+            color: cancelDate === todayIso ? brand.danger : brand.text,
+            lineHeight: 1.5,
+          }}>
+            {cancelDate === todayIso
+              ? 'Choosing today will cancel the Stripe subscription immediately and mark the membership as cancelled right away.'
+              : `The Stripe subscription will be scheduled to cancel on ${formatIsoDateLong(cancelDate)}. The member will keep access until then.`}
+          </div>
+        )}
+        {cancelErr && (
+          <div style={{
+            padding: '8px 10px',
+            background: brand.dangerBg,
+            borderRadius: 6,
+            fontSize: 12,
+            color: brand.danger,
+            marginBottom: 12,
+          }}>
+            {cancelErr}
+          </div>
+        )}
+        <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
+          <OButton type="button" variant="secondary" size="sm" onClick={() => setCancelModalOpen(false)} disabled={cancelling}>
+            Keep Membership
+          </OButton>
+          <button
+            type="submit"
+            disabled={cancelling || !cancelDate}
+            style={{
+              padding: '7px 14px',
+              borderRadius: 7,
+              border: `1px solid ${brand.danger}`,
+              background: brand.danger,
+              color: '#fff',
+              fontSize: 12,
+              fontWeight: 700,
+              cursor: cancelling || !cancelDate ? 'not-allowed' : 'pointer',
+              opacity: cancelling || !cancelDate ? 0.5 : 1,
+            }}
+          >
+            {cancelling ? 'Cancelling…' : cancelDate === todayIso ? 'Cancel Immediately' : 'Confirm Cancellation'}
+          </button>
+        </div>
+      </form>
+    </ModalShell>
+  ) : null;
+
   // ── No subscription yet — offer to activate ──────────────────────────────
   if (subscriptionStatus === 'none' && !activateDone) {
     const discountLabel = promoValid
@@ -1105,6 +1399,44 @@ function SubscriptionSection({ member }: { member: MemberDetail }) {
             and automatically start recurring billing on Stripe — provided the family has
             saved a payment card in Clubhouse by Infinite Hitting (Me → Payment Method).
           </div>
+
+          {canChangePrice && (
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+              <span style={{ fontSize: 11, color: brand.textMuted }}>
+                Monthly amount: <strong style={{ color: brand.text }}>${member.mrr.toFixed(2)}/mo</strong>
+              </span>
+              <button
+                type="button"
+                onClick={openPriceModal}
+                style={{
+                  padding: '4px 10px',
+                  borderRadius: 6,
+                  border: `1px solid ${brand.border}`,
+                  background: 'transparent',
+                  color: brand.text,
+                  fontSize: 11,
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                }}
+              >
+                Change Price
+              </button>
+            </div>
+          )}
+
+          {priceSuccess && (
+            <div style={{
+              padding: '8px 10px',
+              background: brand.successBg,
+              borderRadius: 6,
+              fontSize: 11,
+              color: brand.success,
+              fontWeight: 600,
+              marginBottom: 10,
+            }}>
+              {priceSuccess}
+            </div>
+          )}
 
           {/* ── Promo code input ───────────────────────────────────────── */}
           <div style={{ marginBottom: 12 }}>
@@ -1176,6 +1508,7 @@ function SubscriptionSection({ member }: { member: MemberDetail }) {
             {activating ? 'Activating…' : promoValid ? `Activate with ${promoValid.code}` : 'Activate & Start Billing'}
           </OButton>
         </OCard>
+        {changePriceModal}
       </div>
     );
   }
@@ -1214,12 +1547,25 @@ function SubscriptionSection({ member }: { member: MemberDetail }) {
   const canCancel = (subscriptionStatus === 'active' || subscriptionStatus === 'payment_overdue')
     && !effectiveCancelDone;
 
+  const parsedNextBilling = nextBillingAt
+    ? new Date(nextBillingAt.includes('T') ? nextBillingAt : nextBillingAt + 'T00:00:00Z')
+    : null;
+  const isFutureFirstCharge = !effectiveCancelDone
+    && member.planType === 'eft'
+    && parsedNextBilling != null
+    && !isNaN(parsedNextBilling.getTime())
+    && parsedNextBilling.getTime() > Date.now()
+    && member.recentPayments.filter(p => p.status === 'paid').length === 0;
+
   return (
     <div>
       <SectionHeader title="Subscription" />
       <OCard style={{ padding: 14 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
           <Chip color={statusColor as 'success' | 'warning' | 'danger' | 'default'}>{statusLabel}</Chip>
+          {isFutureFirstCharge && (
+            <Chip color="warning">First Charge Scheduled</Chip>
+          )}
           {subscriptionStatus === 'payment_overdue' && (
             <AlertCircle size={14} color={brand.danger} />
           )}
@@ -1228,18 +1574,49 @@ function SubscriptionSection({ member }: { member: MemberDetail }) {
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 12 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span style={{ fontSize: 11, color: brand.textMuted }}>Monthly amount</span>
-            <span style={{ fontSize: 11, fontWeight: 700, color: brand.text }}>
-              {member.mrr > 0 ? `$${member.mrr.toFixed(2)}/mo` : '—'}
-            </span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <span style={{ fontSize: 11, fontWeight: 700, color: brand.text }}>
+                {member.mrr > 0 ? `$${member.mrr.toFixed(2)}/mo` : '—'}
+              </span>
+              {canChangePrice && (
+                <button
+                  type="button"
+                  onClick={openPriceModal}
+                  style={{
+                    padding: '3px 8px',
+                    borderRadius: 5,
+                    border: `1px solid ${brand.border}`,
+                    background: 'transparent',
+                    color: brand.goldDeep,
+                    fontSize: 10,
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                  }}
+                >
+                  Change Price
+                </button>
+              )}
+            </div>
           </div>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontSize: 11, color: brand.textMuted }}>Next billing</span>
-            <span style={{ fontSize: 11, fontWeight: 700, color: brand.text }}>
+            <span style={{ fontSize: 11, color: brand.textMuted }}>
+              {isFutureFirstCharge ? 'First charge' : 'Next billing'}
+            </span>
+            <span style={{ fontSize: 11, fontWeight: 700, color: isFutureFirstCharge ? brand.gold : brand.text }}>
               {effectiveCancelDone ? '—' : formatNextBilling(nextBillingAt)}
             </span>
           </div>
-          {!effectiveCancelDone && nextBillingAt && member.billingAnchorDay
-            && new Date(nextBillingAt + 'T00:00:00').getUTCDate() !== member.billingAnchorDay && (
+          {isFutureFirstCharge && (
+            <div style={{
+              fontSize: 10, color: brand.goldDeep, background: 'rgba(241,229,173,0.08)',
+              border: `1px solid ${brand.goldDeep}`,
+              borderRadius: 6, padding: '6px 8px', lineHeight: 1.5,
+            }}>
+              Membership is active now — first full monthly invoice bills automatically on {formatNextBilling(nextBillingAt)}.
+            </div>
+          )}
+          {!effectiveCancelDone && !isFutureFirstCharge && parsedNextBilling && !isNaN(parsedNextBilling.getTime()) && member.billingAnchorDay
+            && parsedNextBilling.getUTCDate() !== member.billingAnchorDay && (
             <div style={{
               fontSize: 10, color: brand.textMuted, background: brand.surfaceAlt,
               borderRadius: 6, padding: '6px 8px', lineHeight: 1.5,
@@ -1314,9 +1691,24 @@ function SubscriptionSection({ member }: { member: MemberDetail }) {
           </div>
         )}
 
+        {priceSuccess && (
+          <div style={{
+            padding: '8px 10px',
+            background: brand.successBg,
+            borderRadius: 6,
+            fontSize: 11,
+            color: brand.success,
+            fontWeight: 600,
+            marginBottom: 8,
+          }}>
+            {priceSuccess}
+          </div>
+        )}
+
         {canCancel && (
           <button
-            onClick={handleCancel}
+            type="button"
+            onClick={openCancelModal}
             disabled={cancelling}
             style={{
               width: '100%',
@@ -1332,10 +1724,12 @@ function SubscriptionSection({ member }: { member: MemberDetail }) {
               letterSpacing: 0.5,
             }}
           >
-            {cancelling ? 'Cancelling…' : 'Cancel Subscription'}
+            {cancelling ? 'Cancelling…' : 'Cancel Membership'}
           </button>
         )}
       </OCard>
+      {changePriceModal}
+      {cancelModal}
     </div>
   );
 }
@@ -1398,185 +1792,38 @@ function ReviewReferralSection({ member }: { member: MemberDetail }) {
   );
 }
 
-type GameRow = {
-  id: string;
-  game_date: string;
-  opponent: string | null;
-  result: string | null;
-  at_bats: number | null;
-  hits: number | null;
-  home_runs: number | null;
-  rbi: number | null;
-  avg_exit_velo: number | null;
-  peak_exit_velo: number | null;
-  notes: string | null;
-  source: string;
-};
-
-type GameForm = {
-  gameDate: string; opponent: string; result: string;
-  atBats: string; hits: string; homeRuns: string; rbi: string;
-  avgExitVelo: string; peakExitVelo: string; notes: string;
-};
-
-const GAME_RESULT_COLOR: Record<string, 'success' | 'danger' | 'default'> = {
-  win: 'success', loss: 'danger', tie: 'default', scrimmage: 'default',
-};
-
-function GameStatsSection({ kidId }: { kidId: string }) {
-  const [games, setGames] = useState<GameRow[]>([]);
-  const [modalOpen, setModalOpen] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [form, setForm] = useState<GameForm>({
-    gameDate: new Date().toISOString().slice(0, 10), opponent: '', result: '',
-    atBats: '', hits: '', homeRuns: '', rbi: '', avgExitVelo: '', peakExitVelo: '', notes: '',
-  });
-
-  const loadGames = useCallback(() => {
-    if (!kidId) return;
-    fetch(`/api/owner/game-stats?kidId=${kidId}`)
-      .then(r => r.json())
-      .then(d => { if ((d as { games?: GameRow[] }).games) setGames((d as { games: GameRow[] }).games); })
-      .catch(() => {});
-  }, [kidId]);
-
-  useEffect(() => { loadGames(); }, [loadGames]);
-
-  async function save() {
-    setSaving(true);
-    try {
-      const res = await fetch('/api/owner/game-stats', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          kidId,
-          gameDate: form.gameDate,
-          opponent: form.opponent || undefined,
-          result: form.result || undefined,
-          atBats: form.atBats ? parseInt(form.atBats, 10) : undefined,
-          hits: form.hits ? parseInt(form.hits, 10) : undefined,
-          homeRuns: form.homeRuns ? parseInt(form.homeRuns, 10) : undefined,
-          rbi: form.rbi ? parseInt(form.rbi, 10) : undefined,
-          avgExitVelo: form.avgExitVelo ? parseFloat(form.avgExitVelo) : undefined,
-          peakExitVelo: form.peakExitVelo ? parseFloat(form.peakExitVelo) : undefined,
-          notes: form.notes || undefined,
-        }),
-      });
-      const data = await res.json() as { ok?: boolean };
-      if (data.ok) { setModalOpen(false); loadGames(); }
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <div style={{ marginTop: 20 }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
-        <SectionHeader title="Game Stats" subtitle={games.length > 0 ? `${games.length} logged` : undefined} />
-        <OButton variant="secondary" size="sm" onClick={() => setModalOpen(true)}>Log Game Stats</OButton>
-      </div>
-      {games.length === 0 ? (
-        <OCard style={{ padding: 24, textAlign: 'center' }}>
-          <div style={{ fontSize: 12, color: brand.textMuted }}>No game stats recorded yet.</div>
-        </OCard>
-      ) : (
-        <OTable
-          columns={[
-            { key: 'game_date', label: 'Date', render: (r: GameRow) => new Date(r.game_date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) },
-            { key: 'opponent', label: 'Opponent', render: (r: GameRow) => r.opponent ?? <span style={{ color: brand.textMuted }}>—</span> },
-            { key: 'result', label: 'Result', render: (r: GameRow) => r.result ? <Chip color={GAME_RESULT_COLOR[r.result] ?? 'default'} size="sm">{r.result.toUpperCase()}</Chip> : <span style={{ color: brand.textMuted }}>—</span> },
-            { key: 'at_bats', label: 'AB/H', render: (r: GameRow) => (r.at_bats != null || r.hits != null) ? `${r.at_bats ?? '—'}/${r.hits ?? '—'}` : '—' },
-            { key: 'home_runs', label: 'HR', render: (r: GameRow) => r.home_runs != null ? String(r.home_runs) : '—' },
-            { key: 'avg_exit_velo', label: 'Avg EV', render: (r: GameRow) => r.avg_exit_velo != null ? `${r.avg_exit_velo} mph` : '—' },
-          ]}
-          rows={games.slice(0, 10)}
-        />
-      )}
-
-      <OOverlay open={!!modalOpen} zIndex={600}
-          onClick={e => { if (e.target === e.currentTarget) setModalOpen(false); }}
-        >{modalOpen ? (<>
-          <div style={{ background: brand.surface, border: `1px solid ${brand.border}`, borderRadius: 14, padding: 24, width: '100%', maxWidth: 480 }}>
-            <div style={{ fontSize: 15, fontWeight: 800, fontFamily: fonts.display, marginBottom: 16, color: brand.text }}>Log Game Stats</div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 16 }}>
-              <div style={{ gridColumn: '1 / -1' }}>
-                <label style={{ display: 'block', fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, marginBottom: 4 }}>GAME DATE</label>
-                <input type="date" value={form.gameDate} onChange={e => setForm(p => ({ ...p, gameDate: e.target.value }))}
-                  style={{ width: '100%', padding: '8px 10px', background: brand.surfaceAlt, border: `1px solid ${brand.border}`, borderRadius: 8, color: brand.text, fontSize: 13 }} />
-              </div>
-              <div>
-                <label style={{ display: 'block', fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, marginBottom: 4 }}>OPPONENT</label>
-                <input type="text" placeholder="Team name" value={form.opponent} onChange={e => setForm(p => ({ ...p, opponent: e.target.value }))}
-                  style={{ width: '100%', padding: '8px 10px', background: brand.surfaceAlt, border: `1px solid ${brand.border}`, borderRadius: 8, color: brand.text, fontSize: 13 }} />
-              </div>
-              <div>
-                <label style={{ display: 'block', fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, marginBottom: 4 }}>RESULT</label>
-                <select value={form.result} onChange={e => setForm(p => ({ ...p, result: e.target.value }))}
-                  style={{ width: '100%', padding: '8px 10px', background: brand.surfaceAlt, border: `1px solid ${brand.border}`, borderRadius: 8, color: brand.text, fontSize: 13 }}>
-                  <option value="">—</option>
-                  <option value="win">Win</option>
-                  <option value="loss">Loss</option>
-                  <option value="tie">Tie</option>
-                  <option value="scrimmage">Scrimmage</option>
-                </select>
-              </div>
-              {(['atBats', 'hits', 'homeRuns', 'rbi'] as const).map(f => (
-                <div key={f}>
-                  <label style={{ display: 'block', fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, marginBottom: 4 }}>
-                    {f === 'atBats' ? 'AT BATS' : f === 'hits' ? 'HITS' : f === 'homeRuns' ? 'HOME RUNS' : 'RBI'}
-                  </label>
-                  <input type="number" min="0" placeholder="0" value={form[f]} onChange={e => setForm(p => ({ ...p, [f]: e.target.value }))}
-                    style={{ width: '100%', padding: '8px 10px', background: brand.surfaceAlt, border: `1px solid ${brand.border}`, borderRadius: 8, color: brand.text, fontSize: 13 }} />
-                </div>
-              ))}
-              <div>
-                <label style={{ display: 'block', fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, marginBottom: 4 }}>AVG EV (mph)</label>
-                <input type="number" step="0.1" placeholder="e.g. 78.5" value={form.avgExitVelo} onChange={e => setForm(p => ({ ...p, avgExitVelo: e.target.value }))}
-                  style={{ width: '100%', padding: '8px 10px', background: brand.surfaceAlt, border: `1px solid ${brand.border}`, borderRadius: 8, color: brand.text, fontSize: 13 }} />
-              </div>
-              <div>
-                <label style={{ display: 'block', fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, marginBottom: 4 }}>PEAK EV (mph)</label>
-                <input type="number" step="0.1" placeholder="e.g. 85.0" value={form.peakExitVelo} onChange={e => setForm(p => ({ ...p, peakExitVelo: e.target.value }))}
-                  style={{ width: '100%', padding: '8px 10px', background: brand.surfaceAlt, border: `1px solid ${brand.border}`, borderRadius: 8, color: brand.text, fontSize: 13 }} />
-              </div>
-              <div style={{ gridColumn: '1 / -1' }}>
-                <label style={{ display: 'block', fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, marginBottom: 4 }}>NOTES</label>
-                <textarea value={form.notes} onChange={e => setForm(p => ({ ...p, notes: e.target.value }))} rows={3} placeholder="Any observations..."
-                  style={{ width: '100%', padding: '8px 10px', background: brand.surfaceAlt, border: `1px solid ${brand.border}`, borderRadius: 8, color: brand.text, fontSize: 13, resize: 'vertical' }} />
-              </div>
-            </div>
-            <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
-              <OButton variant="ghost" size="sm" onClick={() => setModalOpen(false)}>Cancel</OButton>
-              <OButton variant="gold" size="sm" disabled={saving || !form.gameDate} onClick={() => void save()}>
-                {saving ? 'Saving…' : 'Save'}
-              </OButton>
-            </div>
-          </div>
-        </>) : null}</OOverlay>
-    </div>
-  );
-}
-
 function PauseMembershipButton({ membershipId, onPaused }: { membershipId: string; onPaused: () => void }) {
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveErr, setSaveErr] = useState<string | null>(null);
-  const [startDate, setStartDate] = useState(new Date().toISOString().slice(0, 10));
-  const [resumeDate, setResumeDate] = useState('');
+  const [startDate, setStartDate] = useState(() => toLocalIsoDate());
+  const [pauseMonthsInput, setPauseMonthsInput] = useState('1');
   const [reason, setReason] = useState('');
 
+  const parsedMonths = /^\d+$/.test(pauseMonthsInput.trim()) ? Number(pauseMonthsInput.trim()) : NaN;
+  const pauseCalc = calculatePauseSchedule(startDate, parsedMonths);
+
   async function submit() {
+    if (!pauseCalc) return;
     setSaving(true);
     setSaveErr(null);
     try {
       const res = await fetch('/api/owner/memberships/pause', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ membershipId, pauseStartDate: startDate, expectedResumeDate: resumeDate || undefined, reason: reason || undefined }),
+        body: JSON.stringify({
+          membershipId,
+          pauseStartDate: pauseCalc.pauseStartDate,
+          pauseMonths: pauseCalc.pauseMonths,
+          expectedResumeDate: pauseCalc.expectedResumeDate,
+          reason: reason || undefined,
+        }),
       });
       const data = await res.json() as { ok?: boolean; error?: string };
       if (data.ok) { setOpen(false); onPaused(); }
       else setSaveErr(data.error ?? 'Failed to pause membership');
+    } catch (err) {
+      setSaveErr(err instanceof Error ? err.message : 'Failed to pause membership');
     } finally {
       setSaving(false);
     }
@@ -1588,22 +1835,56 @@ function PauseMembershipButton({ membershipId, onPaused }: { membershipId: strin
       <OOverlay open={!!open} zIndex={600}
           onClick={e => { if (e.target === e.currentTarget) setOpen(false); }}
         >{open ? (<>
-          <div style={{ background: brand.surface, border: `1px solid ${brand.border}`, borderRadius: 14, padding: 24, width: '100%', maxWidth: 400 }}>
+          <div style={{ background: brand.surface, border: `1px solid ${brand.border}`, borderRadius: 14, padding: 24, width: '100%', maxWidth: 420 }}>
             <div style={{ fontSize: 15, fontWeight: 800, fontFamily: fonts.display, marginBottom: 16, color: brand.text }}>Pause Membership</div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginBottom: 20 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginBottom: 18 }}>
               <div>
-                <label style={{ display: 'block', fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, marginBottom: 4 }}>PAUSE START DATE</label>
-                <input type="date" value={startDate} onChange={e => setStartDate(e.target.value)}
+                <label htmlFor="pause-start-date" style={{ display: 'block', fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, marginBottom: 4 }}>PAUSE START DATE</label>
+                <input id="pause-start-date" type="date" value={startDate} onChange={e => setStartDate(e.target.value)}
                   style={{ width: '100%', padding: '8px 10px', background: brand.surfaceAlt, border: `1px solid ${brand.border}`, borderRadius: 8, color: brand.text, fontSize: 13 }} />
               </div>
               <div>
-                <label style={{ display: 'block', fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, marginBottom: 4 }}>EXPECTED RESUME DATE</label>
-                <input type="date" value={resumeDate} onChange={e => setResumeDate(e.target.value)}
-                  style={{ width: '100%', padding: '8px 10px', background: brand.surfaceAlt, border: `1px solid ${brand.border}`, borderRadius: 8, color: brand.text, fontSize: 13 }} />
+                <label htmlFor="pause-months" style={{ display: 'block', fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, marginBottom: 4 }}>NUMBER OF MONTHS TO PAUSE</label>
+                <input
+                  id="pause-months"
+                  type="number"
+                  min="1"
+                  max="12"
+                  step="1"
+                  value={pauseMonthsInput}
+                  onChange={e => setPauseMonthsInput(e.target.value)}
+                  style={{ width: '100%', padding: '8px 10px', background: brand.surfaceAlt, border: `1px solid ${brand.border}`, borderRadius: 8, color: brand.text, fontSize: 13 }}
+                />
               </div>
+              {pauseCalc ? (
+                <div style={{
+                  padding: '10px 12px',
+                  borderRadius: 8,
+                  background: brand.surfaceAlt,
+                  border: `1px solid ${brand.border}`,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 6,
+                }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12 }}>
+                    <span style={{ color: brand.textMuted }}>Pause duration</span>
+                    <strong style={{ color: brand.text }}>
+                      {pauseCalc.pauseMonths} {pauseCalc.pauseMonths === 1 ? 'month' : 'months'} ({pauseCalc.durationDays} days)
+                    </strong>
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12 }}>
+                    <span style={{ color: brand.textMuted }}>Resumption date</span>
+                    <strong style={{ color: brand.goldDeep }}>{formatIsoDateLong(pauseCalc.expectedResumeDate)}</strong>
+                  </div>
+                </div>
+              ) : (
+                <div style={{ fontSize: 11, color: brand.danger }}>
+                  Enter a valid start date and between 1 and 12 months.
+                </div>
+              )}
               <div>
-                <label style={{ display: 'block', fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, marginBottom: 4 }}>REASON</label>
-                <select value={reason} onChange={e => setReason(e.target.value)}
+                <label htmlFor="pause-reason" style={{ display: 'block', fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, marginBottom: 4 }}>REASON</label>
+                <select id="pause-reason" value={reason} onChange={e => setReason(e.target.value)}
                   style={{ width: '100%', padding: '8px 10px', background: brand.surfaceAlt, border: `1px solid ${brand.border}`, borderRadius: 8, color: brand.text, fontSize: 13 }}>
                   <option value="">—</option>
                   <option value="travel">Travel / Out of town</option>
@@ -1617,8 +1898,8 @@ function PauseMembershipButton({ membershipId, onPaused }: { membershipId: strin
             {saveErr && <div style={{ fontSize: 12, color: brand.danger, marginBottom: 8 }}>{saveErr}</div>}
             <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
               <OButton variant="ghost" size="sm" onClick={() => setOpen(false)}>Cancel</OButton>
-              <OButton variant="secondary" size="sm" disabled={saving || !startDate} onClick={() => void submit()}>
-                {saving ? '⏳ Saving…' : 'Pause Membership'}
+              <OButton variant="secondary" size="sm" disabled={saving || !pauseCalc} onClick={() => void submit()}>
+                {saving ? 'Saving…' : 'Pause Membership'}
               </OButton>
             </div>
           </div>
@@ -1807,9 +2088,12 @@ export function MemberDetailContent({ member: initialMember, waiverStatus, waive
   const [m, setM] = useState(initialMember);
   const [activeModal, setActiveModal] = useState<'message' | 'edit' | 'book' | null>(null);
   const [msgTab, setMsgTab] = useState<'Email' | 'SMS'>('Email');
+  const [timelineFilter, setTimelineFilter] = useState<'all' | 'booking' | 'payment' | 'membership' | 'crm'>('all');
+  const [timelineLimit, setTimelineLimit] = useState(10);
 
   useEffect(() => {
     setM(initialMember);
+    setTimelineLimit(10);
   }, [initialMember]);
 
   const demo = isDemo(m) ? m : null;
@@ -1943,52 +2227,194 @@ export function MemberDetailContent({ member: initialMember, waiverStatus, waive
           {/* Activity Timeline */}
           <div id="lesson-history" />
           <SectionHeader title="Activity Timeline" />
-          <OCard>
-            {m.timeline.length === 0 ? (
-              <div style={{ padding: 20, textAlign: 'center', color: brand.textMuted, fontSize: 12 }}>
-                No activity on record yet.
-              </div>
-            ) : (
-              m.timeline.map((evt, i) => {
-                const isLast = i === m.timeline.length - 1;
-                const isPmt = evt.kind === 'payment';
-                const isGood = evt.status === 'completed' || evt.status === 'paid';
-                const isBad = evt.status === 'cancelled' || evt.status === 'failed';
-                const Icon = isPmt
-                  ? (isGood ? CheckCircle : isBad ? XCircle : CreditCard)
-                  : (isGood ? CheckCircle : isBad ? XCircle : Clock);
-                const iconColor = isGood ? brand.success : isBad ? brand.danger : brand.textMuted;
+          {(() => {
+            const filterOptions: Array<{ key: 'all' | 'booking' | 'payment' | 'membership' | 'crm'; label: string }> = [
+              { key: 'all', label: 'All' },
+              { key: 'booking', label: 'Sessions' },
+              { key: 'payment', label: 'Payments' },
+              { key: 'membership', label: 'Membership' },
+              { key: 'crm', label: 'CRM' },
+            ];
+            const filteredTimeline = timelineFilter === 'all'
+              ? m.timeline
+              : m.timeline.filter(evt => evt.kind === timelineFilter);
+            const visibleTimeline = filteredTimeline.slice(0, timelineLimit);
+            const remainingCount = Math.max(0, filteredTimeline.length - visibleTimeline.length);
 
-                return (
-                  <div
-                    key={evt.id}
-                    style={{
-                      display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-                      padding: '12px 16px',
-                      borderBottom: !isLast ? `1px solid ${brand.border}` : undefined,
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                      <div style={{
-                        width: 30, height: 30, borderRadius: 15,
-                        background: isGood ? brand.successBg : isBad ? brand.dangerBg : brand.surfaceAlt,
-                        display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0,
-                      }}>
-                        <Icon size={14} color={iconColor} />
-                      </div>
-                      <div>
-                        <div style={{ fontWeight: 600, color: brand.text, fontSize: 13 }}>{evt.title}</div>
-                        <div style={{ fontSize: 11, color: brand.textMuted, marginTop: 1 }}>{evt.subtitle}</div>
-                      </div>
-                    </div>
-                    <div style={{ fontSize: 11, color: brand.textMuted, flexShrink: 0, marginLeft: 12 }}>
-                      {evt.dateLabel}
-                    </div>
+            const categoryMeta = (evt: (typeof m.timeline)[number]) => {
+              const cat = evt.category ?? evt.kind;
+              switch (cat) {
+                case 'payment':
+                  return { label: 'Payment', bg: brand.surfaceAlt, color: brand.textMuted };
+                case 'membership':
+                  return { label: 'Membership', bg: withAlpha(brand.gold, '14%'), color: brand.gold };
+                case 'communication':
+                  return { label: 'Message', bg: brand.surfaceAlt, color: brand.textMuted };
+                case 'call':
+                  return { label: 'Call', bg: brand.surfaceAlt, color: brand.textMuted };
+                case 'appointment':
+                  return { label: 'Appointment', bg: brand.surfaceAlt, color: brand.textMuted };
+                case 'stage':
+                  return { label: 'Pipeline', bg: brand.surfaceAlt, color: brand.textMuted };
+                case 'workflow':
+                  return { label: 'Workflow', bg: brand.surfaceAlt, color: brand.textMuted };
+                default:
+                  return { label: 'Session', bg: brand.surfaceAlt, color: brand.textMuted };
+              }
+            };
+
+            return (
+              <OCard>
+                <div
+                  role="tablist"
+                  aria-label="Filter member activity"
+                  style={{
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    gap: 6,
+                    padding: '10px 14px',
+                    borderBottom: `1px solid ${brand.border}`,
+                  }}
+                >
+                  {filterOptions.map(opt => {
+                    const count = opt.key === 'all'
+                      ? m.timeline.length
+                      : m.timeline.filter(e => e.kind === opt.key).length;
+                    const active = timelineFilter === opt.key;
+                    return (
+                      <button
+                        key={opt.key}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        onClick={() => {
+                          setTimelineFilter(opt.key);
+                          setTimelineLimit(10);
+                        }}
+                        style={{
+                          padding: '4px 10px',
+                          borderRadius: 999,
+                          border: `1px solid ${active ? brand.gold : brand.border}`,
+                          background: active ? withAlpha(brand.gold, '16%') : 'transparent',
+                          color: active ? brand.text : brand.textMuted,
+                          fontSize: 11,
+                          fontWeight: active ? 700 : 600,
+                          cursor: 'pointer',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 5,
+                        }}
+                      >
+                        <span>{opt.label}</span>
+                        <span style={{ opacity: 0.75, fontSize: 10 }}>{count}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {visibleTimeline.length === 0 ? (
+                  <div style={{ padding: 20, textAlign: 'center', color: brand.textMuted, fontSize: 12 }}>
+                    {timelineFilter === 'all'
+                      ? 'No activity on record yet.'
+                      : `No ${filterOptions.find(o => o.key === timelineFilter)?.label.toLowerCase() ?? 'matching'} activity on record.`}
                   </div>
-                );
-              })
-            )}
-          </OCard>
+                ) : (
+                  <>
+                    {visibleTimeline.map((evt, i) => {
+                      const isLast = i === visibleTimeline.length - 1 && remainingCount === 0;
+                      const cat = evt.category ?? evt.kind;
+                      const isGood = ['completed', 'paid', 'enrolled', 'resumed', 'active'].includes(evt.status);
+                      const isBad = ['cancelled', 'failed', 'no_show', 'missed'].includes(evt.status);
+                      const isWarn = ['paused', 'cancel_requested', 'refunded', 'held'].includes(evt.status);
+
+                      const Icon =
+                        cat === 'payment' ? (isGood ? CheckCircle : isBad ? XCircle : CreditCard)
+                        : cat === 'membership' ? (evt.status === 'paused' ? PauseCircle : evt.status === 'resumed' ? PlayCircle : isBad ? XCircle : Award)
+                        : cat === 'call' ? Phone
+                        : cat === 'communication' ? MessageSquare
+                        : cat === 'appointment' ? Calendar
+                        : cat === 'stage' ? TrendingUp
+                        : cat === 'workflow' ? GitBranch
+                        : (isGood ? CheckCircle : isBad ? XCircle : Clock);
+
+                      const iconColor = isGood ? brand.success : isBad ? brand.danger : isWarn ? brand.warning : brand.textMuted;
+                      const iconBg = isGood
+                        ? brand.successBg
+                        : isBad
+                          ? brand.dangerBg
+                          : isWarn
+                            ? withAlpha(brand.warning, '14%')
+                            : brand.surfaceAlt;
+                      const badge = categoryMeta(evt);
+
+                      return (
+                        <div
+                          key={evt.id}
+                          style={{
+                            display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+                            padding: '12px 16px',
+                            borderBottom: !isLast ? `1px solid ${brand.border}` : undefined,
+                          }}
+                        >
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
+                            <div style={{
+                              width: 30, height: 30, borderRadius: 15,
+                              background: iconBg,
+                              display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0,
+                            }}>
+                              <Icon size={14} color={iconColor} />
+                            </div>
+                            <div style={{ minWidth: 0 }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
+                                <span style={{ fontWeight: 600, color: brand.text, fontSize: 13 }}>{evt.title}</span>
+                                <span
+                                  style={{
+                                    fontSize: 10,
+                                    fontWeight: 600,
+                                    padding: '1px 7px',
+                                    borderRadius: 999,
+                                    background: badge.bg,
+                                    color: badge.color,
+                                    border: `1px solid ${brand.border}`,
+                                  }}
+                                >
+                                  {badge.label}
+                                </span>
+                              </div>
+                              <div style={{ fontSize: 11, color: brand.textMuted, marginTop: 2, overflowWrap: 'anywhere' }}>{evt.subtitle}</div>
+                            </div>
+                          </div>
+                          <div style={{ fontSize: 11, color: brand.textMuted, flexShrink: 0, marginLeft: 12 }}>
+                            {evt.dateLabel}
+                          </div>
+                        </div>
+                      );
+                    })}
+                    {remainingCount > 0 && (
+                      <div style={{ padding: '10px 16px', textAlign: 'center' }}>
+                        <button
+                          type="button"
+                          onClick={() => setTimelineLimit(limit => limit + 15)}
+                          style={{
+                            padding: '6px 14px',
+                            borderRadius: 7,
+                            border: `1px solid ${brand.border}`,
+                            background: brand.surfaceAlt,
+                            color: brand.text,
+                            fontSize: 12,
+                            fontWeight: 600,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          Show more ({remainingCount} remaining)
+                        </button>
+                      </div>
+                    )}
+                  </>
+                )}
+              </OCard>
+            );
+          })()}
 
           {/* Risk assessment */}
           {m.riskReason && (
@@ -2005,11 +2431,6 @@ export function MemberDetailContent({ member: initialMember, waiverStatus, waive
 
           {/* Re-Evaluations */}
           {!demo && <ReEvalSection member={m as MemberDetail} />}
-
-          {/* Game Stats (W21) */}
-          {!demo && (m as MemberDetail).kidId && (
-            <GameStatsSection kidId={(m as MemberDetail).kidId} />
-          )}
 
           {/* Status History */}
           {!demo && (m as MemberDetail).adminEvents.length > 0 && (
@@ -2279,16 +2700,28 @@ export function MemberDetailContent({ member: initialMember, waiverStatus, waive
                 </div>
               )}
               <div style={{ marginTop: 12, padding: 10, background: brand.surfaceAlt, borderRadius: 8 }}>
-                {[
-                  { label: 'Next charge', value: m.nextCharge },
-                  { label: 'Method', value: demo?.paymentMethod ?? '—' },
-                  { label: 'Auto-pay', value: m.planType === 'eft' ? 'ON' : '—' },
-                ].map((row, i) => (
+                {(() => {
+                  const detailNextBilling = !demo ? (m as MemberDetail).nextBillingAt : null;
+                  const isFutureEft = !demo
+                    && m.planType === 'eft'
+                    && Boolean(detailNextBilling)
+                    && new Date(detailNextBilling!).getTime() > Date.now()
+                    && m.recentPayments.filter(p => p.status === 'paid').length === 0;
+                  const cardLabel = demo?.paymentMethod
+                    ?? ((!demo && (m as MemberDetail).cardBrand && (m as MemberDetail).cardLast4)
+                      ? `${(m as MemberDetail).cardBrand!.toUpperCase()} ···· ${(m as MemberDetail).cardLast4}`
+                      : '—');
+                  return [
+                    { label: isFutureEft ? 'First charge' : 'Next charge', value: m.nextCharge, highlightGold: isFutureEft },
+                    { label: 'Method', value: cardLabel, highlightGold: false },
+                    { label: 'Auto-pay', value: m.planType === 'eft' ? 'ON' : '—', highlightGold: false },
+                  ];
+                })().map((row, i) => (
                   <div key={i} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: i < 2 ? 8 : 0 }}>
                     <div style={{ fontSize: 11, color: brand.textMuted }}>{row.label}</div>
                     <div style={{
                       fontSize: 11, fontWeight: 700,
-                      color: row.value === 'Overdue' ? brand.danger : row.value === 'ON' ? brand.success : brand.text,
+                      color: row.value === 'Overdue' ? brand.danger : row.value === 'ON' ? brand.success : row.highlightGold ? brand.gold : brand.text,
                     }}>
                       {row.value === 'ON' ? (
                         <span style={{ background: brand.successBg, color: brand.success, padding: '2px 8px', borderRadius: 4, fontSize: 10 }}>ON</span>
@@ -2355,7 +2788,10 @@ export function MemberDetailContent({ member: initialMember, waiverStatus, waive
 
           {/* Subscription (Phase 3) */}
           {!demo && (m as MemberDetail).subscriptionStatus !== 'paused' && (
-            <SubscriptionSection member={m as MemberDetail} />
+            <SubscriptionSection
+              member={m as MemberDetail}
+              onPriceChanged={newMrr => setM(prev => ({ ...prev, mrr: newMrr }))}
+            />
           )}
 
           {/* Scheduled balance payments (split OTC) */}
@@ -2373,11 +2809,109 @@ export function MemberDetailContent({ member: initialMember, waiverStatus, waive
   );
 }
 
-// ── Scheduled Charges Section (split OTC balance payments) ────────────────────
+// ── Scheduled Charges Section (deferred / split OTC balance payments) ─────────
 
 function ScheduledChargesSection({ charges }: { charges: import('@/lib/supabase/ownerQueries').ScheduledChargeRow[] }) {
-  const hasPending = charges.some(c => c.status === 'pending');
-  const hasFailed = charges.some(c => c.status === 'failed');
+  const router = useRouter();
+  const [items, setItems] = useState(charges);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [dateInput, setDateInput] = useState('');
+  const [savingId, setSavingId] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [noticeMsg, setNoticeMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    setItems(charges);
+  }, [charges]);
+
+  const minDate = (() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 1);
+    return d.toISOString().slice(0, 10);
+  })();
+  const maxDate = (() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 90);
+    return d.toISOString().slice(0, 10);
+  })();
+
+  const hasPending = items.some(c => c.status === 'pending');
+  const hasFailed = items.some(c => c.status === 'failed');
+
+  const handleStartReschedule = (charge: import('@/lib/supabase/ownerQueries').ScheduledChargeRow) => {
+    setEditingId(charge.id);
+    setDateInput(charge.charge_date >= minDate ? charge.charge_date : minDate);
+    setErrorMsg(null);
+    setNoticeMsg(null);
+  };
+
+  const handleSaveReschedule = async (chargeId: string) => {
+    if (!dateInput) {
+      setErrorMsg('Select a new charge date.');
+      return;
+    }
+    setSavingId(chargeId);
+    setErrorMsg(null);
+    setNoticeMsg(null);
+    try {
+      const res = await fetch(`/api/owner/scheduled-charges/${encodeURIComponent(chargeId)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'reschedule', charge_date: dateInput }),
+      });
+      const data = await res.json() as {
+        ok?: boolean;
+        charge?: import('@/lib/supabase/ownerQueries').ScheduledChargeRow;
+        error?: string;
+      };
+      if (!res.ok || !data.ok || !data.charge) {
+        setErrorMsg(data.error ?? `Error ${res.status}`);
+      } else {
+        setItems(prev => prev.map(c => (c.id === chargeId ? data.charge! : c)));
+        setEditingId(null);
+        setNoticeMsg(`Charge moved to ${formatDateShort(data.charge.charge_date)}. A confirmation email has been sent to the parent.`);
+        router.refresh();
+      }
+    } catch (e) {
+      setErrorMsg(e instanceof Error ? e.message : 'Could not reschedule charge');
+    } finally {
+      setSavingId(null);
+    }
+  };
+
+  const handleCancelCharge = async (charge: import('@/lib/supabase/ownerQueries').ScheduledChargeRow) => {
+    const amountLabel = `$${(charge.amount_cents / 100).toFixed(2)}`;
+    if (!confirm(`Cancel the pending ${amountLabel} scheduled charge due ${charge.charge_date}? The parent's card will not be charged for this item and a confirmation email will be sent.`)) {
+      return;
+    }
+    setSavingId(charge.id);
+    setErrorMsg(null);
+    setNoticeMsg(null);
+    try {
+      const res = await fetch(`/api/owner/scheduled-charges/${encodeURIComponent(charge.id)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'cancel' }),
+      });
+      const data = await res.json() as {
+        ok?: boolean;
+        charge?: import('@/lib/supabase/ownerQueries').ScheduledChargeRow;
+        error?: string;
+      };
+      if (!res.ok || !data.ok || !data.charge) {
+        setErrorMsg(data.error ?? `Error ${res.status}`);
+      } else {
+        setItems(prev => prev.map(c => (c.id === charge.id ? data.charge! : c)));
+        if (editingId === charge.id) setEditingId(null);
+        setNoticeMsg(`Pending ${amountLabel} scheduled charge cancelled. A confirmation email has been sent to the parent.`);
+        router.refresh();
+      }
+    } catch (e) {
+      setErrorMsg(e instanceof Error ? e.message : 'Could not cancel charge');
+    } finally {
+      setSavingId(null);
+    }
+  };
 
   return (
     <div style={{ marginTop: 2 }}>
@@ -2409,13 +2943,38 @@ function ScheduledChargesSection({ charges }: { charges: import('@/lib/supabase/
             </span>
           </div>
         )}
-        {charges.map((charge, i) => {
-          const isLast = i === charges.length - 1;
+        {noticeMsg && (
+          <div style={{
+            padding: '9px 14px',
+            background: brand.successBg,
+            borderBottom: `1px solid ${brand.border}`,
+            display: 'flex', alignItems: 'center', gap: 8,
+          }}>
+            <CheckCircle size={13} color={brand.success} />
+            <span style={{ fontSize: 11, color: brand.success, fontWeight: 600 }}>{noticeMsg}</span>
+          </div>
+        )}
+        {errorMsg && (
+          <div style={{
+            padding: '9px 14px',
+            background: brand.dangerBg,
+            borderBottom: `1px solid ${brand.border}`,
+            fontSize: 11, color: brand.danger,
+          }}>
+            {errorMsg}
+          </div>
+        )}
+        {items.map((charge, i) => {
+          const isLast = i === items.length - 1;
+          const isEditing = editingId === charge.id;
+          const isSaving = savingId === charge.id;
           const statusColor = charge.status === 'paid' ? brand.success
             : charge.status === 'failed' ? brand.danger
+            : charge.status === 'cancelled' ? brand.textMuted
             : brand.goldDeep;
           const statusBg = charge.status === 'paid' ? brand.successBg
             : charge.status === 'failed' ? brand.dangerBg
+            : charge.status === 'cancelled' ? brand.surfaceAlt
             : 'rgba(241,229,173,0.08)';
 
           return (
@@ -2424,29 +2983,108 @@ function ScheduledChargesSection({ charges }: { charges: import('@/lib/supabase/
               style={{
                 padding: '12px 16px',
                 borderBottom: !isLast ? `1px solid ${brand.border}` : undefined,
-                display: 'flex', justifyContent: 'space-between', alignItems: 'center',
               }}
             >
-              <div>
-                <div style={{ fontSize: 13, fontWeight: 700, color: brand.text }}>
-                  ${(charge.amount_cents / 100).toFixed(2)}
-                </div>
-                <div style={{ fontSize: 11, color: brand.textMuted, marginTop: 2 }}>
-                  Due {charge.charge_date}
-                </div>
-                {charge.failure_reason && (
-                  <div style={{ fontSize: 10, color: brand.danger, marginTop: 2 }}>
-                    {charge.failure_reason}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div>
+                  <div style={{ fontSize: 13, fontWeight: 700, color: charge.status === 'cancelled' ? brand.textMuted : brand.text, textDecoration: charge.status === 'cancelled' ? 'line-through' : 'none' }}>
+                    ${(charge.amount_cents / 100).toFixed(2)}
                   </div>
-                )}
+                  <div style={{ fontSize: 11, color: brand.textMuted, marginTop: 2 }}>
+                    {charge.status === 'cancelled' ? 'Was due' : 'Due'} {formatDateShort(charge.charge_date)}
+                  </div>
+                  {charge.failure_reason && (
+                    <div style={{ fontSize: 10, color: brand.danger, marginTop: 2 }}>
+                      {charge.failure_reason}
+                    </div>
+                  )}
+                </div>
+                <span style={{
+                  padding: '3px 9px', borderRadius: 12,
+                  fontSize: 10, fontWeight: 700, background: statusBg, color: statusColor,
+                  textTransform: 'uppercase', letterSpacing: 0.4,
+                }}>
+                  {charge.status}
+                </span>
               </div>
-              <span style={{
-                padding: '3px 9px', borderRadius: 12,
-                fontSize: 10, fontWeight: 700, background: statusBg, color: statusColor,
-                textTransform: 'uppercase', letterSpacing: 0.4,
-              }}>
-                {charge.status}
-              </span>
+
+              {charge.status === 'pending' && !isEditing && (
+                <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+                  <button
+                    type="button"
+                    onClick={() => handleStartReschedule(charge)}
+                    disabled={isSaving}
+                    style={{
+                      flex: 1, padding: '6px 0', borderRadius: 6,
+                      border: `1px solid ${brand.border}`, background: 'transparent',
+                      color: brand.text, fontSize: 11, fontWeight: 700,
+                      cursor: isSaving ? 'not-allowed' : 'pointer', letterSpacing: 0.3,
+                    }}
+                  >
+                    Reschedule Date
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { void handleCancelCharge(charge); }}
+                    disabled={isSaving}
+                    style={{
+                      padding: '6px 12px', borderRadius: 6,
+                      border: `1px solid ${brand.danger}`, background: 'transparent',
+                      color: brand.danger, fontSize: 11, fontWeight: 700,
+                      cursor: isSaving ? 'not-allowed' : 'pointer', letterSpacing: 0.3,
+                      opacity: isSaving ? 0.6 : 1,
+                    }}
+                  >
+                    {isSaving ? 'Cancelling…' : 'Cancel'}
+                  </button>
+                </div>
+              )}
+
+              {charge.status === 'pending' && isEditing && (
+                <div style={{ marginTop: 10, paddingTop: 10, borderTop: `1px solid ${brand.border}`, display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <div>
+                    <div style={{ fontSize: 10, color: brand.textMuted, fontWeight: 700, letterSpacing: 0.8, textTransform: 'uppercase', marginBottom: 4 }}>
+                      New charge date (1–90 days out)
+                    </div>
+                    <input
+                      type="date"
+                      min={minDate}
+                      max={maxDate}
+                      value={dateInput}
+                      onChange={e => { setDateInput(e.target.value); setErrorMsg(null); }}
+                      style={{
+                        width: '100%', padding: '7px 10px', borderRadius: 6,
+                        border: `1px solid ${brand.border}`, background: brand.surfaceAlt,
+                        color: brand.text, fontSize: 12, fontWeight: 600, outline: 'none',
+                        boxSizing: 'border-box',
+                      }}
+                    />
+                  </div>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <OButton
+                      variant="gold"
+                      size="sm"
+                      onClick={() => { void handleSaveReschedule(charge.id); }}
+                      disabled={isSaving}
+                      style={{ flex: 1 }}
+                    >
+                      {isSaving ? 'Saving…' : 'Confirm Date'}
+                    </OButton>
+                    <OButton
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => { setEditingId(null); setErrorMsg(null); }}
+                      disabled={isSaving}
+                      style={{ flex: 1 }}
+                    >
+                      Cancel
+                    </OButton>
+                  </div>
+                  <div style={{ fontSize: 10, color: brand.textMuted }}>
+                    A confirmation email will be sent to the parent.
+                  </div>
+                </div>
+              )}
             </div>
           );
         })}

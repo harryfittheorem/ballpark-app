@@ -20,6 +20,35 @@ test('actual migration: prospective capture, immutability, tenant RLS and verifi
     sql(fs.readFileSync(path.resolve(__dirname, '../../supabase/migrations/20261120160000_retention_evidence.sql'), 'utf8'));
     const result = sql(fs.readFileSync(path.join(__dirname, 'fixtures/retention-assertions.sql'), 'utf8'));
     assert.match(result, /retention SQL assertions passed/);
+
+    // Apply forward migration for sport_type capture and verify it captures new updates
+    // without mutating existing closed-period rows.
+    sql(`ALTER TABLE public.kids ADD COLUMN sport_type text, ADD COLUMN sport text;`);
+    sql(fs.readFileSync(path.resolve(__dirname, '../../supabase/migrations/20261221000000_retention_segment_sport_type.sql'), 'utf8'));
+    const sportResult = sql(`
+      DO $$ DECLARE before_count int; BEGIN
+        SELECT count(*) INTO before_count FROM retention_segment_history;
+        -- Prior rows remain untouched (null sport).
+        IF EXISTS(SELECT 1 FROM retention_segment_history WHERE state->>'sport' IS NOT NULL) THEN
+          RAISE EXCEPTION 'existing history mutated';
+        END IF;
+        -- Update sport_type -> captured in new segment snapshot.
+        UPDATE kids SET sport_type = 'Fastpitch Softball' WHERE id = '30000000-0000-0000-0000-000000000001';
+        IF (SELECT count(*) FROM retention_segment_history) <> before_count + 1 THEN
+          RAISE EXCEPTION 'sport_type update not captured';
+        END IF;
+        IF (SELECT state->>'sport' FROM retention_segment_history WHERE kid_id = '30000000-0000-0000-0000-000000000001' ORDER BY recorded_at DESC, id DESC LIMIT 1) <> 'Fastpitch Softball' THEN
+          RAISE EXCEPTION 'sport_type value mismatch';
+        END IF;
+        -- Fallback to legacy sport column when sport_type is empty/null.
+        UPDATE kids SET sport_type = NULL, sport = 'Baseball' WHERE id = '30000000-0000-0000-0000-000000000002';
+        IF (SELECT state->>'sport' FROM retention_segment_history WHERE kid_id = '30000000-0000-0000-0000-000000000002' ORDER BY recorded_at DESC, id DESC LIMIT 1) <> 'Baseball' THEN
+          RAISE EXCEPTION 'sport fallback mismatch';
+        END IF;
+      END $$;
+      SELECT 'sport_type forward migration assertions passed';
+    `);
+    assert.match(sportResult, /sport_type forward migration assertions passed/);
   } finally {
     if (started) execFileSync(path.join(bin, 'pg_ctl'), ['-D', pgdata, '-m', 'immediate', '-w', 'stop'], { stdio: 'pipe' });
     fs.rmSync(dir, { recursive: true, force: true });

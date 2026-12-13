@@ -12,7 +12,7 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { readAppRole, readTenantId } from "@/lib/auth";
 
-const CATEGORIES = ["hitting", "mental", "situational", "fielding"] as const;
+const CATEGORIES = ["hitting", "mlb_player"] as const;
 const LEVELS = ["beginner", "intermediate", "advanced"] as const;
 
 type Category = (typeof CATEGORIES)[number];
@@ -31,7 +31,14 @@ async function requireAdmin() {
     data: { session },
   } = await supabase.auth.getSession();
   if (!session) redirect("/login?reason=unauthenticated");
-  if (readAppRole(session) !== "admin") {
+  let role = readAppRole(session);
+  if (role === "parent" && typeof session.user.app_metadata?.app_role === "string") {
+    const meta = session.user.app_metadata.app_role;
+    if (meta === "admin" || meta === "owner" || meta === "super_admin") {
+      role = meta;
+    }
+  }
+  if (role !== "admin" && role !== "owner" && role !== "super_admin") {
     redirect("/logout?reason=forbidden");
   }
   const tenantId = readTenantId(session);

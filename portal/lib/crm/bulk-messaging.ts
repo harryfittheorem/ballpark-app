@@ -52,6 +52,8 @@ export type ClaimedBulkRecipient = {
   subject_template: string | null;
   body_template: string;
   batch_name: string;
+  target_workflow_id?: string | null;
+  allowed_days?: number[] | null;
 };
 
 export type EnsuredThreadResult = {
@@ -113,11 +115,19 @@ export type BulkDispatchDeps = {
     threadRevision: number,
     renderedBody: string,
   ) => Promise<{ status: string; provider_id?: string }>;
+  enrollWorkflow?: (args: {
+    locationId: string;
+    workflowId: string;
+    threadId: string;
+    eventKey: string;
+    preview: boolean;
+  }) => Promise<{ enrolled: boolean; skipped?: boolean; run_id?: string | null; reason?: string | null }>;
   finishRecipient?: (args: {
     recipientId: string;
-    status: "sent" | "skipped_dnd" | "skipped_missing_endpoint" | "failed" | "cancelled";
+    status: "sent" | "skipped" | "skipped_dnd" | "skipped_missing_endpoint" | "failed" | "cancelled";
     threadId?: string | null;
     attemptId?: string | null;
+    workflowRunId?: string | null;
     providerId?: string | null;
     reason?: string | null;
     renderedSubject?: string | null;
@@ -234,6 +244,17 @@ async function defaultLoadChannelStatus(
   preview: boolean,
 ): Promise<BulkChannelStatus> {
   const loc = assertUUID(locationId);
+  if (channel === "workflow_enroll") {
+    return {
+      mode: preview ? "simulated" : "workflow",
+      sender: "Workflow engine",
+      ready: true,
+      reason: null,
+      daily_cap: 10000,
+      used_today: 0,
+      remaining_today: 10000,
+    };
+  }
   if (preview) {
     return {
       mode: "simulated",
@@ -452,25 +473,50 @@ function resolveSelectedContacts(
   selectionMode: "ids" | "filters",
   contactIds: unknown,
   filters: unknown,
+  dnd?: BulkDndLookup,
 ): CRMContact[] {
   const cutoff = Date.parse(snapshot.generated_at || "") || Date.now();
+  const baseContacts = (snapshot.contacts || []).map(c => {
+    if (!dnd) return c;
+    const phone = normalizeBulkPhone(c.phone);
+    const email = normalizeBulkEmail(c.email);
+    const tids = [
+      ...(c.id.startsWith("thread:") ? [c.id.slice(7)] : []),
+      ...(c.opportunities || []).map(o => o.thread_id).filter(Boolean),
+    ];
+    const isDnd =
+      c.dnd === true ||
+      String(c.sms_permission || "").toLowerCase() === "stop" ||
+      tids.some(tid => dnd.threads.has(tid)) ||
+      (phone !== null && dnd.phones.has(phone)) ||
+      (email !== null && dnd.emails.has(email));
+    return { ...c, dnd: isDnd };
+  });
   if (selectionMode === "filters") {
     const merged: ContactFilters = {
       ...EMPTY_FILTERS,
       ...(filters && typeof filters === "object" ? (filters as Partial<ContactFilters>) : {}),
     };
-    return filterContacts(snapshot.contacts || [], merged, cutoff);
+    return filterContacts(baseContacts, merged, cutoff);
   }
   if (!Array.isArray(contactIds) || contactIds.length === 0) {
     throw new Error("Select at least one contact.");
   }
   const wanted = new Set(contactIds.map(id => String(id)));
-  return (snapshot.contacts || []).filter(c => wanted.has(c.id));
+  return baseContacts.filter(c => wanted.has(c.id));
 }
 
 function validateChannel(raw: unknown): BulkChannel {
-  if (raw === "sms" || raw === "email") return raw;
-  throw new Error("Choose SMS or Email.");
+  if (raw === "sms" || raw === "email" || raw === "workflow_enroll") return raw;
+  throw new Error("Choose SMS, Email, or Enroll in Workflow.");
+}
+
+function parseAllowedDays(raw: unknown): number[] | null {
+  if (!Array.isArray(raw) || raw.length === 0) return null;
+  const cleaned = Array.from(
+    new Set(raw.map(n => Number(n)).filter(n => Number.isInteger(n) && n >= 0 && n <= 6)),
+  ).sort((a, b) => a - b);
+  return cleaned.length > 0 ? cleaned : null;
 }
 
 function validateDeliveryConfig(body: Record<string, unknown>, now: Date): {
@@ -608,6 +654,7 @@ export function bulkMessagingHandlers(
           selectionMode,
           body.contact_ids,
           body.filters,
+          dnd,
         );
         const classified = classifyBulkRecipients(selectedContacts, channel, dnd);
         const eligibleIds = new Set(
@@ -687,9 +734,16 @@ export function bulkMessagingHandlers(
             { status: 400, headers: { "Cache-Control": "no-store" } },
           );
         }
-        const bodyTemplate = String(body.body_template || "").trim();
+        const targetWorkflowId =
+          channel === "workflow_enroll" ? assertUUID(String(body.target_workflow_id || "")) : null;
+        const allowedDays = parseAllowedDays(body.allowed_days);
+
+        const bodyTemplate =
+          channel === "workflow_enroll"
+            ? String(body.body_template || "").trim() || `Workflow enrollment (${name})`
+            : String(body.body_template || "").trim();
         const maxLen = channel === "sms" ? BULK_SMS_MAX_LENGTH : BULK_EMAIL_MAX_LENGTH;
-        if (!bodyTemplate || bodyTemplate.length > maxLen) {
+        if (channel !== "workflow_enroll" && (!bodyTemplate || bodyTemplate.length > maxLen)) {
           return Response.json(
             {
               error:
@@ -742,6 +796,7 @@ export function bulkMessagingHandlers(
           selectionMode,
           body.contact_ids,
           body.filters,
+          dnd,
         );
         const classified = classifyBulkRecipients(selectedContacts, channel, dnd);
         if (classified.counts.eligible === 0) {
@@ -762,6 +817,8 @@ export function bulkMessagingHandlers(
             scheduledAt: delivery.scheduled_at,
             dripBatchSize: delivery.drip_batch_size || undefined,
             dripIntervalMinutes: delivery.drip_interval_minutes || undefined,
+            allowedDays,
+            timeZone: locationMeta.timezone,
           },
         );
 
@@ -797,6 +854,8 @@ export function bulkMessagingHandlers(
           scheduled_at: delivery.scheduled_at ? delivery.scheduled_at.toISOString() : null,
           drip_batch_size: delivery.drip_batch_size,
           drip_interval_minutes: delivery.drip_interval_minutes,
+          target_workflow_id: targetWorkflowId,
+          allowed_days: allowedDays,
           selection_mode: selectionMode,
           selection_summary: selectionSummary,
           recipients: recipientPayload,
@@ -901,11 +960,54 @@ async function defaultEnsureThread(
   return data as EnsuredThreadResult;
 }
 
+async function defaultEnrollWorkflow(args: {
+  locationId: string;
+  workflowId: string;
+  threadId: string;
+  eventKey: string;
+  preview: boolean;
+}): Promise<{ enrolled: boolean; skipped?: boolean; run_id?: string | null; reason?: string | null }> {
+  if (args.preview) {
+    try {
+      const data = await localSQL(
+        `SELECT crm_bulk_enroll_workflow('${assertUUID(args.locationId)}'::uuid,'${assertUUID(args.workflowId)}'::uuid,'${assertUUID(args.threadId)}'::uuid,${literal(args.eventKey)}#>>'{}');`,
+      );
+      return (data || { enrolled: false, skipped: true, reason: "Enrollment returned empty" }) as {
+        enrolled: boolean;
+        skipped?: boolean;
+        run_id?: string | null;
+        reason?: string | null;
+      };
+    } catch (err) {
+      return {
+        enrolled: false,
+        skipped: true,
+        reason: err instanceof Error ? err.message : "Could not enroll contact in workflow",
+      };
+    }
+  }
+  const db = await serviceClient();
+  const { data, error } = await db.rpc("crm_bulk_enroll_workflow", {
+    p_location: args.locationId,
+    p_workflow_id: args.workflowId,
+    p_thread_id: args.threadId,
+    p_event_key: args.eventKey,
+  });
+  if (error) throw new Error(error.message);
+  return (data || { enrolled: false, skipped: true, reason: "Enrollment returned empty" }) as {
+    enrolled: boolean;
+    skipped?: boolean;
+    run_id?: string | null;
+    reason?: string | null;
+  };
+}
+
 async function defaultFinishRecipient(args: {
   recipientId: string;
-  status: "sent" | "skipped_dnd" | "skipped_missing_endpoint" | "failed" | "cancelled";
+  status: "sent" | "skipped" | "skipped_dnd" | "skipped_missing_endpoint" | "failed" | "cancelled";
   threadId?: string | null;
   attemptId?: string | null;
+  workflowRunId?: string | null;
   providerId?: string | null;
   reason?: string | null;
   renderedSubject?: string | null;
@@ -924,7 +1026,8 @@ async function defaultFinishRecipient(args: {
         ${args.reason ? `${literal(args.reason)}#>>'{}'` : "NULL"},
         ${args.renderedSubject ? `${literal(args.renderedSubject)}#>>'{}'` : "NULL"},
         ${args.renderedBody ? `${literal(args.renderedBody)}#>>'{}'` : "NULL"},
-        ${args.pauseBatchReason ? `${literal(args.pauseBatchReason)}#>>'{}'` : "NULL"}
+        ${args.pauseBatchReason ? `${literal(args.pauseBatchReason)}#>>'{}'` : "NULL"},
+        ${args.workflowRunId ? `'${assertUUID(args.workflowRunId)}'::uuid` : "NULL"}
       );`,
     );
   }
@@ -939,6 +1042,7 @@ async function defaultFinishRecipient(args: {
     p_rendered_subject: args.renderedSubject || null,
     p_rendered_body: args.renderedBody || null,
     p_pause_batch_reason: args.pauseBatchReason || null,
+    ...(args.workflowRunId ? { p_workflow_run_id: args.workflowRunId } : {}),
   });
   if (error) throw new Error(error.message);
   return data;
@@ -995,6 +1099,7 @@ export type DispatchBulkOptions = {
 export type DispatchBulkSummary = {
   claimed: number;
   sent: number;
+  skipped: number;
   skipped_dnd: number;
   skipped_missing_endpoint: number;
   failed: number;
@@ -1016,6 +1121,7 @@ export async function dispatchDueBulkRecipients(
   const loadMeta = deps.loadLocationMeta || ((loc, prev) => defaultLoadLocationMeta(loc, prev));
   const loadCustom = deps.loadCustomData || defaultLoadCustomDataService;
   const ensureThread = deps.ensureThread || defaultEnsureThread;
+  const enrollWorkflow = deps.enrollWorkflow || defaultEnrollWorkflow;
   const sendLive = deps.sendLive || explicitMessage;
   const sendPreview = deps.sendPreview || defaultSendPreview;
   const finishRecipient = deps.finishRecipient || defaultFinishRecipient;
@@ -1025,6 +1131,7 @@ export async function dispatchDueBulkRecipients(
   const summary: DispatchBulkSummary = {
     claimed: claimed.length,
     sent: 0,
+    skipped: 0,
     skipped_dnd: 0,
     skipped_missing_endpoint: 0,
     failed: 0,
@@ -1078,6 +1185,51 @@ export async function dispatchDueBulkRecipients(
           reason: "Contact is on DND (replied STOP)",
           preview,
         });
+        continue;
+      }
+
+      // 2b. Workflow enrollment channel: enroll into target Published workflow via crm_suite_enroll.
+      if (item.channel === "workflow_enroll") {
+        if (!ensured.thread_id || !item.target_workflow_id) {
+          summary.skipped_missing_endpoint += 1;
+          await finishRecipient({
+            recipientId: item.recipient_id,
+            status: "skipped_missing_endpoint",
+            threadId: ensured.thread_id,
+            reason: !item.target_workflow_id
+              ? "Target workflow is missing on this batch"
+              : "Missing conversation thread for workflow enrollment",
+            preview,
+          });
+          continue;
+        }
+        const enrollRes = await enrollWorkflow({
+          locationId: item.location_id,
+          workflowId: item.target_workflow_id,
+          threadId: ensured.thread_id,
+          eventKey: `bulk:${item.batch_id}:${item.recipient_id}`,
+          preview,
+        });
+        if (enrollRes.enrolled) {
+          summary.sent += 1;
+          await finishRecipient({
+            recipientId: item.recipient_id,
+            status: "sent",
+            threadId: ensured.thread_id,
+            workflowRunId: enrollRes.run_id || null,
+            reason: "Enrolled in workflow",
+            preview,
+          });
+        } else {
+          summary.skipped += 1;
+          await finishRecipient({
+            recipientId: item.recipient_id,
+            status: "skipped",
+            threadId: ensured.thread_id,
+            reason: enrollRes.reason || "Skipped by workflow re-entry or filter rules",
+            preview,
+          });
+        }
         continue;
       }
 
@@ -1164,6 +1316,7 @@ export async function dispatchDueBulkRecipients(
             confirm_send: true,
             key: item.attempt_key,
             thread_id: ensured.thread_id,
+            bulk_batch_id: item.batch_id,
             thread_revision: ensured.thread_revision ?? 1,
             text: bodyResult.text,
             ...(item.channel === "email" ? { subject: subjectResult.text } : {}),

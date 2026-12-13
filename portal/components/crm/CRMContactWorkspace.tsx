@@ -5,17 +5,34 @@ import { ArrowUpRight, Clock3, MessageCircle, RefreshCw, Save } from "lucide-rea
 import type { CRMContact } from "@/lib/crm/contacts-model";
 import { readJsonResponse } from "@/lib/crm/safe-json";
 import "./contact-workspace.css";
+import ContactWorkflowsPanel from "./ContactWorkflowsPanel";
+import { ContactAppointmentsPanel } from "./ContactAppointmentsPanel";
 import CRMCustomFields from "./CRMCustomFields";
 
 type Thread = { id: string; parent: string; athlete: string; stage: string; phone: string; preview?: string; created_at?: string | null };
 type ActivityItem = { id: string; type: string; at: string; actor: string | null; actor_label?: string | null; source: string; outcome: string; summary: string };
 type Workspace = { contact: CRMContact; threads: Thread[]; activity: { items: ActivityItem[]; next_cursor: string | null }; version: 1; recipient_review_required?: boolean; can_review_recipient?: boolean; destination_sync_required?: boolean };
-type Payload = { workspace?: Workspace; thread_id?: string; error?: string };
+type Payload = { workspace?: Workspace; thread_id?: string; error?: string; code?: string };
 type Draft = { name: string; email: string; phone: string; timezone: string; note: string; source: string; owner: string };
+
+function isVersionConflictError(payload?: Payload): boolean {
+  return payload?.code === "version_conflict" || /contact changed/i.test(payload?.error || "");
+}
+
+function formatWorkspaceError(raw?: string, code?: string): string {
+  const msg = (raw || "").trim();
+  if (code === "duplicate_recipient" || /shared or duplicate recipient/i.test(msg)) {
+    return "Duplicate phone number or email: another contact in this location already uses this phone number or email. Each contact must have a unique phone number.";
+  }
+  if (code === "validation_error" || /valid name, crm email, e\.164 phone/i.test(msg)) {
+    return "Please check the required fields: Name, valid email, phone number in +1XXXXXXXXXX format, and a valid timezone (e.g. America/Chicago).";
+  }
+  return msg || "Contact changes were not saved.";
+}
 type Props = {
   locationId: string; actorId?: string; preview: boolean; contactId?: string; threadId?: string; locationTimezone?: string;
   refreshToken?: string;
-  sections?: "all" | "profile" | "activity"; hideHeader?: boolean; compact?: boolean;
+  sections?: "all" | "profile" | "activity"; hideHeader?: boolean; compact?: boolean; showWorkflows?: boolean;
   onOpenThread?: (id: string) => void; onOpenContact?: (id: string) => void; onClose?: () => void; onProfileSaved?: (contact: CRMContact) => void;
 };
 const asDraft = (c: CRMContact, fallbackTimezone = "America/Chicago"): Draft => ({
@@ -27,6 +44,20 @@ const fmt = (value: string) => {
   return Number.isNaN(date.getTime()) ? "Date unavailable" : new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(date);
 };
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const ACTIVITY_TYPE_OPTIONS: { value: string; label: string }[] = [
+  { value: "communication", label: "Messages" },
+  { value: "call", label: "Calls" },
+  { value: "booking", label: "Appointments" },
+  { value: "opportunity", label: "Pipeline & stages" },
+  { value: "workflow", label: "Workflows" },
+  { value: "membership", label: "Membership" },
+  { value: "payment", label: "Payments" },
+  { value: "note", label: "Notes" },
+  { value: "tag", label: "Tags" },
+  { value: "task", label: "Tasks" },
+  { value: "profile", label: "Profile" },
+  { value: "conversation", label: "Conversation" },
+];
 const ACTIVITY_LABELS: Record<string, string> = {
   contact_create: "Contact created",
   profile_save: "Profile updated",
@@ -44,7 +75,7 @@ const formatActor = (item: ActivityItem) => {
   return UUID_RE.test(item.actor) ? "Staff" : item.actor;
 };
 
-export default function CRMContactWorkspace({ locationId, actorId = "staff", preview, contactId, threadId, locationTimezone, refreshToken, sections = "all", hideHeader = false, compact = false, onOpenThread, onOpenContact, onClose, onProfileSaved }: Props) {
+export default function CRMContactWorkspace({ locationId, actorId = "staff", preview, contactId, threadId, locationTimezone, refreshToken, sections = "all", hideHeader = false, compact = false, showWorkflows = true, onOpenThread, onOpenContact, onClose, onProfileSaved }: Props) {
   const defaultTimezone = locationTimezone || "America/Chicago";
   const locator = contactId ? `contact_id=${encodeURIComponent(contactId)}` : threadId ? `thread_id=${encodeURIComponent(threadId)}` : "";
   const draftStorageKey = `crm-contact-draft:${actorId}:${locationId}:${preview ? "preview" : "live"}:${contactId || threadId || "missing"}`;
@@ -59,6 +90,7 @@ export default function CRMContactWorkspace({ locationId, actorId = "staff", pre
   const currentProfile = useRef({ draft, workspace });
   currentProfile.current = { draft, workspace };
   const [error, setError] = useState("");
+  const [saveError, setSaveError] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [acknowledge, setAcknowledge] = useState(false);
@@ -119,7 +151,7 @@ export default function CRMContactWorkspace({ locationId, actorId = "staff", pre
     } finally { if (id === request.current) setLoading(false); }
   }, [locator, queryUrl, draftStorageKey, actorId, locationId, preview, scope, defaultTimezone]);
   useEffect(() => {
-    setWorkspace(null); setDraft(null); setLatest(null); setConflict(false); setError("");
+    setWorkspace(null); setDraft(null); setLatest(null); setConflict(false); setError(""); setSaveError("");
     setFilter({ type: "", date_from: "", date_to: "", actor: "" }); setMoreItems([]);
     setReviewReason(""); setReviewConfirmed(false);
     editVersion.current = null;
@@ -152,7 +184,7 @@ export default function CRMContactWorkspace({ locationId, actorId = "staff", pre
   const profileChanged = !!workspace && !!draft && (workspace.destination_sync_required || !workspace.contact.timezone?.trim() || JSON.stringify(draft) !== JSON.stringify(asDraft(workspace.contact, defaultTimezone)));
   async function save() {
     if (!workspace || !draft || saving || conflict) return;
-    setSaving(true); setError("");
+    setSaving(true); setError(""); setSaveError("");
     const targetScope = scope;
     const baseSnapshot = JSON.stringify(asDraft(workspace.contact, defaultTimezone));
     const postSave = (version: number | null) => fetch(url, {
@@ -163,7 +195,7 @@ export default function CRMContactWorkspace({ locationId, actorId = "staff", pre
       let response = await postSave(editVersion.current);
       let payload = await response.json() as Payload;
       if (currentScope.current !== targetScope) return;
-      if (response.status === 409) {
+      if (response.status === 409 && isVersionConflictError(payload)) {
         const fresh = await load(true);
         if (currentScope.current !== targetScope) return;
         if (fresh && JSON.stringify(asDraft(fresh.contact, defaultTimezone)) === baseSnapshot && fresh.contact.version !== editVersion.current) {
@@ -173,24 +205,33 @@ export default function CRMContactWorkspace({ locationId, actorId = "staff", pre
           if (currentScope.current !== targetScope) return;
         }
       }
-      if (response.status === 409) {
+      if (response.status === 409 && isVersionConflictError(payload)) {
         setConflict(true);
         setError(payload.error || "This contact changed elsewhere. Your draft is still here; load the latest version, then reapply your draft.");
         return;
       }
-      if (!response.ok || !payload.workspace) throw new Error(payload.error || `Contact changes were not saved (${response.status}).`);
+      if (!response.ok || !payload.workspace) {
+        const friendly = formatWorkspaceError(payload.error, payload.code);
+        setSaveError(friendly);
+        setError(friendly);
+        return;
+      }
       editVersion.current = payload.workspace.contact.version;
       setWorkspace(payload.workspace); setDraft(asDraft(payload.workspace.contact, defaultTimezone)); setAcknowledge(false); setConflict(false);
       onProfileSaved?.(payload.workspace.contact);
       try { sessionStorage.removeItem(`crm-contact-draft:${actorId}:${locationId}:${preview ? "preview" : "live"}:${workspace.contact.id}`); } catch { /* Saved profile remains confirmed by the server response. */ }
-      setError("");
-    } catch (e) { setError(e instanceof Error ? e.message : "Contact changes were not saved."); }
+      setError(""); setSaveError("");
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "Contact changes were not saved.";
+      setSaveError(msg);
+      setError(msg);
+    }
     finally { setSaving(false); }
   }
   const noteChanged = !!workspace && !!draft && draft.note !== (workspace.contact.note || "");
   async function saveNote() {
     if (!workspace || !draft || noteSaving) return;
-    setNoteSaving(true); setError("");
+    setNoteSaving(true); setError(""); setSaveError("");
     const targetScope = scope;
     const noteData: Draft = { ...asDraft(workspace.contact, defaultTimezone), note: draft.note };
     try {
@@ -200,13 +241,22 @@ export default function CRMContactWorkspace({ locationId, actorId = "staff", pre
       });
       const payload = await response.json() as Payload;
       if (currentScope.current !== targetScope) return;
-      if (!response.ok || !payload.workspace) throw new Error(payload.error || "Note could not be saved.");
+      if (!response.ok || !payload.workspace) {
+        const friendly = formatWorkspaceError(payload.error, payload.code);
+        setSaveError(friendly);
+        setError(friendly);
+        return;
+      }
       editVersion.current = payload.workspace.contact.version;
       setWorkspace(payload.workspace);
       setDraft(current => current ? { ...current, note: payload.workspace!.contact.note || "" } : current);
       onProfileSaved?.(payload.workspace.contact);
-      setError("");
-    } catch (e) { setError(e instanceof Error ? e.message : "Note could not be saved."); }
+      setError(""); setSaveError("");
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "Note could not be saved.";
+      setSaveError(msg);
+      setError(msg);
+    }
     finally { setNoteSaving(false); }
   }
   async function loadLatestAndReapply() {
@@ -306,15 +356,16 @@ export default function CRMContactWorkspace({ locationId, actorId = "staff", pre
         {workspace.threads.length > 1 && <p className="cw-subtle">This exact contact has {workspace.threads.length} linked conversations. Saved CRM destinations apply to all of them; each conversation keeps its original communication history.</p>}
         {workspace.destination_sync_required && <p className="cw-destination-note">An older display profile differs from the conversation destinations. Review and save these CRM destinations before sending; this is not a login or billing update.</p>}
         <div className="cw-form-grid">
-          <label>Name<input required maxLength={120} value={draft.name} onChange={e => setDraft({ ...draft, name: e.target.value })}/></label>
-          <label>CRM email<input type="email" maxLength={254} value={draft.email} onChange={e => setDraft({ ...draft, email: e.target.value })}/></label>
-          <label>CRM phone<input type="tel" maxLength={40} value={draft.phone} onChange={e => setDraft({ ...draft, phone: e.target.value })}/></label>
-          <label>Timezone<input required maxLength={80} placeholder={locationTimezone || "America/Chicago"} value={draft.timezone} onChange={e => setDraft({ ...draft, timezone: e.target.value })}/></label>
-          <label>Source<input maxLength={120} value={draft.source} onChange={e => setDraft({ ...draft, source: e.target.value })}/></label>
-          <label>Owner label<input maxLength={120} value={draft.owner} onChange={e => setDraft({ ...draft, owner: e.target.value })}/></label>
-          <label className="cw-wide">Private CRM notes<textarea maxLength={2000} value={draft.note} onChange={e => setDraft({ ...draft, note: e.target.value })}/></label>
+          <label>Name<input required maxLength={120} value={draft.name} onChange={e => { setSaveError(""); setDraft({ ...draft, name: e.target.value }); }}/></label>
+          <label>CRM email<input type="email" maxLength={254} value={draft.email} onChange={e => { setSaveError(""); setDraft({ ...draft, email: e.target.value }); }}/></label>
+          <label>CRM phone<input type="tel" maxLength={40} value={draft.phone} onChange={e => { setSaveError(""); setDraft({ ...draft, phone: e.target.value }); }}/></label>
+          <label>Timezone<input required maxLength={80} placeholder={locationTimezone || "America/Chicago"} value={draft.timezone} onChange={e => { setSaveError(""); setDraft({ ...draft, timezone: e.target.value }); }}/></label>
+          <label>Source<input maxLength={120} value={draft.source} onChange={e => { setSaveError(""); setDraft({ ...draft, source: e.target.value }); }}/></label>
+          <label>Owner label<input maxLength={120} value={draft.owner} onChange={e => { setSaveError(""); setDraft({ ...draft, owner: e.target.value }); }}/></label>
+          <label className="cw-wide">Private CRM notes<textarea maxLength={2000} value={draft.note} onChange={e => { setSaveError(""); setDraft({ ...draft, note: e.target.value }); }}/></label>
           <div className="cw-note-save"><button type="button" disabled={noteSaving || !noteChanged || conflict} onClick={() => void saveNote()}><Save size={14}/>{noteSaving ? "Saving…" : "Save note"}</button></div>
         </div>
+        {saveError && !conflict && <div className="cw-alert" role="alert"><span>{saveError}</span></div>}
         {conflict &&<div className="cw-conflict"><strong>Draft retained · latest version available</strong><p>Review the latest server values, then explicitly reapply your draft before saving again.</p>
           {latest && <dl>{(["name", "email", "phone", "timezone", "source", "owner", "note"] as const).map(field => <div key={field}><dt>Latest {field}</dt><dd>{latest.contact[field] || "Not recorded"}</dd></div>)}</dl>}
           <button type="button" className="cw-quiet" onClick={applyLatest}>Load latest values</button>
@@ -325,10 +376,31 @@ export default function CRMContactWorkspace({ locationId, actorId = "staff", pre
       </form>
       <CRMCustomFields key={`custom-contact:${locationId}:${preview}:${workspace.contact.id}`} locationId={locationId} preview={preview} scope="contact" subjectId={workspace.contact.id} title="Custom fields" />
       </>}
+      {sections === "all" && (
+        <section className="cw-activity">
+          <ContactAppointmentsPanel
+            locationId={locationId}
+            preview={preview}
+            threadIds={workspace.threads.map(t => t.id)}
+            timezone={locationTimezone}
+            refreshToken={refreshToken}
+            onStatusChanged={() => { void load(); }}
+          />
+        </section>
+      )}
+      {sections === "all" && showWorkflows && (
+        <ContactWorkflowsPanel
+          locationId={locationId}
+          preview={preview}
+          threadIds={workspace.threads.map(t => t.id)}
+          timezone={locationTimezone}
+          refreshToken={refreshToken}
+        />
+      )}
       {showActivity && <section className="cw-activity">
         <div className="cw-activity-head">
           <div className="cw-activity-title"><Clock3 size={14}/><h3>Activity</h3></div>
-          <select className="cw-type-filter" aria-label="Filter activity type" value={filter.type} onChange={e => { setFilter({ ...filter, type: e.target.value }); setMoreItems([]); }}><option value="">All activity</option>{["profile", "note", "tag", "task", "opportunity", "booking", "communication", "conversation"].map(type => <option key={type} value={type}>{type}</option>)}</select>
+          <select className="cw-type-filter" aria-label="Filter activity type" value={filter.type} onChange={e => { setFilter({ ...filter, type: e.target.value }); setMoreItems([]); }}><option value="">All activity</option>{ACTIVITY_TYPE_OPTIONS.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}</select>
         </div>
         <details className="cw-more-filters">
           <summary>More filters{filter.date_from || filter.date_to || filter.actor ? " (active)" : ""}</summary>
