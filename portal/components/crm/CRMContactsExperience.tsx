@@ -416,7 +416,7 @@ export default function CRMContactsExperience(props: Props) {
         <button type="button" className="ghc-btn" disabled={safePage >= totalPages - 1} onClick={() => setPage(p => Math.min(totalPages - 1, p + 1))}>Next</button>
       </div>
     </div>}
-    <p className="ghc-banner">Private lists belong to your login; managers may share lists within this location. Status counts are households and may overlap. Unknown membership evidence stays under Needs review. Dates use UTC; last activity is the latest recorded conversation event or email, not attendance. Tags do not change consent or activate workflows.</p>
+    <p className="ghc-banner">Private lists belong to your login; managers may share lists within this location. Status counts are households and may overlap. Unknown membership evidence stays under Needs review. Dates use UTC; last activity is the latest recorded conversation event or email, not attendance. Tags do not change consent; published Contact tag workflows may enroll contacts when matching tags are added or removed.</p>
     {selected && <CRMExperienceDialog label="Contact details" drawer busy={busy} onClose={requestClose}>
       <header className="ghc-drawer-head"><div><div className="ghc-eyebrow">CONTACT PROFILE</div><div className="ghc-drawer-name-row"><h2>{selected.name}</h2>{selectedIsDnd && <span className="ghc-dnd-pill"><Ban size={11} /> DND Enabled</span>}</div><p>{selected.phone || "Phone not recorded"}</p>
         {conversationOptions.length ? <div className="cc-contact-calls">
