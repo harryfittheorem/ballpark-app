@@ -16,8 +16,8 @@
  * portal check-ins appear within a few seconds.
  */
 
-import { CheckCircle, ChevronDown, ChevronUp, RotateCcw, UserCircle, XCircle } from 'lucide-react-native';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { CheckCircle, ChevronDown, ChevronUp, MapPin, RotateCcw, UserCircle, XCircle } from 'lucide-react-native';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Animated,
@@ -33,6 +33,7 @@ import {
 
 import { useAuth } from '@/hooks/useAuth';
 import { useCoach } from '@/hooks/useCoach';
+import { useStaffLocation } from '@/hooks/useStaffLocation';
 import { isWithinUndoWindow, useStaffSessions, type StaffBookingWithPending } from '@/hooks/useStaffSessions';
 import { colors, fontFamilies, fontSizes, radius, spacing } from '@/theme';
 import { getCheckInInstructors, correctBookingInstructor, type CheckInInstructor } from '@/api/bookings';
@@ -64,8 +65,9 @@ function rosterDateLabel(day: string): string {
 // ─── Session grouping ─────────────────────────────────────────────────────────
 
 type SessionGroup = {
-  key: string; // `${scheduled_start}__${coach_id ?? 'none'}`
+  key: string; // `${scheduled_start}__${coach_id ?? 'none'}__${location_id}`
   scheduled_start: string;
+  location_id: string;
   coach_first_name: string | null;
   coach_last_name: string | null;
   session_type_name: string | null;
@@ -77,11 +79,12 @@ function groupIntoSessions(bookings: StaffBookingWithPending[]): SessionGroup[] 
   const map = new Map<string, SessionGroup>();
 
   for (const b of bookings) {
-    const key = `${b.scheduled_start}__${b.coach_id ?? 'none'}`;
+    const key = `${b.scheduled_start}__${b.coach_id ?? 'none'}__${b.location_id}`;
     if (!map.has(key)) {
       map.set(key, {
         key,
         scheduled_start: b.scheduled_start,
+        location_id: b.location_id,
         coach_first_name: b.coach_first_name,
         coach_last_name: b.coach_last_name,
         session_type_name: b.session_type_name,
@@ -375,10 +378,11 @@ const rosterStyles = StyleSheet.create({
 
 type SessionCardProps = {
   session: SessionGroup;
+  locationBadgeName?: string | null;
   onAction: (action: 'checkin' | 'noshow' | 'undo' | 'refresh', id: string, actualCoachId?: string) => void;
 };
 
-function SessionCard({ session, onAction }: SessionCardProps) {
+function SessionCard({ session, locationBadgeName, onAction }: SessionCardProps) {
   const [expanded, setExpanded] = useState(true);
 
   const checkedInCount = session.bookings.filter((b) => b.status === 'completed').length;
@@ -397,7 +401,17 @@ function SessionCard({ session, onAction }: SessionCardProps) {
         accessibilityState={{ expanded }}
       >
         <View style={cardStyles.headerLeft}>
-          <Text style={cardStyles.time}>{formatTime(session.scheduled_start)}</Text>
+          <View style={cardStyles.timeRow}>
+            <Text style={cardStyles.time}>{formatTime(session.scheduled_start)}</Text>
+            {locationBadgeName ? (
+              <View style={cardStyles.locationBadge}>
+                <MapPin size={10} color={colors.gold} strokeWidth={2} />
+                <Text style={cardStyles.locationBadgeText} numberOfLines={1}>
+                  {locationBadgeName}
+                </Text>
+              </View>
+            ) : null}
+          </View>
           <View style={cardStyles.headerMeta}>
             {coachName ? <Text style={cardStyles.metaText}>{coachName}</Text> : null}
             {session.session_type_name ? (
@@ -449,12 +463,30 @@ const cardStyles = StyleSheet.create({
     gap: spacing.lg,
   },
   headerLeft: { flex: 1, gap: 3 },
+  timeRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: spacing.sm },
   time: {
     color: colors.gold,
     fontFamily: fontFamilies.oswaldBold,
     fontSize: fontSizes.lg,
     textTransform: 'uppercase',
     letterSpacing: 0.8,
+  },
+  locationBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: radius.full,
+    borderWidth: 1,
+    borderColor: 'rgba(212, 175, 55, 0.45)',
+    backgroundColor: 'rgba(212, 175, 55, 0.12)',
+    maxWidth: 160,
+  },
+  locationBadgeText: {
+    color: colors.gold,
+    fontFamily: fontFamilies.interBold,
+    fontSize: 10,
   },
   headerMeta: { flexDirection: 'row', flexWrap: 'wrap', gap: 4 },
   metaText: {
@@ -549,6 +581,12 @@ const toastStyles = StyleSheet.create({
 export default function SessionsBody() {
   const { appRole } = useAuth();
   const { coach } = useCoach();
+  const {
+    selectedLocationId,
+    selectedLocation,
+    hasMultipleLocations,
+    locationNameById,
+  } = useStaffLocation();
 
   const isCoach = appRole === 'coach';
   const coachId = isCoach ? (coach?.id ?? undefined) : undefined;
@@ -604,7 +642,16 @@ export default function SessionsBody() {
     setDay(candidate);
   }, [dateDraft]);
 
-  const sessions = groupIntoSessions(bookings);
+  const filteredBookings = useMemo(() => {
+    if (!selectedLocationId) return bookings;
+    return bookings.filter((b) => b.location_id === selectedLocationId);
+  }, [bookings, selectedLocationId]);
+
+  const sessions = useMemo(
+    () => groupIntoSessions(filteredBookings),
+    [filteredBookings],
+  );
+  const showLocationBadges = hasMultipleLocations && !selectedLocationId;
   const dateToolbar = (
     <View style={bodyStyles.datePanel}>
       <Text style={bodyStyles.dateLabel}>ROSTER DATE</Text>
@@ -670,7 +717,11 @@ export default function SessionsBody() {
         }
       >
         {dateToolbar}
-        <Text style={bodyStyles.emptyText}>No sessions scheduled for {rosterDateLabel(day)}.</Text>
+        <Text style={bodyStyles.emptyText}>
+          {selectedLocation
+            ? `No sessions scheduled at ${selectedLocation.name} for ${rosterDateLabel(day)}.`
+            : `No sessions scheduled for ${rosterDateLabel(day)}.`}
+        </Text>
       </ScrollView>
     );
   }
@@ -687,7 +738,13 @@ export default function SessionsBody() {
             tintColor={colors.gold} colors={[colors.gold]} />
         }
         renderItem={({ item }) => (
-          <SessionCard session={item} onAction={handleAction} />
+          <SessionCard
+            session={item}
+            locationBadgeName={
+              showLocationBadges ? (locationNameById[item.location_id] ?? null) : null
+            }
+            onAction={handleAction}
+          />
         )}
       />
       <Toast toast={toast} />

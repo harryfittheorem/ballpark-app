@@ -11,7 +11,7 @@
 
 import { useNavigation } from '@react-navigation/native';
 import { useQueryClient } from '@tanstack/react-query';
-import { ClipboardCheck, Dumbbell, Inbox, QrCode, Send, UserPlus, Video } from 'lucide-react-native';
+import { ClipboardCheck, Dumbbell, Inbox, MapPin, QrCode, Send, UserPlus, Video } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
@@ -46,9 +46,21 @@ const PLACEHOLDER_UPCOMING_BOOKINGS = 3;
 
 export default function CoachHomeScreen() {
   const navigation = useNavigation<Nav>();
-  const { user, appRole, session } = useAuth();
+  const { user, appRole, rawAppRole, session } = useAuth();
   const { firstName } = useCoach();
   const qc = useQueryClient();
+
+  const canManageLocations =
+    rawAppRole === 'admin' ||
+    rawAppRole === 'owner' ||
+    rawAppRole === 'super_admin';
+
+  const locationsCardSubtitle =
+    rawAppRole === 'super_admin'
+      ? 'Provision locations, manage staff & cross-location settings.'
+      : rawAppRole === 'owner'
+        ? 'Manage staff assignments & cross-location booking.'
+        : 'View your locations & manage coach assignments.';
 
   const [tab, setTab] = useState<TabKey>('home');
   const [refreshing, setRefreshing] = useState(false);
@@ -87,6 +99,7 @@ export default function CoachHomeScreen() {
       if (user) {
         await Promise.all([
           qc.invalidateQueries({ queryKey: coachKey(user.id) }),
+          qc.invalidateQueries({ queryKey: ['staff-locations'] }),
           ...(appRole === 'admin' ? [refreshStaffEnrollmentAccess()] : []),
         ]);
       }
@@ -196,6 +209,14 @@ export default function CoachHomeScreen() {
                     subtitle={checkingEnrollment ? 'Checking your staff access…' : 'Enroll a parent and athlete at the front desk.'}
                     icon={UserPlus}
                     onPress={() => void openEnrollment()}
+                  />
+                )}
+                {canManageLocations && (
+                  <CoachActionCard
+                    title="Locations"
+                    subtitle={locationsCardSubtitle}
+                    icon={MapPin}
+                    onPress={() => navigation.navigate('LocationsManagement')}
                   />
                 )}
                 <CoachActionCard
