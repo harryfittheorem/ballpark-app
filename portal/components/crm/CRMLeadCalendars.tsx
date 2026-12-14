@@ -10,6 +10,7 @@ import { calendarKindLabel, type CalendarAppointment, type CalendarSnapshot, typ
 import type { FacilityLabels } from "../../lib/labels";
 import "./crm-lead-calendars.css";
 import CRMAppointmentReschedule from "./CRMAppointmentReschedule";
+import CRMCalendarConnections from "./CRMCalendarConnections";
 import CRMCalendarEditor from "./CRMCalendarEditor";
 import { EvaluationServiceSettings } from "./EvaluationServiceSettings";
 import {
@@ -42,7 +43,7 @@ function toneClass(embedded: boolean, tone: ActionTone) {
   const variant = tone === "primary" ? "primary" : tone === "danger" ? "danger" : tone === "ghost" ? "ghost" : "secondary";
   return `ui-btn ui-btn--${variant} ui-btn--sm`;
 }
-type Screen = "directory" | "type" | "editor";
+type Screen = "directory" | "type" | "editor" | "connections";
 const initials = (name: string) => name.trim().split(/\s+/).map(part => part[0] ?? "").join("").slice(0, 2).toUpperCase();
 const dateTime = (value: string, timezone: string) => new Intl.DateTimeFormat(undefined, { timeZone: timezone || undefined, weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(value));
 
@@ -310,8 +311,9 @@ export default function CRMLeadCalendars({ locationId, onOpenThread, live = fals
       </section>
     </> : screen === "directory" ? <>
       <div className="clc-head">
-        <div><div className="crm-eyebrow">CALENDARS</div><h1>Calendars</h1><p>One workspace for calendars, staff, availability, and upcoming appointments.</p></div>
+        <div><div className="crm-eyebrow">CALENDARS</div><h1>Calendars</h1><p>One workspace for calendars, staff, availability, connections, and upcoming appointments.</p></div>
         <div className="clc-actions">
+          <button className={toneClass(false, "secondary")} onClick={() => setScreen("connections")}><Link2 size={14} /> Connections</button>
           <button className={toneClass(false, "ghost")} onClick={() => void load()} disabled={loading}>Refresh</button>
           {snapshot?.manage && <button className={toneClass(false, "primary")} onClick={beginCreate}><Plus size={15} /> New calendar</button>}
         </div>
@@ -361,7 +363,18 @@ export default function CRMLeadCalendars({ locationId, onOpenThread, live = fals
         {upcoming.length ? <div className="clc-appointments">{upcoming.map(appointment => <div key={appointment.id}><AppointmentRow appointment={appointment} timezone={snapshot?.timezone ?? ""} manageable={!!snapshot} busy={busy} onThread={() => appointment.thread_id && onOpenThread(appointment.thread_id)} onAction={(kind, status) => void updateAppointment(appointment, kind, status)} />{snapshot && <CRMAppointmentReschedule appointment={appointment} snapshot={snapshot} locationId={locationId} live={live} onSaved={setSnapshot}/>}</div>)}</div>
           : <div className="clc-empty"><strong>No appointments in this view</strong><p>New public lead bookings will appear here when the calendar service is connected.</p></div>}
       </section>
-    </> : draft && snapshot && <CRMCalendarEditor key={editorSession}
+    </> : screen === "connections" ? (
+      <section style={{ display: "grid", gap: 14 }}>
+        <div className="clc-head">
+          <div>
+            <button type="button" className={toneClass(hub, "ghost")} onClick={() => setScreen("directory")} style={{ marginBottom: 8 }}>← Back to Calendars</button>
+            <h1>Connections</h1>
+            <p>Connect external calendars and video conferencing to sync appointments and avoid double bookings.</p>
+          </div>
+        </div>
+        <CRMCalendarConnections locationId={locationId} />
+      </section>
+    ) : draft && snapshot && <CRMCalendarEditor key={editorSession}
       form={draft} snapshot={snapshot} busy={busy} error={error} onPatch={patch}
       onExit={leaveEditor} onSaveDraft={saveDraft} onSave={saveCalendar} onCopy={copyBookingUrl} onCreate={beginCreate}
       embedded={hub} labels={labels} staffHref={staffHref}

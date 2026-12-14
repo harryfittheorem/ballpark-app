@@ -2101,9 +2101,16 @@ export default function CRMWorkflowExperience(p: Props) {
                 <button
                   type="button"
                   className="cg-button"
-                  disabled={p.busy || !workflow || dirty}
-                  title={dirty ? "Save workflow before testing" : "Send a test lead through this workflow or run a dry-run simulation"}
-                  onClick={() => {
+                  disabled={p.busy || !workflow}
+                  title={dirty ? "Save changes and test this workflow" : "Send a test lead through this workflow or run a dry-run simulation"}
+                  onClick={async () => {
+                    if (dirty && !p.readOnly) {
+                      if (!valid) {
+                        setSaveNotice(saveBlocker || "Fix highlighted workflow settings before testing.");
+                        return;
+                      }
+                      await handleWorkflowSave();
+                    }
                     setTestOpen(true);
                     setTestMode(p.onTestEnroll && !p.readOnly ? "lead" : "simulate");
                     setTestCompleted(false);
@@ -6560,48 +6567,6 @@ export default function CRMWorkflowExperience(p: Props) {
                   </label>
                 </>
               )}
-
-              {!testLeadCreateOpen && (() => {
-                const stageTrig = workflowTriggers.find(t => t.type === "stage_changed");
-                if (!stageTrig || !testThread) return null;
-                const opp = pipelineOpportunities.find(
-                  o => o.thread_id === testThread || o.contact_id === `thread:${testThread}`,
-                );
-                const tagNameById = new Map(tagOptions.map(t => [t.id, t.name]));
-                const contactTags = p.snapshot.records
-                  .filter(
-                    rec =>
-                      rec.kind === "tagging" &&
-                      (String(rec.data.entity_id || "") === testThread ||
-                        String(rec.data.entity_id || "") === `thread:${testThread}`),
-                  )
-                  .map(rec => {
-                    const raw = String(rec.data.tag_id || "");
-                    return tagNameById.get(raw) || raw;
-                  })
-                  .filter(Boolean);
-                const evalResult = evaluateStageTriggerMatch(stageTrig, opp, contactTags, activePipelines, pipelineStages);
-                return (
-                  <div
-                    className="cg-notice"
-                    style={{
-                      borderColor: evalResult.matched ? "var(--cg-green)" : "var(--ui-danger, #ef4444)",
-                    }}
-                  >
-                    <strong>
-                      Trigger filter preview: {evalResult.matched ? "Matches all filters" : "Would not auto-trigger (test run still executes)"}
-                    </strong>
-                    {evalResult.passedFilters.map((msg, i) => (
-                      <p key={`tlp-${i}`} style={{ margin: "4px 0 0", fontSize: 12 }}>✓ {msg}</p>
-                    ))}
-                    {evalResult.failedFilters.map((msg, i) => (
-                      <p key={`tlf-${i}`} style={{ margin: "4px 0 0", fontSize: 12, color: "var(--ui-danger-text, #f87171)" }}>
-                        ✗ {msg}
-                      </p>
-                    ))}
-                  </div>
-                );
-              })()}
 
               {(() => {
                 const firstSms = p.steps.find(s => s.type === "sms");
