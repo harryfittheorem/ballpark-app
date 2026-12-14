@@ -371,7 +371,7 @@ function Field({
 }) {
   return (
     <div className="grid gap-1.5">
-      <p className="m-0 text-[10px] font-bold uppercase tracking-[0.16em] text-gold-deep">
+      <p className="m-0 text-xs font-bold uppercase tracking-[0.16em] text-gold-deep">
         {label}
       </p>
       {children}

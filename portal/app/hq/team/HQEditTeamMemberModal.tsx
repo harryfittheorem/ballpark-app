@@ -88,7 +88,7 @@ export function HQEditTeamMemberModal({ member, onClose }: Props) {
               Deactivate {member.name}?
             </span>
           </div>
-          <p className="m-0 mb-2.5 text-[11px]" style={{ color: 'var(--ui-text-2)' }}>
+          <p className="m-0 mb-2.5 text-xs" style={{ color: 'var(--ui-text-2)' }}>
             They won&apos;t be able to log in until reactivated.
           </p>
           <div className="flex gap-2">
@@ -153,7 +153,7 @@ export function HQEditTeamMemberModal({ member, onClose }: Props) {
                   ))}
                 </Select>
                 {member.role === 'coach' && (
-                  <div className="mt-2 flex items-start gap-1.5 rounded-md px-2.5 py-2 text-[11px]" style={{ background: 'var(--ui-info-bg)', color: 'var(--ui-info)' }}>
+                  <div className="mt-2 flex items-start gap-1.5 rounded-md px-2.5 py-2 text-xs" style={{ background: 'var(--ui-info-bg)', color: 'var(--ui-info)' }}>
                     <Info size={12} className="mt-px shrink-0" />
                     Promoting a coach removes their coach profile. To add a new coach, use the Invite button.
                   </div>

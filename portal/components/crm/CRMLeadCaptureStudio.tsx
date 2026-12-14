@@ -494,7 +494,7 @@ export default function CRMLeadCaptureStudio({
               display: "flex",
               alignItems: "center",
               gap: 6,
-              fontSize: 10,
+              fontSize: 12,
               fontWeight: 700,
               textTransform: "uppercase",
               letterSpacing: "0.14em",
@@ -629,13 +629,13 @@ export default function CRMLeadCaptureStudio({
             style={{ padding: "14px 16px", display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 10 }}
           >
             <div>
-              <p style={{ margin: 0, fontSize: 10, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.09em", color: "var(--lcs-text-2)" }}>
+              <p style={{ margin: 0, fontSize: 12, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.09em", color: "var(--lcs-text-2)" }}>
                 {label}
               </p>
               <p className="lcs-display" style={{ margin: "4px 0 0", fontSize: 26, fontWeight: 700, lineHeight: 1.1 }}>
                 {value}
               </p>
-              <p style={{ margin: "4px 0 0", fontSize: 11, color: "var(--lcs-text-3)" }}>{sub}</p>
+              <p style={{ margin: "4px 0 0", fontSize: 12, color: "var(--lcs-text-3)" }}>{sub}</p>
             </div>
             <div
               style={{
@@ -724,7 +724,7 @@ export default function CRMLeadCaptureStudio({
                         </p>
                       </div>
                     </div>
-                    <span style={{ fontSize: 11, color: "var(--lcs-text-3)", whiteSpace: "nowrap" }}>
+                    <span style={{ fontSize: 12, color: "var(--lcs-text-3)", whiteSpace: "nowrap" }}>
                       {formatRelativeTime(form.last_submission_at)}
                     </span>
                   </div>
@@ -742,15 +742,15 @@ export default function CRMLeadCaptureStudio({
                     }}
                   >
                     <div>
-                      <div style={{ fontSize: 10, textTransform: "uppercase", color: "var(--lcs-text-3)" }}>30d Leads</div>
+                      <div style={{ fontSize: 12, textTransform: "uppercase", color: "var(--lcs-text-3)" }}>30d Leads</div>
                       <div style={{ fontSize: 15, fontWeight: 700, marginTop: 2 }}>{leads}</div>
                     </div>
                     <div>
-                      <div style={{ fontSize: 10, textTransform: "uppercase", color: "var(--lcs-text-3)" }}>Booked Eval</div>
+                      <div style={{ fontSize: 12, textTransform: "uppercase", color: "var(--lcs-text-3)" }}>Booked Eval</div>
                       <div style={{ fontSize: 15, fontWeight: 700, marginTop: 2, color: "var(--lcs-success)" }}>{bookedPct}%</div>
                     </div>
                     <div>
-                      <div style={{ fontSize: 10, textTransform: "uppercase", color: "var(--lcs-text-3)" }}>Pipeline Stage</div>
+                      <div style={{ fontSize: 12, textTransform: "uppercase", color: "var(--lcs-text-3)" }}>Pipeline Stage</div>
                       <div style={{ fontSize: 12, fontWeight: 600, marginTop: 4, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                         {form.routing?.stage_name || "New inquiry"}
                       </div>
@@ -766,7 +766,7 @@ export default function CRMLeadCaptureStudio({
                             display: "inline-flex",
                             alignItems: "center",
                             gap: 4,
-                            fontSize: 11,
+                            fontSize: 12,
                             padding: "2px 8px",
                             borderRadius: 6,
                             border: "1px solid var(--lcs-border)",
@@ -879,7 +879,7 @@ export default function CRMLeadCaptureStudio({
                         </p>
                       </div>
                     </div>
-                    <span style={{ fontSize: 11, color: "var(--lcs-text-3)" }}>
+                    <span style={{ fontSize: 12, color: "var(--lcs-text-3)" }}>
                       {fbForm.leads_count} leads
                     </span>
                   </div>
@@ -892,7 +892,7 @@ export default function CRMLeadCaptureStudio({
                             display: "inline-flex",
                             alignItems: "center",
                             gap: 4,
-                            fontSize: 11,
+                            fontSize: 12,
                             padding: "2px 7px",
                             borderRadius: 6,
                             border: "1px solid var(--lcs-border)",
@@ -980,7 +980,7 @@ export default function CRMLeadCaptureStudio({
                     </p>
                   </div>
                 </div>
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: 11, color: "var(--lcs-text-3)" }}>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: 12, color: "var(--lcs-text-3)" }}>
                   <span>Unified deduplication &amp; Ads Manager attribution</span>
                   <button
                     type="button"
@@ -1112,16 +1112,16 @@ export default function CRMLeadCaptureStudio({
             {/* LEFT RAIL: SMART FACILITY BLOCKS + CRM CUSTOM FIELDS */}
             <aside className="lcs-card" style={{ padding: 14, display: "flex", flexDirection: "column", gap: 14 }}>
               <div>
-                <h3 style={{ margin: 0, fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.08em", color: "var(--lcs-accent)" }}>
+                <h3 style={{ margin: 0, fontSize: 12, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.08em", color: "var(--lcs-accent)" }}>
                   Form Copy &amp; Fields
                 </h3>
-                <p style={{ margin: "4px 0 0", fontSize: 11, color: "var(--lcs-text-2)" }}>
+                <p style={{ margin: "4px 0 0", fontSize: 12, color: "var(--lcs-text-2)" }}>
                   Toggle, drag, or reorder smart facility blocks and CRM custom fields.
                 </p>
               </div>
 
               <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                <label style={{ fontSize: 11, color: "var(--lcs-text-2)" }}>
+                <label style={{ fontSize: 12, color: "var(--lcs-text-2)" }}>
                   Headline
                   <input
                     className="lcs-input"
@@ -1131,7 +1131,7 @@ export default function CRMLeadCaptureStudio({
                     onChange={(e) => setDraft({ ...draft, headline: e.target.value })}
                   />
                 </label>
-                <label style={{ fontSize: 11, color: "var(--lcs-text-2)" }}>
+                <label style={{ fontSize: 12, color: "var(--lcs-text-2)" }}>
                   Subheadline
                   <textarea
                     className="lcs-textarea"
@@ -1142,7 +1142,7 @@ export default function CRMLeadCaptureStudio({
                     onChange={(e) => setDraft({ ...draft, subheadline: e.target.value })}
                   />
                 </label>
-                <label style={{ fontSize: 11, color: "var(--lcs-text-2)" }}>
+                <label style={{ fontSize: 12, color: "var(--lcs-text-2)" }}>
                   Submit Button Text
                   <input
                     className="lcs-input"
@@ -1193,7 +1193,7 @@ export default function CRMLeadCaptureStudio({
                             <div style={{ fontSize: 12, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                               {field.label}
                             </div>
-                            <div style={{ fontSize: 10, color: "var(--lcs-text-3)" }}>
+                            <div style={{ fontSize: 12, color: "var(--lcs-text-3)" }}>
                               {field.kind === "custom" ? "CRM Custom Field" : "Core Contact Field"}
                               {field.required ? " · Required" : ""}
                               {field.half_width ? " · 1/2" : " · Full"}
@@ -1234,7 +1234,7 @@ export default function CRMLeadCaptureStudio({
                               borderRadius: 6,
                               border: 0,
                               fontWeight: 700,
-                              fontSize: 11,
+                              fontSize: 12,
                               cursor: canManage ? "pointer" : "default",
                               background: field.enabled ? "var(--lcs-accent)" : "var(--lcs-surface-2)",
                               color: field.enabled ? "#2b2416" : "var(--lcs-text-3)",
@@ -1259,7 +1259,7 @@ export default function CRMLeadCaptureStudio({
                             onChange={(e) => updateField(field.id, { placeholder: e.target.value })}
                             placeholder="Placeholder hint"
                           />
-                          <div style={{ display: "flex", alignItems: "center", gap: 12, fontSize: 11 }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: 12, fontSize: 12 }}>
                             <label style={{ display: "inline-flex", alignItems: "center", gap: 4, cursor: "pointer" }}>
                               <input
                                 type="checkbox"
@@ -1290,7 +1290,7 @@ export default function CRMLeadCaptureStudio({
                   borderRadius: 11,
                   border: "1px solid var(--lcs-border)",
                   background: "var(--lcs-surface-1)",
-                  fontSize: 11,
+                  fontSize: 12,
                 }}
               >
                 <div style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: 700, color: "var(--lcs-success)" }}>
@@ -1330,7 +1330,7 @@ export default function CRMLeadCaptureStudio({
                       style={{
                         padding: "5px 10px",
                         borderRadius: 8,
-                        fontSize: 11,
+                        fontSize: 12,
                         fontWeight: 600,
                         cursor: "pointer",
                         border: `1px solid ${previewSurface === id ? "var(--lcs-accent)" : "var(--lcs-border)"}`,
@@ -1411,7 +1411,7 @@ export default function CRMLeadCaptureStudio({
                     boxShadow: "0 20px 40px -20px rgba(0,0,0,0.5)",
                   }}
                 >
-                  <p style={{ margin: 0, fontSize: 10, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.18em", opacity: 0.72 }}>
+                  <p style={{ margin: 0, fontSize: 12, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.18em", opacity: 0.72 }}>
                     {displayLocName}
                   </p>
                   <h3 className="lcs-display" style={{ margin: "4px 0 0", fontSize: 22, fontWeight: 700 }}>
@@ -1438,7 +1438,7 @@ export default function CRMLeadCaptureStudio({
                             gridColumn: f.half_width && previewDevice === "desktop" ? "span 1" : "1 / -1",
                           }}
                         >
-                          <div style={{ fontSize: 11, fontWeight: 600, marginBottom: 4, opacity: 0.88 }}>
+                          <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 4, opacity: 0.88 }}>
                             {f.label}
                             {f.required && <span style={{ color: "#d4af37", marginLeft: 3 }}>*</span>}
                           </div>
@@ -1467,7 +1467,7 @@ export default function CRMLeadCaptureStudio({
                     {draft.submit_label || "Submit"}
                     <ArrowRight size={14} />
                   </button>
-                  <p style={{ margin: "10px 0 0", fontSize: 10, opacity: 0.6, textAlign: "center" }}>
+                  <p style={{ margin: "10px 0 0", fontSize: 12, opacity: 0.6, textAlign: "center" }}>
                     Powered by Clubhouse · Auto-resizes cleanly inside any website
                   </p>
                 </div>
@@ -1477,10 +1477,10 @@ export default function CRMLeadCaptureStudio({
             {/* RIGHT INSPECTOR: POST-SUBMIT INTELLIGENCE FLOW */}
             <aside className="lcs-card" style={{ padding: 14, display: "flex", flexDirection: "column", gap: 14 }}>
               <div>
-                <h3 style={{ margin: 0, fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.08em", color: "var(--lcs-accent)" }}>
+                <h3 style={{ margin: 0, fontSize: 12, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.08em", color: "var(--lcs-accent)" }}>
                   Post-Submit Intelligence Flow
                 </h3>
-                <p style={{ margin: "4px 0 0", fontSize: 11, color: "var(--lcs-text-2)" }}>
+                <p style={{ margin: "4px 0 0", fontSize: 12, color: "var(--lcs-text-2)" }}>
                   Automatic CRM routing the moment a visitor submits.
                 </p>
               </div>
@@ -1491,7 +1491,7 @@ export default function CRMLeadCaptureStudio({
                   <ShieldCheck size={14} style={{ color: "var(--lcs-accent)" }} />
                   1. Dedupe &amp; Enrich Contact
                 </div>
-                <p style={{ margin: "4px 0 0", fontSize: 11, color: "var(--lcs-text-2)" }}>
+                <p style={{ margin: "4px 0 0", fontSize: 12, color: "var(--lcs-text-2)" }}>
                   Matches existing contacts by E.164 phone or email within {displayLocName}, saves custom fields &amp; UTM attribution.
                 </p>
               </div>
@@ -1504,7 +1504,7 @@ export default function CRMLeadCaptureStudio({
                 </div>
 
                 {(snapshot?.pipelines?.length || 0) > 0 && (
-                  <label style={{ fontSize: 11, color: "var(--lcs-text-2)" }}>
+                  <label style={{ fontSize: 12, color: "var(--lcs-text-2)" }}>
                     Pipeline
                     <select
                       className="lcs-select"
@@ -1535,7 +1535,7 @@ export default function CRMLeadCaptureStudio({
                   </label>
                 )}
 
-                <label style={{ fontSize: 11, color: "var(--lcs-text-2)" }}>
+                <label style={{ fontSize: 12, color: "var(--lcs-text-2)" }}>
                   Stage
                   {stagesForSelectedPipeline.length > 0 ? (
                     <select
@@ -1576,7 +1576,7 @@ export default function CRMLeadCaptureStudio({
                   )}
                 </label>
 
-                <label style={{ fontSize: 11, color: "var(--lcs-text-2)" }}>
+                <label style={{ fontSize: 12, color: "var(--lcs-text-2)" }}>
                   Assigned Owner
                   <select
                     className="lcs-select"
@@ -1597,7 +1597,7 @@ export default function CRMLeadCaptureStudio({
                 </label>
 
                 <div>
-                  <div style={{ fontSize: 11, color: "var(--lcs-text-2)", marginBottom: 4 }}>Tags Applied</div>
+                  <div style={{ fontSize: 12, color: "var(--lcs-text-2)", marginBottom: 4 }}>Tags Applied</div>
                   <div style={{ display: "flex", flexWrap: "wrap", gap: 5, marginBottom: 6 }}>
                     {draft.routing.tag_names.map((tag) => (
                       <span
@@ -1606,7 +1606,7 @@ export default function CRMLeadCaptureStudio({
                           display: "inline-flex",
                           alignItems: "center",
                           gap: 4,
-                          fontSize: 11,
+                          fontSize: 12,
                           padding: "2px 7px",
                           borderRadius: 6,
                           border: "1px solid var(--lcs-border-strong)",
@@ -1669,14 +1669,14 @@ export default function CRMLeadCaptureStudio({
                     </option>
                   ))}
                 </select>
-                <p style={{ margin: 0, fontSize: 10, color: "var(--lcs-text-3)" }}>
+                <p style={{ margin: 0, fontSize: 12, color: "var(--lcs-text-3)" }}>
                   Respects STOP/DND and location channel settings automatically.
                 </p>
               </div>
 
               {/* Step 4: Instant Visitor Handoff */}
               <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                <div style={{ fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.06em", color: "var(--lcs-text-2)" }}>
+                <div style={{ fontSize: 12, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.06em", color: "var(--lcs-text-2)" }}>
                   4. Instant Visitor Handoff
                 </div>
                 {(
@@ -1704,13 +1704,13 @@ export default function CRMLeadCaptureStudio({
                       }}
                     >
                       <div style={{ fontSize: 12, fontWeight: 700 }}>{title}</div>
-                      <div style={{ fontSize: 10, color: "var(--lcs-text-2)", marginTop: 2 }}>{desc}</div>
+                      <div style={{ fontSize: 12, color: "var(--lcs-text-2)", marginTop: 2 }}>{desc}</div>
                     </button>
                   );
                 })}
 
                 {draft.post_submit.mode === "book_calendar" && (
-                  <label style={{ fontSize: 11, color: "var(--lcs-text-2)" }}>
+                  <label style={{ fontSize: 12, color: "var(--lcs-text-2)" }}>
                     Target Lead Calendar
                     <select
                       className="lcs-select"
@@ -1859,7 +1859,7 @@ export default function CRMLeadCaptureStudio({
             <div style={{ overflowX: "auto" }}>
               <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
                 <thead>
-                  <tr style={{ borderBottom: "1px solid var(--lcs-border)", textAlign: "left", color: "var(--lcs-text-3)", fontSize: 10, textTransform: "uppercase" }}>
+                  <tr style={{ borderBottom: "1px solid var(--lcs-border)", textAlign: "left", color: "var(--lcs-text-3)", fontSize: 12, textTransform: "uppercase" }}>
                     <th style={{ padding: "8px 10px" }}>Contact</th>
                     <th style={{ padding: "8px 10px" }}>Form</th>
                     <th style={{ padding: "8px 10px" }}>Dedupe</th>
@@ -1877,7 +1877,7 @@ export default function CRMLeadCaptureStudio({
                           {String(s.normalized_fields?.adult_name || "Lead")}
                           {s.normalized_fields?.athlete_name ? ` · ${s.normalized_fields.athlete_name}` : ""}
                         </div>
-                        <div style={{ fontSize: 11, color: "var(--lcs-text-2)" }}>
+                        <div style={{ fontSize: 12, color: "var(--lcs-text-2)" }}>
                           {[s.normalized_fields?.phone, s.normalized_fields?.email].filter(Boolean).join(" · ")}
                         </div>
                       </td>
@@ -1904,7 +1904,7 @@ export default function CRMLeadCaptureStudio({
                             <span
                               key={t}
                               style={{
-                                fontSize: 10,
+                                fontSize: 12,
                                 padding: "1px 6px",
                                 borderRadius: 5,
                                 border: "1px solid var(--lcs-border)",
@@ -1916,10 +1916,10 @@ export default function CRMLeadCaptureStudio({
                           ))}
                         </div>
                       </td>
-                      <td style={{ padding: "10px", fontSize: 11, color: "var(--lcs-text-2)" }}>
+                      <td style={{ padding: "10px", fontSize: 12, color: "var(--lcs-text-2)" }}>
                         {[s.attribution?.utm_source, s.attribution?.utm_campaign].filter(Boolean).join(" / ") || "Direct"}
                       </td>
-                      <td style={{ padding: "10px", fontSize: 11, color: "var(--lcs-text-2)", whiteSpace: "nowrap" }}>
+                      <td style={{ padding: "10px", fontSize: 12, color: "var(--lcs-text-2)", whiteSpace: "nowrap" }}>
                         {formatRelativeTime(s.created_at)}
                       </td>
                       <td style={{ padding: "10px", textAlign: "right" }}>
@@ -2040,7 +2040,7 @@ export default function CRMLeadCaptureStudio({
                 <button
                   type="button"
                   onClick={() => void copyText("iframe", embedInfo.snippet)}
-                  style={{ display: "inline-flex", alignItems: "center", gap: 5, background: "none", border: 0, color: "var(--lcs-accent)", fontSize: 11, fontWeight: 700, cursor: "pointer" }}
+                  style={{ display: "inline-flex", alignItems: "center", gap: 5, background: "none", border: 0, color: "var(--lcs-accent)", fontSize: 12, fontWeight: 700, cursor: "pointer" }}
                 >
                   {copiedKey === "iframe" ? <Check size={13} /> : <Copy size={13} />}
                   {copiedKey === "iframe" ? "Copied" : "Copy Snippet"}
@@ -2054,7 +2054,7 @@ export default function CRMLeadCaptureStudio({
                   border: "1px solid var(--lcs-border)",
                   background: "var(--lcs-surface-1)",
                   color: "var(--lcs-text-2)",
-                  fontSize: 11,
+                  fontSize: 12,
                   overflowX: "auto",
                   whiteSpace: "pre-wrap",
                   wordBreak: "break-all",
@@ -2070,14 +2070,14 @@ export default function CRMLeadCaptureStudio({
                   <ExternalLink size={14} style={{ color: "var(--lcs-accent)" }} />
                   Direct Hosted Link
                 </div>
-                <div style={{ fontSize: 11, fontFamily: "monospace", color: "var(--lcs-text-2)", wordBreak: "break-all" }}>
+                <div style={{ fontSize: 12, fontFamily: "monospace", color: "var(--lcs-text-2)", wordBreak: "break-all" }}>
                   {embedInfo.directUrl}
                 </div>
                 <div style={{ display: "flex", gap: 10 }}>
                   <button
                     type="button"
                     onClick={() => void copyText("link", embedInfo.directUrl)}
-                    style={{ background: "none", border: 0, padding: 0, color: "var(--lcs-accent)", fontSize: 11, fontWeight: 700, cursor: "pointer" }}
+                    style={{ background: "none", border: 0, padding: 0, color: "var(--lcs-accent)", fontSize: 12, fontWeight: 700, cursor: "pointer" }}
                   >
                     {copiedKey === "link" ? "✓ Copied Link" : "Copy Link"}
                   </button>
@@ -2085,7 +2085,7 @@ export default function CRMLeadCaptureStudio({
                     href={embedInfo.directUrl}
                     target="_blank"
                     rel="noreferrer"
-                    style={{ color: "var(--lcs-text-2)", fontSize: 11, textDecoration: "underline" }}
+                    style={{ color: "var(--lcs-text-2)", fontSize: 12, textDecoration: "underline" }}
                   >
                     Open Form ↗
                   </a>
@@ -2099,7 +2099,7 @@ export default function CRMLeadCaptureStudio({
                 />
                 <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                   <div style={{ fontSize: 12, fontWeight: 700 }}>Front Desk / Flyer QR</div>
-                  <p style={{ margin: 0, fontSize: 11, color: "var(--lcs-text-2)" }}>
+                  <p style={{ margin: 0, fontSize: 12, color: "var(--lcs-text-2)" }}>
                     Print-ready SVG for tournaments, banners &amp; desk signs.
                   </p>
                   <button type="button" className="lcs-btn lcs-btn-accent" onClick={downloadQrSvg}>

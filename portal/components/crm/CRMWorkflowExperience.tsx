@@ -2187,7 +2187,7 @@ export default function CRMWorkflowExperience(p: Props) {
               <div className="cg-notice" role="status" style={{ marginBottom: 8, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
                 <span>{saveBlocker || saveNotice}</span>
                 {saveNotice && !saveBlocker && (
-                  <button type="button" className="cg-button" style={{ minHeight: 24, padding: "2px 8px", fontSize: 11 }} onClick={() => setSaveNotice("")}>
+                  <button type="button" className="cg-button" style={{ minHeight: 24, padding: "2px 8px", fontSize: 12 }} onClick={() => setSaveNotice("")}>
                     Dismiss
                   </button>
                 )}
@@ -2274,7 +2274,7 @@ export default function CRMWorkflowExperience(p: Props) {
                               <span>{trig.name || `Trigger ${workflowTriggers.length > 1 ? idx + 1 : ""}`}</span>
                               <span className="cg-node-badge">{trigLabel}</span>
                             </span>
-                            <span className="cg-count" style={{ fontSize: 11 }}>Edit</span>
+                            <span className="cg-count" style={{ fontSize: 12 }}>Edit</span>
                           </div>
                           <p className="cg-node-preview">
                             {trigErr || (stageWarnings.length ? `⚠ ${stageWarnings[0]}` : summaryParts.length ? summaryParts.join(" · ") : `Starts when: ${trigLabel}`)}
@@ -2312,7 +2312,7 @@ export default function CRMWorkflowExperience(p: Props) {
                               <span>{draftStep.label || kindMeta?.label || draftStep.type}</span>
                               <span className="cg-node-badge">Step {previewNum} · New</span>
                             </span>
-                            <span className="cg-count" style={{ fontSize: 11 }}>{kindMeta?.label || draftStep.type}</span>
+                            <span className="cg-count" style={{ fontSize: 12 }}>{kindMeta?.label || draftStep.type}</span>
                           </div>
                           <p className="cg-node-preview">{stepSummary(draftStep) || "Configure on the right and click Save action…"}</p>
                         </div>
@@ -2406,7 +2406,7 @@ export default function CRMWorkflowExperience(p: Props) {
                                     <span>{bDisplay.label || bKindMeta?.label || bDisplay.type}</span>
                                     <span className="cg-node-badge">Step {bIdx + 1}</span>
                                   </span>
-                                  <span className="cg-count" style={{ fontSize: 11 }}>{bKindMeta?.label || bDisplay.type}</span>
+                                  <span className="cg-count" style={{ fontSize: 12 }}>{bKindMeta?.label || bDisplay.type}</span>
                                 </div>
                                 <p className="cg-node-preview">{bErr || stepSummary(bDisplay)}</p>
                               </button>
@@ -2460,7 +2460,7 @@ export default function CRMWorkflowExperience(p: Props) {
                                   <GitBranch size={13} style={{ color: "#8b5cf6" }} />
                                   <span>{br.name || "Branch"}</span>
                                 </div>
-                                <p style={{ margin: "4px 0 0", fontSize: 11.5, color: "var(--cg-muted)", lineHeight: 1.35 }}>
+                                <p style={{ margin: "4px 0 0", fontSize: 12, color: "var(--cg-muted)", lineHeight: 1.35 }}>
                                   {formatConditionBranchSummary(br)}
                                 </p>
                               </button>
@@ -2492,7 +2492,7 @@ export default function CRMWorkflowExperience(p: Props) {
                                 <GitBranch size={13} style={{ color: "#8b5cf6" }} />
                                 <span>{noneLabel}</span>
                               </div>
-                              <p style={{ margin: "4px 0 0", fontSize: 11.5, color: "var(--cg-muted)", lineHeight: 1.35 }}>
+                              <p style={{ margin: "4px 0 0", fontSize: 12, color: "var(--cg-muted)", lineHeight: 1.35 }}>
                                 When none of the conditions are met
                               </p>
                             </button>
@@ -2531,7 +2531,7 @@ export default function CRMWorkflowExperience(p: Props) {
                                   <span>{displayStep.label || kindMeta?.label || displayStep.type}</span>
                                   <span className="cg-node-badge">Step {displayNum}</span>
                                 </span>
-                                <span className="cg-count" style={{ fontSize: 11 }}>{kindMeta?.label || displayStep.type}</span>
+                                <span className="cg-count" style={{ fontSize: 12 }}>{kindMeta?.label || displayStep.type}</span>
                               </div>
                               <p className="cg-node-preview">{stepErr || stepSummary(displayStep)}</p>
                             </button>
@@ -2733,7 +2733,7 @@ export default function CRMWorkflowExperience(p: Props) {
                           </label>
 
                           <div style={{ display: "grid", gap: 10 }}>
-                            <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.04em", color: "var(--cg-muted)" }}>
+                            <span style={{ fontSize: 12, fontWeight: 700, letterSpacing: "0.04em", color: "var(--cg-muted)" }}>
                               FILTERS (OPTIONAL)
                             </span>
 
@@ -2876,10 +2876,10 @@ export default function CRMWorkflowExperience(p: Props) {
 
                           <div style={{ display: "grid", gap: 10 }}>
                             <div style={{ display: "grid", gap: 3 }}>
-                              <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.04em", color: "var(--cg-muted)" }}>
+                              <span style={{ fontSize: 12, fontWeight: 700, letterSpacing: "0.04em", color: "var(--cg-muted)" }}>
                                 FILTERS
                               </span>
-                              <small style={{ color: "var(--cg-muted)", fontSize: 11 }}>
+                              <small style={{ color: "var(--cg-muted)", fontSize: 12 }}>
                                 Please ensure your Facebook form fields are mapped in Lead Capture → Facebook Lead Ads.
                               </small>
                             </div>
@@ -3130,7 +3130,7 @@ export default function CRMWorkflowExperience(p: Props) {
                           </label>
 
                           <div style={{ display: "grid", gap: 6 }}>
-                            <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.04em", color: "var(--cg-muted)" }}>
+                            <span style={{ fontSize: 12, fontWeight: 700, letterSpacing: "0.04em", color: "var(--cg-muted)" }}>
                               WHO SHOULD BE ENROLLED INTO THE WORKFLOW?
                             </span>
                             <div
@@ -3172,7 +3172,7 @@ export default function CRMWorkflowExperience(p: Props) {
                           </div>
 
                           <div style={{ display: "grid", gap: 10 }}>
-                            <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.04em", color: "var(--cg-muted)" }}>
+                            <span style={{ fontSize: 12, fontWeight: 700, letterSpacing: "0.04em", color: "var(--cg-muted)" }}>
                               FILTERS (ALL MUST MATCH)
                             </span>
 
@@ -3380,7 +3380,7 @@ export default function CRMWorkflowExperience(p: Props) {
                                           })}
                                         </div>
                                       ) : (
-                                        <p style={{ margin: 0, fontSize: 11, color: "var(--cg-muted)" }}>
+                                        <p style={{ margin: 0, fontSize: 12, color: "var(--cg-muted)" }}>
                                           No calendar selected — applies to all calendars in this location.
                                         </p>
                                       )}
@@ -3466,7 +3466,7 @@ export default function CRMWorkflowExperience(p: Props) {
                           </label>
 
                           <div style={{ display: "grid", gap: 10 }}>
-                            <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.04em", color: "var(--cg-muted)" }}>
+                            <span style={{ fontSize: 12, fontWeight: 700, letterSpacing: "0.04em", color: "var(--cg-muted)" }}>
                               FILTERS (ALL MUST MATCH)
                             </span>
 
@@ -4055,7 +4055,7 @@ export default function CRMWorkflowExperience(p: Props) {
                                 </label>
                               </div>
 
-                              <small style={{ fontSize: 11, color: "var(--cg-muted)" }}>
+                              <small style={{ fontSize: 12, color: "var(--cg-muted)" }}>
                                 Location timezone: {p.state.location.timezone}.
                                 {draftStep.minutes === 0 ? " A 0-minute wait resumes immediately at the next eligible window." : ""}
                               </small>
@@ -4285,7 +4285,7 @@ export default function CRMWorkflowExperience(p: Props) {
 
                           {/* Create email choice: Quick compose vs Saved template */}
                           <div style={{ display: "grid", gap: 6 }}>
-                            <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.06em", color: "var(--cg-muted)" }}>
+                            <span style={{ fontSize: 12, fontWeight: 700, letterSpacing: "0.06em", color: "var(--cg-muted)" }}>
                               CREATE EMAIL
                             </span>
                             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
@@ -4344,7 +4344,7 @@ export default function CRMWorkflowExperience(p: Props) {
 
                           {/* 3. Rich-text editor */}
                           <div style={{ display: "grid", gap: 6 }}>
-                            <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.06em", color: "var(--cg-muted)" }}>
+                            <span style={{ fontSize: 12, fontWeight: 700, letterSpacing: "0.06em", color: "var(--cg-muted)" }}>
                               EMAIL BODY *
                             </span>
                             <WorkflowEmailEditor
@@ -4525,7 +4525,7 @@ export default function CRMWorkflowExperience(p: Props) {
 
                           {/* 5. Test email */}
                           <div style={{ display: "grid", gap: 6, paddingTop: 4, borderTop: "1px solid var(--cg-border)" }}>
-                            <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.06em", color: "var(--cg-muted)" }}>
+                            <span style={{ fontSize: 12, fontWeight: 700, letterSpacing: "0.06em", color: "var(--cg-muted)" }}>
                               TEST EMAILS *
                             </span>
                             <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
@@ -4645,7 +4645,7 @@ export default function CRMWorkflowExperience(p: Props) {
                               <Upload size={14} />
                               <span>{smsUploading ? "Uploading…" : "Add attachments"}</span>
                             </button>
-                            <small style={{ fontSize: 11, color: "var(--cg-muted)" }}>
+                            <small style={{ fontSize: 12, color: "var(--cg-muted)" }}>
                               JPG, PNG, GIF, or short video (max 5 MB)
                             </small>
                           </div>
@@ -4761,7 +4761,7 @@ export default function CRMWorkflowExperience(p: Props) {
                                       >
                                         {displayName}
                                       </a>
-                                      <span style={{ fontSize: 11, color: "var(--cg-muted)" }}>
+                                      <span style={{ fontSize: 12, color: "var(--cg-muted)" }}>
                                         {isVid ? "Video" : isImg ? "Image" : "Attachment"}
                                         {sizeLabel ? ` · ${sizeLabel}` : ""}
                                       </span>
@@ -4793,7 +4793,7 @@ export default function CRMWorkflowExperience(p: Props) {
                             borderTop: "1px solid var(--cg-border)",
                           }}
                         >
-                          <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.04em", color: "var(--cg-muted)" }}>
+                          <span style={{ fontSize: 12, fontWeight: 700, letterSpacing: "0.04em", color: "var(--cg-muted)" }}>
                             TEST PHONE NUMBER
                           </span>
                           <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
@@ -5190,7 +5190,7 @@ export default function CRMWorkflowExperience(p: Props) {
                           </label>
 
                           <div style={{ display: "grid", gap: 10 }}>
-                            <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.06em", color: "var(--cg-muted)" }}>
+                            <span style={{ fontSize: 12, fontWeight: 700, letterSpacing: "0.06em", color: "var(--cg-muted)" }}>
                               BRANCHES
                             </span>
 
@@ -5243,13 +5243,13 @@ export default function CRMWorkflowExperience(p: Props) {
                                   >
                                     {segIndex > 0 && (
                                       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                                        <span style={{ fontSize: 11, fontWeight: 700, color: "#a78bfa" }}>OR SEGMENT</span>
+                                        <span style={{ fontSize: 12, fontWeight: 700, color: "#a78bfa" }}>OR SEGMENT</span>
                                         <button
                                           type="button"
                                           className="cg-button"
                                           disabled={p.readOnly || p.busy}
                                           onClick={() => updateBranch(br.id, { segments: br.segments.filter(s => s.id !== seg.id) })}
-                                          style={{ padding: "2px 6px", fontSize: 11 }}
+                                          style={{ padding: "2px 6px", fontSize: 12 }}
                                         >
                                           Remove segment
                                         </button>
@@ -5262,7 +5262,7 @@ export default function CRMWorkflowExperience(p: Props) {
                                         <div key={rule.id} style={{ display: "grid", gap: 8 }}>
                                           {ruleIndex > 0 && (
                                             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                                              <span style={{ fontSize: 11, fontWeight: 700, color: "var(--cg-muted)" }}>
+                                              <span style={{ fontSize: 12, fontWeight: 700, color: "var(--cg-muted)" }}>
                                                 {seg.combinator.toUpperCase()}
                                               </span>
                                               <button
@@ -5274,7 +5274,7 @@ export default function CRMWorkflowExperience(p: Props) {
                                                     rules: seg.rules.filter(r => r.id !== rule.id),
                                                   })
                                                 }
-                                                style={{ padding: "2px 6px", fontSize: 11 }}
+                                                style={{ padding: "2px 6px", fontSize: 12 }}
                                               >
                                                 <Trash2 size={12} />
                                               </button>
@@ -5314,7 +5314,7 @@ export default function CRMWorkflowExperience(p: Props) {
                                             onCreateTag={p.onCreateTag}
                                             onError={setDrawerError}
                                           />
-                                          <small style={{ fontSize: 11.5, color: "var(--cg-muted)", lineHeight: 1.35 }}>
+                                          <small style={{ fontSize: 12, color: "var(--cg-muted)", lineHeight: 1.35 }}>
                                             {opMeta.helperText}
                                           </small>
                                         </div>
@@ -5370,7 +5370,7 @@ export default function CRMWorkflowExperience(p: Props) {
                                   </button>
                                 </div>
 
-                                <label style={{ fontSize: 11.5 }}>
+                                <label style={{ fontSize: 12 }}>
                                   WHEN TRUE, GO TO
                                   <select
                                     aria-label={`Branch ${br.name || brIndex + 1} next step`}
@@ -5418,7 +5418,7 @@ export default function CRMWorkflowExperience(p: Props) {
                           >
                             <div>
                               <strong style={{ fontSize: 13 }}>None branch</strong>
-                              <p style={{ margin: "2px 0 0", fontSize: 11.5, color: "var(--cg-muted)" }}>
+                              <p style={{ margin: "2px 0 0", fontSize: 12, color: "var(--cg-muted)" }}>
                                 When no condition is met
                               </p>
                             </div>
@@ -5429,7 +5429,7 @@ export default function CRMWorkflowExperience(p: Props) {
                               placeholder="None"
                               onChange={e => setDraftStep({ ...draftStep, none_label: e.target.value })}
                             />
-                            <label style={{ fontSize: 11.5 }}>
+                            <label style={{ fontSize: 12 }}>
                               WHEN FALSE / NONE, GO TO
                               <select
                                 aria-label="None branch next step"
@@ -5796,7 +5796,7 @@ export default function CRMWorkflowExperience(p: Props) {
                                         key={tk.token}
                                         type="button"
                                         className="cg-button"
-                                        style={{ padding: "2px 6px", fontSize: 11 }}
+                                        style={{ padding: "2px 6px", fontSize: 12 }}
                                         disabled={p.readOnly || p.busy}
                                         onClick={() => insertNotifToken(tk.token)}
                                       >
@@ -5811,7 +5811,7 @@ export default function CRMWorkflowExperience(p: Props) {
                               </label>
 
                               <div style={{ display: "grid", gap: 6 }}>
-                                <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.04em", color: "var(--cg-muted)" }}>
+                                <span style={{ fontSize: 12, fontWeight: 700, letterSpacing: "0.04em", color: "var(--cg-muted)" }}>
                                   ATTACHMENTS
                                 </span>
                                 <div style={{ display: "flex", gap: 6 }}>
@@ -5847,7 +5847,7 @@ export default function CRMWorkflowExperience(p: Props) {
                                         <button
                                           type="button"
                                           className="cg-button"
-                                          style={{ padding: "2px 6px", fontSize: 11 }}
+                                          style={{ padding: "2px 6px", fontSize: 12 }}
                                           onClick={() =>
                                             setDraftStep({
                                               ...draftStep,
@@ -5864,7 +5864,7 @@ export default function CRMWorkflowExperience(p: Props) {
                               </div>
 
                               <div style={{ display: "grid", gap: 6 }}>
-                                <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.04em", color: "var(--cg-muted)" }}>
+                                <span style={{ fontSize: 12, fontWeight: 700, letterSpacing: "0.04em", color: "var(--cg-muted)" }}>
                                   TEST PHONE NUMBER
                                 </span>
                                 <div style={{ display: "flex", gap: 6 }}>
@@ -5982,7 +5982,7 @@ export default function CRMWorkflowExperience(p: Props) {
                                         key={tk.token}
                                         type="button"
                                         className="cg-button"
-                                        style={{ padding: "2px 6px", fontSize: 11 }}
+                                        style={{ padding: "2px 6px", fontSize: 12 }}
                                         disabled={p.readOnly || p.busy}
                                         onClick={() => insertNotifToken(tk.token)}
                                       >
@@ -5996,7 +5996,7 @@ export default function CRMWorkflowExperience(p: Props) {
                                 </div>
                               </label>
                               <div style={{ display: "grid", gap: 6 }}>
-                                <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.04em", color: "var(--cg-muted)" }}>
+                                <span style={{ fontSize: 12, fontWeight: 700, letterSpacing: "0.04em", color: "var(--cg-muted)" }}>
                                   TEST EMAILS
                                 </span>
                                 <div style={{ display: "flex", gap: 6 }}>
@@ -6066,7 +6066,7 @@ export default function CRMWorkflowExperience(p: Props) {
                                         key={tk.token}
                                         type="button"
                                         className="cg-button"
-                                        style={{ padding: "2px 6px", fontSize: 11 }}
+                                        style={{ padding: "2px 6px", fontSize: 12 }}
                                         disabled={p.readOnly || p.busy}
                                         onClick={() => insertNotifToken(tk.token)}
                                       >
@@ -6144,7 +6144,7 @@ export default function CRMWorkflowExperience(p: Props) {
                             />
                             <div>
                               <strong style={{ fontSize: 12 }}>PASS INPUT TRIGGER PARAMETERS</strong>
-                              <p style={{ margin: "2px 0 0", fontSize: 11.5, color: "var(--cg-muted)" }}>
+                              <p style={{ margin: "2px 0 0", fontSize: 12, color: "var(--cg-muted)" }}>
                                 Carry the originating trigger context into the target workflow run.
                               </p>
                             </div>

@@ -8,10 +8,10 @@
 .gx-public-brand { display: flex; align-items: center; gap: 12px; margin-bottom: 26px; color: var(--gx-gold); animation: gx-arrive var(--gx-slow) var(--gx-ease); }
 .gx-public-brand .gx-brandmark { width: 42px; height: 44px; font-size: 24px; }
 .gx-public-brand .gx-brandtext strong { font-size: 24px; letter-spacing: 3px; }
-.gx-public-brand .gx-brandtext small { font-size: 8px; letter-spacing: 2.4px; }
+.gx-public-brand .gx-brandtext small { font-size: var(--ui-text-caption); letter-spacing: 1.4px; }
 .gx-public-main { display: flex; flex-direction: column; align-items: center; width: 100%; flex: 1; justify-content: center; }
 .gx-public--doc .gx-public-main { justify-content: flex-start; }
-.gx-public-footer { margin-top: 28px; font-size: 11px; letter-spacing: 0.6px; color: var(--gx-muted); text-align: center; }
+.gx-public-footer { margin-top: 28px; font-size: var(--ui-text-helper); letter-spacing: 0.4px; color: var(--gx-muted); text-align: center; }
 .gx-public-footer a { color: var(--gx-gold); text-decoration: none; }
 .gx-public-footer a:hover { text-decoration: underline; text-underline-offset: 3px; }
 
@@ -30,10 +30,10 @@
 .gx-panel::before { content: ''; position: absolute; top: -1px; left: 28px; width: 72px; height: 1px; background: linear-gradient(90deg, transparent, var(--gx-gold), transparent); }
 .gx-public--panel .gx-panel { max-width: 440px; padding: 30px 30px 28px; }
 .gx-public--doc .gx-panel { max-width: 780px; padding: clamp(22px, 4vw, 44px); }
-.gx-panel-eyebrow { margin: 0 0 6px; font-size: 10px; font-weight: 700; letter-spacing: 2px; text-transform: uppercase; color: var(--gx-gold-deep); }
-.gx-panel-title { margin: 0 0 8px; font-family: var(--font-display); font-size: 28px; font-weight: 500; letter-spacing: 0.4px; color: var(--gx-gold); }
-.gx-panel-lede { margin: 0 0 22px; font-size: 13px; line-height: 1.6; color: var(--gx-muted); }
-.gx-panel-cta { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 22px; border-radius: 12px; background: linear-gradient(135deg, var(--ui-cta-from), var(--ui-cta-to)); color: var(--ui-cta-text); font-weight: 700; font-size: 13px; text-decoration: none; box-shadow: 0 10px 26px -12px rgb(var(--ui-gold-rgb) / 0.6); transition: transform var(--gx-fast) ease, box-shadow var(--gx-fast) ease; }
+.gx-panel-eyebrow { margin: 0 0 6px; font-size: var(--ui-text-caption); font-weight: 700; letter-spacing: 1.5px; text-transform: uppercase; color: var(--gx-gold-deep); }
+.gx-panel-title { margin: 0 0 8px; font-family: var(--font-display); font-size: var(--ui-text-h1); font-weight: 500; line-height: var(--ui-leading-tight); letter-spacing: 0.4px; color: var(--gx-gold); }
+.gx-panel-lede { margin: 0 0 22px; font-size: var(--ui-text-label); line-height: 1.6; color: var(--gx-muted); }
+.gx-panel-cta { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 22px; border-radius: 12px; background: linear-gradient(135deg, var(--ui-cta-from), var(--ui-cta-to)); color: var(--ui-cta-text); font-weight: 700; font-size: var(--ui-text-btn); text-decoration: none; box-shadow: 0 10px 26px -12px rgb(var(--ui-gold-rgb) / 0.6); transition: transform var(--gx-fast) ease, box-shadow var(--gx-fast) ease; }
 .gx-panel-cta:hover { transform: translateY(-1px); box-shadow: 0 14px 30px -12px rgb(var(--ui-gold-rgb) / 0.75); }
 .gx-panel-cta:active { transform: translateY(0); }
 .gx-panel-cta:focus-visible { outline: 2px solid var(--gx-gold); outline-offset: 3px; }
@@ -85,9 +85,9 @@ body:has(.gx-signin-veil) .gx-panel--signin { transform: translateY(-6px) scale(
 .gx-auth-icon { flex: 0 0 auto; display: grid; place-items: center; width: 46px; height: 46px; border-radius: 13px; border: 1px solid var(--gx-edge); color: var(--gx-gold); background: radial-gradient(circle at 30% 20%, rgb(var(--ui-gold-rgb) / 0.2), rgb(var(--ui-gold-rgb) / 0.05)); box-shadow: var(--ui-glow); }
 .gx-auth-icon--danger { color: var(--ui-danger-text); border-color: color-mix(in srgb, var(--ui-danger) 40%, transparent); background: var(--ui-danger-bg); box-shadow: none; }
 .gx-auth-heading { min-width: 0; }
-.gx-auth-eyebrow { margin: 0 0 3px; font-size: 10px; font-weight: 700; letter-spacing: 1.6px; text-transform: uppercase; color: var(--gx-gold-deep); }
-.gx-auth-title { margin: 0; font-family: var(--font-display); font-size: 24px; font-weight: 500; line-height: 1.15; letter-spacing: 0.4px; color: var(--gx-gold); }
-.gx-auth-sub { margin: 3px 0 0; font-size: 12px; line-height: 1.45; color: var(--gx-muted); }
+.gx-auth-eyebrow { margin: 0 0 3px; font-size: var(--ui-text-caption); font-weight: 700; letter-spacing: 1.2px; text-transform: uppercase; color: var(--gx-gold-deep); }
+.gx-auth-title { margin: 0; font-family: var(--font-display); font-size: var(--ui-text-h2); font-weight: 500; line-height: 1.15; letter-spacing: 0.4px; color: var(--gx-gold); }
+.gx-auth-sub { margin: 3px 0 0; font-size: var(--ui-text-helper); line-height: 1.45; color: var(--gx-muted); }
 .gx-auth-body { display: grid; gap: 16px; padding: 24px 28px 28px; }
 .gx-auth-text { margin: 0; font-size: 14px; line-height: 1.65; color: var(--gx-muted); }
 .gx-auth-text--strong { color: var(--gx-text); }
@@ -100,7 +100,7 @@ body:has(.gx-signin-veil) .gx-panel--signin { transform: translateY(-6px) scale(
 }
 
 /* Notices */
-.gx-alert { display: flex; align-items: flex-start; gap: 10px; padding: 11px 14px; border: 1px solid; border-radius: 11px; font-size: 13px; line-height: 1.5; animation: gx-arrive var(--gx-base) var(--gx-ease); }
+.gx-alert { display: flex; align-items: flex-start; gap: 10px; padding: 11px 14px; border: 1px solid; border-radius: 11px; font-size: var(--ui-text-label); line-height: 1.5; animation: gx-arrive var(--gx-base) var(--gx-ease); }
 .gx-alert--danger { color: var(--ui-danger-text); background: var(--ui-danger-bg); border-color: color-mix(in srgb, var(--ui-danger) 40%, transparent); }
 .gx-alert--warning { color: var(--ui-warning); background: var(--ui-warning-bg); border-color: color-mix(in srgb, var(--ui-warning) 40%, transparent); }
 .gx-alert--info { color: var(--gx-gold-deep); background: rgb(var(--ui-gold-deep-rgb) / 0.08); border-color: rgb(var(--ui-gold-deep-rgb) / 0.28); }

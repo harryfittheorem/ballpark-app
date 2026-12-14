@@ -126,7 +126,7 @@ const badgeStyles = StyleSheet.create({
   },
   text: {
     fontFamily: fontFamilies.oswaldBold,
-    fontSize: 9,
+    fontSize: 12,
     textTransform: 'uppercase',
     letterSpacing: 0.5,
   },
@@ -486,7 +486,7 @@ const cardStyles = StyleSheet.create({
   locationBadgeText: {
     color: colors.gold,
     fontFamily: fontFamilies.interBold,
-    fontSize: 10,
+    fontSize: 12,
   },
   headerMeta: { flexDirection: 'row', flexWrap: 'wrap', gap: 4 },
   metaText: {

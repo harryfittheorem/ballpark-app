@@ -10,6 +10,7 @@ import type { CancelledMembership, CancellationReason } from '@/lib/supabase/own
 import { CANCELLATION_REASONS } from '@/lib/supabase/ownerQueries';
 import { exportCsv } from '@/lib/exportCsv';
 import Link from 'next/link';
+import { BulkFollowUpEmailButton } from '@/components/owner/BulkFollowUpEmailButton';
 
 function ExitReasonCell({ membership }: { membership: CancelledMembership }) {
   const [reason, setReason] = useState<CancellationReason | null>(membership.cancellationReason);
@@ -40,7 +41,7 @@ function ExitReasonCell({ membership }: { membership: CancelledMembership }) {
         onChange={e => void handleReasonChange(e.target.value)}
         disabled={saving}
         style={{
-          padding: '4px 8px', borderRadius: 5, fontSize: 11, fontWeight: 600,
+          padding: '4px 8px', borderRadius: 5, fontSize: 12, fontWeight: 600,
           border: `1px solid ${brand.border}`, background: brand.surface,
           color: reason ? brand.text : brand.textMuted, cursor: 'pointer',
           opacity: saving ? 0.6 : 1,
@@ -55,7 +56,7 @@ function ExitReasonCell({ membership }: { membership: CancelledMembership }) {
           onChange={e => { const v = e.target.value; setCompetitor(v); void save(reason, v); }}
           disabled={saving}
           style={{
-            padding: '4px 8px', borderRadius: 5, fontSize: 11, fontWeight: 600,
+            padding: '4px 8px', borderRadius: 5, fontSize: 12, fontWeight: 600,
             border: `1px solid ${brand.border}`, background: brand.surface,
             color: competitor ? brand.text : brand.textMuted, cursor: 'pointer',
             opacity: saving ? 0.6 : 1,
@@ -87,7 +88,7 @@ const columns: TableColumn<CancelledMembership & Record<string, unknown>>[] = [
         </div>
         <div>
           <Link href={`/owner/members/${r.id}?section=package-history#package-history`} style={{ fontWeight: 700, textDecoration: 'underline' }}>{r.kidName as string}</Link>
-          <div style={{ fontSize: 11, color: brand.textMuted }}>{r.parentName as string}</div>
+          <div style={{ fontSize: 12, color: brand.textMuted }}>{r.parentName as string}</div>
         </div>
       </div>
     ),
@@ -109,8 +110,8 @@ const columns: TableColumn<CancelledMembership & Record<string, unknown>>[] = [
     label: 'Sessions Unused', key: 'sessionsUnused', align: 'right',
     render: (r) => {
       const v = r.sessionsUnused as number | null;
-      if ((r.planType as string) === 'eft') return <span style={{ fontSize: 11, color: brand.textMuted }}>—</span>;
-      if (v == null) return <span style={{ fontSize: 11, color: brand.textMuted }}>—</span>;
+      if ((r.planType as string) === 'eft') return <span style={{ fontSize: 12, color: brand.textMuted }}>—</span>;
+      if (v == null) return <span style={{ fontSize: 12, color: brand.textMuted }}>—</span>;
       return (
         <span style={{ fontSize: 13, fontWeight: 700, fontFamily: fonts.mono, color: v > 0 ? brand.warning : brand.textMuted }}>
           {v}
@@ -123,7 +124,7 @@ const columns: TableColumn<CancelledMembership & Record<string, unknown>>[] = [
     render: (r) => {
       const planType = r.planType as string;
       const cents = r.amountCents as number;
-      if (planType !== 'eft') return <span style={{ fontSize: 11, color: brand.textMuted }}>—</span>;
+      if (planType !== 'eft') return <span style={{ fontSize: 12, color: brand.textMuted }}>—</span>;
       return <span style={{ fontFamily: fonts.mono, fontWeight: 700, color: brand.danger }}>${(cents / 100).toLocaleString()}</span>;
     },
   },
@@ -212,7 +213,28 @@ export function CancellationsContent({ memberships: raw, activePreset, sinceIso 
       <PageHeader
         title="Cancellations"
         subtitle="Recent membership cancellations — filtered by cancellation date"
-        actions={<OButton variant="secondary" icon={Download} onClick={handleExport}>Export CSV</OButton>}
+        actions={
+          <>
+            <OButton variant="secondary" icon={Download} onClick={handleExport}>Export CSV</OButton>
+            <BulkFollowUpEmailButton
+              category="cancellations"
+              buttonLabel="Send Win-Back Emails"
+              dialogTitle="Send Win-Back Emails?"
+              dialogDescription="Review cancelled families and email copy before sending win-back outreach."
+              recipients={raw.map((m) => ({
+                id: m.id,
+                parentName: m.parentName,
+                parentEmail: m.parentEmail,
+                memberName: m.kidName,
+                amount: m.amountCents / 100,
+                planName: m.planName,
+                detail: m.cancelledAtLabel,
+              }))}
+              metricLabel="Lost MRR (EFT)"
+              metricValue={`$${lostMrr.toLocaleString()}`}
+            />
+          </>
+        }
       />
 
       <div style={{ padding: 24 }}>
@@ -241,7 +263,7 @@ export function CancellationsContent({ memberships: raw, activePreset, sinceIso 
             </button>
           ))}
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginLeft: 8 }}>
-            <span style={{ fontSize: 11, color: brand.textMuted, fontWeight: 600 }}>Custom:</span>
+            <span style={{ fontSize: 12, color: brand.textMuted, fontWeight: 600 }}>Custom:</span>
             <input
               type="date"
               value={customDate}

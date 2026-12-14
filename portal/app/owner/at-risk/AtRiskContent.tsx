@@ -1,12 +1,36 @@
 'use client';
 import { PlayerLink } from '@/components/owner/PlayerLink';
+import { BulkFollowUpEmailButton } from '@/components/owner/BulkFollowUpEmailButton';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { brand, fonts, withAlpha } from '@/lib/ownerBrandTokens';
 import { OButton, PageHeader, OCard, Chip, FlashToast, OOverlay } from '@/components/owner/ui';
+import { ConfirmDialog } from '@/components/ui';
 import { Send, Phone, Mail, Gift, Sparkles, CheckCircle2, Loader2, AlertCircle, Smartphone, Trophy } from 'lucide-react';
 import type { OwnerMember } from '@/lib/supabase/ownerQueries';
+
+interface CampaignLimitStatus {
+  allowed: boolean;
+  limit: number;
+  remaining: number;
+  retryAfterSec: number;
+  lastTriggeredAt: string | null;
+  nextAllowedAt: string | null;
+}
+
+type PendingConfirm =
+  | { kind: 'campaign'; recipients: OwnerMember[] }
+  | { kind: 'single'; member: OwnerMember; type: 'email' | 'free_session' };
+
+function formatTimestamp(iso: string | null): string {
+  if (!iso) return 'Never (this session)';
+  try {
+    return new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  } catch {
+    return iso;
+  }
+}
 
 type Props = { members: OwnerMember[] };
 
@@ -40,12 +64,27 @@ export function AtRiskContent({ members: rawMembers }: Props) {
   const [toast, setToast] = useState<string | null>(null);
   const [loading, setLoading] = useState<Set<LoadingKey>>(new Set());
   const [campaign, setCampaign] = useState<CampaignState>({ status: 'idle' });
+  const [campaignLimit, setCampaignLimit] = useState<CampaignLimitStatus | null>(null);
+  const [pendingConfirm, setPendingConfirm] = useState<PendingConfirm | null>(null);
   const [gameStatsModal, setGameStatsModal] = useState<null | GameStatsForm>(null);
   const [gameStatsSaving, setGameStatsSaving] = useState(false);
+  const campaignLockRef = useRef(false);
+  const singleLocksRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     if (toast) { const t = setTimeout(() => setToast(null), 5000); return () => clearTimeout(t); }
   }, [toast]);
+
+  const refreshCampaignStatus = () => {
+    fetch('/api/owner/send-reengagement', { cache: 'no-store' })
+      .then(r => (r.ok ? r.json() : null))
+      .then((d: { campaign?: CampaignLimitStatus } | null) => {
+        if (d?.campaign) setCampaignLimit(d.campaign);
+      })
+      .catch(() => {});
+  };
+
+  useEffect(() => { refreshCampaignStatus(); }, []);
 
   const atRisk = rawMembers.filter(
     m => (m.status === 'active' || m.status === 'at-risk' || m.status === 'paused') &&
@@ -53,67 +92,122 @@ export function AtRiskContent({ members: rawMembers }: Props) {
   );
   const totalMrr = atRisk.reduce((s, m) => s + m.mrr, 0);
 
-  const handleCampaign = async () => {
+  const requestCampaign = () => {
+    if (campaignLockRef.current || campaign.status === 'sending') return;
     const withEmail = atRisk.filter(m => m.parentEmail);
     if (withEmail.length === 0) {
       setToast('No at-risk members have an email address on file');
       return;
     }
+    refreshCampaignStatus();
+    setPendingConfirm({ kind: 'campaign', recipients: withEmail });
+  };
 
+  const executeCampaign = async (withEmail: OwnerMember[]) => {
+    if (campaignLockRef.current) return;
+    campaignLockRef.current = true;
+    setPendingConfirm(null);
     setCampaign({ status: 'sending', sent: 0, total: withEmail.length });
 
+    const campaignId = crypto.randomUUID();
     let succeeded = 0;
     let failed = 0;
     let skipped = 0;
     let notConfigured = false;
+    let rateLimitedError: string | null = null;
 
-    for (let i = 0; i < withEmail.length; i++) {
-      const m = withEmail[i];
-      setCampaign({ status: 'sending', sent: i, total: withEmail.length });
-      try {
-        const res = await fetch('/api/owner/send-reengagement', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ parentName: m.parent, parentEmail: m.parentEmail, kidName: m.name, type: 'email' }),
-        });
-        const data = await res.json() as { success?: boolean; skipped?: boolean; error?: string };
-        if (!res.ok || data.error) {
+    try {
+      for (let i = 0; i < withEmail.length; i++) {
+        const m = withEmail[i];
+        setCampaign({ status: 'sending', sent: i, total: withEmail.length });
+        try {
+          const idemKey = `${campaignId}:${m.id}`;
+          const res = await fetch('/api/owner/send-reengagement', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Idempotency-Key': idemKey },
+            body: JSON.stringify({
+              parentName: m.parent,
+              parentEmail: m.parentEmail,
+              kidName: m.name,
+              type: 'email',
+              campaignId,
+              campaignStart: i === 0,
+              idempotencyKey: idemKey,
+            }),
+          });
+          const data = await res.json() as {
+            success?: boolean;
+            skipped?: boolean;
+            error?: string;
+            rateLimited?: boolean;
+            campaign?: CampaignLimitStatus;
+          };
+          if (data.campaign) setCampaignLimit(data.campaign);
+          if (res.status === 429 && i === 0) {
+            rateLimitedError = data.error ?? 'Re-engagement campaign is temporarily rate-limited.';
+            break;
+          }
+          if (!res.ok || data.error) {
+            failed++;
+          } else if (data.skipped) {
+            skipped++;
+            notConfigured = true;
+          } else {
+            succeeded++;
+          }
+        } catch {
           failed++;
-        } else if (data.skipped) {
-          skipped++;
-          notConfigured = true;
-        } else {
-          succeeded++;
         }
-      } catch {
-        failed++;
       }
-    }
 
-    setCampaign({ status: 'done', succeeded, skipped, failed, notConfigured });
+      if (rateLimitedError) {
+        setCampaign({ status: 'idle' });
+        setToast(rateLimitedError);
+      } else {
+        setCampaign({ status: 'done', succeeded, skipped, failed, notConfigured });
+      }
+      refreshCampaignStatus();
+    } finally {
+      campaignLockRef.current = false;
+    }
   };
 
   const dismissCampaignResult = () => setCampaign({ status: 'idle' });
 
-  async function sendReengagement(m: OwnerMember, type: 'email' | 'free_session') {
+  function requestSingleReengagement(m: OwnerMember, type: 'email' | 'free_session') {
     const key: LoadingKey = `${m.id}-${type}`;
-    const parentEmail = m.parentEmail;
-
-    if (!parentEmail) {
+    if (singleLocksRef.current.has(key) || loading.has(key) || campaignLockRef.current) return;
+    if (!m.parentEmail) {
       setToast(`No email on file for ${m.parent} — contact them directly`);
       return;
     }
+    setPendingConfirm({ kind: 'single', member: m, type });
+  }
 
+  async function executeSingleReengagement(m: OwnerMember, type: 'email' | 'free_session') {
+    const key: LoadingKey = `${m.id}-${type}`;
+    const parentEmail = m.parentEmail;
+    if (!parentEmail || singleLocksRef.current.has(key)) return;
+
+    singleLocksRef.current.add(key);
+    setPendingConfirm(null);
     setLoading(prev => new Set(prev).add(key));
+    const idemKey = crypto.randomUUID();
     try {
       const res = await fetch('/api/owner/send-reengagement', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ parentName: m.parent, parentEmail, kidName: m.name, type }),
+        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': idemKey },
+        body: JSON.stringify({
+          parentName: m.parent,
+          parentEmail,
+          kidName: m.name,
+          type,
+          idempotencyKey: idemKey,
+        }),
       });
       const data = await res.json() as { success?: boolean; skipped?: boolean; error?: string };
       if (!res.ok || data.error) {
-        setToast(`Failed to send email: ${data.error ?? 'Unknown error'}`);
+        setToast(res.status === 429 ? (data.error ?? 'Recently sent — please wait before resending.') : `Failed to send email: ${data.error ?? 'Unknown error'}`);
       } else if (data.skipped) {
         setToast(`Email not configured — contact your admin to set up Resend (${parentEmail})`);
       } else {
@@ -124,6 +218,7 @@ export function AtRiskContent({ members: rawMembers }: Props) {
     } catch {
       setToast('Network error — email not sent');
     } finally {
+      singleLocksRef.current.delete(key);
       setLoading(prev => { const s = new Set(prev); s.delete(key); return s; });
     }
   }
@@ -195,16 +290,23 @@ export function AtRiskContent({ members: rawMembers }: Props) {
         title="At-Risk Members"
         subtitle={`${atRisk.length} member${atRisk.length !== 1 ? 's' : ''} flagged · $${totalMrr.toLocaleString()} monthly revenue at risk`}
         actions={
-          <OButton
-            variant="gold"
-            icon={campaignIsSending ? Loader2 : Send}
-            onClick={handleCampaign}
-            disabled={campaignIsSending}
-          >
-            {campaignIsSending
-              ? `Sending ${campaign.sent + 1} of ${campaign.total}…`
-              : 'Send Re-engagement Campaign'}
-          </OButton>
+          <BulkFollowUpEmailButton
+            category="at_risk"
+            buttonLabel="Send Re-engagement Campaign"
+            dialogTitle="Send Re-engagement Campaign?"
+            dialogDescription="Review recipients and email copy before sending re-engagement outreach to at-risk families."
+            recipients={atRisk.map((m) => ({
+              id: m.id,
+              parentName: m.parent,
+              parentEmail: m.parentEmail,
+              memberName: m.name,
+              amount: m.mrr,
+              planName: m.program,
+              detail: m.lastSession,
+            }))}
+            metricLabel="Monthly revenue at risk"
+            metricValue={`$${totalMrr.toLocaleString()}`}
+          />
         }
       />
 
@@ -238,7 +340,7 @@ export function AtRiskContent({ members: rawMembers }: Props) {
             ].map(c => (
               <div key={c.label} style={{ padding: 10, background: brand.surfaceAlt, borderRadius: 8, borderLeft: `3px solid ${c.risk === 'High' ? brand.danger : brand.warning}` }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4 }}>
-                  <span style={{ fontSize: 10, fontWeight: 800, color: c.risk === 'High' ? brand.danger : brand.warning, letterSpacing: 0.5 }}>{c.risk.toUpperCase()}</span>
+                  <span style={{ fontSize: 12, fontWeight: 800, color: c.risk === 'High' ? brand.danger : brand.warning, letterSpacing: 0.5 }}>{c.risk.toUpperCase()}</span>
                   <span style={{ fontWeight: 700, color: brand.text }}>{c.label}</span>
                 </div>
                 <p style={{ margin: 0, color: brand.textMuted, lineHeight: 1.5 }}>{c.detail}</p>
@@ -273,10 +375,10 @@ export function AtRiskContent({ members: rawMembers }: Props) {
                             <div style={{ fontSize: 15, fontWeight: 700 }}><PlayerLink name={m.name} reference={{ kidId: m.kidId, membershipId: m.id }} /></div>
                             <Chip color={m.churnRisk === 'high' ? 'danger' : 'warning'}>{m.churnRisk.toUpperCase()} RISK</Chip>
                           </div>
-                          <div style={{ fontSize: 11, color: brand.textMuted, marginTop: 4 }}>{m.age} · {m.program} · ${m.mrr}/mo · LTV ${m.lifetime.toLocaleString()}</div>
+                          <div style={{ fontSize: 12, color: brand.textMuted, marginTop: 4 }}>{m.age} · {m.program} · ${m.mrr}/mo · LTV ${m.lifetime.toLocaleString()}</div>
                         </div>
                         <div style={{ textAlign: 'right' }}>
-                          <div style={{ fontSize: 10, color: brand.textMuted, fontWeight: 700, letterSpacing: 1 }}>LAST SESSION</div>
+                          <div style={{ fontSize: 12, color: brand.textMuted, fontWeight: 700, letterSpacing: 1 }}>LAST SESSION</div>
                           <div style={{ fontSize: 14, fontWeight: 700, color: brand.danger, marginTop: 2 }}>{m.lastSession}</div>
                         </div>
                       </div>
@@ -284,27 +386,27 @@ export function AtRiskContent({ members: rawMembers }: Props) {
                       {/* App Engagement Signal (W21) */}
                       <div style={{ display: 'flex', gap: 12, marginBottom: 12 }}>
                         <div style={{ flex: 1, padding: '8px 12px', background: brand.surfaceAlt, borderRadius: 8 }}>
-                          <div style={{ fontSize: 10, color: brand.textMuted, fontWeight: 700, letterSpacing: 1, marginBottom: 6, display: 'flex', alignItems: 'center', gap: 4 }}>
+                          <div style={{ fontSize: 12, color: brand.textMuted, fontWeight: 700, letterSpacing: 1, marginBottom: 6, display: 'flex', alignItems: 'center', gap: 4 }}>
                             <Smartphone size={10} /> APP ENGAGEMENT
                           </div>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                             <div style={{ flex: 1, height: 6, background: brand.border, borderRadius: 3, overflow: 'hidden' }}>
                               <div className="gx-grow-x" style={{ width: `${m.engagementScore}%`, height: '100%', borderRadius: 3, background: m.engagementScore >= 70 ? brand.success : m.engagementScore >= 50 ? brand.warning : brand.danger }} />
                             </div>
-                            <span style={{ fontSize: 11, fontWeight: 700, color: m.engagementScore >= 70 ? brand.success : m.engagementScore >= 50 ? brand.warning : brand.danger, minWidth: 32 }}>{m.engagementScore}/100</span>
+                            <span style={{ fontSize: 12, fontWeight: 700, color: m.engagementScore >= 70 ? brand.success : m.engagementScore >= 50 ? brand.warning : brand.danger, minWidth: 32 }}>{m.engagementScore}/100</span>
                           </div>
                         </div>
                       </div>
 
                       {m.riskReason && (
                         <div style={{ padding: 10, background: brand.surfaceAlt, borderRadius: 8, marginBottom: 12 }}>
-                          <div style={{ fontSize: 10, color: brand.textMuted, fontWeight: 700, letterSpacing: 1, marginBottom: 4 }}>WHY FLAGGED</div>
+                          <div style={{ fontSize: 12, color: brand.textMuted, fontWeight: 700, letterSpacing: 1, marginBottom: 4 }}>WHY FLAGGED</div>
                           <div style={{ fontSize: 12, lineHeight: 1.5 }}>{m.riskReason}</div>
                         </div>
                       )}
 
                       <div style={{ padding: 10, background: `${withAlpha(brand.gold, '15')}`, borderRadius: 8, marginBottom: 12, border: `1px solid ${withAlpha(brand.goldDeep, '33')}` }}>
-                        <div style={{ fontSize: 10, color: brand.goldDeep, fontWeight: 700, letterSpacing: 1, marginBottom: 4, display: 'flex', alignItems: 'center', gap: 4 }}>
+                        <div style={{ fontSize: 12, color: brand.goldDeep, fontWeight: 700, letterSpacing: 1, marginBottom: 4, display: 'flex', alignItems: 'center', gap: 4 }}>
                           <Sparkles size={10} /> SUGGESTED ACTION
                         </div>
                         <div style={{ fontSize: 12, lineHeight: 1.5 }}>
@@ -319,7 +421,7 @@ export function AtRiskContent({ members: rawMembers }: Props) {
                         <OButton
                           variant="secondary" size="sm"
                           icon={emailLoading ? Loader2 : Mail}
-                          onClick={() => sendReengagement(m, 'email')}
+                          onClick={() => requestSingleReengagement(m, 'email')}
                           disabled={emailLoading || campaignIsSending}
                         >
                           {emailLoading ? 'Sending…' : 'Send Email'}
@@ -327,7 +429,7 @@ export function AtRiskContent({ members: rawMembers }: Props) {
                         <OButton
                           variant="secondary" size="sm"
                           icon={freeLoading ? Loader2 : Gift}
-                          onClick={() => sendReengagement(m, 'free_session')}
+                          onClick={() => requestSingleReengagement(m, 'free_session')}
                           disabled={freeLoading || campaignIsSending}
                         >
                           {freeLoading ? 'Sending…' : 'Offer Free Session'}
@@ -356,21 +458,21 @@ export function AtRiskContent({ members: rawMembers }: Props) {
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
               {/* Game Date */}
               <div style={{ gridColumn: '1 / -1' }}>
-                <label style={{ display: 'block', fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, marginBottom: 4 }}>GAME DATE</label>
+                <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, marginBottom: 4 }}>GAME DATE</label>
                 <input type="date" value={gameStatsModal.gameDate}
                   onChange={e => setGameStatsModal(p => p ? { ...p, gameDate: e.target.value } : null)}
                   style={{ width: '100%', padding: '8px 10px', background: brand.surfaceAlt, border: `1px solid ${brand.border}`, borderRadius: 8, color: brand.text, fontSize: 13 }} />
               </div>
               {/* Opponent */}
               <div>
-                <label style={{ display: 'block', fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, marginBottom: 4 }}>OPPONENT</label>
+                <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, marginBottom: 4 }}>OPPONENT</label>
                 <input type="text" placeholder="Team name" value={gameStatsModal.opponent}
                   onChange={e => setGameStatsModal(p => p ? { ...p, opponent: e.target.value } : null)}
                   style={{ width: '100%', padding: '8px 10px', background: brand.surfaceAlt, border: `1px solid ${brand.border}`, borderRadius: 8, color: brand.text, fontSize: 13 }} />
               </div>
               {/* Result */}
               <div>
-                <label style={{ display: 'block', fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, marginBottom: 4 }}>RESULT</label>
+                <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, marginBottom: 4 }}>RESULT</label>
                 <select value={gameStatsModal.result}
                   onChange={e => setGameStatsModal(p => p ? { ...p, result: e.target.value as GameStatsForm['result'] } : null)}
                   style={{ width: '100%', padding: '8px 10px', background: brand.surfaceAlt, border: `1px solid ${brand.border}`, borderRadius: 8, color: brand.text, fontSize: 13 }}>
@@ -384,7 +486,7 @@ export function AtRiskContent({ members: rawMembers }: Props) {
               {/* At Bats / Hits */}
               {(['atBats', 'hits', 'homeRuns', 'rbi'] as const).map(field => (
                 <div key={field}>
-                  <label style={{ display: 'block', fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, marginBottom: 4 }}>
+                  <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, marginBottom: 4 }}>
                     {field === 'atBats' ? 'AT BATS' : field === 'hits' ? 'HITS' : field === 'homeRuns' ? 'HOME RUNS' : 'RBI'}
                   </label>
                   <input type="number" min="0" placeholder="0" value={gameStatsModal[field]}
@@ -394,20 +496,20 @@ export function AtRiskContent({ members: rawMembers }: Props) {
               ))}
               {/* Exit Velo */}
               <div>
-                <label style={{ display: 'block', fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, marginBottom: 4 }}>AVG EXIT VELO (mph)</label>
+                <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, marginBottom: 4 }}>AVG EXIT VELO (mph)</label>
                 <input type="number" step="0.1" placeholder="e.g. 78.5" value={gameStatsModal.avgExitVelo}
                   onChange={e => setGameStatsModal(p => p ? { ...p, avgExitVelo: e.target.value } : null)}
                   style={{ width: '100%', padding: '8px 10px', background: brand.surfaceAlt, border: `1px solid ${brand.border}`, borderRadius: 8, color: brand.text, fontSize: 13 }} />
               </div>
               <div>
-                <label style={{ display: 'block', fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, marginBottom: 4 }}>PEAK EXIT VELO (mph)</label>
+                <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, marginBottom: 4 }}>PEAK EXIT VELO (mph)</label>
                 <input type="number" step="0.1" placeholder="e.g. 85.0" value={gameStatsModal.peakExitVelo}
                   onChange={e => setGameStatsModal(p => p ? { ...p, peakExitVelo: e.target.value } : null)}
                   style={{ width: '100%', padding: '8px 10px', background: brand.surfaceAlt, border: `1px solid ${brand.border}`, borderRadius: 8, color: brand.text, fontSize: 13 }} />
               </div>
               {/* Notes */}
               <div style={{ gridColumn: '1 / -1' }}>
-                <label style={{ display: 'block', fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, marginBottom: 4 }}>NOTES</label>
+                <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, marginBottom: 4 }}>NOTES</label>
                 <textarea rows={2} placeholder="Any observations…" value={gameStatsModal.notes}
                   onChange={e => setGameStatsModal(p => p ? { ...p, notes: e.target.value } : null)}
                   style={{ width: '100%', padding: '8px 10px', background: brand.surfaceAlt, border: `1px solid ${brand.border}`, borderRadius: 8, color: brand.text, fontSize: 13, resize: 'vertical' }} />
@@ -422,6 +524,73 @@ export function AtRiskContent({ members: rawMembers }: Props) {
             </div>
           </div>
         </>) : null}</OOverlay>
+
+      <ConfirmDialog
+        open={pendingConfirm !== null}
+        onClose={() => setPendingConfirm(null)}
+        onConfirm={() => {
+          if (!pendingConfirm) return;
+          if (pendingConfirm.kind === 'campaign') {
+            void executeCampaign(pendingConfirm.recipients);
+          } else {
+            void executeSingleReengagement(pendingConfirm.member, pendingConfirm.type);
+          }
+        }}
+        title={
+          pendingConfirm?.kind === 'campaign'
+            ? 'Launch Re-engagement Campaign?'
+            : pendingConfirm?.type === 'free_session'
+              ? 'Send Free Session Offer?'
+              : 'Send Re-engagement Email?'
+        }
+        description={
+          pendingConfirm?.kind === 'campaign'
+            ? 'Review the recipient count and communication type before emailing families.'
+            : 'Confirm recipient details before sending this email.'
+        }
+        details={
+          pendingConfirm?.kind === 'campaign'
+            ? [
+                { label: 'Recipients', value: `${pendingConfirm.recipients.length} ${pendingConfirm.recipients.length === 1 ? 'family' : 'families'}` },
+                { label: 'Communication', value: 'Re-engagement email' },
+                { label: 'Last triggered', value: formatTimestamp(campaignLimit?.lastTriggeredAt ?? null) },
+                {
+                  label: 'Rate limit',
+                  value: campaignLimit
+                    ? `${campaignLimit.remaining} of ${campaignLimit.limit} sends remaining (10 min)`
+                    : 'Max 3 launches per 10 minutes',
+                },
+              ]
+            : pendingConfirm
+              ? [
+                  { label: 'Parent', value: pendingConfirm.member.parent },
+                  { label: 'Email', value: pendingConfirm.member.parentEmail ?? '—' },
+                  { label: 'Athlete', value: pendingConfirm.member.name },
+                  {
+                    label: 'Communication',
+                    value: pendingConfirm.type === 'free_session' ? 'Free comeback session offer' : 'Re-engagement email',
+                  },
+                ]
+              : undefined
+        }
+        warning={
+          pendingConfirm?.kind === 'campaign' && campaignLimit && !campaignLimit.allowed
+            ? `Campaign limit reached. Next send allowed at ${formatTimestamp(campaignLimit.nextAllowedAt)}.`
+            : pendingConfirm?.kind === 'single' && pendingConfirm.type === 'free_session'
+              ? 'This email promises a complimentary comeback session to the family and cannot be unsent.'
+              : pendingConfirm?.kind === 'campaign'
+                ? 'Emails are delivered immediately and cannot be recalled. Recipients emailed in the last 10 minutes are automatically skipped.'
+                : undefined
+        }
+        confirmLabel={
+          pendingConfirm?.kind === 'campaign'
+            ? `Send to ${pendingConfirm.recipients.length} ${pendingConfirm.recipients.length === 1 ? 'Family' : 'Families'}`
+            : pendingConfirm?.type === 'free_session'
+              ? 'Send Free Session Offer'
+              : 'Send Email'
+        }
+        confirmDisabled={pendingConfirm?.kind === 'campaign' && campaignLimit !== null && !campaignLimit.allowed}
+      />
 
       <FlashToast message={toast} />
     </div>

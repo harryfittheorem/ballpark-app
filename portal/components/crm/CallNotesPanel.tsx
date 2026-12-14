@@ -131,7 +131,7 @@ export function CallNotesPanel({ contactId, locationId }: { contactId: string; l
           </div>
           <button
             onClick={() => setAddingNote(v => !v)}
-            style={{ display: 'flex', alignItems: 'center', gap: 4, padding: '4px 10px', borderRadius: 6, border: `1px solid ${brand.border}`, background: brand.surface, color: brand.gold, fontSize: 11, fontWeight: 700, cursor: 'pointer', fontFamily: fonts.display }}
+            style={{ display: 'flex', alignItems: 'center', gap: 4, padding: '4px 10px', borderRadius: 6, border: `1px solid ${brand.border}`, background: brand.surface, color: brand.gold, fontSize: 12, fontWeight: 700, cursor: 'pointer', fontFamily: fonts.display }}
           >
             {addingNote ? <ChevronUp size={12} /> : <Plus size={12} />}
             {addingNote ? 'Cancel' : 'Log Call'}
@@ -192,13 +192,13 @@ export function CallNotesPanel({ contactId, locationId }: { contactId: string; l
                   </div>
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 3 }}>
-                      <span style={{ fontSize: 11, fontWeight: 700, color: brand.textMuted, textTransform: 'capitalize' }}>{note.note_type}</span>
+                      <span style={{ fontSize: 12, fontWeight: 700, color: brand.textMuted, textTransform: 'capitalize' }}>{note.note_type}</span>
                       {note.outcome && (
-                        <span style={{ fontSize: 10, fontWeight: 700, padding: '1px 6px', borderRadius: 10, background: `${withAlpha(OUTCOME_COLORS[note.outcome] ?? brand.textMuted, '20')}`, color: OUTCOME_COLORS[note.outcome] ?? brand.textMuted }}>
+                        <span style={{ fontSize: 12, fontWeight: 700, padding: '1px 6px', borderRadius: 10, background: `${withAlpha(OUTCOME_COLORS[note.outcome] ?? brand.textMuted, '20')}`, color: OUTCOME_COLORS[note.outcome] ?? brand.textMuted }}>
                           {OUTCOME_LABELS[note.outcome] ?? note.outcome}
                         </span>
                       )}
-                      <span style={{ fontSize: 10, color: brand.textMuted, marginLeft: 'auto' }}>{formatDate(note.created_at)}</span>
+                      <span style={{ fontSize: 12, color: brand.textMuted, marginLeft: 'auto' }}>{formatDate(note.created_at)}</span>
                     </div>
                     <div style={{ fontSize: 12, color: brand.text, lineHeight: 1.5, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{note.body}</div>
                   </div>
@@ -217,7 +217,7 @@ export function CallNotesPanel({ contactId, locationId }: { contactId: string; l
           </div>
           <button
             onClick={() => setAddingTask(v => !v)}
-            style={{ display: 'flex', alignItems: 'center', gap: 4, padding: '4px 10px', borderRadius: 6, border: `1px solid ${brand.border}`, background: brand.surface, color: brand.gold, fontSize: 11, fontWeight: 700, cursor: 'pointer', fontFamily: fonts.display }}
+            style={{ display: 'flex', alignItems: 'center', gap: 4, padding: '4px 10px', borderRadius: 6, border: `1px solid ${brand.border}`, background: brand.surface, color: brand.gold, fontSize: 12, fontWeight: 700, cursor: 'pointer', fontFamily: fonts.display }}
           >
             {addingTask ? <ChevronUp size={12} /> : <Plus size={12} />}
             {addingTask ? 'Cancel' : 'Add Task'}
@@ -266,7 +266,7 @@ export function CallNotesPanel({ contactId, locationId }: { contactId: string; l
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontSize: 12, fontWeight: 600, color: brand.text, textDecoration: item.completed ? 'line-through' : 'none' }}>{item.title}</div>
                   {item.due_date && (
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginTop: 2, fontSize: 11, color: brand.textMuted }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginTop: 2, fontSize: 12, color: brand.textMuted }}>
                       <Clock size={10} />
                       Due {new Date(item.due_date + 'T00:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
                     </div>
@@ -281,5 +281,5 @@ export function CallNotesPanel({ contactId, locationId }: { contactId: string; l
   );
 }
 
-const labelStyle: React.CSSProperties = { display: 'block', fontSize: 10, fontWeight: 700, color: brand.textMuted, textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 4, fontFamily: fonts.display };
+const labelStyle: React.CSSProperties = { display: 'block', fontSize: 12, fontWeight: 700, color: brand.textMuted, textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 4, fontFamily: fonts.display };
 const selectStyle: React.CSSProperties = { padding: '6px 8px', borderRadius: 6, border: `1px solid ${brand.border}`, background: brand.surface, color: brand.text, fontSize: 12, fontFamily: fonts.body, width: '100%' };

@@ -205,7 +205,7 @@ export default async function PromoCodesPage({
                       {fmtExpiry(row.expires_at)}
                     </p>
                     {row.stripe_promotion_code_id && (
-                      <p className="m-0 font-mono text-[10px] text-fg-3">
+                      <p className="m-0 font-mono text-xs text-fg-3">
                         Stripe: {row.stripe_promotion_code_id}
                       </p>
                     )}

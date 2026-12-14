@@ -2,14 +2,53 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient as _createClient } from '@supabase/supabase-js';
 import { requireOwnerContext } from '@/lib/ownerAccess';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
+import {
+  claimIdempotencyKey,
+  completeIdempotencyKey,
+  consumeActionLimit,
+  inspectActionLimit,
+  rateLimitResponse,
+  readIdempotencyKey,
+  releaseIdempotencyKey,
+} from '@/lib/actionGuard';
 
-type InviteBody = { email: string; role?: string; locationId?: string; name?: string };
+type InviteBody = { email: string; role?: string; locationId?: string; name?: string; idempotencyKey?: string };
+
+const TEN_MINUTES_MS = 10 * 60_000;
+const TWO_MINUTES_MS = 2 * 60_000;
 
 export async function POST(req: NextRequest) {
+  let scopedIdemKey: string | null = null;
   try {
     const { tenantId } = await requireOwnerContext();
-    const { email, role, locationId, name } = (await req.json()) as InviteBody;
+    const body = (await req.json()) as InviteBody;
+    const { email, role, locationId, name } = body;
     if (!email?.trim()) return NextResponse.json({ error: 'email required' }, { status: 400 });
+
+    const normalizedEmail = email.trim().toLowerCase();
+    const rawIdemKey = readIdempotencyKey(req, body);
+    scopedIdemKey = rawIdemKey ? `invite-staff:${tenantId}:${rawIdemKey}` : null;
+    if (scopedIdemKey) {
+      const claim = claimIdempotencyKey(scopedIdemKey, TEN_MINUTES_MS);
+      if (claim.state === 'in_flight') {
+        return NextResponse.json({ error: 'This invitation is already being sent.' }, { status: 409 });
+      }
+      if (claim.state === 'replay') {
+        return NextResponse.json(claim.responseBody, { status: claim.responseStatus });
+      }
+    }
+
+    const perEmailCheck = inspectActionLimit(`invite-staff-email:${tenantId}:${normalizedEmail}`, 1, TWO_MINUTES_MS);
+    if (!perEmailCheck.allowed) {
+      if (scopedIdemKey) releaseIdempotencyKey(scopedIdemKey);
+      return rateLimitResponse(perEmailCheck, `Staff invitation to ${normalizedEmail}`);
+    }
+
+    const tenantLimit = consumeActionLimit(`invite-staff-tenant:${tenantId}`, 10, TEN_MINUTES_MS);
+    if (!tenantLimit.allowed) {
+      if (scopedIdemKey) releaseIdempotencyKey(scopedIdemKey);
+      return rateLimitResponse(tenantLimit, 'Staff invitations');
+    }
 
     const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -53,8 +92,12 @@ export async function POST(req: NextRequest) {
       },
     );
 
-    if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+    if (error) {
+      if (scopedIdemKey) releaseIdempotencyKey(scopedIdemKey);
+      return NextResponse.json({ error: error.message }, { status: 400 });
+    }
 
+    consumeActionLimit(`invite-staff-email:${tenantId}:${normalizedEmail}`, 1, TWO_MINUTES_MS);
     const userId = data.user?.id;
 
     // Record invite in app table so owners can track status
@@ -85,8 +128,11 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    return NextResponse.json({ ok: true, userId });
+    const payload = { ok: true, userId };
+    if (scopedIdemKey) completeIdempotencyKey(scopedIdemKey, 200, payload, TEN_MINUTES_MS);
+    return NextResponse.json(payload);
   } catch (err) {
+    if (scopedIdemKey) releaseIdempotencyKey(scopedIdemKey);
     return NextResponse.json(
       { error: err instanceof Error ? err.message : 'Unknown error' },
       { status: 500 },

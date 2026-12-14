@@ -575,7 +575,7 @@ export default function CRMFacebookLeadAds({
               {selectedPageId === conn.page_id ? "Selected" : "Use Selected Page"}
             </button>
             {conn.last_webhook_at && (
-              <span style={{ marginLeft: "auto", fontSize: 11, color: "var(--lcs-text-3)" }}>
+              <span style={{ marginLeft: "auto", fontSize: 12, color: "var(--lcs-text-3)" }}>
                 Last webhook received {formatRelativeTime(conn.last_webhook_at)}
               </span>
             )}
@@ -600,7 +600,7 @@ export default function CRMFacebookLeadAds({
                 <h3 style={{ margin: 0, fontSize: 13, fontWeight: 700, color: "var(--lcs-accent)" }}>
                   Meta Developer App &amp; App Review Checklist
                 </h3>
-                <p style={{ margin: "2px 0 0", fontSize: 11, color: "var(--lcs-text-2)" }}>
+                <p style={{ margin: "2px 0 0", fontSize: 12, color: "var(--lcs-text-2)" }}>
                   Use these exact URLs in your existing Meta Developer App. Clubhouse never subscribes Pages automatically without owner action.
                 </p>
               </div>
@@ -621,18 +621,18 @@ export default function CRMFacebookLeadAds({
                   }}
                 >
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
-                    <span style={{ fontSize: 11, fontWeight: 600 }}>{item.label}</span>
+                    <span style={{ fontSize: 12, fontWeight: 600 }}>{item.label}</span>
                     <button
                       type="button"
                       className="lcs-btn"
-                      style={{ padding: "3px 8px", fontSize: 11 }}
+                      style={{ padding: "3px 8px", fontSize: 12 }}
                       onClick={() => copyValue(item.key, item.value)}
                     >
                       {copiedKey === item.key ? <Check size={12} /> : <Copy size={12} />}
                       {copiedKey === item.key ? "Copied" : "Copy"}
                     </button>
                   </div>
-                  <div style={{ fontSize: 11, fontFamily: "monospace", color: "var(--lcs-text-2)", wordBreak: "break-all" }}>
+                  <div style={{ fontSize: 12, fontFamily: "monospace", color: "var(--lcs-text-2)", wordBreak: "break-all" }}>
                     {item.value}
                   </div>
                 </div>
@@ -667,7 +667,7 @@ export default function CRMFacebookLeadAds({
                       {item.status === "ready" ? "Ready" : item.status === "verify_in_meta" ? "Meta Review" : "Setup Needed"}
                     </span>
                   </div>
-                  <p style={{ margin: 0, fontSize: 11, color: "var(--lcs-text-2)" }}>{item.description}</p>
+                  <p style={{ margin: 0, fontSize: 12, color: "var(--lcs-text-2)" }}>{item.description}</p>
                 </div>
               ))}
             </div>
@@ -725,7 +725,7 @@ export default function CRMFacebookLeadAds({
                     <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 8 }}>
                       <div>
                         <div style={{ fontSize: 13, fontWeight: 700 }}>{form.name}</div>
-                        <div style={{ fontSize: 11, color: "var(--lcs-text-3)", marginTop: 2 }}>
+                        <div style={{ fontSize: 12, color: "var(--lcs-text-3)", marginTop: 2 }}>
                           Form ID {form.meta_form_id} · {mapped}/{form.questions.length} mapped · {form.leads_count} leads
                         </div>
                       </div>
@@ -831,7 +831,7 @@ export default function CRMFacebookLeadAds({
                     >
                       <div>
                         <div style={{ fontSize: 12, fontWeight: 600 }}>{m.fb_label}</div>
-                        <div style={{ fontSize: 10, fontFamily: "monospace", color: "var(--lcs-text-3)", marginTop: 2 }}>
+                        <div style={{ fontSize: 12, fontFamily: "monospace", color: "var(--lcs-text-3)", marginTop: 2 }}>
                           {m.fb_key}
                         </div>
                       </div>
@@ -891,7 +891,7 @@ export default function CRMFacebookLeadAds({
 
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 10 }}>
                 <div>
-                  <label style={{ display: "block", fontSize: 11, fontWeight: 600, marginBottom: 4, color: "var(--lcs-text-2)" }}>
+                  <label style={{ display: "block", fontSize: 12, fontWeight: 600, marginBottom: 4, color: "var(--lcs-text-2)" }}>
                     Target Pipeline
                   </label>
                   <select
@@ -920,7 +920,7 @@ export default function CRMFacebookLeadAds({
                 </div>
 
                 <div>
-                  <label style={{ display: "block", fontSize: 11, fontWeight: 600, marginBottom: 4, color: "var(--lcs-text-2)" }}>
+                  <label style={{ display: "block", fontSize: 12, fontWeight: 600, marginBottom: 4, color: "var(--lcs-text-2)" }}>
                     Target Stage
                   </label>
                   <select
@@ -947,7 +947,7 @@ export default function CRMFacebookLeadAds({
                 </div>
 
                 <div>
-                  <label style={{ display: "block", fontSize: 11, fontWeight: 600, marginBottom: 4, color: "var(--lcs-text-2)" }}>
+                  <label style={{ display: "block", fontSize: 12, fontWeight: 600, marginBottom: 4, color: "var(--lcs-text-2)" }}>
                     Default Staff Owner
                   </label>
                   <select
@@ -969,7 +969,7 @@ export default function CRMFacebookLeadAds({
                 </div>
 
                 <div>
-                  <label style={{ display: "block", fontSize: 11, fontWeight: 600, marginBottom: 4, color: "var(--lcs-text-2)" }}>
+                  <label style={{ display: "block", fontSize: 12, fontWeight: 600, marginBottom: 4, color: "var(--lcs-text-2)" }}>
                     Workflow Trigger
                   </label>
                   <select
@@ -993,7 +993,7 @@ export default function CRMFacebookLeadAds({
 
               {/* Tags editor */}
               <div>
-                <label style={{ display: "block", fontSize: 11, fontWeight: 600, marginBottom: 6, color: "var(--lcs-text-2)" }}>
+                <label style={{ display: "block", fontSize: 12, fontWeight: 600, marginBottom: 6, color: "var(--lcs-text-2)" }}>
                   Auto-Applied Tags
                 </label>
                 <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6, marginBottom: 8 }}>
@@ -1006,7 +1006,7 @@ export default function CRMFacebookLeadAds({
                         gap: 5,
                         padding: "3px 9px",
                         borderRadius: 8,
-                        fontSize: 11,
+                        fontSize: 12,
                         border: "1px solid var(--lcs-border-strong)",
                         background: "var(--lcs-glass-raised)",
                         color: "var(--lcs-accent)",
@@ -1080,10 +1080,10 @@ export default function CRMFacebookLeadAds({
           <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
             <div className="lcs-card" style={{ padding: 16, display: "flex", flexDirection: "column", gap: 10 }}>
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                <h3 style={{ margin: 0, fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.08em", color: "var(--lcs-accent)" }}>
+                <h3 style={{ margin: 0, fontSize: 12, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.08em", color: "var(--lcs-accent)" }}>
                   Latest Lead Preview
                 </h3>
-                <span style={{ fontSize: 10, color: "var(--lcs-success)" }}>
+                <span style={{ fontSize: 12, color: "var(--lcs-success)" }}>
                   {selectedForm.sample_payload?.dedupe_action
                     ? `Deduplicated · ${selectedForm.sample_payload.dedupe_action}`
                     : "Run Test Lead to preview"}
@@ -1120,10 +1120,10 @@ export default function CRMFacebookLeadAds({
             </div>
 
             <div className="lcs-card" style={{ padding: 16, display: "flex", flexDirection: "column", gap: 10 }}>
-              <h3 style={{ margin: 0, fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.08em", color: "var(--lcs-info)" }}>
+              <h3 style={{ margin: 0, fontSize: 12, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.08em", color: "var(--lcs-info)" }}>
                 Ads Manager Attribution Chain
               </h3>
-              <p style={{ margin: 0, fontSize: 11, color: "var(--lcs-text-2)" }}>
+              <p style={{ margin: 0, fontSize: 12, color: "var(--lcs-text-2)" }}>
                 Saved automatically on every Facebook lead so Marketing Reports tie leads back to campaign spend.
               </p>
               <div
@@ -1133,7 +1133,7 @@ export default function CRMFacebookLeadAds({
                   background: "var(--lcs-surface-1)",
                   border: "1px solid var(--lcs-border)",
                   fontFamily: "monospace",
-                  fontSize: 11,
+                  fontSize: 12,
                   display: "flex",
                   flexDirection: "column",
                   gap: 4,
@@ -1201,13 +1201,13 @@ export default function CRMFacebookLeadAds({
                           {log.status}
                         </span>
                       </td>
-                      <td style={{ padding: "9px 6px", fontFamily: "monospace", fontSize: 11 }}>
+                      <td style={{ padding: "9px 6px", fontFamily: "monospace", fontSize: 12 }}>
                         {log.leadgen_id}
                       </td>
                       <td style={{ padding: "9px 6px", color: "var(--lcs-text-2)" }}>
                         <div>{log.meta_form_id || "—"}</div>
                         {(log.campaign_name || log.campaign_id) && (
-                          <div style={{ fontSize: 10, color: "var(--lcs-text-3)" }}>
+                          <div style={{ fontSize: 12, color: "var(--lcs-text-3)" }}>
                             {log.campaign_name || log.campaign_id}
                           </div>
                         )}
@@ -1220,7 +1220,7 @@ export default function CRMFacebookLeadAds({
                           <button
                             type="button"
                             className="lcs-btn"
-                            style={{ padding: "4px 9px", fontSize: 11, marginRight: 6 }}
+                            style={{ padding: "4px 9px", fontSize: 12, marginRight: 6 }}
                             onClick={() => onOpenContact(log.contact_id!)}
                           >
                             Contact
@@ -1230,7 +1230,7 @@ export default function CRMFacebookLeadAds({
                           <button
                             type="button"
                             className="lcs-btn lcs-btn-accent"
-                            style={{ padding: "4px 9px", fontSize: 11 }}
+                            style={{ padding: "4px 9px", fontSize: 12 }}
                             disabled={busy !== null}
                             onClick={() =>
                               void runAction("replay_webhook", {

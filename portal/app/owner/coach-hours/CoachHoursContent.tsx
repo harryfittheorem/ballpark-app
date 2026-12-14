@@ -102,13 +102,13 @@ export function CoachHoursContent({ rows, startDate, endDate, defaultStart, defa
         <table className="gx-table" style={{ width: '100%', minWidth: 920, borderCollapse: 'collapse' }}>
           <thead><tr style={{ background: brand.surfaceAlt, borderBottom: `1px solid ${brand.border}` }}>{[
             ['Coach', 'left'], ['Sessions Done', 'right'], ['No-Shows / Cancelled', 'right'], ['Hours', 'right'], ['Avg rating', 'right'], ['Hire date', 'left'], ['First anniversary', 'left'],
-          ].map(([label, align]) => <th key={label} style={{ padding: '12px 14px', textAlign: align as 'left' | 'right', fontSize: 10, fontWeight: 800, color: brand.textMuted, letterSpacing: 1, textTransform: 'uppercase', fontFamily: fonts.display, whiteSpace: 'nowrap' }}>{label}</th>)}</tr></thead>
+          ].map(([label, align]) => <th key={label} style={{ padding: '12px 14px', textAlign: align as 'left' | 'right', fontSize: 12, fontWeight: 800, color: brand.textMuted, letterSpacing: 1, textTransform: 'uppercase', fontFamily: fonts.display, whiteSpace: 'nowrap' }}>{label}</th>)}</tr></thead>
           <tbody>{safeRows.map((row, index) => <tr key={row.coach_id} style={{ borderBottom: index < safeRows.length - 1 ? `1px solid ${brand.border}` : 'none' }}>
             <td style={cellStyle}>{row.coach_name}</td>
             <td style={{ ...cellStyle, textAlign: 'right' }}><button onClick={() => setDrill({ row, status: 'completed' })} style={countButton}>{row.completed_count}</button></td>
             <td style={{ ...cellStyle, textAlign: 'right', whiteSpace: 'nowrap' }}><button onClick={() => setDrill({ row, status: 'no_show' })} style={countButton}>{row.no_show_count}</button><span style={{ color: brand.textMuted }}> / </span><button onClick={() => setDrill({ row, status: 'cancelled' })} style={countButton}>{row.cancelled_count}</button></td>
             <td style={{ ...cellStyle, textAlign: 'right', fontFamily: fonts.mono }}>{Number(row.total_hours ?? 0).toFixed(2)}</td>
-            <td style={{ ...cellStyle, textAlign: 'right', whiteSpace: 'nowrap' }}>{row.avg_rating == null ? <><span style={{ color: brand.textMuted }}>Not rated</span> <span style={{ color: brand.textMuted, fontSize: 11 }}>· {row.rated_count}/{row.eligible_count} rated</span></> : <><Star size={12} color={brand.goldDeep} fill={brand.goldDeep} style={{ verticalAlign: 'middle' }} /> <strong>{row.avg_rating.toFixed(1)}</strong> <span style={{ color: brand.textMuted, fontSize: 11 }}>· {row.rated_count}/{row.eligible_count} rated</span></>}</td>
+            <td style={{ ...cellStyle, textAlign: 'right', whiteSpace: 'nowrap' }}>{row.avg_rating == null ? <><span style={{ color: brand.textMuted }}>Not rated</span> <span style={{ color: brand.textMuted, fontSize: 12 }}>· {row.rated_count}/{row.eligible_count} rated</span></> : <><Star size={12} color={brand.goldDeep} fill={brand.goldDeep} style={{ verticalAlign: 'middle' }} /> <strong>{row.avg_rating.toFixed(1)}</strong> <span style={{ color: brand.textMuted, fontSize: 12 }}>· {row.rated_count}/{row.eligible_count} rated</span></>}</td>
             <td style={{ ...cellStyle, whiteSpace: 'nowrap' }}>{displayDate(row.original_hire_date)}</td><td style={{ ...cellStyle, whiteSpace: 'nowrap' }}>{displayDate(row.first_anniversary)}</td>
           </tr>)}</tbody>
         </table>
@@ -123,7 +123,7 @@ export function CoachHoursContent({ rows, startDate, endDate, defaultStart, defa
               <thead>
                 <tr style={{ background: brand.surfaceAlt, borderBottom: `1px solid ${brand.border}` }}>
                   {(['Coach', '8U', '10U', '12U', '14U', 'HS', 'College'] as const).map(h => (
-                    <th key={h} style={{ padding: '10px 14px', textAlign: h === 'Coach' ? 'left' : 'right', fontSize: 10, fontWeight: 800, color: brand.textMuted, letterSpacing: 1, textTransform: 'uppercase', fontFamily: fonts.display, whiteSpace: 'nowrap' }}>{h}</th>
+                    <th key={h} style={{ padding: '10px 14px', textAlign: h === 'Coach' ? 'left' : 'right', fontSize: 12, fontWeight: 800, color: brand.textMuted, letterSpacing: 1, textTransform: 'uppercase', fontFamily: fonts.display, whiteSpace: 'nowrap' }}>{h}</th>
                   ))}
                 </tr>
               </thead>
@@ -145,7 +145,7 @@ export function CoachHoursContent({ rows, startDate, endDate, defaultStart, defa
                 })}
               </tbody>
             </table>
-            <div style={{ padding: '8px 14px', fontSize: 11, color: brand.textMuted, borderTop: `1px solid ${brand.border}` }}>
+            <div style={{ padding: '8px 14px', fontSize: 12, color: brand.textMuted, borderTop: `1px solid ${brand.border}` }}>
               Age group split estimated from completed sessions. Connect HitTrax player profiles for exact age attribution.
             </div>
           </div>
@@ -176,4 +176,4 @@ const cellStyle: React.CSSProperties = { padding: '14px 14px', fontSize: 13, fon
 const countButton: React.CSSProperties = { border: 0, background: 'transparent', color: brand.goldDeep, fontFamily: fonts.mono, fontWeight: 800, fontSize: 13, cursor: 'pointer', padding: 5, minWidth: 34, textDecoration: 'underline', textUnderlineOffset: 3 };
 const dialogStyle: React.CSSProperties = { width: 'min(760px, 100%)', background: brand.surface, border: `1px solid ${brand.border}`, borderRadius: 12, boxShadow: '0 18px 56px rgba(0,0,0,.25)', overflow: 'hidden' };
 const closeButton: React.CSSProperties = { width: 36, height: 36, borderRadius: 8, border: `1px solid ${brand.border}`, background: brand.surfaceAlt, color: brand.text, display: 'grid', placeItems: 'center', cursor: 'pointer' };
-function SummaryCard({ label, value }: { label: string; value: string }) { return <div style={{ background: brand.surface, border: `1px solid ${brand.border}`, borderRadius: 12, padding: 18 }}><div style={{ fontSize: 11, color: brand.textMuted, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase', fontFamily: fonts.display, marginBottom: 8 }}>{label}</div><div style={{ fontSize: 28, fontWeight: 700, fontFamily: fonts.display, color: brand.text }}>{value}</div></div>; }
+function SummaryCard({ label, value }: { label: string; value: string }) { return <div style={{ background: brand.surface, border: `1px solid ${brand.border}`, borderRadius: 12, padding: 18 }}><div style={{ fontSize: 12, color: brand.textMuted, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase', fontFamily: fonts.display, marginBottom: 8 }}>{label}</div><div style={{ fontSize: 28, fontWeight: 700, fontFamily: fonts.display, color: brand.text }}>{value}</div></div>; }

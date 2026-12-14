@@ -3,13 +3,14 @@
 import { useState, useEffect } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { brand, fonts } from '@/lib/ownerBrandTokens';
-import { KPICard, OButton, PageHeader, SectionHeader, OCard, OTable, DonutChart, Chip, FlashToast, OOverlay } from '@/components/owner/ui';
+import { KPICard, OButton, PageHeader, SectionHeader, OPageBody, OCard, OTable, DonutChart, Chip, FlashToast, OOverlay } from '@/components/owner/ui';
 import type { TableColumn } from '@/components/owner/ui';
 import { DollarSign, CheckCircle2, Activity, AlertCircle, Download, FileText, ShoppingBag, X, ChevronRight } from 'lucide-react';
 import type { BillingData, RecentTransaction, MembershipPackage } from '@/lib/supabase/ownerQueries';
 import { exportCsv } from '@/lib/exportCsv';
 import { PlayerLink } from '@/components/owner/PlayerLink';
 import { BillingSafetyPanel } from './BillingSafetyPanel';
+import { TransactionsTable } from '@/components/owner/TransactionsTable';
 
 type Props = { data: BillingData };
 
@@ -213,9 +214,9 @@ export function BillingContent({ data }: Props) {
         }
       />
 
-      <div style={{ padding: 24 }}>
+      <OPageBody>
         <BillingSafetyPanel />
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 16, marginBottom: 24 }}>
+        <div className="gx-kpi-grid--4">
           <KPICard label="MRR"                  value={`$${kpis.mrr.toLocaleString()}`}             icon={DollarSign}   color="gold"    href="/owner/revenue-reports" />
           <KPICard
             label="Collected (MTD)"
@@ -236,7 +237,7 @@ export function BillingContent({ data }: Props) {
           <KPICard label="Past Due"             value={`$${kpis.pastDue.toLocaleString()}`}           icon={AlertCircle}  color="danger"  href="/owner/failed-payments" />
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20, marginBottom: 20 }}>
+        <div className="gx-two-col">
           {/* Package breakdown */}
           <div>
             <SectionHeader title="Revenue by Package" subtitle="Monthly recurring revenue breakdown" />
@@ -246,11 +247,11 @@ export function BillingContent({ data }: Props) {
                   <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
                     <div>
                       <div style={{ fontSize: 13, fontWeight: 700 }}>{p.name}</div>
-                      <div style={{ fontSize: 11, color: brand.textMuted, marginTop: 2 }}>{p.activeCount} active · ${p.price}/mo · LTV ${p.ltv.toLocaleString()}</div>
+                      <div style={{ fontSize: 12, color: brand.textMuted, marginTop: 2 }}>{p.activeCount} active · ${p.price}/mo · LTV ${p.ltv.toLocaleString()}</div>
                     </div>
                     <div style={{ textAlign: 'right' }}>
                       <div style={{ fontSize: 15, fontWeight: 700, fontFamily: fonts.display }}>${p.mrr.toLocaleString()}</div>
-                      <div style={{ fontSize: 11, color: brand.textMuted, fontWeight: 600 }}>{p.pctRevenue}%</div>
+                      <div style={{ fontSize: 12, color: brand.textMuted, fontWeight: 600 }}>{p.pctRevenue}%</div>
                     </div>
                   </div>
                   <div style={{ height: 4, background: brand.border, borderRadius: 2, overflow: 'hidden' }}>
@@ -289,7 +290,7 @@ export function BillingContent({ data }: Props) {
                     ]} size={120} />}
                     <div style={{ position: totalAttempted > 0 ? 'absolute' : 'relative', textAlign: 'center' }}>
                       <div style={{ fontSize: 22, fontWeight: 700, fontFamily: fonts.display, color: totalAttempted > 0 ? brand.success : brand.textMuted }}>{totalAttempted > 0 ? `${successRate}%` : 'Unavailable'}</div>
-                      <div style={{ fontSize: 11, color: brand.textMuted, fontWeight: 700, letterSpacing: 0.5 }}>{totalAttempted > 0 ? 'SUCCESS' : 'No payment attempts recorded'}</div>
+                      <div style={{ fontSize: 12, color: brand.textMuted, fontWeight: 700, letterSpacing: 0.5 }}>{totalAttempted > 0 ? 'SUCCESS' : 'No payment attempts recorded'}</div>
                     </div>
                   </div>
                   <div style={{ flex: 1 }}>
@@ -328,13 +329,13 @@ export function BillingContent({ data }: Props) {
               </OCard>
             </div>
 
-            <div style={{ marginTop: 20 }}>
+            <div style={{ marginTop: 24 }}>
               <SectionHeader title="MRR Summary" />
               <OCard>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 12 }}>
                   <div>
                     <div style={{ fontSize: 26, fontWeight: 700, fontFamily: fonts.display }}>${totalMrr.toLocaleString()}</div>
-                    <div style={{ fontSize: 11, color: brand.textMuted }}>Active monthly recurring revenue</div>
+                    <div style={{ fontSize: 12, color: brand.textMuted }}>Active monthly recurring revenue</div>
                   </div>
                   <Chip color="success">LIVE</Chip>
                 </div>
@@ -344,7 +345,7 @@ export function BillingContent({ data }: Props) {
                     { label: 'Past due',         value: `$${kpis.pastDue.toLocaleString()}`,      color: kpis.pastDue > 0 ? brand.danger : undefined },
                     { label: 'Active members',   value: String(kpis.activeMembers),              color: undefined },
                   ] as Array<{ label: string; value: string; color?: string }>).map((row, i) => (
-                    <div key={i} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, padding: '4px 0' }}>
+                    <div key={i} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, padding: '4px 0' }}>
                       <span style={{ color: brand.textMuted }}>{row.label}</span>
                       <span style={{ fontWeight: 700, fontFamily: fonts.mono, color: row.color }}>{row.value}</span>
                     </div>
@@ -355,73 +356,21 @@ export function BillingContent({ data }: Props) {
           </div>
         </div>
 
-        <section id="transaction-history">
-        <SectionHeader
-          title="Recent Transactions"
-          subtitle={data.fetchedAt ? `Refreshed ${formatFetchedAt(data.fetchedAt)}` : undefined}
-          action={<OButton variant="ghost" size="sm" onClick={() => router.push('/owner/revenue-reports')}>All transactions →</OButton>}
+        <TransactionsTable
+          transactions={allTransactions}
+          fetchedAt={data.fetchedAt}
+          externalRange={txRange}
+          externalStatus={txStatus}
+          externalMethod={txMethod}
+          onToast={setToast}
+          headerAction={
+            <OButton variant="ghost" size="sm" onClick={() => router.push('/owner/revenue-reports')}>
+              Revenue reports →
+            </OButton>
+          }
+          urlParamPrefix="tx"
         />
-        {/* Transaction filters & rows-per-page selector */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10, flexWrap: 'wrap' }}>
-          <span style={{ fontSize: 11, color: brand.textMuted, fontWeight: 600 }}>Filter:</span>
-          {([
-            { id: 'all', label: 'All Dates' },
-            { id: 'today', label: 'Today' },
-            { id: 'mtd', label: 'This Month (MTD)' },
-          ] as const).map(opt => (
-            <button key={opt.id} type="button" onClick={() => { setTxRange(opt.id); setTxPage(0); }} style={{
-              padding: '3px 10px', borderRadius: 5, fontSize: 11, fontWeight: 700, cursor: 'pointer',
-              background: txRange === opt.id ? brand.goldDeep : brand.surface,
-              color: txRange === opt.id ? brand.white : brand.text,
-              border: `1px solid ${txRange === opt.id ? brand.goldDeep : brand.border}`,
-            }}>{opt.label}</button>
-          ))}
-          {txStatus !== 'all' && (
-            <button type="button" onClick={() => { setTxStatus('all'); setTxPage(0); }} style={{
-              padding: '3px 10px', borderRadius: 5, fontSize: 11, fontWeight: 700, cursor: 'pointer',
-              background: brand.dark, color: brand.gold, border: `1px solid ${brand.goldDeep}`,
-            }}>Status: {txStatus} ×</button>
-          )}
-          {txMethod !== 'all' && (
-            <button type="button" onClick={() => { setTxMethod('all'); setTxPage(0); }} style={{
-              padding: '3px 10px', borderRadius: 5, fontSize: 11, fontWeight: 700, cursor: 'pointer',
-              background: brand.dark, color: brand.gold, border: `1px solid ${brand.goldDeep}`,
-            }}>Method: {txMethod} ×</button>
-          )}
-          {(txRange !== 'all' || txStatus !== 'all' || txMethod !== 'all') && (
-            <button type="button" onClick={() => { setTxRange('all'); setTxStatus('all'); setTxMethod('all'); setTxPage(0); }} style={{
-              padding: '3px 8px', borderRadius: 5, fontSize: 11, fontWeight: 600, cursor: 'pointer',
-              background: 'transparent', color: brand.textMuted, border: `1px solid ${brand.border}`,
-            }}>Reset</button>
-          )}
-          <span style={{ fontSize: 11, color: brand.textMuted, fontWeight: 600, marginLeft: 8 }}>Rows:</span>
-          {([10, 20, 50] as const).map(n => (
-            <button key={n} type="button" onClick={() => { setTxPageSize(n); setTxPage(0); }} style={{
-              padding: '3px 10px', borderRadius: 5, fontSize: 11, fontWeight: 700, cursor: 'pointer',
-              background: txPageSize === n ? brand.goldDeep : brand.surface,
-              color: txPageSize === n ? brand.white : brand.text,
-              border: `1px solid ${txPageSize === n ? brand.goldDeep : brand.border}`,
-            }}>{n}</button>
-          ))}
-          <span style={{ fontSize: 11, color: brand.textMuted, marginLeft: 'auto' }}>
-            {recentTransactions.length} {recentTransactions.length === 1 ? 'transaction' : 'transactions'}
-          </span>
-        </div>
-        <OTable
-          columns={txColumns as TableColumn<Record<string, unknown>>[]}
-          rows={pagedTransactions as unknown as Record<string, unknown>[]}
-        />
-        {recentTransactions.length === 0 && <p role="status">No recorded transactions. Live payments will appear here when available.</p>}
-        {/* Pagination controls */}
-        {txPageCount > 1 && (
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, marginTop: 12 }}>
-            <button type="button" disabled={txPage === 0} onClick={() => setTxPage(p => p - 1)} style={{ padding: '4px 12px', borderRadius: 5, fontSize: 12, fontWeight: 600, cursor: txPage === 0 ? 'not-allowed' : 'pointer', border: `1px solid ${brand.border}`, background: brand.surface, color: txPage === 0 ? brand.textMuted : brand.text, opacity: txPage === 0 ? 0.5 : 1 }}>← Prev</button>
-            <span style={{ fontSize: 11, color: brand.textMuted, fontWeight: 600 }}>Page {txPage + 1} of {txPageCount}</span>
-            <button type="button" disabled={txPage >= txPageCount - 1} onClick={() => setTxPage(p => p + 1)} style={{ padding: '4px 12px', borderRadius: 5, fontSize: 12, fontWeight: 600, cursor: txPage >= txPageCount - 1 ? 'not-allowed' : 'pointer', border: `1px solid ${brand.border}`, background: brand.surface, color: txPage >= txPageCount - 1 ? brand.textMuted : brand.text, opacity: txPage >= txPageCount - 1 ? 0.5 : 1 }}>Next →</button>
-          </div>
-        )}
-        </section>
-      </div>
+      </OPageBody>
 
       <OOverlay
         open={autoCollectModal !== null}

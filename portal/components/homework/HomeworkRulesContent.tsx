@@ -58,7 +58,7 @@ const inputStyle: React.CSSProperties = {
 };
 
 const labelStyle: React.CSSProperties = {
-  fontSize: 11,
+  fontSize: 12,
   fontWeight: 700,
   color: brand.textMuted,
   letterSpacing: 0.5,
@@ -445,7 +445,7 @@ export function HomeworkRulesContent({ initialData }: { initialData: HomeworkRul
                       textAlign: 'center',
                     }}
                   >
-                    <div style={{ fontSize: 10, fontWeight: 700, color: brand.gold, textTransform: 'uppercase' }}>
+                    <div style={{ fontSize: 12, fontWeight: 700, color: brand.gold, textTransform: 'uppercase' }}>
                       Session
                     </div>
                     <div style={{ fontSize: 18, fontWeight: 800, fontFamily: fonts.display, color: brand.text }}>

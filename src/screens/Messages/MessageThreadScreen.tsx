@@ -232,7 +232,7 @@ function Bubble({
           <Text
             style={{
               fontFamily: fontFamilies.oswaldBold,
-              fontSize: 10,
+              fontSize: 12,
               letterSpacing: tracking.wider,
               color: isSelf ? colors.dark : colors.darkest,
             }}
@@ -244,7 +244,7 @@ function Bubble({
           <Text
             style={{
               fontFamily: fontFamilies.interRegular,
-              fontSize: 10,
+              fontSize: 12,
               color: colors.textMuted,
             }}
           >

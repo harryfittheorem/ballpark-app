@@ -177,9 +177,9 @@
   font-size: 12px;
   overflow-wrap: anywhere;
 }
-.mkt-report-detail-grid strong, .mkt-report-utm strong { color: var(--ui-text); font-size: 11px; }
+.mkt-report-detail-grid strong, .mkt-report-utm strong { color: var(--ui-text); font-size: var(--ui-text-caption, 0.75rem); }
 .mkt-report-detail-grid a { width: max-content; color: var(--ui-accent); text-decoration: underline; }
-.mkt-report-policy { margin: 13px 0 0; color: var(--mkt-muted); font-size: 11px; line-height: 1.5; }
+.mkt-report-policy { margin: 13px 0 0; color: var(--mkt-muted); font-size: var(--ui-text-caption, 0.75rem); line-height: 1.5; }
 .mkt-report-utm {
   display: flex;
   align-items: center;
@@ -198,7 +198,7 @@
   max-width: 760px;
   margin-top: 4px;
   color: var(--ui-text);
-  font-size: 11px;
+  font-size: var(--ui-text-caption, 0.75rem);
   overflow-wrap: anywhere;
 }
 .mkt-trend {
@@ -241,7 +241,7 @@
   .mkt-actions button { min-height: 44px; }
 }
 .mkt-trend-col span {
-  font-size: 9px;
+  font-size: var(--ui-text-caption, 0.75rem);
   font-weight: 600;
 }
 .mkt-trend.is-dense .mkt-trend-col span { display: none; }
@@ -253,7 +253,7 @@
   font-size: 13px;
   white-space: nowrap;
 }
-.mkt-entity-table th { font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; }
+.mkt-entity-table th { font-size: var(--ui-text-caption, 0.75rem); letter-spacing: 0.08em; text-transform: uppercase; }
 .mkt-entity-table td:first-child,
 .mkt-entity-table th:first-child { text-align: left; }
 .mkt-entity-table td:not(:first-child),
@@ -314,7 +314,7 @@
 .mkt-ad-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: 10px; }
 .mkt-ad-funnel { grid-template-columns: 1fr; }
 .mkt-ad-metrics dt, .mkt-ad-funnel dt {
-  font-size: 10px;
+  font-size: var(--ui-text-caption, 0.75rem);
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--mkt-muted);
@@ -373,7 +373,7 @@
   }
   .mkt-entity-table td::before {
     content: attr(data-label);
-    font-size: 11px;
+    font-size: var(--ui-text-caption, 0.75rem);
     font-weight: 700;
     letter-spacing: 0.04em;
     text-transform: uppercase;

@@ -384,7 +384,7 @@ export async function POST(req: NextRequest) {
         tenant_id: tenantId,
         plan_name: typedPlan.name,
         plan_type: typedPlan.plan_type,
-        status: isMobileEnrollment(req) ? 'pending_enrollment' : 'active',
+        status: 'pending_enrollment',
         ...(isMobileEnrollment(req) ? { staff_enrollment_request_id: body.request_id } : {}),
         amount_cents: typedPlan.amount_cents,
         ...(isEft && typedPlan.sessions_per_week != null ? {

@@ -65,13 +65,13 @@ export function HQLocationsContent({ locations }: Props) {
                     </div>
                     <div>
                       <div className="font-semibold" style={{ color: 'var(--ui-text)' }}>{loc.name}</div>
-                      <div className="text-[11px]" style={{ color: 'var(--ui-text-2)' }}>{loc.id.slice(0, 8)}…</div>
+                      <div className="text-xs" style={{ color: 'var(--ui-text-2)' }}>{loc.id.slice(0, 8)}…</div>
                     </div>
                   </div>
                 </Td>
                 <Td>
                   <div className="font-medium">{loc.tenantName}</div>
-                  <div className="text-[11px]" style={{ color: 'var(--ui-text-2)' }}>{loc.tenantSlug}</div>
+                  <div className="text-xs" style={{ color: 'var(--ui-text-2)' }}>{loc.tenantSlug}</div>
                 </Td>
                 <Td style={{ color: 'var(--ui-text-2)' }}>
                   {[loc.city, loc.state].filter(Boolean).join(', ') || '—'}

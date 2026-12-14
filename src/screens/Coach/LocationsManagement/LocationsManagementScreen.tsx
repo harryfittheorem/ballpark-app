@@ -887,7 +887,7 @@ const styles = StyleSheet.create({
   },
   statusText: {
     fontFamily: fontFamilies.oswaldBold,
-    fontSize: 10,
+    fontSize: 12,
     textTransform: 'uppercase',
     letterSpacing: 0.5,
   },
@@ -907,7 +907,7 @@ const styles = StyleSheet.create({
   tzText: {
     color: colors.textMuted,
     fontFamily: fontFamilies.interRegular,
-    fontSize: 11,
+    fontSize: 12,
   },
   editBtn: {
     flexDirection: 'row',

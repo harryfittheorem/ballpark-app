@@ -35,7 +35,7 @@ const modalInputStyle: React.CSSProperties = {
 };
 
 const modalLabelStyle: React.CSSProperties = {
-  fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5,
+  fontSize: 12, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5,
   textTransform: 'uppercase', marginBottom: 5, display: 'block',
 };
 
@@ -86,23 +86,31 @@ function MessageModal({ member, onClose }: { member: MemberDetail | DemoMemberDe
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
+  const inFlightRef = useRef(false);
+  const idemRef = useRef<{ payload: string; key: string } | null>(null);
 
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!messageText.trim()) return;
+    if (inFlightRef.current || sending || !messageText.trim()) return;
+    const payload = {
+      parentEmail: member.parentEmail,
+      parentName: member.parent,
+      kidName: member.name,
+      subject,
+      message: messageText,
+    };
+    const serialized = JSON.stringify(payload);
+    if (idemRef.current?.payload !== serialized) {
+      idemRef.current = { payload: serialized, key: crypto.randomUUID() };
+    }
+    inFlightRef.current = true;
     setSending(true);
     setError(null);
     try {
       const res = await fetch('/api/owner/members/message', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          parentEmail: member.parentEmail,
-          parentName: member.parent,
-          kidName: member.name,
-          subject,
-          message: messageText,
-        }),
+        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': idemRef.current.key },
+        body: JSON.stringify({ ...payload, idempotencyKey: idemRef.current.key }),
       });
       const data = await res.json() as { ok?: boolean; error?: string };
       if (!res.ok || !data.ok) {
@@ -113,6 +121,7 @@ function MessageModal({ member, onClose }: { member: MemberDetail | DemoMemberDe
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unknown error');
     } finally {
+      inFlightRef.current = false;
       setSending(false);
     }
   };
@@ -159,7 +168,7 @@ function MessageModal({ member, onClose }: { member: MemberDetail | DemoMemberDe
           </div>
         )}
         {!member.parentEmail && (
-          <div style={{ fontSize: 11, color: brand.textMuted, marginBottom: 12 }}>
+          <div style={{ fontSize: 12, color: brand.textMuted, marginBottom: 12 }}>
             No email on file for this family — sending will fail until one is added.
           </div>
         )}
@@ -228,7 +237,7 @@ function EditMemberModal({ member, onClose, onSaved }: {
     <ModalShell title={`Edit ${member.name}`} onClose={onClose}>
       <form onSubmit={handleSave}>
         {isDemoMember && (
-          <div style={{ fontSize: 11, color: brand.textMuted, marginBottom: 12, fontStyle: 'italic' }}>
+          <div style={{ fontSize: 12, color: brand.textMuted, marginBottom: 12, fontStyle: 'italic' }}>
             This is a demo record — changes will not be saved.
           </div>
         )}
@@ -341,7 +350,7 @@ function KPIBlock({ label, value, sub, highlight }: { label: string; value: stri
       flexDirection: 'column',
       gap: 4,
     }}>
-      <div style={{ fontSize: 10, color: brand.textMuted, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase' }}>{label}</div>
+      <div style={{ fontSize: 12, color: brand.textMuted, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase' }}>{label}</div>
       <div style={{
         fontSize: 26,
         fontWeight: 800,
@@ -351,7 +360,7 @@ function KPIBlock({ label, value, sub, highlight }: { label: string; value: stri
       }}>
         {value}
       </div>
-      {sub && <div style={{ fontSize: 11, color: brand.textMuted }}>{sub}</div>}
+      {sub && <div style={{ fontSize: 12, color: brand.textMuted }}>{sub}</div>}
     </div>
   );
 }
@@ -385,7 +394,7 @@ function Sparkline({ points }: { points: number[] }) {
 function InfoRow({ label, value, large }: { label: string; value: string; large?: boolean }) {
   return (
     <div>
-      <div style={{ fontSize: 10, color: brand.textMuted, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase', marginBottom: 2 }}>{label}</div>
+      <div style={{ fontSize: 12, color: brand.textMuted, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase', marginBottom: 2 }}>{label}</div>
       <div style={{ fontSize: large ? 15 : 13, fontWeight: large ? 700 : 500, color: brand.text }}>{value}</div>
     </div>
   );
@@ -441,7 +450,7 @@ function PauseSection({ member }: { member: MemberDetail }) {
               Membership resumed successfully
             </span>
           </div>
-          <div style={{ fontSize: 11, color: brand.textMuted, marginTop: 6 }}>
+          <div style={{ fontSize: 12, color: brand.textMuted, marginTop: 6 }}>
             Billing will resume on the next billing date.
           </div>
         </OCard>
@@ -460,26 +469,26 @@ function PauseSection({ member }: { member: MemberDetail }) {
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 12 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontSize: 11, color: brand.textMuted }}>Paused on</span>
-            <span style={{ fontSize: 11, fontWeight: 700, color: brand.text }}>
+            <span style={{ fontSize: 12, color: brand.textMuted }}>Paused on</span>
+            <span style={{ fontSize: 12, fontWeight: 700, color: brand.text }}>
               {formatDateShort(pauseStart)}
             </span>
           </div>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontSize: 11, color: brand.textMuted }}>Auto-resumes</span>
-            <span style={{ fontSize: 11, fontWeight: 700, color: brand.text }}>
+            <span style={{ fontSize: 12, color: brand.textMuted }}>Auto-resumes</span>
+            <span style={{ fontSize: 12, fontWeight: 700, color: brand.text }}>
               {formatDateShort(pauseEnd)}
             </span>
           </div>
           {member.sessionsRemaining != null && (
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ fontSize: 11, color: brand.textMuted }}>Session balance</span>
-              <span style={{ fontSize: 11, fontWeight: 700, color: brand.text }}>
+              <span style={{ fontSize: 12, color: brand.textMuted }}>Session balance</span>
+              <span style={{ fontSize: 12, fontWeight: 700, color: brand.text }}>
                 {member.sessionsRemaining} session{member.sessionsRemaining !== 1 ? 's' : ''} remaining
               </span>
             </div>
           )}
-          <div style={{ fontSize: 11, color: brand.textMuted, marginTop: 4, fontStyle: 'italic' }}>
+          <div style={{ fontSize: 12, color: brand.textMuted, marginTop: 4, fontStyle: 'italic' }}>
             No billing charges until the resume date.
           </div>
         </div>
@@ -569,7 +578,7 @@ function SessionsOverrideSection({ member }: { member: MemberDetail }) {
       <OCard style={{ padding: 14 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
           <Package size={14} color={brand.gold} />
-          <span style={{ fontSize: 11, color: brand.textMuted, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 1 }}>
+          <span style={{ fontSize: 12, color: brand.textMuted, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 1 }}>
             {member.program}
           </span>
         </div>
@@ -580,7 +589,7 @@ function SessionsOverrideSection({ member }: { member: MemberDetail }) {
             <span style={{ fontSize: 24, fontWeight: 800, fontFamily: fonts.display, color: (currentRemaining ?? 0) === 0 ? brand.danger : brand.text }}>
               {currentRemaining ?? 0}
             </span>
-            <span style={{ fontSize: 11, color: brand.textMuted }}>of {sessionsTotal} remaining</span>
+            <span style={{ fontSize: 12, color: brand.textMuted }}>of {sessionsTotal} remaining</span>
           </div>
           <div style={{ height: 6, background: brand.surfaceAlt, borderRadius: 4, overflow: 'hidden' }}>
             <div style={{
@@ -635,9 +644,9 @@ function SessionsOverrideSection({ member }: { member: MemberDetail }) {
               </OButton>
             </div>
             {saveError && (
-              <div style={{ fontSize: 11, color: brand.danger }}>{saveError}</div>
+              <div style={{ fontSize: 12, color: brand.danger }}>{saveError}</div>
             )}
-            <div style={{ fontSize: 10, color: brand.textMuted }}>
+            <div style={{ fontSize: 12, color: brand.textMuted }}>
               Staff override — enter 0–{sessionsTotal}. This updates the credit balance immediately.
             </div>
           </div>
@@ -651,7 +660,7 @@ function SessionsOverrideSection({ member }: { member: MemberDetail }) {
               border: `1px solid ${brand.border}`,
               background: 'transparent',
               color: brand.textMuted,
-              fontSize: 11,
+              fontSize: 12,
               fontWeight: 700,
               cursor: 'pointer',
               letterSpacing: 0.5,
@@ -684,7 +693,7 @@ function EftWeeklyCreditsSection({ member }: { member: MemberDetail }) {
       <OCard style={{ padding: 14 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
           <Package size={14} color={brand.gold} />
-          <span style={{ fontSize: 11, color: brand.textMuted, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 1 }}>
+          <span style={{ fontSize: 12, color: brand.textMuted, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 1 }}>
             {member.program}
           </span>
         </div>
@@ -699,7 +708,7 @@ function EftWeeklyCreditsSection({ member }: { member: MemberDetail }) {
             }}>
               {remaining}
             </span>
-            <span style={{ fontSize: 11, color: brand.textMuted }}>
+            <span style={{ fontSize: 12, color: brand.textMuted }}>
               of {total} remaining this week
             </span>
           </div>
@@ -715,7 +724,7 @@ function EftWeeklyCreditsSection({ member }: { member: MemberDetail }) {
         </div>
 
         {monday && (
-          <div style={{ fontSize: 10, color: brand.textMuted, marginTop: 8 }}>
+          <div style={{ fontSize: 12, color: brand.textMuted, marginTop: 8 }}>
             Week starting {monday} · Resets every Monday.
           </div>
         )}
@@ -798,12 +807,12 @@ function ChangeBillingDateSection({ member }: { member: MemberDetail }) {
               Billing date updated
             </span>
           </div>
-          <div style={{ fontSize: 11, color: brand.textMuted, marginTop: 6, lineHeight: 1.6 }}>
+          <div style={{ fontSize: 12, color: brand.textMuted, marginTop: 6, lineHeight: 1.6 }}>
             {result.changeType === 'permanent'
               ? `Billing date changed to the ${newDayOrdinal} of each month, effective ${dateStr}.`
               : `Next payment moved to ${dateStr}. Future payments will continue on the ${origDayOrdinal} as normal.`}
           </div>
-          <div style={{ fontSize: 11, color: brand.textMuted, marginTop: 4 }}>
+          <div style={{ fontSize: 12, color: brand.textMuted, marginTop: 4 }}>
             A confirmation email has been sent to the parent.
           </div>
           <button
@@ -811,7 +820,7 @@ function ChangeBillingDateSection({ member }: { member: MemberDetail }) {
             style={{
               width: '100%', padding: '7px 0', borderRadius: 6, marginTop: 10,
               border: `1px solid ${brand.border}`, background: 'transparent',
-              color: brand.textMuted, fontSize: 11, fontWeight: 700,
+              color: brand.textMuted, fontSize: 12, fontWeight: 700,
               cursor: 'pointer', letterSpacing: 0.5,
             }}
           >
@@ -828,7 +837,7 @@ function ChangeBillingDateSection({ member }: { member: MemberDetail }) {
       <OCard style={{ padding: 14 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
           <Calendar size={14} color={brand.gold} />
-          <span style={{ fontSize: 11, color: brand.textMuted, fontWeight: 700, textTransform: 'uppercase' as const, letterSpacing: 1 }}>
+          <span style={{ fontSize: 12, color: brand.textMuted, fontWeight: 700, textTransform: 'uppercase' as const, letterSpacing: 1 }}>
             Current anchor
           </span>
           <span style={{ fontSize: 12, fontWeight: 700, color: brand.text, marginLeft: 4 }}>
@@ -842,7 +851,7 @@ function ChangeBillingDateSection({ member }: { member: MemberDetail }) {
             style={{
               width: '100%', padding: '7px 0', borderRadius: 6,
               border: `1px solid ${brand.border}`, background: 'transparent',
-              color: brand.textMuted, fontSize: 11, fontWeight: 700,
+              color: brand.textMuted, fontSize: 12, fontWeight: 700,
               cursor: 'pointer', letterSpacing: 0.5,
             }}
           >
@@ -851,7 +860,7 @@ function ChangeBillingDateSection({ member }: { member: MemberDetail }) {
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             <div>
-              <div style={{ fontSize: 10, color: brand.textMuted, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase' as const, marginBottom: 4 }}>
+              <div style={{ fontSize: 12, color: brand.textMuted, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase' as const, marginBottom: 4 }}>
                 New billing day (1–28)
               </div>
               <select
@@ -871,7 +880,7 @@ function ChangeBillingDateSection({ member }: { member: MemberDetail }) {
             </div>
 
             <div>
-              <div style={{ fontSize: 10, color: brand.textMuted, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase' as const, marginBottom: 4 }}>
+              <div style={{ fontSize: 12, color: brand.textMuted, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase' as const, marginBottom: 4 }}>
                 Applies to
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -892,7 +901,7 @@ function ChangeBillingDateSection({ member }: { member: MemberDetail }) {
                       <div style={{ fontSize: 12, fontWeight: 700, color: brand.text }}>
                         {opt === 'permanent' ? 'All future payments' : 'Next payment only'}
                       </div>
-                      <div style={{ fontSize: 10, color: brand.textMuted }}>
+                      <div style={{ fontSize: 12, color: brand.textMuted }}>
                         {opt === 'permanent'
                           ? 'Permanently shifts the billing anchor to the new day.'
                           : 'Moves just the next charge; billing returns to the current day after that.'}
@@ -932,7 +941,7 @@ function ChangeBillingDateSection({ member }: { member: MemberDetail }) {
                 Cancel
               </OButton>
             </div>
-            <div style={{ fontSize: 10, color: brand.textMuted }}>
+            <div style={{ fontSize: 12, color: brand.textMuted }}>
               A confirmation email will be sent to the parent.
             </div>
           </div>
@@ -1243,7 +1252,7 @@ function SubscriptionSection({
             <div style={{ fontWeight: 700, marginBottom: 2 }}>
               ${member.mrr.toFixed(2)}/mo → ${(parsedNewPriceCents / 100).toFixed(2)}/mo
             </div>
-            <div style={{ fontSize: 11, color: brand.textMuted }}>
+            <div style={{ fontSize: 12, color: brand.textMuted }}>
               {stripeSubscriptionId
                 ? 'Updates the active Stripe subscription for the next billing cycle with no proration, and records an audit entry.'
                 : 'Updates the stored membership price and records an audit entry (no Stripe subscription linked yet).'}
@@ -1303,7 +1312,7 @@ function SubscriptionSection({
                 border: `1px solid ${cancelDate === periodEndIso ? brand.gold : brand.border}`,
                 background: cancelDate === periodEndIso ? withAlpha(brand.gold, '14%') : brand.surfaceAlt,
                 color: brand.text,
-                fontSize: 11,
+                fontSize: 12,
                 fontWeight: 600,
                 cursor: 'pointer',
               }}
@@ -1320,7 +1329,7 @@ function SubscriptionSection({
               border: `1px solid ${cancelDate === todayIso ? brand.danger : brand.border}`,
               background: cancelDate === todayIso ? brand.dangerBg : brand.surfaceAlt,
               color: cancelDate === todayIso ? brand.danger : brand.text,
-              fontSize: 11,
+              fontSize: 12,
               fontWeight: 600,
               cursor: 'pointer',
             }}
@@ -1402,7 +1411,7 @@ function SubscriptionSection({
 
           {canChangePrice && (
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-              <span style={{ fontSize: 11, color: brand.textMuted }}>
+              <span style={{ fontSize: 12, color: brand.textMuted }}>
                 Monthly amount: <strong style={{ color: brand.text }}>${member.mrr.toFixed(2)}/mo</strong>
               </span>
               <button
@@ -1414,7 +1423,7 @@ function SubscriptionSection({
                   border: `1px solid ${brand.border}`,
                   background: 'transparent',
                   color: brand.text,
-                  fontSize: 11,
+                  fontSize: 12,
                   fontWeight: 600,
                   cursor: 'pointer',
                 }}
@@ -1429,7 +1438,7 @@ function SubscriptionSection({
               padding: '8px 10px',
               background: brand.successBg,
               borderRadius: 6,
-              fontSize: 11,
+              fontSize: 12,
               color: brand.success,
               fontWeight: 600,
               marginBottom: 10,
@@ -1441,7 +1450,7 @@ function SubscriptionSection({
           {/* ── Promo code input ───────────────────────────────────────── */}
           <div style={{ marginBottom: 12 }}>
             <div style={{
-              fontSize: 10, color: brand.textMuted, fontWeight: 700,
+              fontSize: 12, color: brand.textMuted, fontWeight: 700,
               letterSpacing: 1, textTransform: 'uppercase', marginBottom: 6,
             }}>
               Promo Code <span style={{ fontWeight: 400, textTransform: 'none', letterSpacing: 0 }}>(optional)</span>
@@ -1490,12 +1499,12 @@ function SubscriptionSection({
               </div>
             )}
             {promoErr && (
-              <div style={{ marginTop: 6, fontSize: 11, color: brand.danger }}>{promoErr}</div>
+              <div style={{ marginTop: 6, fontSize: 12, color: brand.danger }}>{promoErr}</div>
             )}
           </div>
 
           {activateErr && (
-            <div style={{ fontSize: 11, color: brand.danger, marginBottom: 8 }}>{activateErr}</div>
+            <div style={{ fontSize: 12, color: brand.danger, marginBottom: 8 }}>{activateErr}</div>
           )}
           <OButton
             variant="gold"
@@ -1526,7 +1535,7 @@ function SubscriptionSection({
             Subscription activated. Next billing: {formatNextBilling(activateDone.nextBilling)}.
           </div>
           <div style={{
-            marginTop: 8, fontSize: 10, color: brand.textMuted,
+            marginTop: 8, fontSize: 12, color: brand.textMuted,
             fontFamily: fonts.mono, wordBreak: 'break-all',
           }}>
             {activateDone.subId}
@@ -1573,9 +1582,9 @@ function SubscriptionSection({
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 12 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontSize: 11, color: brand.textMuted }}>Monthly amount</span>
+            <span style={{ fontSize: 12, color: brand.textMuted }}>Monthly amount</span>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <span style={{ fontSize: 11, fontWeight: 700, color: brand.text }}>
+              <span style={{ fontSize: 12, fontWeight: 700, color: brand.text }}>
                 {member.mrr > 0 ? `$${member.mrr.toFixed(2)}/mo` : '—'}
               </span>
               {canChangePrice && (
@@ -1588,7 +1597,7 @@ function SubscriptionSection({
                     border: `1px solid ${brand.border}`,
                     background: 'transparent',
                     color: brand.goldDeep,
-                    fontSize: 10,
+                    fontSize: 12,
                     fontWeight: 700,
                     cursor: 'pointer',
                   }}
@@ -1599,16 +1608,16 @@ function SubscriptionSection({
             </div>
           </div>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontSize: 11, color: brand.textMuted }}>
+            <span style={{ fontSize: 12, color: brand.textMuted }}>
               {isFutureFirstCharge ? 'First charge' : 'Next billing'}
             </span>
-            <span style={{ fontSize: 11, fontWeight: 700, color: isFutureFirstCharge ? brand.gold : brand.text }}>
+            <span style={{ fontSize: 12, fontWeight: 700, color: isFutureFirstCharge ? brand.gold : brand.text }}>
               {effectiveCancelDone ? '—' : formatNextBilling(nextBillingAt)}
             </span>
           </div>
           {isFutureFirstCharge && (
             <div style={{
-              fontSize: 10, color: brand.goldDeep, background: 'rgba(241,229,173,0.08)',
+              fontSize: 12, color: brand.goldDeep, background: 'rgba(241,229,173,0.08)',
               border: `1px solid ${brand.goldDeep}`,
               borderRadius: 6, padding: '6px 8px', lineHeight: 1.5,
             }}>
@@ -1618,7 +1627,7 @@ function SubscriptionSection({
           {!effectiveCancelDone && !isFutureFirstCharge && parsedNextBilling && !isNaN(parsedNextBilling.getTime()) && member.billingAnchorDay
             && parsedNextBilling.getUTCDate() !== member.billingAnchorDay && (
             <div style={{
-              fontSize: 10, color: brand.textMuted, background: brand.surfaceAlt,
+              fontSize: 12, color: brand.textMuted, background: brand.surfaceAlt,
               borderRadius: 6, padding: '6px 8px', lineHeight: 1.5,
             }}>
               One-time override: this next charge only. Future payments resume on the{' '}
@@ -1627,9 +1636,9 @@ function SubscriptionSection({
             </div>
           )}
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontSize: 11, color: brand.textMuted }}>Stripe sub</span>
+            <span style={{ fontSize: 12, color: brand.textMuted }}>Stripe sub</span>
             <span style={{
-              fontSize: 10,
+              fontSize: 12,
               fontWeight: 600,
               color: brand.textMuted,
               fontFamily: 'monospace',
@@ -1655,7 +1664,7 @@ function SubscriptionSection({
               <AlertCircle size={13} color="#FFC107" />
               <span style={{ fontSize: 12, fontWeight: 700, color: '#FFC107' }}>Cancellation Pending</span>
             </div>
-            <div style={{ fontSize: 11, color: brand.textMuted, lineHeight: 1.5 }}>
+            <div style={{ fontSize: 12, color: brand.textMuted, lineHeight: 1.5 }}>
               Requested {formatNextBilling(cancelRequestedAt ?? null)}
               {cancelEffectiveAt && (
                 <span> · Access ends <strong style={{ color: brand.text }}>{formatNextBilling(cancelEffectiveAt ?? null)}</strong></span>
@@ -1696,7 +1705,7 @@ function SubscriptionSection({
             padding: '8px 10px',
             background: brand.successBg,
             borderRadius: 6,
-            fontSize: 11,
+            fontSize: 12,
             color: brand.success,
             fontWeight: 600,
             marginBottom: 8,
@@ -1783,7 +1792,7 @@ function ReviewReferralSection({ member }: { member: MemberDetail }) {
               <div style={{ fontSize: 12, fontWeight: 700, color: row.checked ? brand.textMuted : brand.text, textDecoration: row.checked ? 'line-through' : 'none' }}>
                 {row.label}
               </div>
-              <div style={{ fontSize: 11, color: brand.textMuted, marginTop: 1 }}>{row.note}</div>
+              <div style={{ fontSize: 12, color: brand.textMuted, marginTop: 1 }}>{row.note}</div>
             </div>
           </button>
         ))}
@@ -1839,12 +1848,12 @@ function PauseMembershipButton({ membershipId, onPaused }: { membershipId: strin
             <div style={{ fontSize: 15, fontWeight: 800, fontFamily: fonts.display, marginBottom: 16, color: brand.text }}>Pause Membership</div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginBottom: 18 }}>
               <div>
-                <label htmlFor="pause-start-date" style={{ display: 'block', fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, marginBottom: 4 }}>PAUSE START DATE</label>
+                <label htmlFor="pause-start-date" style={{ display: 'block', fontSize: 12, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, marginBottom: 4 }}>PAUSE START DATE</label>
                 <input id="pause-start-date" type="date" value={startDate} onChange={e => setStartDate(e.target.value)}
                   style={{ width: '100%', padding: '8px 10px', background: brand.surfaceAlt, border: `1px solid ${brand.border}`, borderRadius: 8, color: brand.text, fontSize: 13 }} />
               </div>
               <div>
-                <label htmlFor="pause-months" style={{ display: 'block', fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, marginBottom: 4 }}>NUMBER OF MONTHS TO PAUSE</label>
+                <label htmlFor="pause-months" style={{ display: 'block', fontSize: 12, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, marginBottom: 4 }}>NUMBER OF MONTHS TO PAUSE</label>
                 <input
                   id="pause-months"
                   type="number"
@@ -1878,12 +1887,12 @@ function PauseMembershipButton({ membershipId, onPaused }: { membershipId: strin
                   </div>
                 </div>
               ) : (
-                <div style={{ fontSize: 11, color: brand.danger }}>
+                <div style={{ fontSize: 12, color: brand.danger }}>
                   Enter a valid start date and between 1 and 12 months.
                 </div>
               )}
               <div>
-                <label htmlFor="pause-reason" style={{ display: 'block', fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, marginBottom: 4 }}>REASON</label>
+                <label htmlFor="pause-reason" style={{ display: 'block', fontSize: 12, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, marginBottom: 4 }}>REASON</label>
                 <select id="pause-reason" value={reason} onChange={e => setReason(e.target.value)}
                   style={{ width: '100%', padding: '8px 10px', background: brand.surfaceAlt, border: `1px solid ${brand.border}`, borderRadius: 8, color: brand.text, fontSize: 13 }}>
                   <option value="">—</option>
@@ -1948,7 +1957,7 @@ function ReEvalSection({ member }: { member: MemberDetail }) {
               { label: 'Best Distance', value: bestDistanceFt != null ? `${bestDistanceFt} ft` : '—' },
             ].map(({ label, value }) => (
               <OCard key={label} style={{ padding: '10px 14px', textAlign: 'center' }}>
-                <div style={{ fontSize: 10, color: brand.textMuted, textTransform: 'uppercase', letterSpacing: 0.5, fontWeight: 700, marginBottom: 4 }}>{label}</div>
+                <div style={{ fontSize: 12, color: brand.textMuted, textTransform: 'uppercase', letterSpacing: 0.5, fontWeight: 700, marginBottom: 4 }}>{label}</div>
                 <div style={{ fontSize: 18, fontWeight: 700, fontFamily: fonts.display, color: brand.gold }}>{value}</div>
               </OCard>
             ))}
@@ -1957,7 +1966,7 @@ function ReEvalSection({ member }: { member: MemberDetail }) {
           {/* Sparkline */}
           {evTrend.length >= 2 && (
             <OCard style={{ padding: '12px 16px', marginBottom: 14 }}>
-              <div style={{ fontSize: 10, color: brand.textMuted, textTransform: 'uppercase', letterSpacing: 0.5, fontWeight: 700, marginBottom: 8 }}>Avg EV Trend (mph)</div>
+              <div style={{ fontSize: 12, color: brand.textMuted, textTransform: 'uppercase', letterSpacing: 0.5, fontWeight: 700, marginBottom: 8 }}>Avg EV Trend (mph)</div>
               <MiniLineChart data={evTrend} color={brand.goldDeep} height={52} />
             </OCard>
           )}
@@ -2007,7 +2016,7 @@ function ExitInterviewSection({ member }: { member: MemberDetail }) {
     <div>
       <SectionHeader title="Exit Interview & Waiver" />
       <OCard style={{ padding: 14 }}>
-        <div style={{ fontSize: 11, color: brand.textMuted, marginBottom: 12, lineHeight: 1.6 }}>
+        <div style={{ fontSize: 12, color: brand.textMuted, marginBottom: 12, lineHeight: 1.6 }}>
           Per policy, members must give {30}-day notice. After an in-person exit interview, staff may authorize a fee waiver.
         </div>
         {[
@@ -2024,7 +2033,7 @@ function ExitInterviewSection({ member }: { member: MemberDetail }) {
                 onChange={e => void toggle(row.field, e.target.checked)}
                 style={{ width: 15, height: 15, accentColor: brand.goldDeep, cursor: 'pointer' }}
               />
-              <span style={{ fontSize: 11, color: row.checked ? brand.success : brand.textMuted, fontWeight: 700 }}>
+              <span style={{ fontSize: 12, color: row.checked ? brand.success : brand.textMuted, fontWeight: 700 }}>
                 {row.checked ? 'Yes' : 'No'}
               </span>
             </label>
@@ -2059,17 +2068,17 @@ function CompetitionLevelSection({ kidId, initial, ageGroup }: { kidId: string; 
       <SectionHeader title="Player Profile" />
       <OCard style={{ padding: 14 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-          <span style={{ fontSize: 11, color: brand.textMuted }}>Age group</span>
+          <span style={{ fontSize: 12, color: brand.textMuted }}>Age group</span>
           <span style={{ fontSize: 12, fontWeight: 700, color: brand.text }}>{ageGroup}</span>
         </div>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <span style={{ fontSize: 11, color: brand.textMuted }}>Rec / Travel</span>
+          <span style={{ fontSize: 12, color: brand.textMuted }}>Rec / Travel</span>
           <select
             value={level ?? ''}
             onChange={e => void handleChange(e.target.value)}
             disabled={saving}
             style={{
-              padding: '4px 8px', borderRadius: 5, fontSize: 11, fontWeight: 700,
+              padding: '4px 8px', borderRadius: 5, fontSize: 12, fontWeight: 700,
               border: `1px solid ${brand.border}`, background: brand.surface,
               color: level ? brand.text : brand.textMuted, cursor: 'pointer',
               opacity: saving ? 0.6 : 1,
@@ -2099,11 +2108,42 @@ export function MemberDetailContent({ member: initialMember, waiverStatus, waive
   const demo = isDemo(m) ? m : null;
   const mo = demo ? demo.memberForMonths : monthsAgo(m.joinedDate);
 
+  const router = useRouter();
   const rawMemberStatus = m.status as string;
   const statusChipColor = rawMemberStatus === 'active' ? 'success'
-    : rawMemberStatus === 'paused' ? 'warning'
+    : (rawMemberStatus === 'paused' || rawMemberStatus === 'pending_enrollment') ? 'warning'
     : rawMemberStatus === 'payment_overdue' ? 'danger'
     : 'danger';
+
+  const [resendingEnrollLink, setResendingEnrollLink] = useState(false);
+  const [enrollLinkNotice, setEnrollLinkNotice] = useState<string | null>(null);
+  const handleResendEnrollLink = async () => {
+    if (resendingEnrollLink) return;
+    setResendingEnrollLink(true);
+    setEnrollLinkNotice(null);
+    const idemKey = crypto.randomUUID();
+    try {
+      const res = await fetch('/api/owner/enroll/resend-link', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': idemKey },
+        body: JSON.stringify({ membership_id: m.id, idempotencyKey: idemKey }),
+      });
+      const data = await res.json() as { ok?: boolean; emailSent?: boolean; parentEmail?: string; error?: string };
+      if (!res.ok || !data.ok) {
+        setEnrollLinkNotice(data.error ?? `Failed to resend link (${res.status})`);
+      } else {
+        setEnrollLinkNotice(
+          data.emailSent
+            ? `Enrollment link resent to ${data.parentEmail ?? m.parentEmail}.`
+            : 'Email delivery is not configured — use Complete Enrollment to finish payment.',
+        );
+      }
+    } catch (err) {
+      setEnrollLinkNotice(err instanceof Error ? err.message : 'Network error');
+    } finally {
+      setResendingEnrollLink(false);
+    }
+  };
 
   return (
     <div>
@@ -2113,12 +2153,54 @@ export function MemberDetailContent({ member: initialMember, waiverStatus, waive
         subtitle={`${m.age} · ${m.program} · Member for ${mo} months · ${m.bookingCount} total sessions · LTV $${m.lifetime.toLocaleString()}`}
         actions={
           <>
+            {rawMemberStatus === 'pending_enrollment' && (
+              <OButton variant="gold" onClick={() => router.push(`/owner/enroll?resume=${encodeURIComponent(m.id)}`)}>
+                Complete Enrollment
+              </OButton>
+            )}
             <OButton variant="secondary" icon={MessageCircle} onClick={() => setActiveModal('message')}>Message</OButton>
             <OButton variant="secondary" icon={Edit2} onClick={() => setActiveModal('edit')}>Edit</OButton>
             <OButton variant="gold" icon={Calendar} onClick={() => setActiveModal('book')}>Book Session</OButton>
           </>
         }
       />
+
+      {rawMemberStatus === 'pending_enrollment' && (
+        <div style={{
+          margin: '16px 24px 0',
+          padding: '14px 18px',
+          borderRadius: 10,
+          background: withAlpha(brand.warning, '14'),
+          border: `1px solid ${withAlpha(brand.warning, '55')}`,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 12,
+          flexWrap: 'wrap',
+        }}>
+          <div style={{ fontSize: 13, color: brand.text }}>
+            <strong style={{ color: brand.warning }}>Pending Enrollment:</strong> Agreement is signed, but payment has not been completed. Excluded from MRR and At Risk counts until payment finishes.
+            {enrollLinkNotice && (
+              <div style={{ marginTop: 4, fontSize: 12, color: brand.textMuted }}>{enrollLinkNotice}</div>
+            )}
+          </div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <OButton
+              variant="gold"
+              onClick={() => router.push(`/owner/enroll?resume=${encodeURIComponent(m.id)}`)}
+            >
+              Complete Enrollment
+            </OButton>
+            <OButton
+              variant="secondary"
+              disabled={resendingEnrollLink || !m.parentEmail}
+              onClick={() => void handleResendEnrollLink()}
+            >
+              {resendingEnrollLink ? 'Sending…' : 'Resend Link'}
+            </OButton>
+          </div>
+        </div>
+      )}
 
       {activeModal === 'message' && (
         <MessageModal member={m} onClose={() => setActiveModal(null)} />
@@ -2168,19 +2250,19 @@ export function MemberDetailContent({ member: initialMember, waiverStatus, waive
             <div style={{ marginBottom: 20 }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
                 <SectionHeader title="HitTrax Performance" />
-                <span style={{ fontSize: 11, color: brand.goldDeep, fontWeight: 600, cursor: 'pointer' }}>VIEW ALL SWINGS</span>
+                <span style={{ fontSize: 12, color: brand.goldDeep, fontWeight: 600, cursor: 'pointer' }}>VIEW ALL SWINGS</span>
               </div>
               <OCard style={{ padding: 20 }}>
                 <div style={{ display: 'flex', gap: 32, marginBottom: 16 }}>
                   <div>
-                    <div style={{ fontSize: 10, color: brand.textMuted, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase' }}>Avg Exit Velo</div>
+                    <div style={{ fontSize: 12, color: brand.textMuted, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase' }}>Avg Exit Velo</div>
                     <div style={{ fontSize: 28, fontWeight: 800, fontFamily: fonts.display, color: brand.text, marginTop: 2 }}>
                       {demo.hittraxAvgExitVelo} <span style={{ fontSize: 13, color: brand.textMuted }}>mph</span>
                     </div>
-                    <div style={{ fontSize: 11, color: brand.success, marginTop: 2 }}>▲ +4 mph this quarter</div>
+                    <div style={{ fontSize: 12, color: brand.success, marginTop: 2 }}>▲ +4 mph this quarter</div>
                   </div>
                   <div>
-                    <div style={{ fontSize: 10, color: brand.textMuted, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase' }}>Best</div>
+                    <div style={{ fontSize: 12, color: brand.textMuted, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase' }}>Best</div>
                     <div style={{ fontSize: 28, fontWeight: 800, fontFamily: fonts.display, color: brand.success, marginTop: 2 }}>
                       {demo.hittraxBestVelo} <span style={{ fontSize: 13, color: brand.textMuted }}>mph</span>
                     </div>
@@ -2198,26 +2280,26 @@ export function MemberDetailContent({ member: initialMember, waiverStatus, waive
               <OCard style={{ padding: 20 }}>
                 <div style={{ display: 'flex', gap: 20 }}>
                   <div style={{ flex: 1 }}>
-                    <div style={{ fontSize: 10, color: brand.textMuted, fontWeight: 700, letterSpacing: 1, marginBottom: 4 }}>AVG EXIT VELO</div>
+                    <div style={{ fontSize: 12, color: brand.textMuted, fontWeight: 700, letterSpacing: 1, marginBottom: 4 }}>AVG EXIT VELO</div>
                     <div style={{ fontSize: 24, fontWeight: 800, fontFamily: fonts.display, color: brand.gold }}>
                       {(m as MemberDetail).measurements[0].averageEv != null ? `${(m as MemberDetail).measurements[0].averageEv} mph` : '—'}
                     </div>
-                    <div style={{ fontSize: 11, color: brand.textMuted }}>Most recent session</div>
+                    <div style={{ fontSize: 12, color: brand.textMuted }}>Most recent session</div>
                   </div>
                   <div style={{ flex: 1 }}>
-                    <div style={{ fontSize: 10, color: brand.textMuted, fontWeight: 700, letterSpacing: 1, marginBottom: 4 }}>BEST PEAK EV</div>
+                    <div style={{ fontSize: 12, color: brand.textMuted, fontWeight: 700, letterSpacing: 1, marginBottom: 4 }}>BEST PEAK EV</div>
                     <div style={{ fontSize: 24, fontWeight: 800, fontFamily: fonts.display, color: brand.goldDeep }}>
                       {(() => {
                         const best = (m as MemberDetail).measurements.reduce<number | null>((b, x) => x.peakEv != null && (b == null || x.peakEv > b) ? x.peakEv : b, null);
                         return best != null ? `${best} mph` : '—';
                       })()}
                     </div>
-                    <div style={{ fontSize: 11, color: brand.textMuted }}>All-time best</div>
+                    <div style={{ fontSize: 12, color: brand.textMuted }}>All-time best</div>
                   </div>
                   <div style={{ flex: 1 }}>
-                    <div style={{ fontSize: 10, color: brand.textMuted, fontWeight: 700, letterSpacing: 1, marginBottom: 4 }}>SESSIONS</div>
+                    <div style={{ fontSize: 12, color: brand.textMuted, fontWeight: 700, letterSpacing: 1, marginBottom: 4 }}>SESSIONS</div>
                     <div style={{ fontSize: 24, fontWeight: 800, fontFamily: fonts.display, color: brand.text }}>{(m as MemberDetail).measurementCount}</div>
-                    <div style={{ fontSize: 11, color: brand.textMuted }}>Re-evals recorded</div>
+                    <div style={{ fontSize: 12, color: brand.textMuted }}>Re-evals recorded</div>
                   </div>
                 </div>
               </OCard>
@@ -2297,7 +2379,7 @@ export function MemberDetailContent({ member: initialMember, waiverStatus, waive
                           border: `1px solid ${active ? brand.gold : brand.border}`,
                           background: active ? withAlpha(brand.gold, '16%') : 'transparent',
                           color: active ? brand.text : brand.textMuted,
-                          fontSize: 11,
+                          fontSize: 12,
                           fontWeight: active ? 700 : 600,
                           cursor: 'pointer',
                           display: 'inline-flex',
@@ -2306,7 +2388,7 @@ export function MemberDetailContent({ member: initialMember, waiverStatus, waive
                         }}
                       >
                         <span>{opt.label}</span>
-                        <span style={{ opacity: 0.75, fontSize: 10 }}>{count}</span>
+                        <span style={{ opacity: 0.75, fontSize: 12 }}>{count}</span>
                       </button>
                     );
                   })}
@@ -2369,7 +2451,7 @@ export function MemberDetailContent({ member: initialMember, waiverStatus, waive
                                 <span style={{ fontWeight: 600, color: brand.text, fontSize: 13 }}>{evt.title}</span>
                                 <span
                                   style={{
-                                    fontSize: 10,
+                                    fontSize: 12,
                                     fontWeight: 600,
                                     padding: '1px 7px',
                                     borderRadius: 999,
@@ -2381,10 +2463,10 @@ export function MemberDetailContent({ member: initialMember, waiverStatus, waive
                                   {badge.label}
                                 </span>
                               </div>
-                              <div style={{ fontSize: 11, color: brand.textMuted, marginTop: 2, overflowWrap: 'anywhere' }}>{evt.subtitle}</div>
+                              <div style={{ fontSize: 12, color: brand.textMuted, marginTop: 2, overflowWrap: 'anywhere' }}>{evt.subtitle}</div>
                             </div>
                           </div>
-                          <div style={{ fontSize: 11, color: brand.textMuted, flexShrink: 0, marginLeft: 12 }}>
+                          <div style={{ fontSize: 12, color: brand.textMuted, flexShrink: 0, marginLeft: 12 }}>
                             {evt.dateLabel}
                           </div>
                         </div>
@@ -2448,8 +2530,8 @@ export function MemberDetailContent({ member: initialMember, waiverStatus, waive
                       <div style={{ fontSize: 12, fontWeight: 700, color: brand.text }}>
                         {evt.eventType.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase())}
                       </div>
-                      {evt.note && <div style={{ fontSize: 11, color: brand.textMuted, marginTop: 2 }}>{evt.note}</div>}
-                      <div style={{ fontSize: 10, color: brand.textMuted, marginTop: 3 }}>
+                      {evt.note && <div style={{ fontSize: 12, color: brand.textMuted, marginTop: 2 }}>{evt.note}</div>}
+                      <div style={{ fontSize: 12, color: brand.textMuted, marginTop: 3 }}>
                         {new Date(evt.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })} · {evt.createdBy}
                       </div>
                     </div>
@@ -2469,7 +2551,7 @@ export function MemberDetailContent({ member: initialMember, waiverStatus, waive
               <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                 <InfoRow label="Parent" value={m.parent} large />
                 <div>
-                  <div style={{ fontSize: 10, color: brand.textMuted, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase', marginBottom: 2 }}>Email</div>
+                  <div style={{ fontSize: 12, color: brand.textMuted, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase', marginBottom: 2 }}>Email</div>
                   {m.parentEmail ? (
                     <a
                       href={`mailto:${m.parentEmail}`}
@@ -2483,7 +2565,7 @@ export function MemberDetailContent({ member: initialMember, waiverStatus, waive
                   )}
                 </div>
                 <div>
-                  <div style={{ fontSize: 10, color: brand.textMuted, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase', marginBottom: 2 }}>Phone</div>
+                  <div style={{ fontSize: 12, color: brand.textMuted, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase', marginBottom: 2 }}>Phone</div>
                   {m.parentPhone ? (
                     <a
                       href={`tel:${m.parentPhone}`}
@@ -2497,7 +2579,7 @@ export function MemberDetailContent({ member: initialMember, waiverStatus, waive
                   )}
                 </div>
                 <div>
-                  <div style={{ fontSize: 10, color: brand.textMuted, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase', marginBottom: 2 }}>SMS</div>
+                  <div style={{ fontSize: 12, color: brand.textMuted, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase', marginBottom: 2 }}>SMS</div>
                   {m.parentPhone ? (
                     <a
                       href={`sms:${m.parentPhone}`}
@@ -2574,7 +2656,7 @@ export function MemberDetailContent({ member: initialMember, waiverStatus, waive
                         border: `1px solid ${s.dir === 'out' ? brand.goldDeep : brand.border}`,
                       }}>
                         <div style={{ color: brand.text }}>{s.text}</div>
-                        <div style={{ color: brand.textMuted, fontSize: 11, marginTop: 4 }}>{s.date}</div>
+                        <div style={{ color: brand.textMuted, fontSize: 12, marginTop: 4 }}>{s.date}</div>
                       </div>
                     ))}
                     <div style={{ marginTop: 8 }}>
@@ -2605,7 +2687,7 @@ export function MemberDetailContent({ member: initialMember, waiverStatus, waive
                       <span style={{ fontSize: 12, fontWeight: 700, color: brand.success }}>Signed</span>
                     </div>
                     {waiverSignedAt && (
-                      <div style={{ fontSize: 11, color: brand.textMuted }}>
+                      <div style={{ fontSize: 12, color: brand.textMuted }}>
                         {new Date(waiverSignedAt).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })}
                       </div>
                     )}
@@ -2640,13 +2722,17 @@ export function MemberDetailContent({ member: initialMember, waiverStatus, waive
             <OCard style={{ padding: 14 }}>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
                 <Chip color={statusChipColor as 'success' | 'warning' | 'danger'}>
-                  {rawMemberStatus === 'payment_overdue' ? 'Payment Overdue' : rawMemberStatus}
+                  {rawMemberStatus === 'payment_overdue'
+                    ? 'Payment Overdue'
+                    : rawMemberStatus === 'pending_enrollment'
+                    ? 'Pending Enrollment'
+                    : rawMemberStatus}
                 </Chip>
                 <Chip color={m.churnRisk === 'low' ? 'success' : m.churnRisk === 'medium' ? 'warning' : 'danger'}>
                   Risk: {m.churnRisk}
                 </Chip>
               </div>
-              <div style={{ fontSize: 11, color: brand.textMuted, lineHeight: 1.7 }}>
+              <div style={{ fontSize: 12, color: brand.textMuted, lineHeight: 1.7 }}>
                 Engagement: <strong style={{ color: brand.text }}>{m.engagementScore}/100</strong>
                 <br />Last session: <strong style={{ color: brand.text }}>{m.lastSession}</strong>
               </div>
@@ -2688,7 +2774,7 @@ export function MemberDetailContent({ member: initialMember, waiverStatus, waive
           <div>
             <SectionHeader title="Billing" />
             <OCard style={{ padding: 16 }}>
-              <div style={{ fontSize: 10, color: brand.textMuted, fontWeight: 700, letterSpacing: 1 }}>CURRENT PLAN</div>
+              <div style={{ fontSize: 12, color: brand.textMuted, fontWeight: 700, letterSpacing: 1 }}>CURRENT PLAN</div>
               <div style={{ fontSize: 15, fontWeight: 700, marginTop: 4, fontFamily: fonts.display }}>{m.program.toUpperCase()}</div>
               {m.planType === 'eft' ? (
                 <div style={{ fontSize: 24, fontWeight: 800, fontFamily: fonts.display, color: brand.text, marginTop: 6 }}>
@@ -2696,7 +2782,7 @@ export function MemberDetailContent({ member: initialMember, waiverStatus, waive
                 </div>
               ) : (
                 <div style={{ fontSize: 18, fontWeight: 700, fontFamily: fonts.display, color: brand.text, marginTop: 6 }}>
-                  ${m.lifetime.toLocaleString()} <span style={{ fontSize: 11, color: brand.textMuted, fontWeight: 400 }}>one-time</span>
+                  ${m.lifetime.toLocaleString()} <span style={{ fontSize: 12, color: brand.textMuted, fontWeight: 400 }}>one-time</span>
                 </div>
               )}
               <div style={{ marginTop: 12, padding: 10, background: brand.surfaceAlt, borderRadius: 8 }}>
@@ -2718,13 +2804,13 @@ export function MemberDetailContent({ member: initialMember, waiverStatus, waive
                   ];
                 })().map((row, i) => (
                   <div key={i} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: i < 2 ? 8 : 0 }}>
-                    <div style={{ fontSize: 11, color: brand.textMuted }}>{row.label}</div>
+                    <div style={{ fontSize: 12, color: brand.textMuted }}>{row.label}</div>
                     <div style={{
-                      fontSize: 11, fontWeight: 700,
+                      fontSize: 12, fontWeight: 700,
                       color: row.value === 'Overdue' ? brand.danger : row.value === 'ON' ? brand.success : row.highlightGold ? brand.gold : brand.text,
                     }}>
                       {row.value === 'ON' ? (
-                        <span style={{ background: brand.successBg, color: brand.success, padding: '2px 8px', borderRadius: 4, fontSize: 10 }}>ON</span>
+                        <span style={{ background: brand.successBg, color: brand.success, padding: '2px 8px', borderRadius: 4, fontSize: 12 }}>ON</span>
                       ) : row.value}
                     </div>
                   </div>
@@ -2733,7 +2819,7 @@ export function MemberDetailContent({ member: initialMember, waiverStatus, waive
 
               {m.recentPayments.length > 0 && (
                 <div style={{ marginTop: 14 }}>
-                  <div style={{ fontSize: 10, color: brand.textMuted, fontWeight: 700, letterSpacing: 1, marginBottom: 8 }}>RECENT PAYMENTS</div>
+                  <div style={{ fontSize: 12, color: brand.textMuted, fontWeight: 700, letterSpacing: 1, marginBottom: 8 }}>RECENT PAYMENTS</div>
                   {m.recentPayments.map((p, i) => (
                     <div
                       key={p.id}
@@ -2745,7 +2831,7 @@ export function MemberDetailContent({ member: initialMember, waiverStatus, waive
                     >
                       <div>
                         <div style={{ fontSize: 12, fontWeight: 600, color: brand.text }}>${p.amount.toFixed(2)}</div>
-                        <div style={{ fontSize: 10, color: brand.textMuted }}>{p.date} · {p.method}</div>
+                        <div style={{ fontSize: 12, color: brand.textMuted }}>{p.date} · {p.method}</div>
                       </div>
                       <Chip color={p.status === 'paid' ? 'success' : p.status === 'failed' ? 'danger' : 'warning'} size="sm">
                         {p.status}
@@ -2938,7 +3024,7 @@ function ScheduledChargesSection({ charges }: { charges: import('@/lib/supabase/
             display: 'flex', alignItems: 'center', gap: 8,
           }}>
             <Clock size={12} color={brand.goldDeep} />
-            <span style={{ fontSize: 11, color: brand.goldDeep }}>
+            <span style={{ fontSize: 12, color: brand.goldDeep }}>
               Balance will be collected automatically on the due date.
             </span>
           </div>
@@ -2951,7 +3037,7 @@ function ScheduledChargesSection({ charges }: { charges: import('@/lib/supabase/
             display: 'flex', alignItems: 'center', gap: 8,
           }}>
             <CheckCircle size={13} color={brand.success} />
-            <span style={{ fontSize: 11, color: brand.success, fontWeight: 600 }}>{noticeMsg}</span>
+            <span style={{ fontSize: 12, color: brand.success, fontWeight: 600 }}>{noticeMsg}</span>
           </div>
         )}
         {errorMsg && (
@@ -2959,7 +3045,7 @@ function ScheduledChargesSection({ charges }: { charges: import('@/lib/supabase/
             padding: '9px 14px',
             background: brand.dangerBg,
             borderBottom: `1px solid ${brand.border}`,
-            fontSize: 11, color: brand.danger,
+            fontSize: 12, color: brand.danger,
           }}>
             {errorMsg}
           </div>
@@ -2990,18 +3076,18 @@ function ScheduledChargesSection({ charges }: { charges: import('@/lib/supabase/
                   <div style={{ fontSize: 13, fontWeight: 700, color: charge.status === 'cancelled' ? brand.textMuted : brand.text, textDecoration: charge.status === 'cancelled' ? 'line-through' : 'none' }}>
                     ${(charge.amount_cents / 100).toFixed(2)}
                   </div>
-                  <div style={{ fontSize: 11, color: brand.textMuted, marginTop: 2 }}>
+                  <div style={{ fontSize: 12, color: brand.textMuted, marginTop: 2 }}>
                     {charge.status === 'cancelled' ? 'Was due' : 'Due'} {formatDateShort(charge.charge_date)}
                   </div>
                   {charge.failure_reason && (
-                    <div style={{ fontSize: 10, color: brand.danger, marginTop: 2 }}>
+                    <div style={{ fontSize: 12, color: brand.danger, marginTop: 2 }}>
                       {charge.failure_reason}
                     </div>
                   )}
                 </div>
                 <span style={{
                   padding: '3px 9px', borderRadius: 12,
-                  fontSize: 10, fontWeight: 700, background: statusBg, color: statusColor,
+                  fontSize: 12, fontWeight: 700, background: statusBg, color: statusColor,
                   textTransform: 'uppercase', letterSpacing: 0.4,
                 }}>
                   {charge.status}
@@ -3017,7 +3103,7 @@ function ScheduledChargesSection({ charges }: { charges: import('@/lib/supabase/
                     style={{
                       flex: 1, padding: '6px 0', borderRadius: 6,
                       border: `1px solid ${brand.border}`, background: 'transparent',
-                      color: brand.text, fontSize: 11, fontWeight: 700,
+                      color: brand.text, fontSize: 12, fontWeight: 700,
                       cursor: isSaving ? 'not-allowed' : 'pointer', letterSpacing: 0.3,
                     }}
                   >
@@ -3030,7 +3116,7 @@ function ScheduledChargesSection({ charges }: { charges: import('@/lib/supabase/
                     style={{
                       padding: '6px 12px', borderRadius: 6,
                       border: `1px solid ${brand.danger}`, background: 'transparent',
-                      color: brand.danger, fontSize: 11, fontWeight: 700,
+                      color: brand.danger, fontSize: 12, fontWeight: 700,
                       cursor: isSaving ? 'not-allowed' : 'pointer', letterSpacing: 0.3,
                       opacity: isSaving ? 0.6 : 1,
                     }}
@@ -3043,7 +3129,7 @@ function ScheduledChargesSection({ charges }: { charges: import('@/lib/supabase/
               {charge.status === 'pending' && isEditing && (
                 <div style={{ marginTop: 10, paddingTop: 10, borderTop: `1px solid ${brand.border}`, display: 'flex', flexDirection: 'column', gap: 8 }}>
                   <div>
-                    <div style={{ fontSize: 10, color: brand.textMuted, fontWeight: 700, letterSpacing: 0.8, textTransform: 'uppercase', marginBottom: 4 }}>
+                    <div style={{ fontSize: 12, color: brand.textMuted, fontWeight: 700, letterSpacing: 0.8, textTransform: 'uppercase', marginBottom: 4 }}>
                       New charge date (1–90 days out)
                     </div>
                     <input
@@ -3080,7 +3166,7 @@ function ScheduledChargesSection({ charges }: { charges: import('@/lib/supabase/
                       Cancel
                     </OButton>
                   </div>
-                  <div style={{ fontSize: 10, color: brand.textMuted }}>
+                  <div style={{ fontSize: 12, color: brand.textMuted }}>
                     A confirmation email will be sent to the parent.
                   </div>
                 </div>

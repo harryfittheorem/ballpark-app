@@ -96,6 +96,7 @@ function engagementScore(daysSinceLastSession: number, daysSinceAppOpen: number 
 }
 
 function nextChargeLabel(anchorDay: number | null, status: string): string {
+  if (status === 'pending_enrollment') return 'Pending payment';
   if (status !== 'active' || !anchorDay) return '—';
   const now = new Date();
   const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
@@ -125,7 +126,7 @@ export type OwnerMember = {
   parentPhone: string | null;
   program: string;
   planType: 'eft' | 'otc';
-  status: 'active' | 'at-risk' | 'paused' | 'cancelled' | 'payment_overdue';
+  status: 'active' | 'at-risk' | 'paused' | 'cancelled' | 'payment_overdue' | 'pending_enrollment';
   engagementScore: number;
   churnRisk: 'low' | 'medium' | 'high';
   lastSession: string;
@@ -177,6 +178,7 @@ export type FailedPayment = {
   membershipId: string | null;
   member: string;
   parent: string;
+  parentEmail?: string | null;
   amount: number;
   package: string;
   failedDate: string;
@@ -287,6 +289,7 @@ export async function getOwnerKPIs(supabase: SupabaseClient, tenantId: string, s
       .from('memberships')
       .select('id, started_at')
       .eq('tenant_id', tenantId)
+      .neq('status', 'pending_enrollment')
       .gte('started_at', prevMonthStart.toISOString()),
     supabase
       .from('memberships')
@@ -525,21 +528,25 @@ export async function getOwnerMembers(supabase: SupabaseClient, tenantId: string
     const daysSinceAppOpen = daysSince(fam.last_active_at);
     const appInactive = fam.last_active_at !== null && daysSinceAppOpen > 14;
 
+    const isPendingEnrollment = r.status === 'pending_enrollment';
     const sessionRisk = churnRisk(days);
-    // Escalate to high if: payment failed or paused; medium if no re-eval in 30d, no Google review, or app inactive 14d
-    const risk: 'low' | 'medium' | 'high' =
-      (hasFailedPayment || isPaused) && sessionRisk !== 'high' ? 'high'
+    // Pending-enrollment members never completed payment and must be excluded from At Risk and MRR.
+    const risk: 'low' | 'medium' | 'high' = isPendingEnrollment
+      ? 'low'
+      : (hasFailedPayment || isPaused) && sessionRisk !== 'high' ? 'high'
       : (noReeval && sessionRisk === 'low') ? 'medium'
       : (!reviewLeft && sessionRisk === 'low') ? 'medium'
       : (appInactive && sessionRisk === 'low') ? 'medium'
       : sessionRisk;
 
     const planType = r.plan_type as 'eft' | 'otc';
-    const memberStatus = r.status === 'active' && risk === 'high' ? 'at-risk'
-      : (r.status as 'active' | 'paused' | 'cancelled');
+    const memberStatus: OwnerMember['status'] = isPendingEnrollment
+      ? 'pending_enrollment'
+      : r.status === 'active' && risk === 'high' ? 'at-risk'
+      : (r.status as OwnerMember['status']);
 
     let riskReason: string | undefined;
-    if (risk === 'high' || risk === 'medium') {
+    if (!isPendingEnrollment && (risk === 'high' || risk === 'medium')) {
       const parts: string[] = [];
       if (days < 9999) parts.push(`No session in ${days} day${days !== 1 ? 's' : ''}`);
       if (hasFailedPayment) {
@@ -555,6 +562,8 @@ export async function getOwnerMembers(supabase: SupabaseClient, tenantId: string
       }
     }
 
+    const isInactiveStatus = isPendingEnrollment || r.status === 'cancelled' || r.status === 'paused';
+    const nextChargeRaw = nextChargeLabel(r.billing_anchor_day, r.status);
     return {
       id: r.id,
       kidId: r.kid_id,
@@ -566,11 +575,11 @@ export async function getOwnerMembers(supabase: SupabaseClient, tenantId: string
       program: r.plan_name,
       planType,
       status: memberStatus,
-      engagementScore: engagementScore(days, daysSinceAppOpen > 9998 ? null : daysSinceAppOpen, daysSinceReeval),
+      engagementScore: isPendingEnrollment ? 0 : engagementScore(days, daysSinceAppOpen > 9998 ? null : daysSinceAppOpen, daysSinceReeval),
       churnRisk: risk,
-      lastSession: relativeTime(lastTs),
-      nextCharge: nextChargeLabel(r.billing_anchor_day, r.status),
-      mrr: r.amount_cents / 100,
+      lastSession: lastTs ? relativeTime(lastTs) : 'Not scheduled',
+      nextCharge: nextChargeRaw === '—' ? 'Not scheduled' : nextChargeRaw,
+      mrr: isInactiveStatus ? 0 : r.amount_cents / 100,
       lifetime: (lifetimeByMembership[r.id] ?? 0) / 100,
       joinedDate: formatJoinDate(r.started_at),
       riskReason,
@@ -821,7 +830,7 @@ export async function getFailedPayments(supabase: SupabaseClient, tenantId: stri
       membership_id,
       memberships!inner(plan_name, status, kid_id, family_id,
         kids!inner(first_name, last_name),
-        families!inner(parent_first_name, parent_last_name)
+        families!inner(parent_first_name, parent_last_name, parent_email)
       )
     `)
     .eq('tenant_id', tenantId)
@@ -836,7 +845,7 @@ export async function getFailedPayments(supabase: SupabaseClient, tenantId: stri
       payment_paused_reason?: string | null;
       status?: string;
       kids: { first_name: string; last_name: string | null };
-      families: { parent_first_name: string; parent_last_name: string | null };
+      families: { parent_first_name: string; parent_last_name: string | null; parent_email?: string | null };
     };
     const kid = mem.kids;
     const fam = mem.families;
@@ -851,6 +860,7 @@ export async function getFailedPayments(supabase: SupabaseClient, tenantId: stri
       membershipId: row.membership_id ?? null,
       member: [kid.first_name, kid.last_name].filter(Boolean).join(' '),
       parent: [fam.parent_first_name, fam.parent_last_name].filter(Boolean).join(' '),
+      parentEmail: fam.parent_email ?? null,
       amount: row.amount_cents / 100,
       package: mem.plan_name,
       failedDate: `${months[failedDate.getMonth()]} ${failedDate.getDate()}`,
@@ -871,7 +881,7 @@ export async function getFailedPayments(supabase: SupabaseClient, tenantId: stri
       id, amount_paid_cents, created_at, failure_reason,
       kid_id,
       kids!inner(first_name, last_name),
-      families!inner(parent_first_name, parent_last_name),
+      families!inner(parent_first_name, parent_last_name, parent_email),
       products!inner(name)
     `)
     .eq('tenant_id', tenantId)
@@ -884,7 +894,7 @@ export async function getFailedPayments(supabase: SupabaseClient, tenantId: stri
   if (ordersError) console.warn('[getFailedPayments] orders query skipped:', ordersError.message);
   const orderRows: FailedPayment[] = (orderFailures ?? []).map((row) => {
     const kid = row.kids as unknown as { first_name: string; last_name: string | null };
-    const fam = row.families as unknown as { parent_first_name: string; parent_last_name: string | null };
+    const fam = row.families as unknown as { parent_first_name: string; parent_last_name: string | null; parent_email?: string | null };
     const product = row.products as unknown as { name: string };
     const rowWithReason = row as unknown as { failure_reason?: string | null };
     const failedDate = new Date(row.created_at);
@@ -896,6 +906,7 @@ export async function getFailedPayments(supabase: SupabaseClient, tenantId: stri
       membershipId: null,
       member: [kid.first_name, kid.last_name].filter(Boolean).join(' '),
       parent: [fam.parent_first_name, fam.parent_last_name].filter(Boolean).join(' '),
+      parentEmail: fam.parent_email ?? null,
       amount: (row.amount_paid_cents ?? 0) / 100,
       package: product.name,
       failedDate: `${months[failedDate.getMonth()]} ${failedDate.getDate()}`,
@@ -1029,7 +1040,7 @@ export async function getMembershipPackages(supabase: SupabaseClient, tenantId: 
 
 export async function getAtRiskMembers(supabase: SupabaseClient, tenantId: string, strict = false): Promise<OwnerMember[]> {
   const members = await getOwnerMembers(supabase, tenantId, strict);
-  return members.filter(m => m.churnRisk === 'high' || m.churnRisk === 'medium');
+  return members.filter(m => m.status !== 'pending_enrollment' && (m.churnRisk === 'high' || m.churnRisk === 'medium'));
 }
 
 // ─── Missing in Action ───────────────────────────────────────────────────────
@@ -1071,7 +1082,11 @@ export type RecentTransaction = {
   package: string;
   amount: number;
   method: string;
-  status: 'paid' | 'failed' | 'refunded';
+  cardBrand?: string | null;
+  cardLast4?: string | null;
+  parentEmail?: string | null;
+  stripePaymentIntentId?: string | null;
+  status: 'paid' | 'failed' | 'refunded' | 'waived';
 };
 
 export type BillingData = {
@@ -1101,28 +1116,28 @@ export async function getBillingData(supabase: SupabaseClient, tenantId: string)
   let eventsRes = await supabase
     .from('payment_events')
     .select(`
-      id, amount_cents, payment_method, status, created_at,
+      id, amount_cents, payment_method, status, created_at, stripe_payment_intent_id,
       revenue_category, description, customer_name, pos_order_id,
-      memberships(id, kid_id, tenant_id, plan_name, kids(first_name, last_name, families!inner(tenant_id)))
+      memberships(id, kid_id, tenant_id, plan_name, kids(first_name, last_name, families!inner(tenant_id, card_brand, card_last4, parent_email)))
     `)
     .eq('tenant_id', tenantId)
     .eq('memberships.tenant_id', tenantId)
     .eq('memberships.kids.families.tenant_id', tenantId)
     .order('created_at', { ascending: false })
-    .limit(50);
+    .limit(500);
 
   if (eventsRes.error && eventsRes.error.message.includes('revenue_category')) {
     eventsRes = await supabase
       .from('payment_events')
       .select(`
-        id, amount_cents, payment_method, status, created_at,
-        memberships(id, kid_id, tenant_id, plan_name, kids(first_name, last_name, families!inner(tenant_id)))
+        id, amount_cents, payment_method, status, created_at, stripe_payment_intent_id,
+        memberships(id, kid_id, tenant_id, plan_name, kids(first_name, last_name, families!inner(tenant_id, card_brand, card_last4, parent_email)))
       `)
       .eq('tenant_id', tenantId)
       .eq('memberships.tenant_id', tenantId)
       .eq('memberships.kids.families.tenant_id', tenantId)
       .order('created_at', { ascending: false })
-      .limit(50) as typeof eventsRes;
+      .limit(500) as typeof eventsRes;
   }
 
   const { data: events, error: eventsError } = eventsRes;
@@ -1137,6 +1152,7 @@ export async function getBillingData(supabase: SupabaseClient, tenantId: string)
       payment_method: string | null;
       status: string;
       created_at: string;
+      stripe_payment_intent_id?: string | null;
       revenue_category?: string | null;
       description?: string | null;
       customer_name?: string | null;
@@ -1146,13 +1162,22 @@ export async function getBillingData(supabase: SupabaseClient, tenantId: string)
         kid_id: string;
         tenant_id: string;
         plan_name: string;
-        kids: { first_name: string; last_name: string | null } | Array<{ first_name: string; last_name: string | null }> | null;
+        kids: {
+          first_name: string;
+          last_name: string | null;
+          families?: { card_brand?: string | null; card_last4?: string | null; parent_email?: string | null } | Array<{ card_brand?: string | null; card_last4?: string | null; parent_email?: string | null }> | null;
+        } | Array<{
+          first_name: string;
+          last_name: string | null;
+          families?: { card_brand?: string | null; card_last4?: string | null; parent_email?: string | null } | Array<{ card_brand?: string | null; card_last4?: string | null; parent_email?: string | null }> | null;
+        }> | null;
       } | null;
     };
     const mem = row.memberships;
     // kids may be returned as an array (when the join is one-to-many) or as an
     // object (when selected via memberships→kids as a nested relation). Guard for both.
     const kidsObj = Array.isArray(mem?.kids) ? (mem.kids.length === 1 ? mem.kids[0] : null) : mem?.kids ?? null;
+    const famObj = Array.isArray(kidsObj?.families) ? (kidsObj.families[0] ?? null) : kidsObj?.families ?? null;
     const d = new Date(row.created_at);
     const isNonMembership = Boolean(row.pos_order_id) || (row.revenue_category != null && row.revenue_category !== 'membership');
     const memberName = kidsObj
@@ -1171,7 +1196,11 @@ export async function getBillingData(supabase: SupabaseClient, tenantId: string)
       package: packageLabel,
       amount: row.amount_cents / 100,
       method: (row.payment_method ?? 'Unavailable').toUpperCase(),
-      status: row.status as 'paid' | 'failed' | 'refunded',
+      cardBrand: famObj?.card_brand ?? null,
+      cardLast4: famObj?.card_last4 ?? null,
+      parentEmail: famObj?.parent_email ?? null,
+      stripePaymentIntentId: row.stripe_payment_intent_id ?? null,
+      status: row.status as 'paid' | 'failed' | 'refunded' | 'waived',
     };
   });
 
@@ -1998,11 +2027,16 @@ export async function getMemberDetail(
   const days = daysSince(lastBookingTs);
   const planType = mem.plan_type as 'eft' | 'otc';
   const rawStatus = mem.status as string;
+  const isDetailPendingEnrollment = rawStatus === 'pending_enrollment';
   const isDetailPaused = rawStatus === 'paused';
   const sessionRiskDetail = churnRisk(days);
-  const risk: 'low' | 'medium' | 'high' = isDetailPaused && sessionRiskDetail !== 'high' ? 'high' : sessionRiskDetail;
-  const memberStatus = rawStatus === 'active' && risk === 'high' ? 'at-risk'
-    : (rawStatus as 'active' | 'paused' | 'cancelled' | 'payment_overdue');
+  const risk: 'low' | 'medium' | 'high' = isDetailPendingEnrollment
+    ? 'low'
+    : isDetailPaused && sessionRiskDetail !== 'high' ? 'high' : sessionRiskDetail;
+  const memberStatus: OwnerMember['status'] = isDetailPendingEnrollment
+    ? 'pending_enrollment'
+    : rawStatus === 'active' && risk === 'high' ? 'at-risk'
+    : (rawStatus as OwnerMember['status']);
 
   // Subscription billing fields (Phase 3 + Task #240 pause)
   const stripeSubscriptionId = (mem.stripe_subscription_id as string | null) ?? null;
@@ -2071,7 +2105,7 @@ export async function getMemberDetail(
     churnRisk: risk,
     lastSession: relativeTime(lastBookingTs),
     nextCharge: resolvedNextCharge,
-    mrr: mem.amount_cents / 100,
+    mrr: isDetailPendingEnrollment ? 0 : mem.amount_cents / 100,
     lifetime,
     joinedDate: formatJoinDate(mem.started_at),
     riskReason: (() => {
@@ -2308,12 +2342,17 @@ export type RevenueTransaction = {
   kidId?: string | null;
   membershipId?: string | null;
   date: string;
+  createdAt?: string;
   memberName: string;
   planName: string;
   planType: string;
   amountDollars: number;
   paymentMethod: string;
-  status: 'paid' | 'failed' | 'refunded';
+  cardBrand?: string | null;
+  cardLast4?: string | null;
+  parentEmail?: string | null;
+  stripePaymentIntentId?: string | null;
+  status: 'paid' | 'failed' | 'refunded' | 'waived';
 };
 
 export async function getRevenueTransactions(
@@ -2325,9 +2364,9 @@ export async function getRevenueTransactions(
   let res = await supabase
     .from('payment_events')
     .select(`
-      id, amount_cents, payment_method, status, created_at,
+      id, amount_cents, payment_method, status, created_at, stripe_payment_intent_id,
       revenue_category, description, customer_name, pos_order_id,
-      memberships(id, kid_id, tenant_id, plan_name, plan_type, kids(first_name, last_name, families!inner(tenant_id)))
+      memberships(id, kid_id, tenant_id, plan_name, plan_type, kids(first_name, last_name, families!inner(tenant_id, card_brand, card_last4, parent_email)))
     `)
     .eq('tenant_id', tenantId)
     .eq('memberships.tenant_id', tenantId)
@@ -2340,8 +2379,8 @@ export async function getRevenueTransactions(
     res = await supabase
       .from('payment_events')
       .select(`
-        id, amount_cents, payment_method, status, created_at,
-        memberships(id, kid_id, tenant_id, plan_name, plan_type, kids(first_name, last_name, families!inner(tenant_id)))
+        id, amount_cents, payment_method, status, created_at, stripe_payment_intent_id,
+        memberships(id, kid_id, tenant_id, plan_name, plan_type, kids(first_name, last_name, families!inner(tenant_id, card_brand, card_last4, parent_email)))
       `)
       .eq('tenant_id', tenantId)
       .eq('memberships.tenant_id', tenantId)
@@ -2364,6 +2403,7 @@ export async function getRevenueTransactions(
       payment_method: string | null;
       status: string;
       created_at: string;
+      stripe_payment_intent_id?: string | null;
       revenue_category?: string | null;
       description?: string | null;
       customer_name?: string | null;
@@ -2374,12 +2414,21 @@ export async function getRevenueTransactions(
         tenant_id: string;
         plan_name: string;
         plan_type: string;
-        kids: { first_name: string; last_name: string | null } | Array<{ first_name: string; last_name: string | null }> | null;
+        kids: {
+          first_name: string;
+          last_name: string | null;
+          families?: { card_brand?: string | null; card_last4?: string | null; parent_email?: string | null } | Array<{ card_brand?: string | null; card_last4?: string | null; parent_email?: string | null }> | null;
+        } | Array<{
+          first_name: string;
+          last_name: string | null;
+          families?: { card_brand?: string | null; card_last4?: string | null; parent_email?: string | null } | Array<{ card_brand?: string | null; card_last4?: string | null; parent_email?: string | null }> | null;
+        }> | null;
       } | null;
     };
     const mem = row.memberships;
     const d = new Date(row.created_at);
     const kid = Array.isArray(mem?.kids) ? (mem.kids.length === 1 ? mem.kids[0] : null) : mem?.kids;
+    const fam = Array.isArray(kid?.families) ? (kid.families[0] ?? null) : kid?.families ?? null;
     const isNonMembership = Boolean(row.pos_order_id) || (row.revenue_category != null && row.revenue_category !== 'membership');
     const memberName = kid
       ? [kid.first_name, kid.last_name].filter(Boolean).join(' ')
@@ -2395,12 +2444,17 @@ export async function getRevenueTransactions(
       membershipId: mem?.tenant_id === tenantId ? mem.id : null,
       kidId: kid && mem?.tenant_id === tenantId ? mem.kid_id : null,
       date:          `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`,
+      createdAt:     row.created_at,
       memberName,
       planName,
       planType,
       amountDollars: row.amount_cents / 100,
       paymentMethod: (row.payment_method ?? 'eft').toUpperCase(),
-      status:        row.status as 'paid' | 'failed' | 'refunded',
+      cardBrand:     fam?.card_brand ?? null,
+      cardLast4:     fam?.card_last4 ?? null,
+      parentEmail:   fam?.parent_email ?? null,
+      stripePaymentIntentId: row.stripe_payment_intent_id ?? null,
+      status:        row.status as 'paid' | 'failed' | 'refunded' | 'waived',
     };
   });
 }

@@ -140,7 +140,7 @@ export function HQLeaderboardsContent() {
       key={label}
       onClick={onClick}
       style={{
-        padding: '5px 12px', borderRadius: 16, fontSize: 11, fontWeight: 700,
+        padding: '5px 12px', borderRadius: 16, fontSize: 12, fontWeight: 700,
         fontFamily: fonts.display, letterSpacing: 0.4, cursor: 'pointer',
         background: active ? brand.goldDeep : brand.surface,
         color: active ? brand.darker : brand.textMuted,
@@ -191,7 +191,7 @@ export function HQLeaderboardsContent() {
                 </div>
                 <div>
                   <div style={{ fontSize: 20, fontWeight: 700, fontFamily: fonts.display, color: brand.text }}>{k.value}</div>
-                  <div style={{ fontSize: 11, color: brand.textMuted }}>{k.label}</div>
+                  <div style={{ fontSize: 12, color: brand.textMuted }}>{k.label}</div>
                 </div>
               </div>
             ))}
@@ -218,13 +218,13 @@ export function HQLeaderboardsContent() {
 
           {/* Sport filters */}
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-            <span style={{ fontSize: 11, color: brand.textMuted, fontFamily: fonts.display, fontWeight: 700, letterSpacing: 0.6, textTransform: 'uppercase', minWidth: 40 }}>Sport</span>
+            <span style={{ fontSize: 12, color: brand.textMuted, fontFamily: fonts.display, fontWeight: 700, letterSpacing: 0.6, textTransform: 'uppercase', minWidth: 40 }}>Sport</span>
             {SPORTS.map(s => filterChip(sportFilter === s.key, () => setSportFilter(s.key), s.label))}
           </div>
 
           {/* Age group filters */}
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 20, flexWrap: 'wrap' }}>
-            <span style={{ fontSize: 11, color: brand.textMuted, fontFamily: fonts.display, fontWeight: 700, letterSpacing: 0.6, textTransform: 'uppercase', minWidth: 40 }}>Age</span>
+            <span style={{ fontSize: 12, color: brand.textMuted, fontFamily: fonts.display, fontWeight: 700, letterSpacing: 0.6, textTransform: 'uppercase', minWidth: 40 }}>Age</span>
             {AGE_GROUPS.map(a => filterChip(ageFilter === a.key, () => setAgeFilter(a.key), a.label))}
           </div>
 
@@ -241,7 +241,7 @@ export function HQLeaderboardsContent() {
                 <thead>
                   <tr style={{ background: brand.surfaceAlt, borderBottom: `1px solid ${brand.border}` }}>
                     {['Rank', 'Location', 'Region', metaObj.label, 'vs Avg'].map(h => (
-                      <th key={h} style={{ padding: '11px 16px', textAlign: 'left', fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.8, textTransform: 'uppercase', fontFamily: fonts.display }}>
+                      <th key={h} style={{ padding: '11px 16px', textAlign: 'left', fontSize: 12, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.8, textTransform: 'uppercase', fontFamily: fonts.display }}>
                         {h}
                       </th>
                     ))}
@@ -285,7 +285,7 @@ export function HQLeaderboardsContent() {
             <thead>
               <tr style={{ background: brand.surfaceAlt, borderBottom: `1px solid ${brand.border}` }}>
                 {['Rank', 'Coach', 'Location', 'Avg Rating', 'Sessions MTD', 'Hire Date'].map(h => (
-                  <th key={h} style={{ padding: '11px 16px', textAlign: 'left', fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.8, textTransform: 'uppercase', fontFamily: fonts.display }}>
+                  <th key={h} style={{ padding: '11px 16px', textAlign: 'left', fontSize: 12, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.8, textTransform: 'uppercase', fontFamily: fonts.display }}>
                     {h}
                   </th>
                 ))}

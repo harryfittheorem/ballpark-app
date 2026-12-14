@@ -8,7 +8,7 @@ import { BarChart3, Download, FileText, CreditCard, DollarSign } from 'lucide-re
 import { EmptyState } from '@/components/ui/EmptyState';
 import type { RevenueReportsData, RevenueTransaction } from '@/lib/supabase/ownerQueries';
 import { exportCsv } from '@/lib/exportCsv';
-import { PlayerLink } from '@/components/owner/PlayerLink';
+import { TransactionsTable } from '@/components/owner/TransactionsTable';
 
 type Props = {
   data: RevenueReportsData;
@@ -38,7 +38,7 @@ function MomBadge({ pct }: { pct: number | null }) {
     <span style={{
       display: 'inline-flex',
       alignItems: 'center',
-      fontSize: 11,
+      fontSize: 12,
       fontWeight: 700,
       fontFamily: fonts.display,
       color: positive ? brand.success : brand.danger,
@@ -248,8 +248,8 @@ export function RevenueReportsContent({ data, transactions, startDate, endDate, 
           <OCard style={{ background: `linear-gradient(135deg, ${brand.successBg} 0%, rgba(28,27,26,0.6) 100%)`, borderColor: brand.success }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 10 }}>
               <div>
-                <div style={{ fontSize: 10, color: brand.success, fontWeight: 800, letterSpacing: 1.5, fontFamily: fonts.display }}>EFT · RECURRING</div>
-                <div style={{ fontSize: 11, color: brand.textMuted, marginTop: 2 }}>Auto-pay membership revenue</div>
+                <div style={{ fontSize: 12, color: brand.success, fontWeight: 800, letterSpacing: 1.5, fontFamily: fonts.display }}>EFT · RECURRING</div>
+                <div style={{ fontSize: 12, color: brand.textMuted, marginTop: 2 }}>Auto-pay membership revenue</div>
               </div>
               <div style={{ width: 38, height: 38, borderRadius: 8, background: `${withAlpha(brand.success, '22')}`, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                 <CreditCard size={17} color={brand.success} />
@@ -262,7 +262,7 @@ export function RevenueReportsContent({ data, transactions, startDate, endDate, 
               <span style={{ fontSize: 12, color: brand.textMuted }}>{eftPct}% of total</span>
               <MomBadge pct={eftMomPct} />
             </div>
-            <div style={{ marginTop: 12, padding: 10, background: brand.surface, borderRadius: 6, fontSize: 11, color: brand.textMuted, lineHeight: 1.5 }}>
+            <div style={{ marginTop: 12, padding: 10, background: brand.surface, borderRadius: 6, fontSize: 12, color: brand.textMuted, lineHeight: 1.5 }}>
               The healthy foundation — predictable recurring revenue. {eftCount} active EFT members.
             </div>
           </OCard>
@@ -271,8 +271,8 @@ export function RevenueReportsContent({ data, transactions, startDate, endDate, 
           <OCard style={{ background: `linear-gradient(135deg, ${brand.warningBg} 0%, rgba(28,27,26,0.6) 100%)`, borderColor: brand.warning }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 10 }}>
               <div>
-                <div style={{ fontSize: 10, color: brand.warning, fontWeight: 800, letterSpacing: 1.5, fontFamily: fonts.display }}>OTC · UPFRONT CASH</div>
-                <div style={{ fontSize: 11, color: brand.textMuted, marginTop: 2 }}>New signups, packages, camps, drop-ins</div>
+                <div style={{ fontSize: 12, color: brand.warning, fontWeight: 800, letterSpacing: 1.5, fontFamily: fonts.display }}>OTC · UPFRONT CASH</div>
+                <div style={{ fontSize: 12, color: brand.textMuted, marginTop: 2 }}>New signups, packages, camps, drop-ins</div>
               </div>
               <div style={{ width: 38, height: 38, borderRadius: 8, background: `${withAlpha(brand.warning, '22')}`, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                 <DollarSign size={17} color={brand.warning} />
@@ -285,7 +285,7 @@ export function RevenueReportsContent({ data, transactions, startDate, endDate, 
               <span style={{ fontSize: 12, color: brand.textMuted }}>{otcPct}% of total</span>
               <MomBadge pct={otcMomPct} />
             </div>
-            <div style={{ marginTop: 12, padding: 10, background: brand.surface, borderRadius: 6, fontSize: 11, color: brand.textMuted, lineHeight: 1.5 }}>
+            <div style={{ marginTop: 12, padding: 10, background: brand.surface, borderRadius: 6, fontSize: 12, color: brand.textMuted, lineHeight: 1.5 }}>
               New business, packages, retail merch, and drop-ins. {otcCount} OTC packages
               {(eftVsOtc.retailCount ?? 0) > 0 && (
                 <> · <strong style={{ color: brand.gold }}>${(eftVsOtc.retailTotal ?? 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong> from {eftVsOtc.retailCount} retail/POS {eftVsOtc.retailCount === 1 ? 'sale' : 'sales'}</>
@@ -295,7 +295,7 @@ export function RevenueReportsContent({ data, transactions, startDate, endDate, 
 
           {/* 6-Month Trend */}
           <OCard>
-            <div style={{ fontSize: 11, fontWeight: 800, fontFamily: fonts.display, letterSpacing: 1, color: brand.text, marginBottom: 16, textTransform: 'uppercase' }}>
+            <div style={{ fontSize: 12, fontWeight: 800, fontFamily: fonts.display, letterSpacing: 1, color: brand.text, marginBottom: 16, textTransform: 'uppercase' }}>
               6-Month Trend
             </div>
             <div style={{ display: 'flex', alignItems: 'flex-end', gap: 6, height: 130, paddingBottom: 22, position: 'relative' }}>
@@ -307,17 +307,17 @@ export function RevenueReportsContent({ data, transactions, startDate, endDate, 
                 const isLast = i === sixMonth.length - 1;
                 return (
                   <div key={i} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', height: '100%', justifyContent: 'flex-end', gap: 3 }}>
-                    <div style={{ fontSize: 8, color: brand.textMuted, fontWeight: 700 }}>{fmtK(m.total)}</div>
+                    <div style={{ fontSize: 12, color: brand.textMuted, fontWeight: 700 }}>{fmtK(m.total)}</div>
                     <div className="gx-grow-y" title={`${m.month}: ${fmtK(m.total)}`} style={{ animationDelay: `${i * 50}ms`, width: '100%', height: `${heightPct}%`, borderRadius: '3px 3px 0 0', overflow: 'hidden', display: 'flex', flexDirection: 'column-reverse', minHeight: 4, opacity: isLast ? 1 : 0.82 }}>
                       <div style={{ height: `${eftH}%`, background: brand.success, minHeight: 2 }} />
                       <div style={{ flex: 1, background: brand.warning, minHeight: 2 }} />
                     </div>
-                    <div style={{ fontSize: 8, color: brand.textMuted, fontWeight: 600, position: 'absolute', bottom: 0 }}>{m.month}</div>
+                    <div style={{ fontSize: 12, color: brand.textMuted, fontWeight: 600, position: 'absolute', bottom: 0 }}>{m.month}</div>
                   </div>
                 );
               })}
             </div>
-            <div style={{ display: 'flex', gap: 12, marginTop: 4, fontSize: 10 }}>
+            <div style={{ display: 'flex', gap: 12, marginTop: 4, fontSize: 12 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
                 <div style={{ width: 9, height: 9, borderRadius: 2, background: brand.success }} />
                 <span style={{ fontWeight: 600 }}>EFT</span>
@@ -384,7 +384,7 @@ export function RevenueReportsContent({ data, transactions, startDate, endDate, 
               const isLast = i === twelveMonth.length - 1;
               return (
                 <div key={i} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', height: '100%', justifyContent: 'flex-end', gap: 3 }}>
-                  <div style={{ fontSize: 9, color: brand.textMuted, fontWeight: 700 }}>{d.value}</div>
+                  <div style={{ fontSize: 12, color: brand.textMuted, fontWeight: 700 }}>{d.value}</div>
                   <div className="gx-grow-y" title={`${d.month}: ${d.value}`} style={{
                     animationDelay: `${i * 35}ms`,
                     width: '100%',
@@ -394,7 +394,7 @@ export function RevenueReportsContent({ data, transactions, startDate, endDate, 
                     minHeight: 4,
                     opacity: isLast ? 1 : 0.85,
                   }} />
-                  <div style={{ fontSize: 9, color: brand.textMuted, fontWeight: 600, position: 'absolute', bottom: 0 }}>{d.month}</div>
+                  <div style={{ fontSize: 12, color: brand.textMuted, fontWeight: 600, position: 'absolute', bottom: 0 }}>{d.month}</div>
                 </div>
               );
             })}
@@ -411,7 +411,7 @@ export function RevenueReportsContent({ data, transactions, startDate, endDate, 
                   <th key={i} style={{
                     padding: '12px 16px',
                     textAlign: i === 0 ? 'left' : 'right',
-                    fontSize: 10, fontWeight: 800, color: brand.textMuted,
+                    fontSize: 12, fontWeight: 800, color: brand.textMuted,
                     letterSpacing: 1, textTransform: 'uppercase', fontFamily: fonts.display, whiteSpace: 'nowrap',
                   }}>{h}</th>
                 ))}
@@ -435,7 +435,7 @@ export function RevenueReportsContent({ data, transactions, startDate, endDate, 
             </tbody>
           </table>
         </div>
-        <p style={{ fontSize: 11, color: brand.textMuted, marginTop: -16, marginBottom: 24, paddingLeft: 4 }}>
+        <p style={{ fontSize: 12, color: brand.textMuted, marginTop: -16, marginBottom: 24, paddingLeft: 4 }}>
           * <strong>Plan Price (list)</strong> is the configured monthly rate for each membership plan.
           Actual amounts collected per member may differ due to promos, discounts, or pro-rations —
           see the transaction list below for exact collected amounts.
@@ -444,120 +444,41 @@ export function RevenueReportsContent({ data, transactions, startDate, endDate, 
         )}
 
         {/* ── Row 5: Transaction List (real data) ── */}
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
-          <SectionHeader title={`Transactions — ${rangeLabel}`} />
-        </div>
-
-        {/* Date range filter */}
         <OCard style={{ marginBottom: 16 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
             <div style={{ fontSize: 12, fontWeight: 700, color: brand.textMuted, textTransform: 'uppercase', letterSpacing: 0.8 }}>
-              Date Range
+              Report Date Window
             </div>
-            <input type="date" value={start} onChange={e => setStart(e.target.value)} style={inputStyle} />
+            <input type="date" aria-label="Report start date" value={start} onChange={e => setStart(e.target.value)} style={inputStyle} />
             <span style={{ fontSize: 12, color: brand.textMuted }}>to</span>
-            <input type="date" value={end} onChange={e => setEnd(e.target.value)} style={inputStyle} />
+            <input type="date" aria-label="Report end date" value={end} onChange={e => setEnd(e.target.value)} style={inputStyle} />
             <OButton variant="gold" size="sm" onClick={applyFilter} loading={isPending}>{isPending ? 'Applying…' : 'Apply'}</OButton>
-            <span style={{ fontSize: 11, color: brand.textMuted, marginLeft: 'auto' }}>
-              {transactions.length} transaction{transactions.length !== 1 ? 's' : ''}
-            </span>
-            <select
-              value={txPageSize}
-              onChange={e => { setTxPageSize(Number(e.target.value) as 10 | 20 | 50); setTxPage(0); }}
-              style={{ padding: '5px 8px', fontSize: 12, border: `1px solid ${brand.border}`, borderRadius: 6, background: brand.surface, color: brand.text, cursor: 'pointer' }}
-            >
-              <option value={10}>10 / page</option>
-              <option value={20}>20 / page</option>
-              <option value={50}>50 / page</option>
-            </select>
           </div>
         </OCard>
 
-        {transactions.length === 0 ? (
-          <EmptyState icon={<FileText size={22} />} title="No transactions in this period">
-            Try expanding the date range.
-          </EmptyState>
-        ) : (
-          <div role="region" aria-label="Revenue transactions" tabIndex={0} className="portal-table-scroll gx-table-wrap">
-            <table className="gx-table" style={{ width: '100%', borderCollapse: 'collapse' }}>
-              <thead>
-                <tr style={{ background: brand.surfaceAlt, borderBottom: `1px solid ${brand.border}` }}>
-                  {[
-                    { label: 'Date',           align: 'left'  },
-                    { label: 'Member Name',    align: 'left'  },
-                    { label: 'Plan Name',      align: 'left'  },
-                    { label: 'Plan Type',      align: 'left'  },
-                    { label: 'Amount ($)',     align: 'right' },
-                    { label: 'Payment Method', align: 'left'  },
-                    { label: 'Status',         align: 'left'  },
-                  ].map((h, i) => (
-                    <th key={i} style={{
-                      padding: '12px 16px',
-                      textAlign: h.align as 'left' | 'right',
-                      fontSize: 10, fontWeight: 800, color: brand.textMuted,
-                      letterSpacing: 1, textTransform: 'uppercase',
-                      fontFamily: fonts.display, whiteSpace: 'nowrap',
-                    }}>
-                      {h.label}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {transactions.slice(txPage * txPageSize, (txPage + 1) * txPageSize).map((t, i) => (
-                  <tr key={t.id} style={{ borderBottom: i < Math.min(txPageSize, transactions.length - txPage * txPageSize) - 1 ? `1px solid ${brand.border}` : 'none' }}>
-                    <td style={{ padding: '13px 16px', fontSize: 12, fontFamily: fonts.mono, color: brand.textMuted, whiteSpace: 'nowrap' }}>{t.date}</td>
-                    <td style={{ padding: '13px 16px', fontSize: 13, fontWeight: 700, color: brand.text }}>
-                      {t.kidId || t.membershipId ? (
-                        <PlayerLink name={t.memberName} reference={t} section="payment-history" />
-                      ) : (
-                        <span>{t.memberName}</span>
-                      )}
-                    </td>
-                    <td style={{ padding: '13px 16px', fontSize: 12, color: brand.text }}>{t.planName}</td>
-                    <td style={{ padding: '13px 16px', fontSize: 11, fontFamily: fonts.mono, color: t.planType === 'RETAIL' || t.planType === 'DROP-IN' || t.planType === 'MISC' ? brand.gold : brand.textMuted, fontWeight: t.planType === 'RETAIL' || t.planType === 'DROP-IN' || t.planType === 'MISC' ? 700 : 400 }}>{t.planType}</td>
-                    <td style={{ padding: '13px 16px', fontSize: 13, fontFamily: fonts.mono, fontWeight: 700, color: brand.text, textAlign: 'right' }}>
-                      {t.amountDollars.toFixed(2)}
-                    </td>
-                    <td style={{ padding: '13px 16px', fontSize: 12, fontFamily: fonts.mono, color: brand.textMuted }}>{t.paymentMethod}</td>
-                    <td style={{ padding: '13px 16px' }}>
-                      <span style={{
-                        display: 'inline-block',
-                        padding: '2px 8px',
-                        borderRadius: 4,
-                        fontSize: 11,
-                        fontWeight: 700,
-                        background: `${withAlpha(STATUS_COLOR[t.status] ?? brand.border, '22')}`,
-                        color: STATUS_COLOR[t.status] ?? brand.textMuted,
-                      }}>
-                        {t.status}
-                      </span>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-
-        {/* ── Transactions pagination ── */}
-        {transactions.length > txPageSize && (
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, marginTop: 12 }}>
-            <button
-              onClick={() => setTxPage(p => Math.max(0, p - 1))}
-              disabled={txPage === 0}
-              style={{ padding: '5px 14px', fontSize: 12, border: `1px solid ${brand.border}`, borderRadius: 6, background: brand.surface, color: txPage === 0 ? brand.textMuted : brand.text, cursor: txPage === 0 ? 'not-allowed' : 'pointer' }}
-            >← Prev</button>
-            <span style={{ fontSize: 12, color: brand.textMuted }}>
-              Page {txPage + 1} of {Math.ceil(transactions.length / txPageSize)}
-            </span>
-            <button
-              onClick={() => setTxPage(p => Math.min(Math.ceil(transactions.length / txPageSize) - 1, p + 1))}
-              disabled={txPage >= Math.ceil(transactions.length / txPageSize) - 1}
-              style={{ padding: '5px 14px', fontSize: 12, border: `1px solid ${brand.border}`, borderRadius: 6, background: brand.surface, color: txPage >= Math.ceil(transactions.length / txPageSize) - 1 ? brand.textMuted : brand.text, cursor: txPage >= Math.ceil(transactions.length / txPageSize) - 1 ? 'not-allowed' : 'pointer' }}
-            >Next →</button>
-          </div>
-        )}
+        <TransactionsTable
+          transactions={transactions.map(t => ({
+            id: t.id,
+            kidId: t.kidId,
+            membershipId: t.membershipId,
+            date: t.date,
+            createdAt: t.createdAt,
+            member: t.memberName,
+            package: t.planName,
+            planType: t.planType,
+            amount: t.amountDollars,
+            method: t.paymentMethod,
+            cardBrand: t.cardBrand,
+            cardLast4: t.cardLast4,
+            parentEmail: t.parentEmail,
+            stripePaymentIntentId: t.stripePaymentIntentId,
+            status: t.status,
+          }))}
+          scopedRangeLabel={rangeLabel}
+          isLoading={isPending}
+          onToast={setToast}
+          urlParamPrefix="revTx"
+        />
 
         {/* ── Cohort Retention ── */}
         {cohortRetention.length > 0 && (
@@ -568,10 +489,10 @@ export function RevenueReportsContent({ data, transactions, startDate, endDate, 
                 <table className="gx-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
                   <thead>
                     <tr style={{ background: brand.surfaceAlt, borderBottom: `1px solid ${brand.border}` }}>
-                      <th style={{ padding: '10px 16px', textAlign: 'left', fontWeight: 800, fontSize: 10, color: brand.textMuted, letterSpacing: 1, fontFamily: fonts.display, textTransform: 'uppercase' }}>Cohort</th>
-                      <th style={{ padding: '10px 12px', textAlign: 'center', fontWeight: 800, fontSize: 10, color: brand.textMuted, letterSpacing: 1, fontFamily: fonts.display, textTransform: 'uppercase' }}>Size</th>
-                      <th style={{ padding: '10px 12px', textAlign: 'center', fontWeight: 800, fontSize: 10, color: brand.textMuted, letterSpacing: 1, fontFamily: fonts.display, textTransform: 'uppercase' }}>M0</th>
-                      <th style={{ padding: '10px 12px', textAlign: 'center', fontWeight: 800, fontSize: 10, color: brand.textMuted, letterSpacing: 1, fontFamily: fonts.display, textTransform: 'uppercase' }}>Current</th>
+                      <th style={{ padding: '10px 16px', textAlign: 'left', fontWeight: 800, fontSize: 12, color: brand.textMuted, letterSpacing: 1, fontFamily: fonts.display, textTransform: 'uppercase' }}>Cohort</th>
+                      <th style={{ padding: '10px 12px', textAlign: 'center', fontWeight: 800, fontSize: 12, color: brand.textMuted, letterSpacing: 1, fontFamily: fonts.display, textTransform: 'uppercase' }}>Size</th>
+                      <th style={{ padding: '10px 12px', textAlign: 'center', fontWeight: 800, fontSize: 12, color: brand.textMuted, letterSpacing: 1, fontFamily: fonts.display, textTransform: 'uppercase' }}>M0</th>
+                      <th style={{ padding: '10px 12px', textAlign: 'center', fontWeight: 800, fontSize: 12, color: brand.textMuted, letterSpacing: 1, fontFamily: fonts.display, textTransform: 'uppercase' }}>Current</th>
                     </tr>
                   </thead>
                   <tbody>

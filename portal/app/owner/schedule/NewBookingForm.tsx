@@ -4,6 +4,7 @@ import { GlassInlineLoading } from '@/components/glass/GlassLoader';
 import { useEffect, useRef, useState } from 'react';
 import { getSchedulingOptions, searchSchedulingAthletes } from './actions';
 import { OButton } from '@/components/owner/ui';
+import { brand } from '@/lib/ownerBrandTokens';
 import { weeklyRecurrenceStarts } from '@/lib/weeklyRecurrence';
 
 type Options = Awaited<ReturnType<typeof getSchedulingOptions>>;
@@ -104,11 +105,11 @@ export function NewBookingForm({ onSaved, onClose, initialAthleteId, showNotes =
     } finally { setBusy(false); }
   };
 
-  const field = { display: 'block', width: '100%', padding: 9, marginTop: 5, marginBottom: 14, border: '1px solid #3A3836', borderRadius: 6, background: '#1C1B1A', color: '#FAF6E8' };
+  const field = { display: 'block', width: '100%', padding: 9, marginTop: 5, marginBottom: 14, border: `1px solid ${brand.border}`, borderRadius: 6, background: brand.surfaceAlt, color: brand.text };
   return (
-    <form onSubmit={submit} style={{ padding: 24, color: '#FAF6E8' }}>
-      <p style={{ fontSize: 13, marginBottom: 16, color: '#A8A3A0' }}>Book Infinite Hitting. Staff records the actual instructor at check-in.</p>
-      {error && <p role="alert" style={{ color: '#b91c1c', marginBottom: 12 }}>{error}</p>}
+    <form onSubmit={submit} style={{ padding: 24, color: brand.text }}>
+      <p style={{ fontSize: 13, marginBottom: 16, color: brand.textMuted }}>Book Infinite Hitting. Staff records the actual instructor at check-in.</p>
+      {error && <p role="alert" style={{ color: brand.dangerText, marginBottom: 12 }}>{error}</p>}
       {!options ? (error ? <p>Booking options unavailable.</p> : <GlassInlineLoading label="Loading booking options…" />) : <>
         <label>Location<select required disabled={!!initialAthleteId} style={field} value={location} onChange={e => { setLocation(e.target.value); setAthlete(null); setSearch(''); setCage(''); }}>
           <option value="">Select location</option>
@@ -120,7 +121,7 @@ export function NewBookingForm({ onSaved, onClose, initialAthleteId, showNotes =
             .map(r => <option key={r.cage_number} value={r.cage_number}>Cage {r.cage_number}</option>)}
         </select></label>
         {options.locations.length === 0 && <p>No authorized locations available.</p>}
-        {location && !capacityReady && <p role="status" style={{ marginBottom: 14, color: '#F1A44A', fontSize: 12 }}>
+        {location && !capacityReady && <p role="status" style={{ marginBottom: 14, color: brand.warning, fontSize: 12 }}>
           Configure manual capacity for this location via Location Capacity on the Schedule page before saving.
         </p>}
         {!initialAthleteId && (
@@ -130,13 +131,13 @@ export function NewBookingForm({ onSaved, onClose, initialAthleteId, showNotes =
             {searching && <p role="status" style={{ marginBottom: 8 }}>Searching athletes…</p>}
             {!athlete && !searching && !error && search.trim().length >= 2 && athletes.length === 0 && <p style={{ marginBottom: 8 }}>No matching athletes at this location.</p>}
             {!athlete && athletes.length > 0 && (
-              <div style={{ position: 'absolute', top: '100%', left: 0, right: 0, zIndex: 10, maxHeight: 200, overflowY: 'auto', background: '#1C1B1A', border: '1px solid #3A3836', borderRadius: 6, boxShadow: '0 4px 16px rgba(0,0,0,0.4)' }}>
-                {athletes.map(k => <button type="button" key={k.id} onClick={() => { setAthlete(k); setSearch(k.name); }} style={{ display: 'block', width: '100%', padding: '10px 12px', textAlign: 'left', background: 'none', border: 'none', borderBottom: '1px solid #3A3836', color: '#F5F0EB', fontSize: 13, cursor: 'pointer' }}>{k.name}</button>)}
+              <div style={{ position: 'absolute', top: '100%', left: 0, right: 0, zIndex: 10, maxHeight: 200, overflowY: 'auto', background: brand.surfaceAlt, border: `1px solid ${brand.border}`, borderRadius: 6, boxShadow: 'var(--ui-shadow-card)' }}>
+                {athletes.map(k => <button type="button" key={k.id} onClick={() => { setAthlete(k); setSearch(k.name); }} style={{ display: 'block', width: '100%', padding: '10px 12px', textAlign: 'left', background: 'none', border: 'none', borderBottom: `1px solid ${brand.border}`, color: brand.text, fontSize: 13, cursor: 'pointer' }}>{k.name}</button>)}
               </div>
             )}
           </div>
         )}
-        {athlete && <p role="status" style={{ marginBottom: 14, color: '#F1E5AD', fontSize: 13, fontWeight: 600 }}>✓ {athlete.name}</p>}
+        {athlete && <p role="status" style={{ marginBottom: 14, color: brand.gold, fontSize: 13, fontWeight: 600 }}>✓ {athlete.name}</p>}
         {showNotes && <label>Notes (optional)<textarea style={field} maxLength={2000} rows={3} value={notes} onChange={e => setNotes(e.target.value)} /></label>}
         <label>Session type<select required style={field} value={type} onChange={e => { setType(e.target.value); setCage(''); }}>
           <option value="">Select type</option>
@@ -169,7 +170,7 @@ export function NewBookingForm({ onSaved, onClose, initialAthleteId, showNotes =
             </details>}
           </>}
         </>}
-        <p style={{ fontSize: 12, marginBottom: 16 }}>Camps, clinics, evaluations and appointments use separate workflows. Manual limits apply per location; no capacity is assumed.</p>
+        <p style={{ fontSize: 12, marginBottom: 16, color: brand.textMuted }}>Camps, clinics, evaluations and appointments use separate workflows. Manual limits apply per location; no capacity is assumed.</p>
       </>}
       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
         <OButton variant="secondary" onClick={onClose} disabled={busy}>Cancel</OButton>

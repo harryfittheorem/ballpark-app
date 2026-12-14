@@ -252,7 +252,7 @@ const styles = StyleSheet.create({
   locationBadgeText: {
     color: colors.gold,
     fontFamily: fontFamilies.interBold,
-    fontSize: 10,
+    fontSize: 12,
   },
   parentName: {
     color: colors.textMuted,

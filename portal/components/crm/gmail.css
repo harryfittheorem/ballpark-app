@@ -26,7 +26,7 @@
   border-radius: 20px;
   color: var(--crm-gold);
   background: rgba(241,229,173,.09);
-  font-size: 11px;
+  font-size: var(--ui-text-caption, 0.75rem);
   text-transform: capitalize;
   white-space: nowrap;
 }
@@ -56,7 +56,7 @@
   margin-bottom: 14px;
 }
 .clubhouse-crm .crm-gmail-overview > div { min-width: 0; padding: 12px; border: 1px solid rgba(241,229,173,.12); border-radius: 10px; background: rgba(255,255,255,.018); }
-.clubhouse-crm .crm-gmail-label { display: block; color: var(--crm-muted); font-size: 10px; letter-spacing: .045em; }
+.clubhouse-crm .crm-gmail-label { display: block; color: var(--crm-muted); font-size: var(--ui-text-caption, 0.75rem); letter-spacing: .045em; }
 .clubhouse-crm .crm-gmail-overview strong { display: block; margin-top: 5px; overflow-wrap: anywhere; font-size: 12px; font-weight: 600; }
 .clubhouse-crm .crm-gmail-section,
 .clubhouse-crm .crm-gmail-attempts,
@@ -101,12 +101,12 @@
 .clubhouse-crm .crm-gmail-form textarea::placeholder,
 .clubhouse-crm .crm-gmail-reply-box textarea::placeholder { color: #827e75; }
 .clubhouse-crm .crm-gmail-form textarea { min-height: 82px; resize: vertical; }
-.clubhouse-crm .crm-gmail-character-count { color: var(--crm-muted); font-size: 10px; font-weight: 400; }
+.clubhouse-crm .crm-gmail-character-count { color: var(--crm-muted); font-size: var(--ui-text-caption, 0.75rem); font-weight: 400; }
 .clubhouse-crm .crm-gmail-policy-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 10px; }
-.clubhouse-crm .crm-gmail-policy-note { margin: 0; padding: 10px 12px; border-left: 2px solid #bda968; color: #d3cbaF; background: rgba(241,229,173,.035); font-size: 11px; line-height: 1.55; }
+.clubhouse-crm .crm-gmail-policy-note { margin: 0; padding: 10px 12px; border-left: 2px solid #bda968; color: #d3cbaF; background: rgba(241,229,173,.035); font-size: var(--ui-text-caption, 0.75rem); line-height: 1.55; }
 .clubhouse-crm .crm-gmail-diagnostics { display: grid; gap: 6px; margin: -4px 0 14px; padding: 11px 12px; border: 1px solid rgba(241,229,173,.1); border-radius: 9px; background: rgba(10,10,9,.14); }
 .clubhouse-crm .crm-gmail-diagnostics code { display: block; margin-top: 4px; color: #d4cda9; font: 11px/1.5 var(--font-mono, monospace); overflow-wrap: anywhere; }
-.clubhouse-crm .crm-gmail-diagnostics p { display: grid; gap: 3px; margin: 0; color: #efb5a7; font-size: 11px; line-height: 1.5; }
+.clubhouse-crm .crm-gmail-diagnostics p { display: grid; gap: 3px; margin: 0; color: #efb5a7; font-size: var(--ui-text-caption, 0.75rem); line-height: 1.5; }
 .clubhouse-crm .crm-gmail-map-list { display: grid; gap: 8px; }
 .clubhouse-crm .crm-gmail-map-row { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.25fr) auto; align-items: end; gap: 10px; padding: 11px; border: 1px solid rgba(241,229,173,.11); border-radius: 9px; }
 .clubhouse-crm .crm-gmail-add,
@@ -118,17 +118,17 @@
 .clubhouse-crm .crm-gmail-check { display: flex; align-items: flex-start; gap: 10px; margin: 12px 0; color: var(--crm-cream); font-size: 12px; line-height: 1.5; cursor: pointer; }
 .clubhouse-crm .crm-gmail-check input { flex: 0 0 19px; width: 19px; height: 19px; margin: 1px 0 0; accent-color: #d7c783; }
 .clubhouse-crm .crm-gmail-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; margin-top: 12px; }
-.clubhouse-crm .crm-gmail-inline-help { color: #d2b779; font-size: 11px; }
+.clubhouse-crm .crm-gmail-inline-help { color: #d2b779; font-size: var(--ui-text-caption, 0.75rem); }
 .clubhouse-crm .crm-gmail-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 20px 0 10px; }
 .clubhouse-crm .crm-gmail-toolbar strong { font: 500 17px var(--font-display), sans-serif; }
-.clubhouse-crm .crm-gmail-toolbar span { color: var(--crm-muted); font-size: 11px; }
+.clubhouse-crm .crm-gmail-toolbar span { color: var(--crm-muted); font-size: var(--ui-text-caption, 0.75rem); }
 .clubhouse-crm .crm-gmail-correspondence { display: grid; gap: 12px; }
 .clubhouse-crm .crm-gmail-thread { overflow: hidden; border: 1px solid rgba(241,229,173,.16); border-radius: 12px; background: rgba(10,10,9,.14); }
 .clubhouse-crm .crm-gmail-thread-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; padding: 13px 15px; border-bottom: 1px solid rgba(241,229,173,.13); background: rgba(241,229,173,.035); }
 .clubhouse-crm .crm-gmail-thread-tag,
 .clubhouse-crm .crm-gmail-message-direction { color: #bda968; font: 600 9px var(--font-mono, monospace); letter-spacing: .12em; }
 .clubhouse-crm .crm-gmail-thread-head h3 { margin: 4px 0 0; font: 500 15px var(--font-display), sans-serif; }
-.clubhouse-crm .crm-gmail-thread-meta { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 5px; color: var(--crm-muted); font-size: 10px; }
+.clubhouse-crm .crm-gmail-thread-meta { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 5px; color: var(--crm-muted); font-size: var(--ui-text-caption, 0.75rem); }
 .clubhouse-crm .crm-gmail-thread-meta span { padding: 4px 7px; border: 1px solid rgba(241,229,173,.1); border-radius: 20px; overflow-wrap: anywhere; }
 .clubhouse-crm .crm-gmail-thread-empty,
 .clubhouse-crm .crm-gmail-empty { margin: 0; padding: 16px; color: var(--crm-muted); font-size: 12px; }
@@ -140,29 +140,29 @@
 .clubhouse-crm .crm-gmail-message-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
 .clubhouse-crm .crm-gmail-message-top > div { display: grid; gap: 4px; min-width: 0; }
 .clubhouse-crm .crm-gmail-message-top strong { overflow-wrap: anywhere; font-size: 12px; }
-.clubhouse-crm .crm-gmail-outcome { flex: 0 0 auto; padding: 4px 8px; border-radius: 20px; color: #c9c2af; background: rgba(241,229,173,.08); font-size: 10px; text-transform: capitalize; }
+.clubhouse-crm .crm-gmail-outcome { flex: 0 0 auto; padding: 4px 8px; border-radius: 20px; color: #c9c2af; background: rgba(241,229,173,.08); font-size: var(--ui-text-caption, 0.75rem); text-transform: capitalize; }
 .clubhouse-crm .crm-gmail-outcome.accepted { color: #a9d7bf; background: rgba(84,150,116,.13); }
 .clubhouse-crm .crm-gmail-outcome.unknown { color: #e8bc78; background: rgba(184,124,55,.15); }
 .clubhouse-crm .crm-gmail-outcome.rejected { color: #e6a99a; background: rgba(152,69,55,.15); }
 .clubhouse-crm .crm-gmail-message-subject { margin-top: 10px; font-size: 12px; font-weight: 700; }
 .clubhouse-crm .crm-gmail-message-text { margin: 6px 0; color: #d4cebd; font-size: 12px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
-.clubhouse-crm .crm-gmail-message-time { color: var(--crm-muted); font-size: 10px; }
+.clubhouse-crm .crm-gmail-message-time { color: var(--crm-muted); font-size: var(--ui-text-caption, 0.75rem); }
 .clubhouse-crm .crm-gmail-reply-box { margin-top: 12px; padding-top: 11px; border-top: 1px solid rgba(241,229,173,.1); }
 .clubhouse-crm .crm-gmail-reply-box textarea { min-height: 85px; resize: vertical; }
 .clubhouse-crm .crm-gmail-reply-actions { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 8px; }
-.clubhouse-crm .crm-gmail-reply-actions span { color: #d4b774; font-size: 10px; }
+.clubhouse-crm .crm-gmail-reply-actions span { color: #d4b774; font-size: var(--ui-text-caption, 0.75rem); }
 .clubhouse-crm .crm-gmail-attempt-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid rgba(241,229,173,.1); }
 .clubhouse-crm .crm-gmail-attempt-row > div { display: grid; gap: 4px; min-width: 0; }
-.clubhouse-crm .crm-gmail-attempt-row strong { font-size: 11px; overflow-wrap: anywhere; }
-.clubhouse-crm .crm-gmail-attempt-row span { color: var(--crm-muted); font-size: 10px; }
+.clubhouse-crm .crm-gmail-attempt-row strong { font-size: var(--ui-text-caption, 0.75rem); overflow-wrap: anywhere; }
+.clubhouse-crm .crm-gmail-attempt-row span { color: var(--crm-muted); font-size: var(--ui-text-caption, 0.75rem); }
 .clubhouse-crm .crm-gmail-disconnect { display: grid; gap: 8px; border-color: rgba(206,113,91,.22); }
 .clubhouse-crm .crm-gmail-disconnect .crm-gmail-check { margin: 0; }
-.clubhouse-crm .crm-gmail-footnote { margin: 14px 2px 0; color: var(--crm-muted); font-size: 10px; line-height: 1.5; }
+.clubhouse-crm .crm-gmail-footnote { margin: 14px 2px 0; color: var(--crm-muted); font-size: var(--ui-text-caption, 0.75rem); line-height: 1.5; }
 .clubhouse-crm .crm-gmail-review-backdrop { position: fixed; z-index: 1000; inset: 0; display: grid; place-items: center; padding: 18px; background: rgba(12,12,11,.76); }
 .clubhouse-crm .crm-gmail-review { width: min(100%, 540px); max-height: min(90dvh, 760px); overflow: auto; padding: 22px; border: 1px solid rgba(241,229,173,.24); border-radius: 14px; color: var(--crm-cream); background: #201f1b; box-shadow: 0 24px 75px rgba(0,0,0,.38); }
 .clubhouse-crm .crm-gmail-review h3 { margin: 5px 0 10px; font: 500 21px var(--font-display), sans-serif; }
-.clubhouse-crm .crm-gmail-review-warning { padding: 10px; border-radius: 8px; color: #efc77f; background: rgba(232,167,71,.08); font-size: 11px; line-height: 1.5; }
-.clubhouse-crm .crm-gmail-review dl { display: grid; grid-template-columns: 75px minmax(0,1fr); gap: 8px 10px; margin: 15px 0; font-size: 11px; }
+.clubhouse-crm .crm-gmail-review-warning { padding: 10px; border-radius: 8px; color: #efc77f; background: rgba(232,167,71,.08); font-size: var(--ui-text-caption, 0.75rem); line-height: 1.5; }
+.clubhouse-crm .crm-gmail-review dl { display: grid; grid-template-columns: 75px minmax(0,1fr); gap: 8px 10px; margin: 15px 0; font-size: var(--ui-text-caption, 0.75rem); }
 .clubhouse-crm .crm-gmail-review dt { color: var(--crm-muted); }
 .clubhouse-crm .crm-gmail-review dd { min-width: 0; margin: 0; overflow-wrap: anywhere; }
 .clubhouse-crm .crm-gmail-review-body { padding: 10px; border: 1px solid rgba(241,229,173,.12); border-radius: 8px; white-space: pre-wrap; }

@@ -99,7 +99,7 @@ export function EngagementContent({ members }: { members: OwnerMember[] }) {
           <div style={{ width: 60, height: 6, background: brand.border, borderRadius: 3, overflow: 'hidden' }}>
             <div className="gx-grow-x" style={{ width: `${row.engagement}%`, height: '100%', borderRadius: 3, background: row.engagement >= 70 ? brand.success : row.engagement >= 50 ? brand.warning : brand.danger }} />
           </div>
-          <span style={{ fontFamily: fonts.mono, fontSize: 11 }}>{row.engagement}</span>
+          <span style={{ fontFamily: fonts.mono, fontSize: 12 }}>{row.engagement}</span>
         </div>
       ),
     },
@@ -173,12 +173,12 @@ export function EngagementContent({ members }: { members: OwnerMember[] }) {
                 border: `1px solid ${filter === b.key ? brand.goldDeep : brand.border}`,
                 background: filter === b.key ? brand.goldDeep : brand.surface,
                 color: filter === b.key ? brand.dark : brand.textMuted,
-                fontFamily: fonts.display, fontWeight: 700, fontSize: 11,
+                fontFamily: fonts.display, fontWeight: 700, fontSize: 12,
                 letterSpacing: 0.5, textTransform: 'uppercase', cursor: 'pointer',
               }}
             >
               {b.label}
-              <span style={{ background: filter === b.key ? `${withAlpha(brand.dark, '33')}` : brand.surfaceAlt, borderRadius: 10, padding: '1px 6px', fontSize: 10 }}>
+              <span style={{ background: filter === b.key ? `${withAlpha(brand.dark, '33')}` : brand.surfaceAlt, borderRadius: 10, padding: '1px 6px', fontSize: 12 }}>
                 {b.count}
               </span>
             </button>

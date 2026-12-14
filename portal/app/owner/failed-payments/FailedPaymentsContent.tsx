@@ -6,6 +6,7 @@ import { KPICard, OButton, PageHeader, SectionHeader, OCard, FlashToast, OOverla
 import { AlertCircle, Users, TrendingUp, CreditCard, Mail, Phone, MessageCircle, Send, ShoppingBag, RefreshCw, RotateCcw, PauseCircle, CheckCircle2 } from 'lucide-react';
 import type { FailedPayment } from '@/lib/supabase/ownerQueries';
 import { PlayerLink } from '@/components/owner/PlayerLink';
+import { BulkFollowUpEmailButton } from '@/components/owner/BulkFollowUpEmailButton';
 
 type Props = { payments: FailedPayment[] };
 
@@ -34,16 +35,32 @@ export function FailedPaymentsContent({ payments: rawPayments }: Props) {
     if (toast) { const t = setTimeout(() => setToast(null), 4000); return () => clearTimeout(t); }
   }, [toast]);
 
-  const handleEmailAll = () => {
-    showToast(`Payment reminder emails sent to ${payments.length} parent${payments.length !== 1 ? 's' : ''}`);
-  };
+  const reminderRecipients = payments.map((p) => ({
+    id: p.id,
+    parentName: p.parent,
+    parentEmail: p.parentEmail ?? null,
+    memberName: p.member,
+    amount: p.amount,
+    planName: p.package,
+    detail: p.reason,
+  }));
 
   return (
     <div>
       <PageHeader
         title="Failed Payments"
         subtitle="Resolve these to recover revenue"
-        actions={<OButton variant="gold" icon={Send} onClick={handleEmailAll}>Email All Parents</OButton>}
+        actions={
+          <BulkFollowUpEmailButton
+            category="failed_payments"
+            buttonLabel="Send Payment Reminders"
+            dialogTitle="Send Payment Reminders?"
+            dialogDescription="Review the recipients, outstanding balance, and email copy before sending payment reminders."
+            recipients={reminderRecipients}
+            metricLabel="Total outstanding"
+            metricValue={`$${totalAtRisk.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
+          />
+        }
       />
 
       <div style={{ padding: 24 }}>
@@ -97,7 +114,7 @@ function FailureCountChip({ count }: { count: number }) {
   return (
     <span style={{
       display: 'inline-flex', alignItems: 'center',
-      fontSize: 10, fontWeight: 700,
+      fontSize: 12, fontWeight: 700,
       background: `${withAlpha(color, '22')}`, color,
       border: `1px solid ${withAlpha(color, '66')}`,
       borderRadius: 4, padding: '2px 7px',
@@ -250,21 +267,21 @@ function FailedPaymentCard({ f, onToast }: { f: FailedPayment; onToast: (msg: st
                     <PlayerLink name={f.member} reference={f} section="payment-history" />
                   </div>
                   {isStoreOrder && (
-                    <span style={{ fontSize: 10, fontWeight: 700, background: '#2a2000', color: brand.gold, borderRadius: 4, padding: '2px 6px', textTransform: 'uppercase', letterSpacing: 1 }}>Store</span>
+                    <span style={{ fontSize: 12, fontWeight: 700, background: '#2a2000', color: brand.gold, borderRadius: 4, padding: '2px 6px', textTransform: 'uppercase', letterSpacing: 1 }}>Store</span>
                   )}
                   {f.isPaused && (
-                    <span style={{ fontSize: 10, fontWeight: 700, background: '#3a0000', color: brand.danger, borderRadius: 4, padding: '2px 6px', textTransform: 'uppercase', letterSpacing: 1 }}>⏸ Paused</span>
+                    <span style={{ fontSize: 12, fontWeight: 700, background: '#3a0000', color: brand.danger, borderRadius: 4, padding: '2px 6px', textTransform: 'uppercase', letterSpacing: 1 }}>⏸ Paused</span>
                   )}
                   {!isStoreOrder && <FailureCountChip count={f.failureCount} />}
                 </div>
-                <div style={{ fontSize: 11, color: brand.textMuted, marginTop: 2 }}>Parent: {f.parent}</div>
+                <div style={{ fontSize: 12, color: brand.textMuted, marginTop: 2 }}>Parent: {f.parent}</div>
               </div>
               <div style={{ textAlign: 'right' }}>
                 <div style={{ fontSize: 18, fontWeight: 700, fontFamily: fonts.display, color: brand.danger }}>${f.amount.toLocaleString()}</div>
-                <div style={{ fontSize: 10, color: brand.textMuted }}>{f.package}</div>
+                <div style={{ fontSize: 12, color: brand.textMuted }}>{f.package}</div>
               </div>
             </div>
-            <div style={{ display: 'flex', gap: 16, fontSize: 11, color: brand.textMuted, marginBottom: 12, flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', gap: 16, fontSize: 12, color: brand.textMuted, marginBottom: 12, flexWrap: 'wrap' }}>
               <div>Failed: <strong style={{ color: brand.text }}>{f.failedDate}</strong></div>
               <div>Reason: <strong style={{ color: brand.text }}>{f.reason}</strong></div>
               {!isStoreOrder && <div>Failures: <strong style={{ color: brand.text }}>{f.failureCount}</strong></div>}

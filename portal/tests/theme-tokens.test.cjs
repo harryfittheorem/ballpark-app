@@ -41,7 +41,7 @@ function contrast(a, b) {
 }
 
 const TEXT = ['--ui-text', '--ui-text-bright', '--ui-text-2', '--ui-text-3', '--ui-accent', '--ui-accent-deep', '--ui-success', '--ui-warning', '--ui-danger-text', '--ui-info'];
-const SURFACES = ['--ui-canvas', '--ui-surface-1', '--ui-solid'];
+const SURFACES = ['--ui-canvas', '--ui-surface-1', '--ui-surface-2', '--ui-solid'];
 
 test('light token block is identical for explicit light and system/light', () => {
   assert.equal(lightCopies().length, 2);
@@ -69,4 +69,136 @@ for (const [name, theme] of [['dark', dark], ['light', light]]) {
 test('CTA champagne text stays readable (both themes share it)', () => {
   const shared = tokens(block(':root'));
   for (const bg of ['--ui-cta-from', '--ui-cta-to']) assert.ok(contrast(shared['--ui-cta-text'], shared[bg]) >= 4.5, bg);
+});
+
+function compositeRgba(value, backdropHex) {
+  const rgba = /^rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*([\d.]+)\s*\)$/i.exec(value);
+  if (!rgba) return rgb(value);
+  const [, r, g, b, aStr] = rgba;
+  const a = Number(aStr);
+  const [br, bg, bb] = rgb(backdropHex);
+  return [
+    Math.round(Number(r) * a + br * (1 - a)),
+    Math.round(Number(g) * a + bg * (1 - a)),
+    Math.round(Number(b) * a + bb * (1 - a)),
+  ];
+}
+
+function contrastRgb(aRgb, bRgb) {
+  const [l1, l2] = [luminance(aRgb), luminance(bRgb)].sort((x, y) => y - x);
+  return (l1 + 0.05) / (l2 + 0.05);
+}
+
+test('warning chip tokens match spec and meet WCAG AA (4.5:1) in both themes', () => {
+  assert.equal(light['--ui-warning-chip-text'].toLowerCase(), '#92400e');
+  assert.equal(light['--ui-warning-chip-bg'].toLowerCase(), '#fef3c7');
+  assert.equal(light['--ui-warning-chip-border'].toLowerCase(), '#d97706');
+  assert.equal(dark['--ui-warning-chip-text'].toLowerCase(), '#ffc107');
+
+  for (const [name, theme] of [['dark', dark], ['light', light]]) {
+    const fg = rgb(theme['--ui-warning-chip-text']);
+    for (const surface of SURFACES) {
+      const bg = compositeRgba(theme['--ui-warning-chip-bg'], theme[surface]);
+      const ratio = contrastRgb(fg, bg);
+      assert.ok(ratio >= 4.5, `${name} warning chip text on ${surface}: ${ratio.toFixed(2)}:1 < 4.5:1`);
+    }
+  }
+
+  const membersSrc = fs.readFileSync(path.join(__dirname, '..', 'app', 'owner', 'members', 'MembersContent.tsx'), 'utf8');
+  assert.doesNotMatch(membersSrc, /#ffc107/i, 'MembersContent should use warning chip tokens instead of hardcoded #FFC107');
+});
+
+const THEMED_OWNER_FORMS = [
+  'app/owner/schedule/NewBookingForm.tsx',
+  'app/owner/schedule/CapacitySettings.tsx',
+  'app/owner/schedule/CapacityOverrides.tsx',
+  'app/owner/schedule/ResourceSettings.tsx',
+  'app/owner/schedule/camps/CampManager.tsx',
+  'app/owner/schedule/camps/CampDraftForm.tsx',
+  'app/owner/schedule/camps/CampRoster.tsx',
+  'app/owner/announcements/AnnouncementsManager.tsx',
+];
+
+test('owner scheduling and announcements forms use brand tokens with no hardcoded hex colors', () => {
+  const violations = [];
+  for (const rel of THEMED_OWNER_FORMS) {
+    const src = fs.readFileSync(path.join(__dirname, '..', rel), 'utf8');
+    if (!src.includes("from '@/lib/ownerBrandTokens'")) {
+      violations.push(`${rel}: missing ownerBrandTokens import`);
+    }
+    const matches = [...src.matchAll(/#[0-9a-f]{3,8}\b/gi)].map(m => m[0]);
+    if (matches.length > 0) {
+      violations.push(`${rel}: hardcoded hex colors ${matches.join(', ')}`);
+    }
+  }
+  assert.deepEqual(violations, []);
+});
+
+function walkFiles(dir, exts, out = []) {
+  if (!fs.existsSync(dir)) return out;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (['node_modules', '.next', '.next-build', '.git', 'dist', 'tests', '__tests__'].includes(entry.name)) continue;
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) walkFiles(full, exts, out);
+    else if (exts.some(ext => entry.name.endsWith(ext))) out.push(full);
+  }
+  return out;
+}
+
+test('shared typography scale tokens exist and use rem units for zoom scaling', () => {
+  const shared = tokens(block(':root'));
+  const requiredSizes = [
+    '--ui-text-h1', '--ui-text-h2', '--ui-text-h3', '--ui-text-body',
+    '--ui-text-label', '--ui-text-btn', '--ui-text-btn-sm', '--ui-text-btn-lg',
+    '--ui-text-table', '--ui-text-table-head', '--ui-text-nav',
+    '--ui-text-helper', '--ui-text-caption',
+  ];
+  for (const key of requiredSizes) {
+    assert.ok(shared[key], `missing typography token ${key}`);
+    const m = /^(\d+(?:\.\d+)?)rem$/.exec(shared[key]);
+    assert.ok(m, `${key} should use rem units, got ${shared[key]}`);
+    assert.ok(parseFloat(m[1]) >= 0.75, `${key} must be >= 0.75rem (12px), got ${shared[key]}`);
+  }
+  for (const key of ['--ui-leading-tight', '--ui-leading-snug', '--ui-leading-normal']) {
+    assert.ok(shared[key], `missing line-height token ${key}`);
+  }
+});
+
+test('portal stylesheets and TSX components contain no sub-12px font sizes', () => {
+  const portalRoot = path.join(__dirname, '..');
+  const violations = [];
+  for (const file of walkFiles(portalRoot, ['.css'])) {
+    const src = fs.readFileSync(file, 'utf8');
+    for (const m of src.matchAll(/font-size:\s*(\d+(?:\.\d+)?)(px|rem)\b/g)) {
+      const px = m[2] === 'px' ? parseFloat(m[1]) : parseFloat(m[1]) * 16;
+      if (px < 12) violations.push(`${path.relative(portalRoot, file)}: ${m[0]}`);
+    }
+  }
+  for (const file of walkFiles(portalRoot, ['.tsx', '.ts'])) {
+    const src = fs.readFileSync(file, 'utf8');
+    for (const m of src.matchAll(/\bfontSize:\s*(\d+(?:\.\d+)?)\b|\btext-\[(\d+(?:\.\d+)?)px\]/g)) {
+      const n = parseFloat(m[1] || m[2]);
+      if (n > 0 && n < 12) violations.push(`${path.relative(portalRoot, file)}: ${m[0]}`);
+    }
+  }
+  assert.deepEqual(violations, []);
+});
+
+test('mobile app typography tokens and screens contain no sub-12px font sizes', () => {
+  const repoRoot = path.join(__dirname, '..', '..');
+  const tokensSrc = fs.readFileSync(path.join(repoRoot, 'src', 'theme', 'tokens.ts'), 'utf8');
+  const blockMatch = /export const fontSizes = \{([\s\S]*?)\} as const;/.exec(tokensSrc);
+  assert.ok(blockMatch, 'missing fontSizes export in src/theme/tokens.ts');
+  for (const m of blockMatch[1].matchAll(/:\s*(\d+(?:\.\d+)?)/g)) {
+    assert.ok(parseFloat(m[1]) >= 12, `mobile fontSizes token below 12: ${m[0]}`);
+  }
+  const violations = [];
+  for (const file of walkFiles(path.join(repoRoot, 'src'), ['.tsx', '.ts'])) {
+    const src = fs.readFileSync(file, 'utf8');
+    for (const m of src.matchAll(/\bfontSize:\s*(\d+(?:\.\d+)?)\b/g)) {
+      const n = parseFloat(m[1]);
+      if (n > 0 && n < 12) violations.push(`${path.relative(repoRoot, file)}: ${m[0]}`);
+    }
+  }
+  assert.deepEqual(violations, []);
 });

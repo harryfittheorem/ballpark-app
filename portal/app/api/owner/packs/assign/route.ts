@@ -1,8 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { requireOwnerContext } from '@/lib/ownerAccess';
+import {
+  claimIdempotencyKey,
+  completeIdempotencyKey,
+  readIdempotencyKey,
+  releaseIdempotencyKey,
+} from '@/lib/actionGuard';
+
+const TEN_MINUTES_MS = 10 * 60_000;
 
 export async function POST(req: NextRequest) {
+  let scopedIdemKey: string | null = null;
   try {
     const { tenantId } = await requireOwnerContext();
     const body = await req.json() as {
@@ -13,6 +22,7 @@ export async function POST(req: NextRequest) {
       sessions: number;
       priceCents: number;
       notes?: string | null;
+      idempotencyKey?: string;
     };
 
     if (!body.athleteName?.trim()) return NextResponse.json({ error: 'Athlete name required' }, { status: 400 });
@@ -20,6 +30,18 @@ export async function POST(req: NextRequest) {
     if (!body.sessionTypeId) return NextResponse.json({ error: 'Session type required' }, { status: 400 });
     const sessions = Math.max(1, Math.min(52, Math.floor(body.sessions ?? 0)));
     if (sessions < 1) return NextResponse.json({ error: 'At least 1 session required' }, { status: 400 });
+
+    const rawIdemKey = readIdempotencyKey(req, body);
+    scopedIdemKey = rawIdemKey ? `packs-assign:${tenantId}:${rawIdemKey}` : null;
+    if (scopedIdemKey) {
+      const claim = claimIdempotencyKey(scopedIdemKey, TEN_MINUTES_MS);
+      if (claim.state === 'in_flight') {
+        return NextResponse.json({ error: 'This session pack is already being assigned.' }, { status: 409 });
+      }
+      if (claim.state === 'replay') {
+        return NextResponse.json(claim.responseBody, { status: claim.responseStatus });
+      }
+    }
 
     const supabase = createServiceClient();
 
@@ -111,10 +133,16 @@ export async function POST(req: NextRequest) {
       .select('id')
       .single();
 
-    if (memErr || !membership) return NextResponse.json({ error: `Could not create pack: ${memErr?.message ?? 'unknown'}` }, { status: 500 });
+    if (memErr || !membership) {
+      if (scopedIdemKey) releaseIdempotencyKey(scopedIdemKey);
+      return NextResponse.json({ error: `Could not create pack: ${memErr?.message ?? 'unknown'}` }, { status: 500 });
+    }
 
-    return NextResponse.json({ ok: true, membershipId: membership.id });
+    const payload = { ok: true, membershipId: membership.id };
+    if (scopedIdemKey) completeIdempotencyKey(scopedIdemKey, 200, payload, TEN_MINUTES_MS);
+    return NextResponse.json(payload);
   } catch (err) {
+    if (scopedIdemKey) releaseIdempotencyKey(scopedIdemKey);
     return NextResponse.json({ error: err instanceof Error ? err.message : 'Unknown error' }, { status: 500 });
   }
 }

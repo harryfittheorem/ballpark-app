@@ -39,7 +39,7 @@ function PresetBadge({ preset }: { preset: 'instructor' | 'staff' }) {
       display: 'inline-flex', alignItems: 'center', gap: 4,
       padding: '3px 8px', borderRadius: 20,
       background: bg, border: `1px solid ${border}`,
-      fontSize: 11, fontWeight: 700, fontFamily: fonts.display,
+      fontSize: 12, fontWeight: 700, fontFamily: fonts.display,
       letterSpacing: 0.4, color,
     }}>
       <Icon size={10} />
@@ -71,7 +71,7 @@ function PresetDropdown({
     startTransition(async () => { await updateCoachPreset(fd).catch(console.error); });
   };
 
-  if (disabled) return <span style={{ fontSize: 11, color: brand.textMuted }}>No coach account linked</span>;
+  if (disabled) return <span style={{ fontSize: 12, color: brand.textMuted }}>No coach account linked</span>;
 
   return (
     <select
@@ -80,7 +80,7 @@ function PresetDropdown({
       disabled={pending}
       aria-busy={pending || undefined}
       style={{
-        padding: '4px 8px', borderRadius: 6, fontSize: 11, fontWeight: 700,
+        padding: '4px 8px', borderRadius: 6, fontSize: 12, fontWeight: 700,
         fontFamily: fonts.display, border: `1px solid ${brand.border}`,
         background: brand.surface, color: brand.text, cursor: 'pointer',
         opacity: pending ? 0.6 : 1,
@@ -189,7 +189,7 @@ export function CoachesContent({ coaches: rawCoaches }: Props) {
           </div>
           <div>
             <div style={{ fontWeight: 700 }}>{r.name as string}</div>
-            <div style={{ fontSize: 11, color: brand.textMuted }}>{r.specialty as string}</div>
+            <div style={{ fontSize: 12, color: brand.textMuted }}>{r.specialty as string}</div>
           </div>
         </div>
       ),
@@ -224,7 +224,7 @@ export function CoachesContent({ coaches: rawCoaches }: Props) {
             <div style={{ width: 80, height: 6, background: brand.border, borderRadius: 3, overflow: 'hidden' }}>
               <div className="gx-grow-x" style={{ width: `${v}%`, height: '100%', background: v >= 80 ? brand.success : v >= 70 ? brand.warning : brand.danger }} />
             </div>
-            <span style={{ fontSize: 11, fontWeight: 700, fontFamily: fonts.mono }}>{v}%</span>
+            <span style={{ fontSize: 12, fontWeight: 700, fontFamily: fonts.mono }}>{v}%</span>
           </div>
         );
       },
@@ -245,7 +245,7 @@ export function CoachesContent({ coaches: rawCoaches }: Props) {
           <div style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }} title={tooltip}>
             <Star size={12} color={brand.goldDeep} fill={brand.goldDeep} />
             <span style={{ fontWeight: 700, fontFamily: fonts.display }}>{rating.toFixed(1)}</span>
-            <span style={{ color: brand.textMuted, fontSize: 10 }}>{coach.ratedCount ?? 0}/{coach.eligibleCount ?? 0} rated</span>
+            <span style={{ color: brand.textMuted, fontSize: 12 }}>{coach.ratedCount ?? 0}/{coach.eligibleCount ?? 0} rated</span>
           </div>
         );
       },
@@ -255,14 +255,14 @@ export function CoachesContent({ coaches: rawCoaches }: Props) {
       render: (r) => {
         const pct = r.retention as number;
         const students = r.students as number;
-        if (students === 0) return <span style={{ fontSize: 11, color: brand.textMuted }}>—</span>;
+        if (students === 0) return <span style={{ fontSize: 12, color: brand.textMuted }}>—</span>;
         const color = retentionColor(pct);
         return (
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }} title={`${pct}% of this coach's students from the past 90 days still have an active or paused membership.`}>
             <div style={{ width: 60, height: 6, background: brand.border, borderRadius: 3, overflow: 'hidden' }}>
               <div className="gx-grow-x" style={{ width: `${pct}%`, height: '100%', background: color }} />
             </div>
-            <span style={{ fontFamily: fonts.mono, fontSize: 11, fontWeight: 700, color }}>{pct}%</span>
+            <span style={{ fontFamily: fonts.mono, fontSize: 12, fontWeight: 700, color }}>{pct}%</span>
           </div>
         );
       },
@@ -284,7 +284,7 @@ export function CoachesContent({ coaches: rawCoaches }: Props) {
     },
     {
       label: 'Joined', key: 'joinedDate',
-      render: (r) => <span style={{ fontSize: 11, color: brand.textMuted }}>{r.joinedDate as string}</span>,
+      render: (r) => <span style={{ fontSize: 12, color: brand.textMuted }}>{r.joinedDate as string}</span>,
     },
     {
       label: 'Availability', key: 'availability', align: 'right',
@@ -336,7 +336,7 @@ export function CoachesContent({ coaches: rawCoaches }: Props) {
           columns={columns as TableColumn<Record<string, unknown>>[]}
           rows={coaches as unknown as Record<string, unknown>[]}
         /> : <OCard><div style={{ textAlign: 'center', padding: '34px 16px' }}><div style={{ fontSize: 15, fontWeight: 700, marginBottom: 6 }}>No coaches recorded</div><div style={{ fontSize: 12, color: brand.textMuted }}>This roster shows real coach data only. Add-coach invitations are not connected in this portal.</div></div></OCard>}
-        <div style={{ marginTop: 16, padding: '10px 14px', background: brand.surfaceAlt, borderRadius: 8, border: `1px solid ${brand.border}`, fontSize: 11, color: brand.textMuted }}>
+        <div style={{ marginTop: 16, padding: '10px 14px', background: brand.surfaceAlt, borderRadius: 8, border: `1px solid ${brand.border}`, fontSize: 12, color: brand.textMuted }}>
           <strong style={{ color: brand.text }}>Retention (90d)</strong> — share of each coach&apos;s students from the past 90 days who still hold an active or paused membership today.
         </div>
 
@@ -360,13 +360,13 @@ export function CoachesContent({ coaches: rawCoaches }: Props) {
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 10, padding: '4px 0' }}>
                   {retentionByAge.map(row => (
                     <div key={row.ageGroup} style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                      <div style={{ width: 48, fontSize: 11, fontWeight: 700, fontFamily: fonts.display, color: brand.text, textAlign: 'right', flexShrink: 0 }}>
+                      <div style={{ width: 48, fontSize: 12, fontWeight: 700, fontFamily: fonts.display, color: brand.text, textAlign: 'right', flexShrink: 0 }}>
                         {row.ageGroup}
                       </div>
                       <div style={{ flex: 1, height: 10, background: brand.border, borderRadius: 5, overflow: 'hidden' }}>
                         <div className="gx-grow-x" style={{ width: `${row.pct}%`, height: '100%', background: retentionColor(row.pct), borderRadius: 5, transition: 'width 0.4s ease' }} />
                       </div>
-                      <div style={{ width: 80, fontSize: 11, fontFamily: fonts.mono, fontWeight: 700, color: retentionColor(row.pct), flexShrink: 0 }}>
+                      <div style={{ width: 80, fontSize: 12, fontFamily: fonts.mono, fontWeight: 700, color: retentionColor(row.pct), flexShrink: 0 }}>
                         {row.pct}% <span style={{ color: brand.textMuted, fontWeight: 400 }}>({row.retained}/{row.total})</span>
                       </div>
                     </div>
@@ -428,7 +428,7 @@ export function CoachesContent({ coaches: rawCoaches }: Props) {
                   { label: 'Phone', value: addPhone, onChange: setAddPhone, type: 'tel', placeholder: '(555) 000-0000', required: false, colSpan: 1 },
                 ] as Array<{ label: string; value: string; onChange: (v: string) => void; type: string; placeholder: string; required: boolean; colSpan: number }>).map(f => (
                   <div key={f.label} style={{ gridColumn: `span ${f.colSpan}` }}>
-                    <label style={{ fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, textTransform: 'uppercase' }}>
+                    <label style={{ fontSize: 12, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, textTransform: 'uppercase' }}>
                       {f.label}
                       <input
                         type={f.type}
@@ -442,7 +442,7 @@ export function CoachesContent({ coaches: rawCoaches }: Props) {
                   </div>
                 ))}
                 <div>
-                  <label style={{ fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, textTransform: 'uppercase' }}>
+                  <label style={{ fontSize: 12, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, textTransform: 'uppercase' }}>
                     Coach Type *
                     <select
                       required
@@ -457,7 +457,7 @@ export function CoachesContent({ coaches: rawCoaches }: Props) {
                 </div>
                 {addLocations.length > 0 && (
                   <div>
-                    <label style={{ fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, textTransform: 'uppercase' }}>
+                    <label style={{ fontSize: 12, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, textTransform: 'uppercase' }}>
                       Primary Location *
                       <select
                         required

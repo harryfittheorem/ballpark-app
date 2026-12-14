@@ -24,7 +24,7 @@ function RankBadge({ rank }: { rank: number }) {
       background: rank <= 3 ? `${withAlpha(color, '22')}` : brand.surfaceAlt,
       border: `1px solid ${rank <= 3 ? color : brand.border}`,
       display: 'flex', alignItems: 'center', justifyContent: 'center',
-      fontSize: 11, fontWeight: 800, fontFamily: fonts.display, color,
+      fontSize: 12, fontWeight: 800, fontFamily: fonts.display, color,
     }}>
       {rank}
     </div>
@@ -52,7 +52,7 @@ function PerformanceTable({ rows }: { rows: FranchisorLocationRow[] }) {
     background: brand.surfaceAlt,
     color: sortKey === key ? brand.gold : brand.textMuted,
     borderBottom: `1px solid ${brand.border}`,
-    fontFamily: fonts.display, fontSize: 10, letterSpacing: 0.8,
+    fontFamily: fonts.display, fontSize: 12, letterSpacing: 0.8,
     textTransform: 'uppercase', whiteSpace: 'nowrap', cursor: 'pointer', userSelect: 'none',
   });
 
@@ -85,7 +85,7 @@ function PerformanceTable({ rows }: { rows: FranchisorLocationRow[] }) {
               <td style={{ ...tdStyle(), paddingRight: 0 }}><RankBadge rank={i + 1} /></td>
               <td style={tdStyle()}>
                 <div style={{ fontWeight: 700 }}>{row.locationName}</div>
-                <div style={{ fontSize: 10, color: brand.textMuted }}>{row.tenantName}</div>
+                <div style={{ fontSize: 12, color: brand.textMuted }}>{row.tenantName}</div>
               </td>
               <td style={tdStyle(true)}>{fmtMoney(row.mrr)}</td>
               <td style={tdStyle(true)}>{row.memberCount.toLocaleString()}</td>
@@ -156,7 +156,7 @@ function LeaderboardSection({ rows }: { rows: FranchisorLocationRow[] }) {
               border: `1px solid ${category === c.key ? brand.goldDeep : brand.border}`,
               background: category === c.key ? brand.goldDeep : brand.surface,
               color: category === c.key ? brand.dark : brand.textMuted,
-              fontFamily: fonts.display, fontWeight: 700, fontSize: 11,
+              fontFamily: fonts.display, fontWeight: 700, fontSize: 12,
               letterSpacing: 0.5, textTransform: 'uppercase', cursor: 'pointer',
             }}
           >
@@ -184,7 +184,7 @@ function LeaderboardSection({ rows }: { rows: FranchisorLocationRow[] }) {
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
                     <div style={{ fontSize: 13, fontWeight: 700, color: brand.text, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                       {row.locationName}
-                      <span style={{ fontSize: 10, color: brand.textMuted, fontWeight: 400, marginLeft: 6 }}>{row.tenantName}</span>
+                      <span style={{ fontSize: 12, color: brand.textMuted, fontWeight: 400, marginLeft: 6 }}>{row.tenantName}</span>
                     </div>
                     <div style={{ fontSize: 14, fontWeight: 700, fontFamily: fonts.mono, color: i === 0 ? brand.goldDeep : brand.text, flexShrink: 0 }}>
                       {cat.fmt(row)}

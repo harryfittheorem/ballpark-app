@@ -319,7 +319,7 @@ const styles = StyleSheet.create({
   },
   waitlistStatus: {
     fontFamily: fontFamilies.interMedium,
-    fontSize: 10,
+    fontSize: 12,
     color: colors.warning,
     marginTop: 1,
   },

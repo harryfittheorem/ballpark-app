@@ -3,6 +3,32 @@ import { createClient } from '@/lib/supabase/server';
 import { readAppRole, readTenantId } from '@/lib/auth';
 import { getTenantName } from '@/lib/supabase/ownerQueries';
 import { buildEmailSender, sendResendEmail } from '@/lib/email';
+import {
+  claimIdempotencyKey,
+  completeIdempotencyKey,
+  consumeActionLimit,
+  inspectActionLimit,
+  rateLimitResponse,
+  readIdempotencyKey,
+  releaseIdempotencyKey,
+} from '@/lib/actionGuard';
+
+const TEN_MINUTES_MS = 10 * 60_000;
+const CAMPAIGN_MAX_RUNS = 3;
+const INDIVIDUAL_MAX_SENDS = 20;
+
+export async function GET() {
+  const supabase = await createClient();
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session) return NextResponse.json({ error: 'Unauthenticated' }, { status: 401 });
+  const role = readAppRole(session);
+  if (role !== 'owner' && role !== 'super_admin') {
+    return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+  }
+  const tenantScope = readTenantId(session) ?? session.user.id;
+  const status = inspectActionLimit(`reengagement-campaign:${tenantScope}`, CAMPAIGN_MAX_RUNS, TEN_MINUTES_MS);
+  return NextResponse.json({ campaign: status }, { headers: { 'Cache-Control': 'no-store' } });
+}
 
 export async function POST(req: Request) {
   const supabase = await createClient();
@@ -22,22 +48,78 @@ export async function POST(req: Request) {
     parentEmail: string;
     kidName: string;
     type: 'email' | 'free_session';
+    campaignId?: string;
+    campaignStart?: boolean;
+    idempotencyKey?: string;
   };
 
-  const { parentName, parentEmail, kidName, type } = body;
+  const { parentName, parentEmail, kidName, type, campaignId, campaignStart } = body;
 
   if (!parentName || !parentEmail || !kidName || !type) {
     return NextResponse.json({ error: 'Missing required fields' }, { status: 400 });
+  }
+
+  const tenantId = readTenantId(session);
+  const tenantScope = tenantId ?? session.user.id;
+  const normalizedEmail = parentEmail.trim().toLowerCase();
+
+  // Campaign-level rate limit: max 3 campaign launches per 10 minutes per tenant.
+  if (campaignId && campaignStart) {
+    const campaignLimit = consumeActionLimit(
+      `reengagement-campaign:${tenantScope}`,
+      CAMPAIGN_MAX_RUNS,
+      TEN_MINUTES_MS,
+    );
+    if (!campaignLimit.allowed) {
+      return rateLimitResponse(campaignLimit, 'Re-engagement campaign');
+    }
+  } else if (!campaignId) {
+    const individualLimit = consumeActionLimit(
+      `reengagement-individual:${tenantScope}`,
+      INDIVIDUAL_MAX_SENDS,
+      TEN_MINUTES_MS,
+    );
+    if (!individualLimit.allowed) {
+      return rateLimitResponse(individualLimit, 'Re-engagement emails');
+    }
+  }
+
+  // Idempotency-Key replay / in-flight protection.
+  const rawIdemKey = readIdempotencyKey(req, body);
+  const scopedIdemKey = rawIdemKey ? `send-reengagement:${tenantScope}:${rawIdemKey}` : null;
+  if (scopedIdemKey) {
+    const claim = claimIdempotencyKey(scopedIdemKey, TEN_MINUTES_MS);
+    if (claim.state === 'in_flight') {
+      return NextResponse.json(
+        { error: 'This re-engagement email is already being sent.' },
+        { status: 409 },
+      );
+    }
+    if (claim.state === 'replay') {
+      return NextResponse.json(claim.responseBody, { status: claim.responseStatus });
+    }
+  }
+
+  // Per-recipient + offer-type 10-minute dedupe window so a parent isn't emailed twice back-to-back.
+  const recipientKey = `reengagement-recipient:${tenantScope}:${normalizedEmail}:${type}`;
+  const recipientCheck = inspectActionLimit(recipientKey, 1, TEN_MINUTES_MS);
+  if (!recipientCheck.allowed) {
+    if (scopedIdemKey) releaseIdempotencyKey(scopedIdemKey);
+    return rateLimitResponse(
+      recipientCheck,
+      `${type === 'free_session' ? 'Free session offer' : 'Re-engagement email'} to ${parentEmail}`,
+    );
   }
 
   const resendKey = process.env.RESEND_API_KEY;
 
   if (!resendKey) {
     console.warn('[send-reengagement] RESEND_API_KEY not configured — skipping email delivery');
-    return NextResponse.json({ skipped: true });
+    const skippedPayload = { skipped: true };
+    if (scopedIdemKey) completeIdempotencyKey(scopedIdemKey, 200, skippedPayload, TEN_MINUTES_MS);
+    return NextResponse.json(skippedPayload);
   }
 
-  const tenantId = readTenantId(session);
   const businessName = tenantId ? await getTenantName(supabase, tenantId) : 'Your facility';
 
   const isOffer = type === 'free_session';
@@ -88,8 +170,13 @@ export async function POST(req: Request) {
   const result = await sendResendEmail({ to: parentEmail, subject, text: subject, html, ...sender });
 
   if (!result.ok) {
+    if (scopedIdemKey) releaseIdempotencyKey(scopedIdemKey);
     return NextResponse.json({ error: `Email delivery failed: ${result.error}` }, { status: 502 });
   }
 
-  return NextResponse.json({ success: true });
+  consumeActionLimit(recipientKey, 1, TEN_MINUTES_MS);
+  const campaignStatus = inspectActionLimit(`reengagement-campaign:${tenantScope}`, CAMPAIGN_MAX_RUNS, TEN_MINUTES_MS);
+  const payload = { success: true, campaign: campaignStatus };
+  if (scopedIdemKey) completeIdempotencyKey(scopedIdemKey, 200, payload, TEN_MINUTES_MS);
+  return NextResponse.json(payload);
 }
