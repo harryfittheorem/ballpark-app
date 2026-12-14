@@ -6822,48 +6822,6 @@ export default function CRMWorkflowExperience(p: Props) {
                   </div>
                 );
               })()}
-              {(() => {
-                const stageTrig = workflowTriggers.find(t => t.type === "stage_changed");
-                if (!stageTrig || !testThread) return null;
-                const opp = pipelineOpportunities.find(
-                  o => o.thread_id === testThread || o.contact_id === `thread:${testThread}`,
-                );
-                const tagNameById = new Map(tagOptions.map(t => [t.id, t.name]));
-                const contactTags = p.snapshot.records
-                  .filter(
-                    rec =>
-                      rec.kind === "tagging" &&
-                      (String(rec.data.entity_id || "") === testThread ||
-                        String(rec.data.entity_id || "") === `thread:${testThread}`),
-                  )
-                  .map(rec => {
-                    const raw = String(rec.data.tag_id || "");
-                    return tagNameById.get(raw) || raw;
-                  })
-                  .filter(Boolean);
-                const evalResult = evaluateStageTriggerMatch(stageTrig, opp, contactTags, activePipelines, pipelineStages);
-                return (
-                  <div
-                    className="cg-notice"
-                    style={{
-                      marginTop: 8,
-                      borderColor: evalResult.matched ? "var(--cg-green)" : "var(--ui-danger, #ef4444)",
-                    }}
-                  >
-                    <strong>
-                      Trigger filter check: {evalResult.matched ? "Matches all filters" : "Does not match"}
-                    </strong>
-                    {evalResult.passedFilters.map((msg, i) => (
-                      <p key={`p-${i}`} style={{ margin: "4px 0 0", fontSize: 12 }}>✓ {msg}</p>
-                    ))}
-                    {evalResult.failedFilters.map((msg, i) => (
-                      <p key={`f-${i}`} style={{ margin: "4px 0 0", fontSize: 12, color: "var(--ui-danger-text, #f87171)" }}>
-                        ✗ {msg}
-                      </p>
-                    ))}
-                  </div>
-                );
-              })()}
               <div className="cg-actions">
                 <button
                   type="button"
@@ -6928,48 +6886,6 @@ export default function CRMWorkflowExperience(p: Props) {
                 ))}
             </select>
           </label>
-          {(() => {
-            const stageTrig = workflowTriggers.find(t => t.type === "stage_changed");
-            if (!stageTrig || !testEnrollThread) return null;
-            const opp = pipelineOpportunities.find(
-              o => o.thread_id === testEnrollThread || o.contact_id === `thread:${testEnrollThread}`,
-            );
-            const tagNameById = new Map(tagOptions.map(t => [t.id, t.name]));
-            const contactTags = p.snapshot.records
-              .filter(
-                rec =>
-                  rec.kind === "tagging" &&
-                  (String(rec.data.entity_id || "") === testEnrollThread ||
-                    String(rec.data.entity_id || "") === `thread:${testEnrollThread}`),
-              )
-              .map(rec => {
-                const raw = String(rec.data.tag_id || "");
-                return tagNameById.get(raw) || raw;
-              })
-              .filter(Boolean);
-            const evalResult = evaluateStageTriggerMatch(stageTrig, opp, contactTags, activePipelines, pipelineStages);
-            return (
-              <div
-                className="cg-notice"
-                style={{
-                  marginTop: 8,
-                  borderColor: evalResult.matched ? "var(--cg-green)" : "var(--ui-danger, #ef4444)",
-                }}
-              >
-                <strong>
-                  Trigger filter check: {evalResult.matched ? "Matches all filters" : "Does not match"}
-                </strong>
-                {evalResult.passedFilters.map((msg, i) => (
-                  <p key={`ep-${i}`} style={{ margin: "4px 0 0", fontSize: 12 }}>✓ {msg}</p>
-                ))}
-                {evalResult.failedFilters.map((msg, i) => (
-                  <p key={`ef-${i}`} style={{ margin: "4px 0 0", fontSize: 12, color: "var(--ui-danger-text, #f87171)" }}>
-                    ✗ {msg}
-                  </p>
-                ))}
-              </div>
-            );
-          })()}
           {(() => {
             const firstSms = p.steps.find(s => s.type === "sms");
             const selected = p.state.threads.find(t => t.id === testEnrollThread);
