@@ -344,8 +344,23 @@ BEGIN
     jsonb_build_object('is_test_run', true, 'source', 'test')
   );
 
-  INSERT INTO public.crm_actions (location_id, key, actor, payload, result)
-  VALUES (p_location, 'suite:' || p_key, auth.uid(), v_payload, jsonb_build_object('run_id', rid));
+  INSERT INTO public.crm_actions (tenant_id, location_id, key, payload, actor, result)
+  VALUES (l.tenant_id, p_location, 'suite:' || p_key, v_payload, auth.uid(), jsonb_build_object('run_id', rid));
+
+  PERFORM public.crm_suite_record(
+    p_location,
+    'audit',
+    p_key,
+    jsonb_build_object(
+      'kind', 'workflow_test_enroll',
+      'actor', auth.uid(),
+      'at', now(),
+      'record_id', p_workflow,
+      'thread_id', p_thread,
+      'run_id', rid,
+      'reason', 'Test workflow run'
+    )
+  );
 
   RETURN public.crm_suite_snapshot(p_location) || jsonb_build_object('run_id', rid);
 END;
