@@ -149,21 +149,23 @@ export default function CRMSuitePanel({ view, locationId, actorId, grantedLocati
     return `/api/crm/suite?${query.toString()}`;
   }, [locationId, preview, view]);
 
-  const reload = useCallback(async () => {
+  const reload = useCallback(async (force = false) => {
     const url = queryUrl();
-    const cached = peekCachedSuite(url);
-    const cachedSuite = cached?.ok ? (cached.payload as ApiPayload | null)?.suite ?? null : null;
-    if (cachedSuite) {
-      setSnapshot(cachedSuite);
-      setSnapshotScope(scope);
-      setLoading(false);
-    } else {
-      setLoading(true);
+    if (!force) {
+      const cached = peekCachedSuite(url);
+      const cachedSuite = cached?.ok ? (cached.payload as ApiPayload | null)?.suite ?? null : null;
+      if (cachedSuite) {
+        setSnapshot(cachedSuite);
+        setSnapshotScope(scope);
+        setLoading(false);
+      } else {
+        setLoading(true);
+      }
     }
     setError(""); setDenied(false);
     try {
       // First load reuses the request the workspace started in parallel with /api/crm.
-      const shared = firstLoad.current ? takeSharedSuite(url) : null;
+      const shared = !force && firstLoad.current ? takeSharedSuite(url) : null;
       firstLoad.current = false;
       let response: { ok: boolean; status: number }, payload: ApiPayload;
       if (shared) {
@@ -171,7 +173,7 @@ export default function CRMSuitePanel({ view, locationId, actorId, grantedLocati
         response = result;
         payload = (result.payload ?? {}) as ApiPayload;
       } else {
-        const live = await fetch(url, { credentials: "include", headers: { Accept: "application/json" } });
+        const live = await fetch(url, { credentials: "include", cache: "no-store", headers: { Accept: "application/json" } });
         response = live;
         payload = await live.json() as ApiPayload;
       }
@@ -235,6 +237,7 @@ export default function CRMSuitePanel({ view, locationId, actorId, grantedLocati
       if (kind === "stage_config" && fields.preview === true && payload.suite.preview !== true) throw new Error("The server did not confirm a stage preview. Apply remains disabled.");
       setSnapshot(payload.suite);
       setSnapshotScope(scope);
+      setCachedSuite(queryUrl(), { ok: true, status: response.status, payload });
       if (kind === "stage_config" && fields.preview === true && payload.suite.preview === true) {
         setStagePreview({
           actorId,
@@ -757,7 +760,7 @@ export default function CRMSuitePanel({ view, locationId, actorId, grantedLocati
       onTest={threadId => activeWorkflow ? send("workflow_simulate", { id: activeWorkflow.id, thread_id: threadId }) : Promise.resolve(false)}
       onTestEnroll={threadId => activeWorkflow ? send("workflow_test_enroll", { id: activeWorkflow.id, thread_id: threadId }) : Promise.resolve(false)}
       onEnroll={threadId => activeWorkflow ? send("workflow_enroll", { id: activeWorkflow.id, thread_id: threadId }) : Promise.resolve(false)}
-      onRefresh={() => reload()}
+      onRefresh={() => reload(true)}
       onCancelRun={(runId, contactName) => send("run_cancel", { id: runId, reason: `Removed ${contactName} from workflow enrollment history` })}
     /> : <p role="alert">The location workflow navigation is unavailable.</p>}
     <p className="cg-notice">Stage changes save to this location.</p>
