@@ -1,14 +1,17 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
+  AlertTriangle,
   Download,
   ExternalLink,
   Eye,
   Filter,
   GitBranch,
+  List,
   ListFilter,
   RefreshCw,
+  Route,
   Search,
   X,
 } from "lucide-react";
@@ -22,15 +25,18 @@ import {
   friendlyStepTypeLabel,
   getExecutionLogActionOptions,
   paginateRows,
+  type EnrollmentHistoryRow,
   type ExecutionLogRow,
   type ExecutionLogStatus,
 } from "@/lib/crm/workflow-pathway-logs";
 
 type Props = {
   rows: ExecutionLogRow[];
+  enrollmentRows?: EnrollmentHistoryRow[];
   workflowName: string;
   timezone: string;
   busy: boolean;
+  autoRefreshing?: boolean;
   threadFilter: string;
   threadFilterLabel: string;
   onClearThreadFilter: () => void;
@@ -111,9 +117,11 @@ const DETAIL_LABELS: Record<string, string> = {
 
 export default function WorkflowExecutionLogsTab({
   rows,
+  enrollmentRows = [],
   workflowName,
   timezone,
   busy,
+  autoRefreshing,
   threadFilter,
   threadFilterLabel,
   onClearThreadFilter,
@@ -127,7 +135,18 @@ export default function WorkflowExecutionLogsTab({
   const [statusFilter, setStatusFilter] = useState("all");
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
+  const [viewMode, setViewMode] = useState<"pathway" | "table">(threadFilter ? "pathway" : "table");
   const [selectedRow, setSelectedRow] = useState<ExecutionLogRow | null>(null);
+
+  useEffect(() => {
+    setViewMode(threadFilter ? "pathway" : "table");
+  }, [threadFilter]);
+
+  const enrollmentByRunId = useMemo(() => {
+    const map = new Map<string, EnrollmentHistoryRow>();
+    for (const r of enrollmentRows) map.set(r.runId, r);
+    return map;
+  }, [enrollmentRows]);
 
   const actionOptions = useMemo(() => getExecutionLogActionOptions(rows), [rows]);
 
@@ -143,6 +162,43 @@ export default function WorkflowExecutionLogsTab({
       }),
     [rows, dateFrom, dateTo, actionFilter, statusFilter, search, threadFilter],
   );
+
+  const pathwayRuns = useMemo(() => {
+    const grouped = new Map<string, ExecutionLogRow[]>();
+    for (const row of filtered) {
+      const list = grouped.get(row.runId) || [];
+      list.push(row);
+      grouped.set(row.runId, list);
+    }
+    const runs = Array.from(grouped.entries()).map(([runId, events]) => {
+      const chronological = [...events].sort((a, b) => {
+        const ta = Date.parse(a.executedOn) || 0;
+        const tb = Date.parse(b.executedOn) || 0;
+        if (ta !== tb) return ta - tb;
+        return a.orderIndex - b.orderIndex;
+      });
+      const latestTs = chronological.reduce((max, e) => Math.max(max, Date.parse(e.executedOn) || 0), 0);
+      const enrollment = enrollmentByRunId.get(runId);
+      const first = chronological[0];
+      const alerts = chronological.filter(e => e.status === "Skipped" || e.status === "Failed" || e.status === "Held");
+      return {
+        runId,
+        threadId: first?.threadId || enrollment?.threadId || "",
+        contactName: enrollment?.contactName || first?.contactName || "Contact",
+        contactSubtext: enrollment?.contactSubtext || first?.contactSubtext || "",
+        enrollmentReason: enrollment?.enrollmentReason || first?.enrollmentReason || "Workflow run",
+        dateEnrolled: enrollment?.dateEnrolled || first?.executedOn || "",
+        currentStatus: enrollment?.currentStatus || (chronological[chronological.length - 1]?.status ?? "Executed"),
+        nextExecutionOn: enrollment?.nextExecutionOn || null,
+        isActive: enrollment?.isActive ?? false,
+        latestTs,
+        steps: chronological,
+        alerts,
+      };
+    });
+    runs.sort((a, b) => b.latestTs - a.latestTs);
+    return runs;
+  }, [filtered, enrollmentByRunId]);
 
   const paged = useMemo(() => paginateRows(filtered, page, 25), [filtered, page]);
   const hasFilters = Boolean(
@@ -214,6 +270,29 @@ export default function WorkflowExecutionLogsTab({
           </p>
         </div>
         <div className="cg-pathway-head-actions">
+          {autoRefreshing && (
+            <span className="cg-pathway-live-pill" title="Active or waiting runs are updating automatically every 10 seconds">
+              <span className="cg-pathway-live-dot" aria-hidden="true" /> Live · auto-updating
+            </span>
+          )}
+          <div className="cg-pathway-view-toggle" role="group" aria-label="Execution logs view">
+            <button
+              type="button"
+              className={viewMode === "pathway" ? "active" : ""}
+              aria-pressed={viewMode === "pathway"}
+              onClick={() => setViewMode("pathway")}
+            >
+              <Route size={13} /> Pathway
+            </button>
+            <button
+              type="button"
+              className={viewMode === "table" ? "active" : ""}
+              aria-pressed={viewMode === "table"}
+              onClick={() => setViewMode("table")}
+            >
+              <List size={13} /> Table
+            </button>
+          </div>
           <span className="cg-pathway-count">
             {filtered.length} {filtered.length === 1 ? "event" : "events"}
           </span>
@@ -367,6 +446,131 @@ export default function WorkflowExecutionLogsTab({
               Reset filters
             </button>
           )}
+        </div>
+      ) : viewMode === "pathway" ? (
+        <div className="cg-pathway-runs" data-testid="workflow-pathway-timeline">
+          {pathwayRuns.map(run => (
+            <article key={run.runId} className="cg-pathway-run-card">
+              <header className="cg-pathway-run-head">
+                <div>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                    <strong style={{ fontSize: 14 }}>{run.contactName}</strong>
+                    {run.contactSubtext && (
+                      <span style={{ fontSize: 12, color: "var(--cg-muted)" }}>{run.contactSubtext}</span>
+                    )}
+                    <span className={`cg-pathway-badge cg-pathway-badge--${run.currentStatus === "Waiting For Time" ? "waiting" : run.currentStatus === "Finished" ? "finished" : run.currentStatus === "Failed" ? "failed" : run.currentStatus === "Held" ? "held" : run.currentStatus === "Removed" ? "removed" : "active"}`}>
+                      {run.currentStatus}
+                    </span>
+                  </div>
+                  <div className="cg-pathway-run-meta">
+                    <span>{run.enrollmentReason}</span>
+                    <span>·</span>
+                    <span>{run.steps.length} {run.steps.length === 1 ? "step" : "steps"}</span>
+                    {run.dateEnrolled && (
+                      <>
+                        <span>·</span>
+                        <span>Started {formatPathwayDateTime(run.dateEnrolled, timezone)}</span>
+                      </>
+                    )}
+                    {run.isActive && run.nextExecutionOn && (
+                      <>
+                        <span>·</span>
+                        <strong>Next step scheduled {formatPathwayDateTime(run.nextExecutionOn, timezone)}</strong>
+                      </>
+                    )}
+                  </div>
+                </div>
+                {!threadFilter && run.threadId && (
+                  <button
+                    type="button"
+                    className="cg-button cg-pathway-mini-btn"
+                    onClick={() => {
+                      onFilterByThread(run.threadId);
+                      setPage(1);
+                    }}
+                  >
+                    <Filter size={12} /> Focus contact
+                  </button>
+                )}
+              </header>
+
+              {run.alerts.length > 0 && (
+                <div className="cg-pathway-alert" role="status">
+                  <div style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: 700 }}>
+                    <AlertTriangle size={14} />
+                    <span>
+                      {run.alerts.length === 1
+                        ? "1 step needs attention:"
+                        : `${run.alerts.length} steps need attention:`}
+                    </span>
+                  </div>
+                  {run.alerts.map(alertRow => (
+                    <div key={alertRow.id} style={{ fontSize: 12 }}>
+                      <strong>{alertRow.actionLabel}</strong> ({alertRow.status}): {alertRow.result || "No reason recorded"}
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <ol className="cg-pathway-timeline">
+                {run.steps.map((step, idx) => (
+                  <li
+                    key={step.id}
+                    className={`cg-pathway-step cg-pathway-step--${logStatusTone(step.status)}`}
+                  >
+                    <span className="cg-pathway-step-num" aria-hidden="true">
+                      {idx + 1}
+                    </span>
+                    <div className="cg-pathway-step-body">
+                      <div className="cg-pathway-step-top">
+                        <span className="cg-pathway-action-cell">
+                          <span className="cg-pathway-action-icon">
+                            <PathwayStepIcon type={step.actionType} />
+                          </span>
+                          <span>{step.actionLabel}</span>
+                          {step.branchName && (
+                            <span className="cg-pathway-branch-pill">
+                              <GitBranch size={11} /> {step.branchName}
+                            </span>
+                          )}
+                        </span>
+                        <span className={`cg-pathway-badge cg-pathway-badge--${logStatusTone(step.status)}`}>
+                          {step.status}
+                        </span>
+                      </div>
+                      {step.result && (
+                        <p className="cg-pathway-step-outcome">{step.result}</p>
+                      )}
+                      <div className="cg-pathway-step-foot">
+                        <span className="cg-pathway-date">
+                          {formatPathwayDateTime(step.executedOn, timezone)}
+                        </span>
+                        <div className="cg-pathway-row-actions">
+                          <button
+                            type="button"
+                            className="cg-button cg-pathway-mini-btn"
+                            onClick={() => setSelectedRow(step)}
+                          >
+                            <Eye size={12} /> Details
+                          </button>
+                          {step.canJumpToStep && step.stepId && (
+                            <button
+                              type="button"
+                              className="cg-button cg-pathway-mini-btn"
+                              title={`Jump to "${step.actionLabel}" in Builder`}
+                              onClick={() => onJumpToStep(step.stepId!)}
+                            >
+                              <ExternalLink size={12} /> Step
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            </article>
+          ))}
         </div>
       ) : (
         <>

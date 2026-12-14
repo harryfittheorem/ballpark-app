@@ -34,6 +34,7 @@ type Props = {
   timezone: string;
   busy: boolean;
   readOnly: boolean;
+  autoRefreshing?: boolean;
   onRefresh?: () => Promise<void> | void;
   onOpenContactLogs: (threadId: string) => void;
   onJumpToStep: (stepId: string) => void;
@@ -95,6 +96,7 @@ export default function WorkflowEnrollmentHistoryTab({
   timezone,
   busy,
   readOnly,
+  autoRefreshing,
   onRefresh,
   onOpenContactLogs,
   onJumpToStep,
@@ -149,6 +151,11 @@ export default function WorkflowEnrollmentHistoryTab({
           </p>
         </div>
         <div className="cg-pathway-head-actions">
+          {autoRefreshing && (
+            <span className="cg-pathway-live-pill" title="Active or waiting runs are updating automatically every 10 seconds">
+              <span className="cg-pathway-live-dot" aria-hidden="true" /> Live · auto-updating
+            </span>
+          )}
           <span className="cg-pathway-count">
             {filtered.length} {filtered.length === 1 ? "enrollment" : "enrollments"}
           </span>
@@ -309,10 +316,10 @@ export default function WorkflowEnrollmentHistoryTab({
                         <button
                           type="button"
                           className="cg-button cg-pathway-mini-btn"
-                          title={`View execution logs for ${row.contactName}`}
+                          title={`View full contact pathway and execution logs for ${row.contactName}`}
                           onClick={() => onOpenContactLogs(row.threadId)}
                         >
-                          Logs
+                          Pathway
                         </button>
                         {row.canJumpToStep && row.currentStepId && (
                           <button

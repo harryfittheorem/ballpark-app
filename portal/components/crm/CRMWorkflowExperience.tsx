@@ -853,6 +853,22 @@ export default function CRMWorkflowExperience(p: Props) {
     const resolved = resolveContactForThread(contactDirectory, logThreadFilter);
     return resolved.subtext ? `${resolved.name} · ${resolved.subtext}` : resolved.name;
   }, [contactDirectory, logThreadFilter]);
+  const hasActiveWorkflowRuns = useMemo(
+    () => enrollmentHistoryRows.some(r => r.isActive),
+    [enrollmentHistoryRows],
+  );
+  const onRefreshRef = useRef(p.onRefresh);
+  onRefreshRef.current = p.onRefresh;
+  useEffect(() => {
+    if (!hasActiveWorkflowRuns) return;
+    if (tab !== "Enrollment history" && tab !== "Execution logs") return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      if (p.busy) return;
+      void onRefreshRef.current?.();
+    }, 10000);
+    return () => window.clearInterval(timer);
+  }, [hasActiveWorkflowRuns, tab, p.busy]);
   const savedTimeWindow = (workflow?.time_window ?? (record?.data.time_window as WorkflowTimeWindow | null | undefined)) ?? null;
   const timeWindow = parseTimeWindow(p.value("time_window", ""), savedTimeWindow);
   const savedStopOnResponse = Boolean(workflow?.stop_on_response ?? record?.data.stop_on_response ?? false);
@@ -6371,6 +6387,7 @@ export default function CRMWorkflowExperience(p: Props) {
               timezone={p.snapshot.timezone || "America/Chicago"}
               busy={p.busy}
               readOnly={p.readOnly}
+              autoRefreshing={hasActiveWorkflowRuns}
               onRefresh={p.onRefresh}
               onOpenContactLogs={threadId => {
                 setLogThreadFilter(threadId);
@@ -6386,9 +6403,11 @@ export default function CRMWorkflowExperience(p: Props) {
           ) : (
             <WorkflowExecutionLogsTab
               rows={executionLogRows}
+              enrollmentRows={enrollmentHistoryRows}
               workflowName={name || workflow?.name || "workflow"}
               timezone={p.snapshot.timezone || "America/Chicago"}
               busy={p.busy}
+              autoRefreshing={hasActiveWorkflowRuns}
               threadFilter={logThreadFilter}
               threadFilterLabel={logThreadFilterLabel}
               onClearThreadFilter={() => setLogThreadFilter("")}
