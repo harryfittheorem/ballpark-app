@@ -399,7 +399,6 @@ const kinds: { type: WorkflowStep["type"]; label: string; subtitle: string; cate
   { type: "remove_tag", label: "Remove tag", subtitle: "Remove one or more tags from the contact.", category: "Contact" },
   { type: "find_opportunity", label: "Find opportunity", subtitle: "Check if the contact has a matching opportunity (e.g. Won).", category: "Opportunities" },
   { type: "upsert_opportunity", label: "Create / Update Opportunity", subtitle: "Create or update an opportunity in a selected pipeline and stage.", category: "Opportunities" },
-  { type: "draft", label: "Message draft", subtitle: "Prepare a draft message for staff review.", category: "Communication" },
   { type: "sms", label: "SMS action", subtitle: "Send an automated SMS message to the contact.", category: "Communication" },
   { type: "email", label: "Send email", subtitle: "Send an automated email via the location's Gmail OAuth.", category: "Communication" },
   { type: "internal_notification", label: "Internal Notification", subtitle: "Send a notification to someone other than the contact.", category: "Communication" },
@@ -2063,9 +2062,9 @@ export default function CRMWorkflowExperience(p: Props) {
                         return triggers.find(t => t[0] === primaryType)?.[1] || primaryType;
                       })()}</td>
                       <td>
-                        {w.status === "published" && !w.pause_new && !w.pause_outbound ? "Published" : w.status}
+                        {w.status === "published" && !w.pause_new ? "Published" : w.status}
                         <small>
-                          {w.pause_new ? "New runs paused" : "New runs enabled"} · {w.pause_outbound ? "Outbound paused" : "Outbound enabled"}
+                          {w.pause_new ? "New runs paused" : "New runs enabled"}
                         </small>
                       </td>
                       <td>
@@ -2151,37 +2150,6 @@ export default function CRMWorkflowExperience(p: Props) {
             </div>
 
             {p.feedback && <div style={{ marginBottom: 8 }}>{p.feedback}</div>}
-
-            {workflow?.pause_outbound && (
-              <div
-                className="cg-notice"
-                role="status"
-                style={{
-                  marginBottom: 8,
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  gap: 10,
-                  borderColor: "var(--cg-amber, #d97706)",
-                  background: "rgba(245, 158, 11, 0.1)",
-                }}
-              >
-                <span>
-                  <strong>Outbound messages are paused</strong> on this workflow — SMS and Email steps will be skipped until resumed.
-                </span>
-                {p.onTogglePause && !p.readOnly && (
-                  <button
-                    type="button"
-                    className="cg-button primary"
-                    disabled={p.busy}
-                    style={{ minHeight: 28, padding: "4px 10px", fontSize: 12, flexShrink: 0 }}
-                    onClick={() => void p.onTogglePause?.(Boolean(workflow.pause_new), false)}
-                  >
-                    Resume outbound messages
-                  </button>
-                )}
-              </div>
-            )}
 
             {(saveBlocker || saveNotice) && (
               <div className="cg-notice" role="status" style={{ marginBottom: 8, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
@@ -6208,7 +6176,7 @@ export default function CRMWorkflowExperience(p: Props) {
                     })()}
 
                     {draftStep.type === "exit" && <p style={{ margin: 0, color: "var(--cg-muted)" }}>Ends this workflow run for the contact.</p>}
-                    {draftStep.type === "sms" && <small style={{ color: "var(--cg-muted)" }}>Sending remains subject to DND (STOP), time window, and location transport policy.</small>}
+                    {draftStep.type === "sms" && <small style={{ color: "var(--cg-muted)" }}>Sends via the location&apos;s connected SMS number (only skipped if the contact replied STOP).</small>}
                     {draftStep.type === "email" && <small style={{ color: "var(--cg-muted)" }}>Sends via the location&apos;s connected Google Workspace / Gmail OAuth account with fail-closed merge tokens.</small>}
                     {drawerError && <p role="alert" style={{ margin: 0, color: "var(--ui-danger-text, #f87171)", fontSize: 12, fontWeight: 650 }}>{drawerError}</p>}
                   </div>
@@ -6275,37 +6243,20 @@ export default function CRMWorkflowExperience(p: Props) {
                 </label>
 
                 {workflow && p.onTogglePause && (
-                  <>
-                    <label className="cg-wf-toggle-row">
-                      <input
-                        type="checkbox"
-                        aria-label="Pause new enrollments"
-                        checked={Boolean(workflow.pause_new)}
-                        disabled={p.readOnly || p.busy}
-                        style={{ width: "auto", marginTop: 3 }}
-                        onChange={e => { void p.onTogglePause?.(e.target.checked, Boolean(workflow.pause_outbound)); }}
-                      />
-                      <div>
-                        <strong>Pause new enrollments</strong>
-                        <p>Stops new contacts from entering this workflow while existing runs remain unaffected.</p>
-                      </div>
-                    </label>
-
-                    <label className="cg-wf-toggle-row">
-                      <input
-                        type="checkbox"
-                        aria-label="Pause outbound messages"
-                        checked={Boolean(workflow.pause_outbound)}
-                        disabled={p.readOnly || p.busy}
-                        style={{ width: "auto", marginTop: 3 }}
-                        onChange={e => { void p.onTogglePause?.(Boolean(workflow.pause_new), e.target.checked); }}
-                      />
-                      <div>
-                        <strong>Pause outbound messages</strong>
-                        <p>Holds automated SMS and email dispatches from this workflow until resumed.</p>
-                      </div>
-                    </label>
-                  </>
+                  <label className="cg-wf-toggle-row">
+                    <input
+                      type="checkbox"
+                      aria-label="Pause new enrollments"
+                      checked={Boolean(workflow.pause_new)}
+                      disabled={p.readOnly || p.busy}
+                      style={{ width: "auto", marginTop: 3 }}
+                      onChange={e => { void p.onTogglePause?.(e.target.checked, false); }}
+                    />
+                    <div>
+                      <strong>Pause new enrollments</strong>
+                      <p>Stops new contacts from entering this workflow while existing runs remain unaffected.</p>
+                    </div>
+                  </label>
                 )}
 
                 <div className="cg-form">
