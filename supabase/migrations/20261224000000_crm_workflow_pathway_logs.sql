@@ -585,20 +585,20 @@ BEGIN
       CONTINUE;
     END IF;
 
-    IF t.data->>'hold' IS NOT NULL THEN
+    IF t.data->>'hold' = 'STOP' THEN
       UPDATE public.crm_suite_records
       SET data = data || jsonb_build_object(
-        'status', CASE WHEN t.data->>'hold' = 'STOP' THEN 'exited' ELSE 'held' END,
-        'reason', 'Contact hold: ' || (t.data->>'hold'),
+        'status', 'exited',
+        'reason', 'Contact opted out (STOP)',
         'history', COALESCE(data->'history', '[]'::jsonb) || jsonb_build_array(
           jsonb_build_object(
             'id', 'contact_hold',
             'step', 'contact_hold',
             'type', 'hold',
-            'label', CASE WHEN t.data->>'hold' = 'STOP' THEN 'Contact opted out (STOP)' ELSE 'Contact hold' END,
-            'status', CASE WHEN t.data->>'hold' = 'STOP' THEN 'removed' ELSE 'held' END,
-            'result', 'Contact hold: ' || (t.data->>'hold'),
-            'details', jsonb_build_object('hold', t.data->>'hold'),
+            'label', 'Contact opted out (STOP)',
+            'status', 'removed',
+            'result', 'Contact opted out (STOP)',
+            'details', jsonb_build_object('hold', 'STOP'),
             'at', now()
           )
         )
