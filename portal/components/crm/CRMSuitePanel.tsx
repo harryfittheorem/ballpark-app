@@ -756,6 +756,8 @@ export default function CRMSuitePanel({ view, locationId, actorId, grantedLocati
       onTogglePause={(pauseNew, pauseOutbound) => activeWorkflow ? send("workflow_pause", { id: activeWorkflow.id, pause_new: pauseNew, pause_outbound: pauseOutbound }) : Promise.resolve(false)}
       onTest={threadId => activeWorkflow ? send("workflow_simulate", { id: activeWorkflow.id, thread_id: threadId }) : Promise.resolve(false)}
       onEnroll={threadId => activeWorkflow ? send("workflow_enroll", { id: activeWorkflow.id, thread_id: threadId }) : Promise.resolve(false)}
+      onRefresh={() => reload()}
+      onCancelRun={(runId, contactName) => send("run_cancel", { id: runId, reason: `Removed ${contactName} from workflow enrollment history` })}
     /> : <p role="alert">The location workflow navigation is unavailable.</p>}
     <p className="cg-notice">Stage changes save to this location.</p>
   </section>;

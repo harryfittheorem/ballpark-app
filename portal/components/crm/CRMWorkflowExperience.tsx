@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Bell, Briefcase, Check, CheckSquare, ChevronDown, ChevronRight, ChevronUp, Clock, FileText, Film, GitBranch, LogOut, Mail, MessageSquare, Paperclip, Plus, PlusCircle, Search, Tag, Trash2, Upload, User, Users, Workflow, X, XCircle } from "lucide-react";
 import type { CRMState } from "@/lib/crm/types";
 import type { CalendarAppointment, CalendarSnapshot, LeadCalendar } from "@/lib/crm/calendar-types";
@@ -121,6 +121,14 @@ import {
 import CRMExperienceDialog from "./CRMExperienceDialog";
 import CRMCustomMerge from "./CRMCustomMerge";
 import WorkflowEmailEditor from "./WorkflowEmailEditor";
+import WorkflowEnrollmentHistoryTab from "./WorkflowEnrollmentHistoryTab";
+import WorkflowExecutionLogsTab from "./WorkflowExecutionLogsTab";
+import {
+  buildContactDirectory,
+  buildEnrollmentHistoryRows,
+  buildExecutionLogRows,
+  resolveContactForThread,
+} from "@/lib/crm/workflow-pathway-logs";
 import {
   firstEmailStepError,
   htmlToPlainText,
@@ -142,6 +150,8 @@ type Props = {
   onTogglePause?: (pauseNew: boolean, pauseOutbound: boolean) => Promise<boolean>;
   onTest: (threadId: string) => Promise<boolean>;
   onEnroll?: (threadId: string) => Promise<boolean>;
+  onRefresh?: () => Promise<void> | void;
+  onCancelRun?: (runId: string, contactName: string) => Promise<boolean>;
   onOpenLocationWorkflow: () => void;
   onCreateTag?: (name: string) => Promise<{ id: string; name: string } | null>;
   feedback?: ReactNode;
@@ -795,9 +805,45 @@ export default function CRMWorkflowExperience(p: Props) {
       subject: String(r.data.subject || r.data.name || ""),
       wording: String(r.data.wording || ""),
     }));
-  const runs = p.snapshot.records.filter(r => r.kind === "run" && r.data.workflow_id === workflow?.id);
+  const runs = useMemo(
+    () => p.snapshot.records.filter(r => r.kind === "run" && r.data.workflow_id === workflow?.id),
+    [p.snapshot.records, workflow?.id],
+  );
   const record = p.snapshot.records.find(r => r.id === workflow?.id);
-  const history = Array.isArray(record?.data.history) ? record.data.history as Record<string, unknown>[] : [];
+  const contactDirectory = useMemo(
+    () =>
+      buildContactDirectory({
+        threads: p.state.threads,
+        opportunities: p.snapshot.opportunities,
+        runs,
+      }),
+    [p.state.threads, p.snapshot.opportunities, runs],
+  );
+  const enrollmentHistoryRows = useMemo(
+    () =>
+      buildEnrollmentHistoryRows({
+        runs,
+        workflow,
+        liveSteps: p.steps,
+        contactDirectory,
+      }),
+    [runs, workflow, p.steps, contactDirectory],
+  );
+  const executionLogRows = useMemo(
+    () =>
+      buildExecutionLogRows({
+        runs,
+        workflow,
+        liveSteps: p.steps,
+        contactDirectory,
+      }),
+    [runs, workflow, p.steps, contactDirectory],
+  );
+  const logThreadFilterLabel = useMemo(() => {
+    if (!logThreadFilter) return "";
+    const resolved = resolveContactForThread(contactDirectory, logThreadFilter);
+    return resolved.subtext ? `${resolved.name} · ${resolved.subtext}` : resolved.name;
+  }, [contactDirectory, logThreadFilter]);
   const savedTimeWindow = (workflow?.time_window ?? (record?.data.time_window as WorkflowTimeWindow | null | undefined)) ?? null;
   const timeWindow = parseTimeWindow(p.value("time_window", ""), savedTimeWindow);
   const savedStopOnResponse = Boolean(workflow?.stop_on_response ?? record?.data.stop_on_response ?? false);
@@ -6312,76 +6358,41 @@ export default function CRMWorkflowExperience(p: Props) {
                 </p>
               </div>
             </div>
+          ) : tab === "Enrollment history" ? (
+            <WorkflowEnrollmentHistoryTab
+              rows={enrollmentHistoryRows}
+              timezone={p.snapshot.timezone || "America/Chicago"}
+              busy={p.busy}
+              readOnly={p.readOnly}
+              onRefresh={p.onRefresh}
+              onOpenContactLogs={threadId => {
+                setLogThreadFilter(threadId);
+                setTab("Execution logs");
+              }}
+              onJumpToStep={stepId => {
+                const targetStep = p.steps.find(s => s.id === stepId);
+                setTab("Builder");
+                if (targetStep) openStepDrawer(targetStep, false);
+              }}
+              onCancelRun={p.onCancelRun}
+            />
           ) : (
-            <div className="cg-panel cg-history">
-              <h2>{tab}</h2>
-              {tab === "Enrollment history" ? (
-                runs.length ? (
-                  runs.map(run => (
-                    <article key={run.id}>
-                      <strong>{String(run.data.status || "Unknown")}</strong>
-                      <p>{String(run.data.reason || "No reason recorded")}</p>
-                      <small>{new Date(run.updated_at).toLocaleString()}</small>
-                    </article>
-                  ))
-                ) : (
-                  <p>No persisted enrollments for this workflow.</p>
-                )
-              ) : (
-                (() => {
-                  const filteredRuns = logThreadFilter
-                    ? runs.filter(run => String(run.data.thread_id || "") === logThreadFilter)
-                    : runs;
-                  const matchedThread = logThreadFilter ? p.state.threads.find(t => t.id === logThreadFilter) : undefined;
-                  return (
-                    <>
-                      {logThreadFilter && (
-                        <div className="cg-notice" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
-                          <span>
-                            Showing execution logs for{" "}
-                            <strong>
-                              {matchedThread ? `${matchedThread.parent}${matchedThread.athlete ? ` · ${matchedThread.athlete}` : ""}` : `contact thread ${logThreadFilter.slice(-8)}`}
-                            </strong>
-                          </span>
-                          <button type="button" className="cg-button" onClick={() => setLogThreadFilter("")}>Show all logs</button>
-                        </div>
-                      )}
-                      {!logThreadFilter && history.map((entry, index) => (
-                        <article key={index}>
-                          <strong>Published version {String(entry.version || "")}</strong>
-                          <p>{String(entry.published_at || "")}</p>
-                        </article>
-                      ))}
-                      {filteredRuns.map(run => {
-                        const runThread = p.state.threads.find(t => t.id === String(run.data.thread_id || ""));
-                        const runHistory = Array.isArray(run.data.history) ? run.data.history as Record<string, unknown>[] : [];
-                        return (
-                          <article key={run.id}>
-                            <strong>{String(run.data.status || "Unknown")}{runThread ? ` · ${runThread.parent}` : ""}</strong>
-                            <p>{String(run.data.reason || run.data.exit_reason || "No execution detail recorded")}</p>
-                            <small>{new Date(run.updated_at).toLocaleString()}{run.data.cursor ? ` · Step: ${String(run.data.cursor)}` : ""}</small>
-                            {runHistory.length > 0 && (
-                              <ul style={{ margin: "6px 0 0", paddingLeft: 18, fontSize: 11 }}>
-                                {runHistory.map((step, i) => (
-                                  <li key={i}>
-                                    {String(step.step || step.type || step.action || "Step")}: {String(step.result || step.status || "")}
-                                    {step.at ? ` (${new Date(String(step.at)).toLocaleString()})` : ""}
-                                  </li>
-                                ))}
-                              </ul>
-                            )}
-                          </article>
-                        );
-                      })}
-                      {!filteredRuns.length && (logThreadFilter || !history.length) && (
-                        <p>{logThreadFilter ? "No execution log records found for this contact in this workflow." : "No execution records have been persisted for this workflow."}</p>
-                      )}
-                      <small>This view shows persisted run summaries and publication history, not invented per-step delivery events.</small>
-                    </>
-                  );
-                })()
-              )}
-            </div>
+            <WorkflowExecutionLogsTab
+              rows={executionLogRows}
+              workflowName={name || workflow?.name || "workflow"}
+              timezone={p.snapshot.timezone || "America/Chicago"}
+              busy={p.busy}
+              threadFilter={logThreadFilter}
+              threadFilterLabel={logThreadFilterLabel}
+              onClearThreadFilter={() => setLogThreadFilter("")}
+              onFilterByThread={threadId => setLogThreadFilter(threadId)}
+              onJumpToStep={stepId => {
+                const targetStep = p.steps.find(s => s.id === stepId);
+                setTab("Builder");
+                if (targetStep) openStepDrawer(targetStep, false);
+              }}
+              onRefresh={p.onRefresh}
+            />
           )}
         </>
       )}
