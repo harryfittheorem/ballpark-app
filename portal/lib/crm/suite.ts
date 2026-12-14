@@ -12,6 +12,25 @@ const LEGACY_WORKFLOW_TRIGGERS = new Set([
   'enrollment',
 ]);
 
+const lastAutoAdvanceByLocation = new Map<string, number>();
+const AUTO_ADVANCE_MIN_INTERVAL_MS = 15_000;
+
+function hasDispatchableWorkflowRuns(snap: SuiteSnapshot | null | undefined): boolean {
+  const records = snap?.records;
+  if (!Array.isArray(records)) return false;
+  const now = Date.now();
+  return records.some(r => {
+    if (r.kind !== 'run') return false;
+    const status = String(r.data?.status || '');
+    if (status === 'pending_sms' || status === 'pending_email') return true;
+    if (status === 'active' || status === 'waiting') {
+      const nextAt = typeof r.data?.next_at === 'string' ? Date.parse(r.data.next_at) : NaN;
+      return Number.isFinite(nextAt) && nextAt <= now;
+    }
+    return false;
+  });
+}
+
 function toLegacySafeWorkflowSave(command: SuiteCommand): SuiteCommand {
   const trigger = typeof command.trigger === 'string' && LEGACY_WORKFLOW_TRIGGERS.has(command.trigger)
     ? command.trigger
@@ -106,6 +125,19 @@ export async function suiteRPC(ctx: CRMContext, location: string, command?: Suit
   const { data, error } = await ctx.client.rpc(rpc, { p_location: location, [command ? 'p_command' : 'p_filter']: baseCommand || filter });
   if (error) throw new Error(error.code === 'PGRST202' ? 'CRM expansion migration is not applied to this target. Use the isolated staging release.' : error.message);
   let snap = data as SuiteSnapshot;
+  if (!command && hasDispatchableWorkflowRuns(snap)) {
+    const last = lastAutoAdvanceByLocation.get(location) ?? 0;
+    if (Date.now() - last >= AUTO_ADVANCE_MIN_INTERVAL_MS) {
+      lastAutoAdvanceByLocation.set(location, Date.now());
+      try {
+        await advanceWorkflowsAcrossLocations({ locationId: location, preview: false });
+        const refreshed = await ctx.client.rpc('crm_suite_snapshot', { p_location: location, p_filter: filter });
+        if (!refreshed.error && refreshed.data) snap = refreshed.data as SuiteSnapshot;
+      } catch {
+        // Best-effort dispatch; pg_cron worker will retry.
+      }
+    }
+  }
   if (command?.kind === 'workflow_enroll') {
     try {
       await advanceWorkflowsAcrossLocations({ locationId: location, preview: false });
