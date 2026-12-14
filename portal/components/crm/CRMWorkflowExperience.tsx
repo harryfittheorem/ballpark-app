@@ -149,6 +149,7 @@ type Props = {
   onSave: (stepsOverride?: WorkflowStep[], triggersOverride?: WorkflowTrigger[]) => Promise<boolean>; onPublish?: () => Promise<boolean>;
   onTogglePause?: (pauseNew: boolean, pauseOutbound: boolean) => Promise<boolean>;
   onTest: (threadId: string) => Promise<boolean>;
+  onTestEnroll?: (threadId: string) => Promise<boolean>;
   onEnroll?: (threadId: string) => Promise<boolean>;
   onRefresh?: () => Promise<void> | void;
   onCancelRun?: (runId: string, contactName: string) => Promise<boolean>;
@@ -532,8 +533,16 @@ export default function CRMWorkflowExperience(p: Props) {
   const [branchPickerKey, setBranchPickerKey] = useState<string | null>(null);
   const [branchInsert, setBranchInsert] = useState<BranchInsertContext | null>(null);
   const [testOpen, setTestOpen] = useState(false);
+  const [testMode, setTestMode] = useState<"lead" | "simulate">("lead");
+  const [testLeadSearch, setTestLeadSearch] = useState("");
   const [testThread, setTestThread] = useState("");
   const [testCompleted, setTestCompleted] = useState(false);
+  const [testRunDone, setTestRunDone] = useState(false);
+  const [testRunThreadId, setTestRunThreadId] = useState("");
+  const [testLeadCreateOpen, setTestLeadCreateOpen] = useState(false);
+  const [testLeadCreating, setTestLeadCreating] = useState(false);
+  const [testLeadError, setTestLeadError] = useState("");
+  const [newTestLead, setNewTestLead] = useState({ name: "", phone: "", email: "" });
   const [testEnrollOpen, setTestEnrollOpen] = useState(false);
   const [testEnrollSearch, setTestEnrollSearch] = useState("");
   const [testEnrollThread, setTestEnrollThread] = useState("");
@@ -2077,22 +2086,20 @@ export default function CRMWorkflowExperience(p: Props) {
                   type="button"
                   className="cg-button"
                   disabled={p.busy || !workflow || dirty}
-                  title={dirty ? "Save workflow before testing" : "Simulate this saved workflow"}
-                  onClick={() => { setTestOpen(true); setTestCompleted(false); }}
+                  title={dirty ? "Save workflow before testing" : "Send a test lead through this workflow or run a dry-run simulation"}
+                  onClick={() => {
+                    setTestOpen(true);
+                    setTestMode(p.onTestEnroll && !p.readOnly ? "lead" : "simulate");
+                    setTestCompleted(false);
+                    setTestRunDone(false);
+                    setTestRunThreadId("");
+                    setTestLeadSearch("");
+                    setTestLeadCreateOpen(false);
+                    setTestLeadError("");
+                  }}
                 >
                   Test workflow
                 </button>
-                {p.onEnroll && (
-                  <button
-                    type="button"
-                    className="cg-button"
-                    disabled={p.busy || p.readOnly || !workflow || workflow.status !== "published" || dirty}
-                    title={!workflow || workflow.status !== "published" ? "Publish this workflow first to test-enroll a contact" : "Enroll 1 test contact into this published workflow"}
-                    onClick={() => { setTestEnrollOpen(true); setTestEnrollDone(false); setTestEnrollSearch(""); }}
-                  >
-                    Test Enroll (1 Contact)
-                  </button>
-                )}
                 <button
                   type="button"
                   role="switch"
@@ -6397,139 +6404,473 @@ export default function CRMWorkflowExperience(p: Props) {
         </>
       )}
 
-      {testOpen && (
-        <CRMExperienceDialog label="Test workflow" busy={p.busy} onClose={() => setTestOpen(false)}>
+      {testOpen && workflow && (
+        <CRMExperienceDialog label="Test workflow" busy={p.busy || testLeadCreating} onClose={() => setTestOpen(false)}>
           {p.feedback}
-          <h2>Test saved workflow</h2>
-          <p>The server simulates the saved draft. No contact is enrolled and no message is sent.</p>
-          <label>
-            Sample conversation{" "}
-            <select
-              aria-label="Test conversation"
-              value={testThread}
-              onChange={e => { setTestThread(e.target.value); setTestCompleted(false); }}
-            >
-              <option value="">Choose a conversation</option>
-              {p.state.threads.map(thread => (
-                <option key={thread.id} value={thread.id}>{thread.parent} · {thread.athlete}</option>
-              ))}
-            </select>
-          </label>
-          {(() => {
-            const apptTrig = workflowTriggers.find(t => t.type === "appointment_status");
-            if (!apptTrig) return null;
-            const threadAppts = testThread ? locationAppointments.filter(a => a.thread_id === testThread) : [];
-            const candidateAppts = threadAppts.length > 0 ? threadAppts : locationAppointments;
-            const chosenAppt =
-              candidateAppts.find(a => a.id === testAppointmentId) ||
-              threadAppts[0] ||
-              candidateAppts[0] ||
-              null;
-            const evalResult = evaluateAppointmentTriggerMatch(apptTrig, chosenAppt, locationCalendars);
-            return (
-              <div style={{ display: "grid", gap: 8, marginTop: 8 }}>
-                <label>
-                  Test appointment{" "}
-                  <select
-                    aria-label="Test appointment"
-                    value={chosenAppt?.id || ""}
-                    onChange={e => setTestAppointmentId(e.target.value)}
-                  >
-                    {candidateAppts.length === 0 && <option value="">No appointments found in this location</option>}
-                    {candidateAppts.map(appt => (
-                      <option key={appt.id} value={appt.id}>
-                        {appt.parent || "Contact"} · {appt.calendar_name || "Calendar"} ({formatAppointmentStatusLabel(appt.status)})
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <div
-                  className="cg-notice"
-                  style={{
-                    borderColor: evalResult.matched ? "var(--cg-green)" : "var(--ui-danger, #ef4444)",
-                  }}
-                >
-                  <strong>
-                    Appointment trigger check: {evalResult.matched ? "Matches all filters" : "Does not match"}
-                  </strong>
-                  {evalResult.passedFilters.map((msg, i) => (
-                    <p key={`ap-${i}`} style={{ margin: "4px 0 0", fontSize: 12 }}>✓ {msg}</p>
-                  ))}
-                  {evalResult.failedFilters.map((msg, i) => (
-                    <p key={`af-${i}`} style={{ margin: "4px 0 0", fontSize: 12, color: "var(--ui-danger-text, #f87171)" }}>
-                      ✗ {msg}
-                    </p>
-                  ))}
-                </div>
-              </div>
-            );
-          })()}
-          {(() => {
-            const stageTrig = workflowTriggers.find(t => t.type === "stage_changed");
-            if (!stageTrig || !testThread) return null;
-            const opp = pipelineOpportunities.find(
-              o => o.thread_id === testThread || o.contact_id === `thread:${testThread}`,
-            );
-            const tagNameById = new Map(tagOptions.map(t => [t.id, t.name]));
-            const contactTags = p.snapshot.records
-              .filter(
-                rec =>
-                  rec.kind === "tagging" &&
-                  (String(rec.data.entity_id || "") === testThread ||
-                    String(rec.data.entity_id || "") === `thread:${testThread}`),
-              )
-              .map(rec => {
-                const raw = String(rec.data.tag_id || "");
-                return tagNameById.get(raw) || raw;
-              })
-              .filter(Boolean);
-            const evalResult = evaluateStageTriggerMatch(stageTrig, opp, contactTags, activePipelines, pipelineStages);
-            return (
-              <div
-                className="cg-notice"
-                style={{
-                  marginTop: 8,
-                  borderColor: evalResult.matched ? "var(--cg-green)" : "var(--ui-danger, #ef4444)",
-                }}
-              >
-                <strong>
-                  Trigger filter check: {evalResult.matched ? "Matches all filters" : "Does not match"}
-                </strong>
-                {evalResult.passedFilters.map((msg, i) => (
-                  <p key={`p-${i}`} style={{ margin: "4px 0 0", fontSize: 12 }}>✓ {msg}</p>
-                ))}
-                {evalResult.failedFilters.map((msg, i) => (
-                  <p key={`f-${i}`} style={{ margin: "4px 0 0", fontSize: 12, color: "var(--ui-danger-text, #f87171)" }}>
-                    ✗ {msg}
-                  </p>
-                ))}
-              </div>
-            );
-          })()}
-          <div className="cg-actions">
-            <button
-              type="button"
-              className="cg-button"
-              disabled={p.busy || dirty || !testThread}
-              onClick={async () => {
-                setTestCompleted(false);
-                if (await p.onTest(testThread)) setTestCompleted(true);
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
+            <h2 style={{ margin: 0 }}>Test workflow</h2>
+            <span
+              className="cg-badge"
+              style={{
+                fontSize: 11,
+                padding: "3px 8px",
+                borderRadius: 999,
+                border: "1px solid var(--cg-line)",
+                background: workflow.status === "published" ? "rgba(34,197,94,0.12)" : "rgba(245,158,11,0.12)",
+                color: workflow.status === "published" ? "var(--cg-green, #16a34a)" : "var(--cg-amber, #d97706)",
               }}
             >
-              Run simulation
-            </button>
-            <button type="button" className="cg-button" onClick={() => setTestOpen(false)}>Close test</button>
+              {workflow.status === "published" ? `Published v${workflow.version}` : "Draft · runs saved draft steps"}
+            </span>
           </div>
-          {testCompleted && p.snapshot.simulation && (
-            <div className="cg-history" aria-live="polite">
-              {p.snapshot.simulation.steps.map((step, index) => (
-                <article key={`${step.id}:${index}`}>
-                  <strong>{step.type}</strong>
-                  <p>{step.result}</p>
-                  <small>{step.at}</small>
-                </article>
-              ))}
+
+          {p.onTestEnroll && !p.readOnly && (
+            <div role="tablist" aria-label="Test workflow mode" style={{ display: "flex", gap: 6, marginTop: 10, marginBottom: 10 }}>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={testMode === "lead"}
+                className={`cg-button${testMode === "lead" ? " primary" : ""}`}
+                style={{ flex: 1 }}
+                onClick={() => { setTestMode("lead"); setTestCompleted(false); setTestLeadError(""); }}
+              >
+                Send test lead
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={testMode === "simulate"}
+                className={`cg-button${testMode === "simulate" ? " primary" : ""}`}
+                style={{ flex: 1 }}
+                onClick={() => { setTestMode("simulate"); setTestRunDone(false); setTestLeadError(""); }}
+              >
+                Simulate only (no messages)
+              </button>
             </div>
+          )}
+
+          {testMode === "lead" && p.onTestEnroll && !p.readOnly ? (
+            <div style={{ display: "grid", gap: 10 }}>
+              <p style={{ margin: 0, fontSize: 13, color: "var(--cg-muted)" }}>
+                Send a test lead through <strong>{workflow.name}</strong> ({workflow.status === "published" ? `Published v${workflow.version}` : "saved Draft"}). Real workflow actions (SMS, Email, Tags, Notifications) will execute for this test contact and be logged as a <strong>Test workflow run</strong>.
+              </p>
+
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                <strong style={{ fontSize: 13 }}>{testLeadCreateOpen ? "New test lead" : "Choose an existing test contact"}</strong>
+                <button
+                  type="button"
+                  className="cg-button"
+                  style={{ minHeight: 28, padding: "4px 10px", fontSize: 12 }}
+                  disabled={p.busy || testLeadCreating}
+                  onClick={() => {
+                    setTestLeadCreateOpen(v => !v);
+                    setTestLeadError("");
+                    setTestRunDone(false);
+                  }}
+                >
+                  {testLeadCreateOpen ? "Use existing contact" : "+ Create new test lead"}
+                </button>
+              </div>
+
+              {testLeadCreateOpen ? (
+                <div style={{ display: "grid", gap: 8, padding: 10, borderRadius: 8, border: "1px solid var(--cg-line)" }}>
+                  <label>
+                    Full name
+                    <input
+                      aria-label="New test lead name"
+                      placeholder="e.g. Test Lead"
+                      value={newTestLead.name}
+                      onChange={e => { setNewTestLead(prev => ({ ...prev, name: e.target.value })); setTestLeadError(""); }}
+                    />
+                  </label>
+                  <label>
+                    Phone number (for SMS steps)
+                    <input
+                      aria-label="New test lead phone"
+                      placeholder="e.g. +15551234567"
+                      value={newTestLead.phone}
+                      onChange={e => { setNewTestLead(prev => ({ ...prev, phone: e.target.value })); setTestLeadError(""); }}
+                    />
+                  </label>
+                  <label>
+                    Email (optional, for Email steps)
+                    <input
+                      type="email"
+                      aria-label="New test lead email"
+                      placeholder="e.g. test@example.com"
+                      value={newTestLead.email}
+                      onChange={e => { setNewTestLead(prev => ({ ...prev, email: e.target.value })); setTestLeadError(""); }}
+                    />
+                  </label>
+                </div>
+              ) : (
+                <>
+                  <label>
+                    Search contact by name, phone, or email
+                    <input
+                      aria-label="Search test lead contact"
+                      placeholder="Type name, phone, or email…"
+                      value={testLeadSearch}
+                      onChange={e => setTestLeadSearch(e.target.value)}
+                    />
+                  </label>
+                  <label>
+                    Select test lead
+                    <select
+                      aria-label="Select test lead"
+                      value={testThread}
+                      onChange={e => { setTestThread(e.target.value); setTestRunDone(false); setTestLeadError(""); }}
+                    >
+                      <option value="">Choose a contact</option>
+                      {p.state.threads
+                        .filter(t => {
+                          const q = testLeadSearch.trim().toLowerCase();
+                          if (!q) return true;
+                          const email = (t as { email?: string | null }).email || "";
+                          return `${t.parent || ""} ${t.athlete || ""} ${t.phone || ""} ${email}`.toLowerCase().includes(q);
+                        })
+                        .map(thread => {
+                          const email = (thread as { email?: string | null }).email || "";
+                          return (
+                            <option key={thread.id} value={thread.id}>
+                              {thread.parent || "Contact"} {thread.phone ? `(${thread.phone})` : ""} {email ? `· ${email}` : ""} {thread.athlete ? `· ${thread.athlete}` : ""}
+                            </option>
+                          );
+                        })}
+                    </select>
+                  </label>
+                </>
+              )}
+
+              {!testLeadCreateOpen && (() => {
+                const stageTrig = workflowTriggers.find(t => t.type === "stage_changed");
+                if (!stageTrig || !testThread) return null;
+                const opp = pipelineOpportunities.find(
+                  o => o.thread_id === testThread || o.contact_id === `thread:${testThread}`,
+                );
+                const tagNameById = new Map(tagOptions.map(t => [t.id, t.name]));
+                const contactTags = p.snapshot.records
+                  .filter(
+                    rec =>
+                      rec.kind === "tagging" &&
+                      (String(rec.data.entity_id || "") === testThread ||
+                        String(rec.data.entity_id || "") === `thread:${testThread}`),
+                  )
+                  .map(rec => {
+                    const raw = String(rec.data.tag_id || "");
+                    return tagNameById.get(raw) || raw;
+                  })
+                  .filter(Boolean);
+                const evalResult = evaluateStageTriggerMatch(stageTrig, opp, contactTags, activePipelines, pipelineStages);
+                return (
+                  <div
+                    className="cg-notice"
+                    style={{
+                      borderColor: evalResult.matched ? "var(--cg-green)" : "var(--ui-danger, #ef4444)",
+                    }}
+                  >
+                    <strong>
+                      Trigger filter preview: {evalResult.matched ? "Matches all filters" : "Would not auto-trigger (test run still executes)"}
+                    </strong>
+                    {evalResult.passedFilters.map((msg, i) => (
+                      <p key={`tlp-${i}`} style={{ margin: "4px 0 0", fontSize: 12 }}>✓ {msg}</p>
+                    ))}
+                    {evalResult.failedFilters.map((msg, i) => (
+                      <p key={`tlf-${i}`} style={{ margin: "4px 0 0", fontSize: 12, color: "var(--ui-danger-text, #f87171)" }}>
+                        ✗ {msg}
+                      </p>
+                    ))}
+                  </div>
+                );
+              })()}
+
+              {(() => {
+                const firstSms = p.steps.find(s => s.type === "sms");
+                const firstEmail = p.steps.find(s => s.type === "email");
+                const selected = !testLeadCreateOpen ? p.state.threads.find(t => t.id === testThread) : null;
+                const displayName = testLeadCreateOpen ? (newTestLead.name.trim() || "Test Lead") : (selected?.parent || "");
+                if (!displayName || (!firstSms?.text && !firstEmail?.subject)) return null;
+                const resolvePreview = (tpl: string) =>
+                  tpl
+                    .replace(/\{\{\s*contact\.name\s*\}\}/g, displayName)
+                    .replace(/\{\{\s*contact\.first_name\s*\}\}/g, displayName.split(/\s+/)[0] || displayName)
+                    .replace(/\{\{\s*location\.name\s*\}\}/g, p.state.location.name);
+                return (
+                  <div className="cg-notice">
+                    {firstSms?.text && (
+                      <div>
+                        <strong>First SMS preview for {displayName}:</strong>
+                        <p style={{ margin: "4px 0 0", whiteSpace: "pre-wrap" }}>{resolvePreview(firstSms.text)}</p>
+                      </div>
+                    )}
+                    {!firstSms?.text && firstEmail?.subject && (
+                      <div>
+                        <strong>First Email preview for {displayName}:</strong>
+                        <p style={{ margin: "4px 0 0" }}>{resolvePreview(firstEmail.subject)}</p>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
+              {testLeadError && (
+                <div className="cg-notice" role="alert" style={{ borderColor: "var(--ui-danger, #ef4444)", color: "var(--ui-danger-text, #f87171)" }}>
+                  {testLeadError}
+                </div>
+              )}
+
+              {testRunDone && (
+                <div className="cg-notice" role="status" style={{ borderColor: "var(--cg-green)", display: "grid", gap: 8 }}>
+                  <strong>Test lead sent through {workflow.name}!</strong>
+                  <p style={{ margin: 0, fontSize: 12 }}>
+                    Inspect the live pathway in Enrollment history or Execution logs.
+                  </p>
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                    <button
+                      type="button"
+                      className="cg-button"
+                      onClick={() => {
+                        setTestOpen(false);
+                        setTab("Enrollment history");
+                      }}
+                    >
+                      View Enrollment history
+                    </button>
+                    <button
+                      type="button"
+                      className="cg-button"
+                      onClick={() => {
+                        if (testRunThreadId) setLogThreadFilter(testRunThreadId);
+                        setTestOpen(false);
+                        setTab("Execution logs");
+                      }}
+                    >
+                      View Execution logs
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <div className="cg-actions" style={{ marginTop: 4 }}>
+                <button
+                  type="button"
+                  className="cg-button primary"
+                  disabled={
+                    p.busy ||
+                    testLeadCreating ||
+                    dirty ||
+                    p.steps.length === 0 ||
+                    (testLeadCreateOpen ? !newTestLead.name.trim() || (!newTestLead.phone.trim() && !newTestLead.email.trim()) : !testThread)
+                  }
+                  onClick={async () => {
+                    setTestRunDone(false);
+                    setTestLeadError("");
+                    let targetThreadId = testThread;
+                    if (testLeadCreateOpen) {
+                      const locId = effectiveLocationIdForPipelines;
+                      if (!locId) {
+                        setTestLeadError("Location is not available.");
+                        return;
+                      }
+                      setTestLeadCreating(true);
+                      try {
+                        const createId = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+                          ? crypto.randomUUID()
+                          : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+                        const res = await fetch(`/api/crm/contacts${p.preview ? "?preview=1" : ""}`, {
+                          method: "POST",
+                          headers: { "Content-Type": "application/json" },
+                          credentials: "include",
+                          body: JSON.stringify({
+                            location_id: locId,
+                            command: {
+                              kind: "contact_create",
+                              key: `test-lead:${createId}`,
+                              id: createId,
+                              name: newTestLead.name.trim(),
+                              phone: newTestLead.phone.trim(),
+                              email: newTestLead.email.trim(),
+                              source: "Test Workflow",
+                            },
+                          }),
+                        });
+                        const payload = await res.json().catch(() => ({}));
+                        if (!res.ok) {
+                          setTestLeadError(payload?.error || "Could not create test lead.");
+                          return;
+                        }
+                        const contactsList = Array.isArray(payload?.data?.contacts)
+                          ? payload.data.contacts
+                          : Array.isArray(payload?.contacts)
+                            ? payload.contacts
+                            : [];
+                        const created = contactsList.find(
+                          (c: { id?: string; phone?: string; email?: string; name?: string }) =>
+                            c.id === createId ||
+                            (newTestLead.phone.trim() && c.phone && c.phone.replace(/\D/g, "").endsWith(newTestLead.phone.replace(/\D/g, "").slice(-10))) ||
+                            (newTestLead.email.trim() && c.email?.toLowerCase() === newTestLead.email.trim().toLowerCase()),
+                        );
+                        targetThreadId = created?.opportunities?.[0]?.thread_id || "";
+                        if (!targetThreadId) {
+                          setTestLeadError("Test lead was created, but its conversation thread could not be located. Switch to Use existing contact and select it.");
+                          void p.onRefresh?.();
+                          return;
+                        }
+                        setTestThread(targetThreadId);
+                        setTestLeadCreateOpen(false);
+                        setNewTestLead({ name: "", phone: "", email: "" });
+                      } catch {
+                        setTestLeadError("Network error while creating test lead.");
+                        return;
+                      } finally {
+                        setTestLeadCreating(false);
+                      }
+                    }
+                    if (!targetThreadId) return;
+                    if (await p.onTestEnroll!(targetThreadId)) {
+                      setTestRunThreadId(targetThreadId);
+                      setTestRunDone(true);
+                    }
+                  }}
+                >
+                  {testLeadCreating ? "Creating test lead…" : p.busy ? "Running test…" : testLeadCreateOpen ? "Create & run test" : "Run test"}
+                </button>
+                <button type="button" className="cg-button" onClick={() => setTestOpen(false)}>Close</button>
+              </div>
+            </div>
+          ) : (
+            <>
+              <p>The server simulates the saved draft. No contact is enrolled and no message is sent.</p>
+              <label>
+                Sample conversation{" "}
+                <select
+                  aria-label="Test conversation"
+                  value={testThread}
+                  onChange={e => { setTestThread(e.target.value); setTestCompleted(false); }}
+                >
+                  <option value="">Choose a conversation</option>
+                  {p.state.threads.map(thread => (
+                    <option key={thread.id} value={thread.id}>{thread.parent} · {thread.athlete}</option>
+                  ))}
+                </select>
+              </label>
+              {(() => {
+                const apptTrig = workflowTriggers.find(t => t.type === "appointment_status");
+                if (!apptTrig) return null;
+                const threadAppts = testThread ? locationAppointments.filter(a => a.thread_id === testThread) : [];
+                const candidateAppts = threadAppts.length > 0 ? threadAppts : locationAppointments;
+                const chosenAppt =
+                  candidateAppts.find(a => a.id === testAppointmentId) ||
+                  threadAppts[0] ||
+                  candidateAppts[0] ||
+                  null;
+                const evalResult = evaluateAppointmentTriggerMatch(apptTrig, chosenAppt, locationCalendars);
+                return (
+                  <div style={{ display: "grid", gap: 8, marginTop: 8 }}>
+                    <label>
+                      Test appointment{" "}
+                      <select
+                        aria-label="Test appointment"
+                        value={chosenAppt?.id || ""}
+                        onChange={e => setTestAppointmentId(e.target.value)}
+                      >
+                        {candidateAppts.length === 0 && <option value="">No appointments found in this location</option>}
+                        {candidateAppts.map(appt => (
+                          <option key={appt.id} value={appt.id}>
+                            {appt.parent || "Contact"} · {appt.calendar_name || "Calendar"} ({formatAppointmentStatusLabel(appt.status)})
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <div
+                      className="cg-notice"
+                      style={{
+                        borderColor: evalResult.matched ? "var(--cg-green)" : "var(--ui-danger, #ef4444)",
+                      }}
+                    >
+                      <strong>
+                        Appointment trigger check: {evalResult.matched ? "Matches all filters" : "Does not match"}
+                      </strong>
+                      {evalResult.passedFilters.map((msg, i) => (
+                        <p key={`ap-${i}`} style={{ margin: "4px 0 0", fontSize: 12 }}>✓ {msg}</p>
+                      ))}
+                      {evalResult.failedFilters.map((msg, i) => (
+                        <p key={`af-${i}`} style={{ margin: "4px 0 0", fontSize: 12, color: "var(--ui-danger-text, #f87171)" }}>
+                          ✗ {msg}
+                        </p>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })()}
+              {(() => {
+                const stageTrig = workflowTriggers.find(t => t.type === "stage_changed");
+                if (!stageTrig || !testThread) return null;
+                const opp = pipelineOpportunities.find(
+                  o => o.thread_id === testThread || o.contact_id === `thread:${testThread}`,
+                );
+                const tagNameById = new Map(tagOptions.map(t => [t.id, t.name]));
+                const contactTags = p.snapshot.records
+                  .filter(
+                    rec =>
+                      rec.kind === "tagging" &&
+                      (String(rec.data.entity_id || "") === testThread ||
+                        String(rec.data.entity_id || "") === `thread:${testThread}`),
+                  )
+                  .map(rec => {
+                    const raw = String(rec.data.tag_id || "");
+                    return tagNameById.get(raw) || raw;
+                  })
+                  .filter(Boolean);
+                const evalResult = evaluateStageTriggerMatch(stageTrig, opp, contactTags, activePipelines, pipelineStages);
+                return (
+                  <div
+                    className="cg-notice"
+                    style={{
+                      marginTop: 8,
+                      borderColor: evalResult.matched ? "var(--cg-green)" : "var(--ui-danger, #ef4444)",
+                    }}
+                  >
+                    <strong>
+                      Trigger filter check: {evalResult.matched ? "Matches all filters" : "Does not match"}
+                    </strong>
+                    {evalResult.passedFilters.map((msg, i) => (
+                      <p key={`p-${i}`} style={{ margin: "4px 0 0", fontSize: 12 }}>✓ {msg}</p>
+                    ))}
+                    {evalResult.failedFilters.map((msg, i) => (
+                      <p key={`f-${i}`} style={{ margin: "4px 0 0", fontSize: 12, color: "var(--ui-danger-text, #f87171)" }}>
+                        ✗ {msg}
+                      </p>
+                    ))}
+                  </div>
+                );
+              })()}
+              <div className="cg-actions">
+                <button
+                  type="button"
+                  className="cg-button"
+                  disabled={p.busy || dirty || !testThread}
+                  onClick={async () => {
+                    setTestCompleted(false);
+                    if (await p.onTest(testThread)) setTestCompleted(true);
+                  }}
+                >
+                  Run simulation
+                </button>
+                <button type="button" className="cg-button" onClick={() => setTestOpen(false)}>Close test</button>
+              </div>
+              {testCompleted && p.snapshot.simulation && (
+                <div className="cg-history" aria-live="polite">
+                  {p.snapshot.simulation.steps.map((step, index) => (
+                    <article key={`${step.id}:${index}`}>
+                      <strong>{step.type}</strong>
+                      <p>{step.result}</p>
+                      <small>{step.at}</small>
+                    </article>
+                  ))}
+                </div>
+              )}
+            </>
           )}
         </CRMExperienceDialog>
       )}

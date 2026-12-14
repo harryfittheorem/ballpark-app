@@ -32,6 +32,21 @@ function toLegacySafeWorkflowSave(command: SuiteCommand): SuiteCommand {
 export async function suiteRPC(ctx: CRMContext, location: string, command?: SuiteCommand, filter: Record<string, string> = {}) {
   const rpc = command ? 'crm_suite_execute' : 'crm_suite_snapshot';
   if (ctx.preview) {
+    if (command?.kind === 'workflow_test_enroll') {
+      const wfId = assertUUID(String(command.id || ''));
+      const threadId = assertUUID(String(command.thread_id || ''));
+      const snap = await localSQL(
+        `SELECT crm_suite_test_enroll('${assertUUID(location)}','${wfId}','${threadId}',${literal(command.key)});`,
+        ctx,
+      ) as SuiteSnapshot;
+      try {
+        await advanceWorkflowsAcrossLocations({ locationId: location, preview: true });
+        return await localSQL(`SELECT crm_suite_snapshot('${assertUUID(location)}',${literal(filter)});`, ctx) as SuiteSnapshot;
+      } catch {
+        // Best-effort immediate advancement; background worker will retry.
+      }
+      return snap;
+    }
     const baseCommand = command?.kind === 'workflow_save' ? toLegacySafeWorkflowSave(command) : command;
     const snap = await localSQL(`SELECT ${rpc}('${assertUUID(location)}',${literal(baseCommand || filter)});`, ctx) as SuiteSnapshot;
     if (command?.kind === 'workflow_save' && ('time_window' in command || 'stop_on_response' in command || 'triggers' in command)) {
@@ -61,6 +76,32 @@ export async function suiteRPC(ctx: CRMContext, location: string, command?: Suit
     return snap;
   }
   if (!ctx.client) throw new Error('Authenticated staff client required');
+  if (command?.kind === 'workflow_test_enroll') {
+    const wfId = assertUUID(String(command.id || ''));
+    const threadId = assertUUID(String(command.thread_id || ''));
+    const { data, error } = await ctx.client.rpc('crm_suite_test_enroll', {
+      p_location: location,
+      p_workflow: wfId,
+      p_thread: threadId,
+      p_key: command.key,
+    });
+    if (error) {
+      throw new Error(
+        error.code === 'PGRST202'
+          ? 'Test workflow migration is not applied to this database yet.'
+          : error.message,
+      );
+    }
+    let snap = data as SuiteSnapshot;
+    try {
+      await advanceWorkflowsAcrossLocations({ locationId: location, preview: false });
+      const refreshed = await ctx.client.rpc('crm_suite_snapshot', { p_location: location, p_filter: filter });
+      if (!refreshed.error && refreshed.data) snap = refreshed.data as SuiteSnapshot;
+    } catch {
+      // Best-effort immediate advancement; pg_cron worker will retry.
+    }
+    return snap;
+  }
   const baseCommand = command?.kind === 'workflow_save' ? toLegacySafeWorkflowSave(command) : command;
   const { data, error } = await ctx.client.rpc(rpc, { p_location: location, [command ? 'p_command' : 'p_filter']: baseCommand || filter });
   if (error) throw new Error(error.code === 'PGRST202' ? 'CRM expansion migration is not applied to this target. Use the isolated staging release.' : error.message);

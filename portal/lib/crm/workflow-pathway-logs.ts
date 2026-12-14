@@ -365,6 +365,9 @@ function resolveEnrollmentOrigin(
     };
   }
 
+  if (eventKey.startsWith("test:") || runData.is_test_run === true) {
+    return { reason: "Test workflow run", source: "test", triggerLabel: "Test workflow run" };
+  }
   if (eventKey.startsWith("manual:")) {
     return { reason: "Manual enrollment", source: "manual", triggerLabel: "Manual enrollment" };
   }
