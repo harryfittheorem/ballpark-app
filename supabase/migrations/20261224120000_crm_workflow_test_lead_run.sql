@@ -1,5 +1,49 @@
 BEGIN;
 
+CREATE OR REPLACE FUNCTION public.crm_workflow_step_default_label(p_type text)
+RETURNS text
+LANGUAGE sql
+IMMUTABLE
+AS $$
+  SELECT CASE lower(COALESCE(p_type, ''))
+    WHEN 'wait' THEN 'Wait'
+    WHEN 'branch' THEN 'If / Else'
+    WHEN 'reply_or_timeout' THEN 'Wait for Reply'
+    WHEN 'sms' THEN 'Send SMS'
+    WHEN 'email' THEN 'Send Email'
+    WHEN 'internal_notification' THEN 'Send Internal Notification'
+    WHEN 'tag' THEN 'Add Contact Tag'
+    WHEN 'remove_tag' THEN 'Remove Contact Tag'
+    WHEN 'find_opportunity' THEN 'Find Opportunity'
+    WHEN 'upsert_opportunity' THEN 'Create / Update Opportunity'
+    WHEN 'add_to_workflow' THEN 'Add to Workflow'
+    WHEN 'remove_from_workflow' THEN 'Remove from Workflow'
+    WHEN 'task' THEN 'Create Task'
+    WHEN 'draft' THEN 'Save Draft Message'
+    WHEN 'exit' THEN 'End Workflow'
+    ELSE COALESCE(NULLIF(initcap(replace(COALESCE(p_type, ''), '_', ' ')), ''), 'Workflow Step')
+  END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.crm_workflow_trigger_default_label(p_trigger text)
+RETURNS text
+LANGUAGE sql
+IMMUTABLE
+AS $$
+  SELECT CASE lower(COALESCE(p_trigger, ''))
+    WHEN 'lead_created' THEN 'Contact Created'
+    WHEN 'stage_changed' THEN 'Pipeline Stage Changed'
+    WHEN 'tag_changed' THEN 'Contact Tag'
+    WHEN 'booking' THEN 'Booking Updated'
+    WHEN 'appointment_status' THEN 'Appointment Status'
+    WHEN 'facebook_lead_form_submitted' THEN 'Facebook Lead Form Submitted'
+    WHEN 'customer_replied' THEN 'Customer Replied'
+    WHEN 'attendance' THEN 'Attendance Updated'
+    WHEN 'enrollment' THEN 'Enrollment Updated'
+    ELSE COALESCE(NULLIF(initcap(replace(COALESCE(p_trigger, ''), '_', ' ')), ''), 'Workflow Trigger')
+  END;
+$$;
+
 -- Support real test-lead runs through both Draft and Published workflows.
 -- Preserves all existing live/manual/bulk/trigger enrollment rules when is_test_run is false.
 CREATE OR REPLACE FUNCTION public.crm_suite_enroll_with_meta(

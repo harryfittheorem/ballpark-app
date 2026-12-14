@@ -6455,12 +6455,12 @@ export default function CRMWorkflowExperience(p: Props) {
                 Send a test lead through <strong>{workflow.name}</strong> ({workflow.status === "published" ? `Published v${workflow.version}` : "saved Draft"}). Real workflow actions (SMS, Email, Tags, Notifications) will execute for this test contact and be logged as a <strong>Test workflow run</strong>.
               </p>
 
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
                 <strong style={{ fontSize: 13 }}>{testLeadCreateOpen ? "New test lead" : "Choose an existing test contact"}</strong>
                 <button
                   type="button"
                   className="cg-button"
-                  style={{ minHeight: 28, padding: "4px 10px", fontSize: 12 }}
+                  style={{ minHeight: 28, padding: "4px 10px", fontSize: 12, flexShrink: 0 }}
                   disabled={p.busy || testLeadCreating}
                   onClick={() => {
                     setTestLeadCreateOpen(v => !v);
@@ -6474,8 +6474,8 @@ export default function CRMWorkflowExperience(p: Props) {
 
               {testLeadCreateOpen ? (
                 <div style={{ display: "grid", gap: 8, padding: 10, borderRadius: 8, border: "1px solid var(--cg-line)" }}>
-                  <label>
-                    Full name
+                  <label style={{ display: "grid", gap: 4 }}>
+                    <span>Full name</span>
                     <input
                       aria-label="New test lead name"
                       placeholder="e.g. Test Lead"
@@ -6483,8 +6483,8 @@ export default function CRMWorkflowExperience(p: Props) {
                       onChange={e => { setNewTestLead(prev => ({ ...prev, name: e.target.value })); setTestLeadError(""); }}
                     />
                   </label>
-                  <label>
-                    Phone number (for SMS steps)
+                  <label style={{ display: "grid", gap: 4 }}>
+                    <span>Phone number (for SMS steps)</span>
                     <input
                       aria-label="New test lead phone"
                       placeholder="e.g. +15551234567"
@@ -6492,8 +6492,8 @@ export default function CRMWorkflowExperience(p: Props) {
                       onChange={e => { setNewTestLead(prev => ({ ...prev, phone: e.target.value })); setTestLeadError(""); }}
                     />
                   </label>
-                  <label>
-                    Email (optional, for Email steps)
+                  <label style={{ display: "grid", gap: 4 }}>
+                    <span>Email (optional, for Email steps)</span>
                     <input
                       type="email"
                       aria-label="New test lead email"
@@ -6505,8 +6505,8 @@ export default function CRMWorkflowExperience(p: Props) {
                 </div>
               ) : (
                 <>
-                  <label>
-                    Search contact by name, phone, or email
+                  <label style={{ display: "grid", gap: 4 }}>
+                    <span>Search contact by name, phone, or email</span>
                     <input
                       aria-label="Search test lead contact"
                       placeholder="Type name, phone, or email…"
@@ -6514,8 +6514,8 @@ export default function CRMWorkflowExperience(p: Props) {
                       onChange={e => setTestLeadSearch(e.target.value)}
                     />
                   </label>
-                  <label>
-                    Select test lead
+                  <label style={{ display: "grid", gap: 4 }}>
+                    <span>Select test lead</span>
                     <select
                       aria-label="Select test lead"
                       value={testThread}
