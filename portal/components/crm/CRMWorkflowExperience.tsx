@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Bell, Briefcase, Check, CheckSquare, ChevronDown, ChevronRight, ChevronUp, Clock, FileText, Film, GitBranch, LogOut, Mail, MessageSquare, Paperclip, Plus, PlusCircle, Search, Tag, Trash2, Upload, User, Users, Workflow, X, XCircle } from "lucide-react";
+import CRMWorkflowListView from "./CRMWorkflowListView";
 import type { CRMState } from "@/lib/crm/types";
 import type { CalendarAppointment, CalendarSnapshot, LeadCalendar } from "@/lib/crm/calendar-types";
 import type { PipelineSnapshot, SalesOpportunity, SalesPipeline, SalesStage } from "@/lib/crm/pipeline-types";
@@ -2006,76 +2007,15 @@ export default function CRMWorkflowExperience(p: Props) {
       aria-label="Workflow workspace"
     >
       {!editing ? (
-        <>
-          <header className="cg-heading">
-            <div>
-              <span className="cg-eyebrow">{p.state.location.name} · Automation</span>
-              <h1>Workflows</h1>
-              <p>Clear, reviewable follow-up rules for the front desk team.</p>
-            </div>
-            <button className="cg-button primary" disabled={p.readOnly || p.busy} onClick={() => choose("__new__")}>
-              <Plus size={16} /> Create workflow
-            </button>
-          </header>
-          <div className="cg-toolbar">
-            <label className="cg-search">
-              <input aria-label="Search workflows" placeholder="Search workflows" value={query} onChange={e => setQuery(e.target.value)} />
-            </label>
-            <span className="cg-count">{p.snapshot.workflows.length + 1} workflows</span>
-          </div>
-          <div className="cg-table-wrap">
-            <table className="cg-table">
-              <thead>
-                <tr>
-                  <th>Workflow name</th>
-                  <th>Trigger</th>
-                  <th>Status</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {"location inquiry follow-up".includes(query.toLowerCase()) && (
-                  <tr>
-                    <td>
-                      <strong>Location inquiry follow-up</strong>
-                      <small>Built-in sequence · v{p.state.workflow.version}</small>
-                    </td>
-                    <td>New inquiry</td>
-                    <td>{p.state.workflow.enabled ? "Enabled" : "Paused"}</td>
-                    <td>
-                      <button className="cg-button" onClick={p.onOpenLocationWorkflow}>Open location workflow</button>
-                    </td>
-                  </tr>
-                )}
-                {p.snapshot.workflows
-                  .filter(w => `${w.name} ${w.trigger} ${w.status}`.toLowerCase().includes(query.toLowerCase()))
-                  .map(w => (
-                    <tr key={w.id}>
-                      <td>
-                        <strong>{w.name}</strong>
-                        <small>{w.steps.length} steps · v{w.version}</small>
-                      </td>
-                      <td>{(() => {
-                        const rec = p.snapshot.records.find(r => r.id === w.id);
-                        const recTrigs = Array.isArray(rec?.data.triggers) ? (rec?.data.triggers as WorkflowTrigger[]) : undefined;
-                        const primaryType = w.triggers?.[0]?.type || recTrigs?.[0]?.type || w.trigger;
-                        return triggers.find(t => t[0] === primaryType)?.[1] || primaryType;
-                      })()}</td>
-                      <td>
-                        {w.status === "published" && !w.pause_new ? "Published" : w.status}
-                        <small>
-                          {w.pause_new ? "New runs paused" : "New runs enabled"}
-                        </small>
-                      </td>
-                      <td>
-                        <button className="cg-button" onClick={() => choose(w.id)}>Open builder</button>
-                      </td>
-                    </tr>
-                  ))}
-              </tbody>
-            </table>
-          </div>
-        </>
+        <CRMWorkflowListView
+          state={p.state}
+          snapshot={p.snapshot}
+          busy={p.busy}
+          readOnly={p.readOnly}
+          triggerLabels={triggers}
+          onSelectWorkflow={choose}
+          onOpenLocationWorkflow={p.onOpenLocationWorkflow}
+        />
       ) : (
         <>
           {/* Sticky Workflow-Level Header & Tabs (floats over all scroll depth across Builder, Settings, History, Logs) */}
