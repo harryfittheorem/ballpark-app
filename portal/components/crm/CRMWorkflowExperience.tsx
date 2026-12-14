@@ -2152,6 +2152,37 @@ export default function CRMWorkflowExperience(p: Props) {
 
             {p.feedback && <div style={{ marginBottom: 8 }}>{p.feedback}</div>}
 
+            {workflow?.pause_outbound && (
+              <div
+                className="cg-notice"
+                role="status"
+                style={{
+                  marginBottom: 8,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 10,
+                  borderColor: "var(--cg-amber, #d97706)",
+                  background: "rgba(245, 158, 11, 0.1)",
+                }}
+              >
+                <span>
+                  <strong>Outbound messages are paused</strong> on this workflow — SMS and Email steps will be skipped until resumed.
+                </span>
+                {p.onTogglePause && !p.readOnly && (
+                  <button
+                    type="button"
+                    className="cg-button primary"
+                    disabled={p.busy}
+                    style={{ minHeight: 28, padding: "4px 10px", fontSize: 12, flexShrink: 0 }}
+                    onClick={() => void p.onTogglePause?.(Boolean(workflow.pause_new), false)}
+                  >
+                    Resume outbound messages
+                  </button>
+                )}
+              </div>
+            )}
+
             {(saveBlocker || saveNotice) && (
               <div className="cg-notice" role="status" style={{ marginBottom: 8, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
                 <span>{saveBlocker || saveNotice}</span>
