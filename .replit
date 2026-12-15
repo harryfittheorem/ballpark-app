@@ -103,6 +103,8 @@ RESEND_FROM_EMAIL = "noreply@email.fittcoaching.ai"
 PORTAL_TENANT_ID = "00000000-0000-0000-0000-000000000001"
 CRM_GOOGLE_NORMAL_CALLBACK_APPROVED = "true"
 CALENDAR_PUBLIC_BOOKING_ENABLED = "true"
+CRM_GOOGLE_CLIENT_ID = "72203888911-c3qu5nndp4r7e4boek15mmvggedug4an.apps.googleusercontent.com"
+CRM_GOOGLE_PROJECT_NUMBER = "72203888911"
 
 [userenv.production]
 NEXT_PUBLIC_PORTAL_URL = "https://ih.fittcoaching.ai"
@@ -111,8 +113,6 @@ CRM_PUBLIC_ORIGIN = "https://ih.fittcoaching.ai"
 
 [userenv.development]
 EXPO_PUBLIC_PORTAL_URL = "https://ih.fittcoaching.ai"
-CRM_GOOGLE_CLIENT_ID = "72203888911-c3qu5nndp4r7e4boek15mmvggedug4an.apps.googleusercontent.com"
-CRM_GOOGLE_PROJECT_NUMBER = "72203888911"
 CRM_MODEL_NAME = "claude-sonnet-5-5"
 CRM_MODEL_PROVIDER = "anthropic"
 CRM_MODEL_STAGING_ENABLED = "verification-blocked"
