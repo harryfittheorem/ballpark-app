@@ -130,10 +130,15 @@ export type FacebookLeadFormFilterRow =
   | { id: string; kind: 'page'; page_id: string }
   | { id: string; kind: 'form'; form_ids: string[] };
 
+export type FormSubmittedFilterRow =
+  | { id: string; kind: 'form'; form_ids: string[] }
+  | { id: string; kind: 'tag'; operator: 'equals' | 'not_equals' | 'contains_any'; tags: string[] }
+  | { id: string; kind: 'source'; value: string };
+
 export type WorkflowTrigger = {
   id: string;
   name?: string;
-  type: 'lead_created' | 'stage_changed' | 'tag_changed' | 'booking' | 'appointment_status' | 'facebook_lead_form_submitted' | 'attendance' | 'enrollment' | 'customer_replied';
+  type: 'lead_created' | 'stage_changed' | 'tag_changed' | 'booking' | 'appointment_status' | 'facebook_lead_form_submitted' | 'form_submitted' | 'attendance' | 'enrollment' | 'customer_replied';
   filters?: {
     source?: string;
     program?: string;
@@ -151,6 +156,7 @@ export type WorkflowTrigger = {
     who_to_enroll?: AppointmentEnrollTarget;
     appointment_filters?: AppointmentStatusFilterRow[];
     facebook_filters?: FacebookLeadFormFilterRow[];
+    form_filters?: FormSubmittedFilterRow[];
     replied_to_workflow_id?: string;
     contains_phrases?: string[];
     contact_has_tags?: string[];

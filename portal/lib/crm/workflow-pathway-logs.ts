@@ -129,6 +129,7 @@ const TRIGGER_LABELS: Record<string, string> = {
   booking: "Booking Updated",
   appointment_status: "Appointment Status",
   facebook_lead_form_submitted: "Facebook Lead Form Submitted",
+  form_submitted: "Form Submitted",
   customer_replied: "Customer Replied",
   attendance: "Attendance Updated",
   enrollment: "Enrollment Updated",

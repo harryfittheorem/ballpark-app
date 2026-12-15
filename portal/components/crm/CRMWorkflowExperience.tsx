@@ -6,7 +6,7 @@ import CRMWorkflowListView from "./CRMWorkflowListView";
 import type { CRMState } from "@/lib/crm/types";
 import type { CalendarAppointment, CalendarSnapshot, LeadCalendar } from "@/lib/crm/calendar-types";
 import type { PipelineSnapshot, SalesOpportunity, SalesPipeline, SalesStage } from "@/lib/crm/pipeline-types";
-import type { AppointmentEnrollTarget, AppointmentStatusFilterRow, AppointmentStatusValue, ConditionBranch, ConditionRule, ConditionRuleOperator, ConditionSegment, ContactCreatedFilterRow, FacebookLeadFormFilterRow, InternalNotificationChannel, InternalNotificationRedirect, InternalNotificationUserType, RemoveWorkflowScope, StageChangedFilterRow, SuiteSnapshot, SuiteWorkflow, WorkflowSmsAttachment, WorkflowStep, WorkflowTimeWindow, WorkflowTrigger } from "@/lib/crm/suite-types";
+import type { AppointmentEnrollTarget, AppointmentStatusFilterRow, AppointmentStatusValue, ConditionBranch, ConditionRule, ConditionRuleOperator, ConditionSegment, ContactCreatedFilterRow, FacebookLeadFormFilterRow, FormSubmittedFilterRow, InternalNotificationChannel, InternalNotificationRedirect, InternalNotificationUserType, RemoveWorkflowScope, StageChangedFilterRow, SuiteSnapshot, SuiteWorkflow, WorkflowSmsAttachment, WorkflowStep, WorkflowTimeWindow, WorkflowTrigger } from "@/lib/crm/suite-types";
 import {
   formatWorkflowEnrollmentSummary,
   REMOVE_WORKFLOW_SCOPES,
@@ -50,6 +50,14 @@ import {
   type FacebookFormOption,
   type FacebookPageOption,
 } from "@/lib/crm/workflow-facebook-trigger";
+import {
+  createEmptyFormFilter,
+  FORM_FILTER_LABELS,
+  formatFormTriggerSummary,
+  getFormTriggerFilterRows,
+  type FormFilterKind,
+  type LeadCaptureFormOption,
+} from "@/lib/crm/workflow-form-trigger";
 import {
   APPOINTMENT_ENROLL_TARGETS,
   APPOINTMENT_EVENT_TYPES,
@@ -440,6 +448,7 @@ const triggers: Array<[WorkflowTrigger["type"], string]> = [
   ["stage_changed", "Pipeline stage changed"],
   ["tag_changed", "Contact tag"],
   ["appointment_status", "Appointment status"],
+  ["form_submitted", "Form submitted"],
   ["facebook_lead_form_submitted", "Facebook lead form submitted"],
   ["booking", "Booking updated"],
   ["attendance", "Attendance updated"],
@@ -651,6 +660,7 @@ export default function CRMWorkflowExperience(p: Props) {
     who_to_enroll: AppointmentEnrollTarget;
     appointment_filters: AppointmentStatusFilterRow[];
     facebook_filters: FacebookLeadFormFilterRow[];
+    form_filters: FormSubmittedFilterRow[];
     replied_to_workflow_id: string;
     contains_phrases: string;
     contact_has_tags: string[];
@@ -671,6 +681,8 @@ export default function CRMWorkflowExperience(p: Props) {
   const [facebookPages, setFacebookPages] = useState<FacebookPageOption[]>([]);
   const [facebookForms, setFacebookForms] = useState<FacebookFormOption[]>([]);
   const [facebookLoading, setFacebookLoading] = useState(false);
+  const [leadCaptureForms, setLeadCaptureForms] = useState<LeadCaptureFormOption[]>([]);
+  const [leadCaptureFormsLoading, setLeadCaptureFormsLoading] = useState(false);
 
   const effectiveLocationIdForPipelines = p.locationId || p.state.location.id;
   useEffect(() => {
@@ -762,6 +774,35 @@ export default function CRMWorkflowExperience(p: Props) {
       })
       .finally(() => {
         if (active) setFacebookLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [effectiveLocationIdForPipelines, p.preview]);
+
+  useEffect(() => {
+    if (!effectiveLocationIdForPipelines) return;
+    let active = true;
+    setLeadCaptureFormsLoading(true);
+    const url = `/api/crm/forms?location_id=${encodeURIComponent(effectiveLocationIdForPipelines)}${p.preview ? "&preview=1" : ""}`;
+    fetch(url, { credentials: "include", cache: "no-store" })
+      .then(res => (res.ok ? res.json() : null))
+      .then((payload: { data?: { forms?: Array<{ id: string; name: string; slug: string; status?: string }> } } | null) => {
+        if (!active || !payload?.data?.forms) return;
+        setLeadCaptureForms(
+          payload.data.forms.map(f => ({
+            id: String(f.id),
+            name: String(f.name || f.slug || f.id),
+            slug: String(f.slug || ""),
+            status: f.status,
+          })),
+        );
+      })
+      .catch(() => {
+        /* non-fatal; dropdowns still allow Any */
+      })
+      .finally(() => {
+        if (active) setLeadCaptureFormsLoading(false);
       });
     return () => {
       active = false;
@@ -1210,6 +1251,7 @@ export default function CRMWorkflowExperience(p: Props) {
       who_to_enroll: getAppointmentEnrollTarget(t),
       appointment_filters: getAppointmentTriggerFilterRows(t),
       facebook_filters: getFacebookTriggerFilterRows(t, true),
+      form_filters: getFormTriggerFilterRows(t, true),
       replied_to_workflow_id: t.filters?.replied_to_workflow_id || "",
       contains_phrases: (t.filters?.contains_phrases || []).join(", "),
       contact_has_tags: dedupeTagNames(t.filters?.contact_has_tags || [], tagOptions),
@@ -1320,18 +1362,21 @@ export default function CRMWorkflowExperience(p: Props) {
       ...(triggerDraft.name.trim() ? { name: triggerDraft.name.trim() } : {}),
       type: triggerDraft.type,
       filters: {
-        ...(triggerDraft.type !== "tag_changed" && triggerDraft.type !== "stage_changed" && triggerDraft.type !== "appointment_status" && triggerDraft.type !== "facebook_lead_form_submitted" && triggerDraft.source.trim()
+        ...(triggerDraft.type !== "tag_changed" && triggerDraft.type !== "stage_changed" && triggerDraft.type !== "appointment_status" && triggerDraft.type !== "facebook_lead_form_submitted" && triggerDraft.type !== "form_submitted" && triggerDraft.source.trim()
           ? { source: triggerDraft.source.trim() }
           : {}),
-        ...(triggerDraft.type !== "tag_changed" && triggerDraft.type !== "stage_changed" && triggerDraft.type !== "appointment_status" && triggerDraft.type !== "facebook_lead_form_submitted" && triggerDraft.program.trim()
+        ...(triggerDraft.type !== "tag_changed" && triggerDraft.type !== "stage_changed" && triggerDraft.type !== "appointment_status" && triggerDraft.type !== "facebook_lead_form_submitted" && triggerDraft.type !== "form_submitted" && triggerDraft.program.trim()
           ? { program: triggerDraft.program.trim() }
           : {}),
-        ...(triggerDraft.type !== "tag_changed" && triggerDraft.type !== "stage_changed" && triggerDraft.type !== "appointment_status" && triggerDraft.type !== "facebook_lead_form_submitted" && triggerDraft.stage.trim()
+        ...(triggerDraft.type !== "tag_changed" && triggerDraft.type !== "stage_changed" && triggerDraft.type !== "appointment_status" && triggerDraft.type !== "facebook_lead_form_submitted" && triggerDraft.type !== "form_submitted" && triggerDraft.stage.trim()
           ? { stage: triggerDraft.stage.trim() }
           : {}),
-        ...(triggerDraft.type !== "stage_changed" && triggerDraft.type !== "appointment_status" && triggerDraft.type !== "lead_created" && triggerDraft.type !== "facebook_lead_form_submitted" && cleanTag ? { tag: cleanTag } : {}),
+        ...(triggerDraft.type !== "stage_changed" && triggerDraft.type !== "appointment_status" && triggerDraft.type !== "lead_created" && triggerDraft.type !== "facebook_lead_form_submitted" && triggerDraft.type !== "form_submitted" && cleanTag ? { tag: cleanTag } : {}),
         ...(triggerDraft.type === "facebook_lead_form_submitted" && triggerDraft.facebook_filters.length > 0
           ? { facebook_filters: triggerDraft.facebook_filters }
+          : {}),
+        ...(triggerDraft.type === "form_submitted" && triggerDraft.form_filters.length > 0
+          ? { form_filters: triggerDraft.form_filters }
           : {}),
         ...(triggerDraft.type === "lead_created" && cleanedContactFilters && cleanedContactFilters.length > 0
           ? { contact_filters: cleanedContactFilters }
@@ -2153,6 +2198,8 @@ export default function CRMWorkflowExperience(p: Props) {
                       summaryParts.push(formatContactTriggerSummary(trig));
                     } else if (trig.type === "facebook_lead_form_submitted") {
                       summaryParts.push(formatFacebookTriggerSummary(trig, facebookPages, facebookForms));
+                    } else if (trig.type === "form_submitted") {
+                      summaryParts.push(formatFormTriggerSummary(trig, leadCaptureForms));
                     } else {
                       if (repliedWf) summaryParts.push(`Workflow: ${repliedWf}`);
                       if (trig.filters?.contains_phrases?.length) summaryParts.push(`Phrases: ${trig.filters.contains_phrases.join(", ")}`);
@@ -2980,6 +3027,263 @@ export default function CRMWorkflowExperience(p: Props) {
                                   setTriggerDraft({
                                     ...triggerDraft,
                                     facebook_filters: [...rows, createEmptyFacebookFilter(nextAvailableKind)],
+                                  })
+                                }
+                              >
+                                <Plus size={14} /> Add filters
+                              </button>
+                            )}
+                          </div>
+                        </>
+                      );
+                    })() : triggerDraft.type === "form_submitted" ? (() => {
+                      const rows = triggerDraft.form_filters;
+                      const usedKinds = new Set(rows.map(r => r.kind));
+                      const nextAvailableKind: FormFilterKind | null =
+                        (["form", "tag", "source"] as FormFilterKind[]).find(k => !usedKinds.has(k)) || "tag";
+
+                      const updateRow = (rowId: string, nextRow: FormSubmittedFilterRow) => {
+                        setTriggerDraft({
+                          ...triggerDraft,
+                          form_filters: rows.map(r => (r.id === rowId ? nextRow : r)),
+                        });
+                        setDrawerError("");
+                      };
+
+                      const removeRow = (rowId: string) => {
+                        setTriggerDraft({
+                          ...triggerDraft,
+                          form_filters: rows.filter(r => r.id !== rowId),
+                        });
+                        setDrawerError("");
+                      };
+
+                      return (
+                        <>
+                          <p style={{ margin: 0, fontSize: 12, color: "var(--cg-muted)" }}>
+                            Activates upon submission of the chosen Lead Capture form and filters.
+                          </p>
+                          <label>
+                            WORKFLOW TRIGGER NAME
+                            <input
+                              aria-label="Workflow trigger name"
+                              placeholder="Form Submitted"
+                              disabled={p.readOnly || p.busy}
+                              value={triggerDraft.name}
+                              onChange={e => setTriggerDraft({ ...triggerDraft, name: e.target.value })}
+                            />
+                          </label>
+
+                          <div style={{ display: "grid", gap: 10 }}>
+                            <div style={{ display: "grid", gap: 3 }}>
+                              <span style={{ fontSize: 12, fontWeight: 700, letterSpacing: "0.04em", color: "var(--cg-muted)" }}>
+                                FILTERS
+                              </span>
+                              <small style={{ color: "var(--cg-muted)", fontSize: 12 }}>
+                                Select one or more forms from Front Desk → Lead Capture, plus optional tag or source filters.
+                              </small>
+                            </div>
+
+                            {rows.length === 0 && (
+                              <p style={{ margin: 0, fontSize: 12, color: "var(--cg-muted)" }}>
+                                No filters: fires when any Lead Capture form in this location is submitted.
+                              </p>
+                            )}
+
+                            {rows.map(row => (
+                              <div
+                                key={row.id}
+                                style={{
+                                  border: "1px solid var(--cg-line)",
+                                  borderRadius: 8,
+                                  padding: 10,
+                                  background: "var(--ui-surface-2)",
+                                  display: "grid",
+                                  gap: 8,
+                                }}
+                              >
+                                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                                  <select
+                                    aria-label="Form trigger filter field"
+                                    disabled={p.readOnly || p.busy}
+                                    value={row.kind}
+                                    style={{ flex: 1 }}
+                                    onChange={e => {
+                                      const nextKind = e.target.value as FormFilterKind;
+                                      const replacement = { ...createEmptyFormFilter(nextKind), id: row.id };
+                                      updateRow(row.id, replacement);
+                                    }}
+                                  >
+                                    {(["form", "tag", "source"] as FormFilterKind[]).map(k => (
+                                      <option key={k} value={k}>
+                                        {FORM_FILTER_LABELS[k]}
+                                      </option>
+                                    ))}
+                                  </select>
+                                  {!p.readOnly && (
+                                    <button
+                                      type="button"
+                                      className="cg-button"
+                                      aria-label={`Remove ${FORM_FILTER_LABELS[row.kind]} filter`}
+                                      disabled={p.busy}
+                                      style={{ padding: "6px 8px", minHeight: 32 }}
+                                      onClick={() => removeRow(row.id)}
+                                    >
+                                      <Trash2 size={14} />
+                                    </button>
+                                  )}
+                                </div>
+
+                                {row.kind === "form" && (
+                                  <div style={{ display: "grid", gap: 6 }}>
+                                    <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                                      {row.form_ids.length === 0 ? (
+                                        <span
+                                          style={{
+                                            fontSize: 12,
+                                            padding: "3px 8px",
+                                            borderRadius: 999,
+                                            background: "var(--ui-surface-3, rgba(148,163,184,0.16))",
+                                            color: "var(--cg-muted)",
+                                          }}
+                                        >
+                                          Any form
+                                        </span>
+                                      ) : (
+                                        row.form_ids.map(fid => {
+                                          const match = leadCaptureForms.find(f => f.id === fid || f.slug === fid);
+                                          return (
+                                            <span
+                                              key={fid}
+                                              style={{
+                                                display: "inline-flex",
+                                                alignItems: "center",
+                                                gap: 6,
+                                                fontSize: 12,
+                                                padding: "3px 8px",
+                                                borderRadius: 999,
+                                                background: "rgba(37, 99, 235, 0.12)",
+                                                color: "var(--cg-ink)",
+                                                fontWeight: 500,
+                                              }}
+                                            >
+                                              {match?.name || fid}
+                                              {!p.readOnly && (
+                                                <button
+                                                  type="button"
+                                                  aria-label={`Remove ${match?.name || fid}`}
+                                                  style={{
+                                                    border: "none",
+                                                    background: "transparent",
+                                                    color: "inherit",
+                                                    cursor: "pointer",
+                                                    padding: 0,
+                                                    lineHeight: 1,
+                                                    fontWeight: 700,
+                                                  }}
+                                                  onClick={() =>
+                                                    updateRow(row.id, {
+                                                      ...row,
+                                                      form_ids: row.form_ids.filter(id => id !== fid),
+                                                    })
+                                                  }
+                                                >
+                                                  ×
+                                                </button>
+                                              )}
+                                            </span>
+                                          );
+                                        })
+                                      )}
+                                    </div>
+                                    <select
+                                      aria-label="Select Lead Capture form"
+                                      disabled={p.readOnly || p.busy}
+                                      value=""
+                                      onChange={e => {
+                                        const val = e.target.value;
+                                        if (!val) return;
+                                        if (val === "__ANY__") {
+                                          updateRow(row.id, { ...row, form_ids: [] });
+                                          return;
+                                        }
+                                        if (!row.form_ids.includes(val)) {
+                                          updateRow(row.id, { ...row, form_ids: [...row.form_ids, val] });
+                                        }
+                                      }}
+                                    >
+                                      <option value="">
+                                        {leadCaptureFormsLoading
+                                          ? "Loading Lead Capture forms…"
+                                          : leadCaptureForms.length === 0
+                                            ? "Any (no Lead Capture forms created yet)"
+                                            : row.form_ids.length === 0
+                                              ? "Select a form…"
+                                              : "Add another form or reset to Any…"}
+                                      </option>
+                                      {row.form_ids.length > 0 && <option value="__ANY__">Any (match all forms)</option>}
+                                      {leadCaptureForms
+                                        .filter(f => !row.form_ids.includes(f.id))
+                                        .map(f => (
+                                          <option key={f.id} value={f.id}>
+                                            {f.name}{f.status && f.status !== "published" ? ` (${f.status})` : ""}
+                                          </option>
+                                        ))}
+                                    </select>
+                                  </div>
+                                )}
+
+                                {row.kind === "tag" && (
+                                  <div style={{ display: "grid", gap: 6 }}>
+                                    <select
+                                      aria-label="Tag filter operator"
+                                      disabled={p.readOnly || p.busy}
+                                      value={row.operator}
+                                      onChange={e =>
+                                        updateRow(row.id, {
+                                          ...row,
+                                          operator: e.target.value as "equals" | "not_equals" | "contains_any",
+                                        })
+                                      }
+                                    >
+                                      <option value="contains_any">Includes any</option>
+                                      <option value="equals">Includes all</option>
+                                      <option value="not_equals">Does not include</option>
+                                    </select>
+                                    <WorkflowTagPicker
+                                      label="Tags"
+                                      values={row.tags}
+                                      tags={tagOptions}
+                                      disabled={p.readOnly || p.busy}
+                                      placeholder="Select or type tags…"
+                                      onChange={nextTags => updateRow(row.id, { ...row, tags: nextTags })}
+                                      onCreateTag={p.onCreateTag}
+                                    />
+                                  </div>
+                                )}
+
+                                {row.kind === "source" && (
+                                  <input
+                                    aria-label="Form source value"
+                                    placeholder="e.g. web-lead or web-eval"
+                                    disabled={p.readOnly || p.busy}
+                                    value={row.value}
+                                    onChange={e => updateRow(row.id, { ...row, value: e.target.value })}
+                                  />
+                                )}
+                              </div>
+                            ))}
+
+                            {!p.readOnly && nextAvailableKind && (
+                              <button
+                                type="button"
+                                className="cg-button"
+                                disabled={p.busy}
+                                style={{ justifySelf: "start" }}
+                                onClick={() =>
+                                  setTriggerDraft({
+                                    ...triggerDraft,
+                                    form_filters: [...rows, createEmptyFormFilter(nextAvailableKind)],
                                   })
                                 }
                               >
