@@ -23,12 +23,15 @@ export type WorkflowEmailInteractionTags = {
   on_click?: string[];
 };
 
-export type ConditionRuleOperator = 'includes' | 'does_not_include';
+export type ConditionRuleField = 'tags' | 'time_of_day';
+export type ConditionRuleOperator = 'includes' | 'does_not_include' | 'on_or_after' | 'on_or_before' | 'between';
 export type ConditionRule = {
   id: string;
-  field: 'tags';
+  field: ConditionRuleField;
   operator: ConditionRuleOperator;
-  tags: string[];
+  tags?: string[];
+  time?: string;
+  end_time?: string;
 };
 export type ConditionSegment = {
   id: string;

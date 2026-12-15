@@ -1,6 +1,7 @@
 import type {
   ConditionBranch,
   ConditionRule,
+  ConditionRuleField,
   ConditionRuleOperator,
   ConditionSegment,
   WorkflowStep,
@@ -20,7 +21,54 @@ export const CONDITION_OPERATOR_META: Record<
     summaryVerb: "does not include",
     helperText: "The condition will be true if any of the selected tags is not added to the contact",
   },
+  on_or_after: {
+    label: "Is on or after",
+    summaryVerb: "is on or after",
+    helperText: "The condition will be true at or after the selected time in the location timezone",
+  },
+  on_or_before: {
+    label: "Is on or before",
+    summaryVerb: "is on or before",
+    helperText: "The condition will be true at or before the selected time in the location timezone",
+  },
+  between: {
+    label: "Is between",
+    summaryVerb: "is between",
+    helperText: "The condition will be true when the location time falls within the selected range",
+  },
 };
+
+const HHMM_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
+
+export const TIME_OF_DAY_OPTIONS: Array<{ value: string; label: string }> = (() => {
+  const opts: Array<{ value: string; label: string }> = [];
+  for (let h = 0; h < 24; h += 1) {
+    for (let m = 0; m < 60; m += 15) {
+      const hh = String(h).padStart(2, "0");
+      const mm = String(m).padStart(2, "0");
+      const value = `${hh}:${mm}`;
+      opts.push({ value, label: formatTime12h(value) });
+    }
+  }
+  return opts;
+})();
+
+export function formatTime12h(hhmm: string | undefined): string {
+  const raw = (hhmm || "").trim();
+  const m = raw.match(HHMM_RE);
+  if (!m) return raw || "—";
+  const h24 = Number(m[1]);
+  const mins = m[2];
+  const suffix = h24 >= 12 ? "PM" : "AM";
+  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+  return `${String(h12).padStart(2, "0")}:${mins} ${suffix}`;
+}
+
+export function parseTimeToMinutes(hhmm: string | undefined): number | null {
+  const m = (hhmm || "").trim().match(HHMM_RE);
+  if (!m) return null;
+  return Number(m[1]) * 60 + Number(m[2]);
+}
 
 function makeId(prefix: string): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
@@ -32,12 +80,73 @@ function makeId(prefix: string): string {
 export function createDefaultConditionRule(
   operator: ConditionRuleOperator = "includes",
   tags: string[] = [],
+  field: ConditionRuleField = "tags",
 ): ConditionRule {
+  if (field === "time_of_day") {
+    return {
+      id: makeId("rule"),
+      field: "time_of_day",
+      operator: operator === "on_or_before" || operator === "between" ? operator : "on_or_after",
+      time: operator === "on_or_before" ? "09:00" : "20:00",
+      ...(operator === "between" ? { end_time: "20:00" } : {}),
+    };
+  }
   return {
     id: makeId("rule"),
     field: "tags",
-    operator,
+    operator: operator === "does_not_include" ? "does_not_include" : "includes",
     tags,
+  };
+}
+
+export function createOutsideBusinessHoursRecipe(): {
+  label: string;
+  branches: ConditionBranch[];
+  none_label: string;
+} {
+  return {
+    label: "Did They Opt In Outside Of Biz Hours?",
+    branches: [
+      {
+        id: makeId("br"),
+        name: "After Hours (Evening)",
+        segments: [
+          {
+            id: makeId("seg"),
+            combinator: "and",
+            rules: [
+              {
+                id: makeId("rule"),
+                field: "time_of_day",
+                operator: "on_or_after",
+                time: "20:00",
+              },
+            ],
+          },
+        ],
+        target: "",
+      },
+      {
+        id: makeId("br"),
+        name: "After Hours (Early Morning)",
+        segments: [
+          {
+            id: makeId("seg"),
+            combinator: "and",
+            rules: [
+              {
+                id: makeId("rule"),
+                field: "time_of_day",
+                operator: "on_or_before",
+                time: "09:00",
+              },
+            ],
+          },
+        ],
+        target: "",
+      },
+    ],
+    none_label: "During Business Hours",
   };
 }
 
@@ -100,6 +209,14 @@ export function getConditionBranches(step: WorkflowStep): ConditionBranch[] {
 }
 
 export function formatConditionRuleSummary(rule: ConditionRule): string {
+  if (rule.field === "time_of_day") {
+    const startLabel = formatTime12h(rule.time);
+    if (rule.operator === "between") {
+      return `If "Time of the day" is between "${startLabel}" and "${formatTime12h(rule.end_time)}"`;
+    }
+    const verb = rule.operator === "on_or_before" ? "is on or before" : "is on or after";
+    return `If "Time of the day" ${verb} "${startLabel}"`;
+  }
   const meta = CONDITION_OPERATOR_META[rule.operator] || CONDITION_OPERATOR_META.includes;
   const cleanTags = (rule.tags || []).map(t => t.trim()).filter(Boolean);
   if (cleanTags.length === 0) {
@@ -148,12 +265,24 @@ export function validateConditionStep(step: WorkflowStep, allSteps: WorkflowStep
         return `Branch "${br.name}" has an empty segment.`;
       }
       for (const rule of seg.rules) {
-        if (rule.operator !== "includes" && rule.operator !== "does_not_include") {
-          return `Unsupported operator on branch "${br.name}".`;
-        }
-        const cleanTags = (rule.tags || []).map(t => t.trim()).filter(Boolean);
-        if (cleanTags.length === 0) {
-          return `Select at least one tag for "${br.name}".`;
+        if (rule.field === "time_of_day") {
+          if (rule.operator !== "on_or_after" && rule.operator !== "on_or_before" && rule.operator !== "between") {
+            return `Unsupported time operator on branch "${br.name}".`;
+          }
+          if (parseTimeToMinutes(rule.time) === null) {
+            return `Select a valid time for "${br.name}".`;
+          }
+          if (rule.operator === "between" && parseTimeToMinutes(rule.end_time) === null) {
+            return `Select a valid end time for "${br.name}".`;
+          }
+        } else {
+          if (rule.operator !== "includes" && rule.operator !== "does_not_include") {
+            return `Unsupported operator on branch "${br.name}".`;
+          }
+          const cleanTags = (rule.tags || []).map(t => t.trim()).filter(Boolean);
+          if (cleanTags.length === 0) {
+            return `Select at least one tag for "${br.name}".`;
+          }
         }
       }
     }
@@ -167,7 +296,30 @@ export function validateConditionStep(step: WorkflowStep, allSteps: WorkflowStep
   return null;
 }
 
-export function evaluateConditionRule(rule: ConditionRule, contactTags: string[]): boolean {
+export function evaluateConditionRule(
+  rule: ConditionRule,
+  contactTags: string[],
+  nowLocalMinutes?: number,
+): boolean {
+  if (rule.field === "time_of_day") {
+    const startMin = parseTimeToMinutes(rule.time);
+    if (startMin === null) return false;
+    const currentMin =
+      typeof nowLocalMinutes === "number"
+        ? nowLocalMinutes
+        : new Date().getHours() * 60 + new Date().getMinutes();
+    if (rule.operator === "on_or_before") {
+      return currentMin <= startMin;
+    }
+    if (rule.operator === "between") {
+      const endMin = parseTimeToMinutes(rule.end_time);
+      if (endMin === null) return false;
+      return startMin <= endMin
+        ? currentMin >= startMin && currentMin <= endMin
+        : currentMin >= startMin || currentMin <= endMin;
+    }
+    return currentMin >= startMin;
+  }
   const contactSet = new Set(contactTags.map(t => t.trim().toLowerCase()).filter(Boolean));
   const required = (rule.tags || []).map(t => t.trim().toLowerCase()).filter(Boolean);
   if (required.length === 0) return false;
@@ -180,7 +332,11 @@ export function evaluateConditionRule(rule: ConditionRule, contactTags: string[]
   return hasAll;
 }
 
-export function evaluateConditionBranch(branch: ConditionBranch, contactTags: string[]): boolean {
+export function evaluateConditionBranch(
+  branch: ConditionBranch,
+  contactTags: string[],
+  nowLocalMinutes?: number,
+): boolean {
   const segments = branch.segments || [];
   if (segments.length === 0) return false;
   // Segments are OR'd together
@@ -188,19 +344,20 @@ export function evaluateConditionBranch(branch: ConditionBranch, contactTags: st
     const rules = seg.rules || [];
     if (rules.length === 0) return false;
     if (seg.combinator === "or") {
-      return rules.some(r => evaluateConditionRule(r, contactTags));
+      return rules.some(r => evaluateConditionRule(r, contactTags, nowLocalMinutes));
     }
-    return rules.every(r => evaluateConditionRule(r, contactTags));
+    return rules.every(r => evaluateConditionRule(r, contactTags, nowLocalMinutes));
   });
 }
 
 export function evaluateConditionStep(
   step: WorkflowStep,
   contactTags: string[],
+  nowLocalMinutes?: number,
 ): { matchedBranch: ConditionBranch | null; routeLabel: string; target: string } {
   const branches = getConditionBranches(step);
   for (const br of branches) {
-    if (evaluateConditionBranch(br, contactTags)) {
+    if (evaluateConditionBranch(br, contactTags, nowLocalMinutes)) {
       return {
         matchedBranch: br,
         routeLabel: br.name || "Branch",

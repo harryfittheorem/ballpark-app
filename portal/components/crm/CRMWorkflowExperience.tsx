@@ -27,12 +27,15 @@ import {
   createDefaultConditionBranch,
   createDefaultConditionRule,
   createDefaultConditionSegment,
+  createOutsideBusinessHoursRecipe,
   formatConditionBranchSummary,
   formatConditionStepSummary,
+  formatTime12h,
   getBranchOwnedStepIds,
   getConditionBranches,
   isStructuredConditionStep,
   removeStepFromBranchGraph,
+  TIME_OF_DAY_OPTIONS,
   validateConditionStep,
   wireStepIntoBranch,
   type BranchInsertContext,
@@ -5394,12 +5397,24 @@ export default function CRMWorkflowExperience(p: Props) {
                               aria-label="Scenario recipe"
                               value="build_your_own"
                               disabled={p.readOnly || p.busy}
-                              onChange={() => {}}
+                              onChange={e => {
+                                if (e.target.value === "outside_business_hours") {
+                                  const recipe = createOutsideBusinessHoursRecipe();
+                                  setDraftStep({
+                                    ...draftStep,
+                                    label: draftStep.label?.trim() ? draftStep.label : recipe.label,
+                                    branches: recipe.branches,
+                                    none_label: recipe.none_label,
+                                  });
+                                  setDrawerError("");
+                                }
+                              }}
                             >
                               <option value="build_your_own">Build your own</option>
+                              <option value="outside_business_hours">Outside Business Hours (After 8:00 PM / Before 9:00 AM)</option>
                             </select>
                             <small style={{ color: "var(--cg-muted)" }}>
-                              Build custom If/Else branches. More condition metrics will appear alongside Tags in upcoming updates.
+                              Choose a pre-built recipe or build custom If/Else branches using Tags or Time of the day ({p.state.location.timezone}).
                             </small>
                           </label>
 
@@ -5499,38 +5514,127 @@ export default function CRMWorkflowExperience(p: Props) {
                                             aria-label="Condition metric"
                                             value={rule.field}
                                             disabled={p.readOnly || p.busy}
-                                            onChange={() => {}}
+                                            onChange={e => {
+                                              const nextField = e.target.value === "time_of_day" ? "time_of_day" : "tags";
+                                              if (nextField === "time_of_day") {
+                                                updateRule(br.id, seg.id, rule.id, {
+                                                  field: "time_of_day",
+                                                  operator: "on_or_after",
+                                                  time: rule.time || "20:00",
+                                                  end_time: undefined,
+                                                  tags: undefined,
+                                                });
+                                              } else {
+                                                updateRule(br.id, seg.id, rule.id, {
+                                                  field: "tags",
+                                                  operator: "includes",
+                                                  tags: rule.tags || [],
+                                                  time: undefined,
+                                                  end_time: undefined,
+                                                });
+                                              }
+                                            }}
                                           >
                                             <option value="tags">Tags</option>
+                                            <option value="time_of_day">Time of the day</option>
                                           </select>
 
-                                          <select
-                                            aria-label="Condition operator"
-                                            value={rule.operator}
-                                            disabled={p.readOnly || p.busy}
-                                            onChange={e =>
-                                              updateRule(br.id, seg.id, rule.id, {
-                                                operator: e.target.value as ConditionRuleOperator,
-                                              })
-                                            }
-                                          >
-                                            <option value="includes">Includes</option>
-                                            <option value="does_not_include">Does not include</option>
-                                          </select>
+                                          {rule.field === "time_of_day" ? (
+                                            <>
+                                              <select
+                                                aria-label="Condition operator"
+                                                value={
+                                                  rule.operator === "on_or_before" || rule.operator === "between"
+                                                    ? rule.operator
+                                                    : "on_or_after"
+                                                }
+                                                disabled={p.readOnly || p.busy}
+                                                onChange={e => {
+                                                  const nextOp = e.target.value as ConditionRuleOperator;
+                                                  updateRule(br.id, seg.id, rule.id, {
+                                                    operator: nextOp,
+                                                    time: rule.time || (nextOp === "on_or_before" ? "09:00" : "20:00"),
+                                                    end_time: nextOp === "between" ? (rule.end_time || "20:00") : undefined,
+                                                  });
+                                                }}
+                                              >
+                                                <option value="on_or_after">Is on or after</option>
+                                                <option value="on_or_before">Is on or before</option>
+                                                <option value="between">Is between</option>
+                                              </select>
 
-                                          <WorkflowTagPicker
-                                            label=""
-                                            values={rule.tags || []}
-                                            tags={tagOptions}
-                                            disabled={p.readOnly || p.busy}
-                                            placeholder="Select or create tags…"
-                                            onChange={nextTags => updateRule(br.id, seg.id, rule.id, { tags: nextTags })}
-                                            onCreateTag={p.onCreateTag}
-                                            onError={setDrawerError}
-                                          />
-                                          <small style={{ fontSize: 12, color: "var(--cg-muted)", lineHeight: 1.35 }}>
-                                            {opMeta.helperText}
-                                          </small>
+                                              <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                                                <select
+                                                  aria-label="Time of day"
+                                                  value={rule.time || "20:00"}
+                                                  disabled={p.readOnly || p.busy}
+                                                  style={{ flex: 1 }}
+                                                  onChange={e => updateRule(br.id, seg.id, rule.id, { time: e.target.value })}
+                                                >
+                                                  {TIME_OF_DAY_OPTIONS.map(opt => (
+                                                    <option key={opt.value} value={opt.value}>
+                                                      {opt.label}
+                                                    </option>
+                                                  ))}
+                                                </select>
+                                                {rule.operator === "between" && (
+                                                  <>
+                                                    <span style={{ fontSize: 12, color: "var(--cg-muted)" }}>and</span>
+                                                    <select
+                                                      aria-label="End time of day"
+                                                      value={rule.end_time || "20:00"}
+                                                      disabled={p.readOnly || p.busy}
+                                                      style={{ flex: 1 }}
+                                                      onChange={e => updateRule(br.id, seg.id, rule.id, { end_time: e.target.value })}
+                                                    >
+                                                      {TIME_OF_DAY_OPTIONS.map(opt => (
+                                                        <option key={opt.value} value={opt.value}>
+                                                          {opt.label}
+                                                        </option>
+                                                      ))}
+                                                    </select>
+                                                  </>
+                                                )}
+                                              </div>
+                                              <small style={{ fontSize: 12, color: "var(--cg-muted)", lineHeight: 1.35 }}>
+                                                {rule.operator === "on_or_before"
+                                                  ? `The condition will be true up to ${formatTime12h(rule.time || "09:00")} (${p.state.location.timezone}).`
+                                                  : rule.operator === "between"
+                                                    ? `The condition will be true between ${formatTime12h(rule.time || "09:00")} and ${formatTime12h(rule.end_time || "20:00")} (${p.state.location.timezone}).`
+                                                    : `The condition will be true from ${formatTime12h(rule.time || "20:00")} onward (${p.state.location.timezone}).`}
+                                              </small>
+                                            </>
+                                          ) : (
+                                            <>
+                                              <select
+                                                aria-label="Condition operator"
+                                                value={rule.operator === "does_not_include" ? "does_not_include" : "includes"}
+                                                disabled={p.readOnly || p.busy}
+                                                onChange={e =>
+                                                  updateRule(br.id, seg.id, rule.id, {
+                                                    operator: e.target.value as ConditionRuleOperator,
+                                                  })
+                                                }
+                                              >
+                                                <option value="includes">Includes</option>
+                                                <option value="does_not_include">Does not include</option>
+                                              </select>
+
+                                              <WorkflowTagPicker
+                                                label=""
+                                                values={rule.tags || []}
+                                                tags={tagOptions}
+                                                disabled={p.readOnly || p.busy}
+                                                placeholder="Select or create tags…"
+                                                onChange={nextTags => updateRule(br.id, seg.id, rule.id, { tags: nextTags })}
+                                                onCreateTag={p.onCreateTag}
+                                                onError={setDrawerError}
+                                              />
+                                              <small style={{ fontSize: 12, color: "var(--cg-muted)", lineHeight: 1.35 }}>
+                                                {opMeta.helperText}
+                                              </small>
+                                            </>
+                                          )}
                                         </div>
                                       );
                                     })}
