@@ -901,15 +901,17 @@ export default function CRMWorkflowExperience(p: Props) {
   const onRefreshRef = useRef(p.onRefresh);
   onRefreshRef.current = p.onRefresh;
   useEffect(() => {
-    if (!hasActiveWorkflowRuns) return;
     if (tab !== "Enrollment history" && tab !== "Execution logs") return;
+    if (!p.busy) {
+      void onRefreshRef.current?.();
+    }
     const timer = window.setInterval(() => {
       if (document.visibilityState !== "visible") return;
       if (p.busy) return;
       void onRefreshRef.current?.();
     }, 10000);
     return () => window.clearInterval(timer);
-  }, [hasActiveWorkflowRuns, tab, p.busy]);
+  }, [tab, p.busy]);
   const savedTimeWindow = (workflow?.time_window ?? (record?.data.time_window as WorkflowTimeWindow | null | undefined)) ?? null;
   const timeWindow = parseTimeWindow(p.value("time_window", ""), savedTimeWindow);
   const savedStopOnResponse = Boolean(workflow?.stop_on_response ?? record?.data.stop_on_response ?? false);
