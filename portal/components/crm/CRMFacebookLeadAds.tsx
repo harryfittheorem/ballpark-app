@@ -117,6 +117,8 @@ export default function CRMFacebookLeadAds({
   const [tagInput, setTagInput] = useState("");
   const [dirty, setDirty] = useState(false);
   const [showChecklist, setShowChecklist] = useState(false);
+  const [showTokenConnect, setShowTokenConnect] = useState(false);
+  const [manualToken, setManualToken] = useState("");
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   const endpoint = useMemo(() => {
@@ -444,6 +446,14 @@ export default function CRMFacebookLeadAds({
                   <Link2 size={14} />
                   {busy === "connect_oauth" ? "Connecting..." : "Connect Facebook"}
                 </button>
+                <button
+                  type="button"
+                  className="lcs-btn"
+                  disabled={busy !== null}
+                  onClick={() => setShowTokenConnect((v) => !v)}
+                >
+                  {showTokenConnect ? "Hide Token Connect" : "Connect with Token"}
+                </button>
                 {preview && (
                   <button
                     type="button"
@@ -528,6 +538,64 @@ export default function CRMFacebookLeadAds({
             )}
           </div>
         </div>
+
+        {canManage && !isConnectedPage && showTokenConnect && (
+          <div
+            className="lcs-card"
+            style={{
+              padding: 14,
+              display: "grid",
+              gap: 10,
+              borderColor: "var(--lcs-border-strong)",
+              background: "rgba(255,255,255,0.02)",
+            }}
+          >
+            <div style={{ fontSize: 12, fontWeight: 700, color: "var(--lcs-text-1)" }}>
+              Connect using a Meta System User Token or Page Access Token
+            </div>
+            <p style={{ margin: 0, fontSize: 12, color: "var(--lcs-text-2)", lineHeight: 1.45 }}>
+              Use this if Meta Facebook Login OAuth is unavailable while App Review or Login for Business configuration is pending. Generate a System User or Page token in Meta Business Settings with{" "}
+              <code>pages_show_list</code>, <code>pages_read_engagement</code>, <code>leads_retrieval</code>, and{" "}
+              <code>pages_manage_metadata</code>.
+            </p>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <input
+                type="password"
+                value={manualToken}
+                onChange={(e) => setManualToken(e.target.value)}
+                placeholder="Paste Meta Access Token (EAA...)..."
+                autoComplete="off"
+                style={{
+                  flex: 1,
+                  minWidth: 240,
+                  padding: "8px 10px",
+                  borderRadius: 8,
+                  border: "1px solid var(--lcs-border-strong)",
+                  background: "rgba(0,0,0,0.25)",
+                  color: "var(--lcs-text-1)",
+                  fontSize: 13,
+                }}
+              />
+              <button
+                type="button"
+                className="lcs-cta"
+                disabled={busy !== null || manualToken.trim().length < 20}
+                onClick={async () => {
+                  const tokenToUse = manualToken.trim();
+                  await runAction(
+                    "connect_token",
+                    { action: "connect_token", access_token: tokenToUse },
+                    "Meta token verified. Select your facility's Facebook Page below."
+                  );
+                  setManualToken("");
+                  setShowTokenConnect(false);
+                }}
+              >
+                {busy === "connect_token" ? "Verifying..." : "Verify & Connect Token"}
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Page Picker Row (shown when OAuth authorized or changing Page) */}
         {canManage && conn && conn.available_pages.length > 0 && (

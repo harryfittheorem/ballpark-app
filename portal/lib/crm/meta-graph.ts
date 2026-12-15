@@ -12,6 +12,7 @@ export interface MetaOAuthConfig {
   appId: string;
   appSecret: string;
   redirectUri: string;
+  configId?: string;
 }
 
 export interface MetaPageWithToken {
@@ -41,21 +42,28 @@ const defaultTransport: MetaGraphTransport = {
 export function readMetaOAuthConfig(redirectUri: string): MetaOAuthConfig | null {
   const appId = (process.env.CRM_META_APP_ID || process.env.META_APP_ID || "").trim();
   const appSecret = (process.env.CRM_META_APP_SECRET || process.env.META_APP_SECRET || "").trim();
+  const configId = (process.env.CRM_META_LOGIN_CONFIG_ID || process.env.META_LOGIN_CONFIG_ID || "").trim() || undefined;
   if (!appId || !appSecret) return null;
-  return { appId, appSecret, redirectUri };
+  return { appId, appSecret, redirectUri, configId };
 }
 
 export function buildMetaOAuthUrl(params: {
   appId: string;
   redirectUri: string;
   state: string;
+  configId?: string;
 }): string {
   const url = new URL(META_OAUTH_BASE);
   url.searchParams.set("client_id", params.appId);
   url.searchParams.set("redirect_uri", params.redirectUri);
   url.searchParams.set("state", params.state);
   url.searchParams.set("response_type", "code");
-  url.searchParams.set("scope", META_REQUIRED_SCOPES.join(","));
+  if (params.configId) {
+    url.searchParams.set("config_id", params.configId);
+    url.searchParams.set("override_default_response_type", "true");
+  } else {
+    url.searchParams.set("scope", META_REQUIRED_SCOPES.join(","));
+  }
   return url.toString();
 }
 
@@ -167,6 +175,50 @@ export class MetaGraphClient {
     return {
       user: { id: String(me.id || ""), name: String(me.name || "Facebook User") },
       pages,
+    };
+  }
+
+  async resolvePagesFromAccessToken(accessToken: string): Promise<{
+    user: { id: string; name: string };
+    pages: MetaPageWithToken[];
+  }> {
+    const token = accessToken.trim();
+    const headers = { Authorization: `Bearer ${token}` };
+
+    // First try standard User / System User token (/me/accounts)
+    try {
+      const result = await this.fetchUserProfileAndPages(token);
+      if (result.pages.length > 0) return result;
+    } catch {
+      // May be a direct Page Access Token where /me/accounts is not supported; fall through.
+    }
+
+    // Fallback: direct Page Access Token (/me?fields=id,name,category)
+    const pageRes = await this.transport.fetch(`${META_GRAPH_BASE}/me?fields=id,name,category`, {
+      headers,
+      signal: AbortSignal.timeout(12000),
+    });
+    const pageData = await parseGraphJson<{ id?: string; name?: string; category?: string }>(
+      pageRes,
+      "Could not verify Meta access token"
+    );
+    if (pageData.id && pageData.name && pageData.category) {
+      return {
+        user: { id: String(pageData.id), name: `${pageData.name} (Page Token)` },
+        pages: [
+          {
+            id: String(pageData.id),
+            name: String(pageData.name),
+            category: String(pageData.category),
+            access_token: token,
+          },
+        ],
+      };
+    }
+
+    return {
+      user: { id: String(pageData.id || ""), name: String(pageData.name || "Meta Account") },
+      pages: [],
     };
   }
 

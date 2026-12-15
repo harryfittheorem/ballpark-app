@@ -563,11 +563,55 @@ export function metaLeadAdsHandlers(
             appId: config.appId,
             redirectUri,
             state: stateParam,
+            configId: config.configId,
           });
           return Response.json(
             { authorization_url: authorizationUrl, data: await buildSnapshot(ctx, locationId, request) },
             { headers: NO_STORE }
           );
+        }
+
+        if (action === "connect_token") {
+          if (!(await vaultReady(ctx.preview))) {
+            throw new Error("Encrypted credential vault is not provisioned (CRM_CONNECTION_KEY required).");
+          }
+          const rawToken = String(body.access_token || "").trim();
+          if (!rawToken || rawToken.length < 20) {
+            throw new Error("Paste a valid Meta System User Access Token or Page Access Token.");
+          }
+          const { user, pages } = await graph.resolvePagesFromAccessToken(rawToken);
+          if (pages.length === 0) {
+            throw new Error(
+              "Token is valid, but no Facebook Pages were returned. Assign your Facebook Page to this System User (or paste a Page Access Token) with pages_show_list, pages_read_engagement, leads_retrieval, and pages_manage_metadata."
+            );
+          }
+          const sealedUser = await sealCredential(
+            JSON.stringify({
+              user_token: rawToken,
+              page_tokens: Object.fromEntries(pages.map((p) => [p.id, p.access_token])),
+            } satisfies SealedUserBundle),
+            metaUserScope(ctx.tenantId, locationId),
+            ctx.preview
+          );
+          await store.upsertConnection(
+            locationId,
+            ctx.tenantId,
+            {
+              state: "authorized",
+              fb_user_id: user.id || "token_user",
+              fb_user_name: user.name || "Meta Access Token",
+              available_pages: pages.map((p) => ({
+                id: p.id,
+                name: p.name,
+                ...(p.category ? { category: p.category } : {}),
+              })),
+              encrypted_user_token: sealedUser,
+              oauth_state: null,
+              last_error: null,
+            },
+            ctx.preview
+          );
+          return Response.json({ data: await buildSnapshot(ctx, locationId, request) }, { headers: NO_STORE });
         }
 
         if (action === "connect_preview") {
