@@ -52,5 +52,5 @@
 - [Sales status mapping](sales-status-mapping.md) — historical evaluation stages are not sales-status judgments; preserve lifecycle evidence without inferring deal outcomes or values.
 - [CRM projection composition](crm-projection-composition.md) — optional Contacts annotations must compose stable bases; capturing mutable wrappers can recurse after registry/sales upgrades.
 - [CRM If/Else condition architecture](crm-if-else-conditions.md) — Condition steps use GHL Branches + Segments + None model; Tags (`Includes`/`Does not include`) first, future CRM metrics slot into the same system.
-- [CRM trigger column drift](crm-trigger-column-drift.md) — CRM triggers on bookings referenced missing crm_threads.updated_at; status changes fail. Validate SQL in rolled-back txns.
+- [CRM trigger column drift](crm-trigger-column-drift.md) — plpgsql resolves columns only at runtime; the crm-plpgsql check (rolled-back plpgsql_check) guards it.
 - [Scheduled membership pauses](membership-pause-scheduling.md) — future pause = active + pause_start; daily job starts it; resume cancels it; Chicago day; Edge fn needs manual deploy.

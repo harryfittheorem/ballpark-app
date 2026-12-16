@@ -9,3 +9,9 @@ CRM triggers attached to core tables (bookings) can reference columns that do no
 **How to apply:** when a booking/membership write fails with a "column does not exist" error, check the CRM triggers first. Validate fixes inside BEGIN/ROLLBACK through the Supabase Management API (impersonate with `set local role authenticated` + `request.jwt.claims`), since the database is shared with production. Supabase RPC errors are plain objects, not Error instances; `error instanceof Error` checks hide the real reason.
 
 **Status (2026-12-16):** both the booking status trigger and the pipeline stage-change trigger (family-contact branch) are fixed and applied to the shared DB. End-to-end check pattern: in a DO block, set request.jwt.claims (sub, tenant_id, app_role=owner), call the same RPC the tool uses, then RAISE EXCEPTION with the result so everything rolls back.
+
+**Guard (2026-12-16):** the `crm-plpgsql` check runs plpgsql_check over every CRM function/trigger (per attached table) against the shared target inside a DO block that always raises, so the temporary extension and overlaid migrations roll back. Only untracked migrations newer than the target's newest applied version (or locally uncommitted) are overlaid; older untracked ones were applied by hand and replaying them would restore stale bodies. Reviewed findings go in the baseline file with a reason.
+
+**Why:** plpgsql_check is available on Supabase but not in the local Nix Postgres, and replaying all migrations locally needs the full Supabase auth/storage schema.
+
+**How to apply:** TG_TABLE_NAME-branching triggers shared by several tables produce "record new has no field" false positives; baseline them rather than weakening the check.

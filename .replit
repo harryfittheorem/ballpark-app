@@ -160,6 +160,10 @@ args = "CRM isolated rehearsal"
 task = "workflow.run"
 args = "Marketing reporting sync (dev)"
 
+[[workflows.workflow.tasks]]
+task = "workflow.run"
+args = "crm-plpgsql"
+
 [[workflows.workflow]]
 name = "Expo dev (proxy)"
 author = "agent"
@@ -238,3 +242,14 @@ args = "node scripts/marketing-report-sync-dev.mjs"
 
 [workflows.workflow.metadata]
 outputType = "console"
+
+[[workflows.workflow]]
+name = "crm-plpgsql"
+author = "agent"
+
+[[workflows.workflow.tasks]]
+task = "shell.exec"
+args = "npm --prefix portal run test:crm-plpgsql"
+
+[workflows.workflow.metadata]
+isValidation = true
