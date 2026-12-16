@@ -62,3 +62,36 @@ export function hasPendingPause(row: Pick<PauseMembershipRow, 'status' | 'pause_
 
 /** Columns that cancel a scheduled pause. Guard the update with status = 'active'. */
 export const CANCEL_SCHEDULED_PAUSE = { pause_start: null, pause_end: null, paused_at: null } as const;
+
+const STRIPE_API_VERSION = '2024-06-20';
+
+/**
+ * Pause Stripe collection on a subscription so no invoice is charged while the
+ * membership is paused (same call the daily job makes when a scheduled pause
+ * starts). Invoices are voided; Stripe resumes collection on the resume date.
+ * Throws with Stripe's message on failure.
+ */
+export async function pauseStripeCollection(opts: {
+  subscriptionId: string;
+  secretKey: string;
+  resumeDate: string | null;
+  connectedAccountId?: string | null;
+}): Promise<void> {
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${opts.secretKey}`,
+    'Content-Type': 'application/x-www-form-urlencoded',
+    'Stripe-Version': STRIPE_API_VERSION,
+  };
+  if (opts.connectedAccountId) headers['Stripe-Account'] = opts.connectedAccountId;
+  const body = new URLSearchParams({ 'pause_collection[behavior]': 'void' });
+  if (opts.resumeDate) body.set('pause_collection[resumes_at]', String(Math.floor(new Date(`${opts.resumeDate}T00:00:00Z`).getTime() / 1000)));
+  const res = await fetch(`https://api.stripe.com/v1/subscriptions/${encodeURIComponent(opts.subscriptionId)}`, {
+    method: 'POST',
+    headers,
+    body: body.toString(),
+  });
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({})) as { error?: { message?: string } };
+    throw new Error(data.error?.message ?? `Stripe error ${res.status}`);
+  }
+}

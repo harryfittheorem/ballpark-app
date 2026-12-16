@@ -243,3 +243,67 @@ test('the daily job starts scheduled pauses and pauses Stripe collection', () =>
   assert.match(src, /status: 'paused', paused_at/);
   assert.match(src, /startScheduledPauses\(supabase, stripeKey, todayStr\)[\s\S]*\.eq\('status', 'paused'\)\s*\.lte\('pause_end', todayStr\)/, 'scheduled pauses start before overdue pauses resume');
 });
+
+// ── Immediate owner pauses stop Stripe billing ──
+const FAMILY = 'family-1';
+const LOCATION = 'location-1';
+async function pauseDirect(body, stripeReply = { ok: true, status: 200, json: async () => ({ id: 'sub_123' }) }) {
+  const stripeCalls = [];
+  const realFetch = global.fetch;
+  const realKey = process.env.STRIPE_SECRET_KEY;
+  process.env.STRIPE_SECRET_KEY = 'sk_test_not_real';
+  global.fetch = async (url, init) => { stripeCalls.push({ url: String(url), init }); return stripeReply; };
+  try {
+    const res = await pauseRoute.POST(new NextRequest('https://club.example/api/owner/memberships/pause', { method: 'POST', body: JSON.stringify({ membershipId: MEMBERSHIP, ...body }) }));
+    return { status: res.status, body: await res.json(), stripeCalls };
+  } finally {
+    global.fetch = realFetch;
+    if (realKey === undefined) delete process.env.STRIPE_SECRET_KEY; else process.env.STRIPE_SECRET_KEY = realKey;
+  }
+}
+function withSubscription() {
+  Object.assign(membership(), { plan_type: 'eft', family_id: FAMILY, stripe_subscription_id: 'sub_123' });
+  db.tables.families = [{ id: FAMILY, primary_location_id: LOCATION }];
+  db.tables.locations = [{ id: LOCATION, stripe_account_id: 'acct_location' }];
+}
+
+test('immediate EFT pause voids Stripe collection on the connected account until the resume date', async () => {
+  withSubscription();
+  const r = await pauseDirect({ pauseStartDate: TODAY, expectedResumeDate: NEXT_WEEK });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.stripeCalls.length, 1);
+  const call = r.stripeCalls[0];
+  assert.equal(call.url, 'https://api.stripe.com/v1/subscriptions/sub_123');
+  assert.equal(call.init.method, 'POST');
+  assert.equal(call.init.headers['Stripe-Account'], 'acct_location');
+  const form = new URLSearchParams(call.init.body);
+  assert.equal(form.get('pause_collection[behavior]'), 'void');
+  assert.equal(form.get('pause_collection[resumes_at]'), String(Date.parse(`${NEXT_WEEK}T00:00:00Z`) / 1000));
+  assert.deepEqual({ status: membership().status, start: membership().pause_start, end: membership().pause_end }, { status: 'paused', start: TODAY, end: NEXT_WEEK });
+});
+
+test('immediate OTC pause (no subscription) skips Stripe', async () => {
+  Object.assign(membership(), { plan_type: 'otc', family_id: FAMILY, stripe_subscription_id: null });
+  const r = await pauseDirect({ pauseStartDate: TODAY, expectedResumeDate: NEXT_WEEK });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.stripeCalls.length, 0);
+  assert.equal(membership().status, 'paused');
+});
+
+test('a Stripe failure leaves the membership unpaused and explains why', async () => {
+  withSubscription();
+  const r = await pauseDirect({ pauseStartDate: TODAY, expectedResumeDate: NEXT_WEEK }, { ok: false, status: 400, json: async () => ({ error: { message: 'No such subscription' } }) });
+  assert.equal(r.status, 502);
+  assert.match(r.body.error, /Could not pause billing in Stripe.*No such subscription/);
+  assert.deepEqual({ status: membership().status, start: membership().pause_start, end: membership().pause_end, at: membership().paused_at }, { status: 'active', start: null, end: null, at: null });
+  const events = db.tables.membership_admin_events;
+  assert.equal(events.length, 0, 'no pause recorded');
+});
+
+test('a scheduled pause with a subscription does not touch Stripe until the daily job starts it', async () => {
+  withSubscription();
+  const r = await pauseDirect({ pauseStartDate: TOMORROW, expectedResumeDate: NEXT_WEEK });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.stripeCalls.length, 0);
+  assert.equal(membership().status, 'active');
+});
