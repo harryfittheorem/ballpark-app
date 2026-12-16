@@ -204,8 +204,34 @@ export function completeIdempotencyKey(
   });
 }
 
+/**
+ * Release an in-flight claim so the same key can be retried after a failure.
+ * A completed entry is left in place, so a duplicate of a successful request
+ * still replays the original response instead of repeating the side effect.
+ */
 export function releaseIdempotencyKey(scopedKey: string): void {
-  idempotencyStore.delete(scopedKey);
+  const existing = idempotencyStore.get(scopedKey);
+  if (existing && existing.status === 'in_flight') idempotencyStore.delete(scopedKey);
+}
+
+/** Holds the key a request has actually acquired (never a key another request owns). */
+export interface IdempotencyHold {
+  key: string | null;
+}
+
+/**
+ * Run a route handler and release its acquired idempotency claim on every
+ * exit that did not call `completeIdempotencyKey`: early error returns,
+ * thrown errors and unexpected rejections. Set `hold.key` only after
+ * `claimIdempotencyKey` returns `acquired`.
+ */
+export async function withIdempotencyHold<T>(run: (hold: IdempotencyHold) => Promise<T>): Promise<T> {
+  const hold: IdempotencyHold = { key: null };
+  try {
+    return await run(hold);
+  } finally {
+    if (hold.key) releaseIdempotencyKey(hold.key);
+  }
 }
 
 /**

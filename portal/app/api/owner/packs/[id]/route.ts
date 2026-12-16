@@ -9,6 +9,8 @@ import {
   rateLimitResponse,
   readIdempotencyKey,
   releaseIdempotencyKey,
+  withIdempotencyHold,
+  type IdempotencyHold,
 } from '@/lib/actionGuard';
 
 const TEN_MINUTES_MS = 10 * 60_000;
@@ -62,9 +64,10 @@ export async function GET(
   }
 }
 
-export async function POST(
+async function handlePost(
   req: NextRequest,
   context: { params: Promise<{ id: string }> },
+  hold: IdempotencyHold,
 ) {
   let scopedIdemKey: string | null = null;
   try {
@@ -94,6 +97,7 @@ export async function POST(
       if (claim.state === 'replay') {
         return NextResponse.json(claim.responseBody, { status: claim.responseStatus });
       }
+      hold.key = scopedIdemKey;
     }
 
     const limit = consumeActionLimit(`pack-action:${tenantId}:${action}`, 30, TEN_MINUTES_MS);
@@ -231,4 +235,11 @@ export async function POST(
       { status: 500 },
     );
   }
+}
+
+export async function POST(
+  req: NextRequest,
+  context: { params: Promise<{ id: string }> },
+) {
+  return withIdempotencyHold((hold) => handlePost(req, context, hold));
 }

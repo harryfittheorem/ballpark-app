@@ -11,6 +11,8 @@ import {
   rateLimitResponse,
   readIdempotencyKey,
   releaseIdempotencyKey,
+  withIdempotencyHold,
+  type IdempotencyHold,
 } from '@/lib/actionGuard';
 
 const TEN_MINUTES_MS = 10 * 60_000;
@@ -30,7 +32,7 @@ export async function GET() {
   return NextResponse.json({ campaign: status }, { headers: { 'Cache-Control': 'no-store' } });
 }
 
-export async function POST(req: Request) {
+async function handlePost(req: Request, hold: IdempotencyHold) {
   const supabase = await createClient();
   const { data: { session } } = await supabase.auth.getSession();
 
@@ -98,6 +100,7 @@ export async function POST(req: Request) {
     if (claim.state === 'replay') {
       return NextResponse.json(claim.responseBody, { status: claim.responseStatus });
     }
+    hold.key = scopedIdemKey;
   }
 
   // Per-recipient + offer-type 10-minute dedupe window so a parent isn't emailed twice back-to-back.
@@ -179,4 +182,8 @@ export async function POST(req: Request) {
   const payload = { success: true, campaign: campaignStatus };
   if (scopedIdemKey) completeIdempotencyKey(scopedIdemKey, 200, payload, TEN_MINUTES_MS);
   return NextResponse.json(payload);
+}
+
+export async function POST(req: Request) {
+  return withIdempotencyHold((hold) => handlePost(req, hold));
 }

@@ -10,6 +10,8 @@ import {
   rateLimitResponse,
   readIdempotencyKey,
   releaseIdempotencyKey,
+  withIdempotencyHold,
+  type IdempotencyHold,
 } from '@/lib/actionGuard';
 
 type InviteBody = { email: string; role?: string; locationId?: string; name?: string; idempotencyKey?: string };
@@ -17,7 +19,7 @@ type InviteBody = { email: string; role?: string; locationId?: string; name?: st
 const TEN_MINUTES_MS = 10 * 60_000;
 const TWO_MINUTES_MS = 2 * 60_000;
 
-export async function POST(req: NextRequest) {
+async function handlePost(req: NextRequest, hold: IdempotencyHold) {
   let scopedIdemKey: string | null = null;
   try {
     const { tenantId } = await requireOwnerContext();
@@ -36,6 +38,7 @@ export async function POST(req: NextRequest) {
       if (claim.state === 'replay') {
         return NextResponse.json(claim.responseBody, { status: claim.responseStatus });
       }
+      hold.key = scopedIdemKey;
     }
 
     const perEmailCheck = inspectActionLimit(`invite-staff-email:${tenantId}:${normalizedEmail}`, 1, TWO_MINUTES_MS);
@@ -138,4 +141,8 @@ export async function POST(req: NextRequest) {
       { status: 500 },
     );
   }
+}
+
+export async function POST(req: NextRequest) {
+  return withIdempotencyHold((hold) => handlePost(req, hold));
 }

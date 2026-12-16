@@ -10,11 +10,13 @@ import {
   rateLimitResponse,
   readIdempotencyKey,
   releaseIdempotencyKey,
+  withIdempotencyHold,
+  type IdempotencyHold,
 } from '@/lib/actionGuard';
 
 const TEN_MINUTES_MS = 10 * 60_000;
 
-export async function POST(req: Request) {
+async function handlePost(req: Request, hold: IdempotencyHold) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: 'Unauthenticated' }, { status: 401 });
@@ -49,6 +51,7 @@ export async function POST(req: Request) {
     if (claim.state === 'replay') {
       return NextResponse.json(claim.responseBody, { status: claim.responseStatus });
     }
+    hold.key = scopedIdemKey;
   }
 
   const limit = consumeActionLimit(`hq-invite:${user.id}`, 10, TEN_MINUTES_MS);
@@ -251,4 +254,8 @@ export async function POST(req: Request) {
   const payload = { success: true, email, tenantName: tenant.name };
   if (scopedIdemKey) completeIdempotencyKey(scopedIdemKey, 200, payload, TEN_MINUTES_MS);
   return NextResponse.json(payload);
+}
+
+export async function POST(req: Request) {
+  return withIdempotencyHold((hold) => handlePost(req, hold));
 }

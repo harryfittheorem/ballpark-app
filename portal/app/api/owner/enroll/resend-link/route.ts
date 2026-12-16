@@ -17,6 +17,8 @@ import {
   rateLimitResponse,
   readIdempotencyKey,
   releaseIdempotencyKey,
+  withIdempotencyHold,
+  type IdempotencyHold,
 } from '@/lib/actionGuard';
 
 export const runtime = 'nodejs';
@@ -26,7 +28,7 @@ function err(status: number, message: string) {
   return NextResponse.json({ error: message }, { status });
 }
 
-export async function POST(req: NextRequest) {
+async function handlePost(req: NextRequest, hold: IdempotencyHold) {
   const supabase = await createClient();
   const { data: { session } } = await supabase.auth.getSession();
   if (!session) return err(401, 'Unauthorized');
@@ -60,6 +62,7 @@ export async function POST(req: NextRequest) {
     if (claim.state === 'replay') {
       return NextResponse.json(claim.responseBody, { status: claim.responseStatus });
     }
+    hold.key = idemKey;
   }
 
   const tenantLimit = consumeActionLimit(`enroll-resend-link:${tenantId}`, 15, 10 * 60_000);
@@ -211,4 +214,8 @@ export async function POST(req: NextRequest) {
   };
   if (idemKey) completeIdempotencyKey(idemKey, 200, responseBody);
   return NextResponse.json(responseBody);
+}
+
+export async function POST(req: NextRequest) {
+  return withIdempotencyHold((hold) => handlePost(req, hold));
 }

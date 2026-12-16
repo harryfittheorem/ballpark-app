@@ -28,6 +28,8 @@ import {
   rateLimitResponse,
   readIdempotencyKey,
   releaseIdempotencyKey,
+  withIdempotencyHold,
+  type IdempotencyHold,
 } from '@/lib/actionGuard';
 
 export const runtime = 'nodejs';
@@ -40,7 +42,7 @@ function clientErr(status: number, message: string) {
   return NextResponse.json({ error: message }, { status });
 }
 
-export async function POST(req: Request) {
+async function handlePost(req: Request, hold: IdempotencyHold) {
   const supabase = await createClient();
   const { data: { session } } = await supabase.auth.getSession();
   if (!session) return clientErr(401, 'Unauthorized');
@@ -76,6 +78,7 @@ export async function POST(req: Request) {
     if (claim.state === 'replay') {
       return NextResponse.json(claim.responseBody, { status: claim.responseStatus });
     }
+    hold.key = scopedIdemKey;
   }
 
   const dedupeKey = `member-message-dedupe:${userScope}:${parentEmail.trim().toLowerCase()}:${subject.trim().toLowerCase()}`;
@@ -135,4 +138,8 @@ export async function POST(req: Request) {
   const payload = { ok: true };
   if (scopedIdemKey) completeIdempotencyKey(scopedIdemKey, 200, payload, TEN_MINUTES_MS);
   return NextResponse.json(payload);
+}
+
+export async function POST(req: Request) {
+  return withIdempotencyHold((hold) => handlePost(req, hold));
 }

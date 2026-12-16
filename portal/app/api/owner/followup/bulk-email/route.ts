@@ -10,6 +10,8 @@ import {
   rateLimitResponse,
   readIdempotencyKey,
   releaseIdempotencyKey,
+  withIdempotencyHold,
+  type IdempotencyHold,
 } from '@/lib/actionGuard';
 import {
   appendFollowUpSentLogs,
@@ -71,7 +73,7 @@ export async function GET(req: Request) {
   );
 }
 
-export async function POST(req: Request) {
+async function handlePost(req: Request, hold: IdempotencyHold) {
   const supabase = await createClient();
   const { data: { session } } = await supabase.auth.getSession();
   if (!session) return NextResponse.json({ error: 'Unauthenticated' }, { status: 401 });
@@ -113,6 +115,7 @@ export async function POST(req: Request) {
     if (claim.state === 'replay') {
       return NextResponse.json(claim.responseBody, { status: claim.responseStatus });
     }
+    hold.key = scopedIdemKey;
   }
 
   // Sliding-window batch rate limit per tenant & category.
@@ -278,4 +281,8 @@ export async function POST(req: Request) {
   }
 
   return NextResponse.json(responsePayload, { headers: { 'Cache-Control': 'no-store' } });
+}
+
+export async function POST(req: Request) {
+  return withIdempotencyHold((hold) => handlePost(req, hold));
 }

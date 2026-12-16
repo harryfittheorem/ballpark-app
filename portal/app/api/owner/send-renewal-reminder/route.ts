@@ -11,12 +11,14 @@ import {
   rateLimitResponse,
   readIdempotencyKey,
   releaseIdempotencyKey,
+  withIdempotencyHold,
+  type IdempotencyHold,
 } from '@/lib/actionGuard';
 
 const TEN_MINUTES_MS = 10 * 60_000;
 const TENANT_MAX_REMINDERS = 20;
 
-export async function POST(req: Request) {
+async function handlePost(req: Request, hold: IdempotencyHold) {
   const supabase = await createClient();
   const { data: { session } } = await supabase.auth.getSession();
 
@@ -62,6 +64,7 @@ export async function POST(req: Request) {
     if (claim.state === 'replay') {
       return NextResponse.json(claim.responseBody, { status: claim.responseStatus });
     }
+    hold.key = scopedIdemKey;
   }
 
   const tenantLimit = consumeActionLimit(
@@ -139,4 +142,8 @@ export async function POST(req: Request) {
   const payload = { success: true };
   if (scopedIdemKey) completeIdempotencyKey(scopedIdemKey, 200, payload, TEN_MINUTES_MS);
   return NextResponse.json(payload);
+}
+
+export async function POST(req: Request) {
+  return withIdempotencyHold((hold) => handlePost(req, hold));
 }
