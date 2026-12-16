@@ -112,7 +112,7 @@ Server actions are reached through a fixed allow-list (`portal/lib/agent/actionB
 | Coach permission preset | `updateCoachPreset` | `coach_set_preset` | admin |
 | Coach locations | `assignCoachToLocation`, `removeCoachFromLocation` | `coach_location` | admin |
 | HitTrax facility id, cage rental | `saveFacilityId`, `toggleCageRental` | `facility_setting` | admin |
-| Waivers: publish version, send reminder | `publishNewWaiverVersion`, `sendWaiverReminder` | `waiver_publish_version`, `waiver_reminder` | admin / messaging |
+| Waivers: publish version, send reminder | `publishNewWaiverVersion`, `sendWaiverReminder` | `waiver_publish_version`, `waiver_reminder` | admin / messaging. Offered to the admin role only: both actions refuse owners ("Forbidden"), matching the admin-only Waivers page |
 | Waiver PDF | `GET /api/admin/waivers/[familyId]/pdf` | none | Browser-only: binary file download. Signature status is in `get_member_detail` |
 | Checklists: today, rules, complete item, regenerate | `/api/owner/checklist`, `/items`, `/regenerate`, `/rules` | `checklist`, `checklist_item_set`, `checklist_regenerate`, `checklist_rule_save` | read / admin |
 | Announcements | `getAnnouncementOptions`, `fetchAnnouncements`, `saveAnnouncement`, `toggleAnnouncementPublished`, `deleteAnnouncement` | `announcements_list`, `announcement_save`, `announcement_publish`, `announcement_delete` | read / messaging |

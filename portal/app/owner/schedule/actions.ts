@@ -210,7 +210,11 @@ export async function assignCageAction(
     if (error) throw error;
     return {};
   } catch (error) {
-    return { error: error instanceof Error ? error.message : 'Cage assignment failed.' };
+    // Supabase RPC errors are plain objects, not Error instances; keep their reason.
+    const code = (error as { message?: unknown } | null)?.message;
+    if (error instanceof Error) return { error: error.message };
+    if (code === 'resource_policy_required') return { error: 'That cage is not an active cage for this kind of session at this location. Use the exact cage name from the location\'s cage list.' };
+    return { error: typeof code === 'string' ? code : 'Cage assignment failed.' };
   }
 }
 

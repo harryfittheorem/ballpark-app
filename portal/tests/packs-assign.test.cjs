@@ -29,13 +29,14 @@ const SESSION_TYPE = 'st-1';
 
 const COLUMNS = {
   session_types: ['id', 'tenant_id', 'name'],
-  families: ['id', 'tenant_id', 'parent_first_name', 'parent_last_name', 'parent_email', 'parent_phone', 'created_at'],
+  families: ['id', 'tenant_id', 'parent_first_name', 'parent_last_name', 'parent_email', 'parent_phone', 'primary_location_id', 'created_at'],
+  locations: ['id', 'tenant_id', 'name'],
   kids: ['id', 'family_id', 'first_name', 'last_name', 'created_at'],
   memberships: ['id', 'tenant_id', 'family_id', 'kid_id', 'plan_name', 'plan_type', 'status', 'amount_cents', 'sessions_total', 'sessions_remaining', 'expires_at', 'started_at', 'created_at'],
 };
 
 function fakeDb() {
-  const tables = { session_types: [{ id: SESSION_TYPE, tenant_id: TENANT, name: 'Hitting' }], families: [], kids: [], memberships: [] };
+  const tables = { session_types: [{ id: SESSION_TYPE, tenant_id: TENANT, name: 'Hitting' }], locations: [{ id: 'loc-a', tenant_id: TENANT, name: 'Alpha' }, { id: 'loc-b', tenant_id: OTHER_TENANT, name: 'Aardvark' }], families: [], kids: [], memberships: [] };
   const failInsert = {};
   let seq = 0;
   function from(table) {
@@ -93,6 +94,8 @@ test('new customer: family, athlete and pack are created together; kids get no t
   assert.equal(db.tables.families.length, 1);
   assert.equal(db.tables.families[0].tenant_id, TENANT);
   assert.equal(db.tables.families[0].parent_email, 'parent@example.com');
+  // A new family gets a home location in its own tenant, so the athlete can be booked.
+  assert.equal(db.tables.families[0].primary_location_id, 'loc-a');
   assert.equal(db.tables.kids.length, 1);
   assert.equal('tenant_id' in db.tables.kids[0], false);
   assert.deepEqual([db.tables.kids[0].first_name, db.tables.kids[0].last_name], ['Sam', 'Rivera']);

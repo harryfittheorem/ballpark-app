@@ -290,6 +290,11 @@ test('the prompt never forbids payments, uses Central time and demands location 
   assert.match(prompt, /isn\\?'t tracked/);
   assert.match(prompt, /all locations/);
   assert.match(prompt, /ONLY when its status is "succeeded"/);
+  // Acceptance run: "how many leads did that marketing bring in" was answered with CRM inquiries from another site.
+  assert.match(prompt, /Meta ad leads in report_meta_ads/);
+  // Acceptance run: a repeated "sign up X for a pack" created a second pack because the model added notes.
+  assert.match(prompt, /Retries never duplicate/);
+  assert.match(prompt, /that name is the athlete name/);
 });
 
 test('"today" in the shared tool kit is the Central-time calendar day, not UTC', () => {

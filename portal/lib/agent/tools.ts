@@ -430,8 +430,18 @@ export const AGENT_TOOLS: AgentTool[] = [
       const location = locationParam(args);
       if (location) q.set('location_id', location);
       for (const key of ['date_from', 'date_to', 'source']) { const v = optStr(args, key, 40); if (v) q.set(key, v); }
-      const body = await read(d, `/api/crm/suite?${q.toString()}`) as { suite?: { reports?: unknown; timezone?: string; generated_at?: string } };
-      return { generated_at: body.suite?.generated_at, timezone: body.suite?.timezone, reports: body.suite?.reports, source: 'CRM reports' };
+      // The suite report does not name its location; read it so figures are never attributed to the wrong site.
+      const [body, crm] = await Promise.all([
+        read(d, `/api/crm/suite?${q.toString()}`) as Promise<{ suite?: { reports?: unknown; timezone?: string; generated_at?: string } }>,
+        read(d, `/api/crm${location ? `?location_id=${location}` : ''}`).catch(() => null) as Promise<{ location_id?: string; state?: { location?: { id?: string; name?: string } } } | null>,
+      ]);
+      const site = crm?.state?.location;
+      return {
+        location: { id: site?.id ?? crm?.location_id ?? location ?? null, name: site?.name ?? null },
+        window: { from: optStr(args, 'date_from', 40) ?? null, to: optStr(args, 'date_to', 40) ?? null },
+        generated_at: body.suite?.generated_at, timezone: body.suite?.timezone, reports: body.suite?.reports,
+        source: 'CRM reports (CRM inquiries, not Meta ad leads)',
+      };
     },
   },
 ];

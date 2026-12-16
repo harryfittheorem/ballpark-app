@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createServerClient } from '@supabase/ssr';
-import { cookies } from 'next/headers';
+import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { requireOwnerContext } from '@/lib/ownerAccess';
 
 type TrackingBody = {
@@ -21,12 +20,18 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Missing required fields' }, { status: 400 });
     }
 
-    const cookieStore = await cookies();
-    const supabase = createServerClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.SUPABASE_SERVICE_ROLE_KEY!,
-      { cookies: { getAll: () => cookieStore.getAll(), setAll: () => {} } },
-    );
+    // Service client without the session cookie: with the cookie attached the
+    // request ran as the signed-in user, who has no grant on the tracking tables
+    // ("permission denied for table kid_review_tracking"). Tenant scope is
+    // enforced here instead.
+    const supabase = createServiceClient();
+    const { data: kid } = await supabase
+      .from('kids')
+      .select('id, families!inner(tenant_id)')
+      .eq('id', kidId)
+      .eq('families.tenant_id', tenantId)
+      .maybeSingle();
+    if (!kid) return NextResponse.json({ error: 'Athlete not found' }, { status: 404 });
 
     if (type === 'review') {
       const update: Record<string, unknown> = {

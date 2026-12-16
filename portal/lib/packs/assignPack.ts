@@ -134,6 +134,15 @@ export async function assignPack(
 
   try {
     if (!familyId) {
+      // Same default as account signup (handle_new_user): the tenant's first
+      // location by name. Without a home location the athlete cannot be booked.
+      const { data: home } = await supabase
+        .from('locations')
+        .select('id')
+        .eq('tenant_id', tenantId)
+        .order('name', { ascending: true })
+        .limit(1)
+        .maybeSingle();
       const { data: newFamily, error: familyErr } = await supabase
         .from('families')
         .insert({
@@ -142,6 +151,7 @@ export async function assignPack(
           parent_last_name: '',
           parent_email: email,
           parent_phone: input.phone?.trim() || null,
+          primary_location_id: (home as { id: string } | null)?.id ?? null,
         })
         .select('id')
         .single();
