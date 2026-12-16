@@ -128,6 +128,7 @@ export interface MetaLeadAdsSetupInfo {
   app_id_configured: boolean;
   app_secret_configured: boolean;
   verify_token_configured: boolean;
+  system_user_token_configured: boolean;
   vault_ready: boolean;
   checklist: MetaAppReviewChecklistItem[];
 }

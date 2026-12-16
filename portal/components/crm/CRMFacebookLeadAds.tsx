@@ -435,9 +435,26 @@ export default function CRMFacebookLeadAds({
 
             {canManage && !isConnectedPage && (
               <>
+                {snapshot?.setup.system_user_token_configured && (
+                  <button
+                    type="button"
+                    className="lcs-cta"
+                    disabled={busy !== null}
+                    onClick={() =>
+                      void runAction(
+                        "connect_system_user",
+                        { action: "connect_system_user" },
+                        "Connected using your shared Meta Business integration. Choose your facility's Facebook Page below."
+                      )
+                    }
+                  >
+                    <Link2 size={14} />
+                    {busy === "connect_system_user" ? "Loading Pages..." : "Use Meta Business Integration"}
+                  </button>
+                )}
                 <button
                   type="button"
-                  className="lcs-cta"
+                  className={snapshot?.setup.system_user_token_configured ? "lcs-btn" : "lcs-cta"}
                   disabled={busy !== null}
                   onClick={() =>
                     void runAction("connect_oauth", { action: "connect_oauth", return_view: returnView })

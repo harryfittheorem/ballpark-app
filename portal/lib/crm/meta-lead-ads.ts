@@ -59,6 +59,7 @@ export function buildMetaSetupInfo(request: Request, preview: boolean, isVaultRe
   const appIdConfigured = Boolean((process.env.CRM_META_APP_ID || process.env.META_APP_ID || "").trim());
   const appSecretConfigured = Boolean((process.env.CRM_META_APP_SECRET || process.env.META_APP_SECRET || "").trim());
   const verifyTokenConfigured = Boolean((process.env.CRM_META_VERIFY_TOKEN || "").trim());
+  const systemUserTokenConfigured = Boolean((process.env.META_SYSTEM_USER_TOKEN || "").trim());
 
   const checklist: MetaAppReviewChecklistItem[] = [
     {
@@ -104,6 +105,7 @@ export function buildMetaSetupInfo(request: Request, preview: boolean, isVaultRe
     app_id_configured: appIdConfigured,
     app_secret_configured: appSecretConfigured,
     verify_token_configured: verifyTokenConfigured,
+    system_user_token_configured: systemUserTokenConfigured,
     vault_ready: isVaultReady,
     checklist,
   };
@@ -571,18 +573,27 @@ export function metaLeadAdsHandlers(
           );
         }
 
-        if (action === "connect_token") {
+        if (action === "connect_token" || action === "connect_system_user") {
           if (!(await vaultReady(ctx.preview))) {
             throw new Error("Encrypted credential vault is not provisioned (CRM_CONNECTION_KEY required).");
           }
-          const rawToken = String(body.access_token || "").trim();
+          const usingSystemUser = action === "connect_system_user";
+          const rawToken = usingSystemUser
+            ? String(process.env.META_SYSTEM_USER_TOKEN || "").trim()
+            : String(body.access_token || "").trim();
           if (!rawToken || rawToken.length < 20) {
-            throw new Error("Paste a valid Meta System User Access Token or Page Access Token.");
+            throw new Error(
+              usingSystemUser
+                ? "META_SYSTEM_USER_TOKEN is not configured in workspace secrets."
+                : "Paste a valid Meta System User Access Token or Page Access Token."
+            );
           }
           const { user, pages } = await graph.resolvePagesFromAccessToken(rawToken);
           if (pages.length === 0) {
             throw new Error(
-              "Token is valid, but no Facebook Pages were returned. Assign your Facebook Page to this System User (or paste a Page Access Token) with pages_show_list, pages_read_engagement, leads_retrieval, and pages_manage_metadata."
+              usingSystemUser
+                ? "Your connected META_SYSTEM_USER_TOKEN works for Marketing (ads_read), but returned 0 Facebook Pages. Regenerate the ClubhouseReporting token with ads_read, pages_show_list, pages_read_engagement, leads_retrieval, and pages_manage_metadata, then update META_SYSTEM_USER_TOKEN in Replit Secrets."
+                : "Token is valid, but no Facebook Pages were returned. Assign your Facebook Page to this System User (or paste a Page Access Token) with pages_show_list, pages_read_engagement, leads_retrieval, and pages_manage_metadata."
             );
           }
           const sealedUser = await sealCredential(
@@ -599,7 +610,9 @@ export function metaLeadAdsHandlers(
             {
               state: "authorized",
               fb_user_id: user.id || "token_user",
-              fb_user_name: user.name || "Meta Access Token",
+              fb_user_name: usingSystemUser
+                ? `${user.name || "Meta Business System User"} (Shared Integration)`
+                : user.name || "Meta Access Token",
               available_pages: pages.map((p) => ({
                 id: p.id,
                 name: p.name,
