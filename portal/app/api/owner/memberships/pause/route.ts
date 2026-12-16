@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { requireOwnerContext } from '@/lib/ownerAccess';
 import { calculatePauseSchedule, parseIsoDate } from '@/lib/owner/membershipLifecycle';
+import { checkPauseRequest, pauseToday, pauseUpdate, PauseRuleError } from '@/lib/owner/membershipPause';
 
 type PauseBody = {
   membershipId?: string;
@@ -46,31 +47,42 @@ export async function POST(req: NextRequest) {
 
     const { data: mem, error: memErr } = await supabase
       .from('memberships')
-      .select('id, tenant_id')
+      .select('id, tenant_id, status, pause_start, pause_end')
       .eq('id', membershipId)
       .eq('tenant_id', tenantId)
       .single();
 
     if (memErr || !mem) return NextResponse.json({ error: 'Membership not found' }, { status: 404 });
 
-    const { error } = await supabase
+    // A future start date schedules the pause: access continues until then and
+    // the daily job switches the membership to paused on the start date.
+    const today = pauseToday();
+    let kind: 'immediate' | 'scheduled';
+    try {
+      kind = checkPauseRequest(mem, pauseStartDate, resolvedResumeDate, today);
+    } catch (err) {
+      if (err instanceof PauseRuleError) return NextResponse.json({ error: err.message }, { status: err.status });
+      throw err;
+    }
+
+    const { data: updated, error } = await supabase
       .from('memberships')
-      .update({
-        status: 'paused',
-        pause_start: pauseStartDate,
-        pause_end: resolvedResumeDate,
-        paused_at: new Date().toISOString(),
-      })
+      .update(pauseUpdate(kind, pauseStartDate, resolvedResumeDate))
       .eq('id', membershipId)
-      .eq('tenant_id', tenantId);
+      .eq('tenant_id', tenantId)
+      .eq('status', 'active')
+      .select('id');
 
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    if (!updated?.length) return NextResponse.json({ error: 'The membership changed while pausing; reload and try again.' }, { status: 409 });
 
     const durationLabel = resolvedMonths
       ? `${resolvedMonths} ${resolvedMonths === 1 ? 'month' : 'months'}${durationDays != null ? ` (${durationDays} days)` : ''}`
       : null;
     const noteParts = [
-      durationLabel ? `Paused for ${durationLabel}` : 'Membership paused',
+      kind === 'scheduled'
+        ? (durationLabel ? `Pause scheduled for ${durationLabel}` : 'Pause scheduled')
+        : (durationLabel ? `Paused for ${durationLabel}` : 'Membership paused'),
       resolvedResumeDate ? `from ${pauseStartDate} to ${resolvedResumeDate}` : `starting ${pauseStartDate}`,
       reason ? `(reason: ${reason})` : '',
     ].filter(Boolean);
@@ -86,6 +98,8 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({
       ok: true,
+      scheduled: kind === 'scheduled',
+      status: kind === 'scheduled' ? 'active' : 'paused',
       pause_start: pauseStartDate,
       pause_end: resolvedResumeDate,
       pause_months: resolvedMonths,

@@ -408,7 +408,7 @@ function formatDateShort(isoDate: string | null): string {
   return `${months[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`;
 }
 
-function PauseSection({ member }: { member: MemberDetail }) {
+function PauseSection({ member, scheduled = false }: { member: MemberDetail; scheduled?: boolean }) {
   const [resuming, setResuming] = useState(false);
   const [resumeDone, setResumeDone] = useState(false);
   const [resumeErr, setResumeErr] = useState<string | null>(null);
@@ -416,7 +416,9 @@ function PauseSection({ member }: { member: MemberDetail }) {
   const { pauseStart, pauseEnd } = member;
 
   const handleResumeEarly = useCallback(async () => {
-    if (!confirm('Resume this membership immediately? Billing will restart on the next billing date.')) return;
+    if (!confirm(scheduled
+      ? 'Cancel the scheduled pause? The membership stays active and billing continues as normal.'
+      : 'Resume this membership immediately? Billing will restart on the next billing date.')) return;
 
     setResuming(true);
     setResumeErr(null);
@@ -437,7 +439,7 @@ function PauseSection({ member }: { member: MemberDetail }) {
     } finally {
       setResuming(false);
     }
-  }, [member.id]);
+  }, [member.id, scheduled]);
 
   if (resumeDone) {
     return (
@@ -464,12 +466,12 @@ function PauseSection({ member }: { member: MemberDetail }) {
       <OCard style={{ padding: 14, borderLeft: `4px solid ${brand.warning}` }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
           <PauseCircle size={16} color={brand.warning} />
-          <Chip color="warning">Paused</Chip>
+          <Chip color="warning">{scheduled ? 'Pause scheduled' : 'Paused'}</Chip>
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 12 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontSize: 12, color: brand.textMuted }}>Paused on</span>
+            <span style={{ fontSize: 12, color: brand.textMuted }}>{scheduled ? 'Pause starts' : 'Paused on'}</span>
             <span style={{ fontSize: 12, fontWeight: 700, color: brand.text }}>
               {formatDateShort(pauseStart)}
             </span>
@@ -477,7 +479,7 @@ function PauseSection({ member }: { member: MemberDetail }) {
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span style={{ fontSize: 12, color: brand.textMuted }}>Auto-resumes</span>
             <span style={{ fontSize: 12, fontWeight: 700, color: brand.text }}>
-              {formatDateShort(pauseEnd)}
+              {pauseEnd ? formatDateShort(pauseEnd) : 'Not set'}
             </span>
           </div>
           {member.sessionsRemaining != null && (
@@ -489,7 +491,9 @@ function PauseSection({ member }: { member: MemberDetail }) {
             </div>
           )}
           <div style={{ fontSize: 12, color: brand.textMuted, marginTop: 4, fontStyle: 'italic' }}>
-            No billing charges until the resume date.
+            {scheduled
+              ? 'The membership stays active, with normal access and billing, until the pause starts.'
+              : 'No billing charges until the resume date.'}
           </div>
         </div>
 
@@ -515,7 +519,7 @@ function PauseSection({ member }: { member: MemberDetail }) {
           }}
         >
           <PlayCircle size={14} />
-          {resuming ? 'Resuming…' : 'Resume Early'}
+          {scheduled ? (resuming ? 'Cancelling…' : 'Cancel Scheduled Pause') : (resuming ? 'Resuming…' : 'Resume Early')}
         </button>
       </OCard>
     </div>
@@ -1811,6 +1815,7 @@ function PauseMembershipButton({ membershipId, onPaused }: { membershipId: strin
 
   const parsedMonths = /^\d+$/.test(pauseMonthsInput.trim()) ? Number(pauseMonthsInput.trim()) : NaN;
   const pauseCalc = calculatePauseSchedule(startDate, parsedMonths);
+  const isScheduled = !!pauseCalc && pauseCalc.pauseStartDate > toLocalIsoDate();
 
   async function submit() {
     if (!pauseCalc) return;
@@ -1885,6 +1890,11 @@ function PauseMembershipButton({ membershipId, onPaused }: { membershipId: strin
                     <span style={{ color: brand.textMuted }}>Resumption date</span>
                     <strong style={{ color: brand.goldDeep }}>{formatIsoDateLong(pauseCalc.expectedResumeDate)}</strong>
                   </div>
+                  {isScheduled && (
+                    <div style={{ fontSize: 12, color: brand.textMuted }}>
+                      Scheduled: the membership stays active until {formatIsoDateLong(pauseCalc.pauseStartDate)}, then pauses automatically.
+                    </div>
+                  )}
                 </div>
               ) : (
                 <div style={{ fontSize: 12, color: brand.danger }}>
@@ -1908,7 +1918,7 @@ function PauseMembershipButton({ membershipId, onPaused }: { membershipId: strin
             <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
               <OButton variant="ghost" size="sm" onClick={() => setOpen(false)}>Cancel</OButton>
               <OButton variant="secondary" size="sm" disabled={saving || !pauseCalc} onClick={() => void submit()}>
-                {saving ? 'Saving…' : 'Pause Membership'}
+                {saving ? 'Saving…' : isScheduled ? 'Schedule Pause' : 'Pause Membership'}
               </OButton>
             </div>
           </div>
@@ -2848,8 +2858,13 @@ export function MemberDetailContent({ member: initialMember, waiverStatus, waive
             <PauseSection member={m as MemberDetail} />
           )}
 
+          {/* Scheduled (future-dated) pause: still active until the start date */}
+          {!demo && (m.status === 'active' || m.status === 'at-risk') && (m as MemberDetail).pauseStart && (
+            <PauseSection member={m as MemberDetail} scheduled />
+          )}
+
           {/* Initiate pause — active + at-risk members (W28) */}
-          {!demo && (m.status === 'active' || m.status === 'at-risk') && (m as MemberDetail).subscriptionStatus !== 'paused' && (
+          {!demo && (m.status === 'active' || m.status === 'at-risk') && (m as MemberDetail).subscriptionStatus !== 'paused' && !(m as MemberDetail).pauseStart && (
             <div>
               <PauseMembershipButton membershipId={(m as MemberDetail).id} onPaused={() => window.location.reload()} />
             </div>
