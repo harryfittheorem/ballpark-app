@@ -21,6 +21,7 @@ import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { readAppRole, readTenantId } from '@/lib/auth';
 import { agreement, billingSafetyEnabled } from '@/lib/stripe/billingSafety';
+import { AGENT_CEILING_HEADER, ceilingDenial } from '@/lib/agent/ceiling';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -105,6 +106,10 @@ export async function POST(
   if (!Number.isSafeInteger(amountCents) || amountCents <= 0 || amountCents > MAX_AMOUNT_CENTS) {
     return clientErr(422, 'amount_cents must be a positive integer up to 10000000');
   }
+
+  // An agent connection's owner-chosen payment limit also bounds the recurring amount it may set.
+  const ceilingRefusal = ceilingDenial(req.headers.get(AGENT_CEILING_HEADER), amountCents);
+  if (ceilingRefusal) return clientErr(403, ceilingRefusal.replace('The amount due', 'The new price').replace('Nothing was charged.', 'The price was not changed.'));
 
   const cleanNote = typeof body.note === 'string' ? body.note.trim().slice(0, 300) : '';
 

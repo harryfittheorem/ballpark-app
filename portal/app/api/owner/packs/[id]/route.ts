@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { requireOwnerContext } from '@/lib/ownerAccess';
+import { AGENT_CEILING_HEADER, ceilingDenial } from '@/lib/agent/ceiling';
 import {
   claimIdempotencyKey,
   completeIdempotencyKey,
@@ -188,6 +189,12 @@ export async function POST(
         { error: 'No settled Stripe payment found for this pack. Process manual refunds in Stripe Dashboard.' },
         { status: 400 },
       );
+    }
+
+    const ceilingRefusal = ceilingDenial(req.headers.get(AGENT_CEILING_HEADER), latestPaid.amount_cents);
+    if (ceilingRefusal) {
+      if (scopedIdemKey) releaseIdempotencyKey(scopedIdemKey);
+      return NextResponse.json({ error: ceilingRefusal.replace('Nothing was charged.', 'Nothing was refunded.') }, { status: 403 });
     }
 
     const { billingSafetyEnabled, provider, refund } = await import('@/lib/stripe/billingSafety');

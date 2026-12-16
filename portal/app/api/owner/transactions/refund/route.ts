@@ -10,6 +10,7 @@ import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { readAppRole, readTenantId } from '@/lib/auth';
 import { billingSafetyEnabled, provider, refund } from '@/lib/stripe/billingSafety';
+import { AGENT_CEILING_HEADER, ceilingDenial } from '@/lib/agent/ceiling';
 import {
   claimIdempotencyKey,
   completeIdempotencyKey,
@@ -87,6 +88,12 @@ export async function POST(req: NextRequest) {
   if (txRow.status !== 'paid') {
     if (idemKey) releaseIdempotencyKey(idemKey);
     return NextResponse.json({ error: 'Only paid transactions can be refunded.' }, { status: 409 });
+  }
+
+  const ceilingRefusal = ceilingDenial(req.headers.get(AGENT_CEILING_HEADER), txRow.amount_cents);
+  if (ceilingRefusal) {
+    if (idemKey) releaseIdempotencyKey(idemKey);
+    return NextResponse.json({ error: ceilingRefusal.replace('Nothing was charged.', 'Nothing was refunded.') }, { status: 403 });
   }
 
   if (!billingSafetyEnabled()) {

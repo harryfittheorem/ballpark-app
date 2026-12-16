@@ -16,3 +16,6 @@ Downstream dedupe keys must come from the durable operation id, never from value
 Owner payment limits must be checked at the billing boundary against the provider's actual amount, failing closed when unknown; the membership's base price is not the charge amount.
 
 Safe testing: use the demo owner review account in the dev project, never accounts belonging to real people; avoid real charges and live family messages.
+
+Server actions reached by agents must go through the fixed bridge allow-list; their outcomes come in several shapes, and form actions signal results by throwing a NEXT_REDIRECT whose digest carries `?error=`/`?ok=` (a bounce to /login or /logout means "role not allowed"). Never treat a caught redirect as a crash or as success without parsing it.
+**Why:** plan/waiver/settings actions report validation failures only via redirect, so naive try/catch mislabels them.

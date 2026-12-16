@@ -26,8 +26,12 @@ Staff can connect an external AI agent (Grok, a Slack bot, Claude, ChatGPT or an
    - Some handlers answer HTTP 200 without the requested outcome happening, so their results are interpreted before being recorded:
      - **Membership activation:** recorded as `needs_reconciliation`, never `succeeded`, unless Stripe billing is `active` or `trialing`. An example is an incomplete first payment that needs customer authentication.
      - **Payment retry:** recorded as `needs_reconciliation`, never `succeeded`, unless the invoice is `paid`.
+     - **POS sale:** succeeds only when Stripe reports the saved-card charge `succeeded`. With no saved card, the agent sends the family the hosted link (`enrollment_send_link`) and never handles card numbers.
+     - **Refunds:** a pending refund is `queued`; an unknown result is `needs_reconciliation`.
+     - **Enrollment:** always `queued` ("awaiting family card") until the family completes the hosted link. The agent confirms the result with a read tool and records it with `operation_reconcile`.
+   - Server actions (forms and dialogs without an API route) are reached through a fixed allow-list (`portal/lib/agent/actionBridge.ts`), inside the same delegated session.
    - Bookings always use the operation id as the booking request id. A retry after a lost ledger write therefore returns the original booking.
-   - **Payment limit.** An owner-chosen limit is enforced by the billing handler at the point of charge, against Stripe's actual invoice amount. A connection with a limit is refused when the amount cannot be established in advance. This applies to activating a recurring membership, which therefore needs a connection without a limit.
+   - **Payment limit.** An owner-chosen limit is enforced by the billing handler at the point of charge, against the actual amount (POS cart total, refund, new price, rescheduled charge or Stripe invoice). Every money-moving tool is unsafe to replay and uses the operation id as its idempotency key. A connection with a limit is refused when the amount cannot be established in advance. This applies to activating a recurring membership, which therefore needs a connection without a limit.
 6. **Stopping.** `emergency_stop` (from the agent) or **Stop** in Connected agents blocks all changes by one connection or by every connection for that person immediately; reads keep working. Only the person can resume. **Disconnect** revokes the connection and all of its tokens.
 
 ## Setup (staging)

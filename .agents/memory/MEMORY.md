@@ -44,7 +44,7 @@
 - [Web redesign direction](web-redesign-direction.md) — client chose Gold Glass + Ask or jump; web UI/navigation only, no functional changes.
 - [Portal speed rules](portal-speed-rules.md) — one verified auth per request, speculative reads must match, loading screens everywhere, measure on prod build.
 - [Assistant MCP policy](assistant-mcp-policy.md) — in-portal assistant proposes + confirms; delegated external agents execute with owner authority, no extra approvals.
-- [Agent delegation (MCP)](agent-delegation.md) — agents reuse handlers with owner authority; map domain outcomes, durable dedupe keys, limits at billing boundary.
+- [Agent delegation (MCP)](agent-delegation.md) — agents reuse handlers/server actions with owner authority; map domain outcomes, durable dedupe keys, limits at billing boundary.
 - [Meta reporting priorities](meta-reporting-priorities.md) — minimize Facebook calls; page visits reuse saved reports and disclose the last successful sync.
 - [Supervised CRM calling](crm-supervised-calling.md) — review designs first; optional voice agent reuses MCP, with real audio and provider activation separately approved.
 - [CRM recipient corrections](crm-recipient-corrections.md) — corrected endpoints need fresh authority; never transfer protected identity or silently redirect pending sends.

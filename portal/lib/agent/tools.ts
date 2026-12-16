@@ -9,14 +9,13 @@ import {
   getBillingData, getCancelledMemberships, getCoachHours, getExpiringPacks, getLowBalancePacks, getLTVData,
   getPauseAnalytics, getRevenueTransactions,
 } from '@/lib/supabase/ownerQueries';
-import { dispatch, routeFor, type DispatchResult } from './dispatch';
-import type { ActiveGrant } from './grants';
+import { routeFor } from './dispatch';
 import { listGrantsForUser, revokeGrant, setStopped } from './grants';
 import {
-  activationOutcome, cancelOperation, getOperation, listOperations, paymentRetryOutcome, resolveUncertain, runOperation,
-  type DomainOutcome, type OperationRecord,
+  activationOutcome, cancelOperation, getOperation, listOperations, paymentRetryOutcome, resolveUncertain,
+  type OperationRecord,
 } from './operations';
-import { CAPABILITY_GROUPS, policyDenial, type CapabilityGroup } from './scopes';
+import { CAPABILITY_GROUPS } from './scopes';
 
 /**
  * Tools for an OAuth-delegated agent. Every write runs through the durable
@@ -25,103 +24,13 @@ import { CAPABILITY_GROUPS, policyDenial, type CapabilityGroup } from './scopes'
  * delegation is the authority, and the handler's own rules are the checks.
  */
 
-export interface DelegatedContext {
-  ctx: AssistantContext;
-  grant: ActiveGrant;
-  origin: string;
-}
+import {
+  WRITE_PROPS, UUID, owners, ownerOrAdmin, locationStaff, reqStr, optStr, reqId, isoDay, today, daysAgo, deny, write, read,
+  type DelegatedContext, type AgentTool,
+} from './toolKit';
+import { EXTENDED_TOOLS } from './extendedTools';
 
-export interface AgentTool {
-  name: string;
-  title: string;
-  description: string;
-  inputSchema: JsonSchema;
-  kind: 'read' | 'write' | 'control';
-  /** Null = decided per call (wrapped portal actions). */
-  group: CapabilityGroup | null;
-  allowed?: (ctx: AssistantContext) => boolean;
-  run: (d: DelegatedContext, args: Record<string, unknown>) => Promise<unknown>;
-}
-
-const WRITE_PROPS = {
-  idempotencyKey: { type: 'string', description: 'Optional stable key (8-128 chars of A-Z a-z 0-9 . _ : -). Repeating a call with the same key never repeats its effect. Without it, identical calls within 10 minutes are treated as one.' },
-  approvalContext: {
-    type: 'object',
-    description: 'Optional: what happened in YOUR approval conversation (e.g. a Slack thread). Recorded for audit as agent-reported. It is never verified by Clubhouse and never adds authority.',
-    properties: { approver: { type: 'string' }, channel: { type: 'string' }, reference: { type: 'string' }, decided_at: { type: 'string' }, statement: { type: 'string' } },
-  },
-};
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const owners = (ctx: AssistantContext) => ctx.role === 'owner';
-const ownerOrAdmin = (ctx: AssistantContext) => ctx.role === 'owner' || ctx.role === 'admin';
-const locationStaff = (ctx: AssistantContext) => ctx.role !== 'hq';
-
-function reqStr(args: Record<string, unknown>, key: string, max = 500): string {
-  const value = args[key];
-  if (typeof value !== 'string' || !value.trim()) throw new ToolInputError(`${key} is required.`);
-  return value.trim().slice(0, max);
-}
-function optStr(args: Record<string, unknown>, key: string, max = 500): string | undefined {
-  const value = args[key];
-  return typeof value === 'string' && value.trim() ? value.trim().slice(0, max) : undefined;
-}
-function reqId(args: Record<string, unknown>, key: string): string {
-  const value = reqStr(args, key, 40);
-  if (!UUID.test(value)) throw new ToolInputError(`${key} must be an id returned by a Clubhouse tool.`);
-  return value;
-}
-function isoDay(value: unknown, fallback: string): string {
-  if (value === undefined || value === null || value === '') return fallback;
-  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) throw new ToolInputError('Dates must be YYYY-MM-DD.');
-  return value;
-}
-const today = () => new Date().toISOString().slice(0, 10);
-const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
-
-function deny(d: DelegatedContext, group: CapabilityGroup, amountCents?: number | null) {
-  const reason = policyDenial({ capability_groups: d.grant.capabilityGroups, limits: d.grant.limits }, group, amountCents);
-  if (reason) throw new ToolInputError(reason);
-}
-
-interface WriteSpec {
-  command: string;
-  group: CapabilityGroup;
-  summary: string[];
-  method: 'POST' | 'PATCH';
-  path: string;
-  body: (operationId: string) => unknown;
-  targetKey?: string | null;
-  amountCents?: number | null;
-  /** Shape the handler response for the agent (drop contact details). */
-  shape?: (body: unknown) => unknown;
-  interpret?: (body: unknown) => DomainOutcome | null;
-}
-
-async function write(d: DelegatedContext, args: Record<string, unknown>, spec: WriteSpec) {
-  deny(d, spec.group, spec.amountCents);
-  const route = routeFor(spec.method, spec.path.split('?')[0]);
-  if (!route) throw new ToolInputError('That operation is not available to agents.');
-  const { idempotencyKey, approvalContext, ...rest } = args;
-  return runOperation({
-    grant: d.grant, role: d.ctx.role, tenantId: d.ctx.tenantId, command: spec.command, args: rest, summary: spec.summary,
-    idempotencyKey, approvalContext, targetKey: spec.targetKey ?? null, replaySafe: route.spec.replaySafe, interpret: spec.interpret,
-    execute: async (operationId): Promise<DispatchResult> => {
-      const result = await dispatch(d.origin, spec.method, spec.path, spec.body(operationId), operationId, d.grant.limits.max_amount_cents ?? null);
-      return spec.shape && result.status < 300 ? { status: result.status, body: spec.shape(result.body) } : result;
-    },
-  });
-}
-
-async function read(d: DelegatedContext, path: string): Promise<unknown> {
-  deny(d, 'read');
-  const result = await dispatch(d.origin, 'GET', path, null, 'read');
-  if (result.status >= 300) {
-    const message = (result.body as { error?: string } | null)?.error ?? `Request failed (${result.status})`;
-    throw new ToolInputError(message);
-  }
-  return result.body;
-}
+export type { DelegatedContext, AgentTool } from './toolKit';
 
 // ── CRM shaping: never hand phone numbers or message bodies to the model unless asked for a specific thread.
 type Thread = { id: string; parent: string; athlete: string; stage: string; revision: number; hold: string | null; consent: boolean; verified: boolean; owner: string | null; booking: unknown; events?: { id: string; kind: string; status: string; at: string; author: string; body?: string }[] };
@@ -277,12 +186,12 @@ export const AGENT_TOOLS: AgentTool[] = [
   },
   {
     name: 'operation_reconcile', title: 'Record what actually happened', kind: 'control', group: null,
-    description: 'For an operation in needs_reconciliation: after checking the real record with a read tool, record whether the change was applied. Recorded as agent-checked. Replay-safe commands can instead be repeated with the same idempotencyKey.',
+    description: 'For an operation in needs_reconciliation, or queued while waiting on a family (e.g. enrollment link) or Stripe (pending refund): after checking the real record with a read tool, record whether the change was applied. Recorded as agent-checked. Replay-safe commands can instead be repeated with the same idempotencyKey.',
     inputSchema: { type: 'object', properties: { operation_id: { type: 'string' }, applied: { type: 'boolean' }, evidence: { type: 'string', description: 'What you checked, e.g. "membership status is paused in get_member_detail".' } }, required: ['operation_id', 'applied', 'evidence'] },
     run: async (d, args) => {
       if (typeof args.applied !== 'boolean') throw new ToolInputError('applied must be true or false.');
       const row = await resolveUncertain(d.ctx.userId, reqId(args, 'operation_id'), args.applied, reqStr(args, 'evidence', 300));
-      if (!row) throw new ToolInputError('Only operations in needs_reconciliation can be resolved.');
+      if (!row) throw new ToolInputError('Only operations in needs_reconciliation or queued can be resolved.');
       return opView(row);
     },
   },
@@ -579,7 +488,7 @@ export function agentToolsFor(ctx: AssistantContext): AgentTool[] {
           return result.data;
         } });
   const names = new Set(base.map(t => t.name));
-  return [...base, ...AGENT_TOOLS.filter(t => !names.has(t.name) && (!t.allowed || t.allowed(ctx)))];
+  return [...base, ...[...AGENT_TOOLS, ...EXTENDED_TOOLS].filter(t => !names.has(t.name) && (!t.allowed || t.allowed(ctx)))];
 }
 
 export type AgentToolResult = { ok: true; data: unknown } | { ok: false; error: string };

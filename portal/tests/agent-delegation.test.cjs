@@ -139,3 +139,257 @@ test('booking retries reuse the durable operation id, never the proposal’s ran
   assert.equal(first.request_id, op);
   assert.equal(retry.request_id, first.request_id, 'same booking receipt key → the booking RPC returns the original booking');
 });
+
+// ── Extended tools: authorization, ceiling, outcome mapping and dedupe ──────
+// The ledger runs against an in-memory stand-in for the agent tables, and the
+// handler dispatch is replaced by a recorder, so nothing reaches Stripe, email
+// or a database. Real handlers are exercised in the dev project only.
+const serviceClient = require('../lib/supabase/serviceClient.ts');
+const dispatchModule = require('../lib/agent/dispatch.ts');
+const { agentToolsFor } = require('../lib/agent/tools.ts');
+const { EXTENDED_TOOLS } = require('../lib/agent/extendedTools.ts');
+const { ACTIONS, actionResult, redirectResult, redirectTarget } = require('../lib/agent/actionBridge.ts');
+const { posSaleOutcome, refundOutcome, enrollmentOutcome, enrollmentLinkOutcome } = require('../lib/agent/operations.ts');
+const { CAPABILITY_GROUPS } = require('../lib/agent/scopes.ts');
+
+function fakeDb() {
+  const tables = { agent_operations: [], agent_grants: [] };
+  function query(table) {
+    let rows = () => tables[table];
+    const filters = [];
+    let op = 'select', patch = null, inserted = null;
+    const apply = () => tables[table].filter(r => filters.every(f => f(r)));
+    const api = {
+      select() { return api; },
+      insert(row) {
+        op = 'insert';
+        const dup = table === 'agent_operations' && tables[table].some(r => r.actor_user_id === row.actor_user_id && r.idempotency_key === row.idempotency_key);
+        if (!dup) { inserted = { id: crypto.randomUUID(), created_at: new Date().toISOString(), ...row }; tables[table].push(inserted); }
+        else inserted = { error: { code: '23505' } };
+        return api;
+      },
+      update(values) { op = 'update'; patch = values; return api; },
+      eq(k, v) { filters.push(r => r[k] === v); return api; },
+      neq(k, v) { filters.push(r => r[k] !== v); return api; },
+      gt(k, v) { filters.push(r => r[k] != null && r[k] > v); return api; },
+      in(k, vs) { filters.push(r => vs.includes(r[k])); return api; },
+      order() { return api; }, limit() { return api; },
+      then(resolve) { resolve(run()); },
+      single() { return Promise.resolve(run(true)); },
+      maybeSingle() { return Promise.resolve(run(true)); },
+    };
+    function run(one) {
+      if (op === 'insert') return inserted.error ? { data: null, error: inserted.error } : { data: inserted, error: null };
+      const found = apply();
+      if (op === 'update') found.forEach(r => Object.assign(r, patch));
+      return { data: one ? found[0] ?? null : found, error: null };
+    }
+    void rows;
+    return api;
+  }
+  return { tables, client: { from: query } };
+}
+
+function harness({ role = 'owner', groups = null, limits = {}, revoked = false } = {}) {
+  const db = fakeDb();
+  const grant = { id: 'grant-1', clientName: 'Test agent', label: 'test', userId: 'user-1', capabilityGroups: groups, limits, stopped: false, expiresAt: null };
+  db.tables.agent_grants.push({ id: grant.id, stopped_at: null, revoked_at: revoked ? new Date().toISOString() : null });
+  const calls = [];
+  serviceClient.createServiceClient = () => db.client;
+  return {
+    db, calls,
+    respond(fn) {
+      dispatchModule.dispatch = async (origin, method, path, body, operationId, ceiling) => { calls.push({ method, path, body, operationId, ceiling }); return fn({ method, path, body, operationId, ceiling }); };
+    },
+    d: { ctx: { userId: 'user-1', email: 'owner@example.test', role, tenantId: 'tenant-1', userClient: null, coachId: null, isStaff: false }, grant, origin: 'https://club.example' },
+  };
+}
+const tool = name => EXTENDED_TOOLS.find(t => t.name === name);
+const FAMILY = '11111111-1111-4111-8111-111111111111';
+const LOCATION = '22222222-2222-4222-8222-222222222222';
+const MEMBERSHIP = '33333333-3333-4333-8333-333333333333';
+const saleArgs = { family_id: FAMILY, location_id: LOCATION, items: [{ item_type: 'catalog', product_id: 'p', quantity: 1 }] };
+
+test('every extended tool is in a capability group shown on the grant screen, with an allow-listed target', () => {
+  const names = new Set();
+  for (const t of EXTENDED_TOOLS) {
+    assert.ok(!names.has(t.name), `duplicate tool ${t.name}`); names.add(t.name);
+    assert.ok(t.group in CAPABILITY_GROUPS, `${t.name} group`);
+    assert.ok(t.description.length > 20, `${t.name} describes itself`);
+  }
+  for (const [name, spec] of Object.entries(ACTIONS)) assert.ok(spec.group in CAPABILITY_GROUPS, name);
+  assert.ok('catalog' in CAPABILITY_GROUPS);
+  // Money-moving routes are never replayed automatically.
+  for (const path of ['/api/owner/pos/create-intent', '/api/owner/transactions/refund', '/api/owner/payments/safety', '/api/stripe/subscription/cancel', `/api/owner/memberships/${MEMBERSHIP}/price`, `/api/owner/packs/${MEMBERSHIP}`, '/api/owner/enroll']) {
+    assert.equal(routeFor('POST', path).spec.replaySafe, false, path);
+  }
+  assert.equal(routeFor('PATCH', `/api/owner/scheduled-charges/${MEMBERSHIP}`).spec.replaySafe, false);
+  assert.equal(routeFor('POST', '/api/stripe/connect/refresh'), null, 'browser-only connect refresh is not reachable');
+  assert.equal(routeFor('POST', '/api/marketing/sync'), null, 'service-to-service sync is not reachable');
+});
+
+test('wrong role: tools are offered only to roles whose portal can perform them', () => {
+  const ctx = role => ({ userId: 'u', email: null, role, tenantId: role === 'hq' ? null : 't', userClient: null, coachId: role === 'coach' ? 'c' : null, isStaff: false });
+  const names = role => new Set(agentToolsFor(ctx(role)).map(t => t.name));
+  assert.ok(names('owner').has('pos_checkout_saved_card'));
+  assert.ok(names('owner').has('payment_refund_partial'));
+  assert.ok(!names('admin').has('payment_refund_partial'), 'partial refunds are owner-only in the portal');
+  assert.ok(!names('coach').has('pos_checkout_saved_card'));
+  assert.ok(!names('coach').has('transaction_refund'));
+  assert.ok(names('coach').has('coach_reply_parent'));
+  assert.ok(!names('owner').has('hq_invite'));
+  assert.ok(names('hq').has('hq_invite'));
+});
+
+test('wrong tenant: the handler’s refusal is recorded as failed, never succeeded', async () => {
+  const h = harness();
+  h.respond(() => ({ status: 403, body: { error: 'Family not found for this location.' } }));
+  const out = await tool('pos_checkout_saved_card').run(h.d, saleArgs);
+  assert.equal(out.status, 'failed'); assert.match(out.error, /not found for this location/);
+});
+
+test('revoked grant: nothing is dispatched', async () => {
+  const h = harness({ revoked: true });
+  h.respond(() => { throw new Error('must not dispatch'); });
+  const out = await tool('transaction_refund').run(h.d, { transaction_id: FAMILY, reason: 'duplicate charge' });
+  assert.equal(out.status, 'cancelled'); assert.equal(h.calls.length, 0);
+});
+
+test('narrowed grant: a tool outside the chosen groups is refused before anything runs', async () => {
+  const h = harness({ groups: ['read'] });
+  h.respond(() => { throw new Error('must not dispatch'); });
+  await assert.rejects(tool('pos_checkout_saved_card').run(h.d, saleArgs), /limited by its owner/);
+  await assert.rejects(tool('product_create').run(h.d, { fields: { name: 'Bat' } }), /limited by its owner/);
+  assert.equal(h.db.tables.agent_operations.length, 0);
+});
+
+test('ceiling: known amounts are refused up front, and the limit travels to the billing boundary', async () => {
+  const h = harness({ limits: { max_amount_cents: 5000 } });
+  h.respond(() => ({ status: 200, body: { ok: true, status: 'succeeded', order_id: 'o' } }));
+  await assert.rejects(tool('membership_change_price').run(h.d, { membership_id: MEMBERSHIP, amount_cents: 9900, note: 'new rate' }), /\$50\.00/);
+  await assert.rejects(tool('payment_refund_partial').run(h.d, { payment_id: MEMBERSHIP, amount_cents: 5001, reason: 'partial' }), /\$50\.00/);
+  assert.equal(h.calls.length, 0);
+  await tool('pos_checkout_saved_card').run(h.d, saleArgs);
+  assert.equal(h.calls[0].ceiling, 5000, 'the handler checks the real cart total against the limit');
+});
+
+test('outcome mapping: a 2xx sale or refund that Stripe has not confirmed is never success', async () => {
+  const h = harness();
+  h.respond(() => ({ status: 200, body: { ok: true, status: 'requires_action', order_id: 'o1', client_secret: 'pi_secret' } }));
+  const sale = await tool('pos_checkout_saved_card').run(h.d, saleArgs);
+  assert.equal(sale.status, 'needs_reconciliation'); assert.match(sale.error, /NOT complete/);
+  assert.ok(!JSON.stringify(sale).includes('pi_secret'), 'client secrets never reach the agent');
+
+  assert.equal(posSaleOutcome({ status: 'succeeded' }), null);
+  assert.equal(refundOutcome({ result: { state: 'succeeded' } }), null);
+  assert.equal(refundOutcome({ result: { state: 'pending' } }).status, 'queued');
+  assert.equal(refundOutcome({ result: { state: 'failed' } }).status, 'failed');
+  assert.equal(refundOutcome({ ok: true }).status, 'needs_reconciliation');
+  assert.equal(enrollmentLinkOutcome({ ok: true, emailSent: true }).status, 'queued');
+  assert.equal(enrollmentLinkOutcome({ ok: true, emailSent: false }).status, 'needs_reconciliation');
+});
+
+test('enrollment is reported as awaiting the family’s card, never active and paid', async () => {
+  const h = harness();
+  h.respond(({ path }) => path === '/api/owner/enroll'
+    ? { status: 200, body: { ok: true, family_id: 'f', kid_id: 'k', membership_id: MEMBERSHIP } }
+    : { status: 200, body: { ok: true, emailSent: true, resumePath: '/enroll/x' } });
+  const out = await tool('enrollment_create').run(h.d, {
+    parent_first_name: 'Pat', parent_last_name: 'Lee', parent_email: 'pat@example.test', kid_first_name: 'Sam',
+    plan_id: FAMILY, waiver_id: LOCATION, signature_image_data: 'data:image/png;base64,AAAA',
+  });
+  assert.equal(out.status, 'queued'); assert.match(out.error, /PENDING.*not active or paid/);
+  assert.deepEqual(h.calls.map(c => c.path), ['/api/owner/enroll', '/api/owner/enroll/resend-link']);
+  assert.equal(enrollmentOutcome({ membership_id: 'm', link: { ok: false, error: 'email down' } }).status, 'needs_reconciliation');
+  await assert.rejects(tool('enrollment_create').run(h.d, { parent_first_name: 'P', parent_last_name: 'L', parent_email: 'e', kid_first_name: 'S', plan_id: FAMILY, waiver_id: LOCATION, signature_image_data: 'Pat Lee' }), /PNG data URL/);
+});
+
+test('dedupe: a retried money action reuses the operation and never charges twice', async () => {
+  const h = harness();
+  h.respond(({ operationId }) => ({ status: 200, body: { ok: true, status: 'succeeded', order_id: operationId } }));
+  const first = await tool('pos_checkout_saved_card').run(h.d, { ...saleArgs, idempotencyKey: 'sale-0001' });
+  const again = await tool('pos_checkout_saved_card').run(h.d, { ...saleArgs, idempotencyKey: 'sale-0001' });
+  assert.equal(first.status, 'succeeded'); assert.equal(again.replayed, true); assert.equal(again.operation_id, first.operation_id);
+  assert.equal(h.calls.length, 1, 'one charge');
+  assert.equal(h.calls[0].body.idempotency_key, first.operation_id, 'the operation id is the POS idempotency key');
+
+  // An uncertain non-replay-safe refund is NOT re-run under the same key.
+  const r = harness();
+  r.respond(() => ({ status: 502, body: { error: 'Stripe timeout' } }));
+  const refund = await tool('transaction_refund').run(r.d, { transaction_id: FAMILY, reason: 'duplicate', idempotencyKey: 'refund-0001' });
+  assert.equal(refund.status, 'needs_reconciliation');
+  const retry = await tool('transaction_refund').run(r.d, { transaction_id: FAMILY, reason: 'duplicate', idempotencyKey: 'refund-0001' });
+  assert.equal(retry.replayed, true); assert.equal(r.calls.length, 1);
+});
+
+test('server-action bridge maps results, redirects and sign-in bounces to domain outcomes', () => {
+  assert.equal(actionResult(undefined).status, 200);
+  assert.equal(actionResult({ ok: false, error: 'Camp sales are disabled.' }).status, 422);
+  assert.equal(actionResult({ ok: false, message: 'Already checked in' }).body.error, 'Already checked in');
+  assert.equal(actionResult({ error: 'Pick a star rating' }).status, 422);
+  assert.equal(actionResult({ error: null }).status, 200);
+  assert.equal(redirectTarget({ digest: 'NEXT_REDIRECT;replace;/admin/memberships/plans?error=Name%20required;307;' }), '/admin/memberships/plans?error=Name%20required');
+  assert.equal(redirectResult('/admin/memberships/plans?error=Name%20required').status, 422);
+  assert.equal(redirectResult('/admin/memberships/plans?ok=created').status, 200);
+  assert.equal(redirectResult('/logout?reason=forbidden').status, 403, 'wrong role bounces are refusals');
+  assert.equal(redirectTarget(new Error('x')), null);
+});
+
+test('partial refunds: a 200 without a succeeded refund is never recorded as success', async () => {
+  for (const [state, expected] of [['pending', 'queued'], ['failed', 'failed'], ['canceled', 'failed'], ['requires_action', 'needs_reconciliation'], ['succeeded', 'succeeded']]) {
+    const h = harness();
+    h.respond(() => ({ status: 200, body: { result: { state } } }));
+    const out = await tool('payment_refund_partial').run(h.d, { payment_id: MEMBERSHIP, amount_cents: 500, reason: 'partial' });
+    assert.equal(out.status, expected, state);
+    assert.equal(h.calls[0].body.requestId, out.operation_id, 'the operation id is the refund request id');
+  }
+});
+
+test('multi-step enrollment is refused up front when the grant excludes messaging', async () => {
+  const h = harness({ groups: ['memberships'] });
+  h.respond(() => { throw new Error('must not dispatch'); });
+  await assert.rejects(tool('enrollment_create').run(h.d, {
+    parent_first_name: 'Pat', parent_last_name: 'Lee', parent_email: 'pat@example.test', kid_first_name: 'Sam',
+    plan_id: FAMILY, waiver_id: LOCATION, signature_image_data: 'data:image/png;base64,AAAA',
+  }), /limited by its owner/);
+  assert.equal(h.calls.length, 0); assert.equal(h.db.tables.agent_operations.length, 0);
+});
+
+test('coaches fulfil rewards through the coach screen action', () => {
+  assert.ok(ACTIONS['rewards.fulfill_coach']);
+  assert.equal(ACTIONS['rewards.fulfill_coach'].fn, 'fulfillByCode');
+});
+
+test('server-action bounces and silent no-ops are never recorded as success', async () => {
+  // A coach without front-desk access is sent back to /coach: a refusal, not success.
+  assert.equal(redirectResult('/coach', ACTIONS['rewards.fulfill_coach'].success).status, 403);
+  assert.equal(redirectResult('/coach/redemptions?ok=ABC123', ACTIONS['rewards.fulfill_coach'].success).status, 200);
+  // Unknown destinations without a success marker are refusals by default.
+  assert.equal(redirectResult('/coach/assignments').status, 403);
+  assert.equal(redirectResult('/coach/assignments', ACTIONS['assignments.cancel'].success).status, 200);
+  // Missing ids are refused before the action runs (several actions silently no-op or bounce without them).
+  const { runAction } = require('../lib/agent/actionBridge.ts');
+  for (const [name, input] of [['videos.delete', {}], ['videos.publish', { id: '' }], ['assignments.update', { assignment_id: 'nope' }], ['assignments.cancel', {}]]) {
+    const out = await runAction(name, input, 'op');
+    assert.equal(out.status, 422, name); assert.match(out.body.error, /must be an id/);
+  }
+});
+
+test('request contracts match the handlers they call', async () => {
+  const h = harness();
+  h.respond(() => ({ status: 200, body: { ok: true } }));
+  await tool('coach_message_send').run(h.d, { coach_user_id: FAMILY, family_id: FAMILY, kid_id: LOCATION, message_text: 'Great session' });
+  assert.equal(h.calls[0].body.tenantId, 'tenant-1');
+  await tool('stripe_connect_sync').run(h.d, { location_id: LOCATION });
+  assert.equal(h.calls[1].body.location_id, LOCATION);
+  await tool('followup_email_queue').run(h.d, { category: 'at_risk' });
+  assert.equal(h.calls[2].path, '/api/owner/followup/bulk-email?category=at_risk');
+  await assert.rejects(async () => tool('followup_email_queue').run(h.d, { category: 'everyone' }), /Unknown follow-up category/);
+  assert.equal(routeFor('PUT', '/api/training/modules'), null, 'the Playbook handler has no PUT');
+});
+
+test('audit records also drop signatures, message text and secrets', () => {
+  const out = redact({ parentEmail: 'a@b.c', message_text: 'hi', signature_image_data: 'data:image/png;base64,AAAA', client_secret: 'pi_x', test_emails: ['a@b.c'], kid_id: 'k' });
+  for (const key of ['parentEmail', 'message_text', 'signature_image_data', 'client_secret']) assert.match(out[key], /redacted/, key);
+  assert.match(out.test_emails[0], /redacted/); assert.equal(out.kid_id, 'k');
+});
