@@ -17,12 +17,14 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useToast } from '@/components/ui';
 import { useActiveMembership } from '@/hooks/useActiveMembership';
+import { useBookingEligibility } from '@/hooks/useBookingEligibility';
 import { useFamilyBookings } from '@/hooks/useFamilyBookings';
 import { useSelectedKid } from '@/hooks/useSelectedKid';
 import { useSlotAvailability } from '@/hooks/useSlotAvailability';
 import { useWaitlistEntries } from '@/hooks/useWaitlistEntries';
 import type { MainTabScreenProps } from '@/navigation/types';
 import { colors, fontFamilies, fontSizes, radius, spacing, tracking } from '@/theme';
+import { formatEligibilityBlockMessage, formatShortDate } from '@/utils/bookingEntitlement';
 
 import BookHeader from './components/BookHeader';
 import DateSection from './components/DateSection';
@@ -135,10 +137,13 @@ export default function BookScreen() {
   const effectiveDate = selectedDate ?? todayYmd;
 
   const { data: membership, weeklyRemaining, weeklyTotal } = useActiveMembership();
+  const { data: eligibility } = useBookingEligibility(kid?.id, selectedSlot?.start ?? null);
   const sessionsRemaining =
-    membership?.sessions_remaining !== undefined && membership?.sessions_remaining !== null
-      ? membership.sessions_remaining
-      : null;
+    eligibility?.sessions_remaining !== undefined && eligibility?.sessions_remaining !== null
+      ? eligibility.sessions_remaining
+      : membership?.sessions_remaining !== undefined && membership?.sessions_remaining !== null
+        ? membership.sessions_remaining
+        : null;
 
   const { data: familyWaitlist } = useWaitlistEntries();
   const familyWaitlistBySlotKey = useMemo(() => {
@@ -285,18 +290,32 @@ export default function BookScreen() {
     !selectedSessionTypeId || !effectiveDate || !selectedSlot || !selectedCoachId;
 
   const sessionsTotal =
-    membership?.sessions_total !== undefined && membership?.sessions_total !== null
-      ? membership.sessions_total
+    eligibility?.sessions_total !== undefined && eligibility?.sessions_total !== null
+      ? eligibility.sessions_total
+      : membership?.sessions_total !== undefined && membership?.sessions_total !== null
+        ? membership.sessions_total
+        : null;
+
+  const blockedMessage =
+    eligibility && !eligibility.eligible
+      ? formatEligibilityBlockMessage(eligibility)
       : null;
 
   const creditsLabel = (() => {
-    if (!membership) return null;
-    if (membership.plan_type === 'otc' && sessionsRemaining !== null && sessionsTotal !== null) {
-      return `${sessionsRemaining} of ${sessionsTotal} credit${sessionsTotal === 1 ? '' : 's'} remaining`;
+    if (blockedMessage) return null;
+    const planType = eligibility?.plan_type ?? membership?.plan_type ?? null;
+    const expiresLabel = formatShortDate(eligibility?.expires_at ?? membership?.expires_at);
+    const effWeeklyTotal = eligibility?.weekly_total ?? weeklyTotal;
+    const effWeeklyRemaining = eligibility?.weekly_remaining ?? weeklyRemaining;
+
+    if (!planType) return null;
+    if (planType === 'otc' && sessionsRemaining !== null && sessionsTotal !== null) {
+      const base = `${sessionsRemaining} of ${sessionsTotal} credit${sessionsTotal === 1 ? '' : 's'} remaining`;
+      return expiresLabel ? `${base} · Expires ${expiresLabel}` : base;
     }
-    if (membership.plan_type === 'eft') {
-      if (weeklyTotal !== null && weeklyRemaining !== null) {
-        return `${weeklyRemaining} of ${weeklyTotal} credit${weeklyTotal === 1 ? '' : 's'} this week`;
+    if (planType === 'eft') {
+      if (effWeeklyTotal !== null && effWeeklyRemaining !== null) {
+        return `${effWeeklyRemaining} of ${effWeeklyTotal} credit${effWeeklyTotal === 1 ? '' : 's'} this week`;
       }
       return 'Membership active';
     }
@@ -329,8 +348,13 @@ export default function BookScreen() {
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          {/* Credit balance pill --------------------------------------------- */}
-          {creditsLabel ? (
+          {/* Eligibility / credit balance banner ----------------------------- */}
+          {blockedMessage ? (
+            <View style={shellStyles.blockedBanner} accessibilityRole="alert">
+              <Text style={shellStyles.blockedTitle}>BOOKING UNAVAILABLE</Text>
+              <Text style={shellStyles.blockedText}>{blockedMessage}</Text>
+            </View>
+          ) : creditsLabel ? (
             <View style={shellStyles.creditsBanner}>
               <Text style={shellStyles.creditsText}>{creditsLabel}</Text>
             </View>
@@ -506,6 +530,29 @@ const shellStyles = StyleSheet.create({
     fontFamily: fontFamilies.oswaldBold,
     fontSize: fontSizes.base,
     letterSpacing: tracking.wide,
+    textAlign: 'center',
+  },
+  blockedBanner: {
+    marginBottom: spacing.lg,
+    paddingHorizontal: spacing['2xl'],
+    paddingVertical: spacing.lg,
+    borderRadius: radius.xl,
+    backgroundColor: 'rgba(220, 76, 65, 0.14)',
+    borderWidth: 1,
+    borderColor: colors.danger,
+    gap: spacing.xs,
+  },
+  blockedTitle: {
+    color: colors.danger,
+    fontFamily: fontFamilies.oswaldBold,
+    fontSize: fontSizes.sm,
+    letterSpacing: tracking.wider,
+  },
+  blockedText: {
+    color: colors.textOnDark,
+    fontFamily: fontFamilies.interRegular,
+    fontSize: fontSizes.base,
+    lineHeight: 20,
   },
   modeWrap: {
     marginBottom: spacing['2xl'],

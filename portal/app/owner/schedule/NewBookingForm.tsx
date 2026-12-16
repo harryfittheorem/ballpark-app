@@ -6,6 +6,12 @@ import { getSchedulingOptions, searchSchedulingAthletes } from './actions';
 import { OButton } from '@/components/owner/ui';
 import { brand } from '@/lib/ownerBrandTokens';
 import { weeklyRecurrenceStarts } from '@/lib/weeklyRecurrence';
+import {
+  formatPortalBookingError,
+  getAthleteBookingBlockReason,
+  type SchedulingAthlete,
+} from '@/lib/bookingEntitlement';
+import { MemberEntitlementMeta, MemberStatusBadge } from '@/components/calendar/MemberStatusBadge';
 
 type Options = Awaited<ReturnType<typeof getSchedulingOptions>>;
 
@@ -19,8 +25,8 @@ export function NewBookingForm({ onSaved, onClose, initialAthleteId, showNotes =
   const [location, setLocation] = useState('');
   const [type, setType] = useState('');
   const [search, setSearch] = useState('');
-  const [athletes, setAthletes] = useState<{ id: string; name: string }[]>([]);
-  const [athlete, setAthlete] = useState<{ id: string; name: string } | null>(null);
+  const [athletes, setAthletes] = useState<SchedulingAthlete[]>([]);
+  const [athlete, setAthlete] = useState<SchedulingAthlete | null>(null);
   const [when, setWhen] = useState('');
   const [walkIn, setWalkIn] = useState(false);
   const [recurring, setRecurring] = useState(false);
@@ -68,9 +74,17 @@ export function NewBookingForm({ onSaved, onClose, initialAthleteId, showNotes =
   if (recurring && when && Number(occurrences) >= 2 && Number(occurrences) <= 52) {
     try { recurringStarts = weeklyRecurrenceStarts(when, Number(occurrences)); } catch { /* Validated again on submission. */ }
   }
+  const targetIsoDates = recurring
+    ? recurringStarts
+    : walkIn
+      ? [new Date().toISOString()]
+      : when && Number.isFinite(Date.parse(when))
+        ? [new Date(when).toISOString()]
+        : [];
+  const athleteBlockReason = getAthleteBookingBlockReason(athlete?.membership, targetIsoDates);
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (busy || !athlete || !selectedType || !capacityReady) return;
+    if (busy || !athlete || !selectedType || !capacityReady || athleteBlockReason) return;
     if (selectedType.type_category === 'cage' && !cage) { setError('Select a configured rental cage.'); return; }
     const start = walkIn ? null : new Date(when);
     if (start && (!Number.isFinite(start.getTime()) || start <= new Date())) { setError('Choose a future date and time.'); return; }
@@ -97,7 +111,7 @@ export function NewBookingForm({ onSaved, onClose, initialAthleteId, showNotes =
       const saved = recurring ? result.series?.bookings : result.booking ? [result.booking] : [];
       if (!response.ok || !result.ok || !Array.isArray(saved) || saved.length !== (recurring ? recurringStarts.length : 1)
         || saved.some((b: { id?: string; scheduled_start?: string } | null) => !b?.id || typeof b.scheduled_start !== 'string' || !Number.isFinite(Date.parse(b.scheduled_start)))) {
-        throw new Error(result.error ?? 'Booking was not saved.');
+        throw new Error(formatPortalBookingError(result.error, { expiresAt: athlete.membership?.expiresAt }));
       }
       onSaved(new Date(saved[0].scheduled_start), saved.length);
     } catch (err) {
@@ -131,13 +145,48 @@ export function NewBookingForm({ onSaved, onClose, initialAthleteId, showNotes =
             {searching && <p role="status" style={{ marginBottom: 8 }}>Searching athletes…</p>}
             {!athlete && !searching && !error && search.trim().length >= 2 && athletes.length === 0 && <p style={{ marginBottom: 8 }}>No matching athletes at this location.</p>}
             {!athlete && athletes.length > 0 && (
-              <div style={{ position: 'absolute', top: '100%', left: 0, right: 0, zIndex: 10, maxHeight: 200, overflowY: 'auto', background: brand.surfaceAlt, border: `1px solid ${brand.border}`, borderRadius: 6, boxShadow: 'var(--ui-shadow-card)' }}>
-                {athletes.map(k => <button type="button" key={k.id} onClick={() => { setAthlete(k); setSearch(k.name); }} style={{ display: 'block', width: '100%', padding: '10px 12px', textAlign: 'left', background: 'none', border: 'none', borderBottom: `1px solid ${brand.border}`, color: brand.text, fontSize: 13, cursor: 'pointer' }}>{k.name}</button>)}
+              <div style={{ position: 'absolute', top: '100%', left: 0, right: 0, zIndex: 10, maxHeight: 240, overflowY: 'auto', background: brand.surfaceAlt, border: `1px solid ${brand.border}`, borderRadius: 6, boxShadow: 'var(--ui-shadow-card)' }}>
+                {athletes.map(k => (
+                  <button
+                    type="button"
+                    key={k.id}
+                    onClick={() => { setAthlete(k); setSearch(k.name); }}
+                    style={{ display: 'block', width: '100%', padding: '10px 12px', textAlign: 'left', background: 'none', border: 'none', borderBottom: `1px solid ${brand.border}`, color: brand.text, fontSize: 13, cursor: 'pointer' }}
+                  >
+                    <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                      <span style={{ fontWeight: 600 }}>{k.name}</span>
+                      {k.membership && <MemberStatusBadge status={k.membership.status} />}
+                    </span>
+                    {k.membership && <MemberEntitlementMeta membership={k.membership} />}
+                  </button>
+                ))}
               </div>
             )}
           </div>
         )}
-        {athlete && <p role="status" style={{ marginBottom: 14, color: brand.gold, fontSize: 13, fontWeight: 600 }}>✓ {athlete.name}</p>}
+        {athlete && (
+          <div
+            role="status"
+            style={{
+              marginBottom: 14,
+              padding: '10px 12px',
+              borderRadius: 8,
+              border: `1px solid ${athleteBlockReason ? brand.dangerText : brand.border}`,
+              background: brand.surfaceAlt,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <span style={{ color: brand.gold, fontSize: 13, fontWeight: 600 }}>✓ {athlete.name}</span>
+              {athlete.membership && <MemberStatusBadge status={athlete.membership.status} />}
+            </div>
+            {athlete.membership && <MemberEntitlementMeta membership={athlete.membership} />}
+            {athleteBlockReason && (
+              <p role="alert" style={{ color: brand.dangerText, fontSize: 12, marginTop: 6, marginBottom: 0 }}>
+                {athleteBlockReason}
+              </p>
+            )}
+          </div>
+        )}
         {showNotes && <label>Notes (optional)<textarea style={field} maxLength={2000} rows={3} value={notes} onChange={e => setNotes(e.target.value)} /></label>}
         <label>Session type<select required style={field} value={type} onChange={e => { setType(e.target.value); setCage(''); }}>
           <option value="">Select type</option>
@@ -174,7 +223,7 @@ export function NewBookingForm({ onSaved, onClose, initialAthleteId, showNotes =
       </>}
       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
         <OButton variant="secondary" onClick={onClose} disabled={busy}>Cancel</OButton>
-        <OButton type="submit" variant="gold" disabled={busy || !options || !athlete || !type || (!walkIn && !when) || !capacityReady || (recurring && recurringStarts.length < 2) || (selectedType?.type_category === 'cage' && !cage)}>
+        <OButton type="submit" variant="gold" disabled={busy || !options || !athlete || !!athleteBlockReason || !type || (!walkIn && !when) || !capacityReady || (recurring && recurringStarts.length < 2) || (selectedType?.type_category === 'cage' && !cage)}>
           {busy ? 'Saving…' : walkIn ? 'Create Walk-In' : recurring ? 'Create Series' : 'Create Booking'}
         </OButton>
       </div>

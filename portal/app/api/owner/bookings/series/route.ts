@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireSchedulingLocation } from '@/lib/scheduling';
+import { formatPortalBookingError } from '@/lib/bookingEntitlement';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -22,7 +23,7 @@ export async function POST(req: Request) {
       p_notes: typeof body.notes === 'string' ? body.notes.trim().slice(0, 2000) : null,
       p_request_id: body.request_id || req.headers.get('Idempotency-Key') || null,
     });
-    if (error) return NextResponse.json({ error: error.message }, { status: 409 });
+    if (error) return NextResponse.json({ error: formatPortalBookingError(error.message), code: error.message }, { status: 409 });
     return NextResponse.json({ ok: true, series: data });
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : 'Not authorized.' }, { status: 403 });

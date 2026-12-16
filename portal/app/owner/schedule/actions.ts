@@ -3,6 +3,12 @@
 import { schedulingActor, requireSchedulingLocation } from '@/lib/scheduling';
 import type { ScheduleBooking } from '@/lib/supabase/ownerQueries';
 import { ageFromDateOfBirth, leadContact, memberContact } from '@/lib/calendar/contact';
+import {
+  summarizeAthleteMembership,
+  type AthleteMembershipSummary,
+  type RawMembershipRow,
+  type SchedulingAthlete,
+} from '@/lib/bookingEntitlement';
 
 export type FetchScheduleResult = {
   bookings: ScheduleBooking[];
@@ -218,6 +224,37 @@ export async function assignCageAction(
   }
 }
 
+async function loadAthleteMembershipMap(
+  client: Awaited<ReturnType<typeof schedulingActor>>['client'],
+  tenantId: string,
+  kidIds: string[],
+): Promise<Map<string, AthleteMembershipSummary>> {
+  const map = new Map<string, AthleteMembershipSummary>();
+  if (kidIds.length === 0) return map;
+
+  const { data } = await client
+    .from('memberships')
+    .select(
+      'id, kid_id, plan_name, plan_type, status, sessions_total, sessions_remaining, sessions_per_week, weekly_sessions_used, weekly_period_start, expires_at, pause_start, pause_end, cancel_effective_at, started_at',
+    )
+    .eq('tenant_id', tenantId)
+    .in('kid_id', kidIds)
+    .order('started_at', { ascending: false });
+
+  const grouped = new Map<string, RawMembershipRow[]>();
+  for (const row of (data ?? []) as unknown as RawMembershipRow[]) {
+    if (!row.kid_id) continue;
+    const list = grouped.get(row.kid_id) ?? [];
+    list.push(row);
+    grouped.set(row.kid_id, list);
+  }
+
+  for (const kidId of kidIds) {
+    map.set(kidId, summarizeAthleteMembership(grouped.get(kidId) ?? []));
+  }
+  return map;
+}
+
 export async function getSchedulingOptions(initialAthleteId?: string) {
   const { client, tenantId, role } = await schedulingActor();
   const [locations, types, resources, capacities] = await Promise.all([
@@ -234,7 +271,7 @@ export async function getSchedulingOptions(initialAthleteId?: string) {
     return data === true ? location : null;
   }));
   const allowedLocations = permitted.filter((l): l is NonNullable<typeof l> => l !== null);
-  let initialAthlete: { id: string; name: string; locationId: string } | null = null;
+  let initialAthlete: (SchedulingAthlete & { locationId: string }) | null = null;
   if (initialAthleteId) {
     const { data, error } = await client.from('kids')
       .select('id, first_name, last_name, families!inner(tenant_id, primary_location_id)')
@@ -244,7 +281,13 @@ export async function getSchedulingOptions(initialAthleteId?: string) {
       || !allowedLocations.some(location => location.id === family.primary_location_id)) {
       throw new Error('This athlete needs a family assignment to an authorized location before booking.');
     }
-    initialAthlete = { id: data.id, name: [data.first_name, data.last_name].filter(Boolean).join(' '), locationId: family.primary_location_id };
+    const memberships = await loadAthleteMembershipMap(client, tenantId, [data.id]);
+    initialAthlete = {
+      id: data.id,
+      name: [data.first_name, data.last_name].filter(Boolean).join(' '),
+      locationId: family.primary_location_id,
+      membership: memberships.get(data.id),
+    };
   }
   return {
     locations: allowedLocations, initialAthlete,
@@ -269,7 +312,10 @@ export async function saveManualLocationCapacity(locationId: string, lessonCapac
   if (error) throw new Error(error.message);
 }
 
-export async function searchSchedulingAthletes(locationId: string, search: string) {
+export async function searchSchedulingAthletes(
+  locationId: string,
+  search: string,
+): Promise<SchedulingAthlete[]> {
   const { client, tenantId } = await requireSchedulingLocation(locationId);
   const term = search.trim().replace(/[^a-zA-Z0-9 '\u00C0-\u024F-]/g, '').slice(0, 80);
   if (term.length < 2) return [];
@@ -280,5 +326,15 @@ export async function searchSchedulingAthletes(locationId: string, search: strin
     .or(`first_name.ilike.%${term}%,last_name.ilike.%${term}%`)
     .order('first_name').limit(30);
   if (error) throw new Error('Athlete search could not be loaded. Please try again.');
-  return (data ?? []).map(k => ({ id: k.id, name: [k.first_name, k.last_name].filter(Boolean).join(' ') }));
+  const rows = data ?? [];
+  const memberships = await loadAthleteMembershipMap(
+    client,
+    tenantId,
+    rows.map(k => k.id),
+  );
+  return rows.map(k => ({
+    id: k.id,
+    name: [k.first_name, k.last_name].filter(Boolean).join(' '),
+    membership: memberships.get(k.id),
+  }));
 }

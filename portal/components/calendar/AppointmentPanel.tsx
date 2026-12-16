@@ -4,6 +4,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import CRMAppointmentReschedule from '@/components/crm/CRMAppointmentReschedule';
 import { getSchedulingOptions, searchSchedulingAthletes } from '@/app/owner/schedule/actions';
 import { applyAppointmentOutcome } from '@/components/calendar/outcome';
+import { MemberEntitlementMeta, MemberStatusBadge } from '@/components/calendar/MemberStatusBadge';
+import {
+  formatPortalBookingError,
+  getAthleteBookingBlockReason,
+  type AthleteMembershipSummary,
+  type SchedulingAthlete,
+} from '@/lib/bookingEntitlement';
 import { displayStaff, formatDay, MEMBER_CALENDAR_ID, statusLabel, type GridEvent, type StaffChoice } from '@/lib/calendar/grid';
 import type { CalendarAppointment, CalendarSnapshot, PublicCalendar } from '@/lib/crm/calendar-types';
 
@@ -19,7 +26,7 @@ export interface BookableCalendar {
 export interface AppointmentFixtures {
   types?: { id: string; name: string; type_category: string; duration_minutes: number }[];
   capacityReady?: boolean;
-  contacts?: { id: string; name: string; email?: string; phone?: string }[];
+  contacts?: { id: string; name: string; email?: string; phone?: string; membership?: AthleteMembershipSummary }[];
   slots?: { starts_at: string; ends_at: string }[];
 }
 
@@ -175,8 +182,8 @@ function Create({ locationId, start, calendars, staff, snapshot, fixtures, onClo
 }) {
   const [calendarId, setCalendarId] = useState(calendars[0]?.id ?? MEMBER_CALENDAR_ID);
   const [query, setQuery] = useState('');
-  const [memberHits, setMemberHits] = useState<{ id: string; name: string }[]>(fixtures?.contacts ?? []);
-  const [member, setMember] = useState<{ id: string; name: string } | null>(null);
+  const [memberHits, setMemberHits] = useState<SchedulingAthlete[]>(fixtures?.contacts ?? []);
+  const [member, setMember] = useState<SchedulingAthlete | null>(null);
   const [leadHits, setLeadHits] = useState<{ id: string; name: string; email: string; phone: string }[]>([]);
   const [contactName, setContactName] = useState('');
   const [email, setEmail] = useState('');
@@ -273,10 +280,16 @@ function Create({ locationId, start, calendars, staff, snapshot, fixtures, onClo
   }, [leadHits, contactName]);
 
   const zone = snapshot?.calendars.find(item => item.id === calendarId)?.timezone;
+  const memberBlockReason = !lead
+    ? getAthleteBookingBlockReason(
+        member?.membership,
+        when && Number.isFinite(Date.parse(when)) ? [new Date(when).toISOString()] : [],
+      )
+    : null;
 
   async function saveMember(event: React.FormEvent) {
     event.preventDefault();
-    if (busy || !member || !selectedType || !locationId) return;
+    if (busy || !member || !selectedType || !locationId || memberBlockReason) return;
     const startAt = new Date(when);
     if (!Number.isFinite(startAt.getTime()) || startAt <= new Date()) { setError('Choose a future date and time.'); return; }
     const payload = {
@@ -300,7 +313,9 @@ function Create({ locationId, start, calendars, staff, snapshot, fixtures, onClo
         body: JSON.stringify({ ...payload, request_id: receipt.current.key }),
       });
       const result = await response.json();
-      if (!response.ok || !result.ok || !result.booking?.id) throw new Error(result.error ?? 'The appointment was not saved.');
+      if (!response.ok || !result.ok || !result.booking?.id) {
+        throw new Error(formatPortalBookingError(result.error, { expiresAt: member.membership?.expiresAt }));
+      }
       onSaved();
       onClose();
     } catch (cause) {
@@ -383,8 +398,37 @@ function Create({ locationId, start, calendars, staff, snapshot, fixtures, onClo
         {!lead && !member && query.trim().length >= 2 && memberHits.length > 0 && (
           <div className="cal-results">
             {memberHits.map(item => (
-              <button key={item.id} type="button" onClick={() => { setMember(item); setQuery(item.name); }}>{item.name}</button>
+              <button key={item.id} type="button" onClick={() => { setMember(item); setQuery(item.name); }}>
+                <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                  <span style={{ fontWeight: 600 }}>{item.name}</span>
+                  {item.membership && <MemberStatusBadge status={item.membership.status} />}
+                </span>
+                {item.membership && <MemberEntitlementMeta membership={item.membership} />}
+              </button>
             ))}
+          </div>
+        )}
+        {!lead && member && member.membership && (
+          <div
+            role="status"
+            style={{
+              margin: '0 0 10px',
+              padding: '8px 10px',
+              borderRadius: 10,
+              border: `1px solid ${memberBlockReason ? 'var(--ui-danger, #ef4444)' : 'var(--ui-line)'}`,
+              background: 'var(--ui-raised)',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <span style={{ fontWeight: 600, fontSize: 13 }}>{member.name}</span>
+              <MemberStatusBadge status={member.membership.status} />
+            </div>
+            <MemberEntitlementMeta membership={member.membership} />
+            {memberBlockReason && (
+              <p role="alert" style={{ margin: '6px 0 0', fontSize: 12, color: 'var(--ui-danger-text, #ef4444)' }}>
+                {memberBlockReason}
+              </p>
+            )}
           </div>
         )}
         {lead && <>
@@ -426,7 +470,7 @@ function Create({ locationId, start, calendars, staff, snapshot, fixtures, onClo
         )}
         {!lead && !loadingOptions && locationId && !capacityReady && <p className="ui-helper" role="status">Set capacity in Settings before saving this appointment.</p>}
         <div className="cal-sheet-actions">
-          <button type="submit" className="ui-btn ui-btn--primary ui-btn--sm" disabled={busy || !locationId || (!lead && (!member || !typeId || !capacityReady || (staff.length > 0 && !staffId))) || (lead && !slot)}>
+          <button type="submit" className="ui-btn ui-btn--primary ui-btn--sm" disabled={busy || !locationId || (!lead && (!member || !!memberBlockReason || !typeId || !capacityReady || (staff.length > 0 && !staffId))) || (lead && !slot)}>
             {busy ? 'Saving…' : 'Save appointment'}
           </button>
         </div>
