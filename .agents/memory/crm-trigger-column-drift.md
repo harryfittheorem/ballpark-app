@@ -8,4 +8,4 @@ CRM triggers attached to core tables (bookings) can reference columns that do no
 
 **How to apply:** when a booking/membership write fails with a "column does not exist" error, check the CRM triggers first. Validate fixes inside BEGIN/ROLLBACK through the Supabase Management API (impersonate with `set local role authenticated` + `request.jwt.claims`), since the database is shared with production. Supabase RPC errors are plain objects, not Error instances; `error instanceof Error` checks hide the real reason.
 
-**Status (2026-12-16):** the booking trigger fix is applied to the shared DB. `crm_sales_opportunity_emit_stage_changed` still orders crm_threads by updated_at (family-contact branch) — same latent failure.
+**Status (2026-12-16):** both the booking status trigger and the pipeline stage-change trigger (family-contact branch) are fixed and applied to the shared DB. End-to-end check pattern: in a DO block, set request.jwt.claims (sub, tenant_id, app_role=owner), call the same RPC the tool uses, then RAISE EXCEPTION with the result so everything rolls back.
