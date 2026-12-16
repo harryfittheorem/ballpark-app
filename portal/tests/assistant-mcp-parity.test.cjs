@@ -29,7 +29,7 @@ const serviceClient = require('../lib/supabase/serviceClient.ts');
 const dispatchModule = require('../lib/agent/dispatch.ts');
 const { describeAgentTools, callAgentTool, agentCallReply } = require('../lib/agent/tools.ts');
 const { EXTENDED_TOOLS } = require('../lib/agent/extendedTools.ts');
-const { askAssistant, modelToolsFor, systemPrompt, MAX_STEPS } = require('../lib/assistant/agent.ts');
+const { askAssistant, modelToolsFor, systemPrompt, MAX_STEPS, previousCalendarMonth, isCutOffAnswer } = require('../lib/assistant/agent.ts');
 const { ASK_OR_JUMP_LABEL, ASK_OR_JUMP_SOFTWARE_ID } = require('../lib/agent/askOrJumpPrincipal.ts');
 
 const TENANT = 'tenant-1';
@@ -313,4 +313,79 @@ test('list tools that connectors rejected now return objects', async () => {
   assert.ok(!Array.isArray(plans)); assert.equal(plans.plans[0].name, 'Monthly'); assert.equal(plans.count, 1);
   const families = JSON.parse((await mcpCall(mcpContext('owner'), 'list_families', {})).text);
   assert.ok(!Array.isArray(families)); assert.deepEqual(families.families, []);
+});
+
+// ── Acceptance A9: "last month" is the previous calendar month ──
+test('"last month" is the full previous calendar month and the reply must state the window', () => {
+  assert.deepEqual(previousCalendarMonth('2026-12-16'), { from: '2026-11-01', to: '2026-11-30', label: 'November 2026' });
+  assert.deepEqual(previousCalendarMonth('2027-01-05'), { from: '2026-12-01', to: '2026-12-31', label: 'December 2026' }, 'January rolls back a year');
+  assert.deepEqual(previousCalendarMonth('2028-03-31'), { from: '2028-02-01', to: '2028-02-29', label: 'February 2028' }, 'leap year');
+  // 9:30pm Dec 16 Chicago (Dec 17 UTC) still means November.
+  const prompt = systemPrompt(ctxFor('owner'), [], new Date('2026-12-17T03:30:00Z'));
+  assert.match(prompt, /Today is 2026-12-16/);
+  assert.match(prompt, /"Last month" always means the previous calendar month/);
+  assert.match(prompt, /November 2026 \(2026-11-01 to 2026-11-30\)/);
+  assert.match(prompt, /Never use the last 30 days for it/);
+  assert.match(prompt, /state the window in the reply/);
+  const january = systemPrompt(ctxFor('owner'), [], new Date('2027-01-10T18:00:00Z'));
+  assert.match(january, /December 2026 \(2026-12-01 to 2026-12-31\)/);
+});
+
+// ── Acceptance A10: list answers never stop at the intro sentence ──
+async function askScripted(script, question = 'What pages can I open for packs?') {
+  const requests = [];
+  const realFetch = global.fetch;
+  global.fetch = async (url, init) => {
+    const body = JSON.parse(init.body);
+    requests.push(body);
+    const content = script[requests.length - 1] ?? [{ type: 'tool_use', id: 'fin-x', name: 'final_answer', input: { answer: 'fallback', confident: true } }];
+    return { ok: true, status: 200, json: async () => ({ content, stop_reason: 'tool_use' }) };
+  };
+  try {
+    const result = await askAssistant(ctxFor('owner'), question, [], 'https://club.example', { store: { getAll: () => [], set() {} } });
+    return { result, requests };
+  } finally { global.fetch = realFetch; }
+}
+
+test('the prompt requires every list item in the answer text, never ending on a colon', () => {
+  const prompt = systemPrompt(ctxFor('owner'), []);
+  assert.match(prompt, /put every item the tools returned in the answer text itself/);
+  assert.match(prompt, /Links are extra buttons and never replace list items/);
+  assert.match(prompt, /Never end an answer on a colon/);
+  assert.equal(isCutOffAnswer('There are three pack-related pages you can open:'), true);
+  assert.equal(isCutOffAnswer('There are four pages:\n- Packs\n- Assign pack\n- Pack reports\n- Member Directory'), false);
+  assert.equal(isCutOffAnswer('Clearwater, Nov 1-30 2026: 3 hours.'), false);
+});
+
+test('a cut-off list answer is sent back and the full list is returned', async () => {
+  const features = JSON.parse((await mcpCall(mcpContext('owner'), 'list_features', { query: 'pack' })).text).features;
+  assert.ok(features.length >= 2, 'list_features returns several pages');
+  const full = `There are ${features.length} pack-related pages you can open:\n${features.map(f => `- ${f.label}`).join('\n')}`;
+  const { result, requests } = await askScripted([
+    [{ type: 'tool_use', id: 'lf', name: 'list_features', input: { query: 'pack' } }],
+    [{ type: 'tool_use', id: 'cut', name: 'final_answer', input: { answer: 'There are three pack-related pages you can open:', confident: true } }],
+    [{ type: 'tool_use', id: 'fin', name: 'final_answer', input: { answer: full, confident: true } }],
+  ]);
+  assert.equal(requests.length, 3, 'the model was asked once more for the full list');
+  const nudge = requests[2].messages.at(-1).content.find(c => c.tool_use_id === 'cut');
+  assert.equal(nudge.is_error, true); assert.match(nudge.content, /every item/);
+  for (const feature of features) assert.ok(result.answer.includes(feature.label), `answer lists ${feature.label}`);
+  assert.doesNotMatch(result.answer, /:\s*$/);
+});
+
+test('a model that stops with text and no final_answer is asked to finish', async () => {
+  const { result, requests } = await askScripted([
+    [{ type: 'text', text: 'There are four pack-related pages you can open:' }],
+    [{ type: 'tool_use', id: 'fin', name: 'final_answer', input: { answer: 'Four pages:\n- A\n- B\n- C\n- D', confident: true } }],
+  ]);
+  assert.equal(requests.length, 2);
+  assert.match(requests[1].messages.at(-1).content, /call final_answer now/i);
+  assert.match(result.answer, /- D$/);
+});
+
+test('a persistently cut-off answer is still returned after the retry limit (never loops forever)', async () => {
+  const cut = id => [{ type: 'tool_use', id, name: 'final_answer', input: { answer: 'Pages:', confident: true } }];
+  const { result, requests } = await askScripted([cut('a'), cut('b'), cut('c')]);
+  assert.equal(requests.length, 3);
+  assert.equal(result.answer, 'Pages:');
 });

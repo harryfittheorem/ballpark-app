@@ -43,3 +43,9 @@ The user approved (2026-12-04) upgrading Ask or jump into an MCP-based assistant
 **How to apply:** include financial functionality in the future implementation scope under authenticated owner delegation, existing customer consent and recoverable operations. Distinguish this requested design from authorization to start implementation or perform actual production financial/provider changes.
 
 **Task completion (user, 2026-12-04):** "task completion must be the goal of agent." Never stop at explaining a blocker the assistant can fix; offer the fix, ask for missing details in-place, and carry on to the original task.
+
+**"Last month" = previous calendar month (owner, 2026-12-16):** e.g. Nov 1–30 when today is in December, never the last 30 days; the reply must state the exact window.
+
+**Why:** the owner settled acceptance test A9's ambiguity this way.
+
+**How to apply:** Ask or jump's prompt computes the dates; MCP schemas stay explicit from/to (external agents choose dates).
