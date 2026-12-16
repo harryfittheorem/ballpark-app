@@ -27,13 +27,17 @@ import {
   createDefaultConditionBranch,
   createDefaultConditionRule,
   createDefaultConditionSegment,
+  createMorningAfternoonEveningRecipe,
   createOutsideBusinessHoursRecipe,
+  CURRENT_HOUR_OPTIONS,
   formatConditionBranchSummary,
   formatConditionStepSummary,
+  formatHourEnd12h,
   formatTime12h,
   getBranchOwnedStepIds,
   getConditionBranches,
   isStructuredConditionStep,
+  normalizeToWholeHour,
   removeStepFromBranchGraph,
   TIME_OF_DAY_OPTIONS,
   validateConditionStep,
@@ -5407,14 +5411,24 @@ export default function CRMWorkflowExperience(p: Props) {
                                     none_label: recipe.none_label,
                                   });
                                   setDrawerError("");
+                                } else if (e.target.value === "morning_afternoon_evening") {
+                                  const recipe = createMorningAfternoonEveningRecipe();
+                                  setDraftStep({
+                                    ...draftStep,
+                                    label: draftStep.label?.trim() ? draftStep.label : recipe.label,
+                                    branches: recipe.branches,
+                                    none_label: recipe.none_label,
+                                  });
+                                  setDrawerError("");
                                 }
                               }}
                             >
                               <option value="build_your_own">Build your own</option>
+                              <option value="morning_afternoon_evening">Morning / Afternoon / Evening (+ None)</option>
                               <option value="outside_business_hours">Outside Business Hours (After 8:00 PM / Before 9:00 AM)</option>
                             </select>
                             <small style={{ color: "var(--cg-muted)" }}>
-                              Choose a pre-built recipe or build custom If/Else branches using Tags or Time of the day ({p.state.location.timezone}).
+                              Choose a pre-built recipe or build custom If/Else branches using Tags, Current hour, or Time of the day ({p.state.location.timezone}).
                             </small>
                           </label>
 
@@ -5515,13 +5529,31 @@ export default function CRMWorkflowExperience(p: Props) {
                                             value={rule.field}
                                             disabled={p.readOnly || p.busy}
                                             onChange={e => {
-                                              const nextField = e.target.value === "time_of_day" ? "time_of_day" : "tags";
-                                              if (nextField === "time_of_day") {
+                                              const raw = e.target.value;
+                                              const nextField =
+                                                raw === "current_hour"
+                                                  ? "current_hour"
+                                                  : raw === "time_of_day"
+                                                    ? "time_of_day"
+                                                    : "tags";
+                                              const existingTimeOp: ConditionRuleOperator =
+                                                rule.operator === "on_or_before" || rule.operator === "between"
+                                                  ? rule.operator
+                                                  : "on_or_after";
+                                              if (nextField === "current_hour") {
+                                                updateRule(br.id, seg.id, rule.id, {
+                                                  field: "current_hour",
+                                                  operator: existingTimeOp,
+                                                  time: normalizeToWholeHour(rule.time, existingTimeOp === "on_or_before" ? "11:00" : "07:00"),
+                                                  end_time: existingTimeOp === "between" ? normalizeToWholeHour(rule.end_time, "11:00") : undefined,
+                                                  tags: undefined,
+                                                });
+                                              } else if (nextField === "time_of_day") {
                                                 updateRule(br.id, seg.id, rule.id, {
                                                   field: "time_of_day",
-                                                  operator: "on_or_after",
+                                                  operator: existingTimeOp,
                                                   time: rule.time || "20:00",
-                                                  end_time: undefined,
+                                                  end_time: existingTimeOp === "between" ? (rule.end_time || "20:00") : undefined,
                                                   tags: undefined,
                                                 });
                                               } else {
@@ -5536,74 +5568,106 @@ export default function CRMWorkflowExperience(p: Props) {
                                             }}
                                           >
                                             <option value="tags">Tags</option>
+                                            <option value="current_hour">Current hour</option>
                                             <option value="time_of_day">Time of the day</option>
                                           </select>
 
-                                          {rule.field === "time_of_day" ? (
-                                            <>
-                                              <select
-                                                aria-label="Condition operator"
-                                                value={
-                                                  rule.operator === "on_or_before" || rule.operator === "between"
-                                                    ? rule.operator
-                                                    : "on_or_after"
-                                                }
-                                                disabled={p.readOnly || p.busy}
-                                                onChange={e => {
-                                                  const nextOp = e.target.value as ConditionRuleOperator;
-                                                  updateRule(br.id, seg.id, rule.id, {
-                                                    operator: nextOp,
-                                                    time: rule.time || (nextOp === "on_or_before" ? "09:00" : "20:00"),
-                                                    end_time: nextOp === "between" ? (rule.end_time || "20:00") : undefined,
-                                                  });
-                                                }}
-                                              >
-                                                <option value="on_or_after">Is on or after</option>
-                                                <option value="on_or_before">Is on or before</option>
-                                                <option value="between">Is between</option>
-                                              </select>
+                                          {rule.field === "current_hour" || rule.field === "time_of_day" ? (
+                                            (() => {
+                                              const isHour = rule.field === "current_hour";
+                                              const timeOptions = isHour ? CURRENT_HOUR_OPTIONS : TIME_OF_DAY_OPTIONS;
+                                              const defaultStart = isHour
+                                                ? (rule.operator === "on_or_before" ? "11:00" : "07:00")
+                                                : (rule.operator === "on_or_before" ? "09:00" : "20:00");
+                                              const defaultEnd = isHour ? "11:00" : "20:00";
+                                              const startValue = isHour
+                                                ? normalizeToWholeHour(rule.time, defaultStart)
+                                                : (rule.time || defaultStart);
+                                              const endValue = isHour
+                                                ? normalizeToWholeHour(rule.end_time, defaultEnd)
+                                                : (rule.end_time || defaultEnd);
+                                              return (
+                                                <>
+                                                  <select
+                                                    aria-label="Condition operator"
+                                                    value={
+                                                      rule.operator === "on_or_before" || rule.operator === "between"
+                                                        ? rule.operator
+                                                        : "on_or_after"
+                                                    }
+                                                    disabled={p.readOnly || p.busy}
+                                                    onChange={e => {
+                                                      const nextOp = e.target.value as ConditionRuleOperator;
+                                                      const fallbackStart = isHour
+                                                        ? (nextOp === "on_or_before" ? "11:00" : "07:00")
+                                                        : (nextOp === "on_or_before" ? "09:00" : "20:00");
+                                                      updateRule(br.id, seg.id, rule.id, {
+                                                        operator: nextOp,
+                                                        time: rule.time
+                                                          ? (isHour ? normalizeToWholeHour(rule.time, fallbackStart) : rule.time)
+                                                          : fallbackStart,
+                                                        end_time: nextOp === "between"
+                                                          ? (rule.end_time
+                                                            ? (isHour ? normalizeToWholeHour(rule.end_time, defaultEnd) : rule.end_time)
+                                                            : defaultEnd)
+                                                          : undefined,
+                                                      });
+                                                    }}
+                                                  >
+                                                    <option value="on_or_after">Is on or after</option>
+                                                    <option value="on_or_before">Is on or before</option>
+                                                    <option value="between">Is between</option>
+                                                  </select>
 
-                                              <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-                                                <select
-                                                  aria-label="Time of day"
-                                                  value={rule.time || "20:00"}
-                                                  disabled={p.readOnly || p.busy}
-                                                  style={{ flex: 1 }}
-                                                  onChange={e => updateRule(br.id, seg.id, rule.id, { time: e.target.value })}
-                                                >
-                                                  {TIME_OF_DAY_OPTIONS.map(opt => (
-                                                    <option key={opt.value} value={opt.value}>
-                                                      {opt.label}
-                                                    </option>
-                                                  ))}
-                                                </select>
-                                                {rule.operator === "between" && (
-                                                  <>
-                                                    <span style={{ fontSize: 12, color: "var(--cg-muted)" }}>and</span>
+                                                  <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
                                                     <select
-                                                      aria-label="End time of day"
-                                                      value={rule.end_time || "20:00"}
+                                                      aria-label={isHour ? "Current hour" : "Time of day"}
+                                                      value={startValue}
                                                       disabled={p.readOnly || p.busy}
                                                       style={{ flex: 1 }}
-                                                      onChange={e => updateRule(br.id, seg.id, rule.id, { end_time: e.target.value })}
+                                                      onChange={e => updateRule(br.id, seg.id, rule.id, { time: e.target.value })}
                                                     >
-                                                      {TIME_OF_DAY_OPTIONS.map(opt => (
+                                                      {timeOptions.map(opt => (
                                                         <option key={opt.value} value={opt.value}>
                                                           {opt.label}
                                                         </option>
                                                       ))}
                                                     </select>
-                                                  </>
-                                                )}
-                                              </div>
-                                              <small style={{ fontSize: 12, color: "var(--cg-muted)", lineHeight: 1.35 }}>
-                                                {rule.operator === "on_or_before"
-                                                  ? `The condition will be true up to ${formatTime12h(rule.time || "09:00")} (${p.state.location.timezone}).`
-                                                  : rule.operator === "between"
-                                                    ? `The condition will be true between ${formatTime12h(rule.time || "09:00")} and ${formatTime12h(rule.end_time || "20:00")} (${p.state.location.timezone}).`
-                                                    : `The condition will be true from ${formatTime12h(rule.time || "20:00")} onward (${p.state.location.timezone}).`}
-                                              </small>
-                                            </>
+                                                    {rule.operator === "between" && (
+                                                      <>
+                                                        <span style={{ fontSize: 12, color: "var(--cg-muted)" }}>and</span>
+                                                        <select
+                                                          aria-label={isHour ? "End current hour" : "End time of day"}
+                                                          value={endValue}
+                                                          disabled={p.readOnly || p.busy}
+                                                          style={{ flex: 1 }}
+                                                          onChange={e => updateRule(br.id, seg.id, rule.id, { end_time: e.target.value })}
+                                                        >
+                                                          {timeOptions.map(opt => (
+                                                            <option key={opt.value} value={opt.value}>
+                                                              {opt.label}
+                                                            </option>
+                                                          ))}
+                                                        </select>
+                                                      </>
+                                                    )}
+                                                  </div>
+                                                  <small style={{ fontSize: 12, color: "var(--cg-muted)", lineHeight: 1.35 }}>
+                                                    {isHour
+                                                      ? rule.operator === "on_or_before"
+                                                        ? `The condition will be true before ${formatHourEnd12h(startValue)} (${p.state.location.timezone}).`
+                                                        : rule.operator === "between"
+                                                          ? `The condition will be true from ${formatTime12h(startValue)} through ${formatHourEnd12h(endValue)} (${p.state.location.timezone}).`
+                                                          : `The condition will be true post ${formatTime12h(startValue)} (${p.state.location.timezone}).`
+                                                      : rule.operator === "on_or_before"
+                                                        ? `The condition will be true up to ${formatTime12h(startValue)} (${p.state.location.timezone}).`
+                                                        : rule.operator === "between"
+                                                          ? `The condition will be true between ${formatTime12h(startValue)} and ${formatTime12h(endValue)} (${p.state.location.timezone}).`
+                                                          : `The condition will be true from ${formatTime12h(startValue)} onward (${p.state.location.timezone}).`}
+                                                  </small>
+                                                </>
+                                              );
+                                            })()
                                           ) : (
                                             <>
                                               <select
@@ -5659,11 +5723,19 @@ export default function CRMWorkflowExperience(p: Props) {
                                         className="cg-button"
                                         aria-label="Add condition to segment"
                                         disabled={p.readOnly || p.busy}
-                                        onClick={() =>
+                                        onClick={() => {
+                                          const lastRule = seg.rules[seg.rules.length - 1];
+                                          const nextField = lastRule?.field || "tags";
+                                          const nextOp: ConditionRuleOperator =
+                                            nextField === "current_hour" || nextField === "time_of_day"
+                                              ? lastRule?.operator === "on_or_after"
+                                                ? "on_or_before"
+                                                : "on_or_after"
+                                              : "includes";
                                           updateSegment(br.id, seg.id, {
-                                            rules: [...seg.rules, createDefaultConditionRule()],
-                                          })
-                                        }
+                                            rules: [...seg.rules, createDefaultConditionRule(nextOp, [], nextField)],
+                                          });
+                                        }}
                                         style={{ padding: "5px 9px" }}
                                       >
                                         <Plus size={13} />

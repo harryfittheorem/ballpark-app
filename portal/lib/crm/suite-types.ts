@@ -23,7 +23,7 @@ export type WorkflowEmailInteractionTags = {
   on_click?: string[];
 };
 
-export type ConditionRuleField = 'tags' | 'time_of_day';
+export type ConditionRuleField = 'tags' | 'time_of_day' | 'current_hour';
 export type ConditionRuleOperator = 'includes' | 'does_not_include' | 'on_or_after' | 'on_or_before' | 'between';
 export type ConditionRule = {
   id: string;

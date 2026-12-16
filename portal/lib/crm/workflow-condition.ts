@@ -53,6 +53,15 @@ export const TIME_OF_DAY_OPTIONS: Array<{ value: string; label: string }> = (() 
   return opts;
 })();
 
+export const CURRENT_HOUR_OPTIONS: Array<{ value: string; label: string }> = (() => {
+  const opts: Array<{ value: string; label: string }> = [];
+  for (let h = 0; h < 24; h += 1) {
+    const value = `${String(h).padStart(2, "0")}:00`;
+    opts.push({ value, label: formatTime12h(value) });
+  }
+  return opts;
+})();
+
 export function formatTime12h(hhmm: string | undefined): string {
   const raw = (hhmm || "").trim();
   const m = raw.match(HHMM_RE);
@@ -70,6 +79,26 @@ export function parseTimeToMinutes(hhmm: string | undefined): number | null {
   return Number(m[1]) * 60 + Number(m[2]);
 }
 
+export function parseTimeToHour(hhmm: string | undefined): number | null {
+  const m = (hhmm || "").trim().match(HHMM_RE);
+  if (!m) return null;
+  return Number(m[1]);
+}
+
+export function normalizeToWholeHour(hhmm: string | undefined, fallback = "07:00"): string {
+  const hour = parseTimeToHour(hhmm);
+  if (hour === null) return fallback;
+  return `${String(hour).padStart(2, "0")}:00`;
+}
+
+export function formatHourEnd12h(hhmm: string | undefined): string {
+  const hour = parseTimeToHour(hhmm);
+  if (hour === null) return "—";
+  const suffix = hour >= 12 ? "PM" : "AM";
+  const h12 = hour % 12 === 0 ? 12 : hour % 12;
+  return `${String(h12).padStart(2, "0")}:59:59 ${suffix}`;
+}
+
 function makeId(prefix: string): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
     return `${prefix}_${crypto.randomUUID().slice(0, 8)}`;
@@ -82,6 +111,17 @@ export function createDefaultConditionRule(
   tags: string[] = [],
   field: ConditionRuleField = "tags",
 ): ConditionRule {
+  if (field === "current_hour") {
+    const normalizedOp: ConditionRuleOperator =
+      operator === "on_or_before" || operator === "between" ? operator : "on_or_after";
+    return {
+      id: makeId("rule"),
+      field: "current_hour",
+      operator: normalizedOp,
+      time: normalizedOp === "on_or_before" ? "11:00" : "07:00",
+      ...(normalizedOp === "between" ? { end_time: "11:00" } : {}),
+    };
+  }
   if (field === "time_of_day") {
     return {
       id: makeId("rule"),
@@ -96,6 +136,94 @@ export function createDefaultConditionRule(
     field: "tags",
     operator: operator === "does_not_include" ? "does_not_include" : "includes",
     tags,
+  };
+}
+
+export function createMorningAfternoonEveningRecipe(): {
+  label: string;
+  branches: ConditionBranch[];
+  none_label: string;
+} {
+  return {
+    label: "Morning / Afternoon / Evening",
+    branches: [
+      {
+        id: makeId("br"),
+        name: "Morning",
+        segments: [
+          {
+            id: makeId("seg"),
+            combinator: "and",
+            rules: [
+              {
+                id: makeId("rule"),
+                field: "current_hour",
+                operator: "on_or_after",
+                time: "07:00",
+              },
+              {
+                id: makeId("rule"),
+                field: "current_hour",
+                operator: "on_or_before",
+                time: "11:00",
+              },
+            ],
+          },
+        ],
+        target: "",
+      },
+      {
+        id: makeId("br"),
+        name: "Afternoon",
+        segments: [
+          {
+            id: makeId("seg"),
+            combinator: "and",
+            rules: [
+              {
+                id: makeId("rule"),
+                field: "current_hour",
+                operator: "on_or_after",
+                time: "12:00",
+              },
+              {
+                id: makeId("rule"),
+                field: "current_hour",
+                operator: "on_or_before",
+                time: "17:00",
+              },
+            ],
+          },
+        ],
+        target: "",
+      },
+      {
+        id: makeId("br"),
+        name: "Evening",
+        segments: [
+          {
+            id: makeId("seg"),
+            combinator: "and",
+            rules: [
+              {
+                id: makeId("rule"),
+                field: "current_hour",
+                operator: "on_or_after",
+                time: "18:00",
+              },
+              {
+                id: makeId("rule"),
+                field: "current_hour",
+                operator: "on_or_before",
+                time: "20:00",
+              },
+            ],
+          },
+        ],
+        target: "",
+      },
+    ],
+    none_label: "None",
   };
 }
 
@@ -209,6 +337,14 @@ export function getConditionBranches(step: WorkflowStep): ConditionBranch[] {
 }
 
 export function formatConditionRuleSummary(rule: ConditionRule): string {
+  if (rule.field === "current_hour") {
+    const startLabel = formatTime12h(rule.time);
+    if (rule.operator === "between") {
+      return `If "Current hour" is between "${startLabel}" and "${formatTime12h(rule.end_time)}"`;
+    }
+    const verb = rule.operator === "on_or_before" ? "is on or before" : "is on or after";
+    return `If "Current hour" ${verb} "${startLabel}"`;
+  }
   if (rule.field === "time_of_day") {
     const startLabel = formatTime12h(rule.time);
     if (rule.operator === "between") {
@@ -265,15 +401,15 @@ export function validateConditionStep(step: WorkflowStep, allSteps: WorkflowStep
         return `Branch "${br.name}" has an empty segment.`;
       }
       for (const rule of seg.rules) {
-        if (rule.field === "time_of_day") {
+        if (rule.field === "time_of_day" || rule.field === "current_hour") {
           if (rule.operator !== "on_or_after" && rule.operator !== "on_or_before" && rule.operator !== "between") {
             return `Unsupported time operator on branch "${br.name}".`;
           }
           if (parseTimeToMinutes(rule.time) === null) {
-            return `Select a valid time for "${br.name}".`;
+            return `Select a valid ${rule.field === "current_hour" ? "hour" : "time"} for "${br.name}".`;
           }
           if (rule.operator === "between" && parseTimeToMinutes(rule.end_time) === null) {
-            return `Select a valid end time for "${br.name}".`;
+            return `Select a valid end ${rule.field === "current_hour" ? "hour" : "time"} for "${br.name}".`;
           }
         } else {
           if (rule.operator !== "includes" && rule.operator !== "does_not_include") {
@@ -301,6 +437,25 @@ export function evaluateConditionRule(
   contactTags: string[],
   nowLocalMinutes?: number,
 ): boolean {
+  if (rule.field === "current_hour") {
+    const startHour = parseTimeToHour(rule.time);
+    if (startHour === null) return false;
+    const currentHour =
+      typeof nowLocalMinutes === "number"
+        ? Math.floor((((nowLocalMinutes % 1440) + 1440) % 1440) / 60)
+        : new Date().getHours();
+    if (rule.operator === "on_or_before") {
+      return currentHour <= startHour;
+    }
+    if (rule.operator === "between") {
+      const endHour = parseTimeToHour(rule.end_time);
+      if (endHour === null) return false;
+      return startHour <= endHour
+        ? currentHour >= startHour && currentHour <= endHour
+        : currentHour >= startHour || currentHour <= endHour;
+    }
+    return currentHour >= startHour;
+  }
   if (rule.field === "time_of_day") {
     const startMin = parseTimeToMinutes(rule.time);
     if (startMin === null) return false;
