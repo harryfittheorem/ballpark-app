@@ -23,3 +23,7 @@ Server actions reached by agents must go through the fixed bridge allow-list; th
 Delegated sessions must be minted single-flight per grant, and a replaced session must stay valid for a short grace period before sign-out.
 **Why:** parallel tool calls each generated a magic link for the same person; the newer link invalidated the older token, and immediate sign-out broke in-flight requests ("Could not start a delegated session", intermittent HTTP 500).
 **How to apply:** never mint or revoke a delegated session per request; unexpected auth errors map to a 503 DelegationError.
+
+Non-2xx responses from non-replay-safe handlers become `needs_reconciliation` unless the body carries an explicit "nothing was done" flag (`rateLimited: true` or `notPerformed: true`); only then are they `failed`. Never infer "nothing happened" from status code alone.
+**Why:** billing-lock 503s and rate-limit 429s were shown as uncertain in the acceptance run, but a bare 5xx/429 can still follow a partial provider effect.
+**How to apply:** when a handler refuses before any side effect with a 5xx, add `notPerformed: true` to its JSON.

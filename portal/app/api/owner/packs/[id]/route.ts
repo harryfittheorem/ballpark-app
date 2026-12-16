@@ -205,7 +205,7 @@ async function handlePost(
     if (!billingSafetyEnabled()) {
       if (scopedIdemKey) releaseIdempotencyKey(scopedIdemKey);
       return NextResponse.json(
-        { error: 'Live Stripe refunds are awaiting Billing Safety activation. No charge was refunded.' },
+        { error: 'Live Stripe refunds are awaiting Billing Safety activation. No charge was refunded.', notPerformed: true },
         { status: 503 },
       );
     }
@@ -213,7 +213,7 @@ async function handlePost(
     const stripeKey = process.env.STRIPE_SECRET_KEY;
     if (!stripeKey) {
       if (scopedIdemKey) releaseIdempotencyKey(scopedIdemKey);
-      return NextResponse.json({ error: 'Billing provider is unavailable.' }, { status: 503 });
+      return NextResponse.json({ error: 'Billing provider is unavailable. No charge was refunded.', notPerformed: true }, { status: 503 });
     }
 
     const refundResult = await refund(supabase, provider(stripeKey), {

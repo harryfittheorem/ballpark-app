@@ -89,9 +89,23 @@ export function authorizationBasis(grant: ActiveGrant, role: string, tenantId: s
   };
 }
 
-export function statusFromHttp(status: number, replaySafe: boolean): { status: OperationStatus; transient: boolean } {
+/**
+ * A refusal the server made before doing anything: a per-action rate limit
+ * (`rateLimited: true`, set by rateLimitResponse) or an explicit
+ * `notPerformed: true` (e.g. the billing-safety lock). These are definite
+ * failures, not uncertain outcomes, even when the HTTP status is 429/503.
+ */
+export function definiteRefusal(body: unknown): boolean {
+  if (!body || typeof body !== 'object') return false;
+  const b = body as { rateLimited?: unknown; notPerformed?: unknown };
+  return b.rateLimited === true || b.notPerformed === true;
+}
+
+export function statusFromHttp(status: number, replaySafe: boolean, body?: unknown): { status: OperationStatus; transient: boolean } {
   if (status === 202) return { status: 'queued', transient: false };
   if (status >= 200 && status < 300) return { status: 'succeeded', transient: false };
+  // Nothing happened, so there is nothing to reconcile. Rate limits clear on their own.
+  if (definiteRefusal(body)) return { status: 'failed', transient: status === 429 };
   if (status >= 500 || status === 429) return replaySafe ? { status: 'failed', transient: true } : { status: 'needs_reconciliation', transient: true };
   return { status: 'failed', transient: false };
 }
@@ -279,7 +293,7 @@ async function execute(row: OperationRecord, input: Pick<RunInput, 'grant' | 'ta
       ? finish(row.id, 'failed', { transient: true }, 'The operation failed unexpectedly before completing. Retrying with the same idempotencyKey is safe.')
       : finish(row.id, 'needs_reconciliation', { transient: true }, 'The operation was interrupted and its effect is uncertain.');
   }
-  const mapped = statusFromHttp(result.status, input.replaySafe);
+  const mapped = statusFromHttp(result.status, input.replaySafe, result.body);
   const domain = mapped.status === 'succeeded' && input.interpret ? input.interpret(result.body) : null;
   if (domain) return finish(row.id, domain.status, { http_status: result.status, transient: false, domain_outcome: true, response: redactResponse(result.body) }, domain.error);
   const error = mapped.status === 'succeeded' ? null : messageOf(result.body) ?? `Request ended with status ${result.status}`;

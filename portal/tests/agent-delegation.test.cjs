@@ -352,6 +352,50 @@ test('partial refunds: a 200 without a succeeded refund is never recorded as suc
   }
 });
 
+test('definite refusals are failed, genuine unknowns still need reconciliation', async () => {
+  // Unit: the server's own "nothing was done" signal wins over the HTTP status.
+  assert.deepEqual(statusFromHttp(503, false, { error: 'locked', notPerformed: true }), { status: 'failed', transient: false });
+  assert.deepEqual(statusFromHttp(429, false, { error: 'wait', rateLimited: true }), { status: 'failed', transient: true });
+  assert.equal(statusFromHttp(503, false, { error: 'Stripe timed out' }).status, 'needs_reconciliation');
+  assert.equal(statusFromHttp(429, false, { error: 'Too many requests' }).status, 'needs_reconciliation', 'a 429 without rateLimited is not trusted');
+  assert.equal(statusFromHttp(502, false, { rateLimited: 'yes' }).status, 'needs_reconciliation');
+
+  // E8: billing-safety lock on a partial refund.
+  let h = harness();
+  h.respond(() => ({ status: 503, body: { error: 'Billing safety activation is not approved. No refund or ledger repair was made.', notPerformed: true } }));
+  let out = await tool('payment_refund_partial').run(h.d, { payment_id: MEMBERSHIP, amount_cents: 500, reason: 'partial' });
+  assert.equal(out.status, 'failed'); assert.match(out.error, /not approved/); assert.equal(out.next_step, undefined);
+
+  // H6: per-recipient rate limit.
+  h = harness();
+  h.respond(() => ({ status: 429, body: { ok: false, error: 'Renewal reminder is temporarily rate-limited. Please wait 10 minutes before trying again.', rateLimited: true, retryAfterSec: 600 } }));
+  out = await tool('pos_checkout_saved_card').run(h.d, saleArgs);
+  assert.equal(out.status, 'failed'); assert.match(out.error, /rate-limited/);
+
+  // Provider 5xx mid-charge and timeouts remain uncertain.
+  h = harness();
+  h.respond(() => ({ status: 502, body: { error: 'Upstream error from Stripe' } }));
+  out = await tool('payment_refund_partial').run(h.d, { payment_id: MEMBERSHIP, amount_cents: 500, reason: 'partial' });
+  assert.equal(out.status, 'needs_reconciliation');
+  h = harness();
+  h.respond(() => { throw new Error('timeout'); });
+  out = await tool('pos_checkout_saved_card').run(h.d, saleArgs);
+  assert.equal(out.status, 'needs_reconciliation');
+});
+
+test('the billing-safety lock and rate-limit responses carry the definite-refusal flag', () => {
+  // Every billing-lock / missing-provider 503 (including multi-line NextResponse.json calls) carries the flag.
+  for (const [file, expected] of [['app/api/owner/payments/safety/route.ts', 3], ['app/api/owner/transactions/refund/route.ts', 2], ['app/api/owner/packs/[id]/route.ts', 2]]) {
+    const src = fs.readFileSync(path.join(root, file), 'utf8');
+    // Each NextResponse.json(...) call runs up to the first ")" that ends a statement.
+    const calls = src.split('NextResponse.json(').slice(1).map(seg => seg.slice(0, seg.search(/\);?\s*(\}|$)/m) + 1))
+      .filter(args => /status:\s*503/.test(args) && /activation|provider is unavailable/.test(args));
+    assert.equal(calls.length, expected, `${file}: expected ${expected} lock/provider refusals`);
+    for (const args of calls) assert.match(args, /notPerformed: true/, `${file}: ${args.trim()}`);
+  }
+  assert.match(fs.readFileSync(path.join(root, 'lib/actionGuard.ts'), 'utf8'), /rateLimited: true/);
+});
+
 test('multi-step enrollment is refused up front when the grant excludes messaging', async () => {
   const h = harness({ groups: ['memberships'] });
   h.respond(() => { throw new Error('must not dispatch'); });
