@@ -11,6 +11,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useState } from 'react';
 
 import {
+  catalogTrainingVideoById,
+  catalogTrainingVideos,
   getTrainingVideo,
   listTrainingVideos,
   recordTrainingView,
@@ -27,11 +29,21 @@ export const trainingVideoKeys = {
   progress: (kidId: string) => [...trainingVideoKeys.all, 'progress', kidId] as const,
 };
 
+function mergeCatalog(category: ActiveTrainingVideoCategory | 'all', remote: TrainingVideo[]): TrainingVideo[] {
+  const catalog = catalogTrainingVideos(category);
+  const remoteTitles = new Set(remote.map((video) => video.title.trim().toLowerCase()));
+  const official = catalog.filter((video) => !remoteTitles.has(video.title.trim().toLowerCase()));
+  return [...official, ...remote];
+}
+
 export function useTrainingVideos(category: ActiveTrainingVideoCategory | 'all' = 'all') {
   return useQuery<TrainingVideo[]>({
     queryKey: trainingVideoKeys.list(category),
-    queryFn: () =>
-      listTrainingVideos(category === 'all' ? {} : { category }),
+    queryFn: async () => {
+      const remote = await listTrainingVideos(category === 'all' ? {} : { category });
+      return mergeCatalog(category, remote);
+    },
+    placeholderData: () => catalogTrainingVideos(category),
     staleTime: 60_000,
   });
 }
@@ -39,7 +51,13 @@ export function useTrainingVideos(category: ActiveTrainingVideoCategory | 'all' 
 export function useTrainingVideo(id: string | null | undefined) {
   return useQuery<TrainingVideo | null>({
     queryKey: id ? trainingVideoKeys.detail(id) : ['trainingVideos', 'detail', 'noop'],
-    queryFn: () => (id ? getTrainingVideo(id) : Promise.resolve(null)),
+    queryFn: () => {
+      if (!id) return Promise.resolve(null);
+      const catalog = catalogTrainingVideoById(id);
+      if (catalog) return Promise.resolve(catalog);
+      return getTrainingVideo(id);
+    },
+    placeholderData: () => (id ? catalogTrainingVideoById(id) ?? undefined : undefined),
     enabled: !!id,
   });
 }

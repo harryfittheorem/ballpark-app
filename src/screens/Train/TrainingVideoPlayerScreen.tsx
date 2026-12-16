@@ -28,6 +28,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { trainingCategoryLabel } from '@/api/trainingVideos';
+import { YoutubeEmbed } from '@/components/feature/YoutubeEmbed';
 import { useSelectedKid } from '@/hooks/useSelectedKid';
 import { useRecordTrainingView, useTrainingVideo } from '@/hooks/useTrainingVideos';
 import type { WorkStackScreenProps } from '@/navigation/types';
@@ -182,17 +183,28 @@ export default function TrainingVideoPlayerScreen() {
       ) : (
         <ScrollView contentContainerStyle={styles.scroll}>
           <View style={styles.heroBox}>
-            <Video
-              ref={(r) => {
-                videoRef.current = r;
-              }}
-              style={StyleSheet.absoluteFill}
-              source={{ uri: muxHlsUrl(video.muxPlaybackId) }}
-              resizeMode={ResizeMode.CONTAIN}
-              shouldPlay
-              useNativeControls
-              onPlaybackStatusUpdate={onStatusUpdate}
-            />
+            {video.youtubeId ? (
+              <YoutubeEmbed youtubeId={video.youtubeId} title={video.title} />
+            ) : video.dummyUnmatched ? (
+              <View style={styles.unmatched}>
+                <Text style={styles.errorTitle}>No official video for this drill</Text>
+                <Text style={styles.errorBody}>
+                  This drill does not have an official MLB or team video yet.
+                </Text>
+              </View>
+            ) : (
+              <Video
+                ref={(r) => {
+                  videoRef.current = r;
+                }}
+                style={StyleSheet.absoluteFill}
+                source={{ uri: muxHlsUrl(video.muxPlaybackId) }}
+                resizeMode={ResizeMode.CONTAIN}
+                shouldPlay
+                useNativeControls
+                onPlaybackStatusUpdate={onStatusUpdate}
+              />
+            )}
           </View>
 
           <Text style={styles.crumb}>
@@ -200,9 +212,11 @@ export default function TrainingVideoPlayerScreen() {
           </Text>
           <Text style={styles.title}>{video.title}</Text>
           <Text style={styles.meta}>
-            {fmtDuration(video.durationSec)}
-            {video.coachName ? `  ·  ${video.coachName}` : ''}
-            {`  ·  ${video.viewCount.toLocaleString()} views`}
+            {video.youtubeId
+              ? (video.channel ?? video.coachName ?? 'MLB')
+              : fmtDuration(video.durationSec)}
+            {!video.youtubeId && video.coachName ? `  ·  ${video.coachName}` : ''}
+            {!video.youtubeId ? `  ·  ${video.viewCount.toLocaleString()} views` : ''}
           </Text>
           {video.description ? (
             <Text style={styles.body}>{video.description}</Text>
@@ -243,6 +257,13 @@ const styles = StyleSheet.create({
     width: '100%',
     aspectRatio: 16 / 9,
     backgroundColor: colors.darkest,
+  },
+  unmatched: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: spacing['3xl'],
+    gap: spacing.lg,
   },
   crumb: {
     color: colors.gold,

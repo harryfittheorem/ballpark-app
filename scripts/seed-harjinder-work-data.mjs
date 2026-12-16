@@ -665,7 +665,7 @@ DONE — Work tab seed for ${TARGET_EMAIL}
   Assign tab  2 pending assignments (1 due today, 1 due next week)
   Messages    1 text message + 1 video message from coach
   HW tab      1 submitted assignment + 1 reviewed assignment (4★ + feedback)
-  Drills tab  uses existing training-videos seed (run training-videos.sql if empty)
+  Drills tab  official MLB embeds from src/data/officialMlbVideos.ts
   Membership  Elite Monthly, $199.00/mo, active, billing anchor day 1
               contract_url set → View Contract link visible
               Upgrade Plan button visible (upgrade plan present at > $199/mo)
