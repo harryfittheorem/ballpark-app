@@ -10,6 +10,14 @@
  */
 
 import type { SupabaseClient } from '@supabase/supabase-js';
+
+import {
+  isDummyMuxPlaybackId,
+  officialVideoById,
+  officialVideoByTitle,
+  officialVideosFor,
+  type OfficialMlbVideo,
+} from '@/data/officialMlbVideos';
 import { supabase } from '@/lib/supabase';
 
 // `training_videos` and `record_training_view` were added in migrations
@@ -65,6 +73,15 @@ export type TrainingVideo = {
   featured: boolean;
   publishedAt: string | null;
   createdAt: string;
+  /** Set when this row plays from the official YouTube catalog. */
+  youtubeId: string | null;
+  /** Official channel name, when `youtubeId` is set. */
+  channel: string | null;
+  /**
+   * The database row still points at the Mux test asset and no official
+   * video fits the drill. Callers must not play `muxPlaybackId`.
+   */
+  dummyUnmatched: boolean;
 };
 
 const COLUMNS =
@@ -101,7 +118,56 @@ function toCamel(r: Row): TrainingVideo {
     featured: r.featured,
     publishedAt: r.published_at,
     createdAt: r.created_at,
+    youtubeId: null,
+    channel: null,
+    dummyUnmatched: false,
   };
+}
+
+function catalogToTraining(video: OfficialMlbVideo): TrainingVideo {
+  return {
+    id: video.id,
+    tenantId: 'official',
+    muxPlaybackId: '',
+    title: video.title,
+    description: video.youtubeTitle,
+    category: video.category,
+    level: video.level,
+    coachName: video.channel,
+    durationSec: null,
+    viewCount: 0,
+    featured: video.featured ?? false,
+    publishedAt: null,
+    createdAt: '',
+    youtubeId: video.youtubeId,
+    channel: video.channel,
+    dummyUnmatched: false,
+  };
+}
+
+/** Official embeds for a Drills filter. `all` includes fielding and situational matches. */
+export function catalogTrainingVideos(
+  category: ActiveTrainingVideoCategory | 'all',
+): TrainingVideo[] {
+  return officialVideosFor(category).map(catalogToTraining);
+}
+
+/**
+ * A database row that still uses the Mux test asset is swapped for the
+ * official embed with the same drill title, or marked unmatched so the
+ * test clip is not played.
+ */
+export function resolveTrainingPlayback(video: TrainingVideo): TrainingVideo {
+  if (video.youtubeId) return video;
+  if (!isDummyMuxPlaybackId(video.muxPlaybackId)) return video;
+  const match = officialVideoByTitle(video.title);
+  if (!match) return { ...video, dummyUnmatched: true };
+  return catalogToTraining(match);
+}
+
+export function catalogTrainingVideoById(id: string): TrainingVideo | null {
+  const video = officialVideoById(id);
+  return video ? catalogToTraining(video) : null;
 }
 
 /**
@@ -126,7 +192,9 @@ export async function listTrainingVideos(
   }
   const { data, error } = await q;
   if (error) throw error;
-  return ((data ?? []) as unknown as Row[]).map(toCamel);
+  return ((data ?? []) as unknown as Row[])
+    .map(toCamel)
+    .filter((video) => !isDummyMuxPlaybackId(video.muxPlaybackId));
 }
 
 /** Single fetch for the player screen. */
@@ -137,7 +205,8 @@ export async function getTrainingVideo(id: string): Promise<TrainingVideo | null
     .eq('id', id)
     .maybeSingle();
   if (error) throw error;
-  return data ? toCamel(data as unknown as Row) : null;
+  if (!data) return null;
+  return resolveTrainingPlayback(toCamel(data as unknown as Row));
 }
 
 /**
