@@ -82,6 +82,7 @@ export default function CRMInboxExperience(props: Props) {
   const [bookAthlete, setBookAthlete] = useState("");
   const [bookAge, setBookAge] = useState("12");
   const [bookingBusy, setBookingBusy] = useState(false);
+  const [appointmentsRefreshSeq, setAppointmentsRefreshSeq] = useState(0);
   const [apptStatusBusy, setApptStatusBusy] = useState<"" | "completed" | "no_show" | "cancelled">("");
   const [apptDetail, setApptDetail] = useState<BookingAppointmentDetail | null>(null);
   const [apptNote, setApptNote] = useState("");
@@ -445,6 +446,7 @@ export default function CRMInboxExperience(props: Props) {
         body: JSON.stringify({
           command: {
             kind: "book", slug: selectedCalSlug, key: crypto.randomUUID(), starts_at: pickedSlot,
+            thread_id: thread.id,
             adult_name: label(thread), athlete_name: (bookAthlete || thread.athlete || label(thread)).trim(),
             age: Math.max(1, Math.min(120, Number(bookAge) || thread.age || 12)),
             phone: thread.phone,
@@ -455,6 +457,7 @@ export default function CRMInboxExperience(props: Props) {
       const result = await response.json().catch(() => null);
       if (!response.ok) throw new Error(result?.error || "Could not book this slot.");
       setPickedSlot(""); setNotice(`Appointment booked for ${time(pickedSlot, location.timezone)}.`);
+      setAppointmentsRefreshSeq(n => n + 1);
       await onRefresh();
     } catch (e) { setError(e instanceof Error ? e.message : "Could not book this slot."); }
     finally { setBookingBusy(false); }
@@ -727,7 +730,7 @@ export default function CRMInboxExperience(props: Props) {
               threadIds={[thread.id]}
               timezone={location.timezone || "America/Chicago"}
               disabled={disabled}
-              refreshToken={`${thread.id}:${thread.revision}:${thread.booking?.id ?? ""}:${thread.booking?.status ?? ""}`}
+              refreshToken={`${thread.id}:${thread.revision}:${thread.booking?.id ?? ""}:${thread.booking?.status ?? ""}:${appointmentsRefreshSeq}`}
               showNotes
               compact
               onStatusChanged={(_bookingId, nextStatus) => {

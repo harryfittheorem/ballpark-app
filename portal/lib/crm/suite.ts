@@ -15,6 +15,45 @@ const LEGACY_WORKFLOW_TRIGGERS = new Set([
 const lastAutoAdvanceByLocation = new Map<string, number>();
 const AUTO_ADVANCE_MIN_INTERVAL_MS = 15_000;
 
+const devTestWatchers = new Map<string, { timer: ReturnType<typeof setInterval>; expiresAt: number; busy: boolean }>();
+const DEV_TEST_POLL_MS = 5_000;
+const DEV_TEST_WINDOW_MS = 5 * 60_000;
+
+/**
+ * In non-production dev previews, poll due workflow runs every 5s for 5 minutes after
+ * `workflow_test_enroll` so Wait-gated test steps (1-minute compressed waits) are claimed
+ * and executed by this dev server before production's 1-minute pg_cron intercepts them.
+ * Completely disabled in production.
+ */
+function scheduleDevTestAdvance(location: string, preview: boolean) {
+  if (process.env.NODE_ENV === 'production') return;
+  const key = `${preview ? 'preview' : 'live'}:${location}`;
+  const expiresAt = Date.now() + DEV_TEST_WINDOW_MS;
+  const existing = devTestWatchers.get(key);
+  if (existing) {
+    existing.expiresAt = expiresAt;
+    return;
+  }
+  const entry = {
+    expiresAt,
+    busy: false,
+    timer: setInterval(() => {
+      if (Date.now() > entry.expiresAt) {
+        clearInterval(entry.timer);
+        devTestWatchers.delete(key);
+        return;
+      }
+      if (entry.busy) return;
+      entry.busy = true;
+      void advanceWorkflowsAcrossLocations({ locationId: location, preview })
+        .catch(() => undefined)
+        .finally(() => { entry.busy = false; });
+    }, DEV_TEST_POLL_MS),
+  };
+  if (typeof entry.timer.unref === 'function') entry.timer.unref();
+  devTestWatchers.set(key, entry);
+}
+
 function hasDispatchableWorkflowRuns(snap: SuiteSnapshot | null | undefined): boolean {
   const records = snap?.records;
   if (!Array.isArray(records)) return false;
@@ -58,6 +97,7 @@ export async function suiteRPC(ctx: CRMContext, location: string, command?: Suit
         `SELECT crm_suite_test_enroll('${assertUUID(location)}','${wfId}','${threadId}',${literal(command.key)});`,
         ctx,
       ) as SuiteSnapshot;
+      scheduleDevTestAdvance(location, true);
       try {
         await advanceWorkflowsAcrossLocations({ locationId: location, preview: true });
         return await localSQL(`SELECT crm_suite_snapshot('${assertUUID(location)}',${literal(filter)});`, ctx) as SuiteSnapshot;
@@ -112,6 +152,7 @@ export async function suiteRPC(ctx: CRMContext, location: string, command?: Suit
       );
     }
     let snap = data as SuiteSnapshot;
+    scheduleDevTestAdvance(location, false);
     try {
       await advanceWorkflowsAcrossLocations({ locationId: location, preview: false });
       const refreshed = await ctx.client.rpc('crm_suite_snapshot', { p_location: location, p_filter: filter });
