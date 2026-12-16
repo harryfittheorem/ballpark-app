@@ -183,6 +183,9 @@ test('getOwnerMembers selects kids.sport_type and maps it onto OwnerMember.sport
         eq() { return builder; },
         in() { return builder; },
         gte() { return builder; },
+        gt() { return builder; },
+        lte() { return builder; },
+        range() { return builder; },
         order() { return builder; },
         then(resolve) {
           if (state.table === 'memberships') {

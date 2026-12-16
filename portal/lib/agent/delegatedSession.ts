@@ -114,6 +114,16 @@ function fresh(entry: Minted | undefined, userId: string, now: number): entry is
   return !!entry && entry.userId === userId && now - entry.mintedAt <= DELEGATED_SESSION_REUSE_MS && entry.expiresAt - now >= 10 * 60_000;
 }
 
+/** Unexpected auth-client exceptions become a 503, never an unhandled HTTP 500. */
+async function mintOrUnavailable(userId: string): Promise<Minted> {
+  try {
+    return await mint(userId);
+  } catch (error) {
+    if (error instanceof DelegationError) throw error;
+    throw new DelegationError(503, 'Could not start a delegated session right now.');
+  }
+}
+
 async function currentSession(grantId: string, userId: string, force = false): Promise<Minted> {
   const cached = minted.get(grantId);
   if (!force && fresh(cached, userId, Date.now())) return cached;
@@ -122,10 +132,10 @@ async function currentSession(grantId: string, userId: string, force = false): P
   const job = (async () => {
     let entry: Minted;
     try {
-      entry = await mint(userId);
+      entry = await mintOrUnavailable(userId);
     } catch (error) {
       // One retry for transient auth-server hiccups; account problems (401) are final.
-      if (error instanceof DelegationError && error.status === 503) entry = await mint(userId);
+      if (error instanceof DelegationError && error.status === 503) entry = await mintOrUnavailable(userId);
       else throw error;
     }
     const previous = minted.get(grantId);
@@ -145,7 +155,8 @@ async function storeFor(entry: Minted): Promise<DelegatedCookieStore | null> {
       setAll: (cookies: { name: string; value: string }[]) => cookies.forEach(({ name, value }) => store.set(name, value)),
     },
   });
-  const { error } = await client.auth.setSession({ access_token: entry.accessToken, refresh_token: entry.refreshToken });
+  const { error } = await client.auth.setSession({ access_token: entry.accessToken, refresh_token: entry.refreshToken })
+    .catch((cause: unknown) => ({ error: cause }));
   return error ? null : store;
 }
 

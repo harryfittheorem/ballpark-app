@@ -170,6 +170,7 @@ export const MEMBER_STATUS_META: Record<
 
 export interface MemberDirectoryCounts {
   all: number;
+  /** Every member with an active membership, including those flagged At Risk (isActiveDirectoryMember). */
   active: number;
   at_risk: number;
   paused: number;
@@ -177,6 +178,16 @@ export interface MemberDirectoryCounts {
   pending: number;
   card_expiring: number;
   totalActiveMrr: number;
+}
+
+/**
+ * The one "Active" rule for the Member Directory header, the Active chip and
+ * the Active filter: an active membership, whether or not it is flagged At
+ * Risk. At Risk is a subset of Active, matching the owner overview's active
+ * member count.
+ */
+export function isActiveDirectoryMember(derived: MemberDerivedStatus): boolean {
+  return derived === 'active' || derived === 'at_risk';
 }
 
 /** Single source of truth used by BOTH the page header subtitle and the filter chips. */
@@ -194,7 +205,8 @@ export function computeMemberDirectoryCounts(members: OwnerMember[], now = Date.
 
   for (const m of members) {
     const derived = deriveMemberStatus(m);
-    counts[derived] += 1;
+    if (isActiveDirectoryMember(derived)) counts.active += 1;
+    if (derived !== 'active') counts[derived] += 1;
     counts.totalActiveMrr += getEffectiveMemberMrr(m);
     if (derived !== 'cancelled' && derived !== 'pending' && isCardExpiringWithin60Days(m.cardExpMonth, m.cardExpYear, now)) {
       counts.card_expiring += 1;
@@ -221,6 +233,8 @@ export function filterMemberDirectory(
     if (params.statusFilter === 'card_expiring') {
       if (derived === 'cancelled' || derived === 'pending') return false;
       if (!isCardExpiringWithin60Days(m.cardExpMonth, m.cardExpYear, now)) return false;
+    } else if (params.statusFilter === 'active') {
+      if (!isActiveDirectoryMember(derived)) return false;
     } else if (params.statusFilter !== 'all' && derived !== params.statusFilter) {
       return false;
     }

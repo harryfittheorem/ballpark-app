@@ -267,6 +267,8 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
     if (rangeId === 'custom' && customFrom && customTo) {
       params.set('from', customFrom);
       params.set('to', customTo);
+      // Keep the stored history so presets and period comparison stay local.
+      params.set('coverage', 'full');
     }
     if (refreshing) params.set('refresh', '1');
     const controller = new AbortController();

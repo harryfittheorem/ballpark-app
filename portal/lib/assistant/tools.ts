@@ -169,6 +169,7 @@ export const ASSISTANT_TOOLS: AssistantTool[] = [
       const rows = await getFailedPayments(ownerClient(), tenant(ctx));
       return {
         failedAttempts: rows.length,
+        failedAttemptsWindow: 'all-time',
         note: 'Failed attempts only. Do not add these up or present them as money owed; retries repeat the same invoice and some were later paid. Point to the Failed Payments page for the current status.',
         payments: rows,
         page: '/owner/failed-payments',

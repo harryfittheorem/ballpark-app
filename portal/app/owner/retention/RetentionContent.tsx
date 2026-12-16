@@ -97,7 +97,7 @@ function LTVPanel({ ltv }: { ltv: LTVData }) {
     {
       label: 'Avg Tenure',
       value: ltv.avgTenureMonths != null ? `${ltv.avgTenureMonths} mo` : '—',
-      sub: `Based on ${ltv.cancelledMemberCount} completed memberships`,
+      sub: `Based on ${ltv.tenureSampleCount} of ${ltv.cancelledMemberCount} cancelled memberships`,
       accent: brand.info,
     },
     {

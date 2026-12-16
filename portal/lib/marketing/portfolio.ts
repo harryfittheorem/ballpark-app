@@ -90,6 +90,7 @@ export function seriesRequestUrl(input: {
   if (input.rangeId === 'custom' && input.from && input.to) {
     params.set('from', input.from);
     params.set('to', input.to);
+    params.set('coverage', 'full');
   }
   if (input.refresh) params.set('refresh', '1');
   return `/api/owner/marketing/meta?${params.toString()}`;

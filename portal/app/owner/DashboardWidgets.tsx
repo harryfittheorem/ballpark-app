@@ -65,7 +65,8 @@ export function RevenueHistory({ revenueMonthly, totalMrr }: { revenueMonthly: R
 
 /** Gold Glass attention panel: the same at-risk members and link as before. */
 export function AttentionPanel({ atRisk, atRiskMrr }: { atRisk: OwnerMember[]; atRiskMrr: number }) {
-  const shown = atRisk.filter(m => m.churnRisk === 'high').slice(0, 3);
+  const rank = (m: OwnerMember) => (m.churnRisk === 'high' ? 0 : m.churnRisk === 'medium' ? 1 : 2);
+  const shown = [...atRisk].sort((a, b) => rank(a) - rank(b)).slice(0, 3);
   return (
     <section className="gx-card gx-panel" aria-labelledby="gx-attention-heading">
       <div className="gx-panelhead">
@@ -152,7 +153,9 @@ export function FinancialOverview({ kpis }: { kpis: OwnerKPIs }) {
 /** Gold Glass revenue by program: height encodes each package's MRR; select one to inspect it. */
 export function RevenueByProgram({ packages, totalMrr }: { packages: MembershipPackage[]; totalMrr: number }) {
   const [selected, setSelected] = useState(0);
-  const max = Math.max(...packages.map(p => p.mrr), 1);
+  // One-time plans have no MRR; they are shown by collected revenue instead.
+  const programValue = (p: MembershipPackage) => (p.planType === 'otc' ? p.collected : p.mrr);
+  const max = Math.max(...packages.map(programValue), 1);
   const program = packages[Math.min(selected, packages.length - 1)];
 
   return (
@@ -177,13 +180,13 @@ export function RevenueByProgram({ packages, totalMrr }: { packages: MembershipP
                   type="button"
                   className="gx-program-beam"
                   aria-pressed={selected === index}
-                  aria-label={`${item.name}: ${money(item.mrr)}, ${item.pctRevenue}% revenue share. Inspect program.`}
+                  aria-label={`${item.name}: ${item.planType === 'otc' ? `${money(item.collected)} collected (one-time)` : `${money(item.mrr)} MRR`}, ${item.pctRevenue}% revenue share. Inspect program.`}
                   onMouseEnter={() => setSelected(index)}
                   onFocus={() => setSelected(index)}
                   onClick={() => setSelected(index)}
                 >
-                  <strong>{money(item.mrr)}</strong>
-                  <i aria-hidden="true" style={{ height: 24 + (item.mrr / max) * 130 }} />
+                  <strong>{item.planType === 'otc' ? money(item.collected) : money(item.mrr)}</strong>
+                  <i aria-hidden="true" style={{ height: 24 + (programValue(item) / max) * 130 }} />
                   <small>{item.name}<br />{item.pctRevenue}%</small>
                 </button>
               ))}
@@ -193,7 +196,7 @@ export function RevenueByProgram({ packages, totalMrr }: { packages: MembershipP
           <div className="gx-program-detail" aria-live="polite" aria-atomic="true">
             <p className="gx-eyebrow">{String(selected + 1).padStart(2, '0')} / Program · {program.planType.toUpperCase()}</p>
             <h3>{program.name}</h3>
-            <div className="gx-number">{money(program.mrr)}<span className="gx-meta"> / MRR</span></div>
+            <div className="gx-number">{money(programValue(program))}<span className="gx-meta">{program.planType === 'otc' ? ' collected (one-time)' : ' / MRR'}</span></div>
             <div className="gx-fin-ledger">
               <div><span>Price / {program.planType === 'eft' ? 'month' : 'pack'}</span><strong>{money(program.price)}</strong></div>
               <div><span>Active packages</span><strong>{program.activeCount}</strong></div>

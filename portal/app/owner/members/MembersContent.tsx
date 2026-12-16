@@ -622,7 +622,7 @@ export function MembersContent({ members: initialMembers, initialError = null }:
     <div>
       <PageHeader
         title="Members"
-        subtitle={`${counts.all} total · ${counts.active} active · ${counts.at_risk} at risk${counts.paused > 0 ? ` · ${counts.paused} paused` : ''}${counts.pending > 0 ? ` · ${counts.pending} pending` : ''}`}
+        subtitle={`${counts.all} total · ${counts.active} active (${counts.at_risk} at risk)${counts.paused > 0 ? ` · ${counts.paused} paused` : ''}${counts.pending > 0 ? ` · ${counts.pending} pending` : ''}`}
         actions={
           <>
             <OButton variant="secondary" icon={RefreshCw} loading={isRefreshing} onClick={handleRefresh}>Refresh</OButton>

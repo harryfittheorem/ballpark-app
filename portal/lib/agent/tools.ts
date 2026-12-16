@@ -396,7 +396,10 @@ export const AGENT_TOOLS: AgentTool[] = [
     inputSchema: { type: 'object', properties: { cancellations_since: { type: 'string', description: 'YYYY-MM-DD, default 90 days ago' } } },
     run: (d, args) => ownerRead(d, async (client, tenant) => {
       const since = isoDay(args.cancellations_since, daysAgo(90));
-      const [ltv, pauses, cancelled] = await Promise.all([getLTVData(client, tenant), getPauseAnalytics(client, tenant).catch(() => null), getCancelledMemberships(d.ctx.userClient, tenant, new Date(`${since}T00:00:00Z`))]);
+      // Cancellations use the same verified-owner service client as the Cancellations page.
+      // Reading them through the delegated session ran the nested RLS joins under the
+      // signed-in role's statement timeout, which intermittently failed the whole report.
+      const [ltv, pauses, cancelled] = await Promise.all([getLTVData(client, tenant), getPauseAnalytics(client, tenant).catch(() => null), getCancelledMemberships(client, tenant, new Date(`${since}T00:00:00Z`))]);
       return compact({ ltv, pauses, cancellations: { since, count: cancelled.length, rows: cancelled.slice(0, 100) }, source: 'Retention and Cancellations pages' });
     }),
   },

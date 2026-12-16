@@ -72,7 +72,7 @@ test('data logic: At Risk includes only active paying members with low engagemen
   // Single source of truth counts
   const counts = computeMemberDirectoryCounts(SAMPLE, NOW);
   assert.equal(counts.all, 6);
-  assert.equal(counts.active, 2);
+  assert.equal(counts.active, 3); // Active includes the At Risk member (same rule as header, chip and filter)
   assert.equal(counts.at_risk, 1);
   assert.equal(counts.paused, 1);
   assert.equal(counts.cancelled, 1);
@@ -141,4 +141,16 @@ test('MembersContent wires separated Program dropdown, bulk actions, row menu, c
   ]) {
     assert.ok(src.includes(required), `MembersContent.tsx missing "${required}"`);
   }
+});
+
+test('Member Directory header, Active chip and Active filter share one rule (at-risk members are active)', () => {
+  const counts = computeMemberDirectoryCounts(SAMPLE, NOW);
+  const activeRows = filterMemberDirectory(SAMPLE, { statusFilter: 'active', programFilter: 'all', searchQuery: '' }, NOW);
+  assert.equal(activeRows.length, counts.active);
+  assert.ok(activeRows.some((m) => deriveMemberStatus(m) === 'at_risk'));
+  const atRiskRows = filterMemberDirectory(SAMPLE, { statusFilter: 'at_risk', programFilter: 'all', searchQuery: '' }, NOW);
+  assert.equal(atRiskRows.length, counts.at_risk);
+  const source = fs.readFileSync(path.resolve(path.dirname(new URL(import.meta.url).pathname), '../app/owner/members/MembersContent.tsx'), 'utf8');
+  assert.match(source, /\$\{counts\.active\} active/);
+  assert.match(source, /label: 'Active',\s+count: counts\.active/);
 });

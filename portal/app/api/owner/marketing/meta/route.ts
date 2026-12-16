@@ -9,6 +9,7 @@ import { coverageWindow, parseIsoDate, windowIncludesOpenDay, yesterdayInTimeZon
 import { FIXTURE_TIMEZONE, fixtureResponse } from '@/lib/marketing/meta/fixtures';
 import { MetaGraphError, graphApiVersion } from '@/lib/marketing/meta/graphClient';
 import type { AccountSeries } from '@/lib/marketing/meta/insights';
+import { seriesForRequest } from '@/lib/marketing/series';
 import { MarketingAuthError } from '@/lib/marketing/meta/access';
 import { requireMarketingReporting } from '@/lib/marketing/meta/reportingAccount';
 import { loadSavedAdHierarchy, loadSavedReport } from '@/lib/marketing/meta/savedReports';
@@ -63,6 +64,9 @@ export async function GET(request: Request) {
   const customFrom = parseIsoDate(url.searchParams.get('from'));
   const customTo = parseIsoDate(url.searchParams.get('to'));
   const custom = customFrom && customTo && customFrom <= customTo ? { from: customFrom, to: customTo } : null;
+  // The Marketing page keeps the full stored history so it can switch presets
+  // and compare periods locally. Every other caller gets only the requested days.
+  const keepCoverage = url.searchParams.get('coverage') === 'full';
 
   if (mode === 'sample') {
     const windowResult = coverageWindow(FIXTURE_TIMEZONE, now, level === 'campaign' ? custom : (custom ?? undefined));
@@ -97,6 +101,7 @@ export async function GET(request: Request) {
       map: accountMap,
       from: windowResult.from,
       to: windowResult.to,
+      window: custom,
       level,
       configError,
       usedUtcFallback: !location?.timezone,
@@ -117,8 +122,9 @@ export async function GET(request: Request) {
       if ('error' in window) return json({ error: window.error }, 400);
       return json({
         ...connectedResponse({ locations, location, accountId, map: accountMap,
-          from: window.from, to: window.to, level, profile, summary: null, daily: [],
-          campaignDaily: [], reach: null, entities: [], currency: null, incomplete: true,
+          from: custom && !keepCoverage ? custom.from : window.from, to: custom && !keepCoverage ? custom.to : window.to,
+          window: custom, reachWindow: null, level, profile, summary: null, daily: [],
+          campaignDaily: [], entities: [], currency: null, incomplete: true,
           fetchedAt: '', usedUtcFallback: true, now }),
         sync: saved.sync,
       });
@@ -138,22 +144,30 @@ export async function GET(request: Request) {
       const saved = await loadSavedReport<AccountSeries>(accountId, 'series', { ...windowResult, refresh });
       const loaded = saved.value ?? { daily: [], campaignDaily: [], reach: null, currency: null, incomplete: true };
       const coverage = saved.coverage ?? windowResult;
+      const reachWindow = { from: coverage.from, to: coverage.to, reach: loaded.reach };
+      const view = seriesForRequest(
+        { daily: loaded.daily, campaign_daily: loaded.campaignDaily, reach_window: reachWindow },
+        coverage,
+        custom,
+        keepCoverage,
+      );
       return json({ ...connectedResponse({
         locations,
         location,
         accountId,
         map: accountMap,
-        from: coverage.from,
-        to: coverage.to,
+        from: view.coverage.from,
+        to: view.coverage.to,
+        window: view.window,
+        reachWindow,
         level,
         profile,
-        summary: null,
-        daily: loaded.daily,
-        campaignDaily: loaded.campaignDaily,
-        reach: loaded.reach,
+        summary: view.summary,
+        daily: view.daily,
+        campaignDaily: view.campaign_daily,
         entities: [],
         currency: loaded.currency ?? profile.currency,
-        incomplete: loaded.incomplete,
+        incomplete: loaded.incomplete || view.partial,
         fetchedAt: saved.sync.last_success_at ?? '',
         usedUtcFallback: !profile.timezone,
         now,
@@ -169,12 +183,12 @@ export async function GET(request: Request) {
       map: accountMap,
       from: childFrom,
       to: childTo,
+      reachWindow: null,
       level,
       profile,
       summary: null,
       daily: [],
       campaignDaily: [],
-      reach: null,
       entities,
       currency: saved.value?.currency ?? profile.currency,
       incomplete: saved.value?.incomplete ?? true,
@@ -207,6 +221,8 @@ function disconnectedResponse(input: {
   map: Record<string, string>;
   from: string;
   to: string;
+  /** Requested dates; defaults to the coverage window. */
+  window?: { from: string; to: string } | null;
   level: EntityLevel;
   configError: string | null;
   usedUtcFallback: boolean;
@@ -214,6 +230,7 @@ function disconnectedResponse(input: {
 }): MarketingMetaResponse {
   const zone = input.location?.timezone ?? null;
   const lastComplete = zone ? yesterdayInTimeZone(zone, input.now) : null;
+  const window = input.window ?? { from: input.from, to: input.to };
   return {
     mode: 'live',
     location_id: input.location?.id ?? null,
@@ -221,9 +238,9 @@ function disconnectedResponse(input: {
     connection: 'not_connected',
     ad_account_id: null,
     ad_account_label: 'Not connected',
-    window: { from: input.from, to: input.to },
+    window: { from: window.from, to: window.to },
     last_complete_date: lastComplete,
-    window_includes_open_day: windowIncludesOpenDay(input.to, lastComplete),
+    window_includes_open_day: windowIncludesOpenDay(window.to, lastComplete),
     fetched_at: input.now.toISOString(),
     incomplete: false,
     currency: null,
@@ -256,14 +273,18 @@ function connectedResponse(input: {
   location: AuthorizedLocation;
   accountId: string;
   map: Record<string, string>;
+  /** Dates the returned daily rows cover. */
   from: string;
   to: string;
+  /** Requested dates that `summary` describes; defaults to the coverage. */
+  window?: { from: string; to: string } | null;
+  /** Account reach for the stored history it was fetched for (campaign level only). */
+  reachWindow: MarketingMetaResponse['reach_window'];
   level: EntityLevel;
   profile: { timezone: string | null; currency: string | null; name: string | null };
   summary: MarketingMetaResponse['summary'];
   daily: MarketingMetaResponse['daily'];
   campaignDaily: MarketingMetaResponse['campaign_daily'];
-  reach: number | null;
   entities: MarketingMetaResponse['entities'];
   currency: string | null;
   incomplete: boolean;
@@ -273,6 +294,7 @@ function connectedResponse(input: {
 }): MarketingMetaResponse {
   const shared = accountIsShared(input.accountId, input.map);
   const lastComplete = input.profile.timezone ? yesterdayInTimeZone(input.profile.timezone, input.now) : null;
+  const window = input.window ?? { from: input.from, to: input.to };
   return {
     mode: 'live',
     location_id: input.location.id,
@@ -280,9 +302,9 @@ function connectedResponse(input: {
     connection: 'connected',
     ad_account_id: input.accountId,
     ad_account_label: input.accountId,
-    window: { from: input.from, to: input.to },
+    window: { from: window.from, to: window.to },
     last_complete_date: lastComplete,
-    window_includes_open_day: windowIncludesOpenDay(input.to, lastComplete),
+    window_includes_open_day: windowIncludesOpenDay(window.to, lastComplete),
     fetched_at: input.fetchedAt,
     incomplete: input.incomplete,
     currency: input.currency,
@@ -297,7 +319,7 @@ function connectedResponse(input: {
     graph_version: graphApiVersion(),
     coverage: { from: input.from, to: input.to },
     campaign_daily: input.campaignDaily,
-    reach_window: input.level === 'campaign' ? { from: input.from, to: input.to, reach: input.reach } : null,
+    reach_window: input.level === 'campaign' ? input.reachWindow : null,
     summary: input.summary,
     daily: input.daily,
     entities: input.entities,

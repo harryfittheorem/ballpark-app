@@ -86,10 +86,10 @@ export function AtRiskContent({ members: rawMembers }: Props) {
 
   useEffect(() => { refreshCampaignStatus(); }, []);
 
-  const atRisk = rawMembers.filter(
-    m => (m.status === 'active' || m.status === 'at-risk' || m.status === 'paused') &&
-         (m.churnRisk === 'high' || m.churnRisk === 'medium'),
-  );
+  // Same rule as the overview at-risk count and the retention follow-up list.
+  const atRisk = rawMembers.filter(m => m.atRisk === true);
+  // getOwnerMembers already reports paused, cancelled and pending rows at $0 MRR;
+  // active at-risk rows have status 'at-risk', so do not filter on 'active'.
   const totalMrr = atRisk.reduce((s, m) => s + m.mrr, 0);
 
   const requestCampaign = () => {
