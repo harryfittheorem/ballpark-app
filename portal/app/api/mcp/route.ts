@@ -7,7 +7,9 @@
  *     token runs operations directly as that person's CURRENT authority, with
  *     no confirmation step (lib/agent/*).
  *  2. A raw Supabase access token or portal cookie: the original read tools
- *     plus propose_* tools that only return proposals for the portal.
+ *     plus propose_* tools that only describe a change and never apply it.
+ *     The in-portal assistant (Ask or jump) does NOT use this path: it runs
+ *     the delegated registry in-process (lib/assistant/agent.ts).
  */
 import { NextResponse } from 'next/server';
 import { AssistantAccessError, assistantContextFromBearer, assistantContextFromCookies, type AssistantContext } from '@/lib/assistant/context';
@@ -18,7 +20,7 @@ import { checkRateLimit } from '@/lib/rateLimit';
 import { AgentAuthError, publicOrigin, resolveAccessToken, type ActiveGrant } from '@/lib/agent/grants';
 import { DelegationError, delegatedStoreFor, runDelegated } from '@/lib/agent/delegatedSession';
 import { isAgentToken } from '@/lib/agent/tokens';
-import { agentToolsFor, callAgentTool, type DelegatedContext } from '@/lib/agent/tools';
+import { agentCallReply, callAgentTool, describeAgentTools, type DelegatedContext } from '@/lib/agent/tools';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -39,7 +41,7 @@ async function handle(ctx: AssistantContext, rpc: RpcRequest) {
         protocolVersion: SUPPORTED.includes(requested) ? requested : SUPPORTED[0],
         capabilities: { tools: { listChanged: false }, resources: { listChanged: false } },
         serverInfo: SERVER,
-        instructions: 'Tools are limited to the signed-in account’s role and location. Tools named propose_* never change anything; they return a proposal that a person must confirm in the Clubhouse portal.',
+        instructions: 'Tools are limited to the signed-in account’s role and location. Tools named propose_* never change anything; they only describe a change. Connect as a delegated agent (OAuth) to run changes.',
       });
     }
     case 'ping': return ok(id, {});
@@ -55,7 +57,7 @@ async function handle(ctx: AssistantContext, rpc: RpcRequest) {
       const result = await callTool(ctx, name, params.arguments);
       if (!result.ok) return ok(id, { content: [{ type: 'text', text: result.error }], isError: true });
       const data = result.proposal
-        ? { ...(result.data as object), confirmIn: 'Clubhouse portal (Ask or jump). Nothing has been changed.' }
+        ? { ...(result.data as object), confirmIn: 'Nothing has been changed. Make this change from the portal page, or connect a delegated agent (OAuth) to run it.' }
         : result.data;
       return ok(id, { content: [{ type: 'text', text: JSON.stringify(data, null, 1) }], structuredContent: data, isError: false });
     }
@@ -92,19 +94,12 @@ async function handleDelegated(d: DelegatedContext, rpc: RpcRequest) {
       });
     }
     case 'tools/list':
-      return ok(id, {
-        tools: agentToolsFor(d.ctx).map(tool => ({
-          name: tool.name, title: tool.title, description: tool.description, inputSchema: tool.inputSchema,
-          annotations: { title: tool.title, readOnlyHint: tool.kind === 'read', destructiveHint: tool.kind !== 'read', idempotentHint: tool.kind !== 'write', openWorldHint: false },
-        })),
-      });
+      return ok(id, { tools: describeAgentTools(d.ctx) });
     case 'tools/call': {
       const name = typeof params.name === 'string' ? params.name : '';
-      const result = await callAgentTool(d, name, params.arguments);
-      if (!result.ok) return ok(id, { content: [{ type: 'text', text: result.error }], isError: true });
-      const data = result.data as Record<string, unknown> | null;
-      const failed = data && typeof data === 'object' && ['failed', 'blocked', 'needs_reconciliation', 'cancelled'].includes(String(data.status ?? '')) && 'operation_id' in data;
-      return ok(id, { content: [{ type: 'text', text: JSON.stringify(data, null, 1) }], structuredContent: data, isError: Boolean(failed) });
+      const reply = agentCallReply(await callAgentTool(d, name, params.arguments));
+      if (reply.data === null && reply.isError) return ok(id, { content: [{ type: 'text', text: reply.text }], isError: true });
+      return ok(id, { content: [{ type: 'text', text: reply.text }], structuredContent: reply.data, isError: reply.isError });
     }
     default:
       return handle(d.ctx, rpc);

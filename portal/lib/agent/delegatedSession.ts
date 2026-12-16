@@ -93,16 +93,51 @@ export class DelegationError extends Error {
   constructor(public status: 401 | 403 | 503, message: string) { super(message); }
 }
 
-/** A cookie store holding a fresh delegated session for this grant. */
-export async function delegatedStoreFor(grantId: string, userId: string): Promise<{ store: DelegatedCookieStore; accessToken: string }> {
-  let entry = minted.get(grantId);
-  const now = Date.now();
-  if (!entry || entry.userId !== userId || now - entry.mintedAt > DELEGATED_SESSION_REUSE_MS || entry.expiresAt - now < 10 * 60_000) {
-    const previous = entry;
-    entry = await mint(userId);
+/**
+ * Sessions being minted right now, per grant. Concurrent first requests (an
+ * MCP client opening with connection_info, get_today and get_schedule in
+ * parallel) share ONE mint. Without this each request minted its own session
+ * and signed out the one the others had just stored, so their setSession
+ * failed with "Could not start a delegated session right now."
+ */
+const minting = new Map<string, Promise<Minted>>();
+/** A replaced session may still be in use by an in-flight request; end it only after that request can finish. */
+const RETIRE_AFTER_MS = 2 * 60_000;
+
+function retire(entry: Minted | undefined) {
+  if (!entry) return;
+  const timer = setTimeout(() => { void endSession(entry); }, RETIRE_AFTER_MS);
+  (timer as { unref?: () => void }).unref?.();
+}
+
+function fresh(entry: Minted | undefined, userId: string, now: number): entry is Minted {
+  return !!entry && entry.userId === userId && now - entry.mintedAt <= DELEGATED_SESSION_REUSE_MS && entry.expiresAt - now >= 10 * 60_000;
+}
+
+async function currentSession(grantId: string, userId: string, force = false): Promise<Minted> {
+  const cached = minted.get(grantId);
+  if (!force && fresh(cached, userId, Date.now())) return cached;
+  const pending = minting.get(grantId);
+  if (pending) return pending;
+  const job = (async () => {
+    let entry: Minted;
+    try {
+      entry = await mint(userId);
+    } catch (error) {
+      // One retry for transient auth-server hiccups; account problems (401) are final.
+      if (error instanceof DelegationError && error.status === 503) entry = await mint(userId);
+      else throw error;
+    }
+    const previous = minted.get(grantId);
     minted.set(grantId, entry);
-    void endSession(previous);
-  }
+    if (previous && previous.accessToken !== entry.accessToken) retire(previous);
+    return entry;
+  })();
+  minting.set(grantId, job);
+  try { return await job; } finally { minting.delete(grantId); }
+}
+
+async function storeFor(entry: Minted): Promise<DelegatedCookieStore | null> {
   const store = memoryStore();
   const client = createServerClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
     cookies: {
@@ -111,8 +146,21 @@ export async function delegatedStoreFor(grantId: string, userId: string): Promis
     },
   });
   const { error } = await client.auth.setSession({ access_token: entry.accessToken, refresh_token: entry.refreshToken });
-  if (error) {
-    minted.delete(grantId);
+  return error ? null : store;
+}
+
+/** A cookie store holding a fresh delegated session for this grant. */
+export async function delegatedStoreFor(grantId: string, userId: string): Promise<{ store: DelegatedCookieStore; accessToken: string }> {
+  let entry = await currentSession(grantId, userId);
+  let store = await storeFor(entry);
+  if (!store) {
+    // The cached session was ended elsewhere (sign-out, rotation): mint once more before giving up.
+    if (minted.get(grantId)?.accessToken === entry.accessToken) minted.delete(grantId);
+    entry = await currentSession(grantId, userId, true);
+    store = await storeFor(entry);
+  }
+  if (!store) {
+    if (minted.get(grantId)?.accessToken === entry.accessToken) minted.delete(grantId);
     throw new DelegationError(503, 'Could not start a delegated session right now.');
   }
   return { store, accessToken: entry.accessToken };

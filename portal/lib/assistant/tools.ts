@@ -10,6 +10,7 @@ import { getScopedPlayer } from '@/lib/supabase/playerProfile';
 import { playerHref } from '@/lib/playerLinks';
 import { fuzzyScore } from '@/components/navigation/commandSearch';
 import { featuresFor } from './catalogue';
+import { todayAt } from './zonedTime';
 import type { AssistantContext } from './context';
 import { ActionScopeError, proposeAction, type ActionProposal } from './actions';
 
@@ -68,7 +69,7 @@ export const ASSISTANT_TOOLS: AssistantTool[] = [
   {
     name: 'find_members',
     title: 'Find members',
-    description: 'Find players and parents at this location by name. Returns ids needed by other tools.',
+    description: 'Find players and parents by name across all of this business’s locations (all locations). Returns ids needed by other tools.',
     kind: 'read',
     inputSchema: obj({ name: { type: 'string', description: 'Player or parent name (part of it is fine).' } }, ['name']),
     allowed: frontDesk,
@@ -108,7 +109,7 @@ export const ASSISTANT_TOOLS: AssistantTool[] = [
   {
     name: 'get_location_overview',
     title: 'Location overview',
-    description: 'Headline numbers for this location: monthly recurring revenue, active members, failed payments, at-risk members, collected this month, auto-pay rate, retention, sessions and utilization today.',
+    description: 'Headline numbers across all of this business’s locations (all locations, not one site): monthly recurring revenue, active members, failed payments, at-risk members, collected this month, auto-pay rate, retention, sessions and utilization today.',
     kind: 'read',
     inputSchema: obj({}),
     allowed: roles('owner'),
@@ -126,7 +127,7 @@ export const ASSISTANT_TOOLS: AssistantTool[] = [
   {
     name: 'get_schedule',
     title: 'Schedule for a day',
-    description: 'All bookings at this location for one day, with occupancy and open slots. Booking ids can be used to propose a cancellation.',
+    description: 'All bookings across all of this business’s locations for one day, with occupancy and open slots. Booking ids can be used to cancel.',
     kind: 'read',
     inputSchema: obj({ date: { type: 'string', description: 'YYYY-MM-DD; defaults to today.' } }),
     allowed: frontDesk,
@@ -177,7 +178,7 @@ export const ASSISTANT_TOOLS: AssistantTool[] = [
   {
     name: 'get_revenue',
     title: 'Monthly revenue',
-    description: 'Collected revenue per month (recurring EFT vs one-time OTC) for this location.',
+    description: 'Collected revenue per month (recurring EFT vs one-time OTC) across all of this business’s locations (all locations).',
     kind: 'read',
     inputSchema: obj({}),
     allowed: roles('owner'),
@@ -186,7 +187,7 @@ export const ASSISTANT_TOOLS: AssistantTool[] = [
   {
     name: 'get_revenue_between',
     title: 'Revenue between dates',
-    description: 'Payment totals between two dates, grouped by status and payment method.',
+    description: 'Payment totals between two dates (inclusive) across all of this business’s locations (all locations), grouped by status and payment method.',
     kind: 'read',
     inputSchema: obj({ start: { type: 'string', description: 'YYYY-MM-DD' }, end: { type: 'string', description: 'YYYY-MM-DD' } }, ['start', 'end']),
     allowed: roles('owner'),
@@ -357,7 +358,7 @@ export const ASSISTANT_TOOLS: AssistantTool[] = [
     inputSchema: obj({ membershipId: { type: 'string' }, startDate: { type: 'string', description: 'YYYY-MM-DD; must be today or omitted. Future dates are refused.' }, resumeDate: { type: 'string', description: 'YYYY-MM-DD, optional expected resume date' }, reason: { type: 'string' } }, ['membershipId']),
     allowed: roles('owner'),
     run: async (ctx, args) => {
-      const today = new Date().toISOString().slice(0, 10);
+      const today = todayAt('America/Chicago');
       const requested = str(args, 'startDate');
       const resumeDate = str(args, 'resumeDate');
       for (const value of [requested, resumeDate]) if (value && !/^\d{4}-\d{2}-\d{2}$/.test(value)) throw new ToolInputError('Dates must be YYYY-MM-DD.');

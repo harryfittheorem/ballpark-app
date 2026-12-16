@@ -8,6 +8,18 @@ Staff can connect an external AI agent (Grok, a Slack bot, Claude, ChatGPT or an
 | [client-compatibility.md](client-compatibility.md) | Grok, Slack and generic MCP clients: transport, sign-in, approvals, status |
 | [release-checklist.md](release-checklist.md) | Steps before production, verified evidence and known limitations |
 
+## One engine: Ask or jump and external agents
+
+The in-portal assistant (**Ask or jump**) runs the same engine as external agents. There is no separate assistant tool list and no Confirm card.
+
+- **Same tools.** Ask or jump's model tools are built by `describeAgentTools()` (`portal/lib/agent/tools.ts`), the function `/api/mcp` uses for `tools/list`. Names, descriptions, input schemas and role filtering are identical; a tool added to the registry appears in both with no other change. The whole list is sent (about 150 tools for an owner) and cached between model steps; nothing is dropped.
+- **Same calls.** Each tool call runs `callAgentTool()` and `agentCallReply()`, exactly as `/api/mcp` `tools/call` does: same dispatch allow-list, server-action bridge, capability groups, operation ledger, idempotency, outcome mapping and owner payment limit. Refusals (role, scope, payment limit, billing-safety lock, missing waiver, location not connected to Stripe) come back with the same message on both surfaces.
+- **In-process, as the signed-in person.** Ask or jump makes no HTTP call to `/api/mcp`. It runs inside the person's own cookie session, so role, tenant and location come from that session; the model never chooses the tenant, location, user or endpoint.
+- **Internal principal.** Ledger rows need a grant, so each person gets one internal **Ask or jump** grant per location (`portal/lib/agent/askOrJumpPrincipal.ts`), created on first use under an internal client with no tokens or redirect URIs. It is listed in Connected agents like any connection: its operations show the connection "Ask or jump", **Stop** blocks its writes, **Disconnect** revokes it (a revoked one is never silently recreated), and an owner-chosen payment limit on it applies exactly as on an external connection.
+- **Results.** The assistant shows each change it ran with its real ledger status (succeeded, failed, blocked, queued, needs_reconciliation) and says "done" only for succeeded.
+- **Parity tests.** `portal/tests/assistant-mcp-parity.test.cjs` (part of `npm run test:agent`) checks identical tool lists for owner, admin, coach and HQ, identical reads, identical writes and ledger records, automatic appearance of new tools, and identical refusals.
+- **Dates.** "Today" is the facility's calendar day in America/Chicago on both surfaces, never UTC.
+
 ## How authority works
 
 1. **Connection.** The agent registers itself with OAuth Dynamic Client Registration. It then sends the staff member to `/oauth/authorize`, where they sign in to Clubhouse as normal and approve the named agent. The default is full delegation. The person can optionally narrow it to some capability groups, a per-payment amount ceiling and an expiry. Clients that cannot run OAuth can use a header token instead: **Connected agents → Create token**. The token is shown once and lasts at most 90 days.

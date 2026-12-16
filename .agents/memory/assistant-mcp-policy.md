@@ -1,14 +1,20 @@
 ---
 name: Ask or jump MCP assistant policy
-description: User-approved boundaries for the portal AI assistant (Ask or jump upgrade) and its MCP tool layer.
+description: User-approved boundaries for the portal AI assistant (Ask or jump) and its MCP tool layer; one shared engine since 2026-12-16.
 ---
+**Shared engine (owner decision, 2026-12-16):** every capability must work the same way through Ask or jump and through external MCP agents. Ask or jump uses the MCP registry, dispatch, ledger, scopes, idempotency, outcome mapping and owner payment limit in-process as the signed-in person, under an internal "Ask or jump" grant. There is no propose-then-confirm layer and no payment exclusion in the portal any more; payments, enrolment and packs run like any other tool.
+
+**Why:** the assistant was refusing things MCP could do (marketing spend, lead counts, selling a pack) because it had its own narrower engine.
+
+**How to apply:** add capabilities only to the MCP registry, never to a separate assistant list; any confirmation, lock or limit must live in the MCP layer so both surfaces behave identically. The assistant says "done" only for ledger status succeeded. Everything below dated 2026-12-04 that says the portal proposes, confirms, or excludes payments is superseded.
+
 The user approved (2026-12-04) upgrading Ask or jump into an MCP-based assistant that knows all portal functionality and answers questions, while keeping existing search/jump behavior.
 
 **Revised implementation direction (user, 2026-12-04):** staff using an external agent will not log into Clubhouse; MCP work must not require extra app steps. "I don't want to limit the functionality due to the risk." Authenticate the owner and agent, delegate the owner's authority, and allow the agent to perform what that owner can perform; the agent manages any approval conversation in Slack or other channels without extra Clubhouse owner steps.
 
 **Why:** the user repeatedly rejected both a portal-confirmation dependency and risk-based capability limits in the proposed MCP execution plan.
 
-**How to apply:** support full owner-equivalent delegated execution, optional narrower grants, and agent-managed approval channels; do not impose new per-action confirmations, mandatory risk thresholds or a separate Clubhouse approval workflow. Server authorization relies on authenticated delegation rather than an unverified sentence claiming approval; retain ordinary business rules, customer consent and revocation without adding owner interactions. Policy split: externally delegated agents execute under the owner's delegation; the in-portal Ask or jump assistant keeps propose-then-confirm. The proposal-only and payment-exclusion notes below apply only to the in-portal assistant. Development authorization never covered publishing, production migrations or live transactions.
+**How to apply:** support full owner-equivalent delegated execution, optional narrower grants, and agent-managed approval channels; do not impose new per-action confirmations, mandatory risk thresholds or a separate Clubhouse approval workflow. Server authorization relies on authenticated delegation rather than an unverified sentence claiming approval; retain ordinary business rules, customer consent and revocation without adding owner interactions. Development authorization never covered publishing, production migrations or live transactions.
 
 **Required CRM coverage (user, 2026-12-04):** texting a customer, putting them into a workflow, creating a workflow, creating an opportunity, and updating their pipeline stage must be available to the agent.
 
@@ -22,18 +28,13 @@ The user approved (2026-12-04) upgrading Ask or jump into an MCP-based assistant
 
 **How to apply:** plan capability coverage across the existing owner's supported application functions, including reports and POS; distinguish missing MCP exposure from actual product/backend gaps and do not equate this direction with full GoHighLevel parity.
 
-- **Data:** the AI may read real app data, scoped to the signed-in person's role and location ("Yes, role-scoped real data").
-- **Actions:** allowed only after the person confirms each one ("Actions after confirmation"). The model may only propose; execution happens on an explicit human click.
+- **Data:** the AI may read real app data, scoped to the signed-in person's role and location.
 - **Users:** owners, admins, coaches and HQ.
 - **Learning:** improve from questions via owner/HQ-reviewed answers, never unsupervised self-modification of code, rules or permissions.
 
-**Why:** the user chose these options when asked; the earlier client rule was that Ask or jump never acts on its own, so confirmation keeps that promise.
+**How to apply:** every tool re-checks role/tenant on the server; never let a model choose emails, tenants or endpoints.
 
-**How to apply:** every tool re-checks role/tenant on the server; never let a model choose emails, tenants or endpoints. Over external MCP, action tools return proposals only. The CRM's synthetic-only model restriction is a separate CRM policy and is not changed by this approval.
-
-**Coverage expectation (user, 2026-12-04):** when the assistant replied "I can't create bookings" the user said "It should do all the things." Treat every staff action that has a portal endpoint as a candidate propose_ tool; the assistant must never refuse a supported action and should ask follow-up questions for missing details instead.
-
-**Payment exclusion (user, 2026-12-04):** "exclude payment related - and do all." Never add assistant actions that charge, retry, refund, waive fees, change billing dates, enroll, or sell priced packs; link those pages instead.
+**Coverage expectation (user, 2026-12-04):** when the assistant replied "I can't create bookings" the user said "It should do all the things." The assistant must never refuse a supported action and should ask follow-up questions for missing details instead.
 
 **Long-term product vision (user, 2026-12-04):** the owner wants an agent to complete enrollment, send payment-request emails, schedule/cancel sessions, update/pause memberships, and charge a saved card where authorized. The revised plan includes existing owner financial capabilities rather than excluding them for risk.
 

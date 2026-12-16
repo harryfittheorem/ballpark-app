@@ -153,7 +153,11 @@ const { posSaleOutcome, refundOutcome, enrollmentOutcome, enrollmentLinkOutcome 
 const { CAPABILITY_GROUPS } = require('../lib/agent/scopes.ts');
 
 function fakeDb() {
-  const tables = { agent_operations: [], agent_grants: [] };
+  const tables = {
+    agent_operations: [], agent_grants: [], agent_clients: [], families: [], memberships: [],
+    // Sale locations are Stripe-connected unless a test says otherwise.
+    locations: [{ id: '22222222-2222-4222-8222-222222222222', tenant_id: 'tenant-1', name: 'Clearwater', stripe_account_id: 'acct_test', stripe_onboarding_status: 'connected' }],
+  };
   function query(table) {
     let rows = () => tables[table];
     const filters = [];
@@ -173,6 +177,7 @@ function fakeDb() {
       neq(k, v) { filters.push(r => r[k] !== v); return api; },
       gt(k, v) { filters.push(r => r[k] != null && r[k] > v); return api; },
       in(k, vs) { filters.push(r => vs.includes(r[k])); return api; },
+      is(k, v) { filters.push(r => (r[k] ?? null) === v); return api; },
       order() { return api; }, limit() { return api; },
       then(resolve) { resolve(run()); },
       single() { return Promise.resolve(run(true)); },

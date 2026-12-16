@@ -196,7 +196,7 @@ The CRM is DND-only: the only send block is STOP/DND. The CRM's own consent, win
 | --- | --- |
 | `/api/mobile/*` (camps checkout/confirm, checklists, enroll, setup intent, attach payment) | Parent app. Families pay and enroll themselves |
 | `/api/auth/claim`, `/api/auth/enrollment-password` | Parent account set-up |
-| `/api/assistant`, `/feedback`, `/learning` | In-portal assistant. It keeps propose-then-confirm and is out of scope |
+| `/api/assistant`, `/feedback`, `/learning` | In-portal assistant (Ask or jump). Uses the same MCP registry, dispatch, ledger and limits as external agents. |
 | `/api/oauth/*`, `/api/mcp` | The agent connection itself |
 | `/api/health` | Monitoring |
 | `login` / `signOut` server actions | Sign-in is the person's own; agents use their grant |

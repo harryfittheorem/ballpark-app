@@ -4,10 +4,11 @@ import { ToolInputError, type JsonSchema } from '@/lib/assistant/toolKit';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { getRevenueReportsData, getRevenueTransactions } from '@/lib/supabase/ownerQueries';
 import { dispatch, routeFor, type HttpMethod } from './dispatch';
+import { zonedWallTimeToUtc } from '@/lib/assistant/zonedTime';
 import { enrollmentLinkOutcome, enrollmentOutcome, posSaleOutcome, refundOutcome } from './operations';
 import type { CapabilityGroup } from './scopes';
 import {
-  WRITE_PROPS, UUID, owners, ownerOrAdmin, locationStaff, reqStr, optStr, reqId, isoDay, today, deny, write, readAction,
+  WRITE_PROPS, UUID, requireStripeLocation, owners, ownerOrAdmin, locationStaff, reqStr, optStr, reqId, isoDay, today, daysAgo, LOCATION_TIME_ZONE, deny, write, readAction,
   queryFrom, objArg, cents, type AgentTool, type DelegatedContext, type WriteSpec,
 } from './toolKit';
 
@@ -51,16 +52,29 @@ async function lookup(d: DelegatedContext, method: HttpMethod, path: string, bod
   return result.body;
 }
 
+/** MCP connectors reject a bare array as a tool result; always answer with an object. */
+export function asObject(key: string, body: unknown): Record<string, unknown> {
+  if (Array.isArray(body)) return { [key]: body, count: body.length };
+  if (body && typeof body === 'object') return body as Record<string, unknown>;
+  return { [key]: [], count: 0 };
+}
+
 /** Simple route-backed write tool. */
 function routeTool(def: {
   name: string; title: string; description: string; group: CapabilityGroup; allowed?: (ctx: AssistantContext) => boolean;
   properties: Record<string, unknown>; required?: string[];
   spec: (args: Record<string, unknown>, d: DelegatedContext) => Omit<WriteSpec, 'group'>;
+  /** Up-front refusal (after the grant check, before anything is recorded). */
+  precheck?: (d: DelegatedContext, args: Record<string, unknown>) => Promise<void>;
 }): AgentTool {
   return {
     name: def.name, title: def.title, kind: 'write', group: def.group, allowed: def.allowed, description: def.description,
     inputSchema: { type: 'object', properties: { ...def.properties, ...WRITE_PROPS }, required: def.required ?? [] } as JsonSchema,
-    run: async (d, args) => write(d, args, { ...def.spec(args, d), group: def.group }),
+    run: async (d, args) => {
+      const spec = def.spec(args, d);
+      if (def.precheck) { deny(d, def.group); await def.precheck(d, args); }
+      return write(d, args, { ...spec, group: def.group });
+    },
   };
 }
 
@@ -85,7 +99,7 @@ function withoutSecrets(body: unknown): unknown {
 const PAYMENTS: AgentTool[] = [
   readTool({
     name: 'pos_context', title: 'POS catalogue, families and saved cards', allowed: ownerOrAdmin,
-    description: 'Point-of-sale setup for this location: purchasable products and packs with prices, families (with hasSavedCard), tax and Stripe readiness. Use before pos_checkout_saved_card.',
+    description: 'Point-of-sale setup across all of this business’s locations: purchasable products and packs with prices, families (with hasSavedCard), tax and Stripe readiness. Use before pos_checkout_saved_card.',
     run: d => lookup(d, 'GET', '/api/owner/pos/context'),
   }),
   readTool({
@@ -102,13 +116,14 @@ const PAYMENTS: AgentTool[] = [
   }),
   routeTool({
     name: 'pos_checkout_saved_card', title: 'Ring up a POS sale on the family’s saved card', group: 'payments', allowed: ownerOrAdmin,
-    description: 'Sell products or packs (catalog items from pos_context, or custom lines) to a family and charge the card they already saved. Prices, tax, promo and stock are computed by the POS itself; the owner’s payment limit is checked against the real total. Success means Stripe confirmed the charge and the receipt was sent. If the family has no saved card the sale is refused: use enrollment_send_link / the family’s own payment link instead. Never repeat a sale with a new key; check with pos_confirm_sale.',
+    description: 'Sell products or packs (catalog items from pos_context, or custom lines) to a family and charge the card they already saved. Prices, tax, promo and stock are computed by the POS itself; the owner’s payment limit is checked against the real total. Success means Stripe confirmed the charge and the receipt was sent. Refused, naming the location, when the sale’s location is not connected to Stripe. If the family has no saved card the sale is refused: use enrollment_send_link / the family’s own payment link instead. Never repeat a sale with a new key; check with pos_confirm_sale.',
     properties: {
       family_id: ID('Family id from pos_context or list_families.'), location_id: ID('Location id from pos_context.'),
       items: { type: 'array', items: { type: 'object', properties: { item_type: { type: 'string', enum: ['catalog', 'custom'] }, product_id: { type: 'string' }, name: { type: 'string' }, unit_price_cents: { type: 'number' }, quantity: { type: 'number' }, category: { type: 'string' } }, required: ['item_type', 'quantity'] } },
       promo_code: { type: 'string' },
     },
     required: ['family_id', 'location_id', 'items'],
+    precheck: (d, a) => requireStripeLocation({ tenantId: d.ctx.tenantId, locationId: reqId(a, 'location_id') }),
     spec: a => {
       const familyId = reqId(a, 'family_id');
       if (!Array.isArray(a.items) || a.items.length === 0 || a.items.length > 50) throw new ToolInputError('items must list 1-50 cart lines.');
@@ -157,7 +172,7 @@ const PAYMENTS: AgentTool[] = [
   }),
   readTool({
     name: 'payment_safety_status', title: 'Payment safety status', allowed: ownerOrAdmin,
-    description: 'Billing agreements, pending/uncertain charges and refunds, and anything needing reconciliation for this location.',
+    description: 'Billing agreements, pending/uncertain charges and refunds, and anything needing reconciliation, across all of this business’s locations.',
     run: d => lookup(d, 'GET', '/api/owner/payments/safety'),
   }),
   {
@@ -214,8 +229,8 @@ const PAYMENTS: AgentTool[] = [
 
 // ── Enrollment ───────────────────────────────────────────────────────────────
 const ENROLLMENT: AgentTool[] = [
-  readTool({ name: 'list_families', title: 'Families and kids', allowed: ownerOrAdmin, description: 'Families (parent names) with their kids, for picking ids.', run: d => lookup(d, 'GET', '/api/owner/families') }),
-  readTool({ name: 'list_membership_plans', title: 'Membership plans', allowed: ownerOrAdmin, description: 'Active membership plans with prices, for enrollment.', run: d => lookup(d, 'GET', '/api/owner/membership-plans') }),
+  readTool({ name: 'list_families', title: 'Families and kids', allowed: ownerOrAdmin, description: 'Families (parent names) with their kids, for picking ids. Covers every location of this business (all locations).', run: async d => asObject('families', await lookup(d, 'GET', '/api/owner/families')) }),
+  readTool({ name: 'list_membership_plans', title: 'Membership plans', allowed: ownerOrAdmin, description: 'Active membership plans with prices, for enrollment. Covers every location of this business (all locations).', run: async d => asObject('plans', await lookup(d, 'GET', '/api/owner/membership-plans')) }),
   {
     name: 'enrollment_create', title: 'Enroll a new family', kind: 'write', group: 'memberships', allowed: ownerOrAdmin,
     description: 'Create a family, athlete and pending membership with the signed waiver, then email the parent their secure enrollment link. The parent enters their own card on that link; the membership becomes active only after card setup AND the first payment succeed, so the result is "queued: awaiting family card", never "paid". Ask the parent for: first/last name, email, phone, athlete first name, plan, and their own waiver signature (PNG data URL they drew). Never invent a signature.',
@@ -337,7 +352,7 @@ function actionTool(def: { name: string; title: string; description: string; gro
 const CHECKIN_ACTIONS = { check_in: 'checkin.check_in', no_show: 'checkin.no_show', undo: 'checkin.undo', correct_instructor: 'checkin.correct_instructor' } as const;
 
 const OPERATIONS: AgentTool[] = [
-  readTool({ name: 'checkin_roster', title: 'Check-in roster', allowed: locationStaff, description: 'Bookings to check in between two times (defaults to today, UTC).', properties: { start: { type: 'string' }, end: { type: 'string' } }, run: async (d, a) => { const day = today(); const range = { start: optStr(a, 'start', 40) ?? `${day}T00:00:00.000Z`, end: optStr(a, 'end', 40) ?? `${day}T23:59:59.999Z` }; const [roster, waitlist] = await Promise.all([readAction(d, 'checkin.roster', range), readAction(d, 'checkin.waitlist_counts', range)]); return { roster, waitlist_counts: waitlist }; } }),
+  readTool({ name: 'checkin_roster', title: 'Check-in roster', allowed: locationStaff, description: 'Bookings to check in between two ISO times (defaults to today, Central time, America/Chicago).', properties: { start: { type: 'string' }, end: { type: 'string' } }, run: async (d, a) => { const day = today(); const range = { start: optStr(a, 'start', 40) ?? zonedWallTimeToUtc(day, '00:00', LOCATION_TIME_ZONE).toISOString(), end: optStr(a, 'end', 40) ?? new Date(zonedWallTimeToUtc(daysAgo(-1), '00:00', LOCATION_TIME_ZONE).getTime() - 1).toISOString() }; const [roster, waitlist] = await Promise.all([readAction(d, 'checkin.roster', range), readAction(d, 'checkin.waitlist_counts', range)]); return { roster, waitlist_counts: waitlist }; } }),
   readTool({ name: 'scheduling_resources', title: 'Cages and resources', allowed: locationStaff, description: 'Cages/resources at a location with their purpose and change history (the Schedule → Resources screen).', properties: { location_id: ID('Location id.') }, required: ['location_id'], run: (d, a) => readAction(d, 'schedule.resources', { locationId: reqId(a, 'location_id') }) }),
   readTool({ name: 'checkin_instructors', title: 'Instructors at a location', allowed: locationStaff, description: 'Coaches who can be recorded as the actual instructor.', properties: { location_id: ID('Location id.') }, required: ['location_id'], run: (d, a) => readAction(d, 'checkin.instructors', { locationId: reqId(a, 'location_id') }) }),
   {
@@ -533,7 +548,7 @@ const ADMIN: AgentTool[] = [
       deny(d, 'messaging');
       if (!d.ctx.tenantId) throw new ToolInputError('Revenue reports are per location.');
       const end = isoDay(a.end_date, today());
-      const start = isoDay(a.start_date, new Date(Date.now() - 365 * 86_400_000).toISOString().slice(0, 10));
+      const start = isoDay(a.start_date, daysAgo(365));
       // Same queries as the Revenue Reports page (the owner role was verified from the session).
       const client = createServiceClient() as unknown as SupabaseClient;
       const [data, transactions] = await Promise.all([getRevenueReportsData(client, d.ctx.tenantId), getRevenueTransactions(client, d.ctx.tenantId, start, end)]);

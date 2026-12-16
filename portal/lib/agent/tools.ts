@@ -25,7 +25,7 @@ import { CAPABILITY_GROUPS } from './scopes';
  */
 
 import {
-  WRITE_PROPS, UUID, owners, ownerOrAdmin, locationStaff, reqStr, optStr, reqId, isoDay, today, daysAgo, deny, write, read,
+  WRITE_PROPS, UUID, requireStripeLocation, owners, ownerOrAdmin, locationStaff, reqStr, optStr, reqId, isoDay, today, daysAgo, deny, write, read,
   type DelegatedContext, type AgentTool,
 } from './toolKit';
 import { EXTENDED_TOOLS } from './extendedTools';
@@ -298,10 +298,12 @@ export const AGENT_TOOLS: AgentTool[] = [
   // ── Payments ──
   {
     name: 'payment_retry', title: 'Retry a failed membership payment', kind: 'write', group: 'payments', allowed: ownerOrAdmin,
-    description: 'Charge the outstanding invoice on the membership’s saved card through the location’s Stripe account. Returns the real result (paid, declined, needs customer authentication).',
+    description: 'Charge the outstanding invoice on the membership’s saved card through the Stripe account of the family’s home location (refused, naming that location, when it is not connected). Returns the real result (paid, declined, needs customer authentication).',
     inputSchema: { type: 'object', properties: { membership_id: { type: 'string' }, ...WRITE_PROPS }, required: ['membership_id'] },
     run: async (d, args) => {
       const id = reqId(args, 'membership_id');
+      deny(d, 'payments');
+      await requireStripeLocation({ tenantId: d.ctx.tenantId, membershipId: id });
       // Any owner-chosen ceiling is checked by the handler against the actual invoice amount before it charges.
       return write(d, args, { command: 'payments.retry', group: 'payments', summary: [`Retry payment for membership ${id}`], method: 'POST', path: `/api/owner/memberships/${id}/retry-payment`, body: () => ({}), targetKey: `membership:${id}`, interpret: paymentRetryOutcome });
     },
@@ -489,6 +491,28 @@ export function agentToolsFor(ctx: AssistantContext): AgentTool[] {
         } });
   const names = new Set(base.map(t => t.name));
   return [...base, ...[...AGENT_TOOLS, ...EXTENDED_TOOLS].filter(t => !names.has(t.name) && (!t.allowed || t.allowed(ctx)))];
+}
+
+/**
+ * The tool list both surfaces publish: MCP `tools/list` and Ask or jump's
+ * model tools are built from this one function, so a tool added to the
+ * registry appears in both with the same name, schema and description.
+ */
+export function describeAgentTools(ctx: AssistantContext) {
+  return agentToolsFor(ctx).map(tool => ({
+    name: tool.name, title: tool.title, description: tool.description, inputSchema: tool.inputSchema,
+    annotations: { title: tool.title, readOnlyHint: tool.kind === 'read', destructiveHint: tool.kind !== 'read', idempotentHint: tool.kind !== 'write', openWorldHint: false },
+  }));
+}
+
+const UNSUCCESSFUL = new Set(['failed', 'blocked', 'needs_reconciliation', 'cancelled']);
+
+/** How a tool call is reported back to the caller (MCP client or Ask or jump's model). Same text, same error flag. */
+export function agentCallReply(result: AgentToolResult): { text: string; data: unknown; isError: boolean } {
+  if (!result.ok) return { text: result.error, data: null, isError: true };
+  const data = result.data as Record<string, unknown> | null;
+  const failed = !!data && typeof data === 'object' && UNSUCCESSFUL.has(String(data.status ?? '')) && 'operation_id' in data;
+  return { text: JSON.stringify(data, null, 1), data, isError: failed };
 }
 
 export type AgentToolResult = { ok: true; data: unknown } | { ok: false; error: string };

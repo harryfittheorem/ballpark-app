@@ -1,4 +1,6 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
 import type { AssistantContext } from '@/lib/assistant/context';
+import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { ToolInputError, type JsonSchema } from '@/lib/assistant/toolKit';
 import { dispatch, routeFor, type DispatchResult } from './dispatch';
 import { actionFor, runAction } from './actionBridge';
@@ -63,12 +65,54 @@ export function isoDay(value: unknown, fallback: string): string {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) throw new ToolInputError('Dates must be YYYY-MM-DD.');
   return value;
 }
-export const today = () => new Date().toISOString().slice(0, 10);
-export const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
+/** Facilities run on Central time; "today" is the location's calendar day, never UTC's. */
+export const LOCATION_TIME_ZONE = 'America/Chicago';
+/** YYYY-MM-DD of an instant in a time zone. */
+export function dayIn(instant: Date, timeZone = LOCATION_TIME_ZONE): string {
+  let zone = timeZone;
+  try { new Intl.DateTimeFormat('en-CA', { timeZone: zone }); } catch { zone = LOCATION_TIME_ZONE; }
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(instant);
+  const get = (type: string) => parts.find(p => p.type === type)?.value ?? '';
+  return `${get('year')}-${get('month')}-${get('day')}`;
+}
+export const today = (timeZone = LOCATION_TIME_ZONE) => dayIn(new Date(), timeZone);
+export const daysAgo = (n: number, timeZone = LOCATION_TIME_ZONE) => {
+  const [y, m, d] = today(timeZone).split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d) - n * 86_400_000).toISOString().slice(0, 10);
+};
 
 export function deny(d: DelegatedContext, group: CapabilityGroup, amountCents?: number | null) {
   const reason = policyDenial({ capability_groups: d.grant.capabilityGroups, limits: d.grant.limits }, group, amountCents);
   if (reason) throw new ToolInputError(reason);
+}
+
+/**
+ * Card charges happen on the Stripe account of the location where the sale
+ * happens (a membership's family's home location). Refuse up front, naming
+ * that location, when it is not connected; nothing is charged or recorded.
+ * Reads only connection status, never keys.
+ */
+export async function requireStripeLocation(ref: { tenantId: string | null; locationId?: string | null; membershipId?: string | null }): Promise<void> {
+  const db = createServiceClient() as unknown as SupabaseClient;
+  let locationId = ref.locationId ?? null;
+  if (!locationId && ref.membershipId) {
+    let membership = db.from('memberships').select('family_id').eq('id', ref.membershipId);
+    if (ref.tenantId) membership = membership.eq('tenant_id', ref.tenantId);
+    const { data: m } = await membership.maybeSingle();
+    const familyId = (m as { family_id?: string } | null)?.family_id;
+    if (!familyId) return; // The handler reports a missing membership in its own words.
+    const { data: f } = await db.from('families').select('primary_location_id').eq('id', familyId).maybeSingle();
+    locationId = (f as { primary_location_id?: string | null } | null)?.primary_location_id ?? null;
+  }
+  if (!locationId) return;
+  let query = db.from('locations').select('id, name, stripe_account_id, stripe_onboarding_status').eq('id', locationId);
+  if (ref.tenantId) query = query.eq('tenant_id', ref.tenantId);
+  const { data } = await query.maybeSingle();
+  const location = data as { name?: string | null; stripe_account_id?: string | null; stripe_onboarding_status?: string | null } | null;
+  if (!location) return; // Wrong or unknown location: the handler refuses it.
+  if (location.stripe_account_id && location.stripe_onboarding_status === 'connected') return;
+  const status = !location.stripe_account_id ? 'no Stripe account connected' : `Stripe status: ${location.stripe_onboarding_status ?? 'unknown'}`;
+  throw new ToolInputError(`${location.name || 'This location'} is not connected to Stripe for card payments (${status}), so the card cannot be charged there. Nothing was charged. An owner can finish setup with stripe_connect_link for ${location.name || 'that location'}.`);
 }
 
 export type WriteMethod = 'POST' | 'PATCH' | 'PUT' | 'DELETE';
