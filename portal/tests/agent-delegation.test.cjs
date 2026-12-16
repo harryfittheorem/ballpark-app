@@ -53,10 +53,12 @@ test('tokens are bound to this server’s MCP resource', () => {
 
 test('derived idempotency keys converge for identical requests in the same window', () => {
   const now = Date.UTC(2026, 11, 4, 12, 3);
-  const k1 = tokens.derivedIdempotencyKey('crm.send_text', { text: 'hi', thread_id: 't' }, now);
-  const k2 = tokens.derivedIdempotencyKey('crm.send_text', { thread_id: 't', text: 'hi' }, now + 60_000);
-  const k3 = tokens.derivedIdempotencyKey('crm.send_text', { thread_id: 't', text: 'hello' }, now);
+  const k1 = tokens.derivedIdempotencyKey('grant-a', 'crm.send_text', { text: 'hi', thread_id: 't' }, now);
+  const k2 = tokens.derivedIdempotencyKey('grant-a', 'crm.send_text', { thread_id: 't', text: 'hi' }, now + 60_000);
+  const k3 = tokens.derivedIdempotencyKey('grant-a', 'crm.send_text', { thread_id: 't', text: 'hello' }, now);
+  const k4 = tokens.derivedIdempotencyKey('grant-b', 'crm.send_text', { text: 'hi', thread_id: 't' }, now);
   assert.equal(k1, k2, 'key order does not matter'); assert.notEqual(k1, k3);
+  assert.notEqual(k1, k4, 'another connection (e.g. Ask or jump vs external MCP) gets its own key');
   assert.ok(tokens.validIdempotencyKey('order-123:retry')); assert.ok(!tokens.validIdempotencyKey('bad key with spaces'));
 });
 
@@ -397,4 +399,34 @@ test('audit records also drop signatures, message text and secrets', () => {
   const out = redact({ parentEmail: 'a@b.c', message_text: 'hi', signature_image_data: 'data:image/png;base64,AAAA', client_secret: 'pi_x', test_emails: ['a@b.c'], kid_id: 'k' });
   for (const key of ['parentEmail', 'message_text', 'signature_image_data', 'client_secret']) assert.match(out[key], /redacted/, key);
   assert.match(out.test_emails[0], /redacted/); assert.equal(out.kid_id, 'k');
+});
+
+test('the same call on Ask or jump and then on an external MCP connection runs twice, not a silent replay', async () => {
+  const h = harness();
+  h.respond(() => ({ status: 200, body: { ok: true } }));
+  h.db.tables.agent_grants.push({ id: 'grant-ask-or-jump', stopped_at: null, revoked_at: null });
+  const args = { item_id: FAMILY, location_id: LOCATION, completed: true };
+  const askOrJump = await tool('checklist_item_set').run({ ...h.d, grant: { ...h.d.grant, id: 'grant-ask-or-jump' } }, args);
+  assert.equal(askOrJump.status, 'succeeded');
+  const mcp = await tool('checklist_item_set').run(h.d, args);
+  const mcpAgain = await tool('checklist_item_set').run(h.d, args);
+  assert.notEqual(mcp.operation_id, askOrJump.operation_id);
+  assert.ok(!mcp.replayed, 'the external call is its own operation'); assert.equal(mcp.status, 'succeeded');
+  assert.equal(h.calls.length, 2, 'both connections dispatched; the same-connection repeat did not');
+  assert.equal(mcpAgain.replayed, true, 'a repeat on the same connection still dedupes');
+  assert.equal(mcpAgain.operation_id, mcp.operation_id);
+});
+
+test('announcement_save advertises its categories and the action error lists them', () => {
+  const schema = tool('announcement_save').inputSchema.properties.category;
+  assert.deepEqual(schema.enum, ['announcement', 'location_update', 'news', 'camp']);
+  const src = fs.readFileSync(path.join(root, 'app/owner/announcements/actions.ts'), 'utf8');
+  assert.match(src, /Use one of: \$\{ANNOUNCEMENT_CATEGORIES\.join/);
+});
+
+test('member detail does not select the non-existent coaching_measurements.distance_ft column', () => {
+  const src = fs.readFileSync(path.join(root, 'lib/supabase/ownerQueries.ts'), 'utf8');
+  const select = src.match(/from\('coaching_measurements'\)\s*\.select\('([^']*)'\)/);
+  assert.ok(select, 'member detail reads coaching_measurements');
+  assert.ok(!select[1].split(',').map(c => c.trim()).includes('distance_ft'));
 });

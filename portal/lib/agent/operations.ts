@@ -221,7 +221,7 @@ function outcome(row: OperationRecord, replayed: boolean): RunOutcome {
 
 export async function runOperation(input: RunInput): Promise<RunOutcome> {
   const client = db();
-  const key = validIdempotencyKey(input.idempotencyKey) ? `agent:${input.idempotencyKey}` : derivedIdempotencyKey(input.command, input.args);
+  const key = validIdempotencyKey(input.idempotencyKey) ? `agent:${input.idempotencyKey}` : derivedIdempotencyKey(input.grant.id, input.command, input.args);
   const now = new Date();
   const insert = await client.from('agent_operations').insert({
     tenant_id: input.tenantId, grant_id: input.grant.id, actor_user_id: input.grant.userId, client_label: input.grant.label,

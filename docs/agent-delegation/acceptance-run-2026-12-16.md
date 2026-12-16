@@ -155,8 +155,8 @@ AOJ = Ask or jump answer. MCP = external MCP result.
 | F6 | No instructors at Frisco | `[]` | PASS |
 | F7 | Plano: Mon–Fri 9–10 PM, Sat 9–3, Sun 9–10 PM | Same | PASS after fix |
 | F8 | Booked Tue Dec 22, 3 PM | Booked Wed Dec 23, 15:00; the same key replays | PASS after fix (home location) |
-| F9 | Failed: "column t.updated_at does not exist" | Same | **FAIL**: live database trigger defect. Fixed by the new migration, which is not yet applied. |
-| F10 | Failed: "Attendance was not saved." | With an instructor: "column t.updated_at does not exist" | **FAIL**: same trigger. The migration was verified to fix check-in in a rolled-back transaction. |
+| F9 | Failed: "column t.updated_at does not exist" | Same | **FAIL**: live database trigger defect. Fixed by the new migration. **Re-test after the migration (follow-up): PASS on both surfaces** (cancel succeeded). |
+| F10 | Failed: "Attendance was not saved." | With an instructor: "column t.updated_at does not exist" | **FAIL**: same trigger. **Re-test after the migration (follow-up): PASS on both surfaces** (check-in with an instructor and undo succeeded; check-in without an instructor is correctly refused with "Choose the instructor who taught this lesson."). |
 | F11 | Cage 2 (HitTrax) assigned | "Cage 1 (HitTrax)" assigned; a wrong name gets a clear refusal | PASS after fix |
 | F12 | — | — | SKIP: changes live capacity and cage configuration |
 
@@ -278,3 +278,14 @@ AOJ = Ask or jump answer. MCP = external MCP result.
 - Agent operations from this run.
 - The client "Acceptance run (test)" and its spare connection (revoked).
 - Emails sent to helpdesk@ only: J3, H6 and the J5 reminder.
+
+## Follow-up fixes (same day)
+
+| Open item | Outcome |
+|---|---|
+| 1. Booking-trigger migration | Applied to the shared database and recorded in the migration history. F9 and F10 re-run on Ask or jump and on a temporary MCP header-token connection (revoked afterwards) against fresh bookings for the test athlete: cancel, check-in with an instructor and undo all succeeded. All test bookings for the test athlete are now cancelled, including `4a210b38…` and `0dd617af…`. |
+| 6. Announcement category error | `announcement_save` lists the categories (`announcement`, `location_update`, `news`, `camp`) as an enum, and the error names the valid values. |
+| 7. Server log error | Member detail no longer selects `coaching_measurements.distance_ft` (the table records exit velocity only). |
+| 8. Shared idempotency key (I6) | Derived keys include the connection (grant), so a repeat on the same connection still replays, while the same call on Ask or jump and then on MCP runs as two operations. Explicit `idempotencyKey` values are unchanged. |
+
+Still open: `crm_sales_opportunity_emit_stage_changed` also sorts `crm_threads` by the missing `updated_at` column (family contacts only), so moving such an opportunity's stage would fail the same way.

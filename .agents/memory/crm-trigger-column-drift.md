@@ -7,3 +7,5 @@ CRM triggers attached to core tables (bookings) can reference columns that do no
 **Why:** found in the Dec 2026 acceptance run. Cancel, check-in and no-show for athletes without a lead appointment all failed; the same bug had already been fixed once in a lead-reservation function.
 
 **How to apply:** when a booking/membership write fails with a "column does not exist" error, check the CRM triggers first. Validate fixes inside BEGIN/ROLLBACK through the Supabase Management API (impersonate with `set local role authenticated` + `request.jwt.claims`), since the database is shared with production. Supabase RPC errors are plain objects, not Error instances; `error instanceof Error` checks hide the real reason.
+
+**Status (2026-12-16):** the booking trigger fix is applied to the shared DB. `crm_sales_opportunity_emit_stage_changed` still orders crm_threads by updated_at (family-contact branch) — same latent failure.

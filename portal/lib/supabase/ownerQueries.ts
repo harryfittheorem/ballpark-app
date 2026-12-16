@@ -1949,7 +1949,7 @@ export async function getMemberDetail(
       .limit(50),
     supabase
       .from('coaching_measurements')
-      .select('id, recorded_on, average_ev, peak_ev, distance_ft, unit, source')
+      .select('id, recorded_on, average_ev, peak_ev, unit, source')
       .eq('kid_id', kid.id)
       .is('replaces_id', null)
       .order('recorded_on', { ascending: false })
@@ -1976,13 +1976,14 @@ export async function getMemberDetail(
     createdAt: e.created_at,
   }));
 
-  type MeasurementRow = { id: string; recorded_on: string; average_ev: number | null; peak_ev: number | null; distance_ft: number | null; unit: string; source: string };
+  type MeasurementRow = { id: string; recorded_on: string; average_ev: number | null; peak_ev: number | null; unit: string; source: string };
   const measurements = ((measurementsRes.data ?? []) as MeasurementRow[]).map(m => ({
     id: m.id,
     recordedOn: m.recorded_on,
     averageEv: m.average_ev ?? null,
     peakEv: m.peak_ev ?? null,
-    avgDistanceFt: m.distance_ft ?? null,
+    // coaching_measurements records exit velocity only; there is no distance column.
+    avgDistanceFt: null,
     unit: m.unit ?? 'mph',
     source: m.source ?? 'manual',
   }));
