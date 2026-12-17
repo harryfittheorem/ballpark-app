@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { estimateTokens, knowledgeTokenEstimate } from "@/lib/crm/ai-bots/diff";
 import { DEFAULT_OPT_OUT_KEYWORDS } from "@/lib/crm/ai-bots/opt-out";
-import type { BotSettings } from "@/lib/crm/ai-bots/settings";
+import type { BotSettings, RoutingSettings } from "@/lib/crm/ai-bots/settings";
 import type { ModelOption } from "./api";
 import { LinesField, NumberField, Section, SelectField, TextField, ToggleField } from "./AiBotFields";
 
@@ -55,11 +55,13 @@ export function BrainPanel({ settings, update, readOnly, models }: PanelProps & 
           {modelOptions(settings.default_model)}
         </SelectField>
         <SelectField label="Stronger model" value={settings.escalation_model} disabled={readOnly}
-          helper={<>For upset customers or tricky requests. Saved now; automatic switching arrives with routing (Phase 4). {perMillion(models.find((m) => m.model_id === settings.escalation_model))}</>}
+          helper={<>Used when smart switching spots an upset parent or a tricky request. {perMillion(models.find((m) => m.model_id === settings.escalation_model))}</>}
           onChange={(model) => update((s) => ({ ...s, escalation_model: model }))}>
           {modelOptions(settings.escalation_model)}
         </SelectField>
       </Section>
+      <RoutingSection settings={settings} update={update} readOnly={readOnly} />
+
       <Section title="Thinking" description="How much the model thinks before it answers. More thinking can help hard questions, but costs more and is slower.">
         <SelectField label="Thinking effort" value={settings.effort} disabled={readOnly} helper={EFFORT_HELP[settings.effort]}
           onChange={(effort) => update((s) => ({ ...s, effort: effort as BotSettings["effort"], thinking: s.thinking === "off" && !main?.thinking_off_efforts.includes(effort) ? "adaptive" : s.thinking }))}>
@@ -78,6 +80,56 @@ export function BrainPanel({ settings, update, readOnly, models }: PanelProps & 
           helper="How many actions (like checking times) it may take before it must answer. After that it hands off to a person." onChange={(n) => update((s) => ({ ...s, max_tool_loops: n }))} />
       </Section>
     </div>
+  );
+}
+
+const SWITCH_SIGNALS: { key: keyof RoutingSettings["signals"]; label: string; helper: string }[] = [
+  { key: "upset", label: "Upset parent", helper: "Words like \"ridiculous\" or \"unacceptable\", or a message in capitals." },
+  { key: "sensitive", label: "Refunds, complaints, legal or injuries", helper: "Money back, double charges, cancelling a membership, lawyers, someone getting hurt." },
+  { key: "multi_step", label: "Requests with several parts", helper: "Several days, times or children in one message. Length alone never counts." },
+  { key: "tool_failure", label: "An action failed", helper: "Checking times or booking did not work, so the next replies use the stronger model." },
+  { key: "output_check", label: "A reply was stopped by a check", helper: "A reply broke a rule and was held back, so the next replies use the stronger model." },
+  { key: "no_progress", label: "Going round in circles", helper: "Many messages without anything getting done." },
+];
+
+function RoutingSection({ settings, update, readOnly }: PanelProps) {
+  const routing = settings.routing;
+  const on = routing.mode === "rules";
+  const same = settings.escalation_model === settings.default_model;
+  const setRouting = (fn: (r: RoutingSettings) => RoutingSettings) => update((s) => ({ ...s, routing: fn(s.routing) }));
+  return (
+    <Section title="Smart switching" description="Simple messages go to the main model. When something below is spotted, the bot switches to the stronger model for the rest of the chat. Every switch is logged with its reason.">
+      <ToggleField label="Switch to the stronger model when needed" checked={on} disabled={readOnly}
+        helper={same && on ? "The main and stronger models are the same, so switching changes nothing. Pick a different stronger model above." : "Off: every message uses the main model."}
+        onChange={(next) => setRouting((r) => ({ ...r, mode: next ? "rules" : "off" }))} />
+      {on ? (
+        <>
+          {SWITCH_SIGNALS.map((signal) => (
+            <ToggleField key={signal.key} label={signal.label} helper={signal.helper} checked={routing.signals[signal.key]} disabled={readOnly}
+              onChange={(next) => setRouting((r) => ({ ...r, signals: { ...r.signals, [signal.key]: next } }))} />
+          ))}
+          {routing.signals.no_progress ? (
+            <NumberField label="Messages without progress" min={3} max={30} value={routing.no_progress_turns} disabled={readOnly}
+              helper="After this many replies with nothing done, switch to the stronger model."
+              onChange={(n) => setRouting((r) => ({ ...r, no_progress_turns: n }))} />
+          ) : null}
+          <LinesField label="Your own switch words" max={50} value={routing.keywords} disabled={readOnly} rows={3}
+            placeholder="tournament&#10;team rate"
+            helper="One per line. Whole words, any capitals. A message with one of these goes to the stronger model."
+            onChange={(keywords) => setRouting((r) => ({ ...r, keywords }))} />
+          <SelectField label="After switching" value={routing.sticky_reset_turns === null ? "stay" : "reset"} disabled={readOnly}
+            helper="Staying on is safer for upset parents. Going back saves money on long chats."
+            onChange={(choice) => setRouting((r) => ({ ...r, sticky_reset_turns: choice === "stay" ? null : r.sticky_reset_turns ?? 3 }))}>
+            <option value="stay">Stay on the stronger model for the rest of the chat</option>
+            <option value="reset">Go back to the main model after some calm messages</option>
+          </SelectField>
+          {routing.sticky_reset_turns !== null ? (
+            <NumberField label="Calm messages before going back" min={1} max={50} value={routing.sticky_reset_turns} disabled={readOnly}
+              onChange={(n) => setRouting((r) => ({ ...r, sticky_reset_turns: n }))} />
+          ) : null}
+        </>
+      ) : null}
+    </Section>
   );
 }
 

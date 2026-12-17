@@ -6,6 +6,7 @@ import { Loader } from "@/components/ui/Loader";
 import { StatTile } from "@/components/ui/StatTile";
 import { Table, Td, Th, Tr } from "@/components/ui/Table";
 import { api, botsPath, errorText, usd } from "./api";
+import { AiBotSpendLimits } from "./AiBotSpendLimits";
 
 /** AI cost and tokens for one bot, from the cost ledger. Text-message costs are separate. */
 
@@ -17,6 +18,7 @@ interface Usage extends Record<string, unknown> {
   by_day: Totals[];
   by_model: Totals[];
   by_purpose: Totals[];
+  by_route?: Totals[];
 }
 
 const RANGES = [7, 30, 90] as const;
@@ -59,6 +61,7 @@ export function AiBotUsage({ botId }: { botId: string }) {
 
   return (
     <div className="aib-stack">
+      <AiBotSpendLimits botId={botId} />
       <div className="aib-toolbar">
         <div className="aib-inline" role="group" aria-label="Time range">
           {RANGES.map((n) => (
@@ -81,6 +84,7 @@ export function AiBotUsage({ botId }: { botId: string }) {
           {data.total.calls === 0 ? <p className="aib-muted">No AI calls in this period. Test chats and checks show up here once they run.</p> : null}
           <Breakdown title="By purpose" keyLabel="Purpose" rows={data.by_purpose} />
           <Breakdown title="By model" keyLabel="Model" rows={data.by_model} />
+          <Breakdown title="By model choice (smart switching)" keyLabel="Why this model" rows={data.by_route ?? []} />
           <Breakdown title="By day (UTC)" keyLabel="Day" rows={data.by_day} />
         </>
       ) : null}

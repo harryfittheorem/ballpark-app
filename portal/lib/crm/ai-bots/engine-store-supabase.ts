@@ -3,8 +3,10 @@ import { DEFAULT_TIMEZONE } from './time';
 import type { BotStatus, Channel, ConversationState, DeliveryKind } from './checks';
 import type {
   AuditEntry, Claim, ConversationRow, Delivery, DeliveryState, EngineStore, EventStatus, InboundEvent, MessageRecord,
-  Runtime, ToolCallRecord, ToolCallStatus,
+  RouteRecord, Runtime, ToolCallRecord, ToolCallStatus,
 } from './engine-store';
+import type { OutcomeLabel, RouteSignal, RouteState } from './routing';
+import { testOverridesSchema } from './settings';
 import { CalendarError, mockSlotsFor, slotDate, type Booking, type CalendarProvider, type CreateBookingInput, type Slot } from './tools/calendar';
 
 /**
@@ -50,6 +52,12 @@ function toToolCall(row: Row): ToolCallRecord {
   };
 }
 
+/** Router state in the database's key names (crm_ai_apply_route_state). */
+const stateJson = (state: RouteState) => ({
+  sticky_model: state.stickyModel ?? '', sticky_reason: state.stickyReason ?? '',
+  calm_turns: state.calmTurns, turns_since_progress: state.turnsSinceProgress,
+});
+
 function fail(what: string): never {
   throw new Error(`AI Bots store: ${what} failed`);
 }
@@ -59,7 +67,7 @@ export class SupabaseEngineStore implements EngineStore {
 
   async loadRuntime(conversationId: string): Promise<Runtime | null> {
     const { data: c, error } = await this.db.from('crm_ai_conversations')
-      .select('id, tenant_id, location_id, bot_id, bot_version_id, channel, state, handoff_reason, handoff_until')
+      .select('id, tenant_id, location_id, bot_id, bot_version_id, channel, state, handoff_reason, handoff_until, sticky_model, sticky_reason, sticky_calm_turns, turns_since_progress, test_overrides')
       .eq('id', conversationId).maybeSingle();
     if (error) fail('load conversation');
     if (!c) return null;
@@ -82,6 +90,12 @@ export class SupabaseEngineStore implements EngineStore {
       locationName: location.data?.name || 'our facility',
       // Test chats are staff; SMS contact names arrive with the SMS adapter.
       contactFirstName: null,
+      route: {
+        stickyModel: c.sticky_model ?? null, stickyReason: c.sticky_reason ?? null,
+        calmTurns: Number(c.sticky_calm_turns ?? 0), turnsSinceProgress: Number(c.turns_since_progress ?? 0),
+      },
+      // Bad comparison settings are ignored rather than trusted.
+      testOverrides: c.channel === 'test' && c.test_overrides ? testOverridesSchema.safeParse(c.test_overrides).data ?? null : null,
     };
   }
 
@@ -243,6 +257,23 @@ export class SupabaseEngineStore implements EngineStore {
       detail: { ...entry.detail, conversation_id: entry.conversationId },
     });
     if (error) fail('write audit');
+  }
+
+  async recordRoute(input: { eventId: string; conversationId: string; model: string; reason: string; signals: RouteSignal[]; sticky: boolean; next: RouteState }): Promise<RouteRecord> {
+    const { data, error } = await this.db.rpc('crm_ai_record_route', {
+      p_event: input.eventId, p_model: input.model, p_reason: input.reason, p_signals: input.signals, p_sticky: input.sticky, p_state: stateJson(input.next),
+    });
+    if (error || !data) fail('record route');
+    return {
+      model: String(data.model), reason: String(data.reason), signals: (data.signals ?? []) as RouteSignal[],
+      sticky: Boolean(data.sticky), replayed: Boolean(data.replayed),
+    };
+  }
+
+  async recordTurnOutcome(input: { eventId: string; conversationId: string; label: OutcomeLabel; next: RouteState }): Promise<boolean> {
+    const { data, error } = await this.db.rpc('crm_ai_record_turn_outcome', { p_event: input.eventId, p_outcome: input.label, p_state: stateJson(input.next) });
+    if (error) fail('record turn outcome');
+    return Boolean(data);
   }
 }
 

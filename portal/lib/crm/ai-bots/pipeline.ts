@@ -5,8 +5,9 @@ import { runTurn, type HandoffReason } from './engine';
 import type { Claim, Delivery, EngineStore, InboundEvent, Runtime } from './engine-store';
 import { isOptOutMessage } from './opt-out';
 import { buildContextText, buildMessages, buildSystemBlocks } from './prompt';
+import { afterTurn, INITIAL_ROUTE_STATE, routeTurn } from './routing';
 import { sanitizeReply } from './sanitize';
-import { parseBotSettings, type BotSettings } from './settings';
+import { applyTestOverrides, parseBotSettings, type BotSettings } from './settings';
 import type { CalendarProvider } from './tools/calendar';
 import { BUILTIN_TOOLS, enabledTools, type Escalation, type ToolDefinition } from './tools/registry';
 
@@ -14,8 +15,10 @@ import { BUILTIN_TOOLS, enabledTools, type Escalation, type ToolDefinition } fro
  * Inbound message -> reply.
  *
  *   acceptInbound   durable event (dedupe key), opt-out recorded at once
- *   processEvent    claim (lease + token) -> pre-checks -> prompt -> model and
- *                   tool loop -> sanitise -> delivery (idempotency key)
+ *   processEvent    claim (lease + token) -> pre-checks -> route (main or
+ *                   stronger model, logged once per event) -> prompt -> model
+ *                   and tool loop -> sanitise -> turn outcome (router state)
+ *                   -> delivery (idempotency key)
  *   deliver         final re-check -> checkpoint "sending" -> adapter.send
  *   sweep           due/expired events, held deliveries, stale "sending"
  *
@@ -218,7 +221,11 @@ async function processClaim(deps: PipelineDeps, claim: Claim): Promise<ProcessOu
     await finish(deps, claim, 'failed', 'no_channel_adapter');
     return { status: 'failed', reason: 'no_channel_adapter' };
   }
-  const settings = settingsOrNull(runtime.settings);
+  const versionSettings = settingsOrNull(runtime.settings);
+  // Comparison settings exist only on test chats; never on a real channel.
+  const settings = versionSettings && runtime.conversation.channel === 'test'
+    ? applyTestOverrides(versionSettings, runtime.testOverrides)
+    : versionSettings;
   if (!settings) {
     await deps.store.setConversationState(runtime.conversation.id, { state: 'handoff', handoffReason: 'invalid_bot_settings' });
     await finish(deps, claim, 'failed', 'invalid_settings');
@@ -267,12 +274,22 @@ async function processClaim(deps: PipelineDeps, claim: Claim): Promise<ProcessOu
       break;
   }
 
+  // Route: main or stronger model. Logged once per event; a retry reuses it.
+  const decision = routeTurn({ settings, text: event.text, state: runtime.route ?? INITIAL_ROUTE_STATE });
+  const route = await deps.store.recordRoute({
+    eventId: event.id, conversationId: conversation.id, model: decision.model, reason: decision.reason,
+    signals: decision.signals, sticky: decision.sticky, next: decision.next,
+  });
+  const routedState = route.replayed ? runtime.route ?? INITIAL_ROUTE_STATE : decision.next;
+  log(deps, { event: 'route', conversationId: conversation.id, eventId: event.id, reason: route.reason });
+
   const tools = enabledTools(settings, deps.tools ?? BUILTIN_TOOLS);
   const history = await deps.store.history(conversation.id, event.seq, settings.history_limit);
-  const model = settings.default_model;
+  let toolFailed = false;
+  let progress = false;
   const turn = await runTurn({
     settings,
-    model,
+    model: route.model,
     system: buildSystemBlocks(settings, tools, runtime.locationName),
     messages: buildMessages(history, buildContextText({ now, timezone: runtime.timezone, channel: conversation.channel, contactFirstName: runtime.contactFirstName })),
     tools,
@@ -283,13 +300,18 @@ async function processClaim(deps: PipelineDeps, claim: Claim): Promise<ProcessOu
     callClaude: deps.callClaude,
     usage: {
       tenantId: conversation.tenantId, locationId: conversation.locationId, botId: conversation.botId,
-      botVersionId: conversation.botVersionId, conversationId: conversation.id, eventId: event.id, purpose: 'reply', routeReason: 'default_model',
+      botVersionId: conversation.botVersionId, conversationId: conversation.id, eventId: event.id, purpose: 'reply', routeReason: route.reason,
+    },
+    onToolRun: (tool, ok) => {
+      if (!ok) toolFailed = true;
+      else if (tool !== 'escalate_to_human') progress = true;
     },
   });
 
   let kind: DeliveryKind;
   let text: string;
   let replyModel: string | null = null;
+  let outputRejected = false;
   switch (turn.kind) {
     case 'handoff':
       if (turn.reason === 'refusal') log(deps, { event: 'refusal', conversationId: conversation.id, eventId: event.id, reason: turn.refusalCategory ?? 'unspecified' });
@@ -312,12 +334,17 @@ async function processClaim(deps: PipelineDeps, claim: Claim): Promise<ProcessOu
         if (clean.changes.length) log(deps, { event: 'sanitized', conversationId: conversation.id, eventId: event.id, reason: clean.changes.join(',') });
       } else {
         log(deps, { event: 'output_rejected', conversationId: conversation.id, eventId: event.id, reason: clean.reason });
+        outputRejected = true;
         kind = 'fallback';
         text = settings.fallback_message;
       }
       break;
     }
   }
+
+  // Router state for the next turn (a failure here switches later turns).
+  const outcome = afterTurn(settings, routedState, { toolFailed, outputRejected, progress });
+  await deps.store.recordTurnOutcome({ eventId: event.id, conversationId: conversation.id, label: outcome.label, next: outcome.next });
 
   const delivery = await deps.store.createDelivery({
     conversationId: conversation.id, eventId: event.id, answersSeq: event.seq,

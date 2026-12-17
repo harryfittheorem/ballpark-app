@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { BotStatus, Channel, ConversationState, DeliveryKind } from './checks';
+import type { OutcomeLabel, RouteSignal, RouteState } from './routing';
+import type { TestOverrides } from './settings';
 
 /**
  * Storage the message pipeline needs. Every method that guards against double
@@ -83,6 +85,19 @@ export interface Runtime {
   timezone: string;
   locationName: string;
   contactFirstName: string | null;
+  /** Router state of the conversation (absent: fresh conversation). */
+  route?: RouteState;
+  /** Test chats only: comparison settings (Test tab, side by side). */
+  testOverrides?: TestOverrides | null;
+}
+
+export interface RouteRecord {
+  model: string;
+  reason: string;
+  signals: RouteSignal[];
+  sticky: boolean;
+  /** true: this event was routed before (retry); the stored decision wins. */
+  replayed: boolean;
 }
 
 export type ToolCallStatus = 'started' | 'succeeded' | 'failed';
@@ -138,6 +153,13 @@ export interface EngineStore {
   startToolCall(record: Omit<ToolCallRecord, 'status' | 'result'>): Promise<ToolCallRecord>;
   finishToolCall(idempotencyKey: string, status: Exclude<ToolCallStatus, 'started'>, result: string): Promise<void>;
   audit(entry: AuditEntry): Promise<void>;
+  /**
+   * Log the routing decision for an inbound event and move the conversation
+   * to `next`, once per event. A second call returns the first decision.
+   */
+  recordRoute(input: { eventId: string; conversationId: string; model: string; reason: string; signals: RouteSignal[]; sticky: boolean; next: RouteState }): Promise<RouteRecord>;
+  /** Record how the turn went and apply `next`, once per event. false: already recorded. */
+  recordTurnOutcome(input: { eventId: string; conversationId: string; label: OutcomeLabel; next: RouteState }): Promise<boolean>;
 }
 
 /** In-memory store for tests and local runs. Same guarantees, one process. */
@@ -149,6 +171,7 @@ export class MemoryEngineStore implements EngineStore {
   readonly toolCalls = new Map<string, ToolCallRecord>();
   readonly suppressions = new Set<string>();
   readonly audits: AuditEntry[] = [];
+  readonly routes = new Map<string, { conversationId: string; model: string; reason: string; signals: RouteSignal[]; sticky: boolean; outcome: OutcomeLabel | null }>();
   private readonly claims = new Map<string, string>();
   private seq = 0;
 
@@ -309,5 +332,23 @@ export class MemoryEngineStore implements EngineStore {
 
   async audit(entry: AuditEntry) {
     this.audits.push(structuredClone(entry));
+  }
+
+  async recordRoute(input: { eventId: string; conversationId: string; model: string; reason: string; signals: RouteSignal[]; sticky: boolean; next: RouteState }): Promise<RouteRecord> {
+    const existing = this.routes.get(input.eventId);
+    if (existing) return { model: existing.model, reason: existing.reason, signals: [...existing.signals], sticky: existing.sticky, replayed: true };
+    this.routes.set(input.eventId, { conversationId: input.conversationId, model: input.model, reason: input.reason, signals: [...input.signals], sticky: input.sticky, outcome: null });
+    const runtime = this.runtimes.get(input.conversationId);
+    if (runtime) runtime.route = { ...input.next };
+    return { model: input.model, reason: input.reason, signals: [...input.signals], sticky: input.sticky, replayed: false };
+  }
+
+  async recordTurnOutcome(input: { eventId: string; conversationId: string; label: OutcomeLabel; next: RouteState }): Promise<boolean> {
+    const route = this.routes.get(input.eventId);
+    if (!route || route.outcome) return false;
+    route.outcome = input.label;
+    const runtime = this.runtimes.get(input.conversationId);
+    if (runtime) runtime.route = { ...input.next };
+    return true;
   }
 }

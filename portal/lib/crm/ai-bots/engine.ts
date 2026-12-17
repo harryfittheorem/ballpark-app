@@ -23,6 +23,8 @@ export interface TurnInput {
   toolContext: ToolContext;
   callClaude: CallClaude;
   usage: UsageContext;
+  /** Told about every tool call's result (the router uses it for the next turn). */
+  onToolRun?: (tool: string, ok: boolean) => void;
 }
 
 export type HandoffReason = 'escalate_tool' | 'refusal' | 'loop_limit' | 'spend_cap' | 'ledger_failed' | 'model_error';
@@ -81,6 +83,7 @@ export async function runTurn(input: TurnInput): Promise<TurnResult> {
     for (const use of result.toolUses) {
       const run = await runToolCall(use, input.tools, input.toolContext);
       toolCalls += 1;
+      input.onToolRun?.(use.name, run.ok);
       results.push(run.block);
       if (run.escalate) escalation = run.escalate;
     }

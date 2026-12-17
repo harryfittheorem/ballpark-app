@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { json, loadBot, staffContext, type BotParams } from '@/lib/crm/ai-bots/manager';
+import { routeReasonLabel } from '@/lib/crm/ai-bots/routing';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 
 export const runtime = 'nodejs';
@@ -7,7 +8,7 @@ export const dynamic = 'force-dynamic';
 
 /**
  * GET ?days=7|30|90 -> AI cost and tokens for one bot from the cost ledger
- * (crm_ai_usage), by day, model and purpose. Text-message (SMS) costs are not
+ * (crm_ai_usage), by day, model, purpose and routing reason (why that model). Text-message (SMS) costs are not
  * included; they are recorded separately. Full analytics arrive in Phase 7.
  */
 
@@ -34,7 +35,7 @@ export async function GET(request: Request, { params }: BotParams) {
     if (!bot) return json({ error: 'Bot not found.' }, 404);
     const since = new Date(Date.now() - range.data * 86_400_000).toISOString();
     const { data, error } = await db.from('crm_ai_usage')
-      .select('created_at, model_id, purpose, input_tokens, output_tokens, cache_read_tokens, cache_write_5m_tokens, cache_write_1h_tokens, cost_usd, latency_ms, bot_version_id')
+      .select('created_at, model_id, purpose, input_tokens, output_tokens, cache_read_tokens, cache_write_5m_tokens, cache_write_1h_tokens, cost_usd, latency_ms, bot_version_id, route_reason')
       .eq('bot_id', bot.id).gte('created_at', since).order('created_at', { ascending: false }).limit(MAX_ROWS);
     if (error) throw new Error('usage failed');
     const rows = data ?? [];
@@ -42,6 +43,7 @@ export async function GET(request: Request, { params }: BotParams) {
     const byDay = new Map<string, Totals>();
     const byModel = new Map<string, Totals>();
     const byPurpose = new Map<string, Totals>();
+    const byRoute = new Map<string, Totals>();
     let latency = 0;
     const add = (map: Map<string, Totals>, key: string, row: (typeof rows)[number]) => {
       const t = map.get(key) ?? zero();
@@ -56,6 +58,7 @@ export async function GET(request: Request, { params }: BotParams) {
       add(byDay, row.created_at.slice(0, 10), row);
       add(byModel, row.model_id, row);
       add(byPurpose, PURPOSE_LABEL[row.purpose] ?? row.purpose, row);
+      add(byRoute, routeReasonLabel(row.route_reason), row);
       total.calls += 1;
       total.input_tokens += row.input_tokens + row.cache_write_5m_tokens + row.cache_write_1h_tokens;
       total.output_tokens += row.output_tokens;
@@ -71,6 +74,7 @@ export async function GET(request: Request, { params }: BotParams) {
       by_day: [...byDay.entries()].map(([key, t]) => ({ key, ...t })).sort((a, b) => a.key.localeCompare(b.key)),
       by_model: list(byModel),
       by_purpose: list(byPurpose),
+      by_route: list(byRoute),
     });
   } catch {
     return json({ error: 'Usage could not be loaded. Try again shortly.' }, 503);

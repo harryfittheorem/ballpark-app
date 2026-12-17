@@ -19,3 +19,13 @@ export function botPermission(role: string, permission: BotPermission): boolean 
   if (permission === 'edit') return canEditBots(role);
   return VIEW_ROLES.has(role);
 }
+
+/**
+ * Spending limits: owners and location admins set a bot's limits; only owners
+ * set account-wide limits, because those cover every location.
+ */
+const ACCOUNT_LIMIT_ROLES: ReadonlySet<string> = new Set(['owner', 'super_admin']);
+
+export function canManageAccountLimits(role: string): boolean {
+  return ACCOUNT_LIMIT_ROLES.has(role);
+}

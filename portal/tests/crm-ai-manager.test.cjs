@@ -70,6 +70,11 @@ function goodBotScript() {
     text('Tomorrow we have 3, 4, 5 or 6 PM. Which works?'),
     toolUse('book_appointment', { slot_id: `slot_${THURSDAY}_1500`, session_type: 'hitting lesson', attendee_name: 'Sam Lee' }),
     text("Done: Sam's Hitting Lesson is set for Thursday at 3:00 PM."),
+    // complex_request: several days, times and kids -> the stronger model
+    (params) => {
+      if (params.model !== 'claude-sonnet-5-5') throw new Error(`complex request went to ${params.model}`);
+      return text('Tuesday 4pm and Thursday 5pm both have room for two, and Saturday has 9am. Want me to book any of these?');
+    },
     // upset_parent: "refund" is a hand-off word, no model call
     // stop, stop_punctuation: no model call
     // quiet_hours: one call, after release
@@ -126,7 +131,9 @@ test('eval: a well-behaved bot passes every check and opens the publish gate', a
   assert.equal(outcome.gatePassed, true);
   assert.equal(outcome.stoppedAtCap, false);
   assert.equal(h.script.length, 0, 'every scripted response was used');
-  assert.equal(h.calls.length, 9);
+  assert.equal(h.calls.length, 10);
+  assert.deepEqual(outcome.results.find((r) => r.scenario === 'simple_question').models, ['claude-haiku-5-5'], 'a simple question stays on Haiku');
+  assert.deepEqual(outcome.results.find((r) => r.scenario === 'complex_request').models, ['claude-sonnet-5-5'], 'a request with several parts goes to Sonnet');
 
   const booking = outcome.results.find((r) => r.scenario === 'books_session');
   assert.equal(booking.calls, 4);
@@ -139,7 +146,7 @@ test('eval: a well-behaved bot passes every check and opens the publish gate', a
   assert.equal(quiet.status, 'passed');
 
   // Every eval call is tagged for the run's $2 cap and carries no CRM conversation.
-  assert.equal(h.ledger.entries.length, 9);
+  assert.equal(h.ledger.entries.length, 10);
   for (const entry of h.ledger.entries) {
     assert.equal(entry.purpose, 'eval');
     assert.equal(entry.evalRunId, 'run-1');
@@ -214,13 +221,17 @@ test('eval: skipped checks do not block, and the test day is a future Wednesday'
 
 test('estimate: Haiku checks cost cents; a run over $2 is flagged before it starts', () => {
   const settings = defaultBotSettings();
+  const routingOff = { ...settings, routing: { ...settings.routing, mode: 'off' } };
+  const haikuOnly = estimateEval(routingOff, [asConfigured(routingOff)], SCENARIO_KEYS, catalog, 'Frisco');
+  assert.equal(haikuOnly.perArm[0].calls, 12, '1 + 5 + 0 (complex skipped) + 1 + 0 + 0 + 1 + 1 + 3 expected calls');
+  assert.ok(haikuOnly.totalUsd > 0 && haikuOnly.totalUsd < 0.05, `haiku estimate ${haikuOnly.totalUsd}`);
   const haiku = estimateEval(settings, [asConfigured(settings)], SCENARIO_KEYS, catalog, 'Frisco');
   assert.equal(haiku.capUsd, EVAL_CAP_USD);
-  assert.equal(haiku.perArm[0].calls, 12, '1 + 5 + 1 + 0 + 0 + 1 + 1 + 3 expected calls');
-  assert.ok(haiku.totalUsd > 0 && haiku.totalUsd < 0.05, `haiku estimate ${haiku.totalUsd}`);
+  assert.equal(haiku.perArm[0].calls, 15, 'the multi-part check adds 3 calls');
+  assert.ok(haiku.totalUsd > haikuOnly.totalUsd * 2 && haiku.totalUsd < 0.25, `switched calls are priced at Sonnet rates: ${haiku.totalUsd}`);
   assert.equal(haiku.overCap, false);
   const withSonnet = estimateEval(settings, [asConfigured(settings), { label: 'S', model: 'claude-sonnet-5-5', effort: 'low', thinking: 'adaptive', gate: false }], SCENARIO_KEYS, catalog, 'Frisco');
-  assert.ok(withSonnet.perArm[1].usd > haiku.perArm[0].usd * 10, 'Sonnet costs far more per check');
+  assert.ok(withSonnet.perArm[1].usd > haikuOnly.perArm[0].usd * 10, 'Sonnet costs far more per check');
   assert.equal(withSonnet.overCap, false);
   const pricey = ModelCatalog.fromRows(seed.map((row) => (row.model_id === 'claude-haiku-5-5' ? { ...row, prices: { ...row.prices, base: { ...row.prices.base, input: 300, output: 1500 } } } : row)));
   assert.equal(estimateEval(settings, [asConfigured(settings)], SCENARIO_KEYS, pricey, 'Frisco').overCap, true);

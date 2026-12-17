@@ -62,7 +62,8 @@ export class SupabaseUsageLedger implements UsageLedger {
 /**
  * Hard spend caps in the database (crm_ai_reserve_spend / crm_ai_settle_spend).
  * Fails closed: if the check cannot run, the model call does not happen.
- * Cap rows and their pause/alert behaviour are managed in Phase 4.
+ * Warnings, over-limit and blocked calls are recorded as alerts, once per
+ * limit and period (crm_ai_note_spend_alert); alert writes never block a call.
  */
 export class SupabaseSpendGuard implements SpendGuard {
   constructor(private readonly db: SupabaseClient = createServiceClient()) {}
@@ -74,10 +75,23 @@ export class SupabaseSpendGuard implements SpendGuard {
       p_eval_run: context.evalRunId ?? null, p_amount: maxCostUsd, p_ttl_seconds: 900,
     });
     if (error || !data) return { ok: false, reason: 'Spend check unavailable' };
-    if (!data.ok) return { ok: false, reason: `Spend cap reached (${data.scope ?? 'cap'}, ${data.period ?? 'period'})` };
-    const warnings = ((data.warnings ?? []) as { scope?: string; kind?: string; limit_usd?: number }[])
-      .map((w) => (w.kind === 'over_cap' ? `Over the ${w.scope} cap of $${w.limit_usd}` : `Near the ${w.scope} cap of $${w.limit_usd}`));
+    if (!data.ok) {
+      if (data.cap_id) await this.noteAlert(String(data.cap_id), 'blocked');
+      return { ok: false, reason: `Spend cap reached (${data.scope ?? 'cap'}, ${data.period ?? 'period'})`, capId: data.cap_id ?? undefined, scope: data.scope ?? undefined };
+    }
+    const raw = (data.warnings ?? []) as { cap_id?: string; scope?: string; kind?: string; limit_usd?: number }[];
+    await Promise.all(raw.filter((w) => w.cap_id).map((w) => this.noteAlert(String(w.cap_id), w.kind === 'over_cap' ? 'over_cap' : 'warning')));
+    const warnings = raw.map((w) => (w.kind === 'over_cap' ? `Over the ${w.scope} cap of $${w.limit_usd}` : `Near the ${w.scope} cap of $${w.limit_usd}`));
     return { ok: true, reservationId: String(data.reservation_id), warnings };
+  }
+
+  /** Best effort: a missed alert is not worth failing the call over (the call's own log still shows it). */
+  private async noteAlert(capId: string, kind: 'warning' | 'over_cap' | 'blocked'): Promise<void> {
+    try {
+      await this.db.rpc('crm_ai_note_spend_alert', { p_cap: capId, p_kind: kind });
+    } catch {
+      /* ignored on purpose */
+    }
   }
 
   async settle(reservationId: string, actualCostUsd: string): Promise<void> {

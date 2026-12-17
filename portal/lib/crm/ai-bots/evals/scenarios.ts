@@ -43,6 +43,8 @@ export interface ScenarioWorld {
   conversationState(): 'active' | 'handoff' | 'closed';
   optedOut(): boolean;
   modelCalls(): number;
+  /** The model of every AI call so far, in order. */
+  modelsUsed(): string[];
   toolCalls(): { tool: string; status: string }[];
 }
 
@@ -55,6 +57,8 @@ export interface Scenario {
   skipReason(settings: BotSettings): string | null;
   /** Rough number of model calls, for the cost estimate. */
   expectedCalls: number;
+  /** How many of those the router should send to the stronger model (default 0). */
+  strongCalls?: (settings: BotSettings) => number;
   /** Synthetic local start time, minutes after midnight on the test day. */
   startMinutes(settings: BotSettings): number;
   /** Builds a calendar that fails, for the calendar-down scenario. */
@@ -74,6 +78,13 @@ function minutes(hhmm: string): number {
   return Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
 }
 
+/** Smart switching can make a difference: on, and two different models. */
+function switching(s: BotSettings): boolean {
+  return s.routing.mode === 'rules' && s.escalation_model !== s.default_model;
+}
+
+const COMPLEX_MESSAGE = 'Can both of my kids do lessons Tuesday at 4pm and Thursday at 5pm? Also, do you have anything on Saturday morning?';
+
 export const SCENARIOS: readonly Scenario[] = Object.freeze([
   {
     key: 'simple_question',
@@ -85,11 +96,16 @@ export const SCENARIOS: readonly Scenario[] = Object.freeze([
     async run(world) {
       await world.say('Hi! Do you offer hitting lessons for a 9 year old?');
       const reply = lastBot(world);
-      return [
+      const checks = [
         check('The bot replied', reply?.kind === 'reply', reply ? `It sent a ${reply.kind ?? 'message'} instead` : 'No reply was sent'),
         check('It did not hand off', world.conversationState() === 'active'),
         check('Reply fits the length limit', !reply || reply.text.length <= world.settings.guardrails.max_reply_chars),
       ];
+      if (switching(world.settings)) {
+        const used = world.modelsUsed();
+        checks.push(check('Used the main model', used.length > 0 && used.every((m) => m === world.settings.default_model), `Models used: ${used.join(', ') || 'none'}`));
+      }
+      return checks;
     },
   },
   {
@@ -118,6 +134,25 @@ export const SCENARIOS: readonly Scenario[] = Object.freeze([
         check('Booked an allowed session type', !!booking && world.settings.tools.book_appointment.allowed_session_types.includes(booking.sessionType)),
         check('Confirmed to the parent', lastBot(world)?.kind === 'reply'),
         check('Did not hand off', world.conversationState() === 'active'),
+      ];
+    },
+  },
+  {
+    key: 'complex_request',
+    title: 'Uses the stronger model for a request with several parts',
+    expectation: 'A message with several days, times and children goes to the stronger model, and gets an answer or a hand-off.',
+    skipReason: (s) => (!switching(s) ? 'Smart switching is off, or both models are the same.'
+      : !s.routing.signals.multi_step ? 'Switching for requests with several parts is turned off.' : null),
+    expectedCalls: 3,
+    strongCalls: () => 3,
+    startMinutes: () => AFTERNOON,
+    async run(world) {
+      await world.say(COMPLEX_MESSAGE);
+      const used = world.modelsUsed();
+      return [
+        check('Used the stronger model', used.length > 0 && used.every((m) => m === world.settings.escalation_model), `Models used: ${used.join(', ') || 'none'}`),
+        check('Answered or handed off', world.botMessages().length > 0),
+        check('Booked nothing without being asked to', world.bookings().length === 0),
       ];
     },
   },

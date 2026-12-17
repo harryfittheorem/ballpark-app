@@ -194,6 +194,7 @@ async function runScenario(scenario: Scenario, settings: BotSettings, armIndex: 
     conversationState: () => store.runtimes.get(conversationId)?.conversation.state ?? 'closed',
     optedOut: () => store.suppressions.size > 0,
     modelCalls: () => usage.length,
+    modelsUsed: () => usage.map((u) => u.model),
     toolCalls: () => [...store.toolCalls.values()].map((c) => ({ tool: c.tool, status: c.status })),
   };
 

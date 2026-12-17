@@ -12,6 +12,40 @@ import { isValidTimeZone } from './time';
 const shortText = (max: number) => z.string().trim().min(1).max(max);
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use HH:MM (24-hour)');
 const modelId = z.string().regex(/^claude-[a-z0-9-]{1,60}$/, 'Only Anthropic Claude model IDs are allowed');
+/** Smart model switching (rules router). Kept in the version, so it is checked and rolled back with it. */
+export const DEFAULT_ROUTING = Object.freeze({
+  mode: 'rules' as const,
+  signals: Object.freeze({ upset: true, sensitive: true, multi_step: true, tool_failure: true, output_check: true, no_progress: true }),
+  keywords: Object.freeze([] as string[]),
+  no_progress_turns: 6,
+  sticky_reset_turns: null as number | null,
+});
+
+export const routingSchema = z.object({
+  /** off: always the main model. rules: switch to the stronger model on the signals below. */
+  mode: z.enum(['off', 'rules']),
+  signals: z.object({
+    upset: z.boolean(),
+    sensitive: z.boolean(),
+    multi_step: z.boolean(),
+    tool_failure: z.boolean(),
+    output_check: z.boolean(),
+    no_progress: z.boolean(),
+  }).strict(),
+  /** Extra words or phrases that switch to the stronger model. */
+  keywords: z.array(z.string().trim().min(1).max(60)).max(50),
+  /** Turns in a row with no successful action before "no progress" applies. */
+  no_progress_turns: z.number().int().min(3).max(30),
+  /** null: stay on the stronger model for the rest of the conversation. */
+  sticky_reset_turns: z.number().int().min(1).max(50).nullable(),
+}).strict();
+
+export type RoutingSettings = z.infer<typeof routingSchema>;
+
+export const defaultRouting = (): RoutingSettings => ({
+  ...DEFAULT_ROUTING, signals: { ...DEFAULT_ROUTING.signals }, keywords: [...DEFAULT_ROUTING.keywords],
+});
+
 const hostname = z.string().trim().toLowerCase().regex(/^(?!-)[a-z0-9-]{1,63}(?:\.[a-z0-9-]{1,63})+$/, 'Use a domain such as example.com');
 
 export const botSettingsSchema = z.object({
@@ -60,6 +94,8 @@ export const botSettingsSchema = z.object({
     max_bot_replies_per_conversation: z.number().int().min(1).max(500),
   }).strict(),
   knowledge: z.array(z.object({ title: shortText(120), body: shortText(20_000) }).strict()).max(50),
+  // Added in Phase 4; versions saved before it get the defaults.
+  routing: routingSchema.default(defaultRouting),
 }).strict().superRefine((s, ctx) => {
   if (s.tools.book_appointment.enabled && s.tools.book_appointment.allowed_session_types.length === 0) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['tools', 'book_appointment', 'allowed_session_types'], message: 'Choose at least one session type the bot may book' });
@@ -85,6 +121,30 @@ export function parseBotSettings(raw: unknown): BotSettings {
     throw new SettingsError(`Bot settings are invalid at ${issue.path.join('.') || 'settings'}: ${issue.message}`);
   }
   return parsed.data;
+}
+
+/**
+ * Comparison settings for a test chat (Test tab, side by side). Only these
+ * fields can differ from the version; they never apply to a real channel.
+ */
+export const testOverridesSchema = z.object({
+  default_model: modelId.optional(),
+  effort: z.enum(EFFORTS).optional(),
+  thinking: z.enum(['adaptive', 'off']).optional(),
+  routing_mode: z.enum(['off', 'rules']).optional(),
+}).strict();
+
+export type TestOverrides = z.infer<typeof testOverridesSchema>;
+
+export function applyTestOverrides(settings: BotSettings, overrides: TestOverrides | null | undefined): BotSettings {
+  if (!overrides) return settings;
+  return {
+    ...settings,
+    default_model: overrides.default_model ?? settings.default_model,
+    effort: overrides.effort ?? settings.effort,
+    thinking: overrides.thinking ?? settings.thinking,
+    routing: { ...settings.routing, mode: overrides.routing_mode ?? settings.routing.mode },
+  };
 }
 
 /** Settings for a new bot: cheap model, low effort, quiet 21:00-08:00. */
@@ -118,6 +178,7 @@ export function defaultBotSettings(): BotSettings {
     opt_out: { extra_keywords: [] },
     limits: { max_inbound_per_window: 10, window_minutes: 10, max_bot_replies_per_conversation: 40 },
     knowledge: [],
+    routing: defaultRouting(),
   };
 }
 

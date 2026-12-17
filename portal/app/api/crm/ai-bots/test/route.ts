@@ -4,6 +4,8 @@ import { z } from 'zod';
 import { json, loadBot, staffContext, type StaffCtx } from '@/lib/crm/ai-bots/manager';
 import { acknowledgeInbound } from '@/lib/crm/ai-bots/pipeline';
 import { createServerPipeline } from '@/lib/crm/ai-bots/server';
+import { applyTestOverrides, parseBotSettings, SettingsError, testOverridesSchema, validateAgainstCatalog } from '@/lib/crm/ai-bots/settings';
+import { loadModelCatalog } from '@/lib/crm/ai-bots/store';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 
 export const runtime = 'nodejs';
@@ -11,10 +13,13 @@ export const dynamic = 'force-dynamic';
 
 /**
  * AI Bots test chat (staff only, nothing leaves the app).
- *   POST { bot_id, conversation_id?, version?, message } -> 202 { conversation_id, event_id }
+ *   POST { bot_id, conversation_id?, version?, compare?, message } -> 202 { conversation_id, event_id }
  *        A new chat uses the draft (default when there is one) or the live
- *        version. The message is stored and acknowledged at once; the reply is
- *        produced after the response (and by the sweeper if that fails).
+ *        version. `compare` (new chats only) changes the main model, effort,
+ *        thinking or smart switching for this chat, for side-by-side tests;
+ *        it never applies to a real channel. The message is stored and
+ *        acknowledged at once; the reply is produced after the response (and
+ *        by the sweeper if that fails).
  *   GET  ?conversation_id=...  -> transcript with, per bot reply: model, tokens,
  *        cost and route reason; plus state and pending work.
  * Permissions (approved): any CRM staff role on the bot's location may test;
@@ -27,13 +32,14 @@ const postSchema = z.object({
   bot_id: uuid,
   conversation_id: uuid.optional(),
   version: z.enum(['draft', 'live']).optional(),
+  compare: testOverridesSchema.optional(),
   message: z.string().trim().min(1, 'Type a message').max(1000, 'Keep test messages under 1,000 characters'),
 }).strict();
 
 async function loadOwnConversation(ctx: StaffCtx, conversationId: string) {
   const db = createServiceClient();
   const { data, error } = await db.from('crm_ai_conversations')
-    .select('id, tenant_id, location_id, bot_id, bot_version_id, channel, state, handoff_reason, test_actor_id')
+    .select('id, tenant_id, location_id, bot_id, bot_version_id, channel, state, handoff_reason, test_actor_id, test_overrides, sticky_model')
     .eq('id', conversationId).maybeSingle();
   if (error) throw new Error('conversation lookup failed');
   if (!data || data.channel !== 'test' || data.test_actor_id !== ctx.userId || data.tenant_id !== ctx.tenantId
@@ -58,9 +64,10 @@ export async function POST(request: Request) {
     if (conversationId) {
       const conversation = await loadOwnConversation(ctx, conversationId);
       if (!conversation || conversation.bot_id !== bot.id) return json({ error: 'Test chat not found.' }, 404);
+      if (input.compare) return json({ error: 'Comparison settings are chosen when a test chat starts.' }, 400);
     } else {
       const db = createServiceClient();
-      const { data: draft, error: draftError } = await db.from('crm_ai_bot_versions').select('id')
+      const { data: draft, error: draftError } = await db.from('crm_ai_bot_versions').select('id, settings')
         .eq('bot_id', bot.id).eq('status', 'draft').maybeSingle();
       if (draftError) throw new Error('version lookup failed');
       const wanted = input.version ?? (draft ? 'draft' : 'live');
@@ -68,9 +75,23 @@ export async function POST(request: Request) {
       if (!versionId) {
         return json({ error: wanted === 'draft' ? 'There is no draft to test. Start one, or test the live version.' : 'Nothing is published yet. Test the draft instead.' }, 409);
       }
+      const overrides = input.compare && Object.keys(input.compare).length ? input.compare : null;
+      if (overrides) {
+        // The comparison must be a setting the models accept.
+        const { data: version, error: versionError } = await db.from('crm_ai_bot_versions').select('settings').eq('id', versionId).single();
+        if (versionError) throw new Error('version lookup failed');
+        let settings;
+        try {
+          settings = applyTestOverrides(parseBotSettings(version.settings), overrides);
+        } catch (error) {
+          return json({ error: error instanceof SettingsError ? error.message : 'The version settings are invalid.' }, 400);
+        }
+        const problems = validateAgainstCatalog(settings, await loadModelCatalog(db));
+        if (problems.length) return json({ error: problems[0], problems }, 400);
+      }
       const { data: created, error } = await db.from('crm_ai_conversations').insert({
         tenant_id: bot.tenant_id, location_id: bot.location_id, bot_id: bot.id, bot_version_id: versionId,
-        channel: 'test', test_actor_id: ctx.userId,
+        channel: 'test', test_actor_id: ctx.userId, test_overrides: overrides,
       }).select('id').single();
       if (error || !created) throw new Error('conversation create failed');
       conversationId = created.id as string;
@@ -88,7 +109,10 @@ export async function POST(request: Request) {
   }
 }
 
-interface ReplyMeta { calls: number; input_tokens: number; output_tokens: number; cost_usd: number; latency_ms: number; models: string[]; route_reason: string | null }
+interface ReplyMeta {
+  calls: number; input_tokens: number; output_tokens: number; cost_usd: number; latency_ms: number; models: string[];
+  route_reason: string | null; signals: string[]; sticky: boolean;
+}
 
 export async function GET(request: Request) {
   const ctx = await staffContext(request);
@@ -100,7 +124,7 @@ export async function GET(request: Request) {
     const conversation = await loadOwnConversation(ctx, id.data);
     if (!conversation) return json({ error: 'Test chat not found.' }, 404);
     const db = createServiceClient();
-    const [messages, deliveries, pending, usage, version] = await Promise.all([
+    const [messages, deliveries, pending, usage, version, routes] = await Promise.all([
       db.from('crm_ai_messages').select('author, body, model, delivery_id, created_at').eq('conversation_id', conversation.id).order('seq').limit(200),
       db.from('crm_ai_deliveries').select('id, event_id, kind, state, reason, release_at, created_at').eq('conversation_id', conversation.id).order('created_at').limit(200),
       db.from('crm_ai_inbound_events').select('status, outcome, process_after').eq('conversation_id', conversation.id)
@@ -108,13 +132,19 @@ export async function GET(request: Request) {
       db.from('crm_ai_usage').select('event_id, model_id, input_tokens, output_tokens, cache_write_5m_tokens, cache_write_1h_tokens, cost_usd, latency_ms, route_reason')
         .eq('conversation_id', conversation.id).limit(1000),
       db.from('crm_ai_bot_versions').select('version, status').eq('id', conversation.bot_version_id).maybeSingle(),
+      db.from('crm_ai_route_decisions').select('event_id, model_id, reason, signals, sticky').eq('conversation_id', conversation.id).limit(1000),
     ]);
-    if (messages.error || deliveries.error || pending.error || usage.error || version.error) throw new Error('transcript load failed');
+    if (messages.error || deliveries.error || pending.error || usage.error || version.error || routes.error) throw new Error('transcript load failed');
+    const routeByEvent = new Map((routes.data ?? []).map((r) => [r.event_id as string, r] as const));
 
     const meta = new Map<string, ReplyMeta>();
     for (const row of usage.data ?? []) {
       if (!row.event_id) continue;
-      const m = meta.get(row.event_id) ?? { calls: 0, input_tokens: 0, output_tokens: 0, cost_usd: 0, latency_ms: 0, models: [], route_reason: null };
+      const route = routeByEvent.get(row.event_id);
+      const m: ReplyMeta = meta.get(row.event_id) ?? {
+        calls: 0, input_tokens: 0, output_tokens: 0, cost_usd: 0, latency_ms: 0, models: [],
+        route_reason: route?.reason ?? null, signals: (route?.signals as string[] | null) ?? [], sticky: Boolean(route?.sticky),
+      };
       m.calls += 1;
       m.input_tokens += row.input_tokens + row.cache_write_5m_tokens + row.cache_write_1h_tokens;
       m.output_tokens += row.output_tokens;
@@ -129,6 +159,7 @@ export async function GET(request: Request) {
       conversation: {
         id: conversation.id, state: conversation.state, handoff_reason: conversation.handoff_reason,
         version: version.data?.version ?? null, version_status: version.data?.status ?? null,
+        compare: conversation.test_overrides ?? null, on_stronger_model: Boolean(conversation.sticky_model),
       },
       messages: (messages.data ?? []).map((m) => {
         const delivery = m.delivery_id ? byDelivery.get(m.delivery_id) : undefined;

@@ -1,4 +1,5 @@
 import { isOptOutMessage } from './opt-out';
+import { containsKeyword } from './text-match';
 import { isQuietTime, quietHoursEnd, type QuietHours } from './quiet-hours';
 import type { BotSettings } from './settings';
 
@@ -21,10 +22,6 @@ export function quietHoursFor(settings: BotSettings, locationTimezone: string): 
   return { ...settings.quiet_hours, timezone: settings.quiet_hours.timezone ?? locationTimezone };
 }
 
-function containsKeyword(text: string, keyword: string): boolean {
-  const escaped = keyword.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
-  return new RegExp(`(^|[^\\p{L}\\p{N}])${escaped}($|[^\\p{L}\\p{N}])`, 'iu').test(text);
-}
 
 export interface PreCheckInput {
   text: string;

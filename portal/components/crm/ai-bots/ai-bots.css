@@ -59,6 +59,10 @@
 .crm-integrated .aib-typing { letter-spacing: 0.2em; color: var(--ui-text-3); }
 .crm-integrated .aib-composer { display: flex; align-items: flex-end; gap: 10px; }
 .crm-integrated .aib-composer textarea { flex: 1; resize: vertical; min-height: 44px; }
+.crm-integrated .aib-compare { display: grid; gap: 14px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.crm-integrated .aib-pane { display: grid; gap: 10px; align-content: start; min-width: 0; }
+.crm-integrated .aib-pane-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 10px; color: var(--ui-text); font-size: var(--ui-text-helper); }
+.crm-integrated .aib-compare .aib-msg { max-width: 92%; }
 
 /* Checks and versions */
 .crm-integrated .aib-steps { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); margin: 0; padding: 0; list-style: none; counter-reset: aib-step; }
@@ -80,4 +84,5 @@
 @media (max-width: 720px) {
   .crm-integrated .aib-msg { max-width: 92%; }
   .crm-integrated .aib-composer { flex-direction: column; align-items: stretch; }
+  .crm-integrated .aib-compare { grid-template-columns: minmax(0, 1fr); }
 }

@@ -39,9 +39,17 @@ export function estimateEval(settings: BotSettings, arms: readonly EvalArm[], sc
       const scenario = scenarioByKey(key);
       return sum + (scenario && !scenario.skipReason(s) ? scenario.expectedCalls : 0);
     }, 0);
-    const rates = catalog.get(arm.model).prices.base;
-    const perCall = (promptTokens * rates.input + outputTokens * rates.output) / 1_000_000;
-    return { label: arm.label, model: arm.model, calls, usd: Math.ceil(perCall * calls * SAFETY_FACTOR * 10_000) / 10_000 };
+    // Calls the router is expected to send to the stronger model are priced at its rates.
+    const strong = s.routing.mode === 'rules' ? Math.min(calls, scenarioKeys.reduce((sum, key) => {
+      const scenario = scenarioByKey(key);
+      return sum + (scenario && !scenario.skipReason(s) ? scenario.strongCalls?.(s) ?? 0 : 0);
+    }, 0)) : 0;
+    const perCall = (model: string) => {
+      const rates = catalog.get(model).prices.base;
+      return (promptTokens * rates.input + outputTokens * rates.output) / 1_000_000;
+    };
+    const usd = perCall(arm.model) * (calls - strong) + perCall(s.escalation_model) * strong;
+    return { label: arm.label, model: arm.model, calls, usd: Math.ceil(usd * SAFETY_FACTOR * 10_000) / 10_000 };
   });
   const totalUsd = Math.ceil(perArm.reduce((sum, a) => sum + a.usd, 0) * 10_000) / 10_000;
   return { perArm, totalUsd, capUsd: EVAL_CAP_USD, overCap: totalUsd > EVAL_CAP_USD };
