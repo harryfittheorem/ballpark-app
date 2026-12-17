@@ -36,6 +36,11 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { buildEmailSender, sendResendEmail as sendBrandedEmail } from '../_shared/email.ts';
 import { provider, runCollection } from '../_shared/billing-safety.ts';
+import {
+  isE2eScheduledChargeFamily,
+  liveStripeKeyRefusal,
+  selectionFromRequest,
+} from '../_shared/scheduled-charge-selection.ts';
 
 const STRIPE_VERSION = '2024-06-20';
 
@@ -193,7 +198,16 @@ Deno.serve(async (req) => {
 
   const supabase = createClient(supabaseUrl, serviceKey);
 
-  if (Deno.env.get('BILLING_SAFETY_ENABLED') === 'true') {
+  // `{}` and a missing body stay on the daily path below. scheduled_charge_id
+  // collects that one pending row, and only when the family is an e2e- record.
+  const selection = await selectionFromRequest(req);
+  if (selection.mode === 'invalid') {
+    return json({ error: 'scheduled_charge_id must be a uuid' }, 400);
+  }
+  if (selection.mode === 'one') {
+    const liveKey = liveStripeKeyRefusal(stripeKey);
+    if (liveKey) return json({ error: liveKey }, 403);
+  } else if (Deno.env.get('BILLING_SAFETY_ENABLED') === 'true') {
     try { return json({ ok: true, ...await runCollection(supabase, provider(stripeKey)) }); }
     catch { return json({ error: 'Billing claim failed; collection was not started' }, 503); }
   }
@@ -201,8 +215,8 @@ Deno.serve(async (req) => {
   const today = new Date().toISOString().slice(0, 10); // YYYY-MM-DD
   const twoDaysOut = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
 
-  // ── 1. Send 2-day reminders ────────────────────────────────────────────────
-  if (resendKey) {
+  // ── 1. Send 2-day reminders (daily run only) ──────────────────────────────
+  if (selection.mode === 'daily' && resendKey) {
     const { data: upcoming } = await supabase
       .from('scheduled_charges')
       .select(`
@@ -240,19 +254,36 @@ Deno.serve(async (req) => {
   }
 
   // ── 2. Collect due charges ─────────────────────────────────────────────────
-  const { data: dueCharges, error: fetchErr } = await supabase
+  // Daily: pending rows due today or earlier. One id: that pending row only.
+  const dueQuery = supabase
     .from('scheduled_charges')
     .select(`
       id, amount_cents, charge_date, membership_id, family_id, tenant_id,
       families!inner(parent_email, parent_first_name, parent_last_name, stripe_connected_customer_id, primary_location_id),
       memberships!inner(plan_name)
     `)
-    .eq('status', 'pending')
-    .lte('charge_date', today);
+    .eq('status', 'pending');
+  const filtered = selection.mode === 'one'
+    ? dueQuery.eq('id', selection.scheduledChargeId)
+    : dueQuery.lte('charge_date', today);
+  const { data: dueCharges, error: fetchErr } = await filtered;
 
   if (fetchErr) {
     console.error('[collect-scheduled-charges] fetch error:', fetchErr.message);
     return json({ error: fetchErr.message }, 500);
+  }
+
+  if (selection.mode === 'one') {
+    const only = (dueCharges ?? [])[0];
+    if (!only) return json({ error: 'Scheduled charge not found' }, 404);
+    const family = only.families as unknown as {
+      parent_email: string | null;
+      parent_first_name: string | null;
+      parent_last_name: string | null;
+    };
+    if (!isE2eScheduledChargeFamily(family)) {
+      return json({ error: 'Refusing to collect a charge that is not an e2e- test record' }, 403);
+    }
   }
 
   const results = { collected: 0, failed: 0 };

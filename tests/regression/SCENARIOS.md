@@ -721,7 +721,7 @@ Stripe test mode on a staging Connect account. Checklist row 23. Stripe test mod
 
 **Steps**
 
-Run it twice. Allowlisted Stripe test card: 4242 4242 4242 4242.
+POST /functions/v1/collect-scheduled-charges with {"scheduled_charge_id":"<one pending charge>"} twice. The family email or parent name must start with e2e-. Do not POST an empty body. Allowlisted Stripe test card: 4242 4242 4242 4242.
 
 **Expected**
 
