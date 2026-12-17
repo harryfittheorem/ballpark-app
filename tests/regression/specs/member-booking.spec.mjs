@@ -1,7 +1,7 @@
 /**
  * BOOK-01. The parent signs in through Supabase and calls the mobile RPCs.
  * Parents cannot use the web portal. The booking is cancelled before the
- * test returns.
+ * test returns. No card is submitted.
  */
 import { test } from '@playwright/test';
 import { bookOneSession, memberClient, memberCredentialGap, regressionLocationId } from '../member-session.mjs';
@@ -13,6 +13,11 @@ test('BOOK-01 member books one open Frisco session through create_customer_booki
   const result = await bookOneSession(client);
   if (result.blocked) test.skip(true, result.blocked);
   if (!result.bookingId) throw new Error('BOOK-01 create_customer_booking did not return a booking id');
+  const booking = await client.from('bookings').select('id, status').eq('id', result.bookingId).maybeSingle();
+  if (booking.error) throw new Error(`BOOK-01 booking read: ${booking.error.message}`);
+  if (booking.data?.status !== 'cancelled') {
+    throw new Error(`BOOK-01 booking ${result.bookingId} is ${booking.data?.status ?? 'missing'} after cleanup`);
+  }
 });
 
 test('cage rental is blocked where the location has no cages', async () => {

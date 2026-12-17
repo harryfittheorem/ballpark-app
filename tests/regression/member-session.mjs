@@ -290,6 +290,17 @@ async function cancelStaleKidBookings(client) {
   }
 }
 
+/** One private-lesson slot at least 25 hours out, or a blocked reason. Does not book. */
+export async function nextOpenPrivateSlot(client) {
+  const context = await memberContext(client, 'booking');
+  if (context.blocked) return context;
+  const slots = await openSlots(client, context);
+  if (slots.length === 0) {
+    return { blocked: `BLOCKED: no open private slot for coach ${coachForLocation(context) ?? 'none'} at ${context.locationId}.` };
+  }
+  return { slot: slots[0], locationId: context.locationId, slots };
+}
+
 export async function bookOneSession(client) {
   const context = await memberContext(client, 'booking');
   if (context.blocked) return context;

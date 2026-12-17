@@ -60,10 +60,10 @@ export async function fillKioskCard(page, cardName) {
 }
 
 /**
- * Family, Frisco location, an EFT plan, the waiver, then the Payment step.
- * Returns once the card field is visible. Throws otherwise.
+ * Family, Frisco location, an active EFT plan, and the signed waiver.
+ * Stops on the agreement step. Does not submit and does not open payment.
  */
-export async function walkKioskToPayment(page, { firstName, lastName, email, athlete }) {
+export async function fillKioskThroughWaiver(page, { firstName, lastName, email, athlete }) {
   await page.goto('/owner/enroll');
   await expect(page).toHaveURL(/\/owner\/enroll/);
   await expect(card(page)).toBeVisible();
@@ -81,6 +81,14 @@ export async function walkKioskToPayment(page, { firstName, lastName, email, ath
   await eft.click();
   await clickNamed(page, 'Next: Agreement');
   await signWaiver(page);
+}
+
+/**
+ * Family, Frisco location, an EFT plan, the waiver, then the Payment step.
+ * Returns once the card field is visible. Throws otherwise.
+ */
+export async function walkKioskToPayment(page, person) {
+  await fillKioskThroughWaiver(page, person);
   await clickNamed(page, /I Agree & Sign/);
   await expect(card(page).getByRole('heading', { name: 'Payment' })).toBeVisible({ timeout: 20_000 });
   const proceed = card(page).getByRole('button', { name: 'Proceed to Payment' });
