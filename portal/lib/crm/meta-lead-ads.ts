@@ -11,7 +11,11 @@ import {
   type MetaGraphTransport,
   type MetaOAuthConfig,
 } from "./meta-graph";
-import { autoMapMetaQuestions, buildMetaLeadIntake } from "./meta-lead-ads-mapping";
+import {
+  autoMapMetaQuestions,
+  buildMetaLeadIntake,
+  computeMetaFormMappingStatus,
+} from "./meta-lead-ads-mapping";
 import {
   defaultMetaLeadAdsStore,
   toPublicConnectionView,
@@ -454,7 +458,10 @@ export function metaLeadAdsHandlers(
       preview: ctx.preview,
       location: { id: locationId, name: meta.location_name },
       connection: toPublicConnectionView(conn),
-      forms,
+      forms: forms.map((f) => ({
+        ...f,
+        mapping_summary: computeMetaFormMappingStatus(f.questions, f.field_mappings),
+      })),
       logs: logs.map((l) => ({
         id: l.id,
         location_id: l.location_id,
@@ -485,6 +492,98 @@ export function metaLeadAdsHandlers(
       workflows: meta.workflows,
       owners: meta.owners,
     };
+  }
+
+  async function syncPageForms(params: {
+    ctx: CRMContext;
+    locationId: string;
+    meta: Awaited<ReturnType<MetaLeadAdsStore["getStaffContextMeta"]>>;
+    pageId: string;
+    pageToken: string;
+  }): Promise<number> {
+    const { ctx, locationId, meta, pageId, pageToken } = params;
+    const remoteForms = ctx.preview
+      ? buildDemoPreviewForms(pageId)
+      : await graph.fetchPageLeadgenForms(pageId, pageToken);
+
+    const existingForms = await store.listForms(locationId, ctx.preview);
+    const existingByMetaId = new Map(
+      existingForms.filter((f) => f.page_id === pageId).map((f) => [f.meta_form_id, f])
+    );
+    const now = new Date().toISOString();
+
+    for (const rf of remoteForms) {
+      const existing = existingByMetaId.get(rf.id);
+      const mappings = autoMapMetaQuestions(
+        rf.questions,
+        meta.custom_definitions,
+        existing?.field_mappings || []
+      );
+      const routing: LeadFormRouting = existing?.routing || {
+        pipeline_id: meta.pipelines.find((p) => p.is_default)?.id ?? meta.pipelines[0]?.id ?? null,
+        stage_id: null,
+        stage_name: "New inquiry",
+        tag_names: ["fb-lead"],
+        owner_id: null,
+        workflow_id: null,
+        source_label: `Facebook Lead Ad · ${rf.name}`.slice(0, 80),
+        program_default: "Evaluation",
+      };
+      await store.upsertForm(
+        ctx.tenantId,
+        locationId,
+        {
+          page_id: pageId,
+          meta_form_id: rf.id,
+          name: rf.name,
+          meta_status: rf.status || "ACTIVE",
+          active: existing ? existing.active : false,
+          locale: rf.locale ?? null,
+          questions: rf.questions,
+          field_mappings: mappings,
+          routing,
+          leads_count: rf.leads_count ?? 0,
+          last_synced_at: now,
+        },
+        ctx.preview
+      );
+    }
+
+    await store.upsertConnection(
+      locationId,
+      ctx.tenantId,
+      { last_forms_synced_at: now, last_error: null },
+      ctx.preview
+    );
+
+    return remoteForms.length;
+  }
+
+  async function diagnoseSyncError(
+    err: unknown,
+    conn: StoredMetaPageConnection,
+    ctx: CRMContext,
+    locationId: string
+  ): Promise<{ message: string; diagnostics: Awaited<ReturnType<MetaGraphClient["inspectTokenPermissions"]>> }> {
+    const rawMessage = err instanceof Error ? err.message : "Could not fetch Lead Ad forms from Facebook";
+    if (!ctx.preview && conn.encrypted_user_token) {
+      try {
+        const bundle = JSON.parse(
+          await openCredential(conn.encrypted_user_token, metaUserScope(ctx.tenantId, locationId), false)
+        ) as SealedUserBundle;
+        if (bundle.user_token) {
+          const usingSystemUser = Boolean(conn.fb_user_name?.includes("Shared Integration"));
+          const diagnostics = await graph.inspectTokenPermissions(bundle.user_token, { usingSystemUser });
+          if (diagnostics?.guidance) {
+            return { message: `${rawMessage}. ${diagnostics.guidance}`, diagnostics };
+          }
+          return { message: rawMessage, diagnostics };
+        }
+      } catch {
+        // Fall through to raw error message.
+      }
+    }
+    return { message: rawMessage, diagnostics: null };
   }
 
   return {
@@ -545,7 +644,13 @@ export function metaLeadAdsHandlers(
             );
           }
           const nonce = randomBytes(24).toString("hex");
-          const returnView = body.return_view === "settings" ? "settings" : "forms";
+          const rawReturnView = String(body.return_view || "forms");
+          const returnView =
+            rawReturnView === "settings" ||
+            rawReturnView === "owner_settings" ||
+            rawReturnView === "owner_ad_account"
+              ? rawReturnView
+              : "forms";
           const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
           await store.upsertConnection(
             locationId,
@@ -588,11 +693,24 @@ export function metaLeadAdsHandlers(
                 : "Paste a valid Meta System User Access Token or Page Access Token."
             );
           }
-          const { user, pages } = await graph.resolvePagesFromAccessToken(rawToken);
+          const [{ user, pages }, diagnostics] = await Promise.all([
+            graph.resolvePagesFromAccessToken(rawToken),
+            graph.inspectTokenPermissions(rawToken, { usingSystemUser }),
+          ]);
           if (pages.length === 0) {
+            if (diagnostics?.guidance) {
+              throw new Error(diagnostics.guidance);
+            }
+            if (diagnostics && diagnostics.has_all_lead_scopes) {
+              throw new Error(
+                usingSystemUser
+                  ? "META_SYSTEM_USER_TOKEN has the required Lead Form permissions, but 0 Facebook Pages were returned. Assign your facility's Facebook Page as an asset to this System User in Meta Business Settings."
+                  : "Token has the required Lead Form permissions, but 0 Facebook Pages were returned. Assign your facility's Facebook Page to this account or System User in Meta Business Settings."
+              );
+            }
             throw new Error(
               usingSystemUser
-                ? "Your connected META_SYSTEM_USER_TOKEN works for Marketing (ads_read), but returned 0 Facebook Pages. Regenerate the ClubhouseReporting token with ads_read, pages_show_list, pages_read_engagement, leads_retrieval, and pages_manage_metadata, then update META_SYSTEM_USER_TOKEN in Replit Secrets."
+                ? "Your connected META_SYSTEM_USER_TOKEN works for Marketing (ads_read), but returned 0 Facebook Pages. Regenerate the System User token with ads_read, pages_show_list, pages_read_engagement, leads_retrieval, and pages_manage_metadata, assign your Facebook Page, and update META_SYSTEM_USER_TOKEN in Replit Secrets."
                 : "Token is valid, but no Facebook Pages were returned. Assign your Facebook Page to this System User (or paste a Page Access Token) with pages_show_list, pages_read_engagement, leads_retrieval, and pages_manage_metadata."
             );
           }
@@ -620,11 +738,17 @@ export function metaLeadAdsHandlers(
               })),
               encrypted_user_token: sealedUser,
               oauth_state: null,
-              last_error: null,
+              last_error: diagnostics?.guidance ?? null,
             },
             ctx.preview
           );
-          return Response.json({ data: await buildSnapshot(ctx, locationId, request) }, { headers: NO_STORE });
+          return Response.json(
+            {
+              permission_diagnostics: diagnostics,
+              data: await buildSnapshot(ctx, locationId, request),
+            },
+            { headers: NO_STORE }
+          );
         }
 
         if (action === "connect_preview") {
@@ -689,7 +813,7 @@ export function metaLeadAdsHandlers(
             metaPageScope(ctx.tenantId, locationId),
             ctx.preview
           );
-          await store.upsertConnection(
+          const savedConn = await store.upsertConnection(
             locationId,
             ctx.tenantId,
             {
@@ -704,7 +828,43 @@ export function metaLeadAdsHandlers(
             },
             ctx.preview
           );
-          return Response.json({ data: await buildSnapshot(ctx, locationId, request) }, { headers: NO_STORE });
+
+          // Automatically sync Lead Ad forms for the selected Page; keep Page selection even if sync hits a permission error.
+          let syncedCount = 0;
+          let autoSynced = false;
+          let syncError: string | null = null;
+          let permissionDiagnostics: Awaited<ReturnType<MetaGraphClient["inspectTokenPermissions"]>> = null;
+          try {
+            syncedCount = await syncPageForms({
+              ctx,
+              locationId,
+              meta,
+              pageId: pageMeta.id,
+              pageToken,
+            });
+            autoSynced = true;
+          } catch (syncErr) {
+            const diag = await diagnoseSyncError(syncErr, savedConn, ctx, locationId);
+            syncError = diag.message.slice(0, 400);
+            permissionDiagnostics = diag.diagnostics;
+            await store.upsertConnection(
+              locationId,
+              ctx.tenantId,
+              { last_error: syncError },
+              ctx.preview
+            );
+          }
+
+          return Response.json(
+            {
+              synced_count: syncedCount,
+              auto_synced: autoSynced,
+              ...(syncError ? { sync_error: syncError } : {}),
+              ...(permissionDiagnostics ? { permission_diagnostics: permissionDiagnostics } : {}),
+              data: await buildSnapshot(ctx, locationId, request),
+            },
+            { headers: NO_STORE }
+          );
         }
 
         if (action === "subscribe_webhook" || action === "unsubscribe_webhook") {
@@ -767,62 +927,28 @@ export function metaLeadAdsHandlers(
             )
           ) as SealedPageBundle;
 
-          const remoteForms = ctx.preview
-            ? buildDemoPreviewForms(conn.page_id)
-            : await graph.fetchPageLeadgenForms(conn.page_id, sealed.page_token);
-
-          const existingForms = await store.listForms(locationId, ctx.preview);
-          const existingByMetaId = new Map(existingForms.map((f) => [f.meta_form_id, f]));
-          const now = new Date().toISOString();
-
-          for (const rf of remoteForms) {
-            const existing = existingByMetaId.get(rf.id);
-            const mappings = autoMapMetaQuestions(
-              rf.questions,
-              meta.custom_definitions,
-              existing?.field_mappings || []
-            );
-            const routing: LeadFormRouting = existing?.routing || {
-              pipeline_id: meta.pipelines.find((p) => p.is_default)?.id ?? meta.pipelines[0]?.id ?? null,
-              stage_id: null,
-              stage_name: "New inquiry",
-              tag_names: ["fb-lead"],
-              owner_id: null,
-              workflow_id: null,
-              source_label: `Facebook Lead Ad · ${rf.name}`.slice(0, 80),
-              program_default: "Evaluation",
-            };
-            await store.upsertForm(
-              ctx.tenantId,
+          try {
+            const syncedCount = await syncPageForms({
+              ctx,
               locationId,
-              {
-                page_id: conn.page_id,
-                meta_form_id: rf.id,
-                name: rf.name,
-                meta_status: rf.status || "ACTIVE",
-                active: existing ? existing.active : false,
-                locale: rf.locale ?? null,
-                questions: rf.questions,
-                field_mappings: mappings,
-                routing,
-                leads_count: rf.leads_count ?? 0,
-                last_synced_at: now,
-              },
+              meta,
+              pageId: conn.page_id,
+              pageToken: sealed.page_token,
+            });
+            return Response.json(
+              { synced_count: syncedCount, data: await buildSnapshot(ctx, locationId, request) },
+              { headers: NO_STORE }
+            );
+          } catch (syncErr) {
+            const diag = await diagnoseSyncError(syncErr, conn, ctx, locationId);
+            await store.upsertConnection(
+              locationId,
+              ctx.tenantId,
+              { last_error: diag.message.slice(0, 400) },
               ctx.preview
             );
+            throw new Error(diag.message);
           }
-
-          await store.upsertConnection(
-            locationId,
-            ctx.tenantId,
-            { last_forms_synced_at: now, last_error: null },
-            ctx.preview
-          );
-
-          return Response.json(
-            { synced_count: remoteForms.length, data: await buildSnapshot(ctx, locationId, request) },
-            { headers: NO_STORE }
-          );
         }
 
         if (action === "save_form") {
@@ -1045,9 +1171,17 @@ export function metaOAuthCallbackHandler(
     const url = new URL(request.url);
     const preview = url.searchParams.get("preview") === "1";
     const redirectBase = (view: string, locationId?: string, status?: string, reason?: string) => {
-      const target = new URL(`${origin}${preview ? "/crm-staging" : "/owner/crm"}`);
-      target.searchParams.set("view", view === "settings" ? "settings" : "forms");
-      if (view !== "settings") target.searchParams.set("tab", "facebook");
+      let targetPath = preview ? "/crm-staging" : "/owner/crm";
+      if (!preview && view === "owner_settings") {
+        targetPath = "/owner/settings";
+      } else if (!preview && view === "owner_ad_account") {
+        targetPath = "/owner/settings/ad-account";
+      }
+      const target = new URL(`${origin}${targetPath}`);
+      if (targetPath === "/owner/crm" || targetPath === "/crm-staging") {
+        target.searchParams.set("view", view === "settings" ? "settings" : "forms");
+        if (view !== "settings") target.searchParams.set("tab", "facebook");
+      }
       if (locationId) target.searchParams.set("location_id", locationId);
       if (status) target.searchParams.set("meta", status);
       if (reason) target.searchParams.set("meta_error", reason.slice(0, 180));
@@ -1069,7 +1203,12 @@ export function metaOAuthCallbackHandler(
 
       const locationId = parsedState.l || "";
       const nonce = parsedState.n || "";
-      const returnView = parsedState.v === "settings" ? "settings" : "forms";
+      const returnView =
+        parsedState.v === "settings" ||
+        parsedState.v === "owner_settings" ||
+        parsedState.v === "owner_ad_account"
+          ? parsedState.v
+          : "forms";
 
       if (!locationId || !ctx.locations.some((l) => l.id === locationId)) {
         return redirectBase(returnView, undefined, "error", "Location not authorized");

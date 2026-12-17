@@ -11,6 +11,23 @@ export type MetaConnectionState =
 
 export type MetaFieldTargetKind = "standard" | "custom" | "ignore";
 export type MetaMappingConfidence = "auto" | "review" | "manual";
+export type MetaFormMappingState = "mapped" | "needs_review" | "unmapped";
+
+export interface MetaFormMappingSummary {
+  status: MetaFormMappingState;
+  total_questions: number;
+  mapped_count: number;
+  review_count: number;
+  has_contact_identifier: boolean;
+}
+
+export interface MetaTokenPermissionDiagnostics {
+  granted: string[];
+  declined: string[];
+  missing_required: string[];
+  has_all_lead_scopes: boolean;
+  guidance: string | null;
+}
 
 export interface MetaAvailablePage {
   id: string;
@@ -72,6 +89,7 @@ export interface MetaLeadForm {
   locale: string | null;
   questions: MetaFormQuestion[];
   field_mappings: MetaFieldMapping[];
+  mapping_summary?: MetaFormMappingSummary;
   routing: LeadFormRouting;
   sample_payload: MetaLeadSamplePayload | null;
   leads_count: number;
@@ -163,11 +181,15 @@ export interface MetaGraphLeadDetail {
   field_data?: { name: string; values: string[] }[];
 }
 
-export const META_REQUIRED_SCOPES = [
+export const META_LEAD_FORM_SCOPES = [
   "pages_show_list",
   "pages_read_engagement",
   "leads_retrieval",
   "pages_manage_metadata",
+] as const;
+
+export const META_REQUIRED_SCOPES = [
+  ...META_LEAD_FORM_SCOPES,
   "ads_read",
 ] as const;
 

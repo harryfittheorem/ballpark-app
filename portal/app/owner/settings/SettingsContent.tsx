@@ -5,6 +5,7 @@ import { brand, fonts } from '@/lib/ownerBrandTokens';
 import { OCard, PageHeader, OButton, SectionHeader, FlashToast } from '@/components/owner/ui';
 import { ConfirmDialog } from '@/components/ui';
 import { LocationAdAccountPanel } from '@/components/marketing/AdAccountSettings';
+import { OwnerFacebookLeadFormsPanel } from '@/components/marketing/OwnerFacebookLeadFormsPanel';
 import { createClient } from '@/lib/supabase/client';
 import { Bell, MapPin, UserPlus } from 'lucide-react';
 import { GlassInlineLoading } from '@/components/glass/GlassLoader';
@@ -842,6 +843,15 @@ export function SettingsContent() {
               Ad account
             </div>
             <LocationAdAccountPanel />
+          </div>
+        </OCard>
+
+        <OCard style={{ marginTop: 24 }}>
+          <div style={{ padding: '4px 4px 8px' }}>
+            <div style={{ fontSize: 14, fontWeight: 700, fontFamily: fonts.display, color: brand.text, letterSpacing: 0.5, textTransform: 'uppercase', marginBottom: 12 }}>
+              Facebook Lead Forms
+            </div>
+            <OwnerFacebookLeadFormsPanel returnView="owner_settings" />
           </div>
         </OCard>
       </div>
