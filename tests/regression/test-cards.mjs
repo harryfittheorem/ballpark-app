@@ -70,7 +70,11 @@ const CARD_PATTERN = /(?:\d[ -]?){15}\d/g;
 
 export function findCardNumbers(text) {
   const found = [];
-  for (const match of String(text ?? '').matchAll(CARD_PATTERN)) {
+  const withoutIds = String(text ?? '').replace(
+    /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi,
+    ' ',
+  );
+  for (const match of withoutIds.matchAll(CARD_PATTERN)) {
     const digits = digitsOnly(match[0]);
     if (digits.length === 16) found.push(digits);
   }
