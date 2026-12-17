@@ -182,7 +182,11 @@ function push(violations, message) {
 
 function cardViolations(label, value) {
   const violations = [];
-  const interesting = /CARD|PAN/i.test(label) || /\d{4}[ -]\d{4}[ -]\d{4}[ -]\d{4}/.test(String(value));
+  const scanned = String(value).replace(
+    /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi,
+    ' ',
+  );
+  const interesting = /CARD|PAN/i.test(label) || /\d{4}[ -]\d{4}[ -]\d{4}[ -]\d{4}/.test(scanned);
   if (!interesting) return violations;
   for (const pan of findCardNumbers(value)) {
     if (!isAllowlistedTestCard(pan)) {

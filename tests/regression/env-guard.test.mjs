@@ -170,6 +170,10 @@ test('an allowlisted Stripe test card is accepted and a fake number is refused b
     REGRESSION_CARD_NUMBER: '0000 0000 0000 0000',
   }, { blockedHosts: [], blockedSupabaseRefs: [] });
   assert.match(violations.join('\n'), /not an official Stripe test card/);
+  const locationId = findSafetyViolations({
+    REGRESSION_LOCATION_ID: 'a1180001-0000-0000-0000-000000000002',
+  }, { blockedHosts: [], blockedSupabaseRefs: [] });
+  assert.deepEqual(locationId, []);
 });
 
 test('CI names each missing GitHub secret', () => {

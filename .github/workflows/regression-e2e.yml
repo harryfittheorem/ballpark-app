@@ -14,6 +14,9 @@ on:
 jobs:
   regression-e2e:
     name: regression-e2e
+    # Held: the Stripe secret is still the FITT Coaching account, not the app
+    # sandbox. Pull requests do not run the suite until that hold is lifted.
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
