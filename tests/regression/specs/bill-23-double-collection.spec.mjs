@@ -11,7 +11,7 @@ import WebSocket from 'ws';
 import { test } from '@playwright/test';
 import { missingGithubSecrets } from '../env-guard.mjs';
 import { FRISCO_LOCATION_ID, MEMBER_FAMILY_ID, MEMBER_MEMBERSHIP_ID } from '../member-session.mjs';
-import { digitsOnly, testCard } from '../test-cards.mjs';
+import { testCard } from '../test-cards.mjs';
 
 const FUNCTION_PATH = '/functions/v1/collect-scheduled-charges';
 const TENANT_ID = '00000000-0000-0000-0000-000000000001';
@@ -88,18 +88,16 @@ test('BILL-23 collecting one e2e scheduled charge twice does not charge it again
     throw new Error('BILL-23: Frisco has no Stripe connected account');
   }
   account = location.stripe_account_id;
-  const pan = digitsOnly(testCard('success'));
+  testCard('success');
   let chargeId = null;
   let customerId = null;
   let paymentIntentId = null;
 
   try {
+    // tok_visa is Stripe's test token for 4242424242424242. Raw PANs are rejected by the API.
     const paymentMethod = await stripeForm('payment_methods', account, {
       type: 'card',
-      'card[number]': pan,
-      'card[exp_month]': '12',
-      'card[exp_year]': '2034',
-      'card[cvc]': '123',
+      'card[token]': 'tok_visa',
     });
     const customer = await stripeForm('customers', account, {
       email: 'e2e-parent-plano@ballpark.test',
