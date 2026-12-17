@@ -55,10 +55,16 @@ type Location = {
   stripe_onboarding_status: string | null;
 };
 
+type InitialResume = {
+  enrollmentIds: { familyId: string; kidId: string; membershipId: string };
+  form: FormData;
+};
+
 type Props = {
   waiver: Waiver | null;
   stripePublishableKey: string | null;
   locations: Location[];
+  initialResume?: InitialResume | null;
 };
 
 type Step = 1 | 2 | 3 | 4 | 5; // 5 = confirmation
@@ -75,7 +81,7 @@ const inputStyle: React.CSSProperties = {
 };
 
 const labelStyle: React.CSSProperties = {
-  fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.6,
+  fontSize: 12, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.6,
   textTransform: 'uppercase', marginBottom: 5, display: 'block',
 };
 
@@ -117,7 +123,7 @@ function StepBar({ current }: { current: Step }) {
                 }
               </div>
               <div style={{
-                fontSize: 10, fontWeight: 700, letterSpacing: 0.5, textTransform: 'uppercase',
+                fontSize: 12, fontWeight: 700, letterSpacing: 0.5, textTransform: 'uppercase',
                 color: done ? brand.success : active ? brand.gold : brand.textMuted,
                 fontFamily: fonts.display, whiteSpace: 'nowrap',
               }}>{s.label}</div>
@@ -197,7 +203,7 @@ function Step1({
         <div style={{ marginBottom: 20 }}>
           {showLocationPicker && (
             <>
-              <div style={{ fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.8, textTransform: 'uppercase', marginBottom: 12 }}>Location</div>
+              <div style={{ fontSize: 12, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.8, textTransform: 'uppercase', marginBottom: 12 }}>Location</div>
               <div style={fieldWrap}>
                 <label style={labelStyle}>Enroll Under *</label>
                 <select
@@ -246,7 +252,7 @@ function Step1({
       )}
 
       <div style={{ marginBottom: 20 }}>
-        <div style={{ fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.8, textTransform: 'uppercase', marginBottom: 12 }}>Parent / Guardian</div>
+        <div style={{ fontSize: 12, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.8, textTransform: 'uppercase', marginBottom: 12 }}>Parent / Guardian</div>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
           <div style={fieldWrap}>
             <label style={labelStyle}>First Name *</label>
@@ -271,7 +277,7 @@ function Step1({
       </div>
 
       <div>
-        <div style={{ fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.8, textTransform: 'uppercase', marginBottom: 12 }}>Athlete</div>
+        <div style={{ fontSize: 12, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.8, textTransform: 'uppercase', marginBottom: 12 }}>Athlete</div>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 12 }}>
           <div style={fieldWrap}>
             <label style={labelStyle}>First Name *</label>
@@ -500,7 +506,7 @@ function Step3({
           />
         </div>
         {!hasInk && (
-          <div style={{ fontSize: 11, color: brand.textMuted, marginTop: 6, textAlign: 'center' }}>
+          <div style={{ fontSize: 12, color: brand.textMuted, marginTop: 6, textAlign: 'center' }}>
             Have the parent sign with their finger or a mouse
           </div>
         )}
@@ -769,7 +775,7 @@ function Step4({
           }}>
             <div>
               <div style={{ fontSize: 13, fontWeight: 700, color: brand.gold }}>{selectedPlan?.name}</div>
-              <div style={{ fontSize: 11, color: brand.textMuted, marginTop: 2 }}>Monthly EFT autopay</div>
+              <div style={{ fontSize: 12, color: brand.textMuted, marginTop: 2 }}>Monthly EFT autopay</div>
             </div>
             <div style={{ fontFamily: fonts.display, fontSize: 20, fontWeight: 700, color: brand.gold }}>
               ${(totalCents / 100).toFixed(2)}<span style={{ fontSize: 12, fontWeight: 400, color: brand.textMuted }}>/mo</span>
@@ -892,7 +898,7 @@ function Step4({
         }}>
           <div>
             <div style={{ fontSize: 13, fontWeight: 700, color: brand.gold }}>{selectedPlan?.name}</div>
-            <div style={{ fontSize: 11, color: brand.textMuted, marginTop: 2 }}>One-time charge</div>
+            <div style={{ fontSize: 12, color: brand.textMuted, marginTop: 2 }}>One-time charge</div>
           </div>
           <div style={{ fontFamily: fonts.display, fontSize: 20, fontWeight: 700, color: brand.gold }}>
             ${(totalCents / 100).toFixed(2)}
@@ -1243,22 +1249,22 @@ const INITIAL_FORM: FormData = {
   kidFirstName: '', kidLastName: '', ageGroup: '', planId: '', locationId: '',
 };
 
-export function EnrollContent({ waiver, stripePublishableKey, locations }: Props) {
+export function EnrollContent({ waiver, stripePublishableKey, locations, initialResume = null }: Props) {
   const router = useRouter();
-  const [step, setStep] = useState<Step>(1);
-  const [form, setForm] = useState<FormData>(INITIAL_FORM);
+  const [step, setStep] = useState<Step>(initialResume ? 4 : 1);
+  const [form, setForm] = useState<FormData>(initialResume ? initialResume.form : INITIAL_FORM);
   const [plans, setPlans] = useState<MembershipPlan[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [enrollmentIds, setEnrollmentIds] = useState<{
     familyId: string; kidId: string; membershipId: string;
-  } | null>(null);
+  } | null>(initialResume ? initialResume.enrollmentIds : null);
   const [deferredCharge, setDeferredCharge] = useState<ScheduledEnrollmentNotice | null>(null);
 
-  // Auto-select the only location when there is exactly one
+  // Auto-select the only location when there is exactly one (and not already set by resume)
   useEffect(() => {
     if (locations.length === 1) {
-      setForm(prev => ({ ...prev, locationId: locations[0].id }));
+      setForm(prev => (prev.locationId ? prev : { ...prev, locationId: locations[0].id }));
     }
   }, [locations]);
 
@@ -1348,7 +1354,7 @@ export function EnrollContent({ waiver, stripePublishableKey, locations }: Props
         <button type="button" className="gx-kiosk-back" onClick={() => router.push('/owner/members')}>
           <ChevronLeft size={16} /> Members
         </button>
-        <div className="gx-kiosk-title">ENROLL NEW MEMBER</div>
+        <div className="gx-kiosk-title">{initialResume ? 'COMPLETE ENROLLMENT' : 'ENROLL NEW MEMBER'}</div>
         <div style={{ width: 80 }} />
       </div>
 
@@ -1399,7 +1405,13 @@ export function EnrollContent({ waiver, stripePublishableKey, locations }: Props
               stripePublishableKey={stripePublishableKey}
               enrollmentIds={enrollmentIds}
               onSuccess={handlePaymentSuccess}
-              onBack={() => setStep(3)}
+              onBack={() => {
+                if (initialResume) {
+                  router.push('/owner/members?filter=pending-enrollment');
+                } else {
+                  setStep(3);
+                }
+              }}
             />
           )}
 

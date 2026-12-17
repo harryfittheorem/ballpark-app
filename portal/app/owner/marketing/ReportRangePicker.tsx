@@ -28,7 +28,7 @@ export function ReportRangePicker({ rangeId, from, to, onChange }: {
 }) {
   return (
     <div className="mkt-filters" style={{ marginTop: 16 }}>
-      <label style={{ color: brand.textMuted, fontSize: 11, fontWeight: 700, letterSpacing: 0.4 }}>
+      <label style={{ color: brand.textMuted, fontSize: 12, fontWeight: 700, letterSpacing: 0.4 }}>
         Reporting dates
         <select
           aria-label="Reporting dates"
@@ -43,11 +43,11 @@ export function ReportRangePicker({ rangeId, from, to, onChange }: {
       </label>
       {rangeId === 'custom' && (
         <>
-          <label style={{ color: brand.textMuted, fontSize: 11, fontWeight: 700 }}>
+          <label style={{ color: brand.textMuted, fontSize: 12, fontWeight: 700 }}>
             From
             <input aria-label="From" type="date" value={from ?? ''} style={controlStyle} onChange={(event) => onChange({ id: 'custom', from: event.target.value, to })} />
           </label>
-          <label style={{ color: brand.textMuted, fontSize: 11, fontWeight: 700 }}>
+          <label style={{ color: brand.textMuted, fontSize: 12, fontWeight: 700 }}>
             To
             <input aria-label="To" type="date" value={to ?? ''} style={controlStyle} onChange={(event) => onChange({ id: 'custom', from, to: event.target.value })} />
           </label>

@@ -134,7 +134,7 @@ const styles = StyleSheet.create({
   latestBadgeText: {
     color: colors.gold,
     fontFamily: fontFamilies.oswaldBold,
-    fontSize: 9,
+    fontSize: 12,
     letterSpacing: 0.5,
   },
   evRow: {
@@ -147,7 +147,7 @@ const styles = StyleSheet.create({
   evLabel: {
     color: colors.textMuted,
     fontFamily: fontFamilies.oswaldBold,
-    fontSize: 9,
+    fontSize: 12,
     letterSpacing: 0.7,
   },
   evValue: {
@@ -177,7 +177,7 @@ const styles = StyleSheet.create({
   nextBadgeText: {
     color: colors.textLight,
     fontFamily: fontFamilies.oswaldBold,
-    fontSize: 10,
+    fontSize: 12,
     letterSpacing: 0.5,
   },
   empty: {

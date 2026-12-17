@@ -9,6 +9,7 @@ import {
 } from "@/lib/crm/sms-attachments";
 import type { WorkflowSmsAttachment } from "@/lib/crm/suite-types";
 import { createServiceClient } from "@/lib/supabase/serviceClient";
+import { consumeActionLimit, rateLimitResponse } from "@/lib/actionGuard";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -79,6 +80,15 @@ export async function POST(request: Request) {
         },
         { headers: { "Cache-Control": "no-store" } },
       );
+    }
+
+    const smsTestLimit = consumeActionLimit(
+      `crm-test-sms:${ctx.userId}:${locationId}`,
+      5,
+      10 * 60_000,
+    );
+    if (!smsTestLimit.allowed) {
+      return rateLimitResponse(smsTestLimit, "Test SMS sends");
     }
 
     const service = createServiceClient();

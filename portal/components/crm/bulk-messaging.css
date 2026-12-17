@@ -87,7 +87,7 @@
 }
 
 .clubhouse-crm.crm-integrated .crm-ghl-contacts .bm-stat-card span {
-  font-size: 10px;
+  font-size: var(--ui-text-caption, 0.75rem);
   color: var(--ui-text-2);
   text-transform: uppercase;
   letter-spacing: 0.5px;
@@ -129,7 +129,7 @@
   display: flex;
   justify-content: space-between;
   gap: 8px;
-  font-size: 11px;
+  font-size: var(--ui-text-caption, 0.75rem);
   color: var(--ui-text-2);
 }
 
@@ -143,7 +143,7 @@
   border-radius: 6px;
   border: 1px solid var(--ui-border);
   background: var(--ui-surface-2);
-  font-size: 11px;
+  font-size: var(--ui-text-caption, 0.75rem);
   color: var(--ui-text-2);
 }
 
@@ -169,7 +169,7 @@
   border: 1px solid var(--ui-warning);
   background: var(--ui-warning-bg);
   color: var(--ui-warning);
-  font-size: 11px;
+  font-size: var(--ui-text-caption, 0.75rem);
   display: flex;
   align-items: center;
   gap: 8px;
@@ -190,7 +190,7 @@
   background: var(--ui-surface-2);
   border-radius: 14px;
   color: var(--ui-accent);
-  font-size: 11px;
+  font-size: var(--ui-text-caption, 0.75rem);
   font-weight: 650;
 }
 
@@ -203,7 +203,7 @@
   justify-content: space-between;
   align-items: center;
   gap: 8px;
-  font-size: 11px;
+  font-size: var(--ui-text-caption, 0.75rem);
   color: var(--ui-text-2);
   margin-top: 4px;
 }
@@ -231,7 +231,7 @@
   background: var(--ui-surface-1);
   color: var(--ui-text);
   padding: 5px 8px;
-  font-size: 11px;
+  font-size: var(--ui-text-caption, 0.75rem);
 }
 
 .clubhouse-crm.crm-integrated .crm-ghl-contacts .bm-preview-bubble {
@@ -276,7 +276,7 @@
 }
 
 .clubhouse-crm.crm-integrated .crm-ghl-contacts .bm-mode-card small {
-  font-size: 10px;
+  font-size: var(--ui-text-caption, 0.75rem);
   color: var(--ui-text-2);
   line-height: 1.35;
 }
@@ -286,7 +286,7 @@
   align-items: center;
   padding: 2px 6px;
   border-radius: 10px;
-  font-size: 9px;
+  font-size: var(--ui-text-caption, 0.75rem);
   font-weight: 750;
   text-transform: uppercase;
   letter-spacing: 0.4px;
@@ -357,7 +357,7 @@
   display: flex;
   gap: 12px;
   flex-wrap: wrap;
-  font-size: 11px;
+  font-size: var(--ui-text-caption, 0.75rem);
   color: var(--ui-text-2);
 }
 
@@ -380,7 +380,7 @@
   border: 1px solid var(--ui-border);
   border-radius: 6px;
   background: var(--ui-surface-2);
-  font-size: 11px;
+  font-size: var(--ui-text-caption, 0.75rem);
 }
 
 @media (max-width: 650px) {

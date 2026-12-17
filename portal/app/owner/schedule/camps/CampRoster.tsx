@@ -3,6 +3,7 @@
 import { GlassInlineLoading } from '@/components/glass/GlassLoader';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
+import { brand } from '@/lib/ownerBrandTokens';
 import { fetchCampRoster } from './actions';
 
 export function CampRoster({ eventId, locationId, checkInHref }: { eventId: string; locationId: string; checkInHref: string }) {
@@ -33,11 +34,11 @@ export function CampRoster({ eventId, locationId, checkInHref }: { eventId: stri
   return <section style={{ marginTop: 16 }}>
     <h3>Daily roster and attendance</h3>
     <p>Enrollment reserves the full event schedule; it does not mean the athlete attended.
-      Record each day’s attendance and actual instructor in <a href={checkInHref}>today’s Check-In board</a>.</p>
-    {error && <p role="alert" style={{ color: '#b91c1c' }}>{error}</p>}
+      Record each day’s attendance and actual instructor in <a href={checkInHref} style={{ color: brand.gold }}>today’s Check-In board</a>.</p>
+    {error && <p role="alert" style={{ color: brand.dangerText }}>{error}</p>}
     {!rows && !error && <GlassInlineLoading label="Loading roster…" />}
     {rows?.length === 0 && <p>No enrolled athletes. Paid camp sales are disabled; there is no manual purchase bypass here.</p>}
-    {rows?.map(row => <div key={row.id} style={{ borderBottom: '1px solid #3A3836', padding: '10px 0' }}>
+    {rows?.map(row => <div key={row.id} style={{ borderBottom: `1px solid ${brand.border}`, padding: '10px 0' }}>
       <strong>Day/window {row.day} · {row.name}</strong>
       <p>{new Date(row.startsAt).toLocaleString()} – {new Date(row.endsAt).toLocaleString()}</p>
       <p>{row.attendedAt ? `Checked in: ${new Date(row.attendedAt).toLocaleString()}` : row.status === 'no_show' ? 'No-show recorded' : 'Attendance not recorded'}</p>

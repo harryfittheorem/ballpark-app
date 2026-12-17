@@ -34,7 +34,7 @@ export function EvaluationsContent({ members }: Props) {
                   {['Athlete', 'Parent', 'Program', 'Status', 'Days Since Re-Eval', 'Last Re-Eval'].map(h => (
                     <th key={h} style={{
                       textAlign: 'left', padding: '10px 14px',
-                      fontSize: 10, fontWeight: 700, color: brand.textMuted,
+                      fontSize: 12, fontWeight: 700, color: brand.textMuted,
                       letterSpacing: 0.6, textTransform: 'uppercase',
                     }}>{h}</th>
                   ))}

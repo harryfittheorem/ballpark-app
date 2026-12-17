@@ -295,11 +295,21 @@ export function SectionHeader({ title, subtitle, action }: { title: string; subt
   );
 }
 
+// ── OPageBody ──────────────────────────────────────────────────────────────
+
+export function OPageBody({ children, className, style = {} }: { children: ReactNode; className?: string; style?: CSSProperties }) {
+  return (
+    <div className={className ? `gx-page ${className}` : 'gx-page'} style={style}>
+      {children}
+    </div>
+  );
+}
+
 // ── OCard ──────────────────────────────────────────────────────────────────
 
-export function OCard({ children, padding = 20, style = {} }: { children: ReactNode; padding?: number; style?: CSSProperties }) {
+export function OCard({ children, padding = 20, style = {}, className }: { children: ReactNode; padding?: number; style?: CSSProperties; className?: string }) {
   return (
-    <div className="gx-card" style={{ padding, ...style }}>
+    <div className={className ? `gx-card ${className}` : 'gx-card'} style={{ padding, ...style }}>
       {children}
     </div>
   );

@@ -18,7 +18,7 @@
 
 .bk-main { position: relative; max-width: 46rem; margin: 0 auto; padding: 24px 16px 128px; animation: gx-arrive var(--ui-dur-slow) var(--ui-ease); }
 .bk-step { margin-bottom: 24px; }
-.bk-step-label { margin: 0 0 10px; font-size: 11px; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase; color: var(--ui-accent-deep); }
+.bk-step-label { margin: 0 0 10px; font-size: var(--ui-text-caption); font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; color: var(--ui-accent-deep); }
 .bk-lede { margin: 0 0 20px; font-size: 14px; color: var(--ui-text-3); }
 
 /* Session-type options */
@@ -59,7 +59,7 @@ button.bk-option:active { transform: translateY(0) scale(0.99); }
 .bk-date:hover { border-color: var(--ui-line-gold-strong); }
 .bk-date:active { transform: scale(0.96); }
 .bk-date[aria-pressed="true"] { border-color: var(--bk-accent); background: color-mix(in srgb, var(--bk-accent) 15%, transparent); color: var(--bk-accent); box-shadow: 0 0 0 1px var(--bk-accent), 0 8px 20px -12px rgb(var(--bk-accent-rgb) / 0.6); }
-.bk-date-day { font-size: 10px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
+.bk-date-day { font-size: var(--ui-text-caption); font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
 .bk-date-num { margin-top: 2px; font-size: 16px; font-weight: 600; }
 .bk-date-dot { width: 4px; height: 4px; margin-top: 4px; border-radius: 50%; background: transparent; }
 .bk-date[data-open] .bk-date-dot { background: color-mix(in srgb, var(--bk-accent) 55%, transparent); }
@@ -122,7 +122,7 @@ button.bk-slot:hover .bk-slot-cta, .bk-slot[aria-pressed="true"] .bk-slot-cta { 
 
 @media (max-width: 420px) {
   .bk-form-row { grid-template-columns: 1fr; }
-  .bk-header-tag { font-size: 11px; padding: 4px 9px; }
+  .bk-header-tag { font-size: var(--ui-text-caption); padding: 4px 9px; }
   .bk-wordmark-name { font-size: 17px; letter-spacing: 0.12em; }
 }
 }

@@ -19,7 +19,11 @@ require.extensions[".ts"] = (m, file) =>
 
 const { metaSignatureValid, metaWebhook } = require("../lib/crm/ingress.ts");
 const { sealCredential, openCredential } = require("../lib/crm/credentialVault.ts");
-const { autoMapMetaQuestions, buildMetaLeadIntake } = require("../lib/crm/meta-lead-ads-mapping.ts");
+const {
+  autoMapMetaQuestions,
+  buildMetaLeadIntake,
+  computeMetaFormMappingStatus,
+} = require("../lib/crm/meta-lead-ads-mapping.ts");
 const { MetaGraphClient } = require("../lib/crm/meta-graph.ts");
 const {
   metaLeadAdsHandlers,
@@ -839,4 +843,422 @@ test("SQL migration defines per-location tables, unique active Page index, and s
   assert.match(sql, /ENABLE ROW LEVEL SECURITY/);
   assert.match(sql, /REVOKE ALL ON public\.crm_meta_page_connections/);
   assert.match(sql, /GRANT ALL ON public\.crm_meta_page_connections[\s\S]*TO service_role/);
+});
+
+test("Business Manager discovery and pagination merge /me/accounts, owned_pages, client_pages, and paginated leadgen_forms", async () => {
+  const graph = new MetaGraphClient({
+    async fetch(url) {
+      if (url.includes("/me?fields=id,name")) {
+        return new Response(JSON.stringify({ id: "su_1", name: "Clubhouse System User" }), { status: 200 });
+      }
+      if (url.includes("/me/accounts") && !url.includes("after=p2")) {
+        return new Response(
+          JSON.stringify({
+            data: [{ id: "pg_1", name: "Frisco Main", category: "Sports", access_token: "TOK_1" }],
+            paging: { next: "https://graph.facebook.com/v22.0/me/accounts?fields=id,name,category,access_token&after=p2" },
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes("/me/accounts") && url.includes("after=p2")) {
+        return new Response(
+          JSON.stringify({
+            data: [{ id: "pg_2", name: "Clearwater Lab", category: "Sports", access_token: "TOK_2" }],
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes("/me/businesses")) {
+        return new Response(JSON.stringify({ data: [{ id: "90001234", name: "Infinite Hitting HQ" }] }), { status: 200 });
+      }
+      if (url.includes("/90001234/owned_pages")) {
+        return new Response(
+          JSON.stringify({
+            data: [
+              { id: "pg_1", name: "Frisco Main", category: "Sports", access_token: "TOK_1" },
+              { id: "pg_3", name: "Austin Training", category: "Sports", access_token: "TOK_3" },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes("/90001234/client_pages")) {
+        return new Response(
+          JSON.stringify({
+            data: [{ id: "pg_4", name: "Partner Academy", category: "Youth Sports", access_token: "TOK_4" }],
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes("/pg_3/leadgen_forms") && !url.includes("after=f2")) {
+        return new Response(
+          JSON.stringify({
+            data: [
+              {
+                id: "form_a",
+                name: "Austin Eval Page 1",
+                status: "ACTIVE",
+                leads_count: 3,
+                questions: [{ key: "full_name", label: "Name", type: "FULL_NAME" }],
+              },
+            ],
+            paging: { next: "https://graph.facebook.com/v22.0/pg_3/leadgen_forms?after=f2" },
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes("/pg_3/leadgen_forms") && url.includes("after=f2")) {
+        return new Response(
+          JSON.stringify({
+            data: [
+              {
+                id: "form_a",
+                name: "Austin Eval Page 1",
+                status: "ACTIVE",
+                leads_count: 3,
+                questions: [{ key: "full_name", label: "Name", type: "FULL_NAME" }],
+              },
+              {
+                id: "form_b",
+                name: "Austin Camp Page 2",
+                status: "ACTIVE",
+                leads_count: 9,
+                questions: [
+                  { key: "email", label: "Email", type: "EMAIL" },
+                  { key: "phone_number", label: "Phone", type: "PHONE" },
+                ],
+              },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response(JSON.stringify({ error: { message: `Unhandled ${url}` } }), { status: 404 });
+    },
+  });
+
+  const { user, pages } = await graph.fetchUserProfileAndPages("SYS_TOKEN_12345678901234567890");
+  assert.equal(user.name, "Clubhouse System User");
+  assert.deepEqual(
+    pages.map((p) => p.id),
+    ["pg_1", "pg_2", "pg_3", "pg_4"]
+  );
+
+  const forms = await graph.fetchPageLeadgenForms("pg_3", "TOK_3");
+  assert.deepEqual(
+    forms.map((f) => f.id),
+    ["form_a", "form_b"]
+  );
+  assert.equal(forms[1].leads_count, 9);
+});
+
+test("permission diagnostics report exact missing scopes for META_SYSTEM_USER_TOKEN and preserve Page selection on sync error", async () => {
+  await withVaultKey(async () => {
+    const prevSysToken = process.env.META_SYSTEM_USER_TOKEN;
+    process.env.META_SYSTEM_USER_TOKEN = "EAA_SYSTEM_USER_TEST_TOKEN_1234567890";
+    try {
+      const store = createMemoryStore();
+      let returnPages = false;
+      const graph = new MetaGraphClient({
+        async fetch(url) {
+          if (url.includes("/me/permissions")) {
+            return new Response(
+              JSON.stringify({
+                data: [
+                  { permission: "ads_read", status: "granted" },
+                  { permission: "pages_show_list", status: returnPages ? "granted" : "declined" },
+                ],
+              }),
+              { status: 200 }
+            );
+          }
+          if (url.includes("/me?fields=id,name")) {
+            return new Response(JSON.stringify({ id: "su_99", name: "ClubhouseReporting" }), { status: 200 });
+          }
+          if (url.includes("/me/accounts")) {
+            return new Response(
+              JSON.stringify({
+                data: returnPages
+                  ? [{ id: "pg_perm_1", name: "Frisco Facility", category: "Sports", access_token: "PT_1" }]
+                  : [],
+              }),
+              { status: 200 }
+            );
+          }
+          if (url.includes("/pg_perm_1/leadgen_forms")) {
+            return new Response(
+              JSON.stringify({ error: { message: "(#200) Requires leads_retrieval permission", code: 200 } }),
+              { status: 403 }
+            );
+          }
+          return new Response(JSON.stringify({ data: [] }), { status: 200 });
+        },
+      });
+
+      const resolve = async () => ({
+        preview: false,
+        userId: USER_OWNER,
+        role: "owner",
+        tenantId: TENANT_1,
+        locations: [{ id: LOC_FRISCO, name: "Frisco Academy" }],
+      });
+      const handlers = metaLeadAdsHandlers(resolve, { store, graph });
+
+      // 1. 0 pages returned -> returns specific missing scopes guidance
+      const failRes = await handlers.POST(
+        new Request(`https://app.example.com/api/crm/meta-lead-ads?location_id=${LOC_FRISCO}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ location_id: LOC_FRISCO, action: "connect_system_user" }),
+        })
+      );
+      assert.equal(failRes.status, 409);
+      const failJson = await failRes.json();
+      assert.match(failJson.error, /ads_read/);
+      assert.match(failJson.error, /leads_retrieval/);
+      assert.match(failJson.error, /pages_manage_metadata/);
+
+      // 2. Pages returned, but leads_retrieval still missing -> connect succeeds with diagnostics,
+      //    and select_page saves the Page even when auto-sync fails on permissions.
+      returnPages = true;
+      const okRes = await handlers.POST(
+        new Request(`https://app.example.com/api/crm/meta-lead-ads?location_id=${LOC_FRISCO}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ location_id: LOC_FRISCO, action: "connect_system_user" }),
+        })
+      );
+      assert.equal(okRes.status, 200);
+      const okJson = await okRes.json();
+      assert.equal(okJson.permission_diagnostics.has_all_lead_scopes, false);
+      assert.ok(okJson.permission_diagnostics.missing_required.includes("leads_retrieval"));
+
+      const selRes = await handlers.POST(
+        new Request(`https://app.example.com/api/crm/meta-lead-ads?location_id=${LOC_FRISCO}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ location_id: LOC_FRISCO, action: "select_page", page_id: "pg_perm_1" }),
+        })
+      );
+      assert.equal(selRes.status, 200);
+      const selJson = await selRes.json();
+      assert.equal(selJson.data.connection.state, "page_selected");
+      assert.equal(selJson.data.connection.page_id, "pg_perm_1");
+      assert.equal(selJson.auto_synced, false);
+      assert.match(selJson.sync_error, /leads_retrieval/);
+    } finally {
+      if (prevSysToken === undefined) delete process.env.META_SYSTEM_USER_TOKEN;
+      else process.env.META_SYSTEM_USER_TOKEN = prevSysToken;
+    }
+  });
+});
+
+test("select_page auto-syncs forms, exposes mapping_summary readiness, and save_form toggles status + updates mappings", async () => {
+  await withVaultKey(async () => {
+    const store = createMemoryStore();
+    const graph = new MetaGraphClient({
+      async fetch(url) {
+        if (url.includes("/me?fields=id,name")) {
+          return new Response(JSON.stringify({ id: "u_auto", name: "Auto Sync Owner" }), { status: 200 });
+        }
+        if (url.includes("/me/accounts")) {
+          return new Response(
+            JSON.stringify({
+              data: [{ id: "pg_auto", name: "Clearwater Facility", category: "Sports", access_token: "PT_AUTO" }],
+            }),
+            { status: 200 }
+          );
+        }
+        if (url.includes("/me/permissions")) {
+          return new Response(
+            JSON.stringify({
+              data: [
+                { permission: "pages_show_list", status: "granted" },
+                { permission: "pages_read_engagement", status: "granted" },
+                { permission: "leads_retrieval", status: "granted" },
+                { permission: "pages_manage_metadata", status: "granted" },
+              ],
+            }),
+            { status: 200 }
+          );
+        }
+        if (url.includes("/pg_auto/leadgen_forms")) {
+          return new Response(
+            JSON.stringify({
+              data: [
+                {
+                  id: "f_ready",
+                  name: "Ready Eval Form",
+                  status: "ACTIVE",
+                  leads_count: 2,
+                  questions: [
+                    { key: "full_name", label: "Parent Name", type: "FULL_NAME" },
+                    { key: "phone_number", label: "Phone", type: "PHONE" },
+                    { key: "custom_mystery", label: "Favorite Glove Brand", type: "CUSTOM" },
+                  ],
+                },
+                {
+                  id: "f_unmapped",
+                  name: "Unmapped Survey Form",
+                  status: "ACTIVE",
+                  leads_count: 0,
+                  questions: [{ key: "favorite_color", label: "Favorite Color", type: "CUSTOM" }],
+                },
+              ],
+            }),
+            { status: 200 }
+          );
+        }
+        return new Response(JSON.stringify({ data: [] }), { status: 200 });
+      },
+    });
+
+    const resolve = async () => ({
+      preview: false,
+      userId: USER_OWNER,
+      role: "owner",
+      tenantId: TENANT_1,
+      locations: [{ id: LOC_CLEARWATER, name: "Clearwater Lab" }],
+    });
+    const handlers = metaLeadAdsHandlers(resolve, { store, graph });
+
+    // Connect with token
+    const connRes = await handlers.POST(
+      new Request(`https://app.example.com/api/crm/meta-lead-ads?location_id=${LOC_CLEARWATER}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          location_id: LOC_CLEARWATER,
+          action: "connect_token",
+          access_token: "EAA_DIRECT_TOKEN_VALUE_1234567890",
+        }),
+      })
+    );
+    assert.equal(connRes.status, 200);
+
+    // Select page -> auto-syncs both forms immediately
+    const selRes = await handlers.POST(
+      new Request(`https://app.example.com/api/crm/meta-lead-ads?location_id=${LOC_CLEARWATER}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ location_id: LOC_CLEARWATER, action: "select_page", page_id: "pg_auto" }),
+      })
+    );
+    assert.equal(selRes.status, 200);
+    const selJson = await selRes.json();
+    assert.equal(selJson.auto_synced, true);
+    assert.equal(selJson.synced_count, 2);
+    assert.equal(selJson.data.forms.length, 2);
+
+    const readyForm = selJson.data.forms.find((f) => f.meta_form_id === "f_ready");
+    const unmappedForm = selJson.data.forms.find((f) => f.meta_form_id === "f_unmapped");
+    assert.equal(readyForm.mapping_summary.status, "needs_review");
+    assert.equal(readyForm.mapping_summary.review_count, 1);
+    assert.equal(unmappedForm.mapping_summary.status, "unmapped");
+    assert.equal(unmappedForm.mapping_summary.has_contact_identifier, false);
+
+    // Confirm field mappings + activate form via save_form
+    const confirmedMappings = readyForm.field_mappings.map((m) =>
+      m.fb_key === "custom_mystery"
+        ? { ...m, target_kind: "standard", target_key: "notes", confidence: "manual" }
+        : { ...m, confidence: m.confidence === "review" ? "manual" : m.confidence }
+    );
+    const saveRes = await handlers.POST(
+      new Request(`https://app.example.com/api/crm/meta-lead-ads?location_id=${LOC_CLEARWATER}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          location_id: LOC_CLEARWATER,
+          action: "save_form",
+          form_id: readyForm.id,
+          field_mappings: confirmedMappings,
+          active: true,
+        }),
+      })
+    );
+    assert.equal(saveRes.status, 200);
+    const savedReady = (await saveRes.json()).data.forms.find((f) => f.id === readyForm.id);
+    assert.equal(savedReady.active, true);
+    assert.equal(savedReady.mapping_summary.status, "mapped");
+    assert.equal(savedReady.mapping_summary.mapped_count, 3);
+
+    // Toggle form back to Not Connected (active: false)
+    const toggleRes = await handlers.POST(
+      new Request(`https://app.example.com/api/crm/meta-lead-ads?location_id=${LOC_CLEARWATER}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          location_id: LOC_CLEARWATER,
+          action: "save_form",
+          form_id: readyForm.id,
+          active: false,
+        }),
+      })
+    );
+    assert.equal(toggleRes.status, 200);
+    const toggledReady = (await toggleRes.json()).data.forms.find((f) => f.id === readyForm.id);
+    assert.equal(toggledReady.active, false);
+
+    // Direct helper check
+    const summary = computeMetaFormMappingStatus(readyForm.questions, confirmedMappings);
+    assert.equal(summary.status, "mapped");
+    assert.equal(summary.has_contact_identifier, true);
+  });
+});
+
+test("Meta OAuth callback supports returning directly to Owner Settings and Ad Account Settings", async () => {
+  await withVaultKey(async () => {
+    const store = createMemoryStore();
+    const graph = new MetaGraphClient({
+      async fetch(url) {
+        if (url.includes("/oauth/access_token")) {
+          return new Response(JSON.stringify({ access_token: "USER_TOK_SETTINGS" }), { status: 200 });
+        }
+        if (url.includes("/me?fields=id,name")) {
+          return new Response(JSON.stringify({ id: "u_set", name: "Settings Owner" }), { status: 200 });
+        }
+        if (url.includes("/me/accounts")) {
+          return new Response(
+            JSON.stringify({ data: [{ id: "pg_set", name: "Settings Page", access_token: "PT_SET" }] }),
+            { status: 200 }
+          );
+        }
+        return new Response(JSON.stringify({ data: [] }), { status: 200 });
+      },
+    });
+
+    const resolve = async () => ({
+      preview: false,
+      userId: USER_OWNER,
+      role: "owner",
+      tenantId: TENANT_1,
+      locations: [{ id: LOC_FRISCO, name: "Frisco Academy" }],
+    });
+    const oauthConfig = (redirectUri) => ({ appId: "app_1", appSecret: "sec_1", redirectUri });
+    const handlers = metaLeadAdsHandlers(resolve, { store, graph, oauthConfig });
+    const callback = metaOAuthCallbackHandler(resolve, { store, graph, oauthConfig });
+
+    for (const [returnView, expectedPath] of [
+      ["owner_settings", "/owner/settings"],
+      ["owner_ad_account", "/owner/settings/ad-account"],
+    ]) {
+      const startRes = await handlers.POST(
+        new Request(`https://app.example.com/api/crm/meta-lead-ads?location_id=${LOC_FRISCO}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ location_id: LOC_FRISCO, action: "connect_oauth", return_view: returnView }),
+        })
+      );
+      const { authorization_url } = await startRes.json();
+      const state = new URL(authorization_url).searchParams.get("state");
+      const cbRes = await callback(
+        new Request(`https://app.example.com/api/crm/meta-lead-ads/callback?code=c1&state=${encodeURIComponent(state)}`)
+      );
+      assert.equal(cbRes.status, 302);
+      const locHeader = new URL(cbRes.headers.get("location"));
+      assert.equal(locHeader.pathname, expectedPath);
+      assert.equal(locHeader.searchParams.get("meta"), "connected");
+      assert.equal(locHeader.searchParams.get("location_id"), LOC_FRISCO);
+    }
+  });
 });

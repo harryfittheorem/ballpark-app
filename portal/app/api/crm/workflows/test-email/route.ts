@@ -11,6 +11,7 @@ import {
   renderSampleMergeTokens,
 } from "@/lib/crm/workflow-email";
 import { createServiceClient } from "@/lib/supabase/serviceClient";
+import { consumeActionLimit, rateLimitResponse } from "@/lib/actionGuard";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -141,6 +142,15 @@ export async function POST(request: Request) {
         },
         { headers: { "Cache-Control": "no-store" } },
       );
+    }
+
+    const emailTestLimit = consumeActionLimit(
+      `crm-test-email:${ctx.userId}:${locationId}`,
+      5,
+      10 * 60_000,
+    );
+    if (!emailTestLimit.allowed) {
+      return rateLimitResponse(emailTestLimit, "Test emails");
     }
 
     const ccParsed = parseEmailList(body.cc || "");

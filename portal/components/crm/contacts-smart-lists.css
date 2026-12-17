@@ -1,42 +1,42 @@
 .clubhouse-crm.crm-integrated .crm-ghl-contacts :is(.ghc-advanced,.ghc-tag-editor) fieldset{border:0;margin:0;padding:0;min-width:0}
 .clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-custom-lists{display:flex;align-items:center;gap:7px;overflow-x:auto;padding:2px 0 12px}
-.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-custom-lists>span{flex:none;color:var(--ui-text-2);font-size:10px;font-weight:700}
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-custom-lists>span{flex:none;color:var(--ui-text-2);font-size: var(--ui-text-caption, 0.75rem);font-weight:700}
 .clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-custom-lists>button{flex:none;min-height:33px}
-.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-custom-lists small{font-size:9px;color:var(--ui-text-2);background:var(--ui-surface-2);border-radius:12px;padding:3px 6px}
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-custom-lists small{font-size: var(--ui-text-caption, 0.75rem);color:var(--ui-text-2);background:var(--ui-surface-2);border-radius:12px;padding:3px 6px}
 .clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-btn.selected{background:var(--ui-surface-2);border-color:var(--ui-edge);color:var(--ui-accent)}
 .clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-advanced-entry{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:10px 0 14px}
-.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-advanced-entry>span{color:var(--ui-text-2);font-size:11px}
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-advanced-entry>span{color:var(--ui-text-2);font-size: var(--ui-text-caption, 0.75rem)}
 .clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-advanced{border:1px solid var(--ui-border);border-radius:8px;background:var(--ui-surface-1);padding:16px;margin:0 0 16px;color:var(--ui-text)}
 .clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-advanced>header{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:15px;gap:12px}
 .clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-advanced h2{margin:0 0 5px;font-size:14px;color:var(--ui-text)}
-.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-advanced p{margin:0;color:var(--ui-text-2);font-size:11px;line-height:1.5}
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-advanced p{margin:0;color:var(--ui-text-2);font-size: var(--ui-text-caption, 0.75rem);line-height:1.5}
 .clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-rule-groups{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:12px}
 .clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-rule-group{padding:12px;background:var(--ui-surface-2);border:1px solid var(--ui-border);border-radius:7px;min-width:0}
 .clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-rule-group>header{display:flex;align-items:center;gap:9px;margin-bottom:10px}
-.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-rule-group>header strong{font-size:11px;margin-right:auto}
-.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-rule-group>header label{display:flex;align-items:center;gap:5px;font-size:10px}
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-rule-group>header strong{font-size: var(--ui-text-caption, 0.75rem);margin-right:auto}
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-rule-group>header label{display:flex;align-items:center;gap:5px;font-size: var(--ui-text-caption, 0.75rem)}
 .clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-rule{display:grid;grid-template-columns:minmax(100px,1fr) minmax(90px,1fr) minmax(100px,1fr) 34px;gap:6px;align-items:center;margin:0 0 8px}
 .clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-rule :is(input,select){width:100%;min-width:0}
 .clubhouse-crm.crm-integrated .crm-ghl-contacts :is(.ghc-rule,.ghc-rule-group>header,.ghc-rule-join,.ghc-tag-criteria,.ghc-bulk-tags,.ghc-tag-editor) :is(input:not([type=checkbox]),select){background:var(--ui-surface-1);color:var(--ui-text);border:1px solid var(--ui-border);border-radius:5px;padding:8px;font:11px var(--font-body)}
 .clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-rule-join{display:flex;align-items:center;gap:10px;margin:12px 0}
-.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-rule-join label{display:flex;align-items:center;gap:7px;font-size:11px}
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-rule-join label{display:flex;align-items:center;gap:7px;font-size: var(--ui-text-caption, 0.75rem)}
 .clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-tag-criteria{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding-top:12px;border-top:1px solid var(--ui-border)}
-.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-tag-criteria>label{display:flex;align-items:center;gap:6px;font-size:11px}
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-tag-criteria>label{display:flex;align-items:center;gap:6px;font-size: var(--ui-text-caption, 0.75rem)}
 .clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-tag-criteria>div{flex-basis:100%;display:flex;gap:7px;flex-wrap:wrap;max-height:180px;overflow:auto}
-.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-tag-criteria>div>label{display:flex;align-items:center;gap:6px;background:var(--ui-surface-2);padding:7px;border-radius:5px;font-size:11px}
-.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-tag-criteria small{color:var(--ui-text-2);font-size:9px}
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-tag-criteria>div>label{display:flex;align-items:center;gap:6px;background:var(--ui-surface-2);padding:7px;border-radius:5px;font-size: var(--ui-text-caption, 0.75rem)}
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-tag-criteria small{color:var(--ui-text-2);font-size: var(--ui-text-caption, 0.75rem)}
 .clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-filter-help{padding:12px 0}
 .clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-advanced footer{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding-top:12px;border-top:1px solid var(--ui-border)}
-.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-advanced footer>strong{font-size:11px;margin-right:auto}
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-advanced footer>strong{font-size: var(--ui-text-caption, 0.75rem);margin-right:auto}
 .clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-bulk-tags{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px;border:1px solid var(--ui-border-strong);background:var(--ui-surface-2);border-radius:7px;margin-bottom:10px}
-.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-bulk-tags small{font-size:10px;color:var(--ui-accent)}
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-bulk-tags small{font-size: var(--ui-text-caption, 0.75rem);color:var(--ui-accent)}
 .clubhouse-crm.crm-integrated .crm-ghl-contacts input[type=checkbox]{accent-color:var(--ui-accent);width:14px;height:14px;cursor:pointer}
 .clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-tags{display:flex;align-items:center;flex-wrap:wrap;gap:4px;min-width:100px}
-.clubhouse-crm.crm-integrated .crm-ghl-contacts :is(.ghc-tag,.ghc-tag-add){background:var(--ui-surface-2);color:var(--ui-accent);border:1px solid var(--ui-border);border-radius:4px;padding:4px 6px;font-size:10px;line-height:1.2}
+.clubhouse-crm.crm-integrated .crm-ghl-contacts :is(.ghc-tag,.ghc-tag-add){background:var(--ui-surface-2);color:var(--ui-accent);border:1px solid var(--ui-border);border-radius:4px;padding:4px 6px;font-size: var(--ui-text-caption, 0.75rem);line-height:1.2}
 .clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-tag-add{display:inline-grid;place-items:center;border-style:dashed;background:var(--ui-surface-1);min-height:23px}
 .clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-contact-dates{display:grid;gap:4px;min-width:150px}
-.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-contact-dates>span{display:grid;grid-template-columns:65px 1fr;gap:7px;font-size:10px;white-space:nowrap}
-.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-contact-dates small{color:var(--ui-text-2);font-size:9px}
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-contact-dates>span{display:grid;grid-template-columns:65px 1fr;gap:7px;font-size: var(--ui-text-caption, 0.75rem);white-space:nowrap}
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-contact-dates small{color:var(--ui-text-2);font-size: var(--ui-text-caption, 0.75rem)}
 .clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-contact-dates time{color:var(--ui-accent);font-variant-numeric:tabular-nums}
 .clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-contact-tabs{display:flex;gap:7px;padding:10px 0 16px}
 .clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-contact-tabs [aria-pressed=true]{background:var(--ui-surface-2);border-color:var(--ui-edge)}
@@ -50,7 +50,7 @@
 .clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-tag-picker button:hover{background:var(--ui-surface-2)}
 .clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-tag-picker button>span{height:16px;width:16px;border:1px solid var(--ui-border);border-radius:4px;display:grid;place-items:center}
 .clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-tag-picker .checked{background:var(--ui-accent);color:var(--ui-on-accent);border-color:var(--ui-accent)}
-.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-tag-picker small{margin-left:auto;color:var(--ui-text-2);font-size:10px}
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-tag-picker small{margin-left:auto;color:var(--ui-text-2);font-size: var(--ui-text-caption, 0.75rem)}
 .clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-tag-picker>p{padding:10px 12px;margin:0}
 .clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-tag-picker .ghc-tag-create-inline{background:var(--ui-surface-2);color:var(--ui-text);font-weight:650;border-bottom:0}
 .clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-tag-picker .ghc-tag-create-inline:hover{background:var(--ui-surface-3,var(--ui-surface-2))}
@@ -59,26 +59,26 @@
 .clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-create-tag{margin-top:18px;border-top:1px solid var(--ui-border);padding-top:14px;display:flex;align-items:flex-end;gap:9px}
 .clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-create-tag>label{flex:1;margin:0}
 .clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-filters-trigger.has-active{border-color:var(--ui-accent);background:var(--ui-surface-2)}
-.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-filter-badge{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:var(--ui-accent);color:var(--ui-on-accent);font-size:10px;font-weight:750}
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-filter-badge{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:var(--ui-accent);color:var(--ui-on-accent);font-size: var(--ui-text-caption, 0.75rem);font-weight:750}
 .clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-active-chips{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:-4px 0 12px}
-.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-clear-chips{border:0;background:transparent;color:var(--ui-text-2);font-size:11px;font-weight:650;padding:4px 6px;cursor:pointer;text-decoration:underline;text-underline-offset:2px}
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-clear-chips{border:0;background:transparent;color:var(--ui-text-2);font-size: var(--ui-text-caption, 0.75rem);font-weight:650;padding:4px 6px;cursor:pointer;text-decoration:underline;text-underline-offset:2px}
 .clubhouse-crm.crm-integrated .crm-ghl-contacts .ghc-clear-chips:hover{color:var(--ui-accent)}
 .clubhouse-crm.crm-integrated .crm-ghl-contacts .gfd-backdrop{position:fixed;inset:0;z-index:70;background:var(--ui-scrim,rgba(0,0,0,.45));display:flex;justify-content:flex-end}
 .clubhouse-crm.crm-integrated .crm-ghl-contacts .gfd-drawer{width:min(420px,100vw);height:100%;background:var(--ui-surface-1);color:var(--ui-text);border-left:1px solid var(--ui-border);box-shadow:-12px 0 36px rgba(0,0,0,.22);display:flex;flex-direction:column;min-height:0}
 .clubhouse-crm.crm-integrated .crm-ghl-contacts .gfd-header{display:flex;align-items:center;justify-content:space-between;padding:16px 20px;border-bottom:1px solid var(--ui-border);flex-shrink:0}
 .clubhouse-crm.crm-integrated .crm-ghl-contacts .gfd-header-title{display:flex;align-items:center;gap:8px}
 .clubhouse-crm.crm-integrated .crm-ghl-contacts .gfd-header h2{margin:0;font:750 17px var(--font-display);color:var(--ui-text)}
-.clubhouse-crm.crm-integrated .crm-ghl-contacts .gfd-count-pill{font-size:10px;font-weight:750;padding:2px 8px;border-radius:999px;background:var(--ui-surface-2);border:1px solid var(--ui-border);color:var(--ui-accent)}
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .gfd-count-pill{font-size: var(--ui-text-caption, 0.75rem);font-weight:750;padding:2px 8px;border-radius:999px;background:var(--ui-surface-2);border:1px solid var(--ui-border);color:var(--ui-accent)}
 .clubhouse-crm.crm-integrated .crm-ghl-contacts .gfd-close{display:inline-grid;place-items:center;width:30px;height:30px;border-radius:6px;border:1px solid var(--ui-border);background:var(--ui-surface-1);color:var(--ui-text-2);cursor:pointer}
 .clubhouse-crm.crm-integrated .crm-ghl-contacts .gfd-close:hover{background:var(--ui-surface-2);color:var(--ui-text)}
 .clubhouse-crm.crm-integrated .crm-ghl-contacts .gfd-search-bar{display:flex;align-items:center;gap:8px;margin:14px 20px 10px;padding:0 11px;min-height:38px;border:1px solid var(--ui-border);border-radius:8px;background:var(--ui-surface-2);color:var(--ui-text-2);flex-shrink:0}
 .clubhouse-crm.crm-integrated .crm-ghl-contacts .gfd-search-bar input{flex:1;border:0;background:transparent;color:var(--ui-text);font-size:13px;padding:8px 0;outline:none}
 .clubhouse-crm.crm-integrated .crm-ghl-contacts .gfd-clear-search{border:0;background:transparent;color:var(--ui-text-2);display:inline-grid;place-items:center;padding:2px;cursor:pointer}
 .clubhouse-crm.crm-integrated .crm-ghl-contacts .gfd-active-strip{padding:10px 20px 12px;border-bottom:1px solid var(--ui-border);background:var(--ui-surface-2);flex-shrink:0;display:grid;gap:8px}
-.clubhouse-crm.crm-integrated .crm-ghl-contacts .gfd-active-head{display:flex;align-items:center;justify-content:space-between;font-size:11px;font-weight:700;color:var(--ui-text-2)}
-.clubhouse-crm.crm-integrated .crm-ghl-contacts .gfd-link{border:0;background:transparent;color:var(--ui-accent);font-size:11px;font-weight:700;cursor:pointer;padding:0}
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .gfd-active-head{display:flex;align-items:center;justify-content:space-between;font-size: var(--ui-text-caption, 0.75rem);font-weight:700;color:var(--ui-text-2)}
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .gfd-link{border:0;background:transparent;color:var(--ui-accent);font-size: var(--ui-text-caption, 0.75rem);font-weight:700;cursor:pointer;padding:0}
 .clubhouse-crm.crm-integrated .crm-ghl-contacts .gfd-chips{display:flex;flex-wrap:wrap;gap:6px}
-.clubhouse-crm.crm-integrated .crm-ghl-contacts .gfd-chip{display:inline-flex;align-items:center;gap:6px;padding:4px 8px;border-radius:999px;border:1px solid var(--ui-border);background:var(--ui-surface-1);color:var(--ui-text);font-size:11px;font-weight:600}
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .gfd-chip{display:inline-flex;align-items:center;gap:6px;padding:4px 8px;border-radius:999px;border:1px solid var(--ui-border);background:var(--ui-surface-1);color:var(--ui-text);font-size: var(--ui-text-caption, 0.75rem);font-weight:600}
 .clubhouse-crm.crm-integrated .crm-ghl-contacts .gfd-chip button{display:inline-grid;place-items:center;width:16px;height:16px;border-radius:50%;border:0;background:var(--ui-surface-2);color:var(--ui-text-2);padding:0;cursor:pointer}
 .clubhouse-crm.crm-integrated .crm-ghl-contacts .gfd-chip button:hover{color:var(--ui-text)}
 .clubhouse-crm.crm-integrated .crm-ghl-contacts .gfd-body{flex:1;min-height:0;overflow-y:auto;padding:4px 0 16px}
@@ -90,25 +90,25 @@
 .clubhouse-crm.crm-integrated .crm-ghl-contacts .gfd-field-btn:hover,.clubhouse-crm.crm-integrated .crm-ghl-contacts .gfd-field-row.expanded>.gfd-field-btn{background:var(--ui-surface-2);color:var(--ui-accent);font-weight:650}
 .clubhouse-crm.crm-integrated .crm-ghl-contacts .gfd-editor{padding:12px 20px 14px;background:var(--ui-surface-2);border-top:1px solid var(--ui-border);display:grid;gap:10px}
 .clubhouse-crm.crm-integrated .crm-ghl-contacts .gfd-field{display:grid;gap:5px}
-.clubhouse-crm.crm-integrated .crm-ghl-contacts .gfd-field label{font-size:11px;font-weight:700;color:var(--ui-text-2)}
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .gfd-field label{font-size: var(--ui-text-caption, 0.75rem);font-weight:700;color:var(--ui-text-2)}
 .clubhouse-crm.crm-integrated .crm-ghl-contacts .gfd-field :is(input,select){width:100%;min-height:36px;padding:7px 10px;border:1px solid var(--ui-border);border-radius:6px;background:var(--ui-surface-1);color:var(--ui-text);font-size:12px}
 .clubhouse-crm.crm-integrated .crm-ghl-contacts .gfd-presets{display:flex;flex-wrap:wrap;gap:6px}
-.clubhouse-crm.crm-integrated .crm-ghl-contacts .gfd-preset{padding:5px 10px;border-radius:999px;border:1px solid var(--ui-border);background:var(--ui-surface-1);color:var(--ui-text-2);font-size:11px;font-weight:650;cursor:pointer}
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .gfd-preset{padding:5px 10px;border-radius:999px;border:1px solid var(--ui-border);background:var(--ui-surface-1);color:var(--ui-text-2);font-size: var(--ui-text-caption, 0.75rem);font-weight:650;cursor:pointer}
 .clubhouse-crm.crm-integrated .crm-ghl-contacts .gfd-preset.active{background:var(--ui-accent);border-color:var(--ui-accent);color:var(--ui-on-accent)}
 .clubhouse-crm.crm-integrated .crm-ghl-contacts .gfd-days-input{display:flex;align-items:center;gap:8px}
 .clubhouse-crm.crm-integrated .crm-ghl-contacts .gfd-days-input input{width:96px}
 .clubhouse-crm.crm-integrated .crm-ghl-contacts .gfd-days-input span{font-size:12px;color:var(--ui-text-2);font-weight:600}
 .clubhouse-crm.crm-integrated .crm-ghl-contacts .gfd-date-range{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .clubhouse-crm.crm-integrated .crm-ghl-contacts .gfd-seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:6px}
-.clubhouse-crm.crm-integrated .crm-ghl-contacts .gfd-seg button{min-height:34px;padding:6px 8px;border:1px solid var(--ui-border);border-radius:6px;background:var(--ui-surface-1);color:var(--ui-text-2);font-size:11px;font-weight:650;cursor:pointer}
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .gfd-seg button{min-height:34px;padding:6px 8px;border:1px solid var(--ui-border);border-radius:6px;background:var(--ui-surface-1);color:var(--ui-text-2);font-size: var(--ui-text-caption, 0.75rem);font-weight:650;cursor:pointer}
 .clubhouse-crm.crm-integrated .crm-ghl-contacts .gfd-seg button.active{background:var(--ui-accent);border-color:var(--ui-accent);color:var(--ui-on-accent)}
 .clubhouse-crm.crm-integrated .crm-ghl-contacts .gfd-tag-search{display:flex;align-items:center;gap:6px;padding:0 9px;border:1px solid var(--ui-border);border-radius:6px;background:var(--ui-surface-1);color:var(--ui-text-2)}
 .clubhouse-crm.crm-integrated .crm-ghl-contacts .gfd-tag-search input{width:100%;border:0;background:transparent;color:var(--ui-text);padding:7px 0;font-size:12px;outline:none}
 .clubhouse-crm.crm-integrated .crm-ghl-contacts .gfd-tag-list{max-height:170px;overflow-y:auto;display:grid;gap:4px}
 .clubhouse-crm.crm-integrated .crm-ghl-contacts .gfd-tag-check{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:6px;background:var(--ui-surface-1);border:1px solid var(--ui-border);font-size:12px;cursor:pointer}
-.clubhouse-crm.crm-integrated .crm-ghl-contacts .gfd-tag-check small{margin-left:auto;color:var(--ui-text-2);font-size:10px}
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .gfd-tag-check small{margin-left:auto;color:var(--ui-text-2);font-size: var(--ui-text-caption, 0.75rem)}
 .clubhouse-crm.crm-integrated .crm-ghl-contacts .gfd-editor-actions{display:flex;justify-content:flex-end;margin-top:2px}
-.clubhouse-crm.crm-integrated .crm-ghl-contacts .gfd-hint{margin:0;font-size:11px;color:var(--ui-text-2)}
+.clubhouse-crm.crm-integrated .crm-ghl-contacts .gfd-hint{margin:0;font-size: var(--ui-text-caption, 0.75rem);color:var(--ui-text-2)}
 .clubhouse-crm.crm-integrated .crm-ghl-contacts .gfd-footer{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 20px;border-top:1px solid var(--ui-border);background:var(--ui-surface-1);flex-shrink:0;flex-wrap:wrap}
 .clubhouse-crm.crm-integrated .crm-ghl-contacts .gfd-footer-count{font-size:12px;color:var(--ui-text-2)}
 .clubhouse-crm.crm-integrated .crm-ghl-contacts .gfd-footer-count strong{color:var(--ui-text)}

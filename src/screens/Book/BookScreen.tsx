@@ -1,12 +1,14 @@
 import { useBottomTabBarHeight } from '@react-navigation/bottom-tabs';
 import { useNavigation } from '@react-navigation/native';
-import { Calendar as CalendarIcon } from 'lucide-react-native';
+import { Calendar as CalendarIcon, CheckCircle } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   Keyboard,
   KeyboardAvoidingView,
   Platform,
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -17,12 +19,21 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useToast } from '@/components/ui';
 import { useActiveMembership } from '@/hooks/useActiveMembership';
+import { useBookingEligibility } from '@/hooks/useBookingEligibility';
 import { useFamilyBookings } from '@/hooks/useFamilyBookings';
+import { useMemberSelfCheckIn } from '@/hooks/useMemberSelfCheckIn';
 import { useSelectedKid } from '@/hooks/useSelectedKid';
 import { useSlotAvailability } from '@/hooks/useSlotAvailability';
 import { useWaitlistEntries } from '@/hooks/useWaitlistEntries';
 import type { MainTabScreenProps } from '@/navigation/types';
 import { colors, fontFamilies, fontSizes, radius, spacing, tracking } from '@/theme';
+import { formatEligibilityBlockMessage, formatShortDate } from '@/utils/bookingEntitlement';
+import {
+  canMemberSelfCheckIn,
+  formatSelfCheckInError,
+  isBookingCheckedIn,
+  SELF_CHECK_IN_LATE_MS,
+} from '@/utils/selfCheckIn';
 
 import BookHeader from './components/BookHeader';
 import DateSection from './components/DateSection';
@@ -42,12 +53,14 @@ import {
 import type { Slot } from './utils/slots';
 
 function statusLabel(status: string): string {
+  if (status === 'completed') return 'CHECKED IN';
   if (status === 'confirmed') return 'CONFIRMED';
   if (status === 'pending') return 'PENDING';
   return status.toUpperCase();
 }
 
 function statusColors(status: string): { bg: string; text: string } {
+  if (status === 'completed') return { bg: 'rgba(52,211,153,0.18)', text: '#34D399' };
   if (status === 'confirmed') return { bg: 'rgba(168,198,127,0.18)', text: colors.success };
   if (status === 'pending') return { bg: 'rgba(232,167,71,0.18)', text: colors.warning };
   return { bg: 'rgba(155,149,144,0.18)', text: colors.textLight };
@@ -135,10 +148,13 @@ export default function BookScreen() {
   const effectiveDate = selectedDate ?? todayYmd;
 
   const { data: membership, weeklyRemaining, weeklyTotal } = useActiveMembership();
+  const { data: eligibility } = useBookingEligibility(kid?.id, selectedSlot?.start ?? null);
   const sessionsRemaining =
-    membership?.sessions_remaining !== undefined && membership?.sessions_remaining !== null
-      ? membership.sessions_remaining
-      : null;
+    eligibility?.sessions_remaining !== undefined && eligibility?.sessions_remaining !== null
+      ? eligibility.sessions_remaining
+      : membership?.sessions_remaining !== undefined && membership?.sessions_remaining !== null
+        ? membership.sessions_remaining
+        : null;
 
   const { data: familyWaitlist } = useWaitlistEntries();
   const familyWaitlistBySlotKey = useMemo(() => {
@@ -188,18 +204,52 @@ export default function BookScreen() {
     ? (familyWaitlistBySlotKey.get(selectedWaitlistSlotKey) ?? null)
     : null;
 
-  const { data: bookings } = useFamilyBookings();
-  const today = new Date();
-  const tomorrow = new Date(today.getTime() + 24 * 60 * 60 * 1000);
+  const { data: bookings, refetch: refetchBookings } = useFamilyBookings();
+  const selfCheckInMut = useMemberSelfCheckIn();
+  const [checkingInId, setCheckingInId] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    const timer = setInterval(() => setNowMs(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const onRefresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      await Promise.all([refetchBookings(), slotAvailability.refetch()]);
+    } finally {
+      setRefreshing(false);
+    }
+  }, [refetchBookings, slotAvailability]);
+
+  const handleSelfCheckIn = useCallback(
+    async (bookingId: string) => {
+      setCheckingInId(bookingId);
+      try {
+        await selfCheckInMut.mutateAsync(bookingId);
+        showToast('Checked in!');
+      } catch (err) {
+        showToast(formatSelfCheckInError(err));
+      } finally {
+        setCheckingInId(null);
+      }
+    },
+    [selfCheckInMut, showToast],
+  );
+
+  const today = new Date(nowMs);
+  const tomorrow = new Date(nowMs + 24 * 60 * 60 * 1000);
 
   const upcoming = useMemo(() => {
     if (!bookings) return [];
-    const now = Date.now();
     return bookings
       .filter(
         (b) =>
           b.status !== 'cancelled' &&
-          new Date(b.scheduled_start).getTime() >= now &&
+          b.status !== 'no_show' &&
+          new Date(b.scheduled_start).getTime() >= nowMs - SELF_CHECK_IN_LATE_MS &&
           (!kid || b.kid_id === kid.id),
       )
       .sort(
@@ -207,7 +257,7 @@ export default function BookScreen() {
           new Date(a.scheduled_start).getTime() - new Date(b.scheduled_start).getTime(),
       )
       .slice(0, 3);
-  }, [bookings, kid]);
+  }, [bookings, kid, nowMs]);
 
   const handleSelectMode = useCallback((mode: BookingMode) => {
     setBookingMode(mode);
@@ -285,18 +335,32 @@ export default function BookScreen() {
     !selectedSessionTypeId || !effectiveDate || !selectedSlot || !selectedCoachId;
 
   const sessionsTotal =
-    membership?.sessions_total !== undefined && membership?.sessions_total !== null
-      ? membership.sessions_total
+    eligibility?.sessions_total !== undefined && eligibility?.sessions_total !== null
+      ? eligibility.sessions_total
+      : membership?.sessions_total !== undefined && membership?.sessions_total !== null
+        ? membership.sessions_total
+        : null;
+
+  const blockedMessage =
+    eligibility && !eligibility.eligible
+      ? formatEligibilityBlockMessage(eligibility)
       : null;
 
   const creditsLabel = (() => {
-    if (!membership) return null;
-    if (membership.plan_type === 'otc' && sessionsRemaining !== null && sessionsTotal !== null) {
-      return `${sessionsRemaining} of ${sessionsTotal} credit${sessionsTotal === 1 ? '' : 's'} remaining`;
+    if (blockedMessage) return null;
+    const planType = eligibility?.plan_type ?? membership?.plan_type ?? null;
+    const expiresLabel = formatShortDate(eligibility?.expires_at ?? membership?.expires_at);
+    const effWeeklyTotal = eligibility?.weekly_total ?? weeklyTotal;
+    const effWeeklyRemaining = eligibility?.weekly_remaining ?? weeklyRemaining;
+
+    if (!planType) return null;
+    if (planType === 'otc' && sessionsRemaining !== null && sessionsTotal !== null) {
+      const base = `${sessionsRemaining} of ${sessionsTotal} credit${sessionsTotal === 1 ? '' : 's'} remaining`;
+      return expiresLabel ? `${base} · Expires ${expiresLabel}` : base;
     }
-    if (membership.plan_type === 'eft') {
-      if (weeklyTotal !== null && weeklyRemaining !== null) {
-        return `${weeklyRemaining} of ${weeklyTotal} credit${weeklyTotal === 1 ? '' : 's'} this week`;
+    if (planType === 'eft') {
+      if (effWeeklyTotal !== null && effWeeklyRemaining !== null) {
+        return `${effWeeklyRemaining} of ${effWeeklyTotal} credit${effWeeklyTotal === 1 ? '' : 's'} this week`;
       }
       return 'Membership active';
     }
@@ -326,11 +390,24 @@ export default function BookScreen() {
             flowStyles.scrollContent,
             { paddingBottom: tabBarHeight + spacing['4xl'] },
           ]}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={onRefresh}
+              tintColor={colors.gold}
+              colors={[colors.gold]}
+            />
+          }
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          {/* Credit balance pill --------------------------------------------- */}
-          {creditsLabel ? (
+          {/* Eligibility / credit balance banner ----------------------------- */}
+          {blockedMessage ? (
+            <View style={shellStyles.blockedBanner} accessibilityRole="alert">
+              <Text style={shellStyles.blockedTitle}>BOOKING UNAVAILABLE</Text>
+              <Text style={shellStyles.blockedText}>{blockedMessage}</Text>
+            </View>
+          ) : creditsLabel ? (
             <View style={shellStyles.creditsBanner}>
               <Text style={shellStyles.creditsText}>{creditsLabel}</Text>
             </View>
@@ -436,40 +513,67 @@ export default function BookScreen() {
                 const badge = dateBadgeLabel(start, today, tomorrow);
                 const sc = statusColors(b.status ?? 'pending');
                 const locationSub = b.location?.name ?? null;
+                const checkedIn = isBookingCheckedIn(b);
+                const showCheckIn = canMemberSelfCheckIn(b, nowMs);
+                const isCheckingIn = checkingInId === b.id;
                 return (
-                  <Pressable
-                    key={b.id}
-                    onPress={() =>
-                      navigation.navigate('Me', {
-                        screen: 'BookingDetail',
-                        params: { bookingId: b.id },
-                      })
-                    }
-                    style={({ pressed }) => [
-                      shellStyles.upcomingRow,
-                      pressed && { opacity: 0.85 },
-                    ]}
-                  >
-                    <View style={shellStyles.dateBadge}>
-                      <Text style={shellStyles.dateBadgeTop}>{badge.top}</Text>
-                      <Text style={shellStyles.dateBadgeBottom}>{badge.bottom}</Text>
-                    </View>
-                    <View style={shellStyles.upcomingMiddle}>
-                      <Text style={shellStyles.upcomingTitle} numberOfLines={1}>
-                        {b.session_type?.name ?? 'Session'}
-                      </Text>
-                      {locationSub ? (
-                        <Text style={shellStyles.upcomingSub} numberOfLines={1}>
-                          {locationSub}
+                  <View key={b.id} style={shellStyles.upcomingCard}>
+                    <Pressable
+                      onPress={() =>
+                        navigation.navigate('Me', {
+                          screen: 'BookingDetail',
+                          params: { bookingId: b.id },
+                        })
+                      }
+                      style={({ pressed }) => [
+                        shellStyles.upcomingRowInner,
+                        pressed && { opacity: 0.85 },
+                      ]}
+                    >
+                      <View style={shellStyles.dateBadge}>
+                        <Text style={shellStyles.dateBadgeTop}>{badge.top}</Text>
+                        <Text style={shellStyles.dateBadgeBottom}>{badge.bottom}</Text>
+                      </View>
+                      <View style={shellStyles.upcomingMiddle}>
+                        <Text style={shellStyles.upcomingTitle} numberOfLines={1}>
+                          {b.session_type?.name ?? 'Session'}
                         </Text>
-                      ) : null}
-                    </View>
-                    <View style={[shellStyles.statusPill, { backgroundColor: sc.bg }]}>
-                      <Text style={[shellStyles.statusPillText, { color: sc.text }]}>
-                        {statusLabel(b.status ?? 'pending')}
-                      </Text>
-                    </View>
-                  </Pressable>
+                        {locationSub ? (
+                          <Text style={shellStyles.upcomingSub} numberOfLines={1}>
+                            {locationSub}
+                          </Text>
+                        ) : null}
+                      </View>
+                      <View style={[shellStyles.statusPill, { backgroundColor: sc.bg }]}>
+                        {checkedIn ? <CheckCircle size={12} color={sc.text} /> : null}
+                        <Text style={[shellStyles.statusPillText, { color: sc.text }]}>
+                          {statusLabel(b.status ?? 'pending')}
+                        </Text>
+                      </View>
+                    </Pressable>
+                    {showCheckIn ? (
+                      <Pressable
+                        onPress={() => void handleSelfCheckIn(b.id)}
+                        disabled={isCheckingIn}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Check in for ${b.session_type?.name ?? 'Session'}`}
+                        style={({ pressed }) => [
+                          shellStyles.selfCheckInBtn,
+                          pressed && { opacity: 0.88 },
+                          isCheckingIn && { opacity: 0.65 },
+                        ]}
+                      >
+                        {isCheckingIn ? (
+                          <ActivityIndicator size="small" color="#34D399" />
+                        ) : (
+                          <>
+                            <CheckCircle size={16} color="#34D399" />
+                            <Text style={shellStyles.selfCheckInBtnText}>Check In</Text>
+                          </>
+                        )}
+                      </Pressable>
+                    ) : null}
+                  </View>
                 );
               })
             )}
@@ -506,6 +610,29 @@ const shellStyles = StyleSheet.create({
     fontFamily: fontFamilies.oswaldBold,
     fontSize: fontSizes.base,
     letterSpacing: tracking.wide,
+    textAlign: 'center',
+  },
+  blockedBanner: {
+    marginBottom: spacing.lg,
+    paddingHorizontal: spacing['2xl'],
+    paddingVertical: spacing.lg,
+    borderRadius: radius.xl,
+    backgroundColor: 'rgba(220, 76, 65, 0.14)',
+    borderWidth: 1,
+    borderColor: colors.danger,
+    gap: spacing.xs,
+  },
+  blockedTitle: {
+    color: colors.danger,
+    fontFamily: fontFamilies.oswaldBold,
+    fontSize: fontSizes.sm,
+    letterSpacing: tracking.wider,
+  },
+  blockedText: {
+    color: colors.textOnDark,
+    fontFamily: fontFamilies.interRegular,
+    fontSize: fontSizes.base,
+    lineHeight: 20,
   },
   modeWrap: {
     marginBottom: spacing['2xl'],
@@ -529,16 +656,37 @@ const shellStyles = StyleSheet.create({
     fontFamily: fontFamilies.interRegular,
     fontSize: fontSizes.md,
   },
-  upcomingRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.lg,
+  upcomingCard: {
     padding: spacing['2xl'],
     backgroundColor: colors.dark,
     borderRadius: radius['2xl'],
     borderWidth: 1,
     borderColor: colors.borderGold,
     marginBottom: spacing.lg,
+    gap: spacing.lg,
+  },
+  upcomingRowInner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.lg,
+  },
+  selfCheckInBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.sm,
+    paddingVertical: spacing.lg,
+    borderRadius: radius.xl,
+    borderWidth: 1,
+    borderColor: '#065f46',
+    backgroundColor: 'rgba(6,78,59,0.35)',
+  },
+  selfCheckInBtnText: {
+    color: '#34D399',
+    fontFamily: fontFamilies.interBold,
+    fontSize: fontSizes.md,
+    textTransform: 'uppercase',
+    letterSpacing: tracking.wide,
   },
   dateBadge: {
     width: 52,
@@ -578,6 +726,9 @@ const shellStyles = StyleSheet.create({
     marginTop: 2,
   },
   statusPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
     paddingHorizontal: spacing.base,
     paddingVertical: spacing.xxs,
     borderRadius: radius.full,

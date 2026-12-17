@@ -1,6 +1,7 @@
 'use server';
 
 import { requireSchedulingLocation, schedulingActor } from '@/lib/scheduling';
+import { ANNOUNCEMENT_CATEGORIES } from '@/lib/announcementCategories';
 
 export type AnnouncementCategory = 'announcement' | 'location_update' | 'news' | 'camp';
 
@@ -123,8 +124,8 @@ export async function saveAnnouncement(input: SaveAnnouncementInput): Promise<Ac
     if (!body || body.length > 2000) {
       return { ok: false, error: 'Body must be between 1 and 2,000 characters.' };
     }
-    if (!['announcement', 'location_update', 'news', 'camp'].includes(input.category)) {
-      return { ok: false, error: 'Invalid announcement category.' };
+    if (!(ANNOUNCEMENT_CATEGORIES as readonly string[]).includes(input.category)) {
+      return { ok: false, error: `Invalid announcement category "${String(input.category)}". Use one of: ${ANNOUNCEMENT_CATEGORIES.join(', ')}.` };
     }
 
     let expiresIso: string | null = null;

@@ -226,7 +226,9 @@ async function loadVisits(db: ChecklistDb, location: LocationTarget, localDate: 
       prior.set(id, (prior.get(id) ?? 0) + 1);
     }
   }
-  return today.map(row => {
+  // Lead appointments have no athlete yet; they are not first-day members, and
+  // String(null) would be stored as the invalid uuid "null".
+  return today.filter(row => text(row.kid_id)).map(row => {
     const kid = relation(row.kids as { first_name?: string; last_name?: string; family_id?: string } | null);
     const session = relation(row.session_types as { name?: string } | null);
     const kidId = String(row.kid_id);

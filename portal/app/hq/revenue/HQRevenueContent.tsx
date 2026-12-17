@@ -77,7 +77,7 @@ function KPICard({ label, value, sub, icon: Icon, accent = brand.goldDeep, href,
       }}
     >
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-        <span style={{ fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.8, textTransform: 'uppercase', fontFamily: fonts.display }}>
+        <span style={{ fontSize: 12, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.8, textTransform: 'uppercase', fontFamily: fonts.display }}>
           {label}
         </span>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -88,7 +88,7 @@ function KPICard({ label, value, sub, icon: Icon, accent = brand.goldDeep, href,
         </div>
       </div>
       <div style={{ fontSize: 28, fontWeight: 800, color: brand.text, fontFamily: fonts.display, lineHeight: 1 }}>{value}</div>
-      {sub && <div style={{ fontSize: 11, color: brand.textMuted }}>{sub}</div>}
+      {sub && <div style={{ fontSize: 12, color: brand.textMuted }}>{sub}</div>}
     </div>
   );
 }
@@ -167,7 +167,7 @@ export function HQRevenueContent({ kpis, locationRevenue, recentTransactions }: 
               {stripePendingOnly ? 'Locations Needing Stripe Setup' : 'Per-Location MRR'}
             </div>
             {stripePendingOnly && (
-              <button type="button" onClick={() => setStripePendingOnly(false)} style={{ fontSize: 11, color: brand.goldDeep, background: 'none', border: 'none', cursor: 'pointer', fontWeight: 700 }}>
+              <button type="button" onClick={() => setStripePendingOnly(false)} style={{ fontSize: 12, color: brand.goldDeep, background: 'none', border: 'none', cursor: 'pointer', fontWeight: 700 }}>
                 Show all
               </button>
             )}
@@ -179,7 +179,7 @@ export function HQRevenueContent({ kpis, locationRevenue, recentTransactions }: 
                   {['Location', 'MRR', 'Members', 'Royalty', 'Stripe'].map(h => (
                     <th key={h} style={{
                       padding: '9px 14px', textAlign: 'left',
-                      fontSize: 10, fontWeight: 700, color: brand.textMuted,
+                      fontSize: 12, fontWeight: 700, color: brand.textMuted,
                       letterSpacing: 0.8, textTransform: 'uppercase',
                     }}>{h}</th>
                   ))}
@@ -197,7 +197,7 @@ export function HQRevenueContent({ kpis, locationRevenue, recentTransactions }: 
                     <tr key={loc.locationId} style={{ borderTop: i > 0 ? `1px solid ${brand.border}` : 'none' }}>
                       <td style={{ padding: '10px 14px' }}>
                         <div style={{ fontWeight: 600, color: brand.text, fontSize: 12 }}>{loc.locationName}</div>
-                        <div style={{ fontSize: 10, color: brand.textMuted }}>{loc.tenantName}</div>
+                        <div style={{ fontSize: 12, color: brand.textMuted }}>{loc.tenantName}</div>
                       </td>
                       <td style={{ padding: '10px 14px', fontWeight: 700, color: brand.text }}>{fmt(loc.mrr)}</td>
                       <td style={{ padding: '10px 14px', color: brand.textMuted }}>{loc.memberCount}</td>
@@ -226,7 +226,7 @@ export function HQRevenueContent({ kpis, locationRevenue, recentTransactions }: 
                   {['Franchise', 'Amount', 'Date'].map(h => (
                     <th key={h} style={{
                       padding: '9px 14px', textAlign: 'left',
-                      fontSize: 10, fontWeight: 700, color: brand.textMuted,
+                      fontSize: 12, fontWeight: 700, color: brand.textMuted,
                       letterSpacing: 0.8, textTransform: 'uppercase',
                     }}>{h}</th>
                   ))}

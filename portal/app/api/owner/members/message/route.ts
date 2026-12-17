@@ -20,15 +20,29 @@ import { createClient } from '@/lib/supabase/server';
 import { readAppRole, readTenantId } from '@/lib/auth';
 import { getTenantName } from '@/lib/supabase/ownerQueries';
 import { buildEmailSender, sendResendEmail } from '@/lib/email';
+import {
+  claimIdempotencyKey,
+  completeIdempotencyKey,
+  consumeActionLimit,
+  inspectActionLimit,
+  rateLimitResponse,
+  readIdempotencyKey,
+  releaseIdempotencyKey,
+  withIdempotencyHold,
+  type IdempotencyHold,
+} from '@/lib/actionGuard';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+
+const TEN_MINUTES_MS = 10 * 60_000;
+const DEDUPE_MS = 60_000;
 
 function clientErr(status: number, message: string) {
   return NextResponse.json({ error: message }, { status });
 }
 
-export async function POST(req: Request) {
+async function handlePost(req: Request, hold: IdempotencyHold) {
   const supabase = await createClient();
   const { data: { session } } = await supabase.auth.getSession();
   if (!session) return clientErr(401, 'Unauthorized');
@@ -44,12 +58,40 @@ export async function POST(req: Request) {
     kidName?: string;
     subject?: string;
     message?: string;
+    idempotencyKey?: string;
   };
 
   const { parentEmail, parentName, kidName, subject, message } = body;
 
   if (!parentEmail || !parentName || !subject?.trim() || !message?.trim()) {
     return clientErr(400, 'parentEmail, parentName, subject, and message are required');
+  }
+
+  const userScope = session.user.id;
+  const rawIdemKey = readIdempotencyKey(req, body);
+  const scopedIdemKey = rawIdemKey ? `member-message:${userScope}:${rawIdemKey}` : null;
+  if (scopedIdemKey) {
+    const claim = claimIdempotencyKey(scopedIdemKey, TEN_MINUTES_MS);
+    if (claim.state === 'in_flight') {
+      return clientErr(409, 'This message is already being sent.');
+    }
+    if (claim.state === 'replay') {
+      return NextResponse.json(claim.responseBody, { status: claim.responseStatus });
+    }
+    hold.key = scopedIdemKey;
+  }
+
+  const dedupeKey = `member-message-dedupe:${userScope}:${parentEmail.trim().toLowerCase()}:${subject.trim().toLowerCase()}`;
+  const dedupeCheck = inspectActionLimit(dedupeKey, 1, DEDUPE_MS);
+  if (!dedupeCheck.allowed) {
+    if (scopedIdemKey) releaseIdempotencyKey(scopedIdemKey);
+    return rateLimitResponse(dedupeCheck, `Duplicate message to ${parentEmail}`);
+  }
+
+  const userLimit = consumeActionLimit(`member-message-user:${userScope}`, 15, TEN_MINUTES_MS);
+  if (!userLimit.allowed) {
+    if (scopedIdemKey) releaseIdempotencyKey(scopedIdemKey);
+    return rateLimitResponse(userLimit, 'Member messages');
   }
 
   const resendKey = process.env.RESEND_API_KEY;
@@ -88,8 +130,16 @@ export async function POST(req: Request) {
   });
 
   if (!result.ok) {
+    if (scopedIdemKey) releaseIdempotencyKey(scopedIdemKey);
     return clientErr(502, `Email delivery failed: ${result.error}`);
   }
 
-  return NextResponse.json({ ok: true });
+  consumeActionLimit(dedupeKey, 1, DEDUPE_MS);
+  const payload = { ok: true };
+  if (scopedIdemKey) completeIdempotencyKey(scopedIdemKey, 200, payload, TEN_MINUTES_MS);
+  return NextResponse.json(payload);
+}
+
+export async function POST(req: Request) {
+  return withIdempotencyHold((hold) => handlePost(req, hold));
 }

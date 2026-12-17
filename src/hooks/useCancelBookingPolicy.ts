@@ -35,6 +35,8 @@ export function useCancelBookingPolicy() {
         void qc.invalidateQueries({ queryKey: ['booking', bookingId] });
         void qc.invalidateQueries({ queryKey: ['day_bookings'] });
         void qc.invalidateQueries({ queryKey: ['upcoming-session'] });
+        void qc.invalidateQueries({ queryKey: ['active_membership'] });
+        void qc.invalidateQueries({ queryKey: ['booking_eligibility'] });
       }
     },
   });

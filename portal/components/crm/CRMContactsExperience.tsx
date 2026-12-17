@@ -1,12 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
-import { Ban, ChevronDown, ChevronUp, History, Mail, MessageSquare, Phone, Plus, Search, RefreshCw, SlidersHorizontal, Star, X } from "lucide-react";
+import { Activity, ArrowLeft, ArrowUpRight, Ban, Briefcase, ChevronDown, ChevronUp, FileText, History, Mail, MessageCircle, MessageSquare, Phone, Plus, Search, RefreshCw, SlidersHorizontal, Star, Tag, Workflow, X } from "lucide-react";
 import CRMExperienceDialog from "./CRMExperienceDialog";
 import ContactFiltersDrawer, { buildActiveFilterChips } from "./ContactFiltersDrawer";
 import ContactTagsEditor, { tagScopeLabel } from "./ContactTagsEditor";
 import ContactWorkflowsPanel from "./ContactWorkflowsPanel";
 import CRMContactWorkspace from "./CRMContactWorkspace";
+import CRMNormalConversation from "./CRMNormalConversation";
+import CRMEmailThread from "./CRMEmailThread";
 import CRMCustomFields from "./CRMCustomFields";
 import { CallNotesPanel } from "./CallNotesPanel";
 import CRMReviewRequestModal from "./CRMReviewRequestModal";
@@ -70,6 +72,9 @@ export default function CRMContactsExperience(props: Props) {
   const [newListId, setNewListId] = useState("");
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [contactTab, setContactTab] = useState<"overview" | "tags" | "notes" | "workflows" | "dnd">("overview");
+  const [centerTab, setCenterTab] = useState<"conversations" | "activity">("conversations");
+  const [rightPanelTab, setRightPanelTab] = useState<"opportunities" | "workflows" | "notes">("opportunities");
+  const [convoChannel, setConvoChannel] = useState<"sms" | "email">("sms");
   const [dndCollapsed, setDndCollapsed] = useState(false);
   const [dndLocal, setDndLocal] = useState<Record<string, boolean>>({});
   const [dndBusy, setDndBusy] = useState(false);
@@ -416,218 +421,528 @@ export default function CRMContactsExperience(props: Props) {
         <button type="button" className="ghc-btn" disabled={safePage >= totalPages - 1} onClick={() => setPage(p => Math.min(totalPages - 1, p + 1))}>Next</button>
       </div>
     </div>}
-    <p className="ghc-banner">Private lists belong to your login; managers may share lists within this location. Status counts are households and may overlap. Unknown membership evidence stays under Needs review. Dates use UTC; last activity is the latest recorded conversation event or email, not attendance. Tags do not change consent or activate workflows.</p>
-    {selected && <CRMExperienceDialog label="Contact details" drawer busy={busy} onClose={requestClose}>
-      <header className="ghc-drawer-head"><div><div className="ghc-eyebrow">CONTACT PROFILE</div><div className="ghc-drawer-name-row"><h2>{selected.name}</h2>{selectedIsDnd && <span className="ghc-dnd-pill"><Ban size={11} /> DND Enabled</span>}</div><p>{selected.phone || "Phone not recorded"}</p>
-        {conversationOptions.length ? <div className="cc-contact-calls">
-          {conversationOptions.length > 1 && <label className="ghc-field">Conversation
-            <select value={callThread} onChange={e => setCallSelection({ contactId: selected.id, threadId: e.target.value })}>
-              <option value="">Choose a conversation</option>
-              {conversationOptions.map(o => <option key={o.thread_id} value={o.thread_id}>{o.athlete || "Contact only"} · {o.stage} · {o.program || o.source || "No program recorded"} · Ref {o.thread_id.slice(-8)}</option>)}
-            </select>
-          </label>}
-          {callThread && <button type="button" className="cw-primary-btn" onClick={() => props.onOpenThread(callThread)}>Open conversation</button>}
-          {callThread && <button type="button" className="ghc-btn" onClick={() => setReviewRequestOpen(true)}><Star size={13} /> Request review</button>}
-          {callThread && <props.CallControl key={callThread} threadId={callThread} contactName={selected.name} phone={selected.phone}/>}
+    <p className="ghc-banner">Private lists belong to your login; managers may share lists within this location. Status counts are households and may overlap. Unknown membership evidence stays under Needs review. Dates use UTC; last activity is the latest recorded conversation event or email, not attendance. Tags do not change consent; published Contact tag workflows may enroll contacts when matching tags are added or removed.</p>
+    {selected && (() => {
+      const activeThreadId = callThread || conversationOptions[0]?.thread_id || "";
+      const leftTab: "fields" | "tags" | "dnd" = contactTab === "tags" ? "tags" : contactTab === "dnd" ? "dnd" : "fields";
+      const workspaceContactId = selected.family_id
+        ? `family:${selected.family_id}`
+        : selected.opportunities[0]?.thread_id
+          ? `thread:${selected.opportunities[0].thread_id}`
+          : selected.id;
+      const prefillContact: OpportunityPrefillContact = {
+        contactId: selected.family_id ? `family:${selected.family_id}` : selected.id,
+        name: (selected.name || "").trim(),
+        email: (selected.email || "").trim(),
+        phone: (selected.phone || "").trim(),
+        threadId: activeThreadId,
+      };
+      const contactThreadIds = new Set(selected.opportunities.map(o => o.thread_id).filter(Boolean));
+      const contactOppIds = new Set(selected.opportunities.map(o => o.id).filter(Boolean));
+      const pipelineOpps = (pipelineSnapshot?.opportunities ?? []).filter(opp =>
+        opp.contact_id === selected.id ||
+        (selected.family_id && opp.contact_id === `family:${selected.family_id}`) ||
+        contactOppIds.has(opp.id) ||
+        (opp.thread_id ? contactThreadIds.has(opp.thread_id) : false)
+      );
+      const pipelineById = new Map((pipelineSnapshot?.pipelines ?? []).map(p => [p.id, p]));
+      const stageById = new Map((pipelineSnapshot?.stages ?? []).map(s => [s.id, s]));
+      const oppCards = pipelineOpps.length
+        ? pipelineOpps.map(opp => ({
+            id: opp.id,
+            pipelineName: pipelineById.get(opp.pipeline_id)?.name || "Pipeline",
+            stageName: stageById.get(opp.stage_id)?.name || "Stage",
+            name: opp.name || selected.name || "Opportunity",
+            value: formatOppMoney(opp.value, opp.currency),
+            status: opp.status || "Open",
+            threadId: opp.thread_id || "",
+          }))
+        : selected.opportunities
+            .filter(o => Boolean(o.id))
+            .map(o => ({
+              id: o.id!,
+              pipelineName: (o.pipeline_id && pipelineById.get(o.pipeline_id)?.name) || "Pipeline",
+              stageName: o.stage || "Stage",
+              name: o.name || selected.name || "Opportunity",
+              value: formatOppMoney(null, "USD"),
+              status: o.status || "Open",
+              threadId: o.thread_id || "",
+            }));
+
+      const convoChannelTabs = (
+        <div className="cx-modes" role="tablist" aria-label="Message channel">
+          <button type="button" role="tab" aria-selected={convoChannel === "sms"} className={convoChannel === "sms" ? "active" : ""} onClick={() => setConvoChannel("sms")}>
+            <MessageCircle size={13} /> SMS
+          </button>
+          <button type="button" role="tab" aria-selected={convoChannel === "email"} className={convoChannel === "email" ? "active" : ""} onClick={() => setConvoChannel("email")}>
+            <Mail size={13} /> EMAIL
+          </button>
         </div>
-          : <p className="cc-no-thread">No conversation is linked yet. Start a contact-only conversation from the workspace when the destination is ready; calls are never matched by name or phone.</p>}
-      </div></header>{feedback}
-      <div className="ghc-contact-tabs"><button className="ghc-btn" aria-pressed={contactTab === "overview"} onClick={() => setContactTab("overview")}>Overview</button><button className="ghc-btn" aria-pressed={contactTab === "tags"} onClick={() => setContactTab("tags")}>Tags</button><button className="ghc-btn" aria-pressed={contactTab === "notes"} onClick={() => setContactTab("notes")}>Notes &amp; Tasks</button><button className="ghc-btn" aria-pressed={contactTab === "workflows"} onClick={() => setContactTab("workflows")}>Workflows</button><button className="ghc-btn" aria-pressed={contactTab === "dnd"} onClick={() => setContactTab("dnd")}>DND{selectedIsDnd ? " · On" : ""}</button></div>
-      {contactTab === "overview" && <>
-        {selected.id.startsWith("sales:") ? <section className="ghc-section"><h3>Contact information</h3><p>{selected.name} · {selected.phone || "Phone not recorded"} · {selected.email || "Email not recorded"}</p><p>Contact-only sales record. No family, athlete or messaging permission is assumed.</p></section> : <CRMContactWorkspace locationId={props.locationId} actorId={props.actorId} preview={props.preview}
-          refreshToken={snapshot?.generated_at}
-          hideHeader={conversationOptions.length > 0}
-          showWorkflows={false}
-          contactId={selected.family_id ? `family:${selected.family_id}` : selected.opportunities[0]?.thread_id ? `thread:${selected.opportunities[0].thread_id}` : selected.id}
-          locationTimezone={props.locationTimezone} onOpenThread={props.onOpenThread} onProfileSaved={updateContactFromWorkspace}/>}
-        {selected.id.startsWith("sales:") && snapshot?.custom_definitions && <CRMCustomFields locationId={props.locationId} preview={props.preview} scope="contact" subjectId={selected.id} title="Contact custom fields"/>}
-        <section className="ghc-section"><h3>Memberships & packages</h3>{selected.athletes.map(a => <div className="ghc-linked-card" key={a.id}><strong>{a.name}</strong>{a.memberships.length ? a.memberships.map(m => <div key={m.id}><span className={`ghc-customer-tag ${membershipKind(m, now)}`}>{CUSTOMER_LABELS[membershipKind(m, now)]}</span><p>{m.plan} · {m.status}{m.type === "otc" ? ` · ${m.remaining ?? "Unknown"} sessions remaining · ${m.expiry_known ? m.expires_at ? `expires ${date(m.expires_at)}` : "No expiry" : "Expiry unavailable"}` : ""}</p></div>) : <p>No membership recorded for this athlete.</p>}</div>)}{!selected.family_id && <p>Native family identity is not linked. Membership status cannot be inferred from a name or phone number.</p>}</section>
-        {(() => {
-          const prefillContact: OpportunityPrefillContact = {
-            contactId: selected.family_id ? `family:${selected.family_id}` : selected.id,
-            name: (selected.name || "").trim(),
-            email: (selected.email || "").trim(),
-            phone: (selected.phone || "").trim(),
-            threadId: selected.opportunities.find(o => o.thread_id)?.thread_id || "",
-          };
-          const contactThreadIds = new Set(selected.opportunities.map(o => o.thread_id).filter(Boolean));
-          const contactOppIds = new Set(selected.opportunities.map(o => o.id).filter(Boolean));
-          const pipelineOpps = (pipelineSnapshot?.opportunities ?? []).filter(opp =>
-            opp.contact_id === selected.id ||
-            (selected.family_id && opp.contact_id === `family:${selected.family_id}`) ||
-            contactOppIds.has(opp.id) ||
-            (opp.thread_id ? contactThreadIds.has(opp.thread_id) : false)
-          );
-          const pipelineById = new Map((pipelineSnapshot?.pipelines ?? []).map(p => [p.id, p]));
-          const stageById = new Map((pipelineSnapshot?.stages ?? []).map(s => [s.id, s]));
-          const cards = pipelineOpps.length
-            ? pipelineOpps.map(opp => ({
-                id: opp.id,
-                pipelineName: pipelineById.get(opp.pipeline_id)?.name || "Pipeline",
-                stageName: stageById.get(opp.stage_id)?.name || "Stage",
-                name: opp.name || selected.name || "Opportunity",
-                value: formatOppMoney(opp.value, opp.currency),
-                status: opp.status || "Open",
-                threadId: opp.thread_id || "",
-              }))
-            : selected.opportunities
-                .filter(o => Boolean(o.id))
-                .map(o => ({
-                  id: o.id!,
-                  pipelineName: (o.pipeline_id && pipelineById.get(o.pipeline_id)?.name) || "Pipeline",
-                  stageName: o.stage || "Stage",
-                  name: o.name || selected.name || "Opportunity",
-                  value: formatOppMoney(null, "USD"),
-                  status: o.status || "Open",
-                  threadId: o.thread_id || "",
-                }));
-          return (
-            <section className="ghc-section">
-              <div className="ghc-opp-header">
-                <h3>Opportunities ({cards.length})</h3>
-                {props.opportunityEditor && (
-                  <button
-                    type="button"
-                    className="ghc-btn ghc-opp-add-btn"
-                    disabled={props.busy}
-                    onClick={() => setOpportunityModal({ mode: "create", contact: prefillContact })}
-                  >
-                    <Plus size={13} /> Add
-                  </button>
-                )}
+      );
+
+      return (
+        <div
+          className="ghc-ghl-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Contact details for ${selected.name}`}
+          onClick={e => { if (e.target === e.currentTarget && !busy) requestClose(); }}
+        >
+          <div className="ghc-ghl-shell">
+            <header className="ghc-ghl-topbar">
+              <div className="ghc-ghl-topbar-left">
+                <button type="button" className="ghc-btn" disabled={busy} onClick={requestClose}>
+                  <ArrowLeft size={14} /> Contacts
+                </button>
+                <span className="ghc-contact-avatar">{initial(selected.name)}</span>
+                <div style={{ minWidth: 0 }}>
+                  <div className="ghc-drawer-name-row">
+                    <strong style={{ fontSize: 15 }}>{selected.name}</strong>
+                    {selectedIsDnd && <span className="ghc-dnd-pill"><Ban size={11} /> DND</span>}
+                  </div>
+                  <small style={{ color: "var(--ui-text-2)", fontSize: 11.5 }}>
+                    {selected.phone || "No phone"}{selected.email ? ` · ${selected.email}` : ""}
+                  </small>
+                </div>
               </div>
-              {cards.length ? cards.map((card, index) => (
-                <div className="ghc-opp-card" key={`card:${card.id}:${index}`}>
-                  <div className="ghc-opp-breadcrumb">
-                    <strong>{card.pipelineName}</strong>
-                    <span aria-hidden="true"> &gt; </span>
-                    <span className="ghc-opp-stage">{card.stageName}</span>
+              <div className="ghc-ghl-topbar-actions">
+                {activeThreadId && (
+                  <>
+                    <props.CallControl key={activeThreadId} threadId={activeThreadId} contactName={selected.name} phone={selected.phone} />
+                    <button type="button" className="ghc-btn" onClick={() => setReviewRequestOpen(true)}>
+                      <Star size={13} /> Request review
+                    </button>
+                    <button type="button" className="ghc-btn" onClick={() => props.onOpenThread(activeThreadId)}>
+                      <ArrowUpRight size={13} /> Full inbox
+                    </button>
+                  </>
+                )}
+                <button type="button" className="ghc-btn" aria-label="Close contact details" disabled={busy} onClick={requestClose}>
+                  <X size={15} />
+                </button>
+              </div>
+            </header>
+
+            {feedback && <div style={{ padding: "8px 16px 0" }}>{feedback}</div>}
+
+            <div className="ghc-ghl-columns">
+              {/* LEFT COLUMN: Contact Details, Tags, Fields, DND */}
+              <aside className="ghc-ghl-col ghc-ghl-col--left" aria-label="Contact details">
+                <div className="ghc-ghl-identity-card">
+                  <div className="ghc-ghl-identity-top">
+                    <span className="ghc-contact-avatar">{initial(selected.name)}</span>
+                    <div>
+                      <h2>{selected.name}</h2>
+                      <small>Owner: {unique(contactOwners(selected)).join(", ") || "Unassigned"}</small>
+                    </div>
                   </div>
-                  <div className="ghc-opp-name">{card.name}</div>
-                  <div className="ghc-opp-meta">
-                    <span>{card.value}</span>
-                    <span>Status: <strong>{card.status}</strong></span>
-                  </div>
-                  <div className="ghc-opp-footer">
-                    {index === 0 ? <span className="ghc-opp-primary-pill">Primary Opportunity</span> : <span />}
-                    <div className="ghc-view-actions">
-                      {card.threadId && (
-                        <button type="button" className="ghc-btn" onClick={() => props.onOpenThread(card.threadId)}>
-                          Open conversation
+                  <div>
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
+                      <small style={{ fontWeight: 700, color: "var(--ui-text-2)", fontSize: 11 }}>
+                        TAGS ({(selected.tags || []).length})
+                      </small>
+                      <button type="button" className="ghc-link-btn" style={{ fontSize: 11 }} onClick={() => setContactTab("tags")}>
+                        Manage tags
+                      </button>
+                    </div>
+                    <div className="ghc-tags">
+                      {(selected.tags || []).map((tag, idx) => (
+                        <button key={`ltag:${tag.id}:${idx}`} type="button" className="ghc-tag" title={tagScopeLabel(tag.entity)} onClick={() => setContactTab("tags")}>
+                          {tag.name}
                         </button>
+                      ))}
+                      {selected.athletes.flatMap((a, aIdx) =>
+                        (a.tags || []).map((tag, tIdx) => (
+                          <button key={`latag:${a.id}:${tag.id}:${aIdx}:${tIdx}`} type="button" className="ghc-tag" onClick={() => { setTagAthlete(a.id); setContactTab("tags"); }}>
+                            {tag.name} · {a.name}
+                          </button>
+                        ))
                       )}
-                      {props.opportunityEditor && (
-                        <button
-                          type="button"
-                          className="ghc-btn"
-                          disabled={props.busy}
-                          onClick={() => setOpportunityModal({ mode: "edit", id: card.id, contact: prefillContact })}
-                        >
-                          Edit opportunity
-                        </button>
-                      )}
+                      <button type="button" className="ghc-tag-add" aria-label={`Edit tags for ${selected.name}`} onClick={() => setContactTab("tags")}>
+                        <Plus size={12} />
+                      </button>
                     </div>
                   </div>
                 </div>
-              )) : (
-                <p className="ghc-opp-empty">No opportunities in any pipeline yet. Click <strong>+ Add</strong> to add this contact to a pipeline and stage.</p>
-              )}
-            </section>
-          );
-        })()}
-        <ContactWorkflowsPanel locationId={props.locationId} preview={props.preview} threadIds={conversationOptions.map(o => o.thread_id)} timezone={props.locationTimezone} refreshToken={snapshot?.generated_at} />
-      </>}
-      {contactTab === "tags" && <ContactTagsEditor key={`${selected.id}:${tagAthlete}`} initialAthlete={tagAthlete} contact={selected} tags={tags} busy={busy} canCreate={snapshot?.permissions?.manage_tags === true} onCommand={async value => {
-        const ok = await command(value); if (ok) setNotice("Tags updated."); return ok;
-      }} onCreateAndApply={async (entity, tagName, athleteId) => {
-        const nextSnap = await commandWithSnapshot({ kind: "tag_define", key: crypto.randomUUID(), entity, name: tagName });
-        if (!nextSnap) return false;
-        const createdTag = (nextSnap.tags ?? []).find(t => t.entity === entity && t.name.trim().toLowerCase() === tagName.trim().toLowerCase());
-        if (createdTag) {
-          const applied = await command({
-            kind: "tag_update",
-            key: crypto.randomUUID(),
-            tag_id: createdTag.id,
-            operation: "add",
-            targets: [{ contact_id: selected.id, ...(entity === "athlete" && athleteId ? { athlete_id: athleteId } : {}) }],
-          });
-          if (applied) setNotice(`Created and applied tag "${createdTag.name}". No message was sent and no workflow was started.`);
-          return applied;
-        }
-        setNotice(`Tag "${tagName}" created. No message was sent and no workflow was started.`);
-        return true;
-      }}/>}
-      {contactTab === "notes" && <CallNotesPanel contactId={selected.id} locationId={props.locationId} />}
-      {contactTab === "workflows" && <ContactWorkflowsPanel locationId={props.locationId} preview={props.preview} threadIds={conversationOptions.map(o => o.thread_id)} timezone={props.locationTimezone} refreshToken={snapshot?.generated_at} />}
-      {contactTab === "dnd" && (
-        <section className="cwf-card-shell cnd-card" aria-label="Do Not Disturb settings">
-          <header className="cwf-shell-head">
-            <button
-              type="button"
-              className="cwf-shell-toggle"
-              aria-expanded={!dndCollapsed}
-              onClick={() => setDndCollapsed(v => !v)}
-            >
-              <h3>DND</h3>
-              {dndCollapsed ? <ChevronDown size={15} /> : <ChevronUp size={15} />}
-            </button>
-            <span className={`cnd-status-badge ${selectedIsDnd ? "on" : "off"}`}>
-              {selectedIsDnd ? "Enabled" : "Disabled"}
-            </span>
-          </header>
-          {!dndCollapsed && (
-            <div className="cnd-body">
-              <label className={`cnd-row cnd-row--all ${!selectedThreadIds.length ? "disabled" : ""}`}>
-                <span>DND All Channels</span>
-                <input
-                  type="checkbox"
-                  checked={selectedIsDnd}
-                  disabled={busy || dndBusy || !selectedThreadIds.length || !props.onToggleDnd}
-                  onChange={e => void handleToggleDnd(e.target.checked)}
-                />
-              </label>
-              <div className="cnd-divider" aria-hidden="true"><span>OR</span></div>
-              <div className="cnd-channels">
-                <label className={`cnd-row ${!selectedThreadIds.length ? "disabled" : ""}`}>
-                  <span className="cnd-channel-name"><Mail size={15} /> Email</span>
-                  <input
-                    type="checkbox"
-                    checked={selectedIsDnd}
-                    disabled={busy || dndBusy || !selectedThreadIds.length || !props.onToggleDnd}
-                    onChange={e => void handleToggleDnd(e.target.checked)}
+
+                <div className="ghc-ghl-subtabs" role="tablist" aria-label="Contact profile sections">
+                  <button type="button" className="ghc-btn" aria-pressed={leftTab === "fields"} onClick={() => setContactTab("overview")}>
+                    All fields
+                  </button>
+                  <button type="button" className="ghc-btn" aria-pressed={leftTab === "tags"} onClick={() => setContactTab("tags")}>
+                    <Tag size={12} /> Tags
+                  </button>
+                  <button type="button" className="ghc-btn" aria-pressed={leftTab === "dnd"} onClick={() => setContactTab("dnd")}>
+                    DND{selectedIsDnd ? " · On" : ""}
+                  </button>
+                </div>
+
+                {leftTab === "fields" && (
+                  <>
+                    {selected.id.startsWith("sales:") ? (
+                      <section className="ghc-section" style={{ marginTop: 0, paddingTop: 0, borderTop: 0 }}>
+                        <h3>Contact information</h3>
+                        <p>{selected.name} · {selected.phone || "Phone not recorded"} · {selected.email || "Email not recorded"}</p>
+                        <p>Contact-only sales record. No family, athlete or messaging permission is assumed.</p>
+                      </section>
+                    ) : (
+                      <CRMContactWorkspace
+                        locationId={props.locationId}
+                        actorId={props.actorId}
+                        preview={props.preview}
+                        refreshToken={snapshot?.generated_at}
+                        sections="profile"
+                        hideHeader
+                        compact
+                        showWorkflows={false}
+                        contactId={workspaceContactId}
+                        locationTimezone={props.locationTimezone}
+                        onOpenThread={props.onOpenThread}
+                        onProfileSaved={updateContactFromWorkspace}
+                      />
+                    )}
+                    {selected.id.startsWith("sales:") && snapshot?.custom_definitions && (
+                      <CRMCustomFields locationId={props.locationId} preview={props.preview} scope="contact" subjectId={selected.id} title="Contact custom fields" />
+                    )}
+                    <section className="ghc-section">
+                      <h3>Memberships &amp; packages</h3>
+                      {selected.athletes.map(a => (
+                        <div className="ghc-linked-card" key={a.id}>
+                          <strong>{a.name}</strong>
+                          {a.memberships.length ? a.memberships.map(m => (
+                            <div key={m.id}>
+                              <span className={`ghc-customer-tag ${membershipKind(m, now)}`}>{CUSTOMER_LABELS[membershipKind(m, now)]}</span>
+                              <p>{m.plan} · {m.status}{m.type === "otc" ? ` · ${m.remaining ?? "Unknown"} sessions remaining · ${m.expiry_known ? m.expires_at ? `expires ${date(m.expires_at)}` : "No expiry" : "Expiry unavailable"}` : ""}</p>
+                            </div>
+                          )) : <p>No membership recorded for this athlete.</p>}
+                        </div>
+                      ))}
+                      {!selected.family_id && <p style={{ fontSize: 11.5, color: "var(--ui-text-2)" }}>Native family identity is not linked.</p>}
+                    </section>
+                  </>
+                )}
+
+                {leftTab === "tags" && (
+                  <ContactTagsEditor
+                    key={`${selected.id}:${tagAthlete}`}
+                    initialAthlete={tagAthlete}
+                    contact={selected}
+                    tags={tags}
+                    busy={busy}
+                    canCreate={snapshot?.permissions?.manage_tags === true}
+                    onCommand={async value => {
+                      const ok = await command(value);
+                      if (ok) setNotice("Tags updated.");
+                      return ok;
+                    }}
+                    onCreateAndApply={async (entity, tagName, athleteId) => {
+                      const nextSnap = await commandWithSnapshot({ kind: "tag_define", key: crypto.randomUUID(), entity, name: tagName });
+                      if (!nextSnap) return false;
+                      const createdTag = (nextSnap.tags ?? []).find(t => t.entity === entity && t.name.trim().toLowerCase() === tagName.trim().toLowerCase());
+                      if (createdTag) {
+                        const applied = await command({
+                          kind: "tag_update",
+                          key: crypto.randomUUID(),
+                          tag_id: createdTag.id,
+                          operation: "add",
+                          targets: [{ contact_id: selected.id, ...(entity === "athlete" && athleteId ? { athlete_id: athleteId } : {}) }],
+                        });
+                        if (applied) setNotice(`Created and applied tag "${createdTag.name}".`);
+                        return applied;
+                      }
+                      setNotice(`Tag "${tagName}" created.`);
+                      return true;
+                    }}
                   />
-                </label>
-                <label className={`cnd-row ${!selectedThreadIds.length ? "disabled" : ""}`}>
-                  <span className="cnd-channel-name"><MessageSquare size={15} /> Text Messages</span>
-                  <input
-                    type="checkbox"
-                    checked={selectedIsDnd}
-                    disabled={busy || dndBusy || !selectedThreadIds.length || !props.onToggleDnd}
-                    onChange={e => void handleToggleDnd(e.target.checked)}
+                )}
+
+                {leftTab === "dnd" && (
+                  <section className="cwf-card-shell cnd-card" aria-label="Do Not Disturb settings">
+                    <header className="cwf-shell-head">
+                      <button
+                        type="button"
+                        className="cwf-shell-toggle"
+                        aria-expanded={!dndCollapsed}
+                        onClick={() => setDndCollapsed(v => !v)}
+                      >
+                        <h3>DND</h3>
+                        {dndCollapsed ? <ChevronDown size={15} /> : <ChevronUp size={15} />}
+                      </button>
+                      <span className={`cnd-status-badge ${selectedIsDnd ? "on" : "off"}`}>
+                        {selectedIsDnd ? "Enabled" : "Disabled"}
+                      </span>
+                    </header>
+                    {!dndCollapsed && (
+                      <div className="cnd-body">
+                        <label className={`cnd-row cnd-row--all ${!selectedThreadIds.length ? "disabled" : ""}`}>
+                          <span>DND All Channels</span>
+                          <input
+                            type="checkbox"
+                            checked={selectedIsDnd}
+                            disabled={busy || dndBusy || !selectedThreadIds.length || !props.onToggleDnd}
+                            onChange={e => void handleToggleDnd(e.target.checked)}
+                          />
+                        </label>
+                        <div className="cnd-divider" aria-hidden="true"><span>OR</span></div>
+                        <div className="cnd-channels">
+                          <label className={`cnd-row ${!selectedThreadIds.length ? "disabled" : ""}`}>
+                            <span className="cnd-channel-name"><Mail size={15} /> Email</span>
+                            <input
+                              type="checkbox"
+                              checked={selectedIsDnd}
+                              disabled={busy || dndBusy || !selectedThreadIds.length || !props.onToggleDnd}
+                              onChange={e => void handleToggleDnd(e.target.checked)}
+                            />
+                          </label>
+                          <label className={`cnd-row ${!selectedThreadIds.length ? "disabled" : ""}`}>
+                            <span className="cnd-channel-name"><MessageSquare size={15} /> Text Messages</span>
+                            <input
+                              type="checkbox"
+                              checked={selectedIsDnd}
+                              disabled={busy || dndBusy || !selectedThreadIds.length || !props.onToggleDnd}
+                              onChange={e => void handleToggleDnd(e.target.checked)}
+                            />
+                          </label>
+                          <label className={`cnd-row ${!selectedThreadIds.length ? "disabled" : ""}`}>
+                            <span className="cnd-channel-name"><Phone size={15} /> Calls &amp; voicemail</span>
+                            <input
+                              type="checkbox"
+                              checked={selectedIsDnd}
+                              disabled={busy || dndBusy || !selectedThreadIds.length || !props.onToggleDnd}
+                              onChange={e => void handleToggleDnd(e.target.checked)}
+                            />
+                          </label>
+                        </div>
+                        <p className="cnd-note">
+                          {!selectedThreadIds.length
+                            ? "No conversation thread is linked yet."
+                            : selectedIsDnd
+                              ? "DND is active (STOP). Outbound SMS, email, review requests, and bulk sends are blocked until unchecked."
+                              : "DND is off — SMS, email, and calls are allowed."}
+                        </p>
+                      </div>
+                    )}
+                  </section>
+                )}
+              </aside>
+
+              {/* CENTER COLUMN: Conversations (SMS + Email) & Activity */}
+              <main className="ghc-ghl-col ghc-ghl-col--center" aria-label="Contact conversations and activity">
+                <div className="ghc-ghl-tabs" role="tablist" aria-label="Contact workspace tabs">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={centerTab === "conversations"}
+                    className={`ghc-ghl-tab${centerTab === "conversations" ? " active" : ""}`}
+                    onClick={() => setCenterTab("conversations")}
+                  >
+                    <MessageSquare size={14} /> Conversations
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={centerTab === "activity"}
+                    className={`ghc-ghl-tab${centerTab === "activity" ? " active" : ""}`}
+                    onClick={() => setCenterTab("activity")}
+                  >
+                    <Activity size={14} /> Activity
+                  </button>
+                </div>
+
+                <div className="ghc-ghl-center-body">
+                  {centerTab === "conversations" ? (
+                    activeThreadId ? (
+                      <>
+                        {conversationOptions.length > 1 && (
+                          <div className="ghc-ghl-convo-bar">
+                            <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, width: "100%" }}>
+                              <span style={{ fontWeight: 650, whiteSpace: "nowrap" }}>Thread:</span>
+                              <select
+                                style={{ flex: 1, minHeight: 32 }}
+                                value={activeThreadId}
+                                onChange={e => setCallSelection({ contactId: selected.id, threadId: e.target.value })}
+                              >
+                                {conversationOptions.map(o => (
+                                  <option key={o.thread_id} value={o.thread_id}>
+                                    {o.athlete || "Contact only"} · {o.stage} · {o.program || o.source || "General"}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                          </div>
+                        )}
+                        <div className="ghc-ghl-convo-wrap">
+                          {!props.preview ? (
+                            <CRMNormalConversation
+                              key={`contact-convo:${props.locationId}:${activeThreadId}:${convoChannel}`}
+                              locationId={props.locationId}
+                              threadId={activeThreadId}
+                              actorId={props.actorId || "staff"}
+                              active={props.active !== false}
+                              channel={convoChannel}
+                              hold={selectedIsDnd ? "STOP" : null}
+                              milestones={[]}
+                              showActivity={false}
+                              contactName={selected.name}
+                              defaultTimezone={props.locationTimezone || "America/Chicago"}
+                              composerTabs={convoChannelTabs}
+                              onChanged={() => { void reload(); }}
+                              onSettings={() => {}}
+                            />
+                          ) : convoChannel === "email" ? (
+                            <div style={{ padding: 14, overflowY: "auto", flex: 1 }}>
+                              <div style={{ marginBottom: 10 }}>{convoChannelTabs}</div>
+                              <CRMEmailThread
+                                locationId={props.locationId}
+                                threadId={activeThreadId}
+                                actorId={props.actorId || "staff"}
+                                preview={props.preview}
+                                onSettings={() => {}}
+                              />
+                            </div>
+                          ) : (
+                            <div style={{ padding: 18 }}>
+                              <div style={{ marginBottom: 12 }}>{convoChannelTabs}</div>
+                              <p style={{ color: "var(--ui-text-2)", fontSize: 13 }}>
+                                Preview SMS history is available in the full Conversations inbox.
+                              </p>
+                              <button type="button" className="ghc-btn" onClick={() => props.onOpenThread(activeThreadId)}>
+                                Open in Conversations
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      </>
+                    ) : (
+                      <div style={{ padding: 28, textAlign: "center", color: "var(--ui-text-2)" }}>
+                        <MessageSquare size={22} style={{ marginBottom: 8, opacity: 0.7 }} />
+                        <p style={{ margin: "0 0 6px", fontWeight: 650, color: "var(--ui-text)" }}>No conversation thread yet</p>
+                        <p style={{ margin: 0, fontSize: 12.5 }}>
+                          Save a phone number or email in Contact Details to start messaging this contact.
+                        </p>
+                      </div>
+                    )
+                  ) : (
+                    <div className="ghc-ghl-activity-scroll">
+                      {selected.id.startsWith("sales:") ? (
+                        <p style={{ color: "var(--ui-text-2)", fontSize: 13 }}>Activity history is available once this contact has a linked CRM profile.</p>
+                      ) : (
+                        <CRMContactWorkspace
+                          key={`contact-activity:${props.locationId}:${workspaceContactId}`}
+                          locationId={props.locationId}
+                          actorId={props.actorId}
+                          preview={props.preview}
+                          refreshToken={snapshot?.generated_at}
+                          sections="activity"
+                          hideHeader
+                          showWorkflows={false}
+                          contactId={workspaceContactId}
+                          locationTimezone={props.locationTimezone}
+                          onOpenThread={props.onOpenThread}
+                        />
+                      )}
+                    </div>
+                  )}
+                </div>
+              </main>
+
+              {/* RIGHT COLUMN: Opportunities, Workflows, Notes & Tasks */}
+              <aside className="ghc-ghl-col ghc-ghl-col--right" aria-label="Opportunities, workflows, and notes">
+                <div className="ghc-ghl-subtabs" role="tablist" aria-label="Related contact records">
+                  <button
+                    type="button"
+                    className="ghc-btn"
+                    aria-pressed={rightPanelTab === "opportunities"}
+                    onClick={() => setRightPanelTab("opportunities")}
+                  >
+                    <Briefcase size={12} /> Opportunities ({oppCards.length})
+                  </button>
+                  <button
+                    type="button"
+                    className="ghc-btn"
+                    aria-pressed={rightPanelTab === "workflows"}
+                    onClick={() => setRightPanelTab("workflows")}
+                  >
+                    <Workflow size={12} /> Workflows
+                  </button>
+                  <button
+                    type="button"
+                    className="ghc-btn"
+                    aria-pressed={rightPanelTab === "notes"}
+                    onClick={() => setRightPanelTab("notes")}
+                  >
+                    <FileText size={12} /> Notes
+                  </button>
+                </div>
+
+                {rightPanelTab === "opportunities" && (
+                  <section className="ghc-section" style={{ marginTop: 0, paddingTop: 0, borderTop: 0 }}>
+                    <div className="ghc-opp-header">
+                      <h3>Opportunities ({oppCards.length})</h3>
+                      {props.opportunityEditor && (
+                        <button
+                          type="button"
+                          className="ghc-btn ghc-opp-add-btn"
+                          disabled={props.busy}
+                          onClick={() => setOpportunityModal({ mode: "create", contact: prefillContact })}
+                        >
+                          <Plus size={13} /> Add
+                        </button>
+                      )}
+                    </div>
+                    {oppCards.length ? oppCards.map((card, index) => (
+                      <div className="ghc-opp-card" key={`card:${card.id}:${index}`}>
+                        <div className="ghc-opp-breadcrumb">
+                          <strong>{card.pipelineName}</strong>
+                          <span aria-hidden="true"> &gt; </span>
+                          <span className="ghc-opp-stage">{card.stageName}</span>
+                        </div>
+                        <div className="ghc-opp-name">{card.name}</div>
+                        <div className="ghc-opp-meta">
+                          <span>{card.value}</span>
+                          <span>Status: <strong>{card.status}</strong></span>
+                        </div>
+                        <div className="ghc-opp-footer">
+                          {index === 0 ? <span className="ghc-opp-primary-pill">Primary Opportunity</span> : <span />}
+                          <div className="ghc-view-actions">
+                            {props.opportunityEditor && (
+                              <button
+                                type="button"
+                                className="ghc-btn"
+                                disabled={props.busy}
+                                onClick={() => setOpportunityModal({ mode: "edit", id: card.id, contact: prefillContact })}
+                              >
+                                Edit
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    )) : (
+                      <p className="ghc-opp-empty">No opportunities in any pipeline yet. Click <strong>+ Add</strong> to add this contact to a pipeline and stage.</p>
+                    )}
+                  </section>
+                )}
+
+                {rightPanelTab === "workflows" && (
+                  <ContactWorkflowsPanel
+                    locationId={props.locationId}
+                    preview={props.preview}
+                    threadIds={conversationOptions.map(o => o.thread_id)}
+                    timezone={props.locationTimezone}
+                    refreshToken={snapshot?.generated_at}
                   />
-                </label>
-                <label className={`cnd-row ${!selectedThreadIds.length ? "disabled" : ""}`}>
-                  <span className="cnd-channel-name"><Phone size={15} /> Calls &amp; voicemail</span>
-                  <input
-                    type="checkbox"
-                    checked={selectedIsDnd}
-                    disabled={busy || dndBusy || !selectedThreadIds.length || !props.onToggleDnd}
-                    onChange={e => void handleToggleDnd(e.target.checked)}
-                  />
-                </label>
-              </div>
-              <p className="cnd-note">
-                {!selectedThreadIds.length
-                  ? "No conversation thread is linked yet. Start a conversation with this contact to enable or disable DND."
-                  : selectedIsDnd
-                    ? "DND is active (STOP). Outbound SMS, email, review requests, and bulk sends are blocked until unchecked. Changes sync directly with Conversations."
-                    : "DND is off — SMS, email, and calls are allowed. Checking DND syncs directly with Conversations."}
-              </p>
+                )}
+
+                {rightPanelTab === "notes" && (
+                  <CallNotesPanel contactId={selected.id} locationId={props.locationId} />
+                )}
+              </aside>
             </div>
-          )}
-        </section>
-      )}
-    </CRMExperienceDialog>}
+          </div>
+        </div>
+      );
+    })()}
     {directContactId && <CRMExperienceDialog label="Exact contact workspace" drawer busy={busy} onClose={() => { setDirectContactId(""); props.onContactHandled?.(); }}>
       <CRMContactWorkspace locationId={props.locationId} actorId={props.actorId} preview={props.preview} contactId={directContactId}
         refreshToken={snapshot?.generated_at}

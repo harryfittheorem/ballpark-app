@@ -33,12 +33,15 @@ import { registerForPushNotifications } from "@/services/notifications";
 import { parseAuthCallbackCode } from "@/utils/authRedirect";
 
 export type AppRole = "coach" | "admin" | "parent";
+export type RawAppRole = "coach" | "admin" | "owner" | "super_admin" | "parent";
 
 type AuthContextValue = {
   session: Session | null;
   user: User | null;
   loading: boolean;
   appRole: AppRole | null;
+  rawAppRole: RawAppRole | null;
+  tenantId: string | null;
 };
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
@@ -63,15 +66,36 @@ function decodeJwtPayload(token: string): Record<string, unknown> | null {
   }
 }
 
-function readAppRole(session: Session | null): AppRole | null {
+export function readRawAppRole(session: Session | null): RawAppRole | null {
   if (!session?.access_token) return null;
   const payload = decodeJwtPayload(session.access_token);
   const claim = payload?.app_role;
-  if (claim === "coach") return "coach";
-  if (claim === "admin" || claim === "owner" || claim === "super_admin") return "admin";
+  if (
+    claim === "coach" ||
+    claim === "admin" ||
+    claim === "owner" ||
+    claim === "super_admin"
+  ) {
+    return claim;
+  }
   // Treat anything else (missing, 'parent', unknown) as parent so existing
   // users without the claim continue to land in the parent flow.
   return "parent";
+}
+
+function readAppRole(session: Session | null): AppRole | null {
+  const raw = readRawAppRole(session);
+  if (!raw) return null;
+  if (raw === "coach") return "coach";
+  if (raw === "admin" || raw === "owner" || raw === "super_admin") return "admin";
+  return "parent";
+}
+
+export function readTenantId(session: Session | null): string | null {
+  if (!session?.access_token) return null;
+  const payload = decodeJwtPayload(session.access_token);
+  const claim = payload?.tenant_id;
+  return typeof claim === "string" && claim.length > 0 ? claim : null;
 }
 
 /**
@@ -283,6 +307,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       user: session?.user ?? null,
       loading,
       appRole: readAppRole(session),
+      rawAppRole: readRawAppRole(session),
+      tenantId: readTenantId(session),
     }),
     [session, loading],
   );

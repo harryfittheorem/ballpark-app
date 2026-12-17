@@ -43,8 +43,8 @@
 - [Training uploads](training-uploads.md) — storage caps objects at 50 MB; training videos go to Mux, documents to the private bucket.
 - [Web redesign direction](web-redesign-direction.md) — client chose Gold Glass + Ask or jump; web UI/navigation only, no functional changes.
 - [Portal speed rules](portal-speed-rules.md) — one verified auth per request, speculative reads must match, loading screens everywhere, measure on prod build.
-- [Assistant MCP policy](assistant-mcp-policy.md) — in-portal assistant proposes + confirms; delegated external agents execute with owner authority, no extra approvals.
-- [Agent delegation (MCP)](agent-delegation.md) — agents reuse handlers with owner authority; map domain outcomes, durable dedupe keys, limits at billing boundary.
+- [Assistant MCP policy](assistant-mcp-policy.md) — since Dec 16 Ask or jump and external agents share one MCP engine; no portal confirm cards or payment exclusion.
+- [Agent delegation (MCP)](agent-delegation.md) — owner authority via existing handlers; domain outcomes, durable dedupe keys, single-flight delegated sessions.
 - [Meta reporting priorities](meta-reporting-priorities.md) — minimize Facebook calls; page visits reuse saved reports and disclose the last successful sync.
 - [Supervised CRM calling](crm-supervised-calling.md) — review designs first; optional voice agent reuses MCP, with real audio and provider activation separately approved.
 - [CRM recipient corrections](crm-recipient-corrections.md) — corrected endpoints need fresh authority; never transfer protected identity or silently redirect pending sends.
@@ -52,3 +52,5 @@
 - [Sales status mapping](sales-status-mapping.md) — historical evaluation stages are not sales-status judgments; preserve lifecycle evidence without inferring deal outcomes or values.
 - [CRM projection composition](crm-projection-composition.md) — optional Contacts annotations must compose stable bases; capturing mutable wrappers can recurse after registry/sales upgrades.
 - [CRM If/Else condition architecture](crm-if-else-conditions.md) — Condition steps use GHL Branches + Segments + None model; Tags (`Includes`/`Does not include`) first, future CRM metrics slot into the same system.
+- [CRM trigger column drift](crm-trigger-column-drift.md) — plpgsql resolves columns only at runtime; the crm-plpgsql check (rolled-back plpgsql_check) guards it.
+- [Scheduled membership pauses](membership-pause-scheduling.md) — future pause = active + pause_start; daily job starts it; resume cancels it; Chicago day; Edge fn needs manual deploy.

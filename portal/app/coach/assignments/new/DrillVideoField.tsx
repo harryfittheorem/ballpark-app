@@ -191,7 +191,7 @@ export function DrillVideoField({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="ui-label m-0 flex items-center gap-2">
           <span>Drill video</span>
-          <span className="text-[10px] font-normal normal-case tracking-normal text-fg-3">
+          <span className="text-xs font-normal normal-case tracking-normal text-fg-3">
             optional
           </span>
         </span>
@@ -297,7 +297,7 @@ export function DrillVideoField({
                 >
                   {status.fileName} • Mux is processing
                 </p>
-                <p className="mt-1 font-mono text-[10px] text-success/70">
+                <p className="mt-1 font-mono text-xs text-success/70">
                   {status.videoId}
                 </p>
               </div>

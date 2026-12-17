@@ -52,7 +52,7 @@ function DeltaMark({ value, invert = false }: { value: number | null; invert?: b
   const arrow = up ? '▲' : flat ? '–' : '▼';
   const text = flat ? '0%' : `${up ? '+' : ''}${rounded}%`;
   return (
-    <span style={{ color: flat ? brand.textMuted : good ? brand.success : brand.danger, fontWeight: 700, fontSize: 11 }}>
+    <span style={{ color: flat ? brand.textMuted : good ? brand.success : brand.danger, fontWeight: 700, fontSize: 12 }}>
       {` ${arrow} ${text}`}
     </span>
   );
@@ -114,7 +114,7 @@ export function PortfolioSection({
         title="Locations"
         subtitle={`${portfolioCpl}. CPL above ${CPL_ATTENTION_MULTIPLE}× that figure, spend with no leads, a quiet 7 days, or a sync problem needs attention.`}
         action={(
-          <label style={{ color: brand.textMuted, fontSize: 11, fontWeight: 700, letterSpacing: 0.4 }}>
+          <label style={{ color: brand.textMuted, fontSize: 12, fontWeight: 700, letterSpacing: 0.4 }}>
             Sort
             <select
               aria-label="Sort locations"
@@ -173,8 +173,8 @@ export function PortfolioSection({
                 >
                   <td data-label="Location" style={{ textAlign: 'left' }}>
                     <div style={{ fontWeight: 700 }}>{row.locationName}</div>
-                    {row.tenantName && <div style={{ fontSize: 11, color: brand.textMuted }}>{row.tenantName}</div>}
-                    {row.error && <div style={{ fontSize: 11, color: brand.danger, whiteSpace: 'normal' }}>{row.error}</div>}
+                    {row.tenantName && <div style={{ fontSize: 12, color: brand.textMuted }}>{row.tenantName}</div>}
+                    {row.error && <div style={{ fontSize: 12, color: brand.danger, whiteSpace: 'normal' }}>{row.error}</div>}
                   </td>
                   <td data-label="Spend">{metricText(row, waiting, 'spend')}<DeltaMark value={row.deltas.spend} /></td>
                   <td data-label="Leads">{metricText(row, waiting, 'leads')}<DeltaMark value={row.deltas.leads} /></td>

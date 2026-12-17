@@ -33,6 +33,7 @@ import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { useToast } from '@/components/ui';
 import { useCoach } from '@/hooks/useCoach';
+import { useStaffLocation } from '@/hooks/useStaffLocation';
 import { useTenantKids } from '@/hooks/useTenantKids';
 import type { CoachInboxStackScreenProps } from '@/navigation/types';
 import { useDraftAssignmentStore } from '@/store/draftAssignment';
@@ -50,7 +51,8 @@ export default function CreateAssignmentScreen() {
   const qc = useQueryClient();
   const { showToast } = useToast();
   const { coach } = useCoach();
-  const { kids, loading: kidsLoading } = useTenantKids();
+  const { selectedLocationId } = useStaffLocation();
+  const { kids, loading: kidsLoading } = useTenantKids(selectedLocationId);
 
   // The drill draft is persisted to AsyncStorage via this store. iOS will
   // routinely terminate Expo Go's JS process while the system camera is

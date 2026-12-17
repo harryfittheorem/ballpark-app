@@ -3,8 +3,20 @@ import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { readAppRole } from '@/lib/auth';
 import { buildEmailSender, sendResendEmail } from '@/lib/email';
+import {
+  claimIdempotencyKey,
+  completeIdempotencyKey,
+  consumeActionLimit,
+  rateLimitResponse,
+  readIdempotencyKey,
+  releaseIdempotencyKey,
+  withIdempotencyHold,
+  type IdempotencyHold,
+} from '@/lib/actionGuard';
 
-export async function POST(req: Request) {
+const TEN_MINUTES_MS = 10 * 60_000;
+
+async function handlePost(req: Request, hold: IdempotencyHold) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: 'Unauthenticated' }, { status: 401 });
@@ -20,12 +32,32 @@ export async function POST(req: Request) {
     role: 'coach' | 'admin' | 'owner';
     tenantSlug: string;
     locationId?: string;
+    idempotencyKey?: string;
   };
 
   const { email, firstName, lastName, role, tenantSlug, locationId } = body;
 
   if (!email || !firstName || !lastName || !role || !tenantSlug) {
     return NextResponse.json({ error: 'Missing required fields' }, { status: 400 });
+  }
+
+  const rawIdemKey = readIdempotencyKey(req, body);
+  const scopedIdemKey = rawIdemKey ? `hq-invite:${user.id}:${rawIdemKey}` : null;
+  if (scopedIdemKey) {
+    const claim = claimIdempotencyKey(scopedIdemKey, TEN_MINUTES_MS);
+    if (claim.state === 'in_flight') {
+      return NextResponse.json({ error: 'This invitation is already being sent.' }, { status: 409 });
+    }
+    if (claim.state === 'replay') {
+      return NextResponse.json(claim.responseBody, { status: claim.responseStatus });
+    }
+    hold.key = scopedIdemKey;
+  }
+
+  const limit = consumeActionLimit(`hq-invite:${user.id}`, 10, TEN_MINUTES_MS);
+  if (!limit.allowed) {
+    if (scopedIdemKey) releaseIdempotencyKey(scopedIdemKey);
+    return rateLimitResponse(limit, 'Team invitations');
   }
 
   const serviceClient = createServiceClient();
@@ -219,5 +251,11 @@ export async function POST(req: Request) {
       .eq('user_id', createdUserId);
   }
 
-  return NextResponse.json({ success: true, email, tenantName: tenant.name });
+  const payload = { success: true, email, tenantName: tenant.name };
+  if (scopedIdemKey) completeIdempotencyKey(scopedIdemKey, 200, payload, TEN_MINUTES_MS);
+  return NextResponse.json(payload);
+}
+
+export async function POST(req: Request) {
+  return withIdempotencyHold((hold) => handlePost(req, hold));
 }

@@ -125,7 +125,7 @@ const inputStyle: React.CSSProperties = {
 };
 
 const labelStyle: React.CSSProperties = {
-  fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5,
+  fontSize: 12, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5,
   textTransform: 'uppercase', marginBottom: 5, display: 'block',
 };
 
@@ -509,7 +509,7 @@ export function ScheduleContent({
                 <div style={{ display: 'grid', gridTemplateColumns: `60px repeat(${boardColumns.length}, minmax(80px, 1fr))`, gap: 4, marginBottom: 8 }}>
                   <div />
                   {boardColumns.map(c => (
-                    <div key={c} style={{ fontSize: 10, fontWeight: 700, color: c === 'Unassigned' ? brand.warning : brand.textMuted, textAlign: 'center', letterSpacing: 0.5, padding: '6px 0', background: brand.surfaceAlt, borderRadius: 4, fontStyle: c === 'Unassigned' ? 'italic' : 'normal' }}>
+                    <div key={c} style={{ fontSize: 12, fontWeight: 700, color: c === 'Unassigned' ? brand.warning : brand.textMuted, textAlign: 'center', letterSpacing: 0.5, padding: '6px 0', background: brand.surfaceAlt, borderRadius: 4, fontStyle: c === 'Unassigned' ? 'italic' : 'normal' }}>
                       {c.toUpperCase()}
                     </div>
                   ))}
@@ -517,10 +517,10 @@ export function ScheduleContent({
                 {/* Hour rows */}
                 {HOURS.map((hr, hi) => (
                   <div key={hi} style={{ display: 'grid', gridTemplateColumns: `60px repeat(${boardColumns.length}, minmax(80px, 1fr))`, gap: 4, marginBottom: 4, minHeight: 48 }}>
-                    <div style={{ fontSize: 10, fontWeight: 700, color: brand.textMuted, padding: '14px 0', textAlign: 'right', paddingRight: 8 }}>
+                    <div style={{ fontSize: 12, fontWeight: 700, color: brand.textMuted, padding: '14px 0', textAlign: 'right', paddingRight: 8 }}>
                       {hr}
                       {waitlistByHour.get(hr) ? (
-                        <div style={{ marginTop: 2, fontSize: 8, fontWeight: 800, color: '#f59e0b', letterSpacing: 0, whiteSpace: 'nowrap' }}>
+                        <div style={{ marginTop: 2, fontSize: 12, fontWeight: 800, color: '#f59e0b', letterSpacing: 0, whiteSpace: 'nowrap' }}>
                           +{waitlistByHour.get(hr)} waitlist
                         </div>
                       ) : null}
@@ -539,11 +539,11 @@ export function ScheduleContent({
                               key={si}
                               onClick={e => openPopover(b, e)}
                               title={`${b.kidName} · ${b.sessionType}${b.coachName ? ` · ${b.coachName}` : ''}${b.occurrenceNumber ? ` · Recurring occurrence ${b.occurrenceNumber}` : ''}\nClick to assign cage to this booking only`}
-                              style={{ fontSize: 9, fontWeight: 700, color: saving === b.id ? brand.textMuted : (STATUS_COLOR[b.status] ?? brand.info), lineHeight: 1.4, borderRadius: 3, padding: '1px 2px', cursor: 'pointer', userSelect: 'none' }}
+                              style={{ fontSize: 12, fontWeight: 700, color: saving === b.id ? brand.textMuted : (STATUS_COLOR[b.status] ?? brand.info), lineHeight: 1.4, borderRadius: 3, padding: '1px 2px', cursor: 'pointer', userSelect: 'none' }}
                             >
                               {b.kidName}
-                              {b.attending && <div style={{ fontSize: 8, fontWeight: 500 }}>{b.attending}</div>}
-                              {cage === 'Unassigned' && columnMode !== 'staff' && <div style={{ fontSize: 8, color: brand.warning, fontWeight: 600, marginTop: 1 }}>tap to assign</div>}
+                              {b.attending && <div style={{ fontSize: 12, fontWeight: 500 }}>{b.attending}</div>}
+                              {cage === 'Unassigned' && columnMode !== 'staff' && <div style={{ fontSize: 12, color: brand.warning, fontWeight: 600, marginTop: 1 }}>tap to assign</div>}
                             </div>
                           ))}
                         </div>
@@ -575,9 +575,9 @@ export function ScheduleContent({
                         title="Click to open day view"
                         style={{ textAlign: 'center', padding: '8px 4px', background: isDayToday ? `${withAlpha(brand.goldDeep, '22')}` : brand.surfaceAlt, border: `1px solid ${isDayToday ? brand.goldDeep : 'transparent'}`, borderRadius: 6, cursor: 'pointer' }}
                       >
-                        <div style={{ fontSize: 10, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5 }}>{WEEK_DAY_LABELS[i]}</div>
+                        <div style={{ fontSize: 12, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5 }}>{WEEK_DAY_LABELS[i]}</div>
                         <div style={{ fontSize: 15, fontWeight: 700, color: isDayToday ? brand.goldDeep : brand.text, marginTop: 2 }}>{day.getDate()}</div>
-                        <div style={{ fontSize: 9, color: brand.textMuted }}>{MONTH_NAMES[day.getMonth()]}</div>
+                        <div style={{ fontSize: 12, color: brand.textMuted }}>{MONTH_NAMES[day.getMonth()]}</div>
                       </div>
                     );
                   })}
@@ -585,7 +585,7 @@ export function ScheduleContent({
                 {/* Hour rows */}
                 {HOURS.map((hr, hi) => (
                   <div key={hi} style={{ display: 'grid', gridTemplateColumns: '60px repeat(7, 1fr)', gap: 4, marginBottom: 4, minHeight: 44 }}>
-                    <div style={{ fontSize: 10, fontWeight: 700, color: brand.textMuted, padding: '12px 0', textAlign: 'right', paddingRight: 8 }}>{hr}</div>
+                    <div style={{ fontSize: 12, fontWeight: 700, color: brand.textMuted, padding: '12px 0', textAlign: 'right', paddingRight: 8 }}>{hr}</div>
                     {weekDays.map((day, di) => {
                       const slot = filteredViewBookings.filter(b =>
                         isSameDay(new Date(b.scheduledStart), day) && localHourLabel(b.scheduledStart) === hr,
@@ -598,9 +598,9 @@ export function ScheduleContent({
                           style={{ background: statusColor ? `${withAlpha(statusColor, '22')}` : brand.surface, borderRadius: 6, padding: '4px 6px', border: `1px solid ${statusColor ?? brand.border}`, minHeight: 40, cursor: slot.length > 0 ? 'pointer' : 'default' }}
                         >
                           {slot.map((b, si) => (
-                            <div key={si} style={{ fontSize: 9, fontWeight: 700, color: STATUS_COLOR[b.status] ?? brand.info, lineHeight: 1.4, padding: '1px 2px', userSelect: 'none' }}>
+                            <div key={si} style={{ fontSize: 12, fontWeight: 700, color: STATUS_COLOR[b.status] ?? brand.info, lineHeight: 1.4, padding: '1px 2px', userSelect: 'none' }}>
                               {b.kidName}
-                              {b.attending && <div style={{ fontSize: 8, fontWeight: 500 }}>{b.attending}</div>}
+                              {b.attending && <div style={{ fontSize: 12, fontWeight: 500 }}>{b.attending}</div>}
                             </div>
                           ))}
                         </div>
@@ -622,7 +622,7 @@ export function ScheduleContent({
               {/* Day-of-week headers */}
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 6, marginBottom: 8 }}>
                 {WEEK_DAY_LABELS.map(d => (
-                  <div key={d} style={{ textAlign: 'center', fontSize: 10, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, padding: '6px 0' }}>{d}</div>
+                  <div key={d} style={{ textAlign: 'center', fontSize: 12, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, padding: '6px 0' }}>{d}</div>
                 ))}
               </div>
               {/* 6 × 7 calendar cells */}
@@ -644,7 +644,7 @@ export function ScheduleContent({
                           {day.getDate()}
                         </div>
                         {dayCount > 0 && (
-                          <span style={{ fontSize: 10, fontWeight: 700, color: brand.success, background: `${withAlpha(brand.success, '22')}`, borderRadius: 4, padding: '2px 6px' }}>
+                          <span style={{ fontSize: 12, fontWeight: 700, color: brand.success, background: `${withAlpha(brand.success, '22')}`, borderRadius: 4, padding: '2px 6px' }}>
                             {dayCount}
                           </span>
                         )}
@@ -662,7 +662,7 @@ export function ScheduleContent({
           <OCard>
             <div style={{ marginBottom: 14 }}>
               <div style={{ fontSize: 14, fontWeight: 700, fontFamily: fonts.display, letterSpacing: 0.5, color: brand.text, textTransform: 'uppercase' }}>Peak Hour Analysis</div>
-              <div style={{ fontSize: 11, color: brand.textMuted, marginTop: 2 }}>Today&apos;s hourly booking distribution</div>
+              <div style={{ fontSize: 12, color: brand.textMuted, marginTop: 2 }}>Today&apos;s hourly booking distribution</div>
             </div>
             <BarChart data={hourBarData} height={180} />
           </OCard>
@@ -703,17 +703,17 @@ export function ScheduleContent({
             if (!booking) return null;
             return <div style={{ padding: '6px 8px 8px', borderBottom: `1px solid ${brand.border}`, marginBottom: 4, maxWidth: 240 }}>
               <div style={{ fontSize: 13, fontWeight: 700 }}>{booking.kidName}</div>
-              {booking.attending && <div style={{ fontSize: 11, color: brand.textMuted }}>{booking.attending}</div>}
-              {booking.contactPhone && <div style={{ fontSize: 11 }}>{booking.contactPhone}</div>}
-              {booking.contactEmail && <div style={{ fontSize: 11 }}>{booking.contactEmail}</div>}
-              <div style={{ fontSize: 11, color: brand.textMuted }}>{booking.sessionType} · {booking.coachName}{booking.cage ? ` · ${booking.cage}` : ''}</div>
+              {booking.attending && <div style={{ fontSize: 12, color: brand.textMuted }}>{booking.attending}</div>}
+              {booking.contactPhone && <div style={{ fontSize: 12 }}>{booking.contactPhone}</div>}
+              {booking.contactEmail && <div style={{ fontSize: 12 }}>{booking.contactEmail}</div>}
+              <div style={{ fontSize: 12, color: brand.textMuted }}>{booking.sessionType} · {booking.coachName}{booking.cage ? ` · ${booking.cage}` : ''}</div>
               <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
-                {booking.conversationHref && <a href={booking.conversationHref} style={{ fontSize: 11, color: brand.goldDeep }}>Open conversation</a>}
-                {booking.contactHref && <a href={booking.contactHref} style={{ fontSize: 11, color: brand.goldDeep }}>Open contact</a>}
+                {booking.conversationHref && <a href={booking.conversationHref} style={{ fontSize: 12, color: brand.goldDeep }}>Open conversation</a>}
+                {booking.contactHref && <a href={booking.contactHref} style={{ fontSize: 12, color: brand.goldDeep }}>Open contact</a>}
               </div>
             </div>;
           })()}
-          <div style={{ fontSize: 10, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, textTransform: 'uppercase', padding: '4px 8px 6px', borderBottom: `1px solid ${brand.border}`, marginBottom: 4 }}>
+          <div style={{ fontSize: 12, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, textTransform: 'uppercase', padding: '4px 8px 6px', borderBottom: `1px solid ${brand.border}`, marginBottom: 4 }}>
             {`Assign ${labels?.room ?? 'Cage'}`}
           </div>
           {!canSchedule && <p style={{ padding: 8, fontSize: 12 }}>Only owners and location admins can reassign cages.</p>}
@@ -735,7 +735,7 @@ export function ScheduleContent({
 
           {/* Staff actions */}
           <div style={{ borderTop: `1px solid ${brand.border}`, marginTop: 6, paddingTop: 6 }}>
-            <div style={{ fontSize: 10, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, textTransform: 'uppercase', padding: '0 8px 5px' }}>
+            <div style={{ fontSize: 12, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, textTransform: 'uppercase', padding: '0 8px 5px' }}>
               Actions
             </div>
             <button

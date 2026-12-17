@@ -44,7 +44,7 @@ function CalendarTab() {
           <OCard key={i} style={{ padding: '14px 18px' }}>
             <div style={{ display: 'flex', alignItems: 'flex-start', gap: 16 }}>
               <div style={{ textAlign: 'center', flexShrink: 0, minWidth: 48 }}>
-                <div style={{ fontSize: 10, color: brand.textMuted, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.5 }}>
+                <div style={{ fontSize: 12, color: brand.textMuted, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.5 }}>
                   {evt.date.split(' ')[0]}
                 </div>
                 <div style={{ fontSize: 20, fontWeight: 700, fontFamily: fonts.display, color: brand.gold, lineHeight: 1.2 }}>

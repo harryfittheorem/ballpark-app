@@ -1,12 +1,14 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { brand, withAlpha } from '@/lib/ownerBrandTokens';
 import { KPICard, OButton, PageHeader, SectionHeader, OCard, Chip, Notice } from '@/components/owner/ui';
 import { EmptyState } from '@/components/ui/EmptyState';
-import { Calendar, DollarSign, Users, Clock, ChevronRight, CheckSquare, Square, ClipboardList } from 'lucide-react';
+import { Calendar, DollarSign, Users, Clock, ChevronRight, CheckSquare, Square, ClipboardList, CheckCircle2, RotateCcw } from 'lucide-react';
 import { PlayerLink } from '@/components/owner/PlayerLink';
+import { checkInBookingAction, undoCheckInAction } from '@/app/admin/check-in/actions';
+import { isWithinCheckInUndoWindow } from '@/lib/calendar/grid';
 import type { TodayAtAGlanceData, TodayBooking, UpcomingBooking, OwnerNotification } from '@/lib/supabase/ownerQueries';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -41,7 +43,7 @@ type StatusInfo = { label: string; chipColor: 'success' | 'gold' | 'warning' | '
 
 function statusInfo(status: string): StatusInfo {
   switch (status) {
-    case 'completed':  return { label: 'Completed',  chipColor: 'success' };
+    case 'completed':  return { label: 'Checked In', chipColor: 'success' };
     case 'confirmed':  return { label: 'Upcoming',   chipColor: 'gold'    };
     case 'pending':    return { label: 'Pending',    chipColor: 'warning' };
     case 'cancelled':  return { label: 'Cancelled',  chipColor: 'danger'  };
@@ -62,10 +64,27 @@ function typeCode(sessionType: string) {
   return sessionType === 'Private' ? 'PRV' : sessionType === 'Group' ? 'GRP' : 'CGE';
 }
 
-function BookingRow({ b, index }: { b: TodayBooking; index: number }) {
+function BookingRow({
+  b,
+  index,
+  pendingAction,
+  nowMs,
+  onCheckIn,
+  onUndo,
+}: {
+  b: TodayBooking;
+  index: number;
+  pendingAction?: 'checkin' | 'undo';
+  nowMs: number;
+  onCheckIn: (booking: TodayBooking) => void;
+  onUndo: (booking: TodayBooking) => void;
+}) {
   const si = statusInfo(b.status);
   const typeColor = SESSION_TYPE_COLORS[b.sessionType] ?? brand.textMuted;
   const isCancelled = b.status === 'cancelled' || b.status === 'no_show';
+  const isActionable = b.status === 'confirmed' || b.status === 'pending';
+  const isCheckedIn = b.status === 'completed';
+  const canUndo = isCheckedIn && isWithinCheckInUndoWindow(b.attendedAt, nowMs);
 
   return (
     <div className={`gx-today-row ${isCancelled ? 'is-cancelled' : ''}`} style={{ animationDelay: `${Math.min(index, 12) * 30}ms` }}>
@@ -76,7 +95,67 @@ function BookingRow({ b, index }: { b: TodayBooking; index: number }) {
         <strong><PlayerLink name={b.kidName} reference={b} /></strong>
         <small>{b.coachName}{b.cage ? ` · ${b.cage}` : ''}</small>
       </div>
-      <Chip color={si.chipColor} size="sm">{si.label}</Chip>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+        {isActionable ? (
+          <button
+            type="button"
+            disabled={!!pendingAction}
+            onClick={() => onCheckIn(b)}
+            aria-label={`Check in ${b.kidName}`}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 5,
+              padding: '5px 10px',
+              borderRadius: 999,
+              fontSize: 12,
+              fontWeight: 600,
+              cursor: pendingAction ? 'wait' : 'pointer',
+              color: '#34d399',
+              background: 'rgba(16, 185, 129, 0.16)',
+              border: '1px solid rgba(16, 185, 129, 0.45)',
+            }}
+          >
+            <CheckCircle2 size={13} aria-hidden="true" />
+            {pendingAction === 'checkin' ? 'Checking in…' : 'Check In'}
+          </button>
+        ) : isCheckedIn ? (
+          <>
+            <Chip color="success" size="sm">
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                <CheckCircle2 size={12} aria-hidden="true" />
+                Checked In
+              </span>
+            </Chip>
+            {canUndo && (
+              <button
+                type="button"
+                disabled={!!pendingAction}
+                onClick={() => onUndo(b)}
+                aria-label={`Undo check-in for ${b.kidName}`}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 4,
+                  padding: '4px 8px',
+                  borderRadius: 999,
+                  fontSize: 11,
+                  fontWeight: 600,
+                  cursor: pendingAction ? 'wait' : 'pointer',
+                  color: brand.textMuted,
+                  background: 'transparent',
+                  border: `1px solid ${withAlpha(brand.textMuted, '44')}`,
+                }}
+              >
+                <RotateCcw size={11} aria-hidden="true" />
+                {pendingAction === 'undo' ? 'Undoing…' : 'Undo'}
+              </button>
+            )}
+          </>
+        ) : (
+          <Chip color={si.chipColor} size="sm">{si.label}</Chip>
+        )}
+      </div>
     </div>
   );
 }
@@ -212,7 +291,115 @@ type Props = { data: TodayAtAGlanceData; tenantName: string; notifications?: Own
 
 export function TodayDashboardContent({ data, tenantName, notifications = [] }: Props) {
   const router = useRouter();
-  const { stats, todayBookings, upcomingBookings, preChargeReevalCount, anniversaryCount } = data;
+  const { stats, upcomingBookings, preChargeReevalCount, anniversaryCount } = data;
+  const [todayBookings, setTodayBookings] = useState<TodayBooking[]>(data.todayBookings);
+  const [pendingById, setPendingById] = useState<Record<string, 'checkin' | 'undo'>>({});
+  const [checkInError, setCheckInError] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    setTodayBookings(data.todayBookings);
+  }, [data.todayBookings]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 15_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const handleCheckIn = useCallback(async (booking: TodayBooking) => {
+    const previousStatus = booking.status;
+    const previousAttendedAt = booking.attendedAt ?? null;
+    const optimisticAttendedAt = new Date().toISOString();
+
+    setCheckInError(null);
+    setPendingById(prev => ({ ...prev, [booking.id]: 'checkin' }));
+    setTodayBookings(prev =>
+      prev.map(item =>
+        item.id === booking.id
+          ? { ...item, status: 'completed', attendedAt: optimisticAttendedAt }
+          : item,
+      ),
+    );
+
+    const result = await checkInBookingAction(booking.id, booking.coachId ?? undefined).catch(err => ({
+      ok: false as const,
+      message: err instanceof Error ? err.message : 'Check-in failed.',
+    }));
+
+    setPendingById(prev => {
+      const next = { ...prev };
+      delete next[booking.id];
+      return next;
+    });
+
+    if (!result.ok) {
+      setTodayBookings(prev =>
+        prev.map(item =>
+          item.id === booking.id
+            ? { ...item, status: previousStatus, attendedAt: previousAttendedAt }
+            : item,
+        ),
+      );
+      setCheckInError(result.message);
+      return;
+    }
+
+    setTodayBookings(prev =>
+      prev.map(item =>
+        item.id === booking.id
+          ? { ...item, status: result.data.status, attendedAt: result.data.attended_at }
+          : item,
+      ),
+    );
+    router.refresh();
+  }, [router]);
+
+  const handleUndo = useCallback(async (booking: TodayBooking) => {
+    const previousStatus = booking.status;
+    const previousAttendedAt = booking.attendedAt ?? null;
+
+    setCheckInError(null);
+    setPendingById(prev => ({ ...prev, [booking.id]: 'undo' }));
+    setTodayBookings(prev =>
+      prev.map(item =>
+        item.id === booking.id
+          ? { ...item, status: 'confirmed', attendedAt: null }
+          : item,
+      ),
+    );
+
+    const result = await undoCheckInAction(booking.id).catch(err => ({
+      ok: false as const,
+      message: err instanceof Error ? err.message : 'Undo failed.',
+    }));
+
+    setPendingById(prev => {
+      const next = { ...prev };
+      delete next[booking.id];
+      return next;
+    });
+
+    if (!result.ok) {
+      setTodayBookings(prev =>
+        prev.map(item =>
+          item.id === booking.id
+            ? { ...item, status: previousStatus, attendedAt: previousAttendedAt }
+            : item,
+        ),
+      );
+      setCheckInError(result.message);
+      return;
+    }
+
+    setTodayBookings(prev =>
+      prev.map(item =>
+        item.id === booking.id
+          ? { ...item, status: result.data.status, attendedAt: result.data.attended_at }
+          : item,
+      ),
+    );
+    router.refresh();
+  }, [router]);
 
   const now = new Date();
   const MONTHS  = ['January','February','March','April','May','June','July','August','September','October','November','December'];
@@ -282,6 +469,13 @@ export function TodayDashboardContent({ data, tenantName, notifications = [] }: 
               subtitle={`${todayBookings.length} booking${todayBookings.length !== 1 ? 's' : ''} · sorted by time`}
               action={<OButton variant="ghost" size="sm" onClick={() => router.push('/owner/schedule')}>Full View →</OButton>}
             />
+            {checkInError && (
+              <div style={{ marginBottom: 10 }}>
+                <Notice tone="danger" title="Check-in could not be saved" onDismiss={() => setCheckInError(null)}>
+                  <span className="gx-muted" style={{ fontSize: 12 }}>{checkInError}</span>
+                </Notice>
+              </div>
+            )}
             <OCard padding={0}>
               {hourGroups.length === 0 ? (
                 <EmptyState plain icon={<Calendar size={22} />} title="No sessions scheduled today">
@@ -296,7 +490,17 @@ export function TodayDashboardContent({ data, tenantName, notifications = [] }: 
                       <i />
                       <small>{group.items.length} session{group.items.length !== 1 ? 's' : ''}</small>
                     </div>
-                    {group.items.map((b, bi) => <BookingRow key={b.id} b={b} index={gi * 4 + bi} />)}
+                    {group.items.map((b, bi) => (
+                      <BookingRow
+                        key={b.id}
+                        b={b}
+                        index={gi * 4 + bi}
+                        pendingAction={pendingById[b.id]}
+                        nowMs={nowMs}
+                        onCheckIn={booking => void handleCheckIn(booking)}
+                        onUndo={booking => void handleUndo(booking)}
+                      />
+                    ))}
                   </div>
                 ))
               )}

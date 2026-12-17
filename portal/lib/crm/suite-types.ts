@@ -23,12 +23,15 @@ export type WorkflowEmailInteractionTags = {
   on_click?: string[];
 };
 
-export type ConditionRuleOperator = 'includes' | 'does_not_include';
+export type ConditionRuleField = 'tags' | 'time_of_day' | 'current_hour';
+export type ConditionRuleOperator = 'includes' | 'does_not_include' | 'on_or_after' | 'on_or_before' | 'between';
 export type ConditionRule = {
   id: string;
-  field: 'tags';
+  field: ConditionRuleField;
   operator: ConditionRuleOperator;
-  tags: string[];
+  tags?: string[];
+  time?: string;
+  end_time?: string;
 };
 export type ConditionSegment = {
   id: string;
@@ -42,9 +45,20 @@ export type ConditionBranch = {
   target?: string;
 };
 
+export type InternalNotificationChannel = 'sms' | 'email' | 'in_app';
+export type InternalNotificationUserType =
+  | 'all_users'
+  | 'assigned_user'
+  | 'particular_user'
+  | 'custom_number'
+  | 'custom_email';
+export type InternalNotificationRedirect = 'contact' | 'conversation' | 'opportunity';
+
+export type RemoveWorkflowScope = 'current' | 'another' | 'all_except_current' | 'all';
+
 export type WorkflowStep = {
   id: string;
-  type: 'wait' | 'branch' | 'reply_or_timeout' | 'task' | 'tag' | 'remove_tag' | 'draft' | 'sms' | 'email' | 'find_opportunity' | 'upsert_opportunity' | 'exit';
+  type: 'wait' | 'branch' | 'reply_or_timeout' | 'task' | 'tag' | 'remove_tag' | 'draft' | 'sms' | 'email' | 'internal_notification' | 'add_to_workflow' | 'remove_from_workflow' | 'find_opportunity' | 'upsert_opportunity' | 'exit';
   label?: string;
   text?: string;
   subject?: string;
@@ -72,6 +86,7 @@ export type WorkflowStep = {
   branches?: ConditionBranch[];
   none_label?: string;
   none_target?: string;
+  next?: string;
   tag_id?: string;
   status?: string;
   pipeline_id?: string;
@@ -81,6 +96,18 @@ export type WorkflowStep = {
   opportunity_value?: number | string | null;
   allow_move_previous_stage?: boolean;
   allow_duplicate_opportunities?: boolean;
+  notification_channel?: InternalNotificationChannel;
+  notify_user_type?: InternalNotificationUserType;
+  notify_user_id?: string;
+  notify_custom_number?: string;
+  notify_custom_email?: string;
+  notify_contact_followers?: boolean;
+  notify_opportunity_followers?: boolean;
+  notification_title?: string;
+  notification_redirect?: InternalNotificationRedirect;
+  target_workflow_id?: string;
+  pass_trigger_params?: boolean;
+  remove_workflow_scope?: RemoveWorkflowScope;
 };
 export type StageChangedFilterRow =
   | { id: string; kind: 'pipeline'; pipeline_id: string }
@@ -106,10 +133,15 @@ export type FacebookLeadFormFilterRow =
   | { id: string; kind: 'page'; page_id: string }
   | { id: string; kind: 'form'; form_ids: string[] };
 
+export type FormSubmittedFilterRow =
+  | { id: string; kind: 'form'; form_ids: string[] }
+  | { id: string; kind: 'tag'; operator: 'equals' | 'not_equals' | 'contains_any'; tags: string[] }
+  | { id: string; kind: 'source'; value: string };
+
 export type WorkflowTrigger = {
   id: string;
   name?: string;
-  type: 'lead_created' | 'stage_changed' | 'tag_changed' | 'booking' | 'appointment_status' | 'facebook_lead_form_submitted' | 'attendance' | 'enrollment' | 'customer_replied';
+  type: 'lead_created' | 'stage_changed' | 'tag_changed' | 'booking' | 'appointment_status' | 'facebook_lead_form_submitted' | 'form_submitted' | 'attendance' | 'enrollment' | 'customer_replied';
   filters?: {
     source?: string;
     program?: string;
@@ -127,6 +159,7 @@ export type WorkflowTrigger = {
     who_to_enroll?: AppointmentEnrollTarget;
     appointment_filters?: AppointmentStatusFilterRow[];
     facebook_filters?: FacebookLeadFormFilterRow[];
+    form_filters?: FormSubmittedFilterRow[];
     replied_to_workflow_id?: string;
     contains_phrases?: string[];
     contact_has_tags?: string[];

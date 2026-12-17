@@ -49,7 +49,7 @@ export function CapacitySettings({ onClose, onSaved }: { onClose: () => void; on
       These are booking limits, not cage counts or daily totals. No numbers are assumed.
       Existing cage conflict checks still apply.
     </p>
-    {error && <p role="alert" style={{ color: '#b91c1c', marginBottom: 12 }}>{error}</p>}
+    {error && <p role="alert" style={{ color: brand.dangerText, marginBottom: 12 }}>{error}</p>}
     {!options ? (error ? <p>Settings unavailable.</p> : <GlassInlineLoading label="Loading settings…" />) : !options.canConfigureCapacity
       ? <p>Capacity is visible to staff but can only be configured by a tenant owner.</p>
       : <>

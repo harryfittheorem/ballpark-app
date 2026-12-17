@@ -150,3 +150,55 @@ test("SQL migration defines crm_workflow_eval_condition_branches and structured 
   assert.match(sql, /v_contact_tags @> v_rule_tags/);
   assert.match(sql, /jsonb_typeof\(s->'branches'\) = 'array'/);
 });
+
+test("Branch graph helpers wire left/right branch steps with isolated __end__ termination and relink on delete", () => {
+  const condStep = {
+    id: "cond-1",
+    type: "branch",
+    label: "Condition",
+    branches: [
+      {
+        id: "br-left",
+        name: "Branch",
+        segments: [{ id: "s1", combinator: "and", rules: [{ id: "r1", field: "tags", operator: "includes", tags: ["vip"] }] }],
+        target: "",
+      },
+    ],
+    none_label: "None",
+    none_target: "",
+  };
+  const left1 = { id: "left-1", type: "sms", label: "Left SMS", text: "Hello VIP" };
+  const left2 = { id: "left-2", type: "tag", label: "Left Tag", tags: ["sent"] };
+  const right1 = { id: "right-1", type: "task", label: "Right Task", text: "Follow up" };
+
+  // Wire left-1 to Branch (left), right-1 to None (right), then left-2 after left-1
+  let steps = [condStep];
+  steps = cond.wireStepIntoBranch(steps, { condStepId: "cond-1", branchKey: { kind: "branch", branchId: "br-left" }, afterStepId: null }, left1);
+  steps = cond.wireStepIntoBranch(steps, { condStepId: "cond-1", branchKey: { kind: "none" }, afterStepId: null }, right1);
+  steps = cond.wireStepIntoBranch(steps, { condStepId: "cond-1", branchKey: { kind: "branch", branchId: "br-left" }, afterStepId: "left-1" }, left2);
+
+  const byId = new Map(steps.map(s => [s.id, s]));
+  const updatedCond = byId.get("cond-1");
+  assert.equal(updatedCond.branches[0].target, "left-1");
+  assert.equal(updatedCond.none_target, "right-1");
+  assert.equal(byId.get("left-1").next, "left-2");
+  assert.equal(byId.get("left-2").next, cond.END_SENTINEL);
+  assert.equal(byId.get("right-1").next, cond.END_SENTINEL);
+
+  const leftChain = cond.collectBranchChain(updatedCond.branches[0].target, byId);
+  assert.deepEqual(leftChain.map(s => s.id), ["left-1", "left-2"]);
+  const rightChain = cond.collectBranchChain(updatedCond.none_target, byId);
+  assert.deepEqual(rightChain.map(s => s.id), ["right-1"]);
+
+  const owned = cond.getBranchOwnedStepIds(steps);
+  assert.equal(owned.has("cond-1"), false);
+  assert.equal(owned.has("left-1"), true);
+  assert.equal(owned.has("left-2"), true);
+  assert.equal(owned.has("right-1"), true);
+
+  // Deleting left-1 relinks Branch target directly to left-2
+  const afterDelete = cond.removeStepFromBranchGraph(steps, "left-1");
+  const byIdAfter = new Map(afterDelete.map(s => [s.id, s]));
+  assert.equal(byIdAfter.get("cond-1").branches[0].target, "left-2");
+  assert.equal(byIdAfter.get("left-2").next, cond.END_SENTINEL);
+});

@@ -190,7 +190,7 @@ export function CoachAvailabilityModal({ coachId, coachName, onClose, onSaved }:
             <>
               <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
                 <label style={{ display: 'grid', gap: 4, flex: '1 1 240px' }}>
-                  <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--ui-text-2)' }}>Location</span>
+                  <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--ui-text-2)' }}>Location</span>
                   <select
                     value={locationId}
                     onChange={e => switchLocation(e.target.value)}
@@ -209,7 +209,7 @@ export function CoachAvailabilityModal({ coachId, coachName, onClose, onSaved }:
                   </select>
                 </label>
                 {currentLoc && (
-                  <span style={{ fontSize: 11, color: 'var(--ui-text-2)', alignSelf: 'flex-end', paddingBottom: 8 }}>
+                  <span style={{ fontSize: 12, color: 'var(--ui-text-2)', alignSelf: 'flex-end', paddingBottom: 8 }}>
                     Location timezone: <strong style={{ color: 'var(--ui-text)' }}>{currentLoc.timezone}</strong>
                   </span>
                 )}
@@ -294,7 +294,7 @@ export function CoachAvailabilityModal({ coachId, coachName, onClose, onSaved }:
                               style={{
                                 display: 'inline-flex', alignItems: 'center', gap: 5, justifySelf: 'start',
                                 border: 0, background: 'transparent', color: 'var(--ui-accent)',
-                                fontSize: 11, fontWeight: 700, padding: '2px 0', cursor: 'pointer',
+                                fontSize: 12, fontWeight: 700, padding: '2px 0', cursor: 'pointer',
                               }}
                             >
                               <Plus size={12} /> Add shift

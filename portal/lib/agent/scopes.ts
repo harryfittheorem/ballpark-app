@@ -7,11 +7,12 @@
 export const CAPABILITY_GROUPS = {
   read: 'Look up reports, members, schedule, CRM and settings',
   scheduling: 'Book, cancel and record attendance; capacity and cage changes',
-  memberships: 'Edit, pause and resume memberships; session packs',
-  payments: 'Retry or collect payments, waive balances, change billing dates',
-  messaging: 'Email families and text CRM contacts (consent rules still apply)',
-  crm: 'Opportunities, pipeline stages, workflows and enrollments',
-  admin: 'Staff invitations and access, location settings, alerts',
+  memberships: 'Enroll families; edit, pause and resume memberships; packs, homework and game stats',
+  payments: 'POS sales on saved cards, refunds and receipts, prices, scheduled charges, retries, waivers and cancellations',
+  messaging: 'Email families, coach messages, announcements, bulk and test sends (consent and STOP rules still apply)',
+  crm: 'Contacts, custom data, pipelines, forms, calendars, reviews and workflows',
+  catalog: 'Products, membership plans, promo codes, camps, homework rules and training videos',
+  admin: 'Staff, coaches, checklists, locations and settings, HQ, ad accounts and Stripe Connect',
 } as const;
 
 export type CapabilityGroup = keyof typeof CAPABILITY_GROUPS;

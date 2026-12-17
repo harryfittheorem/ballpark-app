@@ -12,6 +12,64 @@ const LEGACY_WORKFLOW_TRIGGERS = new Set([
   'enrollment',
 ]);
 
+const lastAutoAdvanceByLocation = new Map<string, number>();
+const AUTO_ADVANCE_MIN_INTERVAL_MS = 15_000;
+
+const devTestWatchers = new Map<string, { timer: ReturnType<typeof setInterval>; expiresAt: number; busy: boolean }>();
+const DEV_TEST_POLL_MS = 5_000;
+const DEV_TEST_WINDOW_MS = 5 * 60_000;
+
+/**
+ * In non-production dev previews, poll due workflow runs every 5s for 5 minutes after
+ * `workflow_test_enroll` so Wait-gated test steps (1-minute compressed waits) are claimed
+ * and executed by this dev server before production's 1-minute pg_cron intercepts them.
+ * Completely disabled in production.
+ */
+function scheduleDevTestAdvance(location: string, preview: boolean) {
+  if (process.env.NODE_ENV === 'production') return;
+  const key = `${preview ? 'preview' : 'live'}:${location}`;
+  const expiresAt = Date.now() + DEV_TEST_WINDOW_MS;
+  const existing = devTestWatchers.get(key);
+  if (existing) {
+    existing.expiresAt = expiresAt;
+    return;
+  }
+  const entry = {
+    expiresAt,
+    busy: false,
+    timer: setInterval(() => {
+      if (Date.now() > entry.expiresAt) {
+        clearInterval(entry.timer);
+        devTestWatchers.delete(key);
+        return;
+      }
+      if (entry.busy) return;
+      entry.busy = true;
+      void advanceWorkflowsAcrossLocations({ locationId: location, preview })
+        .catch(() => undefined)
+        .finally(() => { entry.busy = false; });
+    }, DEV_TEST_POLL_MS),
+  };
+  if (typeof entry.timer.unref === 'function') entry.timer.unref();
+  devTestWatchers.set(key, entry);
+}
+
+function hasDispatchableWorkflowRuns(snap: SuiteSnapshot | null | undefined): boolean {
+  const records = snap?.records;
+  if (!Array.isArray(records)) return false;
+  const now = Date.now();
+  return records.some(r => {
+    if (r.kind !== 'run') return false;
+    const status = String(r.data?.status || '');
+    if (status === 'pending_sms' || status === 'pending_email') return true;
+    if (status === 'active' || status === 'waiting') {
+      const nextAt = typeof r.data?.next_at === 'string' ? Date.parse(r.data.next_at) : NaN;
+      return Number.isFinite(nextAt) && nextAt <= now;
+    }
+    return false;
+  });
+}
+
 function toLegacySafeWorkflowSave(command: SuiteCommand): SuiteCommand {
   const trigger = typeof command.trigger === 'string' && LEGACY_WORKFLOW_TRIGGERS.has(command.trigger)
     ? command.trigger
@@ -32,6 +90,22 @@ function toLegacySafeWorkflowSave(command: SuiteCommand): SuiteCommand {
 export async function suiteRPC(ctx: CRMContext, location: string, command?: SuiteCommand, filter: Record<string, string> = {}) {
   const rpc = command ? 'crm_suite_execute' : 'crm_suite_snapshot';
   if (ctx.preview) {
+    if (command?.kind === 'workflow_test_enroll') {
+      const wfId = assertUUID(String(command.id || ''));
+      const threadId = assertUUID(String(command.thread_id || ''));
+      const snap = await localSQL(
+        `SELECT crm_suite_test_enroll('${assertUUID(location)}','${wfId}','${threadId}',${literal(command.key)});`,
+        ctx,
+      ) as SuiteSnapshot;
+      scheduleDevTestAdvance(location, true);
+      try {
+        await advanceWorkflowsAcrossLocations({ locationId: location, preview: true });
+        return await localSQL(`SELECT crm_suite_snapshot('${assertUUID(location)}',${literal(filter)});`, ctx) as SuiteSnapshot;
+      } catch {
+        // Best-effort immediate advancement; background worker will retry.
+      }
+      return snap;
+    }
     const baseCommand = command?.kind === 'workflow_save' ? toLegacySafeWorkflowSave(command) : command;
     const snap = await localSQL(`SELECT ${rpc}('${assertUUID(location)}',${literal(baseCommand || filter)});`, ctx) as SuiteSnapshot;
     if (command?.kind === 'workflow_save' && ('time_window' in command || 'stop_on_response' in command || 'triggers' in command)) {
@@ -61,10 +135,50 @@ export async function suiteRPC(ctx: CRMContext, location: string, command?: Suit
     return snap;
   }
   if (!ctx.client) throw new Error('Authenticated staff client required');
+  if (command?.kind === 'workflow_test_enroll') {
+    const wfId = assertUUID(String(command.id || ''));
+    const threadId = assertUUID(String(command.thread_id || ''));
+    const { data, error } = await ctx.client.rpc('crm_suite_test_enroll', {
+      p_location: location,
+      p_workflow: wfId,
+      p_thread: threadId,
+      p_key: command.key,
+    });
+    if (error) {
+      throw new Error(
+        error.code === 'PGRST202'
+          ? 'Test workflow migration is not applied to this database yet.'
+          : error.message,
+      );
+    }
+    let snap = data as SuiteSnapshot;
+    scheduleDevTestAdvance(location, false);
+    try {
+      await advanceWorkflowsAcrossLocations({ locationId: location, preview: false });
+      const refreshed = await ctx.client.rpc('crm_suite_snapshot', { p_location: location, p_filter: filter });
+      if (!refreshed.error && refreshed.data) snap = refreshed.data as SuiteSnapshot;
+    } catch {
+      // Best-effort immediate advancement; pg_cron worker will retry.
+    }
+    return snap;
+  }
   const baseCommand = command?.kind === 'workflow_save' ? toLegacySafeWorkflowSave(command) : command;
   const { data, error } = await ctx.client.rpc(rpc, { p_location: location, [command ? 'p_command' : 'p_filter']: baseCommand || filter });
   if (error) throw new Error(error.code === 'PGRST202' ? 'CRM expansion migration is not applied to this target. Use the isolated staging release.' : error.message);
   let snap = data as SuiteSnapshot;
+  if (!command && hasDispatchableWorkflowRuns(snap)) {
+    const last = lastAutoAdvanceByLocation.get(location) ?? 0;
+    if (Date.now() - last >= AUTO_ADVANCE_MIN_INTERVAL_MS) {
+      lastAutoAdvanceByLocation.set(location, Date.now());
+      try {
+        await advanceWorkflowsAcrossLocations({ locationId: location, preview: false });
+        const refreshed = await ctx.client.rpc('crm_suite_snapshot', { p_location: location, p_filter: filter });
+        if (!refreshed.error && refreshed.data) snap = refreshed.data as SuiteSnapshot;
+      } catch {
+        // Best-effort dispatch; pg_cron worker will retry.
+      }
+    }
+  }
   if (command?.kind === 'workflow_enroll') {
     try {
       await advanceWorkflowsAcrossLocations({ locationId: location, preview: false });

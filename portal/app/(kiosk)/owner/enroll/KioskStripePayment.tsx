@@ -180,7 +180,7 @@ function PaymentForm({
         }}>
           <div>
             <div style={{ fontSize: 13, fontWeight: 700, color: brand.gold }}>{selectedPlan.name}</div>
-            <div style={{ fontSize: 11, color: brand.textMuted, marginTop: 2 }}>
+            <div style={{ fontSize: 12, color: brand.textMuted, marginTop: 2 }}>
               {isFutureEft
                 ? 'Membership starts today — card saved for future first charge'
                 : isDeferred

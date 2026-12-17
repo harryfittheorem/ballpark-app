@@ -3,6 +3,7 @@
 import { GlassInlineLoading } from '@/components/glass/GlassLoader';
 import { useEffect, useRef, useState } from 'react';
 import { OButton } from '@/components/owner/ui';
+import { brand } from '@/lib/ownerBrandTokens';
 import { getSchedulingOptions } from '../actions';
 import {
   archiveCampDraft,
@@ -163,33 +164,44 @@ export function CampManager({
     }
   };
 
+  const enableFieldStyle: React.CSSProperties = {
+    display: 'block',
+    width: '100%',
+    padding: 8,
+    marginTop: 4,
+    background: brand.surface,
+    color: brand.text,
+    border: `1px solid ${brand.border}`,
+    borderRadius: 6,
+  };
+
   return (
-    <div style={{ padding: 24, maxWidth: 980 }}>
+    <div style={{ padding: 24, maxWidth: 980, color: brand.text }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
         <div>
           <h1 style={{ margin: 0 }}>Camps &amp; clinics</h1>
-          <p style={{ marginTop: 6, opacity: 0.85 }}>
+          <p style={{ marginTop: 6, color: brand.textMuted }}>
             Create multi-day camps and clinics, set pricing, and enable live Stripe checkout on the mobile Home screen.
             Refunds and partial-attendance adjustments are handled manually by staff.
           </p>
         </div>
         <div style={{ display: 'flex', gap: 14, alignItems: 'center' }}>
-          <a href={announcementsHref} style={{ color: '#E8A747', fontSize: 14 }}>
+          <a href={announcementsHref} style={{ color: brand.gold, fontSize: 14 }}>
             Announcements
           </a>
-          <a href={basePath} style={{ color: '#FAF6E8', fontSize: 14, opacity: 0.8 }}>
+          <a href={basePath} style={{ color: brand.textMuted, fontSize: 14 }}>
             Back to Schedule
           </a>
         </div>
       </div>
 
       {error && (
-        <p role="alert" style={{ color: '#f87171', marginTop: 12 }}>
+        <p role="alert" style={{ color: brand.dangerText, marginTop: 12 }}>
           {error}
         </p>
       )}
       {message && (
-        <p role="status" style={{ color: '#34d399', marginTop: 12 }}>
+        <p role="status" style={{ color: brand.success, marginTop: 12 }}>
           {message}
         </p>
       )}
@@ -211,9 +223,9 @@ export function CampManager({
                 style={{
                   marginLeft: 12,
                   padding: 8,
-                  background: '#1C1B1A',
-                  color: '#FAF6E8',
-                  border: '1px solid #3A3836',
+                  background: brand.surfaceAlt,
+                  color: brand.text,
+                  border: `1px solid ${brand.border}`,
                   borderRadius: 6,
                 }}
                 onChange={(e) => {
@@ -271,7 +283,7 @@ export function CampManager({
           {location && !events && (error ? <p>Events unavailable.</p> : <GlassInlineLoading label="Loading events…" />)}
           {events?.length === 0 && <p style={{ marginTop: 16 }}>No camps or clinics at this location yet.</p>}
           {events && events.length > 0 && (
-            <p style={{ marginTop: 16, fontSize: 13, opacity: 0.75 }}>
+            <p style={{ marginTop: 16, fontSize: 13, color: brand.textMuted }}>
               Showing the latest {events.length} events (including archived drafts).
             </p>
           )}
@@ -280,21 +292,21 @@ export function CampManager({
             const priceLabel =
               event.price_cents != null ? `$${(event.price_cents / 100).toFixed(2)}` : 'Price not set';
             const salesBadge = event.sales_enabled
-              ? { label: 'Live for Sale', bg: 'rgba(52,211,153,0.16)', fg: '#34D399' }
+              ? { label: 'Live for Sale', bg: brand.successBg, fg: brand.success }
               : event.status === 'archived'
-                ? { label: 'Archived', bg: 'rgba(156,163,175,0.16)', fg: '#9CA3AF' }
-                : { label: event.status === 'ready' ? 'Sales Paused' : 'Draft', bg: 'rgba(232,167,71,0.16)', fg: '#E8A747' };
+                ? { label: 'Archived', bg: brand.surfaceAlt, fg: brand.textMuted }
+                : { label: event.status === 'ready' ? 'Sales Paused' : 'Draft', bg: brand.warningBg, fg: brand.warning };
 
             return (
               <section
                 key={event.id}
                 style={{
-                  border: '1px solid #3A3836',
+                  border: `1px solid ${brand.border}`,
                   borderRadius: 10,
                   padding: 18,
                   marginTop: 16,
-                  background: '#2D2B2A',
-                  color: '#FAF6E8',
+                  background: brand.surface,
+                  color: brand.text,
                 }}
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
@@ -321,7 +333,7 @@ export function CampManager({
                 </p>
 
                 {event.description && (
-                  <p style={{ marginTop: 0, marginBottom: 10, opacity: 0.85 }}>{event.description}</p>
+                  <p style={{ marginTop: 0, marginBottom: 10, color: brand.textMuted }}>{event.description}</p>
                 )}
 
                 <ol style={{ paddingLeft: 20, marginBottom: 14 }}>
@@ -336,14 +348,14 @@ export function CampManager({
                 {enablingId === event.id && (
                   <div
                     style={{
-                      border: '1px solid #E8A747',
+                      border: `1px solid ${brand.warning}`,
                       borderRadius: 8,
                       padding: 14,
                       marginBottom: 14,
-                      background: '#1C1B1A',
+                      background: brand.surfaceAlt,
                     }}
                   >
-                    <h3 style={{ marginTop: 0, color: '#E8A747' }}>Enable live Stripe checkout</h3>
+                    <h3 style={{ marginTop: 0, color: brand.warning }}>Enable live Stripe checkout</h3>
                     <label style={{ display: 'block', marginBottom: 10 }}>
                       Price (USD)
                       <input
@@ -353,16 +365,7 @@ export function CampManager({
                         disabled={busy || event.enrolled > 0}
                         value={enablePrice}
                         onChange={(e) => setEnablePrice(e.target.value)}
-                        style={{
-                          display: 'block',
-                          width: '100%',
-                          padding: 8,
-                          marginTop: 4,
-                          background: '#2D2B2A',
-                          color: '#FAF6E8',
-                          border: '1px solid #3A3836',
-                          borderRadius: 6,
-                        }}
+                        style={enableFieldStyle}
                       />
                     </label>
                     <label style={{ display: 'block', marginBottom: 10 }}>
@@ -373,16 +376,7 @@ export function CampManager({
                         disabled={busy}
                         value={enableDescription}
                         onChange={(e) => setEnableDescription(e.target.value)}
-                        style={{
-                          display: 'block',
-                          width: '100%',
-                          padding: 8,
-                          marginTop: 4,
-                          background: '#2D2B2A',
-                          color: '#FAF6E8',
-                          border: '1px solid #3A3836',
-                          borderRadius: 6,
-                        }}
+                        style={enableFieldStyle}
                       />
                     </label>
                     <label style={{ display: 'block', marginBottom: 12 }}>
@@ -393,16 +387,7 @@ export function CampManager({
                         disabled={busy}
                         value={enablePolicy}
                         onChange={(e) => setEnablePolicy(e.target.value)}
-                        style={{
-                          display: 'block',
-                          width: '100%',
-                          padding: 8,
-                          marginTop: 4,
-                          background: '#2D2B2A',
-                          color: '#FAF6E8',
-                          border: '1px solid #3A3836',
-                          borderRadius: 6,
-                        }}
+                        style={enableFieldStyle}
                       />
                     </label>
                     <div style={{ display: 'flex', gap: 10 }}>

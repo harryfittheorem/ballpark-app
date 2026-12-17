@@ -9,7 +9,13 @@ export default async function MembersPage() {
   const { tenantId } = await requireOwnerContext();
   const supabase = createServiceClient();
 
-  const members = await getOwnerMembers(supabase, tenantId);
+  let loadError: string | null = null;
+  let members = [] as Awaited<ReturnType<typeof getOwnerMembers>>;
+  try {
+    members = await getOwnerMembers(supabase, tenantId, true);
+  } catch (err) {
+    loadError = err instanceof Error ? err.message : 'Unable to load members right now. Please retry.';
+  }
 
-  return <MembersContent members={members} />;
+  return <MembersContent members={members} initialError={loadError} />;
 }

@@ -1,13 +1,15 @@
 'use client';
 import Link from 'next/link';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { brand, fonts, withAlpha } from '@/lib/ownerBrandTokens';
 import { KPICard, OButton, PageHeader, SectionHeader, OTable, Chip, FlashToast } from '@/components/owner/ui';
 import type { TableColumn } from '@/components/owner/ui';
+import { ConfirmDialog } from '@/components/ui';
 import { Clock, AlertTriangle, CheckCircle2, Download, Mail, Phone, Loader2, AlertCircle } from 'lucide-react';
 import type { ExpiringPack } from '@/lib/supabase/ownerQueries';
 import { exportCsv } from '@/lib/exportCsv';
+import { BulkFollowUpEmailButton } from '@/components/owner/BulkFollowUpEmailButton';
 
 type Props = { packs: ExpiringPack[] };
 
@@ -38,7 +40,7 @@ function makeColumns(
           </div>
           <div>
             <Link href={`/owner/members/${r.id}?section=package-history#package-history`} style={{ fontWeight: 700, textDecoration: 'underline' }}>{r.kidName as string}</Link>
-            <div style={{ fontSize: 11, color: brand.textMuted }}>{r.parentName as string}</div>
+            <div style={{ fontSize: 12, color: brand.textMuted }}>{r.parentName as string}</div>
           </div>
         </div>
       ),
@@ -80,11 +82,11 @@ function makeColumns(
       label: 'Risk Flag', key: 'hasUnusedSessions',
       render: (r) => {
         const hasUnused = r.hasUnusedSessions as boolean;
-        if (!hasUnused) return <span style={{ fontSize: 11, color: brand.textMuted }}>—</span>;
+        if (!hasUnused) return <span style={{ fontSize: 12, color: brand.textMuted }}>—</span>;
         return (
           <div style={{ display: 'flex', alignItems: 'center', gap: 5, color: brand.warning }}>
             <AlertCircle size={13} />
-            <span style={{ fontSize: 11, fontWeight: 700 }}>Loyalty Risk</span>
+            <span style={{ fontSize: 12, fontWeight: 700 }}>Loyalty Risk</span>
           </div>
         );
       },
@@ -120,6 +122,8 @@ function makeColumns(
 export function ExpiringPacksContent({ packs: raw }: Props) {
   const [toast, setToast] = useState<string | null>(null);
   const [loadingIds, setLoadingIds] = useState<Set<string>>(new Set());
+  const [pendingPack, setPendingPack] = useState<ExpiringPack | null>(null);
+  const inFlightRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     if (toast) { const t = setTimeout(() => setToast(null), 4000); return () => clearTimeout(t); }
@@ -139,12 +143,21 @@ export function ExpiringPacksContent({ packs: raw }: Props) {
     return true;
   });
 
-  async function sendReminder(pack: ExpiringPack) {
+  function requestReminder(pack: ExpiringPack) {
+    if (inFlightRef.current.has(pack.id) || loadingIds.has(pack.id)) return;
+    setPendingPack(pack);
+  }
+
+  async function executeReminder(pack: ExpiringPack) {
+    if (inFlightRef.current.has(pack.id)) return;
+    inFlightRef.current.add(pack.id);
+    setPendingPack(null);
     setLoadingIds(prev => new Set(prev).add(pack.id));
+    const idemKey = crypto.randomUUID();
     try {
       const res = await fetch('/api/owner/send-renewal-reminder', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': idemKey },
         body: JSON.stringify({
           parentName: pack.parentName,
           parentEmail: pack.parentEmail,
@@ -152,11 +165,12 @@ export function ExpiringPacksContent({ packs: raw }: Props) {
           planName: pack.planName,
           sessionsRemaining: pack.sessionsRemaining,
           expiresAtLabel: pack.expiresAtLabel,
+          idempotencyKey: idemKey,
         }),
       });
       const data = await res.json() as { success?: boolean; skipped?: boolean; error?: string };
       if (!res.ok || data.error) {
-        setToast(`Failed to send: ${data.error ?? 'Unknown error'}`);
+        setToast(res.status === 429 ? (data.error ?? 'Reminder already sent recently.') : `Failed to send: ${data.error ?? 'Unknown error'}`);
       } else if (data.skipped) {
         setToast(`Reminder queued for ${pack.parentName} — email not yet configured`);
       } else {
@@ -165,6 +179,7 @@ export function ExpiringPacksContent({ packs: raw }: Props) {
     } catch {
       setToast('Network error — email not sent');
     } finally {
+      inFlightRef.current.delete(pack.id);
       setLoadingIds(prev => { const s = new Set(prev); s.delete(pack.id); return s; });
     }
   }
@@ -186,15 +201,35 @@ export function ExpiringPacksContent({ packs: raw }: Props) {
     setToast(`Exported ${raw.length} packs as CSV`);
   };
 
-  const upcomingColumns  = makeColumns(sendReminder, loadingIds, false);
-  const expiredColumns   = makeColumns(sendReminder, loadingIds, true);
+  const upcomingColumns  = makeColumns(requestReminder, loadingIds, false);
+  const expiredColumns   = makeColumns(requestReminder, loadingIds, true);
 
   return (
     <div>
       <PageHeader
         title="Expiring Packs"
         subtitle="OTC lesson packs expiring in the next 60 days, plus recently expired"
-        actions={<OButton variant="secondary" icon={Download} onClick={handleExport}>Export CSV</OButton>}
+        actions={
+          <>
+            <OButton variant="secondary" icon={Download} onClick={handleExport}>Export CSV</OButton>
+            <BulkFollowUpEmailButton
+              category="expiring_packs"
+              buttonLabel="Send Renewal Reminders"
+              dialogTitle="Send Expiring Pack Reminders?"
+              dialogDescription="Review families with expiring packs and email copy before sending renewal reminders."
+              recipients={raw.map((p) => ({
+                id: p.id,
+                parentName: p.parentName,
+                parentEmail: p.parentEmail,
+                memberName: p.kidName,
+                planName: p.planName,
+                detail: `Expires ${p.expiresAtLabel}`,
+              }))}
+              metricLabel="Expiring packs"
+              metricValue={`${raw.length} pack${raw.length === 1 ? '' : 's'}`}
+            />
+          </>
+        }
       />
 
       <div style={{ padding: 24 }}>
@@ -243,6 +278,23 @@ export function ExpiringPacksContent({ packs: raw }: Props) {
           </>
         )}
       </div>
+
+      <ConfirmDialog
+        open={pendingPack !== null}
+        onClose={() => setPendingPack(null)}
+        onConfirm={() => { if (pendingPack) void executeReminder(pendingPack); }}
+        title="Send Renewal Reminder?"
+        description="Confirm the family and pack details before sending this email."
+        details={pendingPack ? [
+          { label: 'Parent', value: pendingPack.parentName },
+          { label: 'Email', value: pendingPack.parentEmail },
+          { label: 'Athlete', value: pendingPack.kidName },
+          { label: 'Plan', value: pendingPack.planName },
+          { label: 'Sessions left', value: String(pendingPack.sessionsRemaining) },
+          { label: 'Expires', value: pendingPack.expiresAtLabel },
+        ] : undefined}
+        confirmLabel="Send Reminder"
+      />
 
       <FlashToast message={toast} />
     </div>

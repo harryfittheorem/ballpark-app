@@ -50,6 +50,25 @@
 
   /* Paper-ink text used by legacy white form cards; not themed on purpose. */
   --ui-ink: #1a1a1a;
+
+  /* Typography scale (rem-based so 200% browser zoom & user font prefs scale cleanly) */
+  --ui-text-h1: 1.875rem;        /* 30px — page headings (28–32px) */
+  --ui-text-h2: 1.375rem;        /* 22px — section headings (22–24px) */
+  --ui-text-h3: 1.125rem;        /* 18px — subsection headings (18–20px) */
+  --ui-text-body: 1rem;          /* 16px — body copy */
+  --ui-text-label: 0.875rem;     /* 14px — form labels (14–16px) */
+  --ui-text-btn: 0.875rem;       /* 14px — standard buttons (14–16px) */
+  --ui-text-btn-sm: 0.8125rem;   /* 13px — compact buttons */
+  --ui-text-btn-lg: 0.9375rem;   /* 15px — large buttons */
+  --ui-text-table: 0.875rem;     /* 14px — table body cells (14–16px) */
+  --ui-text-table-head: 0.75rem; /* 12px — uppercase table headers */
+  --ui-text-nav: 0.875rem;       /* 14px — navigation items (14–16px) */
+  --ui-text-helper: 0.8125rem;   /* 13px — helper text & subtitles (12–14px) */
+  --ui-text-caption: 0.75rem;    /* 12px — minimum readable floor (badges, eyebrows, timestamps) */
+
+  --ui-leading-tight: 1.2;
+  --ui-leading-snug: 1.35;
+  --ui-leading-normal: 1.5;
 }
 
 /* ── Dark (default) ──────────────────────────────────────────────────────── */
@@ -91,6 +110,9 @@
   --ui-success-bg: rgba(168, 198, 127, 0.12);
   --ui-warning: #e8a747;
   --ui-warning-bg: rgba(232, 167, 71, 0.12);
+  --ui-warning-chip-text: #ffc107;
+  --ui-warning-chip-bg: rgba(255, 193, 7, 0.12);
+  --ui-warning-chip-border: rgba(255, 193, 7, 0.4);
   --ui-danger: #c86b5c;
   --ui-danger-bg: rgba(200, 107, 92, 0.12);
   --ui-danger-text: #efac98;
@@ -154,6 +176,9 @@
   --ui-success-bg: rgba(70, 96, 43, 0.1);
   --ui-warning: #805a17;
   --ui-warning-bg: rgba(128, 90, 23, 0.1);
+  --ui-warning-chip-text: #92400e;
+  --ui-warning-chip-bg: #fef3c7;
+  --ui-warning-chip-border: #d97706;
   --ui-danger: #9b3d2b;
   --ui-danger-bg: rgba(155, 61, 43, 0.09);
   --ui-danger-text: #9b3d2b;
@@ -215,6 +240,9 @@
     --ui-success-bg: rgba(70, 96, 43, 0.1);
     --ui-warning: #805a17;
     --ui-warning-bg: rgba(128, 90, 23, 0.1);
+    --ui-warning-chip-text: #92400e;
+    --ui-warning-chip-bg: #fef3c7;
+    --ui-warning-chip-border: #d97706;
     --ui-danger: #9b3d2b;
     --ui-danger-bg: rgba(155, 61, 43, 0.09);
     --ui-danger-text: #9b3d2b;

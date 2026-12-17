@@ -287,9 +287,9 @@ export default async function AdminMessagesPage({
                   <div className="st-row-aside">
                     <span>{relativeTime(row.created_at)}</span>
                     {row.viewed_at ? (
-                      <span className="text-[11px] text-fg-4">Viewed</span>
+                      <span className="text-xs text-fg-4">Viewed</span>
                     ) : (
-                      <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-gold">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-medium text-gold">
                         <span className="st-unread-dot" aria-hidden="true" />
                         Unread
                       </span>
