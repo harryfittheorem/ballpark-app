@@ -211,6 +211,19 @@ test('role credentials report the missing names and never require a live key', (
   assert.equal(ready.email, 'front.desk@staging.test');
 });
 
+test('a GitHub runner id is not treated as a card number', () => {
+  const violations = findSafetyViolations({
+    ...CLEAN,
+    RUNNER_TRACKING_ID: 'github_4000-1111-2222-3333',
+  });
+  assert.equal(violations.some((line) => line.includes('RUNNER_TRACKING_ID')), false);
+  const configured = findSafetyViolations({
+    ...CLEAN,
+    REGRESSION_CARD_NOTE: '4000-1111-2222-3333',
+  });
+  assert.equal(configured.some((line) => line.includes('REGRESSION_CARD_NOTE')), true);
+});
+
 test('the member location defaults to Frisco Academy', () => {
   assert.equal(FRISCO_LOCATION_ID, 'a1180001-0000-0000-0000-000000000002');
   assert.equal(regressionLocationId({}), FRISCO_LOCATION_ID);

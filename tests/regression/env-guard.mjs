@@ -250,6 +250,9 @@ export function findSafetyViolations(env = process.env, options = {}) {
     } else if (kind === 'publishable' || embeddedPublishable) {
       push(violations, `${key} is a live Stripe publishable key (pk_live)`);
     }
+    // GitHub injects RUNNER_TRACKING_ID and other runner ids. Their digits are
+    // not a card someone configured for the suite.
+    if (/^(RUNNER_|GITHUB_)/.test(key)) continue;
     for (const message of cardViolations(key, value)) push(violations, message);
   }
 
