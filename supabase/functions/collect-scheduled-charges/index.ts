@@ -173,21 +173,50 @@ function failedEmailHtml(opts: {
   `;
 }
 
+function bearerToken(header: string): string {
+  return /^Bearer\s+(\S+)\s*$/i.exec(header)?.[1] ?? '';
+}
+
+function jwtRole(token: string): string | null {
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+  try {
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4);
+    const payload = JSON.parse(atob(padded)) as { role?: unknown };
+    return typeof payload.role === 'string' ? payload.role : null;
+  } catch {
+    return null;
+  }
+}
+
+// pg_cron posts Bearer + Vault secret `service_role_key` (get_cron_secret).
+// That value matches SUPABASE_SERVICE_ROLE_KEY when they are the same key.
+// The regression secret is the legacy service_role JWT, which the gateway
+// accepts, but which is not equal to the new-format key in this env.
+// PostgREST verifies that JWT; role service_role is then trusted.
+async function isAuthorizedServiceCaller(token: string, serviceKey: string, supabaseUrl: string): Promise<boolean> {
+  if (!token) return false;
+  if (token === serviceKey) return true;
+  if (jwtRole(token) !== 'service_role') return false;
+  const probe = await fetch(`${supabaseUrl}/rest/v1/`, {
+    headers: { apikey: token, Authorization: `Bearer ${token}` },
+  });
+  return probe.ok;
+}
+
 Deno.serve(async (req) => {
   if (req.method !== 'POST') {
     return json({ error: 'POST only' }, 405);
   }
 
-  // ── Service-role Authorization gate ───────────────────────────────────────
-  // This function is intended to be called ONLY by pg_cron via the service
-  // role key. Reject any caller that doesn't present a matching Bearer token.
   const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
-  const authHeader = req.headers.get('Authorization') ?? '';
-  if (!authHeader || authHeader !== `Bearer ${serviceKey}`) {
+  const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
+  const token = bearerToken(req.headers.get('Authorization') ?? '');
+  if (!await isAuthorizedServiceCaller(token, serviceKey, supabaseUrl)) {
     return json({ error: 'Unauthorized' }, 401);
   }
 
-  const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
   const stripeKey = Deno.env.get('STRIPE_SECRET_KEY');
   const resendKey = Deno.env.get('RESEND_API_KEY');
 
