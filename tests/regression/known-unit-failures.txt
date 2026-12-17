@@ -67,3 +67,10 @@ portal/tests/crm.test.cjs	staff CRM application handlers and PostgreSQL transact
 portal/tests/navigation.test.cjs	Payments has history/action navigation and truthful merchant and empty states
 portal/tests/navigation.test.cjs	Today omits Coaches Today and provides keyboard/touch metric descriptions
 portal/tests/navigation.test.cjs	client-side package navigation resets balances and sends overrides only to the selected package
+portal/tests/members-billing.test.cjs	BillingContent omits Annual Projection (4-column KPI grid) and opens Auto-Collect Health attempts modal
+portal/tests/members-billing.test.cjs	MembersContent filters by Baseball/Softball, respects ?filter= URL param, and syncs URL on click
+portal/tests/members-billing.test.cjs	matchesSportFilter handles Baseball, Fastpitch/Slowpitch/legacy Softball, Both, and empty values
+portal/tests/navigation.test.cjs	empty Billing never substitutes demo transactions or packages
+portal/tests/navigation.test.cjs	member filters are keyboard buttons and empty lists contain no demo players
+portal/tests/public-booking.test.cjs	pending migration versions are unique and diagnostics sorts before oauth correlation
+portal/tests/theme-tokens.test.cjs	portal stylesheets and TSX components contain no sub-12px font sizes
