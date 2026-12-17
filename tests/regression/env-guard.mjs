@@ -78,7 +78,7 @@ export const REQUIRED_GITHUB_SECRETS = Object.freeze([
   {
     name: 'REGRESSION_MEMBER_EMAIL',
     env: 'REGRESSION_MEMBER_EMAIL',
-    purpose: 'Email of the e2e- parent at Plano Training Center (e2e-parent-plano@ballpark.test). Parents sign in through Supabase for the mobile booking APIs, not the web portal. REGRESSION_MEMBER_PASSWORD is optional for portal specs and required by the member booking specs.',
+    purpose: 'Email of the e2e parent (e2e-parent-plano@ballpark.test) whose home location is Frisco Academy. Parents sign in through Supabase for the mobile booking APIs, not the web portal. REGRESSION_MEMBER_PASSWORD is optional for portal specs and required by the member booking specs. REGRESSION_LOCATION_ID overrides the Frisco location id.',
   },
   {
     name: 'REGRESSION_COACH_EMAIL',
@@ -182,7 +182,11 @@ function push(violations, message) {
 
 function cardViolations(label, value) {
   const violations = [];
-  const interesting = /CARD|PAN/i.test(label) || /\d{4}[ -]\d{4}[ -]\d{4}[ -]\d{4}/.test(String(value));
+  const scanned = String(value).replace(
+    /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi,
+    ' ',
+  );
+  const interesting = /CARD|PAN/i.test(label) || /\d{4}[ -]\d{4}[ -]\d{4}[ -]\d{4}/.test(scanned);
   if (!interesting) return violations;
   for (const pan of findCardNumbers(value)) {
     if (!isAllowlistedTestCard(pan)) {
@@ -246,6 +250,9 @@ export function findSafetyViolations(env = process.env, options = {}) {
     } else if (kind === 'publishable' || embeddedPublishable) {
       push(violations, `${key} is a live Stripe publishable key (pk_live)`);
     }
+    // GitHub injects RUNNER_TRACKING_ID and other runner ids. Their digits are
+    // not a card someone configured for the suite.
+    if (/^(RUNNER_|GITHUB_)/.test(key)) continue;
     for (const message of cardViolations(key, value)) push(violations, message);
   }
 

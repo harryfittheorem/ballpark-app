@@ -94,14 +94,14 @@ Numbering, categories, and Built/Partial/Gap status are kept from the Clubhouse 
 | ID | Role | Priority | Status | Scenario | Test |
 | --- | --- | --- | --- | --- | --- |
 | OPS-01 | Owner | P1 | automated | Calendar hub and schedule | tests/e2e/suites/scheduling-ops.mjs |
-| BOOK-01 | Member | P1 | gap | Member books an open session |  |
+| BOOK-01 | Member | P1 | gap | Member books an open session | tests/regression/specs/member-booking.spec.mjs |
 | BOOK-02 | Member | P1 | automated | Waitlist caps at two spots | tests/booking-waitlist-redesign.test.cjs |
 
 ### checkin
 
 | ID | Role | Priority | Status | Scenario | Test |
 | --- | --- | --- | --- | --- | --- |
-| CHECKIN-01 | Front desk | P1 | gap | Front desk checks in a booked athlete |  |
+| CHECKIN-01 | Front desk | P1 | gap | Front desk checks in a booked athlete | tests/regression/specs/check-in.spec.mjs |
 | CHECKIN-02 | Coach | P2 | gap | Coach records session attendance |  |
 
 ### coach
@@ -456,6 +456,7 @@ tested
 - Status: gap
 - Checklist: 12 / Declines and card authentication / Gap
 - Stripe test card: 4000000000000341
+- Regression spec: `tests/regression/specs/bill-12-kiosk-decline.spec.mjs`
 
 **Preconditions**
 
@@ -711,6 +712,7 @@ Overdue, email; no retry, no staff retry button
 - Status: gap
 - Checklist: 23 / Scheduled charges / Gap
 - Stripe test card: 4242424242424242
+- Regression spec: `tests/regression/specs/bill-23-double-collection.spec.mjs`
 - Related test: `tests/billing-safety.test.cjs`
 
 **Preconditions**
@@ -813,6 +815,7 @@ safe mode only
 - Status: gap
 - Checklist: 27 / Refunds, disputes, waivers / Gap
 - Stripe test card: 4000000000007726
+- Regression spec: `tests/regression/specs/bill-27-28-refund-dispute.spec.mjs`
 - Related test: `tests/billing-safety.test.cjs`
 
 **Preconditions**
@@ -839,6 +842,7 @@ critical #1
 - Status: gap
 - Checklist: 28 / Refunds, disputes, waivers / Gap
 - Stripe test card: 4000000000000259
+- Regression spec: `tests/regression/specs/bill-27-28-refund-dispute.spec.mjs`
 - Related test: `tests/billing-safety.test.cjs`
 
 **Preconditions**
@@ -1634,18 +1638,19 @@ Server-side linking and rejection are covered by tests/staff-enrollment.test.cjs
 - Role: Member
 - Priority: P1
 - Status: gap
+- Regression spec: `tests/regression/specs/member-booking.spec.mjs`
 
 **Preconditions**
 
-Staging member with an active membership. A coach has an open Hitting Lesson or cage slot.
+The e2e parent at Frisco Academy has an active e2e-Test Pack membership. A coach assigned to that location has an open private lesson. Open slots come from coach_locations and coach_availability, not get_day_slot_availability. The location is REGRESSION_LOCATION_ID, which defaults to Frisco Academy. Cage rental is blocked there.
 
 **Steps**
 
-In the member app, open Book, choose the session type, a date with availability, a time, and a coach, then confirm.
+Sign in as the member through Supabase. Call create_customer_booking for a private lesson at least 25 hours out, then cancel_booking and require ok.
 
 **Expected**
 
-The booking is confirmed once. It shows on the member Home tab and on the portal calendar. No 5xx response.
+The booking is confirmed once and then cancelled. No portal login. No 5xx response.
 
 ### BOOK-02 — Waitlist caps at two spots
 
@@ -1654,6 +1659,7 @@ The booking is confirmed once. It shows on the member Home tab and on the portal
 - Priority: P1
 - Status: automated
 - Test: `tests/booking-waitlist-redesign.test.cjs`
+- Regression spec: `tests/regression/specs/member-waitlist.spec.mjs`
 
 **Preconditions**
 
@@ -1661,15 +1667,15 @@ A Hitting Lesson or Cage Rental slot is full. Two waitlist spots are the maximum
 
 **Steps**
 
-Join the waitlist for that slot twice, then attempt a third join.
+Sign in as the member through Supabase. Call join_waitlist for a group session at Frisco Academy. The slot key is the coach id plus the ISO start and no milliseconds. Then leave_waitlist. Private lessons are rejected by join_waitlist. Cage rental is blocked because Frisco has no cages.
 
 **Expected**
 
-The first two waitlist spots are accepted. The third is rejected. The slot shows the available and total counts, including the two-spot waitlist state.
+The join is accepted and the leave removes it. A rejected third join is blocked until two more e2e families exist. Joining twice from one family returns the existing entry.
 
 **Notes**
 
-Contract test for the waitlist cap. A browser run on staging is still to be added.
+The two-spot cap is covered by tests/booking-waitlist-redesign.test.cjs. The regression spec asserts join and leave only.
 
 ### CHECKIN-01 — Front desk checks in a booked athlete
 
@@ -1677,6 +1683,7 @@ Contract test for the waitlist cap. A browser run on staging is still to be adde
 - Role: Front desk
 - Priority: P1
 - Status: gap
+- Regression spec: `tests/regression/specs/check-in.spec.mjs`
 
 **Preconditions**
 

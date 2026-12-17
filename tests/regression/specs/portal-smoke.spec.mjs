@@ -18,4 +18,5 @@ test('signed-out owner route redirects to login', async ({ page }) => {
   const response = await page.goto('/owner');
   await expect(page).toHaveURL(/\/login/);
   expect(response === null || response.status() < 500).toBeTruthy();
+  await page.screenshot({ path: 'generated-artifacts/regression/login.png', fullPage: false });
 });

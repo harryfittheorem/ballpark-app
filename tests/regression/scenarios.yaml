@@ -194,6 +194,7 @@ scenarios:
   notes: |-
       critical #2
   test_card: 4000000000000341
+  regression_spec: tests/regression/specs/bill-12-kiosk-decline.spec.mjs
 
 - id: BILL-13
   title: Card authentication (3DS) on a pack
@@ -373,6 +374,7 @@ scenarios:
   notes: |-
       critical #3
   test_card: 4242424242424242
+  regression_spec: tests/regression/specs/bill-23-double-collection.spec.mjs
   related_test: tests/billing-safety.test.cjs
 
 - id: BILL-24
@@ -444,6 +446,7 @@ scenarios:
   notes: |-
       critical #1
   test_card: 4000000000007726
+  regression_spec: tests/regression/specs/bill-27-28-refund-dispute.spec.mjs
   related_test: tests/billing-safety.test.cjs
 
 - id: BILL-28
@@ -462,6 +465,7 @@ scenarios:
   notes: |-
       critical #1
   test_card: 4000000000000259
+  regression_spec: tests/regression/specs/bill-27-28-refund-dispute.spec.mjs
   related_test: tests/billing-safety.test.cjs
 
 - id: BILL-29
@@ -981,9 +985,10 @@ scenarios:
   priority: P1
   status: gap
   source: catalog
-  preconditions: Staging member with an active membership. A coach has an open Hitting Lesson or cage slot.
-  steps: In the member app, open Book, choose the session type, a date with availability, a time, and a coach, then confirm.
-  expected: The booking is confirmed once. It shows on the member Home tab and on the portal calendar. No 5xx response.
+  preconditions: The e2e parent at Frisco Academy has an active e2e-Test Pack membership. A coach assigned to that location has an open private lesson. Open slots come from coach_locations and coach_availability, not get_day_slot_availability. The location is REGRESSION_LOCATION_ID, which defaults to Frisco Academy. Cage rental is blocked there.
+  steps: Sign in as the member through Supabase. Call create_customer_booking for a private lesson at least 25 hours out, then cancel_booking and require ok.
+  expected: The booking is confirmed once and then cancelled. No portal login. No 5xx response.
+  regression_spec: tests/regression/specs/member-booking.spec.mjs
 
 - id: BOOK-02
   title: Waitlist caps at two spots
@@ -993,10 +998,11 @@ scenarios:
   status: automated
   source: catalog
   preconditions: A Hitting Lesson or Cage Rental slot is full. Two waitlist spots are the maximum.
-  steps: Join the waitlist for that slot twice, then attempt a third join.
-  expected: The first two waitlist spots are accepted. The third is rejected. The slot shows the available and total counts, including the two-spot waitlist state.
-  notes: Contract test for the waitlist cap. A browser run on staging is still to be added.
+  steps: Sign in as the member through Supabase. Call join_waitlist for a group session at Frisco Academy. The slot key is the coach id plus the ISO start and no milliseconds. Then leave_waitlist. Private lessons are rejected by join_waitlist. Cage rental is blocked because Frisco has no cages.
+  expected: The join is accepted and the leave removes it. A rejected third join is blocked until two more e2e families exist. Joining twice from one family returns the existing entry.
+  notes: The two-spot cap is covered by tests/booking-waitlist-redesign.test.cjs. The regression spec asserts join and leave only.
   test: tests/booking-waitlist-redesign.test.cjs
+  regression_spec: tests/regression/specs/member-waitlist.spec.mjs
 
 - id: CHECKIN-01
   title: Front desk checks in a booked athlete
@@ -1008,6 +1014,7 @@ scenarios:
   preconditions: Staging front desk. An athlete has a booking today at that location.
   steps: Open the check-in board at /admin/check-in. Check the athlete in. Undo it inside five minutes, then check the athlete in again.
   expected: The card moves to arrived. Undo inside five minutes restores the booking. After five minutes the board requires an instructor correction instead of undo. The attendance write happens once.
+  regression_spec: tests/regression/specs/check-in.spec.mjs
 
 - id: CHECKIN-02
   title: Coach records session attendance

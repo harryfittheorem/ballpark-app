@@ -11,6 +11,7 @@ import {
   roleCredentialStatus,
 } from './env-guard.mjs';
 import { assertAllowlistedTestCard, testCard } from './test-cards.mjs';
+import { FRISCO_LOCATION_ID, regressionLocationId } from './member-session.mjs';
 
 const CLEAN = {
   REGRESSION_BASE_URL: 'https://staging.clubhouse.test',
@@ -169,6 +170,10 @@ test('an allowlisted Stripe test card is accepted and a fake number is refused b
     REGRESSION_CARD_NUMBER: '0000 0000 0000 0000',
   }, { blockedHosts: [], blockedSupabaseRefs: [] });
   assert.match(violations.join('\n'), /not an official Stripe test card/);
+  const locationId = findSafetyViolations({
+    REGRESSION_LOCATION_ID: 'a1180001-0000-0000-0000-000000000002',
+  }, { blockedHosts: [], blockedSupabaseRefs: [] });
+  assert.deepEqual(locationId, []);
 });
 
 test('CI names each missing GitHub secret', () => {
@@ -204,4 +209,23 @@ test('role credentials report the missing names and never require a live key', (
   });
   assert.equal(ready.ok, true);
   assert.equal(ready.email, 'front.desk@staging.test');
+});
+
+test('a GitHub runner id is not treated as a card number', () => {
+  const violations = findSafetyViolations({
+    ...CLEAN,
+    RUNNER_TRACKING_ID: 'github_4000-1111-2222-3333',
+  });
+  assert.equal(violations.some((line) => line.includes('RUNNER_TRACKING_ID')), false);
+  const configured = findSafetyViolations({
+    ...CLEAN,
+    REGRESSION_CARD_NOTE: '4000-1111-2222-3333',
+  });
+  assert.equal(configured.some((line) => line.includes('REGRESSION_CARD_NOTE')), true);
+});
+
+test('the member location defaults to Frisco Academy', () => {
+  assert.equal(FRISCO_LOCATION_ID, 'a1180001-0000-0000-0000-000000000002');
+  assert.equal(regressionLocationId({}), FRISCO_LOCATION_ID);
+  assert.equal(regressionLocationId({ REGRESSION_LOCATION_ID: '  a1180001-0000-0000-0000-000000000009  ' }), 'a1180001-0000-0000-0000-000000000009');
 });
