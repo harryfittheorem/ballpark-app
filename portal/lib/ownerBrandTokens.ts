@@ -30,8 +30,12 @@ export const brand = {
   successBg: 'var(--ui-success-bg)',
   warning: 'var(--ui-warning)',
   warningBg: 'var(--ui-warning-bg)',
+  warningChipText: 'var(--ui-warning-chip-text)',
+  warningChipBg: 'var(--ui-warning-chip-bg)',
+  warningChipBorder: 'var(--ui-warning-chip-border)',
   danger: 'var(--ui-danger)',
   dangerBg: 'var(--ui-danger-bg)',
+  dangerText: 'var(--ui-danger-text)',
   info: 'var(--ui-info)',
   infoBg: 'var(--ui-info-bg)',
 } as const;
@@ -40,6 +44,25 @@ export const fonts = {
   display: "'Oswald', 'Bebas Neue', Impact, sans-serif",
   body: "'Inter', -apple-system, sans-serif",
   mono: "'JetBrains Mono', Menlo, monospace",
+} as const;
+
+export const typography = {
+  h1: 'var(--ui-text-h1)',
+  h2: 'var(--ui-text-h2)',
+  h3: 'var(--ui-text-h3)',
+  body: 'var(--ui-text-body)',
+  label: 'var(--ui-text-label)',
+  button: 'var(--ui-text-btn)',
+  buttonSm: 'var(--ui-text-btn-sm)',
+  buttonLg: 'var(--ui-text-btn-lg)',
+  table: 'var(--ui-text-table)',
+  tableHead: 'var(--ui-text-table-head)',
+  nav: 'var(--ui-text-nav)',
+  helper: 'var(--ui-text-helper)',
+  caption: 'var(--ui-text-caption)',
+  leadingTight: 'var(--ui-leading-tight)',
+  leadingSnug: 'var(--ui-leading-snug)',
+  leadingNormal: 'var(--ui-leading-normal)',
 } as const;
 
 export type BrandColor = keyof typeof brand;

@@ -51,7 +51,7 @@ export default StyleSheet.create({
   badgeText: {
     color: colors.gold,
     fontFamily: fontFamilies.oswaldBold,
-    fontSize: 10,
+    fontSize: 12,
     letterSpacing: 0.5,
   },
   improvement: {

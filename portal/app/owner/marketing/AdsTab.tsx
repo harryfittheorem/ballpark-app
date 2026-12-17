@@ -267,6 +267,8 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
     if (rangeId === 'custom' && customFrom && customTo) {
       params.set('from', customFrom);
       params.set('to', customTo);
+      // Keep the stored history so presets and period comparison stay local.
+      params.set('coverage', 'full');
     }
     if (refreshing) params.set('refresh', '1');
     const controller = new AbortController();
@@ -627,7 +629,7 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
       )}
 
       <div className="mkt-filters">
-        <label style={{ color: brand.textMuted, fontSize: 11, fontWeight: 700, letterSpacing: 0.4 }}>
+        <label style={{ color: brand.textMuted, fontSize: 12, fontWeight: 700, letterSpacing: 0.4 }}>
           Location
           <select
             aria-label="Location"
@@ -1027,7 +1029,7 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
                 ] : []),
               ].map(([label, value]) => (
                 <div key={label}>
-                  <dt style={{ fontSize: 10, letterSpacing: 0.6, textTransform: 'uppercase', color: brand.textMuted }}>{label}</dt>
+                  <dt style={{ fontSize: 12, letterSpacing: 0.6, textTransform: 'uppercase', color: brand.textMuted }}>{label}</dt>
                   <dd style={{ margin: '4px 0 0', fontFamily: fonts.display, fontSize: 20 }}>{value}</dd>
                 </div>
               ))}
@@ -1152,7 +1154,7 @@ function TopAds({ ads, from, to, currency, averageCpl, frequencies, sort, onSort
         subtitle="Creative and Meta delivery for the selected dates"
         action={(
           <div className="mkt-actions">
-            <label style={{ color: brand.textMuted, fontSize: 11, fontWeight: 700, letterSpacing: 0.4 }}>
+            <label style={{ color: brand.textMuted, fontSize: 12, fontWeight: 700, letterSpacing: 0.4 }}>
               Sort
               <select aria-label="Sort top ads" value={sort} style={{ ...controlStyle, marginLeft: 8 }} onChange={(event) => onSort(event.target.value as AdSortKey)}>
                 <option value="spend">Spend</option>

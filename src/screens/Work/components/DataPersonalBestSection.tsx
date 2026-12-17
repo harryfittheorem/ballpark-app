@@ -170,7 +170,7 @@ const styles = StyleSheet.create({
   prPillText: {
     color: colors.dark,
     fontFamily: fontFamilies.oswaldBold,
-    fontSize: 10,
+    fontSize: 12,
     letterSpacing: tracking.wide,
   },
   valueRow: {

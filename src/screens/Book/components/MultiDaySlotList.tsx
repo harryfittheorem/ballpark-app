@@ -317,7 +317,7 @@ const styles = StyleSheet.create({
   chipWaitlist: {
     color: colors.warning,
     fontFamily: fontFamilies.interMedium,
-    fontSize: 10,
+    fontSize: 12,
     textAlign: 'center',
     marginTop: 2,
   },

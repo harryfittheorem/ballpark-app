@@ -1,16 +1,18 @@
 'use client';
 
-import { checkInBookingAction, markNoShowAction } from '@/app/admin/check-in/actions';
+import { checkInBookingAction, markNoShowAction, undoCheckInAction } from '@/app/admin/check-in/actions';
 import { bookingOutcomeRoute } from '@/lib/calendar/contact';
 
 export async function applyAppointmentOutcome(input: {
   locationId: string;
   leadAppointmentId: string | null;
   bookingId: string | null;
-  status: 'completed' | 'no_show' | 'cancelled';
+  status: 'completed' | 'no_show' | 'cancelled' | 'undo';
+  actualCoachId?: string | null;
 }): Promise<void> {
   if (bookingOutcomeRoute({ leadAppointmentId: input.leadAppointmentId }) === 'crm_calendar_outcome') {
     if (!input.leadAppointmentId) throw new Error('This appointment has no record to update.');
+    if (input.status === 'undo') throw new Error('Undo is only available for member check-ins.');
     const response = await fetch(`/api/crm/calendars?${new URLSearchParams({ location_id: input.locationId })}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -37,8 +39,13 @@ export async function applyAppointmentOutcome(input: {
     if (!response.ok || !body?.ok) throw new Error(body?.error || 'Cancel failed.');
     return;
   }
+  if (input.status === 'undo') {
+    const result = await undoCheckInAction(input.bookingId);
+    if (!result.ok) throw new Error(result.message);
+    return;
+  }
   const result = input.status === 'completed'
-    ? await checkInBookingAction(input.bookingId)
+    ? await checkInBookingAction(input.bookingId, input.actualCoachId || undefined)
     : await markNoShowAction(input.bookingId);
   if (!result.ok) throw new Error(result.message);
 }

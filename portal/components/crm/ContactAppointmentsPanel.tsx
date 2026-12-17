@@ -173,7 +173,7 @@ export function ContactAppointmentsPanel({
               Appointments {appointments.length ? `(${appointments.length})` : ''}
             </h3>
           </div>
-          <span style={{ fontSize: 11, color: 'var(--ui-text-2)' }}>Click any status to switch</span>
+          <span style={{ fontSize: 12, color: 'var(--ui-text-2)' }}>Click any status to switch</span>
         </div>
       )}
 
@@ -212,7 +212,7 @@ export function ContactAppointmentsPanel({
                 <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 }}>
                   <div>
                     <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--ui-text)' }}>{title}</div>
-                    {kindText && <div style={{ fontSize: 11, color: 'var(--ui-text-2)' }}>{kindText}{index === 0 && appointments.length > 1 ? ' · Latest' : ''}</div>}
+                    {kindText && <div style={{ fontSize: 12, color: 'var(--ui-text-2)' }}>{kindText}{index === 0 && appointments.length > 1 ? ' · Latest' : ''}</div>}
                   </div>
                   <span className={`cx-appt-status cx-appt-status--${currentStatus}`}>
                     {statusDisplayLabel(currentStatus)}
@@ -244,7 +244,7 @@ export function ContactAppointmentsPanel({
                         onClick={() => void updateStatus(appt.booking_id, opt.value)}
                         style={{
                           minHeight: 32, padding: '4px 6px', borderRadius: 7,
-                          fontSize: 11, fontWeight: 700, cursor: isActive ? 'default' : 'pointer',
+                          fontSize: 12, fontWeight: 700, cursor: isActive ? 'default' : 'pointer',
                           border: `1px solid ${isActive ? 'var(--ui-accent)' : 'var(--ui-border)'}`,
                           background: isActive ? 'var(--ui-accent)' : 'var(--ui-surface-1)',
                           color: isActive ? 'var(--ui-on-accent)' : 'var(--ui-text)',
@@ -259,7 +259,7 @@ export function ContactAppointmentsPanel({
 
                 {showNotes && index === 0 && (
                   <div style={{ marginTop: 4, display: 'grid', gap: 6 }}>
-                    <label style={{ display: 'grid', gap: 4, fontSize: 11, color: 'var(--ui-text-2)' }}>
+                    <label style={{ display: 'grid', gap: 4, fontSize: 12, color: 'var(--ui-text-2)' }}>
                       Appointment note
                       <textarea
                         className="cx-textarea"
@@ -283,7 +283,7 @@ export function ContactAppointmentsPanel({
                         {noteSavingId === appt.booking_id ? 'Saving…' : 'Save note'}
                       </button>
                       {noteNoticeId === appt.booking_id && (
-                        <span style={{ fontSize: 11, color: 'var(--ui-accent)' }}>Saved</span>
+                        <span style={{ fontSize: 12, color: 'var(--ui-accent)' }}>Saved</span>
                       )}
                     </div>
                   </div>

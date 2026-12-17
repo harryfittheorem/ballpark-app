@@ -336,7 +336,7 @@ export default function PublicLeadFormClient({
       >
         <p
           style={{
-            fontSize: 10,
+            fontSize: 12,
             fontWeight: 700,
             textTransform: "uppercase",
             letterSpacing: "0.18em",
@@ -499,7 +499,7 @@ export default function PublicLeadFormClient({
                 style={{
                   marginTop: 12,
                   marginBottom: 0,
-                  fontSize: 11,
+                  fontSize: 12,
                   color: surfaceStyles.muted,
                   display: "flex",
                   alignItems: "center",

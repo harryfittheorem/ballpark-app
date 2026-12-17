@@ -25,7 +25,7 @@ export function SiteHeader({
               Clubhouse<span className="block text-xs text-gold tracking-normal">by Infinite Hitting</span>
             </span>
           </Link>
-          <span className="hidden rounded-full border border-border-gold-strong bg-darkest px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.18em] text-gold sm:inline-flex">
+          <span className="hidden rounded-full border border-border-gold-strong bg-darkest px-2.5 py-0.5 text-xs font-semibold uppercase tracking-[0.18em] text-gold sm:inline-flex">
             {role}
           </span>
           {role === "coach" ? (

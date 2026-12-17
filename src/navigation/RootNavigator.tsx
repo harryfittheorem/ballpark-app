@@ -14,6 +14,7 @@ import { NavigationContainer, type LinkingOptions } from '@react-navigation/nati
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
 import { useAuth } from '@/hooks/useAuth';
+import { StaffLocationProvider } from '@/hooks/useStaffLocation';
 import { useWaiverGate } from '@/hooks/useWaiver';
 import WaiverScreen from '@/screens/Auth/WaiverScreen';
 import { colors } from '@/theme';
@@ -86,7 +87,13 @@ function Inner() {
 
   // Coaches and admins don't have a family record — `useFamily` is only mounted
   // under MainTabNavigator (parent surface), so staff never trigger that fetch.
-  if (appRole === 'coach' || appRole === 'admin') return <CoachTabNavigator />;
+  if (appRole === 'coach' || appRole === 'admin') {
+    return (
+      <StaffLocationProvider>
+        <CoachTabNavigator />
+      </StaffLocationProvider>
+    );
+  }
 
   // While checking the waiver status, show the splash so there's no
   // unprotected flash of the main tabs.

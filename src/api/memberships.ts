@@ -13,6 +13,7 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
+import type { BookingEligibility } from '@/utils/bookingEntitlement';
 
 export type ActiveMembership = {
   id: string;
@@ -32,6 +33,11 @@ export type ActiveMembership = {
   weekly_sessions_used: number;
   /** EFT: ISO date string of Monday that starts the current period. */
   weekly_period_start: string | null;
+  /** OTC pack expiration timestamp, if any. */
+  expires_at: string | null;
+  /** Scheduled or active pause window dates (YYYY-MM-DD), if any. */
+  pause_start: string | null;
+  pause_end: string | null;
   started_at: string;
 };
 
@@ -52,7 +58,7 @@ export async function getActiveMembership(
   const { data, error } = await untypedClient
     .from('memberships')
     .select(
-      'id, plan_name, plan_type, status, sessions_total, sessions_remaining, sessions_per_week, weekly_sessions_used, weekly_period_start, started_at',
+      'id, plan_name, plan_type, status, sessions_total, sessions_remaining, sessions_per_week, weekly_sessions_used, weekly_period_start, expires_at, pause_start, pause_end, started_at',
     )
     .eq('kid_id', kidId)
     .eq('tenant_id', tenantId)
@@ -73,8 +79,28 @@ export async function getActiveMembership(
     sessions_per_week:    (row.sessions_per_week as number | null) ?? null,
     weekly_sessions_used: (row.weekly_sessions_used as number) ?? 0,
     weekly_period_start:  (row.weekly_period_start as string | null) ?? null,
+    expires_at:           (row.expires_at as string | null) ?? null,
+    pause_start:          (row.pause_start as string | null) ?? null,
+    pause_end:            (row.pause_end as string | null) ?? null,
     started_at:           row.started_at as string,
   };
+}
+
+/**
+ * Read-only booking eligibility check via `check_booking_eligibility` RPC.
+ * Returns live pack balance, expiration date, and exact block reason if
+ * the athlete cannot book right now or at `scheduledStart`.
+ */
+export async function checkBookingEligibility(
+  kidId: string,
+  scheduledStart?: string | null,
+): Promise<BookingEligibility> {
+  const { data, error } = await untypedClient.rpc('check_booking_eligibility', {
+    p_kid_id: kidId,
+    p_scheduled_start: scheduledStart ?? null,
+  });
+  if (error) throw error;
+  return data as BookingEligibility;
 }
 
 /**

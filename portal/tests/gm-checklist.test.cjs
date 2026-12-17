@@ -221,9 +221,10 @@ test('migration, rollback, assistant routes, and edge function stay in step', ()
   assert.match(queries, /stripe_subscription_id', null/);
   assert.match(queries, /memberships\.started_at|started_at/);
 
-  const confirmable = fs.readFileSync(path.join(portal, 'lib/assistant/confirmable.ts'), 'utf8');
+  // Ask or jump and MCP agents both reach the checklist writes through the shared dispatch table.
+  const dispatchSource = fs.readFileSync(path.join(portal, 'lib/agent/dispatch.ts'), 'utf8');
   for (const route of ['checklist\\\\/rules', 'checklist\\\\/regenerate', 'checklist\\\\/items']) {
-    assert.match(confirmable, new RegExp(route));
+    assert.match(dispatchSource, new RegExp(route));
   }
   const tools = fs.readFileSync(path.join(portal, 'lib/assistant/tools.ts'), 'utf8');
   assert.match(tools, /CHECKLIST_TOOLS/);

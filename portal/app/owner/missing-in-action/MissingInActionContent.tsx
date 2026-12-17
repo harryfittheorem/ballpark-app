@@ -1,5 +1,6 @@
 'use client';
 import { PlayerLink } from '@/components/owner/PlayerLink';
+import { BulkFollowUpEmailButton } from '@/components/owner/BulkFollowUpEmailButton';
 
 import { useState } from 'react';
 import { brand, fonts, withAlpha } from '@/lib/ownerBrandTokens';
@@ -50,7 +51,7 @@ const columns: TableColumn<OwnerMember & Record<string, unknown>>[] = [
         </div>
         <div>
           <div style={{ fontWeight: 700 }}><PlayerLink name={r.name} reference={{ kidId: r.kidId, membershipId: r.id }} /></div>
-          <div style={{ fontSize: 11, color: brand.textMuted }}>{r.age as string} · {r.parent as string}</div>
+          <div style={{ fontSize: 12, color: brand.textMuted }}>{r.age as string} · {r.parent as string}</div>
         </div>
       </div>
     ),
@@ -69,7 +70,7 @@ const columns: TableColumn<OwnerMember & Record<string, unknown>>[] = [
     render: (r) => (
       <div>
         <div style={{ fontSize: 12, fontWeight: 600 }}>{r.program as string}</div>
-        <div style={{ fontSize: 10, color: brand.textMuted }}>${r.mrr as number}/mo</div>
+        <div style={{ fontSize: 12, color: brand.textMuted }}>${r.mrr as number}/mo</div>
       </div>
     ),
   },
@@ -90,7 +91,7 @@ const columns: TableColumn<OwnerMember & Record<string, unknown>>[] = [
           <div style={{ width: 50, height: 5, background: brand.border, borderRadius: 3, overflow: 'hidden' }}>
             <div className="gx-grow-x" style={{ width: `${score}%`, height: '100%', background: score >= 60 ? brand.warning : brand.danger }} />
           </div>
-          <div style={{ fontSize: 11, fontWeight: 700, fontFamily: fonts.mono }}>{score}</div>
+          <div style={{ fontSize: 12, fontWeight: 700, fontFamily: fonts.mono }}>{score}</div>
         </div>
       );
     },
@@ -135,7 +136,23 @@ export function MissingInActionContent({ groups: rawGroups }: Props) {
         actions={
           <>
             <OButton variant="secondary" icon={Download}>Export</OButton>
-            <OButton variant="gold" icon={Send}>Send Group Email</OButton>
+            <BulkFollowUpEmailButton
+              category="missing_in_action"
+              buttonLabel="Send Group Email"
+              dialogTitle={`Send Check-In Emails (${tab}+ Days Missing)?`}
+              dialogDescription="Review recipients and email copy before sending check-in emails to this group."
+              recipients={current.map((m) => ({
+                id: m.id,
+                parentName: m.parent,
+                parentEmail: m.parentEmail,
+                memberName: m.name,
+                amount: m.mrr,
+                planName: m.program,
+                detail: m.lastSession,
+              }))}
+              metricLabel="Group MRR at risk"
+              metricValue={`$${current.reduce((s, m) => s + m.mrr, 0).toLocaleString()}`}
+            />
           </>
         }
       />
@@ -172,7 +189,7 @@ export function MissingInActionContent({ groups: rawGroups }: Props) {
               }}
             >
               {t.label}
-              <div style={{ padding: '2px 8px', borderRadius: 10, background: tab === t.id ? brand.gold : `${withAlpha(t.color, '22')}`, color: tab === t.id ? brand.dark : t.color, fontSize: 11, fontWeight: 800, fontFamily: fonts.display }}>
+              <div style={{ padding: '2px 8px', borderRadius: 10, background: tab === t.id ? brand.gold : `${withAlpha(t.color, '22')}`, color: tab === t.id ? brand.dark : t.color, fontSize: 12, fontWeight: 800, fontFamily: fonts.display }}>
                 {t.count}
               </div>
             </div>

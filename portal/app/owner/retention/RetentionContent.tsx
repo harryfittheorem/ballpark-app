@@ -60,7 +60,7 @@ function PauseAnalyticsPanel({ pauseAnalytics }: { pauseAnalytics: PauseAnalytic
               <thead>
                 <tr style={{ borderBottom: `1px solid ${brand.border}` }}>
                   {['Month', 'New Pauses', 'Reactivated', 'Converted to Cancel', 'Avg Duration'].map(h => (
-                    <th key={h} style={{ textAlign: 'left', padding: '8px 12px', fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, textTransform: 'uppercase' }}>{h}</th>
+                    <th key={h} style={{ textAlign: 'left', padding: '8px 12px', fontSize: 12, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, textTransform: 'uppercase' }}>{h}</th>
                   ))}
                 </tr>
               </thead>
@@ -97,7 +97,7 @@ function LTVPanel({ ltv }: { ltv: LTVData }) {
     {
       label: 'Avg Tenure',
       value: ltv.avgTenureMonths != null ? `${ltv.avgTenureMonths} mo` : '—',
-      sub: `Based on ${ltv.cancelledMemberCount} completed memberships`,
+      sub: `Based on ${ltv.tenureSampleCount} of ${ltv.cancelledMemberCount} cancelled memberships`,
       accent: brand.info,
     },
     {
@@ -124,14 +124,14 @@ function LTVPanel({ ltv }: { ltv: LTVData }) {
             background: brand.surface, border: `1px solid ${brand.border}`,
             borderTop: `2px solid ${t.accent}`, borderRadius: 12, padding: 18, minHeight: 110,
           }}>
-            <div style={{ color: brand.textMuted, fontFamily: fonts.display, fontSize: 11, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase' }}>{t.label}</div>
+            <div style={{ color: brand.textMuted, fontFamily: fonts.display, fontSize: 12, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase' }}>{t.label}</div>
             <div style={{ color: brand.text, fontFamily: fonts.display, fontSize: 28, lineHeight: 1.15, fontWeight: 700, marginTop: 12 }}>{t.value}</div>
-            <div style={{ color: brand.textMuted, fontSize: 11, marginTop: 6 }}>{t.sub}</div>
+            <div style={{ color: brand.textMuted, fontSize: 12, marginTop: 6 }}>{t.sub}</div>
           </div>
         ))}
       </div>
       <div style={{
-        display: 'flex', gap: 8, alignItems: 'flex-start', fontSize: 11, color: brand.textMuted,
+        display: 'flex', gap: 8, alignItems: 'flex-start', fontSize: 12, color: brand.textMuted,
         background: brand.surfaceAlt, border: `1px solid ${brand.border}`, borderRadius: 8, padding: '8px 12px',
       }}>
         <Info size={13} color={brand.info} style={{ flexShrink: 0, marginTop: 1 }} />
@@ -229,7 +229,7 @@ function CancellationDropOffPanel({ dropOff }: { dropOff: CancellationDropOffDat
                       <span>{bucket.label}</span>
                       {bucket.isPeak && (
                         <span style={{
-                          fontSize: 10, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.5,
+                          fontSize: 12, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.5,
                           padding: '2px 6px', borderRadius: 999,
                           background: brand.warning, color: brand.dark, fontFamily: fonts.display,
                         }}>

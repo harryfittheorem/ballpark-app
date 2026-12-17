@@ -3,6 +3,7 @@ import { createServiceClient } from '@/lib/supabase/serviceClient';
 import type { AssistantContext } from './context';
 import { formatAt, todayAt, weeklyStartsAt } from './zonedTime';
 import type { CallAssistantContext } from './callTools';
+import { checkPauseRequest, pauseToday, PauseRuleError } from '@/lib/owner/membershipPause';
 
 /**
  * Actions the assistant may suggest. Each maps to an existing portal endpoint,
@@ -107,18 +108,23 @@ async function proposePortalAction(ctx: AssistantContext, request: ActionRequest
 
   if (ctx.role !== 'owner') throw new ActionScopeError('Only owners can pause memberships.');
   const { data } = await db.from('memberships')
-    .select('id, plan_name, status, kid_id, kids(first_name, last_name)')
+    .select('id, plan_name, status, kid_id, pause_start, pause_end, kids(first_name, last_name)')
     .eq('id', request.membershipId).eq('tenant_id', tenantId).maybeSingle();
   if (!data) throw new ActionScopeError('That membership was not found at your location.');
-  if (data.status === 'paused') throw new ActionScopeError('That membership is already paused.');
-  if (['cancelled', 'canceled', 'expired', 'ended'].includes(String(data.status))) throw new ActionScopeError(`That membership is ${data.status}, so it cannot be paused.`);
+  let kind: 'immediate' | 'scheduled';
+  try {
+    kind = checkPauseRequest(data, request.startDate, request.resumeDate ?? null, pauseToday());
+  } catch (error) {
+    if (error instanceof PauseRuleError) throw new ActionScopeError(error.message);
+    throw error;
+  }
   const kid = data.kids as unknown as { first_name?: string; last_name?: string } | null;
   return {
-    id: randomUUID(), type: request.type, title: 'Pause membership now',
+    id: randomUUID(), type: request.type, title: kind === 'scheduled' ? 'Schedule membership pause' : 'Pause membership now',
     details: [
       { label: 'Player', value: name(kid?.first_name, kid?.last_name) },
       { label: 'Plan', value: `${data.plan_name ?? 'Membership'} (currently ${data.status})` },
-      { label: 'Takes effect', value: `Immediately when you confirm (${request.startDate})` },
+      { label: 'Takes effect', value: kind === 'scheduled' ? `${request.startDate}; the membership stays active until then` : `Immediately (${request.startDate})` },
       { label: 'Expected resume', value: request.resumeDate ?? 'Not set' },
       ...(request.reason ? [{ label: 'Reason', value: request.reason }] : []),
     ],

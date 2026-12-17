@@ -1,5 +1,5 @@
 import { useNavigation, useRoute } from '@react-navigation/native';
-import { Search } from 'lucide-react-native';
+import { MapPin, Search } from 'lucide-react-native';
 import { useMemo, useState } from 'react';
 import {
   ActivityIndicator,
@@ -12,8 +12,10 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { useStaffLocation } from '@/hooks/useStaffLocation';
 import { useTenantKids } from '@/hooks/useTenantKids';
 import type { CoachInboxStackScreenProps } from '@/navigation/types';
+import StaffLocationSwitcher from '@/screens/Coach/CoachHomeScreen/components/StaffLocationSwitcher';
 import { colors, fontFamilies, fontSizes, radius, spacing, tracking } from '@/theme';
 
 type Nav = CoachInboxStackScreenProps<'RecipientPicker'>['navigation'];
@@ -24,7 +26,13 @@ export default function RecipientPickerScreen() {
   const route = useRoute<Route>();
   const { videoId } = route.params;
 
-  const { kids, loading, error } = useTenantKids();
+  const {
+    selectedLocationId,
+    selectedLocation,
+    hasMultipleLocations,
+    locationNameById,
+  } = useStaffLocation();
+  const { kids, loading, error } = useTenantKids(selectedLocationId);
   const [query, setQuery] = useState('');
 
   const filtered = useMemo(() => {
@@ -37,11 +45,18 @@ export default function RecipientPickerScreen() {
     });
   }, [kids, query]);
 
+  const showLocationBadges = hasMultipleLocations && !selectedLocationId;
+
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <View style={styles.header}>
         <Text style={styles.title}>SELECT RECIPIENT</Text>
         <Text style={styles.subtitle}>Choose the athlete to send your video to</Text>
+        {hasMultipleLocations ? (
+          <View style={styles.switcherWrap}>
+            <StaffLocationSwitcher />
+          </View>
+        ) : null}
       </View>
 
       <View style={styles.searchRow}>
@@ -68,7 +83,11 @@ export default function RecipientPickerScreen() {
       ) : filtered.length === 0 ? (
         <View style={styles.center}>
           <Text style={styles.emptyText}>
-            {query ? 'No matches found.' : 'No athletes at your location.'}
+            {query
+              ? 'No matches found.'
+              : selectedLocation
+                ? `No athletes at ${selectedLocation.name}.`
+                : 'No athletes at your location.'}
           </Text>
         </View>
       ) : (
@@ -76,32 +95,48 @@ export default function RecipientPickerScreen() {
           data={filtered}
           keyExtractor={(k) => k.kidId}
           contentContainerStyle={styles.list}
-          renderItem={({ item }) => (
-            <Pressable
-              style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
-              onPress={() =>
-                navigation.navigate('SendConfirmation', {
-                  videoId,
-                  recipientFamilyId: item.familyId,
-                  recipientKidId: item.kidId,
-                })
-              }
-            >
-              <View style={styles.avatar}>
-                <Text style={styles.avatarText}>
-                  {item.firstName.charAt(0).toUpperCase()}
-                </Text>
-              </View>
-              <View style={styles.rowText}>
-                <Text style={styles.kidName}>
-                  {item.firstName} {item.lastName ?? ''}
-                </Text>
-                <Text style={styles.parentName}>
-                  Parent: {item.parentFirstName} {item.parentLastName}
-                </Text>
-              </View>
-            </Pressable>
-          )}
+          renderItem={({ item }) => {
+            const locName =
+              showLocationBadges && item.primaryLocationId
+                ? locationNameById[item.primaryLocationId]
+                : null;
+            return (
+              <Pressable
+                style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
+                onPress={() =>
+                  navigation.navigate('SendConfirmation', {
+                    videoId,
+                    recipientFamilyId: item.familyId,
+                    recipientKidId: item.kidId,
+                  })
+                }
+              >
+                <View style={styles.avatar}>
+                  <Text style={styles.avatarText}>
+                    {item.firstName.charAt(0).toUpperCase()}
+                  </Text>
+                </View>
+                <View style={styles.rowText}>
+                  <View style={styles.nameRow}>
+                    <Text style={styles.kidName}>
+                      {item.firstName} {item.lastName ?? ''}
+                    </Text>
+                    {locName ? (
+                      <View style={styles.locationBadge}>
+                        <MapPin size={10} color={colors.gold} strokeWidth={2} />
+                        <Text style={styles.locationBadgeText} numberOfLines={1}>
+                          {locName}
+                        </Text>
+                      </View>
+                    ) : null}
+                  </View>
+                  <Text style={styles.parentName}>
+                    Parent: {item.parentFirstName} {item.parentLastName}
+                  </Text>
+                </View>
+              </Pressable>
+            );
+          }}
         />
       )}
     </SafeAreaView>
@@ -122,6 +157,9 @@ const styles = StyleSheet.create({
     fontFamily: fontFamilies.interRegular,
     fontSize: fontSizes.sm,
     marginTop: spacing.sm,
+  },
+  switcherWrap: {
+    marginTop: spacing.base,
   },
   searchRow: {
     flexDirection: 'row',
@@ -188,10 +226,33 @@ const styles = StyleSheet.create({
     fontSize: fontSizes.xl,
   },
   rowText: { flex: 1 },
+  nameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+  },
   kidName: {
     color: colors.textOnDark,
     fontFamily: fontFamilies.oswaldBold,
     fontSize: fontSizes.lg,
+  },
+  locationBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: radius.full,
+    borderWidth: 1,
+    borderColor: 'rgba(212, 175, 55, 0.45)',
+    backgroundColor: 'rgba(212, 175, 55, 0.12)',
+    maxWidth: 150,
+  },
+  locationBadgeText: {
+    color: colors.gold,
+    fontFamily: fontFamilies.interBold,
+    fontSize: 12,
   },
   parentName: {
     color: colors.textMuted,

@@ -447,6 +447,20 @@ export async function markNoShowRpc(bookingId: string): Promise<StaffBooking> {
 }
 
 /**
+ * Member self check-in via the `member_self_check_in` SECURITY DEFINER RPC.
+ * Verifies parent ownership of the athlete, enforces the arrival time window
+ * (30 minutes before start through 15 minutes after start), rejects cancelled
+ * or no-show bookings, and records attendance idempotently.
+ */
+export async function memberSelfCheckInRpc(bookingId: string): Promise<Booking> {
+  const { data, error } = await (
+    supabase as unknown as import('@supabase/supabase-js').SupabaseClient
+  ).rpc('member_self_check_in', { p_booking_id: bookingId });
+  if (error) throw error;
+  return data as Booking;
+}
+
+/**
  * Undo a check-in within the 5-minute window. Calls the `undo_check_in`
  * SECURITY DEFINER RPC which reverts points and deletes the sessions row.
  */

@@ -78,12 +78,12 @@ export const radius = {
 } as const;
 
 export const fontSizes = {
-  xs: 9,
-  sm: 10,
-  base: 12,
-  md: 13,
-  lg: 14,
-  xl: 17,
+  xs: 12,
+  sm: 13,
+  base: 14,
+  md: 15,
+  lg: 16,
+  xl: 18,
   '2xl': 22,
   '3xl': 28,
   '4xl': 32,

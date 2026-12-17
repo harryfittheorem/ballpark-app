@@ -144,7 +144,7 @@ export function HQTeamContent({ team, locations, pendingInvites }: Props) {
                         <span className="font-semibold" style={{ color: 'var(--ui-text)' }}>{m.name}</span>
                         {m.banned && <Badge tone="danger" pill>DEACTIVATED</Badge>}
                       </div>
-                      {m.email && <div className="text-[11px]" style={{ color: 'var(--ui-text-2)' }}>{m.email}</div>}
+                      {m.email && <div className="text-xs" style={{ color: 'var(--ui-text-2)' }}>{m.email}</div>}
                     </div>
                   </div>
                 </Td>
@@ -186,7 +186,7 @@ export function HQTeamContent({ team, locations, pendingInvites }: Props) {
                       </div>
                       <div>
                         <div className="font-semibold" style={{ color: 'var(--ui-text)' }}>{inv.email}</div>
-                        <div className="text-[11px]" style={{ color: 'var(--ui-accent)' }}>HQ Admin</div>
+                        <div className="text-xs" style={{ color: 'var(--ui-accent)' }}>HQ Admin</div>
                       </div>
                     </div>
                   </Td>

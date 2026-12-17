@@ -24,6 +24,11 @@ export interface GridEvent {
   contactHref: string | null;
   leadAppointmentId: string | null;
   bookingId: string | null;
+  coachId?: string | null;
+  actualCoachId?: string | null;
+  actualCoachName?: string | null;
+  attendedAt?: string | null;
+  sessionTypeCategory?: string | null;
 }
 
 export interface StaffChoice {
@@ -43,7 +48,12 @@ interface BookingSource {
   calendarId?: string | null;
   calendarName?: string | null;
   leadAppointmentId?: string | null;
+  coachId?: string | null;
   coachName: string;
+  actualCoachId?: string | null;
+  actualCoachName?: string | null;
+  attendedAt?: string | null;
+  sessionTypeCategory?: string | null;
   scheduledStart: string;
   scheduledEnd: string;
   status: string;
@@ -239,6 +249,11 @@ export function bookingToEvent(booking: BookingSource): GridEvent {
     contactHref: booking.contactHref ?? null,
     leadAppointmentId: booking.leadAppointmentId ?? null,
     bookingId: booking.id,
+    coachId: booking.coachId ?? null,
+    actualCoachId: booking.actualCoachId ?? null,
+    actualCoachName: booking.actualCoachName ?? null,
+    attendedAt: booking.attendedAt ?? null,
+    sessionTypeCategory: booking.sessionTypeCategory ?? null,
   };
 }
 
@@ -291,6 +306,15 @@ export function statusMatches(status: string, filter: string): boolean {
   if (!filter || filter === 'all') return true;
   if (filter === 'showed') return status === 'completed';
   return status === filter;
+}
+
+export function isWithinCheckInUndoWindow(
+  attendedAt: string | null | undefined,
+  nowMs: number = Date.now(),
+): boolean {
+  if (!attendedAt) return false;
+  const ts = Date.parse(attendedAt);
+  return Number.isFinite(ts) && nowMs - ts < 5 * 60 * 1000;
 }
 
 export function inUpcomingList(list: UpcomingList, status: string, when: string, now = new Date()): boolean {

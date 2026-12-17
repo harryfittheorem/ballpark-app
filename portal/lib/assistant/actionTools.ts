@@ -5,6 +5,7 @@ import type { AssistantContext } from './context';
 import { ActionScopeError, type ActionProposal } from './actions';
 import { frontDesk, id, obj, roles, str, ToolInputError, type AssistantTool } from './toolKit';
 import { formatAt, zonedWallTimeToUtc } from './zonedTime';
+import { hasPendingPause } from '@/lib/owner/membershipPause';
 
 /**
  * Non-payment staff actions. Each tool checks the record belongs to the
@@ -65,7 +66,7 @@ async function loadKid(tenantId: string, kidId: string) {
 
 async function loadMembership(tenantId: string, membershipId: string) {
   const { data, error } = await createServiceClient().from('memberships')
-    .select('id, kid_id, plan_name, plan_type, status, sessions_remaining, expires_at, cancellation_reason, exit_interview_requested, kids(first_name, last_name), families(parent_first_name, parent_last_name, parent_email)')
+    .select('id, kid_id, plan_name, plan_type, status, pause_start, pause_end, sessions_remaining, expires_at, cancellation_reason, exit_interview_requested, kids(first_name, last_name), families(parent_first_name, parent_last_name, parent_email)')
     .eq('id', membershipId).eq('tenant_id', tenantId).maybeSingle();
   if (error) throw new Error(error.message);
   if (!data) throw new ActionScopeError('That membership was not found at your location.');
@@ -217,19 +218,22 @@ export const ACTION_TOOLS: AssistantTool[] = [
   {
     name: 'propose_resume_membership',
     title: 'Propose: resume a paused membership',
-    description: 'Prepare resuming a paused membership (membershipId from get_member_detail). Nothing changes until the person confirms.',
+    description: 'Prepare resuming a paused membership, or cancelling a pause that is scheduled for a later date (membershipId from get_member_detail). Either way the membership ends up active with no pause dates. Nothing changes until the person confirms.',
     kind: 'action',
     inputSchema: obj({ membershipId: { type: 'string' } }, ['membershipId']),
     allowed: ownerOrAdmin,
     run: async (ctx, args) => {
       const { membership, kidName } = await loadMembership(tenantOf(ctx), id(args, 'membershipId'));
-      if (membership.status !== 'paused') throw new ActionScopeError(`That membership is ${membership.status}, not paused.`);
+      const scheduled = hasPendingPause(membership);
+      if (membership.status !== 'paused' && !scheduled) throw new ActionScopeError(`That membership is ${membership.status} and has no pause to resume or cancel.`);
       return proposal({
-        type: 'resume_membership', title: 'Resume membership',
+        type: 'resume_membership', title: scheduled ? 'Cancel scheduled pause' : 'Resume membership',
         details: [
           { label: 'Player', value: kidName },
           { label: 'Plan', value: membership.plan_name ?? 'Membership' },
-          { label: 'Change', value: 'Ends the pause now; the plan continues on its normal schedule.' },
+          { label: 'Change', value: scheduled
+            ? `Cancels the pause scheduled for ${membership.pause_start}${membership.pause_end ? ` to ${membership.pause_end}` : ''}; the membership stays active.`
+            : 'Ends the pause now; the plan continues on its normal schedule.' },
         ],
         confirmLabel: 'Resume membership', endpoint: '/api/memberships/resume', body: { membership_id: membership.id },
         reviewHref: ctx.role === 'owner' ? memberHref(membership.kid_id, membership.id) : undefined,

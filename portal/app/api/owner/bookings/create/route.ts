@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireSchedulingLocation } from '@/lib/scheduling';
+import { formatPortalBookingError } from '@/lib/bookingEntitlement';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -33,7 +34,7 @@ export async function POST(req: Request) {
         ...sharedParams, p_coach_id: body.coach_id || null,
         p_scheduled_start: new Date(start).toISOString(), p_scheduled_end: new Date(end).toISOString(),
       });
-    if (error) return NextResponse.json({ error: error.message }, { status: 409 });
+    if (error) return NextResponse.json({ error: formatPortalBookingError(error.message), code: error.message }, { status: 409 });
     return NextResponse.json({ ok: true, booking: data });
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : 'Not authorized.' }, { status: 403 });

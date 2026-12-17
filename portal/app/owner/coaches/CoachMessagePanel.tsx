@@ -25,7 +25,7 @@ export function CoachMessagePanel({ coach, onClose }: Props) {
           display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: brand.dark,
         }}>
           <div>
-            <div id="messaging-policy-title" style={{ fontSize: 11, color: brand.goldDeep, fontWeight: 700, letterSpacing: 1, fontFamily: fonts.display, textTransform: 'uppercase' }}>Messaging unavailable</div>
+            <div id="messaging-policy-title" style={{ fontSize: 12, color: brand.goldDeep, fontWeight: 700, letterSpacing: 1, fontFamily: fonts.display, textTransform: 'uppercase' }}>Messaging unavailable</div>
             <div style={{ fontSize: 18, fontWeight: 700, fontFamily: fonts.display, color: brand.gold, marginTop: 4 }}>{coach.name}</div>
           </div>
           <button onClick={onClose} aria-label="Close" style={{ background: 'none', border: 0, cursor: 'pointer', color: brand.textLight, padding: 8 }}><X size={20} /></button>

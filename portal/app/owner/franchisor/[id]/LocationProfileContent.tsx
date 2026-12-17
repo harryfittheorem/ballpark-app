@@ -97,7 +97,7 @@ export function LocationProfileContent({ location: l, rank, totalLocations, netw
                     { label: 'Closing Rate', value: l.closingRate != null ? `${l.closingRate}%` : '—' },
                   ].map(({ label, value }) => (
                     <div key={label} style={{ padding: '10px 0' }}>
-                      <div style={{ fontSize: 10, color: brand.textMuted, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase', marginBottom: 6 }}>{label}</div>
+                      <div style={{ fontSize: 12, color: brand.textMuted, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase', marginBottom: 6 }}>{label}</div>
                       <div style={{ fontSize: 22, fontWeight: 700, fontFamily: fonts.display, color: brand.text }}>{value}</div>
                     </div>
                   ))}
@@ -116,12 +116,12 @@ export function LocationProfileContent({ location: l, rank, totalLocations, netw
                   ].map(({ label, thisVal, networkVal, delta }, i, arr) => (
                     <div key={label} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 80px', gap: 12, alignItems: 'center', paddingBottom: i < arr.length - 1 ? 14 : 0, borderBottom: i < arr.length - 1 ? `1px solid ${brand.border}` : 'none' }}>
                       <div>
-                        <div style={{ fontSize: 10, color: brand.textMuted, fontWeight: 700, letterSpacing: 0.8, textTransform: 'uppercase' }}>{label}</div>
+                        <div style={{ fontSize: 12, color: brand.textMuted, fontWeight: 700, letterSpacing: 0.8, textTransform: 'uppercase' }}>{label}</div>
                         <div style={{ fontSize: 15, fontWeight: 700, fontFamily: fonts.display }}>{thisVal}</div>
-                        <div style={{ fontSize: 10, color: brand.textMuted, marginTop: 1 }}>This location</div>
+                        <div style={{ fontSize: 12, color: brand.textMuted, marginTop: 1 }}>This location</div>
                       </div>
                       <div>
-                        <div style={{ fontSize: 10, color: brand.textMuted, fontWeight: 700, letterSpacing: 0.8, textTransform: 'uppercase' }}>Network avg</div>
+                        <div style={{ fontSize: 12, color: brand.textMuted, fontWeight: 700, letterSpacing: 0.8, textTransform: 'uppercase' }}>Network avg</div>
                         <div style={{ fontSize: 15, fontWeight: 700, fontFamily: fonts.display, color: brand.textMuted }}>{networkVal}</div>
                       </div>
                       <Chip color={delta >= 10 ? 'success' : delta >= 0 ? 'default' : delta >= -10 ? 'warning' : 'danger'} size="sm">
@@ -156,13 +156,13 @@ export function LocationProfileContent({ location: l, rank, totalLocations, netw
                     {notes.map((n, i) => (
                       <div key={i} style={{ padding: '10px 12px', background: brand.surfaceAlt, borderRadius: 8, border: `1px solid ${brand.border}` }}>
                         <div style={{ fontSize: 12, color: brand.text, lineHeight: 1.5 }}>{n.text}</div>
-                        <div style={{ fontSize: 10, color: brand.textMuted, marginTop: 4 }}>{n.ts}</div>
+                        <div style={{ fontSize: 12, color: brand.textMuted, marginTop: 4 }}>{n.ts}</div>
                       </div>
                     ))}
                   </div>
                 )}
                 {notes.length === 0 && (
-                  <div style={{ display: 'flex', gap: 7, alignItems: 'center', marginTop: 12, fontSize: 11, color: brand.textMuted }}>
+                  <div style={{ display: 'flex', gap: 7, alignItems: 'center', marginTop: 12, fontSize: 12, color: brand.textMuted }}>
                     <Info size={12} />
                     <span>Notes are session-only until a persistent notes API is connected.</span>
                   </div>
@@ -177,12 +177,12 @@ export function LocationProfileContent({ location: l, rank, totalLocations, netw
             <div>
               <SectionHeader title="Network Rank" />
               <OCard style={{ textAlign: 'center', padding: 24 }}>
-                <div style={{ fontSize: 10, color: brand.textMuted, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase', marginBottom: 8 }}>Overall Rank</div>
+                <div style={{ fontSize: 12, color: brand.textMuted, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase', marginBottom: 8 }}>Overall Rank</div>
                 <div style={{ fontSize: 48, fontWeight: 700, fontFamily: fonts.display, color: rank <= 3 ? brand.goldDeep : brand.text, lineHeight: 1 }}>
                   #{rank}
                 </div>
                 <div style={{ fontSize: 12, color: brand.textMuted, marginTop: 4 }}>of {totalLocations} locations</div>
-                <div style={{ marginTop: 10, fontSize: 10, color: brand.textMuted, lineHeight: 1.5 }}>
+                <div style={{ marginTop: 10, fontSize: 12, color: brand.textMuted, lineHeight: 1.5 }}>
                   Ranked by MRR. Click Rankings on the network dashboard for other categories.
                 </div>
               </OCard>

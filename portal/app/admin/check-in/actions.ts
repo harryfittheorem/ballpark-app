@@ -7,6 +7,14 @@ export type CheckInRpcResult =
   | { ok: true; data: { id: string; status: string; attended_at: string | null; cage_number: string | null; actual_coach_id: string | null } }
   | { ok: false; message: string };
 
+const ATTENDANCE_MESSAGES: Record<string, string> = {
+  PERMISSION_DENIED: 'You are not allowed to record attendance for this booking.',
+  INVALID_STATUS: 'This booking can no longer be checked in or marked as a no-show.',
+  actual_instructor_required: 'Choose the instructor who taught this lesson.',
+  NOT_CHECKED_IN: 'This booking is not checked in.',
+  UNDO_WINDOW_EXPIRED: 'A check-in can only be undone within 5 minutes. Use an instructor correction instead.',
+};
+
 async function callAttendance(bookingId: string, action: string, actualCoachId?: string, reason?: string): Promise<CheckInRpcResult> {
   try {
     const { client } = await schedulingActor();
@@ -16,7 +24,10 @@ async function callAttendance(bookingId: string, action: string, actualCoachId?:
     if (error) throw error;
     return { ok: true, data };
   } catch (error) {
-    return { ok: false, message: error instanceof Error ? error.message : 'Check-in failed.' };
+    // Supabase RPC errors are plain objects, not Error instances; keep their reason.
+    const code = (error as { message?: unknown } | null)?.message;
+    const message = error instanceof Error ? error.message : typeof code === 'string' ? (ATTENDANCE_MESSAGES[code] ?? code) : 'Check-in failed.';
+    return { ok: false, message };
   }
 }
 

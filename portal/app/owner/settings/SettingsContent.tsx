@@ -1,9 +1,11 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { brand, fonts } from '@/lib/ownerBrandTokens';
 import { OCard, PageHeader, OButton, SectionHeader, FlashToast } from '@/components/owner/ui';
+import { ConfirmDialog } from '@/components/ui';
 import { LocationAdAccountPanel } from '@/components/marketing/AdAccountSettings';
+import { OwnerFacebookLeadFormsPanel } from '@/components/marketing/OwnerFacebookLeadFormsPanel';
 import { createClient } from '@/lib/supabase/client';
 import { Bell, MapPin, UserPlus } from 'lucide-react';
 import { GlassInlineLoading } from '@/components/glass/GlassLoader';
@@ -92,9 +94,9 @@ function StaffAccessPanel() {
             <table className="gx-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
               <thead>
                 <tr style={{ borderBottom: `2px solid ${brand.border}` }}>
-                  <th style={{ textAlign: 'left', padding: '8px 12px', color: brand.textMuted, fontWeight: 700, letterSpacing: 0.6, fontSize: 10, textTransform: 'uppercase' }}>Section</th>
-                  <th style={{ textAlign: 'center', padding: '8px 12px', color: brand.goldDeep, fontWeight: 700, letterSpacing: 0.6, fontSize: 10, textTransform: 'uppercase' }}>Instructor</th>
-                  <th style={{ textAlign: 'center', padding: '8px 12px', color: brand.success ?? '#4ade80', fontWeight: 700, letterSpacing: 0.6, fontSize: 10, textTransform: 'uppercase' }}>GM</th>
+                  <th style={{ textAlign: 'left', padding: '8px 12px', color: brand.textMuted, fontWeight: 700, letterSpacing: 0.6, fontSize: 12, textTransform: 'uppercase' }}>Section</th>
+                  <th style={{ textAlign: 'center', padding: '8px 12px', color: brand.goldDeep, fontWeight: 700, letterSpacing: 0.6, fontSize: 12, textTransform: 'uppercase' }}>Instructor</th>
+                  <th style={{ textAlign: 'center', padding: '8px 12px', color: brand.success ?? '#4ade80', fontWeight: 700, letterSpacing: 0.6, fontSize: 12, textTransform: 'uppercase' }}>GM</th>
                 </tr>
               </thead>
               <tbody>
@@ -216,7 +218,7 @@ function NotificationSettingsPanel() {
                 </label>
                 <div>
                   <div style={{ fontSize: 13, fontWeight: 600, color: brand.text }}>{alert.label}</div>
-                  <div style={{ fontSize: 11, color: brand.textMuted, marginTop: 2 }}>{alert.hint}</div>
+                  <div style={{ fontSize: 12, color: brand.textMuted, marginTop: 2 }}>{alert.hint}</div>
                 </div>
               </div>
             ))}
@@ -304,47 +306,47 @@ function LocationSettingsPanel() {
           <>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, marginBottom: 16 }}>
               <div>
-                <label style={{ fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, textTransform: 'uppercase' }}>
+                <label style={{ fontSize: 12, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, textTransform: 'uppercase' }}>
                   Location Name
                   <input style={iStyle} {...field('name')} />
                 </label>
               </div>
               <div>
-                <label style={{ fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, textTransform: 'uppercase' }}>
+                <label style={{ fontSize: 12, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, textTransform: 'uppercase' }}>
                   Street Address
                   <input style={iStyle} {...field('address')} />
                 </label>
               </div>
               <div>
-                <label style={{ fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, textTransform: 'uppercase' }}>
+                <label style={{ fontSize: 12, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, textTransform: 'uppercase' }}>
                   City
                   <input style={iStyle} {...field('city')} />
                 </label>
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                <label style={{ fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, textTransform: 'uppercase' }}>
+                <label style={{ fontSize: 12, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, textTransform: 'uppercase' }}>
                   State
                   <input style={iStyle} maxLength={2} placeholder="TX" {...field('state')} />
                 </label>
-                <label style={{ fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, textTransform: 'uppercase' }}>
+                <label style={{ fontSize: 12, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, textTransform: 'uppercase' }}>
                   ZIP
                   <input style={iStyle} {...field('zip')} />
                 </label>
               </div>
               <div>
-                <label style={{ fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, textTransform: 'uppercase' }}>
+                <label style={{ fontSize: 12, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, textTransform: 'uppercase' }}>
                   Phone
                   <input type="tel" style={iStyle} {...field('phone')} />
                 </label>
               </div>
               <div>
-                <label style={{ fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, textTransform: 'uppercase' }}>
+                <label style={{ fontSize: 12, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, textTransform: 'uppercase' }}>
                   Email
                   <input type="email" style={iStyle} {...field('email')} />
                 </label>
               </div>
               <div>
-                <label style={{ fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, textTransform: 'uppercase' }}>
+                <label style={{ fontSize: 12, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, textTransform: 'uppercase' }}>
                   Timezone
                   <input style={iStyle} placeholder="America/Chicago" {...field('timezone')} />
                 </label>
@@ -392,15 +394,20 @@ function StaffInvitePanel() {
 
   useEffect(() => { void loadData(); }, [loadData]);
 
+  const [pendingResend, setPendingResend] = useState<StaffInviteRow | null>(null);
+  const inviteLockRef = useRef(false);
+
   const handleInvite = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!email.trim() || busy) return;
+    if (!email.trim() || busy || inviteLockRef.current) return;
+    inviteLockRef.current = true;
     setBusy(true); setMsg(null);
+    const idemKey = crypto.randomUUID();
     try {
       const res = await fetch('/api/owner/settings/invite-staff', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: email.trim(), name: name.trim() || undefined, role, locationId: locationId || undefined }),
+        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': idemKey },
+        body: JSON.stringify({ email: email.trim(), name: name.trim() || undefined, role, locationId: locationId || undefined, idempotencyKey: idemKey }),
       });
       const data = await res.json() as { ok?: boolean; error?: string };
       if (res.ok && data.ok) {
@@ -413,21 +420,33 @@ function StaffInvitePanel() {
     } catch {
       setMsg({ text: 'Network error', kind: 'error' });
     } finally {
+      inviteLockRef.current = false;
       setBusy(false);
     }
   };
 
-  const handleResend = async (inviteEmail: string) => {
+  const executeResend = async (inv: StaffInviteRow) => {
+    if (busy || inviteLockRef.current) return;
+    inviteLockRef.current = true;
+    setPendingResend(null);
     setBusy(true); setMsg(null);
+    const idemKey = crypto.randomUUID();
+    const resendRole = inv.role === 'instructor' ? 'instructor' : 'staff';
     try {
       const res = await fetch('/api/owner/settings/invite-staff', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: inviteEmail, role, locationId: locationId || undefined }),
+        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': idemKey },
+        body: JSON.stringify({
+          email: inv.email,
+          name: inv.name ?? undefined,
+          role: resendRole,
+          locationId: inv.location_id ?? undefined,
+          idempotencyKey: idemKey,
+        }),
       });
       const data = await res.json() as { ok?: boolean; error?: string };
       if (res.ok && data.ok) {
-        setMsg({ text: `Invite resent to ${inviteEmail}`, kind: 'success' });
+        setMsg({ text: `Invite resent to ${inv.email}`, kind: 'success' });
         void loadData();
       } else {
         setMsg({ text: data.error ?? 'Resend failed', kind: 'error' });
@@ -435,6 +454,7 @@ function StaffInvitePanel() {
     } catch {
       setMsg({ text: 'Network error', kind: 'error' });
     } finally {
+      inviteLockRef.current = false;
       setBusy(false);
     }
   };
@@ -457,19 +477,19 @@ function StaffInvitePanel() {
         <form onSubmit={(e) => void handleInvite(e)}>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 12 }}>
             <div>
-              <label style={{ fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, textTransform: 'uppercase' }}>
+              <label style={{ fontSize: 12, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, textTransform: 'uppercase' }}>
                 Staff Email *
                 <input type="email" required style={iStyle} placeholder="coach@infinitehitting.com" value={email} onChange={e => setEmail(e.target.value)} />
               </label>
             </div>
             <div>
-              <label style={{ fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, textTransform: 'uppercase' }}>
+              <label style={{ fontSize: 12, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, textTransform: 'uppercase' }}>
                 Name
                 <input style={iStyle} placeholder="First Last" value={name} onChange={e => setName(e.target.value)} />
               </label>
             </div>
             <div>
-              <label style={{ fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, textTransform: 'uppercase' }}>
+              <label style={{ fontSize: 12, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, textTransform: 'uppercase' }}>
                 Role *
                 <select style={iStyle} value={role} onChange={e => setRole(e.target.value as 'staff' | 'instructor')}>
                   <option value="staff">GM / Staff</option>
@@ -479,7 +499,7 @@ function StaffInvitePanel() {
             </div>
             {locations.length > 0 && (
               <div>
-                <label style={{ fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, textTransform: 'uppercase' }}>
+                <label style={{ fontSize: 12, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, textTransform: 'uppercase' }}>
                   Location
                   <select style={iStyle} value={locationId} onChange={e => setLocationId(e.target.value)}>
                     <option value="">— Select location —</option>
@@ -507,7 +527,7 @@ function StaffInvitePanel() {
                 <thead>
                   <tr style={{ borderBottom: `1px solid ${brand.border}` }}>
                     {['Name / Email', 'Role', 'Location', 'Status', 'Invited', ''].map(h => (
-                      <th key={h} style={{ textAlign: 'left', padding: '6px 10px', color: brand.textMuted, fontWeight: 700, letterSpacing: 0.5, fontSize: 10, textTransform: 'uppercase' }}>{h}</th>
+                      <th key={h} style={{ textAlign: 'left', padding: '6px 10px', color: brand.textMuted, fontWeight: 700, letterSpacing: 0.5, fontSize: 12, textTransform: 'uppercase' }}>{h}</th>
                     ))}
                   </tr>
                 </thead>
@@ -519,7 +539,7 @@ function StaffInvitePanel() {
                       <tr key={inv.id} style={{ borderBottom: `1px solid ${brand.border}` }}>
                         <td style={{ padding: '8px 10px' }}>
                           <div style={{ fontWeight: 600 }}>{inv.name ?? '—'}</div>
-                          <div style={{ color: brand.textMuted, fontSize: 11 }}>{inv.email}</div>
+                          <div style={{ color: brand.textMuted, fontSize: 12 }}>{inv.email}</div>
                         </td>
                         <td style={{ padding: '8px 10px', textTransform: 'capitalize' }}>{inv.role === 'gm' ? 'GM / Staff' : inv.role}</td>
                         <td style={{ padding: '8px 10px', color: brand.textMuted }}>{loc?.name ?? (inv.location_id ? inv.location_id.slice(0, 8) + '…' : '—')}</td>
@@ -532,8 +552,8 @@ function StaffInvitePanel() {
                             <button
                               type="button"
                               disabled={busy}
-                              onClick={() => void handleResend(inv.email)}
-                              style={{ fontSize: 11, cursor: 'pointer', border: `1px solid ${brand.border}`, background: brand.surface, color: brand.goldDeep, borderRadius: 5, padding: '3px 8px', fontWeight: 700 }}
+                              onClick={() => setPendingResend(inv)}
+                              style={{ fontSize: 12, cursor: 'pointer', border: `1px solid ${brand.border}`, background: brand.surface, color: brand.goldDeep, borderRadius: 5, padding: '3px 8px', fontWeight: 700 }}
                             >
                               Resend
                             </button>
@@ -548,6 +568,21 @@ function StaffInvitePanel() {
           </div>
         )}
       </div>
+      <ConfirmDialog
+        open={pendingResend !== null}
+        onClose={() => setPendingResend(null)}
+        onConfirm={() => { if (pendingResend) void executeResend(pendingResend); }}
+        title="Resend Staff Invitation?"
+        description="A new magic-link invitation email will be sent to this team member."
+        details={pendingResend ? [
+          { label: 'Email', value: pendingResend.email },
+          { label: 'Name', value: pendingResend.name ?? '—' },
+          { label: 'Role', value: pendingResend.role === 'gm' ? 'GM / Staff' : pendingResend.role },
+          { label: 'Location', value: locations.find(l => l.id === pendingResend.location_id)?.name ?? 'All / Unassigned' },
+        ] : undefined}
+        confirmLabel="Resend Invite"
+        loading={busy}
+      />
     </OCard>
   );
 }
@@ -565,7 +600,7 @@ const DEFAULTS: CancellationPolicy = {
 };
 
 const labelStyle: React.CSSProperties = {
-  fontSize: 11,
+  fontSize: 12,
   fontWeight: 700,
   color: brand.textMuted,
   letterSpacing: 0.5,
@@ -601,7 +636,7 @@ function FieldGroup({
       <label style={labelStyle}>{label}</label>
       {children}
       {hint && (
-        <div style={{ fontSize: 11, color: brand.textMuted, marginTop: 4 }}>{hint}</div>
+        <div style={{ fontSize: 12, color: brand.textMuted, marginTop: 4 }}>{hint}</div>
       )}
     </div>
   );
@@ -808,6 +843,15 @@ export function SettingsContent() {
               Ad account
             </div>
             <LocationAdAccountPanel />
+          </div>
+        </OCard>
+
+        <OCard style={{ marginTop: 24 }}>
+          <div style={{ padding: '4px 4px 8px' }}>
+            <div style={{ fontSize: 14, fontWeight: 700, fontFamily: fonts.display, color: brand.text, letterSpacing: 0.5, textTransform: 'uppercase', marginBottom: 12 }}>
+              Facebook Lead Forms
+            </div>
+            <OwnerFacebookLeadFormsPanel returnView="owner_settings" />
           </div>
         </OCard>
       </div>

@@ -72,7 +72,7 @@ export function BillingSafetyPanel() {
   }
   return <OCard>
     <SectionHeader title="Payment safety and adjustments" />
-    <div style={{ padding: 20, display: 'grid', gap: 12 }}>
+    <div className="gx-card-body">
       <p>Refunds preserve the original gross collection. Invoice voids, write-offs, credits, fee reimbursement and refund entitlement are separate financial decisions. Undefined policies are blocked.</p>
       {message && <p role="status">{message}</p>}
       {data && <>

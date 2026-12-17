@@ -180,7 +180,7 @@ export default async function AdminTrainingVideosPage({
                         {r.coach_name ? ` · ${r.coach_name}` : ""}
                         {` · ${r.view_count.toLocaleString()} views`}
                       </p>
-                      <p className="m-0 mt-1 truncate font-mono text-[10px] text-fg-3" title={r.mux_playback_id}>
+                      <p className="m-0 mt-1 truncate font-mono text-xs text-fg-3" title={r.mux_playback_id}>
                         {r.mux_playback_id}
                       </p>
                     </div>

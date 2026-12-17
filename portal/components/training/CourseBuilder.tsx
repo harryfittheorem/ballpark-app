@@ -196,7 +196,7 @@ export function CourseBuilder({ course, overview, onSaved, onClose }: { course: 
           </div>
           <ol>{topic.steps.map(({ lesson, index }) => <li key={lesson.id}>
             <button type="button" className={styles.builderStep} aria-current={selected === lesson.id} onClick={() => setSelected(lesson.id)}>
-              {stepUploads(lesson).some(a => isVideo(a.mime)) || lesson.references?.some(r => r.kind === 'video') ? <Video size={13} className="shrink-0"/> : lesson.kind === 'checklist' ? <ListChecks size={13} className="shrink-0"/> : <span className="w-[13px] shrink-0 text-center text-[10px]">{index + 1}</span>}
+              {stepUploads(lesson).some(a => isVideo(a.mime)) || lesson.references?.some(r => r.kind === 'video') ? <Video size={13} className="shrink-0"/> : lesson.kind === 'checklist' ? <ListChecks size={13} className="shrink-0"/> : <span className="w-[13px] shrink-0 text-center text-xs">{index + 1}</span>}
               <span className="min-w-0 flex-1 truncate">{lesson.title || 'Untitled step'}</span>
             </button>
           </li>)}</ol>

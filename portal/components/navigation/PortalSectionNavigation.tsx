@@ -55,7 +55,7 @@ export function PortalSectionNavigation({ role, collapsed, onExpand, paymentPaus
             const active = current === item || (!!item.group && item.group === current?.group && item.group !== 'Automations');
             const sameRoute = item.href.split('?')[0] === pathname;
             return <div key={`${item.label}:${item.href}`}>
-              {item.group === 'Automations' && shown[index - 1]?.group !== 'Automations' && <div className="px-2 pt-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-text-light">Automations</div>}
+              {item.group === 'Automations' && shown[index - 1]?.group !== 'Automations' && <div className="px-2 pt-3 pb-1 text-xs font-bold uppercase tracking-wider text-text-light">Automations</div>}
               <button type="button"
                 onMouseEnter={() => prefetchRoute(item.href)}
                 onFocus={() => prefetchRoute(item.href)}
@@ -63,7 +63,7 @@ export function PortalSectionNavigation({ role, collapsed, onExpand, paymentPaus
                 aria-current={active ? 'page' : undefined}
                 className={`flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs ${item.group === 'Automations' ? 'pl-4' : ''} ${active ? 'bg-gold/10 text-gold font-bold' : 'text-text-light hover:bg-darkest hover:text-cream-light'}`}>
                 <span className="flex-1">{item.label}</span>
-                {item.label === 'Follow-up' && paymentPausedCount > 0 && <span className="rounded-full bg-red-700 px-1.5 text-[10px] text-white">{paymentPausedCount}</span>}
+                {item.label === 'Follow-up' && paymentPausedCount > 0 && <span className="rounded-full bg-red-700 px-1.5 text-xs text-white">{paymentPausedCount}</span>}
               </button>
             </div>;
           })}

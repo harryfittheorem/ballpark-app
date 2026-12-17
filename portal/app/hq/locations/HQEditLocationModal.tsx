@@ -111,7 +111,7 @@ export function HQEditLocationModal({ location, onClose }: Props) {
               <div className="text-[13px] font-bold" style={{ color: form.isActive ? 'var(--ui-success)' : 'var(--ui-danger-text)' }}>
                 {form.isActive ? 'Location Active' : 'Location Inactive'}
               </div>
-              <div className="mt-0.5 text-[11px]" style={{ color: 'var(--ui-text-2)' }}>
+              <div className="mt-0.5 text-xs" style={{ color: 'var(--ui-text-2)' }}>
                 {form.isActive
                   ? 'This location appears in booking flows.'
                   : 'Inactive locations are hidden from booking flows.'}

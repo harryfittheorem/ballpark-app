@@ -233,6 +233,15 @@ export function publicFormHandlers(store: PublicFormStore = defaultPublicFormSto
           preview
         );
 
+        // Opportunistically advance any workflows triggered by this form submission so immediate actions run right away.
+        if (committed && !committed.duplicate) {
+          import("./workflow-runner")
+            .then(({ advanceWorkflowsAcrossLocations }) =>
+              advanceWorkflowsAcrossLocations({ locationId: form.location_id, preview, limit: 20 })
+            )
+            .catch(() => undefined);
+        }
+
         return Response.json(buildPublicFormResponse(form, committed, normalized.normalized_fields), {
           status: 200,
           headers: NO_STORE,

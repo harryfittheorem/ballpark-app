@@ -55,7 +55,7 @@ export function ResourceSettings({ onClose, onChanged }: { onClose: () => void; 
     <h2 style={{ fontSize: 20, marginBottom: 12, color: brand.text }}>Location cages</h2>
     <p style={{ fontSize: 13, marginBottom: 16, color: brand.textMuted }}>Enter the actual cages available at each location. Rentals require an assigned cage;
       lessons may be assigned later. Retire resources rather than deleting their history.</p>
-    {error && <p role="alert" style={{ color: '#f87171', marginBottom: 8 }}>{error}</p>}
+    {error && <p role="alert" style={{ color: brand.dangerText, marginBottom: 8 }}>{error}</p>}
     {message && <p role="status" style={{ color: brand.textMuted, marginBottom: 8 }}>{message}</p>}
     {!options ? (error ? <p>Settings unavailable.</p> : <GlassInlineLoading label="Loading locations…" />) : <>
       <label>Location<select required style={field} disabled={busy || editing} value={location} onChange={e => {

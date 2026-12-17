@@ -172,7 +172,7 @@ const inputStyle: React.CSSProperties = {
 };
 
 const labelStyle: React.CSSProperties = {
-  fontSize: 11,
+  fontSize: 12,
   fontWeight: 700,
   color: brand.textMuted,
   letterSpacing: 0.5,
@@ -836,7 +836,7 @@ export function PosCheckoutContent({ role }: { role: 'owner' | 'admin' }) {
               <OCard>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10, flex: 1, minWidth: 200 }}>
-                    <span style={{ fontSize: 11, fontWeight: 700, color: brand.textMuted, textTransform: 'uppercase', letterSpacing: 0.6 }}>
+                    <span style={{ fontSize: 12, fontWeight: 700, color: brand.textMuted, textTransform: 'uppercase', letterSpacing: 0.6 }}>
                       Location
                     </span>
                     <select
@@ -988,7 +988,7 @@ export function PosCheckoutContent({ role }: { role: 'owner' | 'admin' }) {
                       style={{
                         padding: '4px 11px',
                         borderRadius: 16,
-                        fontSize: 11,
+                        fontSize: 12,
                         fontWeight: 700,
                         cursor: 'pointer',
                         background: categoryFilter === cat ? brand.goldDeep : brand.surfaceAlt,
@@ -1054,7 +1054,7 @@ export function PosCheckoutContent({ role }: { role: 'owner' | 'admin' }) {
                                   borderRadius: 12,
                                   background: brand.goldDeep,
                                   color: brand.white,
-                                  fontSize: 11,
+                                  fontSize: 12,
                                   fontWeight: 800,
                                   fontFamily: fonts.mono,
                                 }}
@@ -1067,7 +1067,7 @@ export function PosCheckoutContent({ role }: { role: 'owner' | 'admin' }) {
                             {p.name}
                           </div>
                           {p.sku && (
-                            <div style={{ fontSize: 10, color: brand.textMuted, fontFamily: fonts.mono }}>
+                            <div style={{ fontSize: 12, color: brand.textMuted, fontFamily: fonts.mono }}>
                               SKU: {p.sku}
                             </div>
                           )}
@@ -1077,7 +1077,7 @@ export function PosCheckoutContent({ role }: { role: 'owner' | 'admin' }) {
                             </span>
                             <span
                               style={{
-                                fontSize: 10,
+                                fontSize: 12,
                                 fontWeight: 600,
                                 color: soldOut
                                   ? brand.danger
@@ -1129,12 +1129,12 @@ export function PosCheckoutContent({ role }: { role: 'owner' | 'admin' }) {
                       <span style={{ fontFamily: fonts.mono }}>{formatUsd(completedReceipt.totalCents)}</span>
                     </div>
                     {completedReceipt.cardLast4 && (
-                      <div style={{ fontSize: 11, color: brand.textMuted, marginTop: 6 }}>
+                      <div style={{ fontSize: 12, color: brand.textMuted, marginTop: 6 }}>
                         Card: {(completedReceipt.cardBrand ?? 'CARD').toUpperCase()} ···· {completedReceipt.cardLast4}
                       </div>
                     )}
                     {completedReceipt.receiptEmail && (
-                      <div style={{ fontSize: 11, color: completedReceipt.receiptSent ? brand.success : brand.textMuted, marginTop: 4 }}>
+                      <div style={{ fontSize: 12, color: completedReceipt.receiptSent ? brand.success : brand.textMuted, marginTop: 4 }}>
                         {completedReceipt.receiptSent
                           ? `Receipt emailed to ${completedReceipt.receiptEmail}`
                           : `Receipt email queued/skipped (${completedReceipt.receiptEmail})`}
@@ -1159,7 +1159,7 @@ export function PosCheckoutContent({ role }: { role: 'owner' | 'admin' }) {
                       <button
                         type="button"
                         onClick={resetSale}
-                        style={{ background: 'none', border: 'none', color: brand.textMuted, fontSize: 11, cursor: 'pointer', fontWeight: 600 }}
+                        style={{ background: 'none', border: 'none', color: brand.textMuted, fontSize: 12, cursor: 'pointer', fontWeight: 600 }}
                       >
                         Clear Cart
                       </button>
@@ -1190,7 +1190,7 @@ export function PosCheckoutContent({ role }: { role: 'owner' | 'admin' }) {
                             <div style={{ fontSize: 12, fontWeight: 700, color: brand.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                               {item.name}
                             </div>
-                            <div style={{ fontSize: 11, color: brand.textMuted, fontFamily: fonts.mono }}>
+                            <div style={{ fontSize: 12, color: brand.textMuted, fontFamily: fonts.mono }}>
                               {formatUsd(item.unitPriceCents)} ea
                               {item.itemType === 'custom' ? ' · custom' : ''}
                             </div>
@@ -1291,7 +1291,7 @@ export function PosCheckoutContent({ role }: { role: 'owner' | 'admin' }) {
                         </div>
                       )}
                       {promoError && (
-                        <div style={{ fontSize: 11, color: brand.danger, marginTop: 4 }}>{promoError}</div>
+                        <div style={{ fontSize: 12, color: brand.danger, marginTop: 4 }}>{promoError}</div>
                       )}
                     </div>
                   )}
@@ -1418,7 +1418,7 @@ export function PosCheckoutContent({ role }: { role: 'owner' | 'admin' }) {
 
                           {selectedFamily && (
                             <div style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: 10, borderRadius: 7, background: brand.surfaceAlt, border: `1px solid ${brand.border}` }}>
-                              <div style={{ fontSize: 11, fontWeight: 700, color: brand.textMuted, textTransform: 'uppercase' }}>
+                              <div style={{ fontSize: 12, fontWeight: 700, color: brand.textMuted, textTransform: 'uppercase' }}>
                                 Payment Method
                               </div>
                               {selectedFamily.hasSavedCard && (
@@ -1583,7 +1583,7 @@ export function PosCheckoutContent({ role }: { role: 'owner' | 'admin' }) {
                         style={{
                           padding: '10px 14px',
                           textAlign: i === 3 || i === 4 || i === 5 ? 'right' : 'left',
-                          fontSize: 10,
+                          fontSize: 12,
                           fontWeight: 800,
                           color: brand.textMuted,
                           letterSpacing: 0.8,
@@ -1662,7 +1662,7 @@ export function PosCheckoutContent({ role }: { role: 'owner' | 'admin' }) {
                         style={{
                           padding: '10px 14px',
                           textAlign: i === 4 ? 'right' : 'left',
-                          fontSize: 10,
+                          fontSize: 12,
                           fontWeight: 800,
                           color: brand.textMuted,
                           letterSpacing: 0.8,
@@ -1695,7 +1695,7 @@ export function PosCheckoutContent({ role }: { role: 'owner' | 'admin' }) {
                         <td style={{ padding: '11px 14px', fontSize: 13, fontWeight: 700 }}>
                           {order.customer_name || (order.customer_type === 'walk_in' ? 'Walk-in Customer' : 'Family')}
                           {order.customer_type === 'walk_in' && (
-                            <span style={{ marginLeft: 6, fontSize: 10, color: brand.textMuted, fontWeight: 600 }}>
+                            <span style={{ marginLeft: 6, fontSize: 12, color: brand.textMuted, fontWeight: 600 }}>
                               (Walk-in)
                             </span>
                           )}
@@ -1705,7 +1705,7 @@ export function PosCheckoutContent({ role }: { role: 'owner' | 'admin' }) {
                             .map((i) => `${i.name}${i.quantity > 1 ? ` ×${i.quantity}` : ''}`)
                             .join(', ') || 'Retail Sale'}
                           {order.promo_code && (
-                            <span style={{ marginLeft: 6, fontSize: 11, color: brand.success }}>
+                            <span style={{ marginLeft: 6, fontSize: 12, color: brand.success }}>
                               ({order.promo_code})
                             </span>
                           )}

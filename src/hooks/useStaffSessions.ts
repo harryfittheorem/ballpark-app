@@ -55,13 +55,22 @@ export function isWithinUndoWindow(b: StaffBooking): boolean {
 }
 
 /**
- * @param coachId - UUID of the coach row when the caller is a coach;
- *   undefined/null for admins (full tenant view).
- * @param isCoach - true when the caller has app_role='coach'. When true and
- *   coachId is still undefined (coach row loading), the query is disabled so
- *   we don't accidentally fetch unfiltered bookings on a coach's behalf.
+ * @param coachId - UUID of the coach row when the caller is an instructor-only
+ *   coach; undefined/null for owners, admins, and staff-preset coaches (full
+ *   facility roster view).
+ * @param isCoach - true when the caller is an instructor-only coach. When true
+ *   and coachId is still undefined (coach row loading), the query is disabled
+ *   so we don't accidentally fetch unfiltered bookings on their behalf.
+ * @param day - optional YYYY-MM-DD date string (defaults to today).
+ * @param waitForRole - true while the coach record is still loading so we know
+ *   whether the coach has the `staff` preset before querying.
  */
-export function useStaffSessions(coachId: CoachIdState, isCoach = false, day?: string) {
+export function useStaffSessions(
+  coachId: CoachIdState,
+  isCoach = false,
+  day?: string,
+  waitForRole = false,
+) {
   const qc = useQueryClient();
   const { user } = useAuth();
 
@@ -70,7 +79,7 @@ export function useStaffSessions(coachId: CoachIdState, isCoach = false, day?: s
   const keyRef = useRef(staffSessionsKey(coachId, user?.id, day));
   keyRef.current = staffSessionsKey(coachId, user?.id, day);
 
-  const queryEnabled = !!user && (isCoach ? !!coachId : true);
+  const queryEnabled = !!user && !waitForRole && (isCoach ? !!coachId : true);
 
   const { data: fetchedBookings, isPending, isError, error, refetch } = useQuery({
     queryKey: keyRef.current,
@@ -92,7 +101,7 @@ export function useStaffSessions(coachId: CoachIdState, isCoach = false, day?: s
   // Depends on `coachId` so it resubscribes (and picks up the new keyRef
   // value) whenever the coach row resolves.
   useEffect(() => {
-    if (isCoach && !coachId) return; // wait until we know which coach to scope
+    if (waitForRole || (isCoach && !coachId)) return; // wait until we know roster scope
 
     const channel = supabase
       .channel(`mobile-checkin-bookings-${coachId ?? 'all'}`)
@@ -111,7 +120,7 @@ export function useStaffSessions(coachId: CoachIdState, isCoach = false, day?: s
     });
 
     return () => { listener.remove(); void supabase.removeChannel(channel); };
-  }, [coachId, isCoach, qc, user?.id]);
+  }, [coachId, isCoach, waitForRole, qc, user?.id]);
 
   const mutate = useCallback(
     async (
@@ -164,7 +173,7 @@ export function useStaffSessions(coachId: CoachIdState, isCoach = false, day?: s
 
   return {
     bookings,
-    isPending: isCoach && !coachId ? true : isPending,
+    isPending: waitForRole || (isCoach && !coachId) ? true : isPending,
     isError,
     error,
     refetch,

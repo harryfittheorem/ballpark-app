@@ -36,6 +36,7 @@ export type TenantKid = {
   familyLastName: string;
   parentFirstName: string;
   parentLastName: string;
+  primaryLocationId: string | null;
 };
 
 type KidWithFamilyRow = Pick<
@@ -45,7 +46,7 @@ type KidWithFamilyRow = Pick<
   family:
     | Pick<
         Tables<'families'>,
-        'id' | 'parent_first_name' | 'parent_last_name'
+        'id' | 'parent_first_name' | 'parent_last_name' | 'primary_location_id'
       >
     | null;
 };
@@ -60,7 +61,7 @@ export async function listTenantKids(): Promise<TenantKid[]> {
   const { data, error } = await supabase
     .from('kids')
     .select(
-      'id, first_name, last_name, age_group, avatar_url, family_id, family:families!inner(id, parent_first_name, parent_last_name)',
+      'id, first_name, last_name, age_group, avatar_url, family_id, family:families!inner(id, parent_first_name, parent_last_name, primary_location_id)',
     );
   if (error) throw error;
 
@@ -78,6 +79,7 @@ export async function listTenantKids(): Promise<TenantKid[]> {
       familyLastName: r.family.parent_last_name,
       parentFirstName: r.family.parent_first_name,
       parentLastName: r.family.parent_last_name,
+      primaryLocationId: r.family.primary_location_id ?? null,
     }));
 
   mapped.sort((a, b) => {

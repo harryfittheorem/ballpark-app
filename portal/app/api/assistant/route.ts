@@ -1,18 +1,20 @@
 /**
  * Ask or jump assistant.
  *  GET  → whether the assistant is available, plus approved questions to suggest.
- *  POST → { question, history? } answers using the caller's role-scoped tools.
- * Actions come back as proposals only; the browser runs them after the person confirms.
+ *  POST → { question, history? } answers and acts using the SAME MCP registry,
+ *         dispatch, ledger and limits as external agents, in-process, as the
+ *         signed-in person. Executed changes come back with their ledger status.
  */
 import { assistantContextFromCookies } from '@/lib/assistant/context';
 import { askAssistant, assistantConfigured, AssistantUnavailableError, type AskTurn } from '@/lib/assistant/agent';
 import { approvedKnowledge, canReview } from '@/lib/assistant/knowledge';
 import { checkRateLimit } from '@/lib/rateLimit';
 import { failure, json } from '@/lib/assistant/http';
+import { publicOrigin } from '@/lib/agent/grants';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
-export const maxDuration = 120;
+export const maxDuration = 300;
 
 export async function GET() {
   try {
@@ -34,7 +36,7 @@ export async function POST(request: Request) {
     const history: AskTurn[] = Array.isArray(body.history)
       ? body.history.filter((turn): turn is AskTurn => !!turn && typeof turn.question === 'string' && typeof turn.answer === 'string').slice(-4)
       : [];
-    return json(await askAssistant(ctx, question, history));
+    return json(await askAssistant(ctx, question, history, publicOrigin(request)));
   } catch (error) {
     if (error instanceof AssistantUnavailableError) return json({ error: error.message }, 503);
     return failure(error, 'The assistant could not answer right now.');

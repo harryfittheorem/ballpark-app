@@ -10,6 +10,7 @@
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
+import { createServiceClient } from "@/lib/supabase/serviceClient";
 import { readAppRole, readTenantId } from "@/lib/auth";
 
 async function requireAdmin() {
@@ -24,7 +25,7 @@ async function requireAdmin() {
   }
   const tenantId = readTenantId(session);
   if (!tenantId) redirect("/logout?reason=no-tenant");
-  return { supabase, tenantId };
+  return { supabase, tenantId, role, userId: session.user.id };
 }
 
 export async function saveFacilityId(formData: FormData) {
@@ -49,7 +50,7 @@ export async function saveFacilityId(formData: FormData) {
 }
 
 export async function toggleCageRental(formData: FormData) {
-  const { supabase } = await requireAdmin();
+  const { supabase, tenantId, role, userId } = await requireAdmin();
 
   const locationId = formData.get("location_id");
   const enabledRaw = formData.get("enabled");
@@ -58,17 +59,44 @@ export async function toggleCageRental(formData: FormData) {
     redirect("/admin/settings?error=Invalid+location");
   }
 
+  // Admin users may only toggle cage rental for locations assigned to them.
+  if (role === "admin") {
+    const { data: staffLoc } = await supabase
+      .from("staff_locations")
+      .select("location_id")
+      .eq("user_id", userId)
+      .eq("location_id", locationId)
+      .maybeSingle();
+
+    if (!staffLoc) {
+      redirect(
+        `/admin/settings?error=${encodeURIComponent("You are not authorized to manage this location.")}`,
+      );
+    }
+  }
+
   const enabled = enabledRaw === "true";
 
-  const { error } = await (supabase as unknown as import("@supabase/supabase-js").SupabaseClient)
+  // Direct authenticated UPDATEs on locations are restricted to super_admin;
+  // use the service-role client after explicit server-side role/tenant/location checks.
+  const serviceClient = createServiceClient();
+  const { data: updated, error } = await (
+    serviceClient as unknown as import("@supabase/supabase-js").SupabaseClient
+  )
     .from("locations")
     .update({ cage_rental_enabled: enabled })
-    .eq("id", locationId);
+    .eq("id", locationId)
+    .eq("tenant_id", tenantId)
+    .select("id")
+    .maybeSingle();
 
   if (error) {
     redirect(
       `/admin/settings?error=${encodeURIComponent(error.message)}`,
     );
+  }
+  if (!updated) {
+    redirect("/admin/settings?error=Location+not+found");
   }
 
   revalidatePath("/admin/settings");

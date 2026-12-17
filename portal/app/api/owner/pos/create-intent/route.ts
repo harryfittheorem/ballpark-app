@@ -2,6 +2,7 @@ import { randomUUID } from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { requireStaffPosAuth } from '@/lib/pos/staffAuth';
+import { AGENT_CEILING_HEADER, ceilingDenial } from '@/lib/agent/ceiling';
 import {
   calculatePosTotals,
   formatPosOrderSummary,
@@ -349,6 +350,11 @@ export async function POST(req: NextRequest) {
       `Card charge total must be at least $${(STRIPE_MIN_CHARGE_CENTS / 100).toFixed(2)}.`,
     );
   }
+
+  // Owner-chosen agent payment limit, checked against the authoritative total
+  // before any order or PaymentIntent exists (fails closed).
+  const ceilingRefusal = ceilingDenial(req.headers.get(AGENT_CEILING_HEADER), totals.totalCents);
+  if (ceilingRefusal) return err(403, ceilingRefusal);
 
   // ── 6b. Guarded idempotency check (after authoritative pricing) ────────────
   // Only reuse a pending order when the location, payment mode, customer, promo,
