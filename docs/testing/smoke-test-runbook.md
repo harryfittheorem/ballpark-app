@@ -36,7 +36,7 @@ SELECT id, slug, name FROM public.tenants ORDER BY slug;
 | `harjinderharry@gmail.com` | T1 | parent | dev |
 | `h@g.com` | T1 | parent | dev |
 
-**Audit fixtures** (deterministic, dev-only password `AuditFixtures2026!`, used by tenant-isolation scripts):
+**Audit fixtures** (deterministic, dev-only password `<password in the team secret store; ask Harry>`, used by tenant-isolation scripts):
 
 | Email | Tenant | Role |
 |---|---|---|
@@ -48,7 +48,7 @@ SELECT id, slug, name FROM public.tenants ORDER BY slug;
 If the fixtures don't exist yet in this environment:
 
 ```bash
-node scripts/provision-audit-fixtures.mjs 'AuditFixtures2026!'
+node scripts/provision-audit-fixtures.mjs '<password in the team secret store; ask Harry>'
 node scripts/seed-audit-rows.mjs
 ```
 
@@ -437,7 +437,7 @@ psql "$DATABASE_URL" -f supabase/migrations/20260508000100_v06_test_tenant_two_f
 2. Seed at least one `locations` and one `session_types` row for that tenant.
 3. Provision audit fixtures using the same script pattern as T1/T2. The current `scripts/provision-audit-fixtures.mjs` only knows about T1 + T2 — extend the `fixtures` array (`scripts/provision-audit-fixtures.mjs:52`) to add T3 entries, then re-run:
    ```bash
-   node scripts/provision-audit-fixtures.mjs 'AuditFixtures2026!'
+   node scripts/provision-audit-fixtures.mjs '<password in the team secret store; ask Harry>'
    node scripts/seed-audit-rows.mjs
    ```
 
@@ -445,7 +445,7 @@ psql "$DATABASE_URL" -f supabase/migrations/20260508000100_v06_test_tenant_two_f
 
 1. Edit `.env`: `EXPO_PUBLIC_TENANT_SLUG=test-tenant-two`.
 2. Restart Metro.
-3. Sign in as `audit.parent.t2@ballpark.test` / `AuditFixtures2026!`.
+3. Sign in as `audit.parent.t2@ballpark.test` / `<password in the team secret store; ask Harry>`.
 4. Walk every tab. Confirm:
    - Home shows the T2 kid (AuditKid TenantTwo), not the T1 kid.
    - Book tab shows only T2 coaches and T2 session types.
@@ -462,7 +462,7 @@ These reproduce the spirit of `scripts/audit-tenant-isolation.mjs` against a sin
 TOKEN=$(curl -s -X POST "$EXPO_PUBLIC_SUPABASE_URL/auth/v1/token?grant_type=password" \
   -H "apikey: $EXPO_PUBLIC_SUPABASE_ANON_KEY" \
   -H 'Content-Type: application/json' \
-  -d '{"email":"audit.parent.t1@ballpark.test","password":"AuditFixtures2026!"}' \
+  -d '{"email":"audit.parent.t1@ballpark.test","password":"<password in the team secret store; ask Harry>"}' \
   | jq -r .access_token)
 
 T2_KID_ID=$(psql "$DATABASE_URL" -At -c \
@@ -515,7 +515,7 @@ curl -s -X POST "$BASE/kids" \
 ### Full audit one-liner
 
 ```bash
-node scripts/audit-tenant-isolation.mjs 'AuditFixtures2026!'
+node scripts/audit-tenant-isolation.mjs '<password in the team secret store; ask Harry>'
 echo "exit=$?"   # 0 = PASS (170/170 probes), non-zero = leak count
 ```
 
@@ -534,7 +534,7 @@ Tick every box within 24h of cutting a pilot build.
 - [ ] **v0.5 Points + rewards** — booking completion auto-credits +10; redemption issues an 8-char code visible in Me → Orders.
 - [ ] **v0.6 Drill assignments** — full lifecycle (pending → submitted → reviewed) works; ledger entry matches `point_reward`.
 - [ ] **Push** — `device_tokens` row present after launch; push delivered on new coach video (TestFlight only).
-- [ ] **Tenant isolation** — `node scripts/audit-tenant-isolation.mjs 'AuditFixtures2026!'` exits 0 (170/170 PASS, 0 skipped).
+- [ ] **Tenant isolation** — `node scripts/audit-tenant-isolation.mjs '<password in the team secret store; ask Harry>'` exits 0 (170/170 PASS, 0 skipped).
 
 **Database integrity:**
 
