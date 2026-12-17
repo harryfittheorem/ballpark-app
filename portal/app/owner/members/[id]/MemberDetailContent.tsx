@@ -13,6 +13,18 @@ import { useRouter } from 'next/navigation';
 import type { MemberDetail, BookingFormOptions } from '@/lib/supabase/ownerQueries';
 import type { DemoMemberDetail } from './demoMemberDetails';
 import { NewBookingForm } from '../../schedule/NewBookingForm';
+import { formatDisputeBadgeLabel } from '@/lib/billing/adjustments';
+import { validateMemberEmailFormat } from '@/lib/emailFormat';
+import {
+  AGE_GROUP_OPTIONS,
+  SPORT_OPTIONS,
+  deriveAgeGroupFromBirthday,
+  formatAthleteBirthday,
+  formatAthleteSport,
+  getTodayIsoDate,
+  validateAthleteBirthday,
+  validateAthleteSport,
+} from '@/lib/athleteProfile';
 import {
   calculatePauseSchedule,
   extractIsoDate,
@@ -39,7 +51,13 @@ const modalLabelStyle: React.CSSProperties = {
   textTransform: 'uppercase', marginBottom: 5, display: 'block',
 };
 
-function ModalShell({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
+function ModalShell({ title, onClose, maxWidth = 480, bodyPadding = 24, children }: {
+  title: string;
+  onClose: () => void;
+  maxWidth?: number;
+  bodyPadding?: number;
+  children: React.ReactNode;
+}) {
   const dialogRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
@@ -66,7 +84,7 @@ function ModalShell({ title, onClose, children }: { title: string; onClose: () =
       <div
         ref={dialogRef} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}
         onClick={e => e.stopPropagation()}
-        style={{ width: 'min(480px, calc(100vw - 32px))', maxHeight: '90dvh', overflowY: 'auto', background: brand.surface, borderRadius: 12, border: `1px solid ${brand.border}`, boxShadow: '0 16px 48px rgba(0,0,0,0.2)' }}
+        style={{ width: `min(${maxWidth}px, calc(100vw - 32px))`, maxHeight: '90dvh', overflowY: 'auto', background: brand.surface, borderRadius: 12, border: `1px solid ${brand.border}`, boxShadow: '0 16px 48px rgba(0,0,0,0.2)' }}
       >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '18px 24px', borderBottom: `1px solid ${brand.border}` }}>
         <div style={{ fontSize: 16, fontWeight: 700, fontFamily: fonts.display }}>{title}</div>
@@ -74,7 +92,7 @@ function ModalShell({ title, onClose, children }: { title: string; onClose: () =
             <X size={16} color={brand.textMuted} />
           </button>
         </div>
-        <div style={{ padding: 24 }}>{children}</div>
+        <div style={{ padding: bodyPadding }}>{children}</div>
       </div>
     </OOverlay>
   );
@@ -184,26 +202,81 @@ function MessageModal({ member, onClose }: { member: MemberDetail | DemoMemberDe
 function EditMemberModal({ member, onClose, onSaved }: {
   member: MemberDetail | DemoMemberDetail;
   onClose: () => void;
-  onSaved: (updates: { parentFirstName: string; parentLastName: string | null; parentEmail: string; parentPhone: string | null; program: string }) => void;
+  onSaved: (updates: {
+    parentFirstName: string;
+    parentLastName: string | null;
+    parentEmail: string;
+    parentPhone: string | null;
+    program: string;
+    birthday: string | null;
+    sportType: string | null;
+    ageGroup: string | null;
+  }) => void;
 }) {
   const nameParts = member.parent.split(' ');
+  const isDemoMember = isDemo(member);
+  const initialBirthday = !isDemoMember ? ((member as MemberDetail).birthday ?? '') : '';
+  const initialSport = !isDemoMember ? ((member as MemberDetail).sportType ?? '') : '';
+  const initialAgeGroup = member.age && member.age !== '—' ? member.age : '';
+  const todayIso = getTodayIsoDate();
+
   const [firstName, setFirstName] = useState(member.parentFirstName ?? nameParts[0] ?? '');
   const [lastName, setLastName] = useState(member.parentLastName ?? nameParts.slice(1).join(' ') ?? '');
   const [email, setEmail] = useState(member.parentEmail ?? '');
   const [phone, setPhone] = useState(member.parentPhone ?? '');
   const [program, setProgram] = useState(member.program);
+  const [birthday, setBirthday] = useState(initialBirthday);
+  const [sport, setSport] = useState(initialSport);
+  const [ageGroup, setAgeGroup] = useState(initialAgeGroup);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  const isDemoMember = isDemo(member);
+  const [emailError, setEmailError] = useState<string | null>(null);
+  const [birthdayError, setBirthdayError] = useState<string | null>(null);
+  const [sportError, setSportError] = useState<string | null>(null);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSaving(true);
     setError(null);
+    setEmailError(null);
+    setBirthdayError(null);
+    setSportError(null);
+
+    const parsedEmail = validateMemberEmailFormat(email);
+    const parsedBirthday = validateAthleteBirthday(birthday);
+    const parsedSport = validateAthleteSport(sport);
+
+    let hasValidationError = false;
+    if (!parsedEmail.ok) {
+      setEmailError(parsedEmail.error);
+      hasValidationError = true;
+    }
+    if (!parsedBirthday.ok) {
+      setBirthdayError(parsedBirthday.error);
+      hasValidationError = true;
+    }
+    if (!parsedSport.ok) {
+      setSportError(parsedSport.error);
+      hasValidationError = true;
+    }
+    if (hasValidationError || !parsedEmail.ok || !parsedBirthday.ok || !parsedSport.ok) {
+      return;
+    }
+
+    const nextAgeGroup = ageGroup.trim() || null;
+
+    setSaving(true);
 
     if (isDemoMember) {
-      onSaved({ parentFirstName: firstName, parentLastName: lastName || null, parentEmail: email, parentPhone: phone || null, program });
+      onSaved({
+        parentFirstName: firstName,
+        parentLastName: lastName || null,
+        parentEmail: parsedEmail.normalized,
+        parentPhone: phone || null,
+        program,
+        birthday: parsedBirthday.value,
+        sportType: parsedSport.value,
+        ageGroup: nextAgeGroup,
+      });
       setSaving(false);
       return;
     }
@@ -215,16 +288,37 @@ function EditMemberModal({ member, onClose, onSaved }: {
         body: JSON.stringify({
           parent_first_name: firstName,
           parent_last_name: lastName || null,
-          parent_email: email,
+          parent_email: parsedEmail.email,
           parent_phone: phone || null,
           plan_name: program,
+          birthday: parsedBirthday.value,
+          sport_type: parsedSport.value,
+          age_group: nextAgeGroup,
         }),
       });
-      const data = await res.json() as { ok?: boolean; error?: string };
+      const data = await res.json() as { ok?: boolean; error?: string; field?: string };
       if (!res.ok || !data.ok) {
-        setError(data.error ?? `Error ${res.status}`);
+        const msg = data.error ?? `Error ${res.status}`;
+        if (data.field === 'parent_email' || res.status === 409) {
+          setEmailError(msg);
+        } else if (data.field === 'birthday') {
+          setBirthdayError(msg);
+        } else if (data.field === 'sport_type') {
+          setSportError(msg);
+        } else {
+          setError(msg);
+        }
       } else {
-        onSaved({ parentFirstName: firstName, parentLastName: lastName || null, parentEmail: email, parentPhone: phone || null, program });
+        onSaved({
+          parentFirstName: firstName,
+          parentLastName: lastName || null,
+          parentEmail: parsedEmail.normalized,
+          parentPhone: phone || null,
+          program,
+          birthday: parsedBirthday.value,
+          sportType: parsedSport.value,
+          ageGroup: nextAgeGroup,
+        });
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unknown error');
@@ -235,7 +329,7 @@ function EditMemberModal({ member, onClose, onSaved }: {
 
   return (
     <ModalShell title={`Edit ${member.name}`} onClose={onClose}>
-      <form onSubmit={handleSave}>
+      <form noValidate onSubmit={handleSave}>
         {isDemoMember && (
           <div style={{ fontSize: 12, color: brand.textMuted, marginBottom: 12, fontStyle: 'italic' }}>
             This is a demo record — changes will not be saved.
@@ -253,11 +347,84 @@ function EditMemberModal({ member, onClose, onSaved }: {
         </div>
         <div style={{ marginBottom: 16 }}>
           <label style={modalLabelStyle}>Parent Email</label>
-          <input required type="email" style={modalInputStyle} value={email} onChange={e => setEmail(e.target.value)} />
+          <input
+            required
+            type="email"
+            aria-invalid={!!emailError}
+            style={{ ...modalInputStyle, borderColor: emailError ? brand.danger : brand.border }}
+            value={email}
+            onChange={e => { setEmail(e.target.value); if (emailError) setEmailError(null); }}
+          />
+          {emailError && (
+            <div role="alert" style={{ fontSize: 12, color: brand.dangerText, marginTop: 6 }}>
+              {emailError}
+            </div>
+          )}
         </div>
         <div style={{ marginBottom: 16 }}>
           <label style={modalLabelStyle}>Parent Phone</label>
           <input style={modalInputStyle} value={phone} onChange={e => setPhone(e.target.value)} placeholder="(312) 555-0100" />
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 16, marginBottom: 16 }}>
+          <div>
+            <label style={modalLabelStyle}>Athlete Birthday</label>
+            <input
+              type="date"
+              max={todayIso}
+              aria-invalid={!!birthdayError}
+              style={{ ...modalInputStyle, borderColor: birthdayError ? brand.danger : brand.border }}
+              value={birthday}
+              onChange={e => {
+                const next = e.target.value;
+                setBirthday(next);
+                const check = validateAthleteBirthday(next);
+                if (!check.ok) {
+                  setBirthdayError(check.error);
+                } else {
+                  setBirthdayError(null);
+                  const derived = check.value ? deriveAgeGroupFromBirthday(check.value) : null;
+                  if (derived) setAgeGroup(derived);
+                }
+              }}
+            />
+            {birthdayError && (
+              <div role="alert" style={{ fontSize: 12, color: brand.dangerText, marginTop: 6 }}>
+                {birthdayError}
+              </div>
+            )}
+          </div>
+          <div>
+            <label style={modalLabelStyle}>Sport</label>
+            <select
+              aria-invalid={!!sportError}
+              style={{ ...modalInputStyle, appearance: 'auto', borderColor: sportError ? brand.danger : brand.border }}
+              value={sport}
+              onChange={e => { setSport(e.target.value); if (sportError) setSportError(null); }}
+            >
+              <option value="">Select…</option>
+              {SPORT_OPTIONS.map(opt => (
+                <option key={opt.value} value={opt.value}>{opt.label}</option>
+              ))}
+            </select>
+            {sportError && (
+              <div role="alert" style={{ fontSize: 12, color: brand.dangerText, marginTop: 6 }}>
+                {sportError}
+              </div>
+            )}
+          </div>
+          <div>
+            <label style={modalLabelStyle}>Age Group</label>
+            <select
+              style={{ ...modalInputStyle, appearance: 'auto' }}
+              value={ageGroup}
+              onChange={e => setAgeGroup(e.target.value)}
+            >
+              <option value="">Select…</option>
+              {AGE_GROUP_OPTIONS.map(a => (
+                <option key={a} value={a}>{a}</option>
+              ))}
+            </select>
+          </div>
         </div>
         <div style={{ marginBottom: 24 }}>
           <label style={modalLabelStyle}>Program</label>
@@ -300,7 +467,12 @@ function BookSessionModal({ member, onClose }: {
   }
 
   return (
-    <ModalShell title={`Book Session for ${member.name}`} onClose={onClose}>
+    <ModalShell
+      title={`Book Session for ${member.name}`}
+      onClose={onClose}
+      maxWidth={720}
+      bodyPadding={isDemo(member) || !kidId ? 24 : 0}
+    >
       {isDemo(member) || !kidId ? (
         <div style={{ fontSize: 13, color: brand.textMuted }}>
           This is a demo record and cannot have real bookings created for it.
@@ -2228,6 +2400,10 @@ export function MemberDetailContent({ member: initialMember, waiverStatus, waive
               parentEmail: updates.parentEmail,
               parentPhone: updates.parentPhone ?? '',
               program: updates.program,
+              age: updates.ageGroup ?? '—',
+              ...(!isDemo(prev)
+                ? { birthday: updates.birthday, sportType: updates.sportType }
+                : {}),
             }));
             setActiveModal(null);
           }}
@@ -2415,9 +2591,9 @@ export function MemberDetailContent({ member: initialMember, waiverStatus, waive
                     {visibleTimeline.map((evt, i) => {
                       const isLast = i === visibleTimeline.length - 1 && remainingCount === 0;
                       const cat = evt.category ?? evt.kind;
-                      const isGood = ['completed', 'paid', 'enrolled', 'resumed', 'active'].includes(evt.status);
-                      const isBad = ['cancelled', 'failed', 'no_show', 'missed'].includes(evt.status);
-                      const isWarn = ['paused', 'cancel_requested', 'refunded', 'held'].includes(evt.status);
+                      const isGood = ['completed', 'paid', 'dispute_won', 'enrolled', 'resumed', 'active'].includes(evt.status);
+                      const isBad = ['cancelled', 'failed', 'disputed', 'no_show', 'missed'].includes(evt.status);
+                      const isWarn = ['paused', 'cancel_requested', 'refunded', 'dispute_review', 'held'].includes(evt.status);
 
                       const Icon =
                         cat === 'payment' ? (isGood ? CheckCircle : isBad ? XCircle : CreditCard)
@@ -2765,15 +2941,11 @@ export function MemberDetailContent({ member: initialMember, waiverStatus, waive
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                   <InfoRow
                     label="Birthday"
-                    value={(m as MemberDetail).birthday
-                      ? new Date((m as MemberDetail).birthday!).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })
-                      : '—'}
+                    value={formatAthleteBirthday((m as MemberDetail).birthday)}
                   />
                   <InfoRow
                     label="Sport"
-                    value={(m as MemberDetail).sportType
-                      ? ((m as MemberDetail).sportType!).charAt(0).toUpperCase() + ((m as MemberDetail).sportType!).slice(1)
-                      : '—'}
+                    value={formatAthleteSport((m as MemberDetail).sportType)}
                   />
                 </div>
               </OCard>
@@ -2830,24 +3002,58 @@ export function MemberDetailContent({ member: initialMember, waiverStatus, waive
               {m.recentPayments.length > 0 && (
                 <div style={{ marginTop: 14 }}>
                   <div style={{ fontSize: 12, color: brand.textMuted, fontWeight: 700, letterSpacing: 1, marginBottom: 8 }}>RECENT PAYMENTS</div>
-                  {m.recentPayments.map((p, i) => (
-                    <div
-                      key={p.id}
-                      style={{
-                        display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-                        padding: '7px 0',
-                        borderTop: i > 0 ? `1px solid ${brand.border}` : undefined,
-                      }}
-                    >
-                      <div>
-                        <div style={{ fontSize: 12, fontWeight: 600, color: brand.text }}>${p.amount.toFixed(2)}</div>
-                        <div style={{ fontSize: 12, color: brand.textMuted }}>{p.date} · {p.method}</div>
+                  {m.recentPayments.map((p, i) => {
+                    const adjs = !demo ? ((p as import('@/lib/supabase/ownerQueries').RecentPaymentEvent).adjustments ?? []) : [];
+                    return (
+                      <div
+                        key={p.id}
+                        style={{
+                          padding: '7px 0',
+                          borderTop: i > 0 ? `1px solid ${brand.border}` : undefined,
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                          <div>
+                            <div style={{ fontSize: 12, fontWeight: 600, color: brand.text }}>${p.amount.toFixed(2)}</div>
+                            <div style={{ fontSize: 12, color: brand.textMuted }}>{p.date} · {p.method}</div>
+                          </div>
+                          <Chip color={p.status === 'paid' ? 'success' : p.status === 'failed' ? 'danger' : 'warning'} size="sm">
+                            {p.status}
+                          </Chip>
+                        </div>
+                        {adjs.length > 0 && (
+                          <div style={{ marginTop: 6, paddingLeft: 10, borderLeft: `2px solid ${brand.border}`, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                            {adjs.map(adj => {
+                              const adjLabel = adj.kind === 'dispute'
+                                ? formatDisputeBadgeLabel(adj.state)
+                                : (adj.amount < p.amount ? 'Partial refund' : 'Refund');
+                              const adjColor: 'warning' | 'danger' | 'success' =
+                                adj.kind === 'refund'
+                                  ? 'warning'
+                                  : adj.state === 'won' || adj.state === 'warning_closed'
+                                  ? 'success'
+                                  : adj.state === 'under_review' || adj.state === 'warning_under_review'
+                                  ? 'warning'
+                                  : 'danger';
+                              return (
+                                <div key={adj.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
+                                  <div style={{ minWidth: 0 }}>
+                                    <div style={{ fontSize: 12, fontWeight: 600, color: adjColor === 'danger' ? brand.danger : adjColor === 'success' ? brand.success : brand.warning }}>
+                                      -${adj.amount.toFixed(2)} · {adjLabel}
+                                    </div>
+                                    <div style={{ fontSize: 11, color: brand.textMuted, overflowWrap: 'anywhere' }}>
+                                      {adj.date} · {adj.reason}
+                                    </div>
+                                  </div>
+                                  <Chip color={adjColor} size="sm">{adjLabel}</Chip>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
                       </div>
-                      <Chip color={p.status === 'paid' ? 'success' : p.status === 'failed' ? 'danger' : 'warning'} size="sm">
-                        {p.status}
-                      </Chip>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </OCard>

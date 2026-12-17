@@ -45,7 +45,11 @@
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { buildEmailSender, sendResendEmail as sendBrandedEmail } from '../_shared/email.ts';
-import { billingWebhook } from '../_shared/billing-reconciliation.ts';
+import {
+  billingWebhook,
+  handleAdjustmentWebhook,
+  isAdjustmentWebhookEvent,
+} from '../_shared/billing-reconciliation.ts';
 import { provider } from '../_shared/billing-safety.ts';
 
 const REPLAY_TOLERANCE_SECONDS = 300;
@@ -532,6 +536,18 @@ Deno.serve(async (req) => {
     } catch {
       // Retry delivery; never acknowledge an unpersisted adjustment/collection.
       return json({ error: { code: 'billing_reconciliation_required', message: 'Billing event was not safely reconciled' } }, 503);
+    }
+  } else if (isAdjustmentWebhookEvent(event.type)) {
+    // Always record Stripe refunds and chargebacks even while the rest of Billing Safety is off.
+    try {
+      const key = Deno.env.get('STRIPE_SECRET_KEY');
+      if (!key) throw new Error('Billing provider not configured');
+      await handleAdjustmentWebhook(supabase, provider(key), event);
+      return json({ ok: true });
+    } catch (err) {
+      console.error(`[stripe-webhook] adjustment recording failed (${event.type}):`, err instanceof Error ? err.message : err);
+      // Retry delivery; never acknowledge an unpersisted adjustment.
+      return json({ error: { code: 'billing_reconciliation_required', message: 'Billing adjustment was not safely reconciled' } }, 503);
     }
   }
 

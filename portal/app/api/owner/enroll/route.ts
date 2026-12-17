@@ -23,6 +23,11 @@ import { type NextRequest, NextResponse } from 'next/server';
 import { enrollmentAuth, isMobileEnrollment } from '@/lib/enrollmentAuth';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { readAppRole, readTenantId } from '@/lib/auth';
+import {
+  deriveAgeGroupFromBirthday,
+  validateAthleteBirthday,
+  validateAthleteSport,
+} from '@/lib/athleteProfile';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -58,6 +63,8 @@ export async function POST(req: NextRequest) {
     parent_phone?: string;
     kid_first_name?: string;
     kid_last_name?: string;
+    birthday?: string | null;
+    sport_type?: string | null;
     age_group?: string;
     plan_id?: string;
     waiver_id?: string;
@@ -73,7 +80,7 @@ export async function POST(req: NextRequest) {
 
   const {
     parent_first_name, parent_last_name, parent_email, parent_phone,
-    kid_first_name, kid_last_name, age_group,
+    kid_first_name, kid_last_name, birthday, sport_type, age_group,
     plan_id, waiver_id, signature_image_data, location_id,
   } = body;
 
@@ -90,6 +97,13 @@ export async function POST(req: NextRequest) {
   if (typeof parent_email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(parent_email)) {
     return err(422, 'Invalid parent email');
   }
+  const birthdayCheck = validateAthleteBirthday(birthday);
+  if (!birthdayCheck.ok) return err(422, birthdayCheck.error);
+  const sportCheck = validateAthleteSport(sport_type);
+  if (!sportCheck.ok) return err(422, sportCheck.error);
+  const resolvedAgeGroup = (typeof age_group === 'string' && age_group.trim())
+    ? age_group.trim()
+    : deriveAgeGroupFromBirthday(birthdayCheck.value);
   if (typeof signature_image_data !== 'string' ||
       signature_image_data.length > 1_500_000 ||
       !signature_image_data.startsWith('data:image/png;base64,')) {
@@ -310,7 +324,9 @@ export async function POST(req: NextRequest) {
         family_id: familyId,
         first_name: kid_first_name,
         last_name: kid_last_name || null,
-        age_group: age_group || null,
+        age_group: resolvedAgeGroup || null,
+        birthday: birthdayCheck.value,
+        sport_type: sportCheck.value,
       })
       .select('id')
       .single();

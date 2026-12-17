@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef, useMemo, useTransition } from 'react';
+import { createPortal } from 'react-dom';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { brand, fonts, withAlpha } from '@/lib/ownerBrandTokens';
 import { OButton, PageHeader, OPageBody, OCard, Chip, FlashToast, OOverlay } from '@/components/owner/ui';
@@ -214,6 +215,7 @@ export function MembersContent({ members: initialMembers, initialError = null }:
 
   // Row action menu & modals
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+  const [menuAnchor, setMenuAnchor] = useState<{ top?: number; bottom?: number; right: number } | null>(null);
   const [messageMember, setMessageMember] = useState<OwnerMember | null>(null);
   const [msgSubject, setMsgSubject] = useState('');
   const [msgBody, setMsgBody] = useState('');
@@ -251,18 +253,22 @@ export function MembersContent({ members: initialMembers, initialError = null }:
     return () => clearTimeout(t);
   }, [toast]);
 
-  // Close menus on Escape or outside click
+  // Close menus on Escape, outside click, scroll, or resize
   useEffect(() => {
     if (!openMenuId && !colMenuOpen) return;
+    const closeAll = () => { setOpenMenuId(null); setMenuAnchor(null); setColMenuOpen(false); };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { setOpenMenuId(null); setColMenuOpen(false); }
+      if (e.key === 'Escape') closeAll();
     };
-    const onClick = () => { setOpenMenuId(null); setColMenuOpen(false); };
     window.addEventListener('keydown', onKey);
-    window.addEventListener('click', onClick);
+    window.addEventListener('click', closeAll);
+    window.addEventListener('scroll', closeAll, true);
+    window.addEventListener('resize', closeAll);
     return () => {
       window.removeEventListener('keydown', onKey);
-      window.removeEventListener('click', onClick);
+      window.removeEventListener('click', closeAll);
+      window.removeEventListener('scroll', closeAll, true);
+      window.removeEventListener('resize', closeAll);
     };
   }, [openMenuId, colMenuOpen]);
 
@@ -1077,7 +1083,7 @@ export function MembersContent({ members: initialMembers, initialError = null }:
                             ${effectiveMrr.toLocaleString()}
                           </td>
                         )}
-                        <td style={{ padding: '12px', textAlign: 'right', position: 'relative' }}>
+                        <td style={{ padding: '12px', textAlign: 'right' }}>
                           <button
                             type="button"
                             aria-label={`Actions for ${memberName}`}
@@ -1085,7 +1091,21 @@ export function MembersContent({ members: initialMembers, initialError = null }:
                             aria-expanded={menuOpen}
                             onClick={(e) => {
                               e.stopPropagation();
-                              setOpenMenuId((cur) => (cur === m.id ? null : m.id));
+                              if (openMenuId === m.id) {
+                                setOpenMenuId(null);
+                                setMenuAnchor(null);
+                                return;
+                              }
+                              const rect = e.currentTarget.getBoundingClientRect();
+                              const estimatedMenuHeight = 256;
+                              const spaceBelow = window.innerHeight - rect.bottom;
+                              const openAbove = spaceBelow < estimatedMenuHeight && rect.top > spaceBelow;
+                              setMenuAnchor(
+                                openAbove
+                                  ? { bottom: window.innerHeight - rect.top + 6, right: Math.max(8, window.innerWidth - rect.right) }
+                                  : { top: rect.bottom + 6, right: Math.max(8, window.innerWidth - rect.right) },
+                              );
+                              setOpenMenuId(m.id);
                             }}
                             style={{
                               display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
@@ -1097,22 +1117,26 @@ export function MembersContent({ members: initialMembers, initialError = null }:
                             <MoreHorizontal size={16} aria-hidden="true" />
                           </button>
 
-                          {menuOpen && (
+                          {menuOpen && menuAnchor && typeof document !== 'undefined' && createPortal(
                             <div
                               role="menu"
                               aria-label={`Actions for ${memberName}`}
                               onClick={(e) => e.stopPropagation()}
                               style={{
-                                position: 'absolute', right: 12, top: 'calc(100% - 4px)', zIndex: 30,
+                                position: 'fixed',
+                                top: menuAnchor.top,
+                                bottom: menuAnchor.bottom,
+                                right: menuAnchor.right,
+                                zIndex: 1000,
                                 minWidth: 190, padding: 6, borderRadius: 10,
                                 border: `1px solid ${brand.border}`, background: brand.surface,
                                 boxShadow: '0 14px 32px rgba(0,0,0,0.28)', display: 'grid', gap: 2, textAlign: 'left',
                               }}
                             >
-                              <button type="button" role="menuitem" onClick={() => { setOpenMenuId(null); router.push(`/owner/members/${m.id}`); }} style={menuItemStyle}>
+                              <button type="button" role="menuitem" onClick={() => { setOpenMenuId(null); setMenuAnchor(null); router.push(`/owner/members/${m.id}`); }} style={menuItemStyle}>
                                 <Eye size={14} aria-hidden="true" /> View
                               </button>
-                              <button type="button" role="menuitem" onClick={() => { setOpenMenuId(null); router.push(`/owner/members/${m.id}?edit=1`); }} style={menuItemStyle}>
+                              <button type="button" role="menuitem" onClick={() => { setOpenMenuId(null); setMenuAnchor(null); router.push(`/owner/members/${m.id}?edit=1`); }} style={menuItemStyle}>
                                 <Pencil size={14} aria-hidden="true" /> Edit
                               </button>
                               <button
@@ -1120,6 +1144,7 @@ export function MembersContent({ members: initialMembers, initialError = null }:
                                 role="menuitem"
                                 onClick={() => {
                                   setOpenMenuId(null);
+                                  setMenuAnchor(null);
                                   setMessageMember(m);
                                   setMsgSubject(`Checking in on ${memberName}`);
                                   setMsgBody('');
@@ -1128,7 +1153,7 @@ export function MembersContent({ members: initialMembers, initialError = null }:
                               >
                                 <Mail size={14} aria-hidden="true" /> Message parent
                               </button>
-                              <button type="button" role="menuitem" onClick={() => { setOpenMenuId(null); router.push(`/owner/members/${m.id}#payment-method`); }} style={menuItemStyle}>
+                              <button type="button" role="menuitem" onClick={() => { setOpenMenuId(null); setMenuAnchor(null); router.push(`/owner/members/${m.id}#payment-method`); }} style={menuItemStyle}>
                                 <CreditCard size={14} aria-hidden="true" /> Update card
                               </button>
                               <div style={{ height: 1, background: brand.border, margin: '4px 0' }} />
@@ -1136,7 +1161,7 @@ export function MembersContent({ members: initialMembers, initialError = null }:
                                 type="button"
                                 role="menuitem"
                                 disabled={derived === 'paused' || derived === 'cancelled'}
-                                onClick={() => { setOpenMenuId(null); setPendingRowAction({ kind: 'pause', member: m }); }}
+                                onClick={() => { setOpenMenuId(null); setMenuAnchor(null); setPendingRowAction({ kind: 'pause', member: m }); }}
                                 style={menuItemStyle}
                               >
                                 <PauseCircle size={14} aria-hidden="true" /> Pause
@@ -1145,12 +1170,13 @@ export function MembersContent({ members: initialMembers, initialError = null }:
                                 type="button"
                                 role="menuitem"
                                 disabled={derived === 'cancelled'}
-                                onClick={() => { setOpenMenuId(null); setPendingRowAction({ kind: 'cancel', member: m }); }}
+                                onClick={() => { setOpenMenuId(null); setMenuAnchor(null); setPendingRowAction({ kind: 'cancel', member: m }); }}
                                 style={{ ...menuItemStyle, color: brand.danger }}
                               >
                                 <XCircle size={14} aria-hidden="true" /> Cancel
                               </button>
-                            </div>
+                            </div>,
+                            document.body,
                           )}
                         </td>
                       </tr>

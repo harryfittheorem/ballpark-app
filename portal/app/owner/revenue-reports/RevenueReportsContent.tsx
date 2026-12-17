@@ -9,10 +9,19 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import type { RevenueReportsData, RevenueTransaction } from '@/lib/supabase/ownerQueries';
 import { exportCsv } from '@/lib/exportCsv';
 import { TransactionsTable } from '@/components/owner/TransactionsTable';
+import { formatCurrency } from '@/lib/transactionsTableUtils';
+
+export type RevenuePeriodSummary = {
+  gross: number;
+  refunds: number;
+  chargebacks: number;
+  net: number;
+};
 
 type Props = {
   data: RevenueReportsData;
   transactions: RevenueTransaction[];
+  periodSummary?: RevenuePeriodSummary;
   startDate: string;
   endDate: string;
   defaultStart: string;
@@ -103,7 +112,7 @@ const inputStyle: React.CSSProperties = {
 
 // ── Component ──────────────────────────────────────────────────────────────
 
-export function RevenueReportsContent({ data, transactions, startDate, endDate, defaultStart, defaultEnd }: Props) {
+export function RevenueReportsContent({ data, transactions, periodSummary, startDate, endDate, defaultStart, defaultEnd }: Props) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const { eftVsOtc, monthly, packages, programBreakdown, cohortRetention } = data;
@@ -209,6 +218,17 @@ export function RevenueReportsContent({ data, transactions, startDate, endDate, 
 
   const isDefaultRange = startDate === defaultStart && endDate === defaultEnd;
   const rangeLabel = isDefaultRange ? 'Last 12 Months' : `${startDate} – ${endDate}`;
+
+  const round2 = (n: number) => Math.round(n * 100) / 100;
+  const fallbackGross = round2(transactions.filter(t => t.status === 'paid').reduce((s, t) => s + t.amountDollars, 0));
+  const fallbackRefunds = round2(transactions.reduce((s, t) => s + (t.refundedAmount ?? 0), 0));
+  const fallbackChargebacks = round2(transactions.reduce((s, t) => s + (t.disputedAmount ?? 0), 0));
+  const summaryLines = periodSummary ?? {
+    gross: fallbackGross,
+    refunds: fallbackRefunds,
+    chargebacks: fallbackChargebacks,
+    net: round2(fallbackGross - fallbackRefunds - fallbackChargebacks),
+  };
 
   return (
     <>
@@ -443,9 +463,9 @@ export function RevenueReportsContent({ data, transactions, startDate, endDate, 
           </>
         )}
 
-        {/* ── Row 5: Transaction List (real data) ── */}
+        {/* ── Row 5: Selected Period Summary + Transaction List (real data) ── */}
         <OCard style={{ marginBottom: 16 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 14 }}>
             <div style={{ fontSize: 12, fontWeight: 700, color: brand.textMuted, textTransform: 'uppercase', letterSpacing: 0.8 }}>
               Report Date Window
             </div>
@@ -453,6 +473,42 @@ export function RevenueReportsContent({ data, transactions, startDate, endDate, 
             <span style={{ fontSize: 12, color: brand.textMuted }}>to</span>
             <input type="date" aria-label="Report end date" value={end} onChange={e => setEnd(e.target.value)} style={inputStyle} />
             <OButton variant="gold" size="sm" onClick={applyFilter} loading={isPending}>{isPending ? 'Applying…' : 'Apply'}</OButton>
+          </div>
+          <div
+            role="region"
+            aria-label={`Period revenue summary (${rangeLabel})`}
+            style={{
+              borderTop: `1px solid ${brand.border}`,
+              paddingTop: 12,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 6,
+            }}
+          >
+            <div style={{ fontSize: 12, fontWeight: 700, color: brand.textMuted, textTransform: 'uppercase', letterSpacing: 0.8, marginBottom: 2 }}>
+              Period Summary — {rangeLabel}
+            </div>
+            {([
+              { label: 'Gross',       value: formatCurrency(summaryLines.gross),       color: brand.text, bold: false },
+              { label: 'Refunds',     value: summaryLines.refunds > 0 ? `-${formatCurrency(summaryLines.refunds)}` : formatCurrency(0), color: summaryLines.refunds > 0 ? brand.warning : brand.textMuted, bold: false },
+              { label: 'Chargebacks', value: summaryLines.chargebacks > 0 ? `-${formatCurrency(summaryLines.chargebacks)}` : formatCurrency(0), color: summaryLines.chargebacks > 0 ? brand.danger : brand.textMuted, bold: false },
+              { label: 'Net',         value: formatCurrency(summaryLines.net),         color: brand.gold, bold: true },
+            ]).map((line, i) => (
+              <div
+                key={line.label}
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  padding: i === 3 ? '8px 0 0' : '3px 0',
+                  borderTop: i === 3 ? `1px solid ${brand.border}` : undefined,
+                  fontSize: line.bold ? 14 : 13,
+                }}
+              >
+                <span style={{ color: line.bold ? brand.text : brand.textMuted, fontWeight: line.bold ? 700 : 500 }}>{line.label}</span>
+                <span style={{ fontFamily: fonts.mono, fontWeight: 700, color: line.color }}>{line.value}</span>
+              </div>
+            ))}
           </div>
         </OCard>
 
@@ -473,6 +529,9 @@ export function RevenueReportsContent({ data, transactions, startDate, endDate, 
             parentEmail: t.parentEmail,
             stripePaymentIntentId: t.stripePaymentIntentId,
             status: t.status,
+            refundedAmount: t.refundedAmount ?? 0,
+            disputeState: t.disputeState ?? null,
+            disputedAmount: t.disputedAmount ?? 0,
           }))}
           scopedRangeLabel={rangeLabel}
           isLoading={isPending}

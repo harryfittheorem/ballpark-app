@@ -19,18 +19,40 @@ export type EnrollFormData = {
   parentPhone: string;
   kidFirstName: string;
   kidLastName: string;
+  kidBirthday: string;
+  kidSport: string;
   ageGroup: string;
   planId: string;
   locationId: string;
 };
 type FormData = EnrollFormData;
 
-type PaymentFormProps = Parameters<typeof PaymentForm>[0];
+type PaymentFormProps = Omit<
+  Parameters<typeof PaymentForm>[0],
+  'recoveryMode' | 'originalSetupIntentId' | 'initialError' | 'onRecoveryRequired'
+>;
 
 export function KioskStripePayment({ stripe, appearance, ...props }: PaymentFormProps & { stripe: Promise<Stripe | null>; appearance: Appearance }) {
+  const [recovery, setRecovery] = useState<{
+    clientSecret: string;
+    originalSetupIntentId: string;
+    errorMessage: string;
+  } | null>(null);
+
+  const activeClientSecret = recovery?.clientSecret ?? props.clientSecret;
+  const activeIntentType: 'setup' | 'payment' = recovery ? 'payment' : props.intentType;
+
   return (
-    <Elements stripe={stripe} options={{ clientSecret: props.clientSecret, appearance }}>
-      <PaymentForm {...props} />
+    <Elements key={activeClientSecret} stripe={stripe} options={{ clientSecret: activeClientSecret, appearance }}>
+      <PaymentForm
+        {...props}
+        clientSecret={activeClientSecret}
+        intentType={activeIntentType}
+        recoveryMode={Boolean(recovery)}
+        originalSetupIntentId={recovery?.originalSetupIntentId ?? null}
+        initialError={recovery?.errorMessage ?? null}
+        onRecoveryRequired={(next) => setRecovery(next)}
+      />
     </Elements>
   );
 }
@@ -51,6 +73,10 @@ function PaymentForm({
   firstChargeDate,
   onSuccess,
   onBack,
+  recoveryMode,
+  originalSetupIntentId,
+  initialError,
+  onRecoveryRequired,
 }: {
   form: FormData;
   plans: MembershipPlan[];
@@ -65,11 +91,15 @@ function PaymentForm({
   firstChargeDate: string | null;
   onSuccess: (scheduled?: { chargeDate: string; amountCents: number; kind: 'otc_deferred' | 'eft_future' }) => void;
   onBack: () => void;
+  recoveryMode: boolean;
+  originalSetupIntentId: string | null;
+  initialError: string | null;
+  onRecoveryRequired: (next: { clientSecret: string; originalSetupIntentId: string; errorMessage: string }) => void;
 }) {
   const stripe = useStripe();
   const elements = useElements();
   const [submitting, setSubmitting] = useState(false);
-  const [paymentError, setPaymentError] = useState<string | null>(null);
+  const [paymentError, setPaymentError] = useState<string | null>(initialError);
 
   const selectedPlan = plans.find(p => p.id === form.planId);
   const isSplit = splitDepositCents != null && splitDueDate != null;
@@ -129,14 +159,20 @@ function PaymentForm({
     }
 
     // Attach payment method to family + activate membership
+    // During EFT first-invoice recovery, confirmPayment settles the existing
+    // invoice PaymentIntent; we then re-submit the original SetupIntent ID so
+    // attach-payment promotes the paid invoice's card and activates the membership.
+    const attachIntentId = recoveryMode && originalSetupIntentId ? originalSetupIntentId : stripeIntentId;
+    const attachIntentType: 'setup' | 'payment' = recoveryMode ? 'setup' : intentType;
+
     const attachRes = await fetch('/api/owner/enroll/attach-payment', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         family_id: enrollmentIds.familyId,
         membership_id: enrollmentIds.membershipId,
-        stripe_intent_id: stripeIntentId,
-        intent_type: intentType,
+        stripe_intent_id: attachIntentId,
+        intent_type: attachIntentType,
         plan_type: selectedPlan?.plan_type ?? 'eft',
         connected_account_id: connectedAccountId,
         ...(isSplit ? { split_deposit_cents: splitDepositCents, split_due_date: splitDueDate } : {}),
@@ -145,10 +181,25 @@ function PaymentForm({
       }),
     });
 
-    const attachData = await attachRes.json().catch(() => ({})) as { ok?: boolean; activated?: boolean; error?: string };
+    const attachData = await attachRes.json().catch(() => ({})) as {
+      ok?: boolean;
+      activated?: boolean;
+      error?: string;
+      recovery_intent?: { client_secret?: string; connected_account_id?: string; intent_type?: 'payment' };
+    };
 
     if (!attachRes.ok) {
-      setPaymentError(attachData.error ?? 'Failed to activate membership. Please contact support.');
+      const errMsg = attachData.error ?? 'Failed to activate membership. Please contact support.';
+      if (attachRes.status === 402 && attachData.recovery_intent?.client_secret && attachIntentId) {
+        setSubmitting(false);
+        onRecoveryRequired({
+          clientSecret: attachData.recovery_intent.client_secret,
+          originalSetupIntentId: attachIntentId,
+          errorMessage: errMsg,
+        });
+        return;
+      }
+      setPaymentError(errMsg);
       setSubmitting(false);
       return;
     }
@@ -263,6 +314,8 @@ function PaymentForm({
         >
           {submitting
             ? 'Processing…'
+            : recoveryMode
+            ? 'Retry First Payment'
             : isFutureEft
             ? 'Save Card & Activate Membership'
             : isDeferred

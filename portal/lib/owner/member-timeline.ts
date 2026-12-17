@@ -1,3 +1,5 @@
+import { formatDisputeBadgeLabel } from '@/lib/billing/adjustments';
+
 export type BookingStatus = 'completed' | 'cancelled' | 'confirmed' | 'pending' | 'no_show';
 export type PaymentStatus = 'paid' | 'failed' | 'refunded';
 
@@ -16,6 +18,9 @@ export type TimelineEventCategory =
 export type TimelineEventStatus =
   | BookingStatus
   | PaymentStatus
+  | 'disputed'
+  | 'dispute_review'
+  | 'dispute_won'
   | 'active'
   | 'paused'
   | 'resumed'
@@ -66,12 +71,23 @@ export type MemberTimelineBookingInput = {
   coachName?: string | null;
 };
 
+export type MemberTimelineAdjustmentInput = {
+  id: string;
+  kind: 'refund' | 'dispute';
+  amountCents: number;
+  state: string;
+  reason: string;
+  createdAt: string;
+  updatedAt?: string | null;
+};
+
 export type MemberTimelinePaymentInput = {
   id: string;
   amountCents: number;
   paymentMethod?: string | null;
   status: string;
   createdAt: string;
+  adjustments?: MemberTimelineAdjustmentInput[];
 };
 
 export type MemberTimelineCrmThreadEvent = {
@@ -271,7 +287,7 @@ export function buildMemberTimeline(input: BuildMemberTimelineInput): TimelineEv
     });
   }
 
-  // 3. Payments / refunds
+  // 3. Payments / refunds / chargebacks
   for (const p of input.payments ?? []) {
     if (!isValidIso(p.createdAt)) continue;
     const status: PaymentStatus = KNOWN_PAYMENT_STATUSES.has(p.status as PaymentStatus)
@@ -288,6 +304,45 @@ export function buildMemberTimeline(input: BuildMemberTimelineInput): TimelineEv
       status,
       amount: p.amountCents / 100,
     });
+
+    for (const adj of p.adjustments ?? []) {
+      const adjTs = isValidIso(adj.updatedAt) ? adj.updatedAt : adj.createdAt;
+      if (!isValidIso(adjTs)) continue;
+      const amtLabel = `$${(adj.amountCents / 100).toFixed(2)}`;
+      const reasonText = adj.reason ? truncateText(adj.reason, 90) : (adj.kind === 'dispute' ? 'Stripe dispute' : 'Refund recorded from Stripe');
+      if (adj.kind === 'refund') {
+        const isPartial = p.amountCents > 0 && adj.amountCents < p.amountCents;
+        events.push({
+          id: `adjustment:${adj.id}`,
+          kind: 'payment',
+          category: 'payment',
+          dateIso: adjTs,
+          dateLabel: formatTimelineDateLabel(adjTs),
+          title: isPartial ? 'Partial refund recorded' : 'Refund recorded',
+          subtitle: `${amtLabel} · ${reasonText} · Original payment ${formatTimelineDateLabel(p.createdAt)}`,
+          status: 'refunded',
+          amount: adj.amountCents / 100,
+        });
+      } else if (adj.kind === 'dispute') {
+        const disputeStatus: TimelineEventStatus =
+          adj.state === 'won' || adj.state === 'warning_closed'
+            ? 'dispute_won'
+            : adj.state === 'under_review' || adj.state === 'warning_under_review'
+            ? 'dispute_review'
+            : 'disputed';
+        events.push({
+          id: `adjustment:${adj.id}`,
+          kind: 'payment',
+          category: 'payment',
+          dateIso: adjTs,
+          dateLabel: formatTimelineDateLabel(adjTs),
+          title: formatDisputeBadgeLabel(adj.state),
+          subtitle: `${amtLabel} · ${reasonText} · Original payment ${formatTimelineDateLabel(p.createdAt)}`,
+          status: disputeStatus,
+          amount: adj.amountCents / 100,
+        });
+      }
+    }
   }
 
   // 4. Linked CRM thread events (messages, calls, appointments, stage moves)

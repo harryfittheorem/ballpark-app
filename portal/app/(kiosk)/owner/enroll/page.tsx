@@ -50,7 +50,7 @@ export default async function EnrollPage({
             plan_type,
             amount_cents,
             status,
-            kids!inner(first_name, last_name, age_group),
+            kids!inner(first_name, last_name, age_group, birthday, sport_type),
             families!inner(parent_first_name, parent_last_name, parent_email, parent_phone, primary_location_id)
           `)
           .eq('id', resumeMembershipId)
@@ -69,6 +69,8 @@ export default async function EnrollPage({
       parentPhone: string;
       kidFirstName: string;
       kidLastName: string;
+      kidBirthday: string;
+      kidSport: string;
       ageGroup: string;
       planId: string;
       locationId: string;
@@ -77,7 +79,13 @@ export default async function EnrollPage({
 
   if (resumeRes.data) {
     const row = resumeRes.data;
-    const kid = row.kids as unknown as { first_name: string; last_name: string | null; age_group: string | null };
+    const kid = row.kids as unknown as {
+      first_name: string;
+      last_name: string | null;
+      age_group: string | null;
+      birthday: string | null;
+      sport_type: string | null;
+    };
     const fam = row.families as unknown as {
       parent_first_name: string;
       parent_last_name: string | null;
@@ -106,6 +114,8 @@ export default async function EnrollPage({
         parentPhone: fam.parent_phone ?? '',
         kidFirstName: kid.first_name ?? '',
         kidLastName: kid.last_name ?? '',
+        kidBirthday: kid.birthday ?? '',
+        kidSport: kid.sport_type ?? '',
         ageGroup: kid.age_group ?? '',
         planId: (planMatch?.id as string | undefined) ?? '',
         locationId: fam.primary_location_id ?? '',

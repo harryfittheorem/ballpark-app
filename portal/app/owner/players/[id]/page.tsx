@@ -1,8 +1,10 @@
+import { Fragment } from 'react';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { requireOwnerContext } from '@/lib/ownerAccess';
 import { getScopedPlayer } from '@/lib/supabase/playerProfile';
 import { getMemberDetail, getBookingFormOptions, getPlayerCoachingHistory, type CoachLessonDetail } from '@/lib/supabase/ownerQueries';
+import { getPaymentAdjustments, formatDisputeBadgeLabel } from '@/lib/billing/adjustments';
 import { MemberDetailContent } from '../../members/[id]/MemberDetailContent';
 import { playerHref } from '@/lib/playerLinks';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
@@ -43,6 +45,8 @@ export default async function PlayerPage({ params, searchParams }: {
   ]);
   if (payments.error) throw new Error('Unable to load payment history. Please retry.');
   if (selected && !detail) throw new Error('Unable to load membership details. Please retry.');
+  const paymentIds = (payments.data ?? []).map(p => p.id as string);
+  const paymentAdjustments = await getPaymentAdjustments(historyClient, tenantId, { paymentEventIds: paymentIds });
   const paymentPageHref = (page: number) =>
     `/owner/players/${id}?${new URLSearchParams({ ...(selected ? { membership: selected.id } : {}), paymentsPage: String(page), lessonsPage: String(lessonsPage) })}#payment-history`;
   const lessonPageHref = (page: number) =>
@@ -121,11 +125,35 @@ export default async function PlayerPage({ params, searchParams }: {
           <div role="region" aria-label="Player payment history" tabIndex={0} className="portal-table-scroll gx-table-wrap gx-table-wrap--bare">
             <table className="gx-table" style={{ width: '100%', textAlign: 'left' }}>
               <thead><tr><th>Date</th><th>Package</th><th>Recorded amount</th><th>Method</th><th>Status</th></tr></thead>
-              <tbody>{payments.data.map(p => <tr key={p.id}>
-                <td>{new Date(p.created_at).toLocaleDateString('en-US')}</td>
-                <td>{player.memberships.find(m => m.id === p.membership_id)?.plan_name ?? 'Unavailable'}</td>
-                <td>{(p.amount_cents / 100).toFixed(2)}</td><td>{p.payment_method ?? 'Unavailable'}</td><td>{p.status}</td>
-              </tr>)}</tbody>
+              <tbody>{payments.data.map(p => {
+                const adjSummary = paymentAdjustments.byPaymentId.get(p.id);
+                const adjs = adjSummary?.items ?? [];
+                return (
+                  <Fragment key={p.id}>
+                    <tr>
+                      <td>{new Date(p.created_at).toLocaleDateString('en-US')}</td>
+                      <td>{player.memberships.find(m => m.id === p.membership_id)?.plan_name ?? 'Unavailable'}</td>
+                      <td>${(p.amount_cents / 100).toFixed(2)}</td>
+                      <td>{p.payment_method ?? 'Unavailable'}</td>
+                      <td>{p.status}</td>
+                    </tr>
+                    {adjs.map(adj => {
+                      const label = adj.kind === 'dispute'
+                        ? formatDisputeBadgeLabel(adj.state)
+                        : (adj.amountCents < p.amount_cents ? 'Partial refund' : 'Refund');
+                      return (
+                        <tr key={adj.id} style={{ opacity: 0.92 }}>
+                          <td style={{ paddingLeft: 24 }}>{new Date(adj.updatedAt || adj.createdAt).toLocaleDateString('en-US')}</td>
+                          <td>{adj.reason}</td>
+                          <td>-${adj.amount.toFixed(2)}</td>
+                          <td>Stripe {adj.kind}</td>
+                          <td>{label}</td>
+                        </tr>
+                      );
+                    })}
+                  </Fragment>
+                );
+              })}</tbody>
             </table>
           </div>}
         <nav aria-label="Payment history pages" className="owner-payment-tools">

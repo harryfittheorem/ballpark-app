@@ -12,6 +12,14 @@ import {
 } from 'lucide-react';
 import type { MembershipPlan } from '@/app/api/owner/membership-plans/route';
 import type SignatureCanvasType from 'react-signature-canvas';
+import {
+  AGE_GROUP_OPTIONS,
+  SPORT_OPTIONS,
+  deriveAgeGroupFromBirthday,
+  getTodayIsoDate,
+  validateAthleteBirthday,
+  validateAthleteSport,
+} from '@/lib/athleteProfile';
 
 // Dynamically import SignatureCanvas (requires DOM canvas API).
 // Explicitly resolve .default so Next.js dev-mode ESM resolution works the
@@ -153,6 +161,7 @@ function Step1({
   locations: Location[];
 }) {
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [checkingEmail, setCheckingEmail] = useState(false);
 
   const showLocationPicker = locations.length > 1;
 
@@ -167,6 +176,8 @@ function Step1({
   //  - any location is resolved (picked or defaulted) but not Stripe-connected
   const nextBlocked = !hasLocationSelected || !locationStripeReady;
 
+  const todayIso = getTodayIsoDate();
+
   const validate = () => {
     const e: Record<string, string> = {};
     if (!form.parentFirstName.trim()) e.parentFirstName = 'Required';
@@ -174,14 +185,42 @@ function Step1({
     if (!form.parentEmail.trim()) e.parentEmail = 'Required';
     else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.parentEmail)) e.parentEmail = 'Invalid email';
     if (!form.kidFirstName.trim()) e.kidFirstName = 'Required';
+    const bdayCheck = validateAthleteBirthday(form.kidBirthday);
+    if (!bdayCheck.ok) e.kidBirthday = bdayCheck.error;
+    const sportCheck = validateAthleteSport(form.kidSport);
+    if (!sportCheck.ok) e.kidSport = sportCheck.error;
     if (showLocationPicker && !form.locationId) e.locationId = 'Required';
     return e;
   };
 
-  const handleNext = () => {
+  const handleNext = async () => {
     const e = validate();
     if (Object.keys(e).length > 0) { setErrors(e); return; }
-    onNext();
+
+    setCheckingEmail(true);
+    try {
+      const res = await fetch('/api/owner/enroll/check-email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: form.parentEmail.trim() }),
+      });
+      const data = await res.json().catch(() => ({})) as { available?: boolean; error?: string };
+      if (!res.ok || !data.available) {
+        setErrors(prev => ({
+          ...prev,
+          parentEmail: data.error ?? 'Could not verify this email address. Please try again.',
+        }));
+        return;
+      }
+      onNext();
+    } catch {
+      setErrors(prev => ({
+        ...prev,
+        parentEmail: 'Could not verify this email address. Please check your connection and try again.',
+      }));
+    } finally {
+      setCheckingEmail(false);
+    }
   };
 
   const f = (field: keyof FormData) => ({
@@ -253,7 +292,7 @@ function Step1({
 
       <div style={{ marginBottom: 20 }}>
         <div style={{ fontSize: 12, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.8, textTransform: 'uppercase', marginBottom: 12 }}>Parent / Guardian</div>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
           <div style={fieldWrap}>
             <label style={labelStyle}>First Name *</label>
             <input style={{ ...inputStyle, borderColor: errors.parentFirstName ? brand.danger : brand.border }} placeholder="Carlos" {...f('parentFirstName')} />
@@ -278,7 +317,7 @@ function Step1({
 
       <div>
         <div style={{ fontSize: 12, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.8, textTransform: 'uppercase', marginBottom: 12 }}>Athlete</div>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 12 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 12 }}>
           <div style={fieldWrap}>
             <label style={labelStyle}>First Name *</label>
             <input style={{ ...inputStyle, borderColor: errors.kidFirstName ? brand.danger : brand.border }} placeholder="Jake" {...f('kidFirstName')} />
@@ -289,10 +328,52 @@ function Step1({
             <input style={inputStyle} placeholder="Martinez" {...f('kidLastName')} />
           </div>
           <div style={fieldWrap}>
+            <label style={labelStyle}>Birthday</label>
+            <input
+              type="date"
+              max={todayIso}
+              aria-invalid={!!errors.kidBirthday}
+              style={{ ...inputStyle, borderColor: errors.kidBirthday ? brand.danger : brand.border }}
+              value={form.kidBirthday}
+              onChange={e => {
+                const nextBirthday = e.target.value;
+                const bdayCheck = validateAthleteBirthday(nextBirthday);
+                const derivedAge = bdayCheck.ok && bdayCheck.value
+                  ? deriveAgeGroupFromBirthday(bdayCheck.value)
+                  : null;
+                setForm(prev => ({
+                  ...prev,
+                  kidBirthday: nextBirthday,
+                  ...(derivedAge ? { ageGroup: derivedAge } : {}),
+                }));
+                if (!bdayCheck.ok) {
+                  setErrors(prev => ({ ...prev, kidBirthday: bdayCheck.error }));
+                } else if (errors.kidBirthday) {
+                  setErrors(prev => ({ ...prev, kidBirthday: '' }));
+                }
+              }}
+            />
+            {errors.kidBirthday && <div role="alert" style={errorStyle}>{errors.kidBirthday}</div>}
+          </div>
+          <div style={fieldWrap}>
+            <label style={labelStyle}>Sport</label>
+            <select
+              aria-invalid={!!errors.kidSport}
+              style={{ ...inputStyle, appearance: 'auto', borderColor: errors.kidSport ? brand.danger : brand.border }}
+              {...f('kidSport')}
+            >
+              <option value="">Select…</option>
+              {SPORT_OPTIONS.map(opt => (
+                <option key={opt.value} value={opt.value}>{opt.label}</option>
+              ))}
+            </select>
+            {errors.kidSport && <div role="alert" style={errorStyle}>{errors.kidSport}</div>}
+          </div>
+          <div style={fieldWrap}>
             <label style={labelStyle}>Age Group</label>
             <select style={{ ...inputStyle, appearance: 'auto' }} {...f('ageGroup')}>
               <option value="">Select…</option>
-              {['8U','10U','12U','14U','HS','College'].map(a => (
+              {AGE_GROUP_OPTIONS.map(a => (
                 <option key={a} value={a}>{a}</option>
               ))}
             </select>
@@ -301,7 +382,9 @@ function Step1({
       </div>
 
       <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 8 }}>
-        <OButton variant="gold" icon={ChevronRight} onClick={handleNext} disabled={nextBlocked}>Next: Choose Plan</OButton>
+        <OButton variant="gold" icon={ChevronRight} onClick={handleNext} disabled={nextBlocked || checkingEmail} loading={checkingEmail}>
+          {checkingEmail ? 'Verifying Email…' : 'Next: Choose Plan'}
+        </OButton>
       </div>
     </div>
   );
@@ -1246,7 +1329,7 @@ function ConfirmationScreen({
 
 const INITIAL_FORM: FormData = {
   parentFirstName: '', parentLastName: '', parentEmail: '', parentPhone: '',
-  kidFirstName: '', kidLastName: '', ageGroup: '', planId: '', locationId: '',
+  kidFirstName: '', kidLastName: '', kidBirthday: '', kidSport: '', ageGroup: '', planId: '', locationId: '',
 };
 
 export function EnrollContent({ waiver, stripePublishableKey, locations, initialResume = null }: Props) {
@@ -1294,6 +1377,8 @@ export function EnrollContent({ waiver, stripePublishableKey, locations, initial
           parent_phone: form.parentPhone || undefined,
           kid_first_name: form.kidFirstName,
           kid_last_name: form.kidLastName || undefined,
+          birthday: form.kidBirthday || undefined,
+          sport_type: form.kidSport || undefined,
           age_group: form.ageGroup || undefined,
           plan_id: form.planId,
           waiver_id: waiver?.id,

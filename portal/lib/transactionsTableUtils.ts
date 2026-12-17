@@ -1,4 +1,7 @@
+import { formatAdjustmentAmount, formatDisputeBadgeLabel } from '@/lib/billing/adjustments';
+
 export type TransactionStatus = 'paid' | 'failed' | 'refunded' | 'waived';
+export type TransactionStatusFilter = 'all' | TransactionStatus | 'disputed' | 'refunded_or_disputed';
 
 export interface NormalizedTransaction {
   id: string;
@@ -18,6 +21,17 @@ export interface NormalizedTransaction {
   parentEmail?: string | null;
   stripePaymentIntentId?: string | null;
   status: TransactionStatus;
+  /** Dollars refunded via billing_adjustments on this payment (original payment remains 'paid'). */
+  refundedAmount?: number;
+  /** Latest Stripe dispute status on this payment, if any. */
+  disputeState?: string | null;
+  /** Dollars currently disputed or lost (excludes won disputes). */
+  disputedAmount?: number;
+}
+
+export interface TransactionBadge {
+  label: string;
+  color: 'success' | 'danger' | 'warning' | 'default';
 }
 
 export type TransactionSortKey = 'date' | 'member' | 'amount' | 'status';
@@ -25,7 +39,7 @@ export type SortDirection = 'asc' | 'desc';
 
 export interface TransactionFilterState {
   search: string;
-  status: 'all' | TransactionStatus;
+  status: TransactionStatusFilter;
   method: string; // 'all' or specific uppercase method
   pkg: string;    // 'all' or specific package name
   datePreset: 'all' | 'today' | 'mtd' | 'custom';
@@ -36,10 +50,53 @@ export interface TransactionFilterState {
 export interface TransactionSummary {
   totalCount: number;
   totalCollected: number;
+  totalRefunded: number;
+  totalDisputed: number;
+  totalNet: number;
   paidCount: number;
   failedCount: number;
   refundedCount: number;
+  disputedCount: number;
   waivedCount: number;
+}
+
+export function isTransactionRefunded(tx: NormalizedTransaction): boolean {
+  return tx.status === 'refunded' || (tx.refundedAmount ?? 0) > 0;
+}
+
+export function isTransactionDisputed(tx: NormalizedTransaction): boolean {
+  return Boolean(tx.disputeState);
+}
+
+export function getTransactionBadges(tx: NormalizedTransaction): TransactionBadge[] {
+  const badges: TransactionBadge[] = [];
+
+  if (tx.disputeState) {
+    const label = formatDisputeBadgeLabel(tx.disputeState);
+    const color: TransactionBadge['color'] =
+      tx.disputeState === 'won' || tx.disputeState === 'warning_closed'
+        ? 'success'
+        : tx.disputeState === 'under_review' || tx.disputeState === 'warning_under_review'
+        ? 'warning'
+        : 'danger';
+    badges.push({ label, color });
+  }
+
+  const refunded = tx.refundedAmount ?? 0;
+  if (refunded > 0) {
+    if (tx.amount > 0 && refunded >= tx.amount) {
+      badges.push({ label: 'Refunded', color: 'warning' });
+    } else {
+      badges.push({ label: `Partially refunded ${formatAdjustmentAmount(refunded)}`, color: 'warning' });
+    }
+  }
+
+  if (badges.length > 0) return badges;
+
+  if (tx.status === 'paid') return [{ label: 'Paid', color: 'success' }];
+  if (tx.status === 'failed') return [{ label: 'Failed', color: 'danger' }];
+  if (tx.status === 'refunded') return [{ label: 'Refunded', color: 'warning' }];
+  return [{ label: 'Waived', color: 'default' }];
 }
 
 /**
@@ -113,7 +170,17 @@ export function filterTransactions(
 ): NormalizedTransaction[] {
   const query = filters.search.trim().toLowerCase();
   return transactions.filter(tx => {
-    if (filters.status !== 'all' && tx.status !== filters.status) return false;
+    if (filters.status !== 'all') {
+      if (filters.status === 'refunded') {
+        if (!isTransactionRefunded(tx)) return false;
+      } else if (filters.status === 'disputed') {
+        if (!isTransactionDisputed(tx)) return false;
+      } else if (filters.status === 'refunded_or_disputed') {
+        if (!isTransactionRefunded(tx) && !isTransactionDisputed(tx)) return false;
+      } else if (tx.status !== filters.status) {
+        return false;
+      }
+    }
     if (filters.method !== 'all' && tx.method.toUpperCase() !== filters.method.toUpperCase()) return false;
     if (filters.pkg !== 'all' && tx.package !== filters.pkg) return false;
 
@@ -182,28 +249,53 @@ export function sortTransactions(
 
 export function computeTransactionSummary(transactions: NormalizedTransaction[]): TransactionSummary {
   let totalCollected = 0;
+  let totalRefunded = 0;
+  let totalDisputed = 0;
   let paidCount = 0;
   let failedCount = 0;
   let refundedCount = 0;
+  let disputedCount = 0;
   let waivedCount = 0;
+
   for (const tx of transactions) {
     if (tx.status === 'paid') {
       paidCount += 1;
       totalCollected += tx.amount;
+      if ((tx.refundedAmount ?? 0) > 0) {
+        refundedCount += 1;
+        totalRefunded += tx.refundedAmount!;
+      }
     } else if (tx.status === 'failed') {
       failedCount += 1;
     } else if (tx.status === 'refunded') {
       refundedCount += 1;
+      totalRefunded += (tx.refundedAmount ?? 0) > 0 ? tx.refundedAmount! : tx.amount;
     } else if (tx.status === 'waived') {
       waivedCount += 1;
     }
+
+    if (tx.disputeState) {
+      disputedCount += 1;
+      totalDisputed += tx.disputedAmount ?? 0;
+    }
   }
+
+  const round2 = (n: number) => Math.round(n * 100) / 100;
+  const collected = round2(totalCollected);
+  const refunded = round2(totalRefunded);
+  const disputed = round2(totalDisputed);
+  const net = round2(collected - refunded - disputed);
+
   return {
     totalCount: transactions.length,
-    totalCollected,
+    totalCollected: collected,
+    totalRefunded: refunded,
+    totalDisputed: disputed,
+    totalNet: net,
     paidCount,
     failedCount,
     refundedCount,
+    disputedCount,
     waivedCount,
   };
 }

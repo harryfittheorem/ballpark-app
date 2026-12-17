@@ -17,6 +17,12 @@ import {
 } from '@/lib/retention/dropOff';
 export type { CancellationDropOffBucket, CancellationDropOffData };
 import {
+  getPaymentAdjustments,
+  type PaymentAdjustmentItem,
+  type PeriodAdjustmentTotals,
+} from '@/lib/billing/adjustments';
+export type { PaymentAdjustmentItem, PeriodAdjustmentTotals };
+import {
   buildMemberTimeline,
   type BookingStatus,
   type PaymentStatus,
@@ -1189,10 +1195,19 @@ export type RecentTransaction = {
   parentEmail?: string | null;
   stripePaymentIntentId?: string | null;
   status: 'paid' | 'failed' | 'refunded' | 'waived';
+  refundedAmount?: number;
+  disputeState?: string | null;
+  disputedAmount?: number;
 };
 
 export type BillingData = {
   kpis: OwnerKPIs;
+  mtdAdjustments: {
+    collected: number;
+    refunded: number;
+    disputed: number;
+    net: number;
+  };
   packages: MembershipPackage[];
   recentTransactions: RecentTransaction[];
   /** Paid attempts across `countsScope` (all-time history, not the last 30 days). */
@@ -1248,6 +1263,14 @@ export async function getBillingData(supabase: SupabaseClient, tenantId: string)
   const { data: events, error: eventsError } = eventsRes;
   if (eventsError) throw new Error('Unable to load billing history. Please retry.');
 
+  const now = new Date();
+  const monthStartIso = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
+  const eventIds = (events ?? []).map(e => (e as { id: string }).id);
+  const [txAdjustments, mtdAdjRes] = await Promise.all([
+    getPaymentAdjustments(supabase, tenantId, { paymentEventIds: eventIds }),
+    getPaymentAdjustments(supabase, tenantId, { startIso: monthStartIso }),
+  ]);
+
   const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 
   const recentTransactions: RecentTransaction[] = (events ?? []).map(e => {
@@ -1289,6 +1312,7 @@ export async function getBillingData(supabase: SupabaseClient, tenantId: string)
       ? [kidsObj.first_name, kidsObj.last_name].filter(Boolean).join(' ')
       : row.customer_name?.trim() || (isNonMembership ? 'Walk-in Customer' : '—');
     const packageLabel = mem?.plan_name ?? row.description?.trim() ?? (isNonMembership ? 'Retail Sale' : '—');
+    const adj = txAdjustments.byPaymentId.get(row.id);
     return {
       id: row.id,
       membershipId: mem?.tenant_id === tenantId ? mem.id : null,
@@ -1306,14 +1330,28 @@ export async function getBillingData(supabase: SupabaseClient, tenantId: string)
       parentEmail: famObj?.parent_email ?? null,
       stripePaymentIntentId: row.stripe_payment_intent_id ?? null,
       status: row.status as 'paid' | 'failed' | 'refunded' | 'waived',
+      refundedAmount: adj?.refundedDollars ?? 0,
+      disputeState: adj?.disputeState ?? null,
+      disputedAmount: adj?.disputedDollars ?? 0,
     };
   });
 
   const paidCount = (events ?? []).filter(e => e.status === 'paid').length;
   const failedCount = (events ?? []).filter(e => e.status === 'failed').length;
 
+  const collectedMtd = kpis.collectedMtd;
+  const refundedMtd = mtdAdjRes.totals.refundedDollars;
+  const disputedMtd = mtdAdjRes.totals.disputedDollars;
+  const netMtd = Math.round((collectedMtd - refundedMtd - disputedMtd) * 100) / 100;
+
   return {
     kpis,
+    mtdAdjustments: {
+      collected: collectedMtd,
+      refunded: refundedMtd,
+      disputed: disputedMtd,
+      net: netMtd,
+    },
     packages,
     recentTransactions,
     paidCount,
@@ -1693,19 +1731,33 @@ export async function getOwnerScheduleData(
 
 // ─── Member Detail ───────────────────────────────────────────────────────────
 
+export type RecentPaymentAdjustment = {
+  id: string;
+  kind: 'refund' | 'dispute';
+  amount: number;
+  state: string;
+  reason: string;
+  date: string;
+  createdAt: string;
+};
+
 export type RecentPaymentEvent = {
   id: string;
   date: string;
   amount: number;
   status: 'paid' | 'failed' | 'refunded';
   method: string;
+  refundedAmount?: number;
+  disputeState?: string | null;
+  disputedAmount?: number;
+  adjustments?: RecentPaymentAdjustment[];
 };
 
 export type ScheduledChargeRow = {
   id: string;
   amount_cents: number;
   charge_date: string;
-  status: 'pending' | 'paid' | 'failed' | 'cancelled';
+  status: 'pending' | 'processing' | 'paid' | 'failed' | 'cancelled';
   failure_reason: string | null;
 };
 
@@ -2084,6 +2136,12 @@ export async function getMemberDetail(
     }
   }
 
+  // Load refund & chargeback adjustments for this member's payments via the shared query layer
+  const memberPaymentIds = (paymentsRes.data ?? []).map(e => e.id as string);
+  const memberAdjustments = await getPaymentAdjustments(supabase, tenantId, {
+    paymentEventIds: memberPaymentIds,
+  });
+
   // Build unified timeline: membership lifecycle + bookings + payments + linked CRM activity
   const timeline: TimelineEvent[] = buildMemberTimeline({
     membership: {
@@ -2109,13 +2167,25 @@ export async function getMemberDetail(
         coachName: coach ? [coach.first_name, coach.last_name].filter(Boolean).join(' ') : null,
       };
     }),
-    payments: (paymentsRes.data ?? []).map(e => ({
-      id: e.id as string,
-      amountCents: e.amount_cents as number,
-      paymentMethod: (e.payment_method as string | null) ?? null,
-      status: e.status as string,
-      createdAt: e.created_at as string,
-    })),
+    payments: (paymentsRes.data ?? []).map(e => {
+      const adjSummary = memberAdjustments.byPaymentId.get(e.id as string);
+      return {
+        id: e.id as string,
+        amountCents: e.amount_cents as number,
+        paymentMethod: (e.payment_method as string | null) ?? null,
+        status: e.status as string,
+        createdAt: e.created_at as string,
+        adjustments: (adjSummary?.items ?? []).map(item => ({
+          id: item.id,
+          kind: item.kind,
+          amountCents: item.amountCents,
+          state: item.state,
+          reason: item.reason,
+          createdAt: item.createdAt,
+          updatedAt: item.updatedAt,
+        })),
+      };
+    }),
     crmThreads: crmThreads.map(t => ({
       id: t.id,
       stage: t.data?.stage ?? null,
@@ -2126,12 +2196,25 @@ export async function getMemberDetail(
   });
 
   const recentPayments: RecentPaymentEvent[] = (paymentsRes.data ?? []).slice(0, 3).map(e => {
+    const adjSummary = memberAdjustments.byPaymentId.get(e.id as string);
     return {
       id: e.id,
       date: dateLabel(e.created_at),
       amount: e.amount_cents / 100,
       status: e.status as 'paid' | 'failed' | 'refunded',
       method: (e.payment_method ?? 'eft').toUpperCase(),
+      refundedAmount: adjSummary?.refundedDollars ?? 0,
+      disputeState: adjSummary?.disputeState ?? null,
+      disputedAmount: adjSummary?.disputedDollars ?? 0,
+      adjustments: (adjSummary?.items ?? []).map(item => ({
+        id: item.id,
+        kind: item.kind,
+        amount: item.amount,
+        state: item.state,
+        reason: item.reason,
+        date: dateLabel(item.updatedAt || item.createdAt),
+        createdAt: item.createdAt,
+      })),
     };
   });
 
@@ -2488,6 +2571,9 @@ export type RevenueTransaction = {
   parentEmail?: string | null;
   stripePaymentIntentId?: string | null;
   status: 'paid' | 'failed' | 'refunded' | 'waived';
+  refundedAmount?: number;
+  disputeState?: string | null;
+  disputedAmount?: number;
 };
 
 export async function getRevenueTransactions(
@@ -2530,6 +2616,11 @@ export async function getRevenueTransactions(
     console.error('[getRevenueTransactions]', error.message);
     throw new Error('Unable to load transaction history. Please retry.');
   }
+
+  const revIds = (data ?? []).map(e => (e as { id: string }).id);
+  const revAdjustments = await getPaymentAdjustments(supabase, tenantId, {
+    paymentEventIds: revIds,
+  });
 
   return (data ?? []).map(e => {
     const row = e as unknown as {
@@ -2574,6 +2665,7 @@ export async function getRevenueTransactions(
       : isNonMembership
         ? (row.revenue_category ?? 'retail').toUpperCase().replace('_', '-')
         : '—';
+    const adj = revAdjustments.byPaymentId.get(row.id);
     return {
       id:            row.id,
       membershipId: mem?.tenant_id === tenantId ? mem.id : null,
@@ -2590,6 +2682,9 @@ export async function getRevenueTransactions(
       parentEmail:   fam?.parent_email ?? null,
       stripePaymentIntentId: row.stripe_payment_intent_id ?? null,
       status:        row.status as 'paid' | 'failed' | 'refunded' | 'waived',
+      refundedAmount: adj?.refundedDollars ?? 0,
+      disputeState: adj?.disputeState ?? null,
+      disputedAmount: adj?.disputedDollars ?? 0,
     };
   });
 }

@@ -65,18 +65,35 @@ The `callback` route expects a `code` and `state` query parameter from Stripe.
 
 ## 6. Set up the Stripe webhook
 
+> **One-time owner / platform step for connected accounts:** When creating or updating the webhook endpoint in Stripe, enable **Listen to events on Connected accounts** so refund, chargeback, and subscription events from every facility's Express account reach `stripe-webhook`.
+
 1. Go to **Developers → Webhooks → Add endpoint**.
 2. Set the **Endpoint URL** to your Supabase Edge Function URL:
    ```
    https://<SUPABASE_PROJECT_REF>.supabase.co/functions/v1/stripe-webhook
    ```
-3. Under **Events to listen to**, select:
-   - `account.updated`
-   - `payment_intent.succeeded`
-   - `payment_intent.payment_failed`
-   - `charge.refunded`
-4. Click **Add endpoint**, then copy the **Signing secret** (`whsec_…`). This is `STRIPE_WEBHOOK_SECRET`.
-5. Set it as a Supabase secret:
+3. Select **Events on Connected accounts** (required so `event.account` is sent for location charges, refunds, and disputes).
+4. Under **Events to listen to**, subscribe to all required events:
+   - **Account onboarding:**
+     - `account.updated`
+   - **Payments & orders:**
+     - `payment_intent.succeeded`
+     - `payment_intent.payment_failed`
+     - `payment_intent.canceled`
+   - **Subscriptions & invoices:**
+     - `customer.subscription.created`
+     - `customer.subscription.deleted`
+     - `invoice.payment_succeeded` (and/or `invoice.paid`)
+     - `invoice.payment_failed`
+   - **Refunds & chargebacks (recorded automatically into `billing_adjustments`):**
+     - `charge.refunded`
+     - `refund.created`
+     - `refund.updated`
+     - `charge.dispute.created`
+     - `charge.dispute.updated`
+     - `charge.dispute.closed`
+5. Click **Add endpoint**, then copy the **Signing secret** (`whsec_…`). This is `STRIPE_WEBHOOK_SECRET`.
+6. Set it as a Supabase secret:
    ```bash
    npx supabase secrets set STRIPE_WEBHOOK_SECRET=whsec_...
    ```

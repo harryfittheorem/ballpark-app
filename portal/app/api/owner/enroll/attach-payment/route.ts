@@ -420,8 +420,8 @@ export async function POST(req: NextRequest) {
 
     let pm = siData.payment_method;
     if (!pm) return err(422, 'No payment method on SetupIntent');
-    if (isMobileEnrollment(req) && membership.stripe_subscription_id) {
-      // Recovery PaymentSheet can replace a declined card on the existing
+    if (membership.stripe_subscription_id) {
+      // Recovery payment form can replace a declined card on the existing
       // invoice. Keep that successfully charged card for future renewals, not
       // the original (declined) card from the SetupIntent.
       const invoiceRes = await fetch(
@@ -457,7 +457,7 @@ export async function POST(req: NextRequest) {
     custParams.append('metadata[membership_id]', membership_id);
 
     const savedCustomer = boundMerchant ? boundMerchant.stripe_customer_id
-      : isMobileEnrollment(req) ? familyRow.stripe_connected_customer_id as string | null : null;
+      : (familyRow.stripe_connected_customer_id as string | null) ?? null;
     const custRes = savedCustomer ? null : await fetch('https://api.stripe.com/v1/customers', {
       method: 'POST',
       headers: {
@@ -586,6 +586,20 @@ export async function POST(req: NextRequest) {
       return err(activateRes.status >= 500 ? 502 : 422, `Membership activation failed: ${msg}`);
     }
 
+    const activated = await activateRes.json().catch(() => ({})) as {
+      subscription_status?: string;
+      recovery_intent?: { client_secret: string; connected_account_id: string; intent_type: 'payment' };
+    };
+    if (activated.subscription_status !== 'active' && activated.subscription_status !== 'trialing') {
+      if (activated.recovery_intent) {
+        return NextResponse.json({
+          error: 'Your card was saved, but the first monthly payment was declined or needs authentication. Use another card or authenticate the existing invoice payment.',
+          recovery_intent: activated.recovery_intent,
+        }, { status: 402 });
+      }
+      return err(422, 'Recurring billing was not activated because the first monthly payment did not succeed. Retry confirmation or use another card; do not create another family.');
+    }
+
     // Audit future-dated EFT start so staff can see it in Status History
     if (validatedFirstChargeDate) {
       const { error: auditErr } = await serviceClient
@@ -599,19 +613,6 @@ export async function POST(req: NextRequest) {
         });
       if (auditErr) {
         console.warn('[enroll/attach-payment] future EFT audit log failed:', auditErr.message);
-      }
-    }
-    if (isMobileEnrollment(req)) {
-      const activated = await activateRes.json() as {
-        subscription_status?: string;
-        recovery_intent?: { client_secret: string; connected_account_id: string; intent_type: 'payment' };
-      };
-      if (activated.subscription_status !== 'active' && activated.subscription_status !== 'trialing') {
-        if (activated.recovery_intent) return NextResponse.json({
-          error: 'Your card was saved, but the first membership payment needs attention. Use another card or authenticate the existing invoice payment.',
-          recovery_intent: activated.recovery_intent,
-        }, { status: 402 });
-        return err(422, 'Recurring billing was not activated. Retry confirmation or contact an administrator; do not create another family.');
       }
     }
 

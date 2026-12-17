@@ -4,7 +4,7 @@ import { BulkFollowUpEmailButton } from '@/components/owner/BulkFollowUpEmailBut
 
 import { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
-import { brand, fonts, withAlpha } from '@/lib/ownerBrandTokens';
+import { brand, fonts, typography, withAlpha } from '@/lib/ownerBrandTokens';
 import { OButton, PageHeader, OCard, Chip, FlashToast, OOverlay } from '@/components/owner/ui';
 import { ConfirmDialog } from '@/components/ui';
 import { Send, Phone, Mail, Gift, Sparkles, CheckCircle2, Loader2, AlertCircle, Smartphone, Trophy } from 'lucide-react';
@@ -316,21 +316,21 @@ export function AtRiskContent({ members: rawMembers }: Props) {
           {campaign.notConfigured
             ? <AlertCircle size={16} color={brand.warning} />
             : <CheckCircle2 size={16} color={campaign.failed > 0 ? brand.danger : brand.success} />}
-          <div style={{ flex: 1, fontSize: 13 }}>
+          <div style={{ flex: 1, fontSize: typography.bodySm, lineHeight: typography.leadingNormal }}>
             {campaign.notConfigured
               ? <><strong>Email not configured</strong> — contact your admin to set up Resend. {campaign.succeeded} sent, {campaign.skipped} skipped.</>
               : <>Campaign complete — <strong>{campaign.succeeded} sent</strong>{campaign.failed > 0 ? `, ${campaign.failed} failed` : ''}{campaign.skipped > 0 ? `, ${campaign.skipped} skipped (no email)` : ''}.</>}
           </div>
-          <button onClick={dismissCampaignResult} style={{ background: 'none', border: 'none', cursor: 'pointer', color: brand.textMuted, fontSize: 18, lineHeight: 1 }}>×</button>
+          <button onClick={dismissCampaignResult} style={{ background: 'none', border: 'none', cursor: 'pointer', color: brand.textMuted, fontSize: typography.h3, lineHeight: 1 }}>×</button>
         </div>
       )}
 
       <div style={{ padding: '12px 24px 0' }}>
         <details style={{ background: brand.surface, border: `1px solid ${brand.border}`, borderRadius: 10, marginBottom: 16 }}>
-          <summary style={{ padding: '10px 16px', cursor: 'pointer', fontSize: 12, fontWeight: 700, color: brand.gold, fontFamily: fonts.display, letterSpacing: 0.5, listStyle: 'none', userSelect: 'none' }}>
+          <summary style={{ padding: '14px 18px', cursor: 'pointer', fontSize: typography.body, fontWeight: 700, color: brand.gold, fontFamily: fonts.display, letterSpacing: 0.5, lineHeight: typography.leadingSnug, listStyle: 'none', userSelect: 'none' }}>
             At-Risk criteria &amp; triggers
           </summary>
-          <div style={{ padding: '0 16px 14px', display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 10, fontSize: 12 }}>
+          <div style={{ padding: '0 18px 18px', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 12 }}>
             {[
               { label: 'No session in 14+ days', risk: 'High', detail: 'Member has not attended a session for 14 or more calendar days. Contact required within 48 hours.' },
               { label: 'Account paused', risk: 'High', detail: 'Membership is in a pause/hold state. Paused members cancel at a significantly higher rate than active members.' },
@@ -338,12 +338,12 @@ export function AtRiskContent({ members: rawMembers }: Props) {
               { label: 'No Google review left', risk: 'Medium', detail: 'Member has never left a Google review. Flagged as a retention and referral opportunity.' },
               { label: 'No session in 7–13 days', risk: 'Medium', detail: 'Attendance gap detected. Early outreach before the 14-day threshold can prevent escalation to High.' },
             ].map(c => (
-              <div key={c.label} style={{ padding: 10, background: brand.surfaceAlt, borderRadius: 8, borderLeft: `3px solid ${c.risk === 'High' ? brand.danger : brand.warning}` }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4 }}>
-                  <span style={{ fontSize: 12, fontWeight: 800, color: c.risk === 'High' ? brand.danger : brand.warning, letterSpacing: 0.5 }}>{c.risk.toUpperCase()}</span>
-                  <span style={{ fontWeight: 700, color: brand.text }}>{c.label}</span>
+              <div key={c.label} style={{ padding: 14, background: brand.surfaceAlt, borderRadius: 8, borderLeft: `3px solid ${c.risk === 'High' ? brand.danger : brand.warning}` }}>
+                <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 6 }}>
+                  <Chip color={c.risk === 'High' ? 'danger' : 'warning'} size="sm">{c.risk.toUpperCase()}</Chip>
+                  <span style={{ fontSize: typography.cardTitle, fontWeight: 700, color: brand.text, lineHeight: typography.leadingSnug }}>{c.label}</span>
                 </div>
-                <p style={{ margin: 0, color: brand.textMuted, lineHeight: 1.5 }}>{c.detail}</p>
+                <p style={{ margin: 0, fontSize: typography.bodySm, color: brand.textMuted, lineHeight: typography.leadingNormal }}>{c.detail}</p>
               </div>
             ))}
           </div>
@@ -354,8 +354,8 @@ export function AtRiskContent({ members: rawMembers }: Props) {
         {atRisk.length === 0 ? (
           <div style={{ background: brand.surface, border: `1px solid ${brand.border}`, borderRadius: 12, padding: 40, textAlign: 'center' }}>
             <CheckCircle2 size={48} color={brand.success} style={{ margin: '0 auto 12px' }} />
-            <div style={{ fontSize: 16, fontWeight: 700, fontFamily: fonts.display }}>No at-risk members — keep it up!</div>
-            <div style={{ fontSize: 12, color: brand.textMuted, marginTop: 4 }}>Every active member has engaged within the last 21 days and has no failed payments.</div>
+            <div style={{ fontSize: typography.body, fontWeight: 700, fontFamily: fonts.display, lineHeight: typography.leadingSnug }}>No at-risk members — keep it up!</div>
+            <div style={{ fontSize: typography.bodySm, color: brand.textMuted, marginTop: 6, lineHeight: typography.leadingNormal }}>Every active member has engaged within the last 21 days and has no failed payments.</div>
           </div>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -365,51 +365,51 @@ export function AtRiskContent({ members: rawMembers }: Props) {
               return (
                 <OCard key={m.id} style={{ borderLeft: `4px solid ${m.churnRisk === 'high' ? brand.danger : brand.warning}` }}>
                   <div style={{ display: 'flex', gap: 16 }}>
-                    <div style={{ width: 48, height: 48, borderRadius: 24, background: brand.dark, color: brand.gold, display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, fontSize: 16, fontFamily: fonts.display, flexShrink: 0 }}>
+                    <div style={{ width: 48, height: 48, borderRadius: 24, background: brand.dark, color: brand.gold, display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, fontSize: typography.body, fontFamily: fonts.display, flexShrink: 0 }}>
                       {m.name.charAt(0)}
                     </div>
-                    <div style={{ flex: 1 }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 8 }}>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 12, marginBottom: 10 }}>
                         <div>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                            <div style={{ fontSize: 15, fontWeight: 700 }}><PlayerLink name={m.name} reference={{ kidId: m.kidId, membershipId: m.id }} /></div>
+                          <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+                            <div style={{ fontSize: typography.cardTitle, fontWeight: 700, lineHeight: typography.leadingSnug }}><PlayerLink name={m.name} reference={{ kidId: m.kidId, membershipId: m.id }} /></div>
                             <Chip color={m.churnRisk === 'high' ? 'danger' : 'warning'}>{m.churnRisk.toUpperCase()} RISK</Chip>
                           </div>
-                          <div style={{ fontSize: 12, color: brand.textMuted, marginTop: 4 }}>{m.age} · {m.program} · ${m.mrr}/mo · LTV ${m.lifetime.toLocaleString()}</div>
+                          <div style={{ fontSize: typography.helper, color: brand.textMuted, marginTop: 4, lineHeight: typography.leadingSnug }}>{m.age} · {m.program} · ${m.mrr}/mo · LTV ${m.lifetime.toLocaleString()}</div>
                         </div>
                         <div style={{ textAlign: 'right' }}>
-                          <div style={{ fontSize: 12, color: brand.textMuted, fontWeight: 700, letterSpacing: 1 }}>LAST SESSION</div>
-                          <div style={{ fontSize: 14, fontWeight: 700, color: brand.danger, marginTop: 2 }}>{m.lastSession}</div>
+                          <div style={{ fontSize: typography.caption, color: brand.textMuted, fontWeight: 700, letterSpacing: 1 }}>LAST SESSION</div>
+                          <div style={{ fontSize: typography.bodySm, fontWeight: 700, color: brand.danger, marginTop: 2 }}>{m.lastSession}</div>
                         </div>
                       </div>
 
                       {/* App Engagement Signal (W21) */}
                       <div style={{ display: 'flex', gap: 12, marginBottom: 12 }}>
-                        <div style={{ flex: 1, padding: '8px 12px', background: brand.surfaceAlt, borderRadius: 8 }}>
-                          <div style={{ fontSize: 12, color: brand.textMuted, fontWeight: 700, letterSpacing: 1, marginBottom: 6, display: 'flex', alignItems: 'center', gap: 4 }}>
-                            <Smartphone size={10} /> APP ENGAGEMENT
+                        <div style={{ flex: 1, padding: '10px 12px', background: brand.surfaceAlt, borderRadius: 8 }}>
+                          <div style={{ fontSize: typography.caption, color: brand.textMuted, fontWeight: 700, letterSpacing: 1, marginBottom: 6, display: 'flex', alignItems: 'center', gap: 4 }}>
+                            <Smartphone size={12} /> APP ENGAGEMENT
                           </div>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                             <div style={{ flex: 1, height: 6, background: brand.border, borderRadius: 3, overflow: 'hidden' }}>
                               <div className="gx-grow-x" style={{ width: `${m.engagementScore}%`, height: '100%', borderRadius: 3, background: m.engagementScore >= 70 ? brand.success : m.engagementScore >= 50 ? brand.warning : brand.danger }} />
                             </div>
-                            <span style={{ fontSize: 12, fontWeight: 700, color: m.engagementScore >= 70 ? brand.success : m.engagementScore >= 50 ? brand.warning : brand.danger, minWidth: 32 }}>{m.engagementScore}/100</span>
+                            <span style={{ fontSize: typography.helper, fontWeight: 700, color: m.engagementScore >= 70 ? brand.success : m.engagementScore >= 50 ? brand.warning : brand.danger, minWidth: 36 }}>{m.engagementScore}/100</span>
                           </div>
                         </div>
                       </div>
 
                       {m.riskReason && (
-                        <div style={{ padding: 10, background: brand.surfaceAlt, borderRadius: 8, marginBottom: 12 }}>
-                          <div style={{ fontSize: 12, color: brand.textMuted, fontWeight: 700, letterSpacing: 1, marginBottom: 4 }}>WHY FLAGGED</div>
-                          <div style={{ fontSize: 12, lineHeight: 1.5 }}>{m.riskReason}</div>
+                        <div style={{ padding: 12, background: brand.surfaceAlt, borderRadius: 8, marginBottom: 12 }}>
+                          <div style={{ fontSize: typography.caption, color: brand.textMuted, fontWeight: 700, letterSpacing: 1, marginBottom: 4 }}>WHY FLAGGED</div>
+                          <div style={{ fontSize: typography.bodySm, lineHeight: typography.leadingNormal }}>{m.riskReason}</div>
                         </div>
                       )}
 
-                      <div style={{ padding: 10, background: `${withAlpha(brand.gold, '15')}`, borderRadius: 8, marginBottom: 12, border: `1px solid ${withAlpha(brand.goldDeep, '33')}` }}>
-                        <div style={{ fontSize: 12, color: brand.goldDeep, fontWeight: 700, letterSpacing: 1, marginBottom: 4, display: 'flex', alignItems: 'center', gap: 4 }}>
-                          <Sparkles size={10} /> SUGGESTED ACTION
+                      <div style={{ padding: 12, background: `${withAlpha(brand.gold, '15')}`, borderRadius: 8, marginBottom: 12, border: `1px solid ${withAlpha(brand.goldDeep, '33')}` }}>
+                        <div style={{ fontSize: typography.caption, color: brand.goldDeep, fontWeight: 700, letterSpacing: 1, marginBottom: 4, display: 'flex', alignItems: 'center', gap: 4 }}>
+                          <Sparkles size={12} /> SUGGESTED ACTION
                         </div>
-                        <div style={{ fontSize: 12, lineHeight: 1.5 }}>
+                        <div style={{ fontSize: typography.bodySm, lineHeight: typography.leadingNormal }}>
                           {m.churnRisk === 'high'
                             ? 'Personal call from coach within 48 hours. Offer a free comeback session to get them back on the field.'
                             : 'Send a targeted message with progress highlights. A personalised check-in now can prevent escalation.'}
@@ -450,32 +450,32 @@ export function AtRiskContent({ members: rawMembers }: Props) {
       <OOverlay open={!!gameStatsModal} zIndex={600}
           onClick={e => { if (e.target === e.currentTarget) setGameStatsModal(null); }}>{gameStatsModal ? (<>
           <div style={{ background: brand.surface, border: `1px solid ${brand.border}`, borderRadius: 14, padding: 24, width: '100%', maxWidth: 520, boxShadow: '0 20px 60px rgba(0,0,0,0.4)' }}>
-            <div style={{ fontSize: 15, fontWeight: 800, fontFamily: fonts.display, color: brand.text, marginBottom: 4, display: 'flex', alignItems: 'center', gap: 8 }}>
+            <div style={{ fontSize: typography.cardTitle, fontWeight: 800, fontFamily: fonts.display, color: brand.text, marginBottom: 4, display: 'flex', alignItems: 'center', gap: 8 }}>
               <Trophy size={16} color={brand.goldDeep} /> Log Game Stats
             </div>
-            <div style={{ fontSize: 12, color: brand.textMuted, marginBottom: 20 }}>{gameStatsModal.kidName}</div>
+            <div style={{ fontSize: typography.helper, color: brand.textMuted, marginBottom: 20 }}>{gameStatsModal.kidName}</div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 }}>
               {/* Game Date */}
               <div style={{ gridColumn: '1 / -1' }}>
-                <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, marginBottom: 4 }}>GAME DATE</label>
+                <label style={{ display: 'block', fontSize: typography.caption, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, marginBottom: 4 }}>GAME DATE</label>
                 <input type="date" value={gameStatsModal.gameDate}
                   onChange={e => setGameStatsModal(p => p ? { ...p, gameDate: e.target.value } : null)}
-                  style={{ width: '100%', padding: '8px 10px', background: brand.surfaceAlt, border: `1px solid ${brand.border}`, borderRadius: 8, color: brand.text, fontSize: 13 }} />
+                  style={{ width: '100%', padding: '8px 10px', background: brand.surfaceAlt, border: `1px solid ${brand.border}`, borderRadius: 8, color: brand.text, fontSize: typography.bodySm }} />
               </div>
               {/* Opponent */}
               <div>
-                <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, marginBottom: 4 }}>OPPONENT</label>
+                <label style={{ display: 'block', fontSize: typography.caption, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, marginBottom: 4 }}>OPPONENT</label>
                 <input type="text" placeholder="Team name" value={gameStatsModal.opponent}
                   onChange={e => setGameStatsModal(p => p ? { ...p, opponent: e.target.value } : null)}
-                  style={{ width: '100%', padding: '8px 10px', background: brand.surfaceAlt, border: `1px solid ${brand.border}`, borderRadius: 8, color: brand.text, fontSize: 13 }} />
+                  style={{ width: '100%', padding: '8px 10px', background: brand.surfaceAlt, border: `1px solid ${brand.border}`, borderRadius: 8, color: brand.text, fontSize: typography.bodySm }} />
               </div>
               {/* Result */}
               <div>
-                <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, marginBottom: 4 }}>RESULT</label>
+                <label style={{ display: 'block', fontSize: typography.caption, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, marginBottom: 4 }}>RESULT</label>
                 <select value={gameStatsModal.result}
                   onChange={e => setGameStatsModal(p => p ? { ...p, result: e.target.value as GameStatsForm['result'] } : null)}
-                  style={{ width: '100%', padding: '8px 10px', background: brand.surfaceAlt, border: `1px solid ${brand.border}`, borderRadius: 8, color: brand.text, fontSize: 13 }}>
+                  style={{ width: '100%', padding: '8px 10px', background: brand.surfaceAlt, border: `1px solid ${brand.border}`, borderRadius: 8, color: brand.text, fontSize: typography.bodySm }}>
                   <option value="">—</option>
                   <option value="win">Win</option>
                   <option value="loss">Loss</option>
@@ -486,33 +486,33 @@ export function AtRiskContent({ members: rawMembers }: Props) {
               {/* At Bats / Hits */}
               {(['atBats', 'hits', 'homeRuns', 'rbi'] as const).map(field => (
                 <div key={field}>
-                  <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, marginBottom: 4 }}>
+                  <label style={{ display: 'block', fontSize: typography.caption, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, marginBottom: 4 }}>
                     {field === 'atBats' ? 'AT BATS' : field === 'hits' ? 'HITS' : field === 'homeRuns' ? 'HOME RUNS' : 'RBI'}
                   </label>
                   <input type="number" min="0" placeholder="0" value={gameStatsModal[field]}
                     onChange={e => setGameStatsModal(p => p ? { ...p, [field]: e.target.value } : null)}
-                    style={{ width: '100%', padding: '8px 10px', background: brand.surfaceAlt, border: `1px solid ${brand.border}`, borderRadius: 8, color: brand.text, fontSize: 13 }} />
+                    style={{ width: '100%', padding: '8px 10px', background: brand.surfaceAlt, border: `1px solid ${brand.border}`, borderRadius: 8, color: brand.text, fontSize: typography.bodySm }} />
                 </div>
               ))}
               {/* Exit Velo */}
               <div>
-                <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, marginBottom: 4 }}>AVG EXIT VELO (mph)</label>
+                <label style={{ display: 'block', fontSize: typography.caption, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, marginBottom: 4 }}>AVG EXIT VELO (mph)</label>
                 <input type="number" step="0.1" placeholder="e.g. 78.5" value={gameStatsModal.avgExitVelo}
                   onChange={e => setGameStatsModal(p => p ? { ...p, avgExitVelo: e.target.value } : null)}
-                  style={{ width: '100%', padding: '8px 10px', background: brand.surfaceAlt, border: `1px solid ${brand.border}`, borderRadius: 8, color: brand.text, fontSize: 13 }} />
+                  style={{ width: '100%', padding: '8px 10px', background: brand.surfaceAlt, border: `1px solid ${brand.border}`, borderRadius: 8, color: brand.text, fontSize: typography.bodySm }} />
               </div>
               <div>
-                <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, marginBottom: 4 }}>PEAK EXIT VELO (mph)</label>
+                <label style={{ display: 'block', fontSize: typography.caption, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, marginBottom: 4 }}>PEAK EXIT VELO (mph)</label>
                 <input type="number" step="0.1" placeholder="e.g. 85.0" value={gameStatsModal.peakExitVelo}
                   onChange={e => setGameStatsModal(p => p ? { ...p, peakExitVelo: e.target.value } : null)}
-                  style={{ width: '100%', padding: '8px 10px', background: brand.surfaceAlt, border: `1px solid ${brand.border}`, borderRadius: 8, color: brand.text, fontSize: 13 }} />
+                  style={{ width: '100%', padding: '8px 10px', background: brand.surfaceAlt, border: `1px solid ${brand.border}`, borderRadius: 8, color: brand.text, fontSize: typography.bodySm }} />
               </div>
               {/* Notes */}
               <div style={{ gridColumn: '1 / -1' }}>
-                <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, marginBottom: 4 }}>NOTES</label>
+                <label style={{ display: 'block', fontSize: typography.caption, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, marginBottom: 4 }}>NOTES</label>
                 <textarea rows={2} placeholder="Any observations…" value={gameStatsModal.notes}
                   onChange={e => setGameStatsModal(p => p ? { ...p, notes: e.target.value } : null)}
-                  style={{ width: '100%', padding: '8px 10px', background: brand.surfaceAlt, border: `1px solid ${brand.border}`, borderRadius: 8, color: brand.text, fontSize: 13, resize: 'vertical' }} />
+                  style={{ width: '100%', padding: '8px 10px', background: brand.surfaceAlt, border: `1px solid ${brand.border}`, borderRadius: 8, color: brand.text, fontSize: typography.bodySm, resize: 'vertical' }} />
               </div>
             </div>
 

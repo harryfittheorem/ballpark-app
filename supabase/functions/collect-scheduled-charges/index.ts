@@ -149,8 +149,12 @@ function failedEmailHtml(opts: {
   amountCents: number;
   planName: string;
   failureReason: string;
+  retryDays?: number | null;
 }) {
   const amount = `$${(opts.amountCents / 100).toFixed(2)}`;
+  const retryCopy = opts.retryDays
+    ? `Please update your payment method in the Ballpark app (Me → Payment Method). We will automatically retry this payment in ${opts.retryDays} day${opts.retryDays === 1 ? '' : 's'}.`
+    : `Please update your payment method in the Ballpark app (Me → Payment Method) and contact us to reschedule your balance payment.`;
   return `
     <div style="font-family:Inter,sans-serif;max-width:520px;margin:0 auto;background:#1C1B1A;color:#FAF6E8;border-radius:10px;padding:32px;">
       <div style="text-align:center;margin-bottom:24px;">
@@ -162,10 +166,22 @@ function failedEmailHtml(opts: {
         <span style="color:#A8A3A0;font-size:12px;">REASON</span><br/>
         <strong style="font-size:14px;color:#e74c3c;">${opts.failureReason}</strong>
       </div>
-      <p style="color:#B0ABA8;font-size:13px;">Please update your payment method in the Ballpark app (Me → Payment Method) and contact us to reschedule your balance payment.</p>
+      <p style="color:#B0ABA8;font-size:13px;">${retryCopy}</p>
       <p style="color:#A8A3A0;font-size:11px;margin:24px 0 0;text-align:center;">Infinite Hitting Baseball Academy</p>
     </div>
   `;
+}
+
+// Retry backoff in days after attempt 1, 2, 3 fail; attempt 4+ stops retrying.
+const RETRY_DELAY_DAYS = [1, 3, 3];
+
+function computeNextRetry(attemptNum: number, maxAttempts: number): { nextRetryAt: string | null; retryDays: number | null } {
+  if (attemptNum >= maxAttempts) return { nextRetryAt: null, retryDays: null };
+  const days = RETRY_DELAY_DAYS[Math.min(attemptNum - 1, RETRY_DELAY_DAYS.length - 1)] ?? 3;
+  return {
+    nextRetryAt: new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString(),
+    retryDays: days,
+  };
 }
 
 Deno.serve(async (req) => {
@@ -239,93 +255,202 @@ Deno.serve(async (req) => {
     }
   }
 
-  // ── 2. Collect due charges ─────────────────────────────────────────────────
-  const { data: dueCharges, error: fetchErr } = await supabase
-    .from('scheduled_charges')
-    .select(`
-      id, amount_cents, charge_date, membership_id, family_id, tenant_id,
-      families!inner(parent_email, parent_first_name, parent_last_name, stripe_connected_customer_id, primary_location_id),
-      memberships!inner(plan_name)
-    `)
-    .eq('status', 'pending')
-    .lte('charge_date', today);
+  // ── 2. Atomically claim due charges (pending, retryable failed, stale processing) ──
+  type ClaimedCharge = {
+    id: string;
+    tenant_id: string;
+    family_id: string;
+    membership_id: string;
+    amount_cents: number;
+    charge_date: string;
+    stripe_payment_intent_id: string | null;
+    attempt_count: number;
+    max_attempts: number;
+    claim_token: string;
+  };
 
-  if (fetchErr) {
-    console.error('[collect-scheduled-charges] fetch error:', fetchErr.message);
-    return json({ error: fetchErr.message }, 500);
+  const { data: claimedRows, error: claimErr } = await supabase.rpc('claim_due_scheduled_charges', {
+    p_today: today,
+    p_stale_minutes: 30,
+  });
+
+  if (claimErr) {
+    console.error('[collect-scheduled-charges] claim error:', claimErr.message);
+    return json({ error: claimErr.message }, 500);
   }
 
-  const results = { collected: 0, failed: 0 };
+  const claimedCharges = (claimedRows ?? []) as ClaimedCharge[];
+  const results = { collected: 0, failed: 0, skipped: 0 };
 
-  for (const charge of dueCharges ?? []) {
-    const fam = charge.families as unknown as {
+  for (const charge of claimedCharges) {
+    const attemptNum = (charge.attempt_count ?? 0) + 1;
+    const maxAttempts = charge.max_attempts ?? 4;
+
+    const [{ data: famRow }, { data: memRow }] = await Promise.all([
+      supabase
+        .from('families')
+        .select('parent_email, parent_first_name, parent_last_name, stripe_connected_customer_id, primary_location_id')
+        .eq('id', charge.family_id)
+        .single(),
+      supabase
+        .from('memberships')
+        .select('plan_name')
+        .eq('id', charge.membership_id)
+        .single(),
+    ]);
+
+    const fam = famRow as {
       parent_email: string;
       parent_first_name: string;
       parent_last_name: string | null;
       stripe_connected_customer_id: string | null;
       primary_location_id: string | null;
-    };
-    const mem = charge.memberships as unknown as { plan_name: string };
-    const parentName = [fam.parent_first_name, fam.parent_last_name].filter(Boolean).join(' ');
+    } | null;
+    const mem = memRow as { plan_name: string } | null;
 
-    // ── Helper: mark a charge as failed + trigger declined-payment state ──────
-    // Replicates the same DB side effects as stripe-webhook invoice.payment_failed:
-    //   - scheduled_charges.status = 'failed'
-    //   - memberships.status = 'payment_overdue' (if active or already overdue)
-    //   - memberships.payment_failed_at = now   (stamped so in-app banners appear)
-    //   - payment_events row with status='failed'
-    //   - failure email via Resend
-    // Idempotent: won't overwrite cancelled/paused status with payment_overdue.
-    async function failCharge(reason: string, stripeIntentId?: string) {
-      const now2 = new Date().toISOString();
-
-      // 1. Mark scheduled charge as failed
+    if (!fam || !mem) {
       await supabase
         .from('scheduled_charges')
         .update({
-          status:                  'failed',
-          failure_reason:          reason,
-          stripe_payment_intent_id: stripeIntentId ?? null,
-          updated_at:              now2,
+          status: 'failed',
+          failure_reason: 'Associated family or membership not found',
+          attempt_count: attemptNum,
+          next_retry_at: null,
+          claim_token: null,
+          claimed_at: null,
+          updated_at: new Date().toISOString(),
         })
-        .eq('id', charge.id);
+        .eq('id', charge.id)
+        .eq('claim_token', charge.claim_token);
+      results.failed++;
+      continue;
+    }
 
-      // 2. Set membership to payment_overdue + stamp payment_failed_at
-      //    (mirrors stripe-webhook invoice.payment_failed behavior exactly)
+    const parentName = [fam.parent_first_name, fam.parent_last_name].filter(Boolean).join(' ');
+
+    // ── Helper: settle a succeeded PaymentIntent idempotently ────────────────
+    async function settlePaid(paymentIntentId: string) {
+      const now = new Date().toISOString();
+
+      await supabase
+        .from('scheduled_charges')
+        .update({
+          status: 'paid',
+          stripe_payment_intent_id: paymentIntentId,
+          attempt_count: attemptNum,
+          failure_reason: null,
+          next_retry_at: null,
+          claim_token: null,
+          claimed_at: null,
+          updated_at: now,
+        })
+        .eq('id', charge.id)
+        .eq('claim_token', charge.claim_token);
+
+      await supabase
+        .from('memberships')
+        .update({ status: 'active', payment_failed_at: null, updated_at: now })
+        .eq('id', charge.membership_id)
+        .in('status', ['active', 'payment_overdue']);
+
+      // Deduplicate payment_events by stripe_payment_intent_id so interrupted
+      // recovery never writes a second paid ledger row.
+      const { data: existingEvent } = await supabase
+        .from('payment_events')
+        .select('id')
+        .eq('stripe_payment_intent_id', paymentIntentId)
+        .eq('status', 'paid')
+        .limit(1)
+        .maybeSingle();
+
+      if (!existingEvent) {
+        const peInsert = await supabase.from('payment_events').insert({
+          tenant_id: charge.tenant_id,
+          family_id: charge.family_id,
+          membership_id: charge.membership_id,
+          amount_cents: charge.amount_cents,
+          status: 'paid',
+          payment_method: 'card',
+          stripe_payment_intent_id: paymentIntentId,
+          created_at: now,
+        });
+        if (peInsert.error) {
+          console.error(`[collect-scheduled-charges] payment_events insert (paid) error:`, peInsert.error.message);
+        }
+      }
+
+      if (resendKey && !existingEvent) {
+        const { businessName, replyToEmail } = await resolveSender(supabase, charge.tenant_id, fam!.primary_location_id);
+        await sendEmail({
+          to: fam!.parent_email,
+          subject: `Payment received — $${(charge.amount_cents / 100).toFixed(2)}`,
+          html: receiptEmailHtml({
+            parentName,
+            amountCents: charge.amount_cents,
+            planName: mem!.plan_name,
+            chargeDate: charge.charge_date,
+          }),
+          businessName,
+          replyToEmail,
+        });
+      }
+
+      results.collected++;
+      console.log(`[collect-scheduled-charges] charge=${charge.id} collected pi=${paymentIntentId} attempt=${attemptNum}`);
+    }
+
+    // ── Helper: mark a charge as failed + schedule automatic retry if attempts remain ──
+    async function failCharge(reason: string, stripeIntentId?: string | null) {
+      const now2 = new Date().toISOString();
+      const { nextRetryAt, retryDays } = computeNextRetry(attemptNum, maxAttempts);
+
+      await supabase
+        .from('scheduled_charges')
+        .update({
+          status: 'failed',
+          failure_reason: reason,
+          stripe_payment_intent_id: stripeIntentId ?? charge.stripe_payment_intent_id ?? null,
+          attempt_count: attemptNum,
+          next_retry_at: nextRetryAt,
+          claim_token: null,
+          claimed_at: null,
+          updated_at: now2,
+        })
+        .eq('id', charge.id)
+        .eq('claim_token', charge.claim_token);
+
       await supabase
         .from('memberships')
         .update({ status: 'payment_overdue', payment_failed_at: now2 })
         .eq('id', charge.membership_id)
         .in('status', ['active', 'payment_overdue']);
 
-      // 3. Insert failed payment_events row
       const peErr = await supabase.from('payment_events').insert({
-        tenant_id:               charge.tenant_id,
-        family_id:               charge.family_id,
-        membership_id:           charge.membership_id,
-        amount_cents:            charge.amount_cents,
-        status:                  'failed',
-        payment_method:          'card',
+        tenant_id: charge.tenant_id,
+        family_id: charge.family_id,
+        membership_id: charge.membership_id,
+        amount_cents: charge.amount_cents,
+        status: 'failed',
+        payment_method: 'card',
         stripe_payment_intent_id: stripeIntentId ?? null,
-        error_code:              reason.slice(0, 100),
-        created_at:              now2,
+        error_code: reason.slice(0, 100),
+        created_at: now2,
       });
       if (peErr.error) {
         console.error(`[collect-scheduled-charges] payment_events insert (failed) error:`, peErr.error.message);
       }
 
-      // 4. Send failure email
       if (resendKey) {
-        const parentName2 = [fam.parent_first_name, fam.parent_last_name].filter(Boolean).join(' ');
-        const { businessName, replyToEmail } = await resolveSender(supabase, charge.tenant_id, fam.primary_location_id);
+        const { businessName, replyToEmail } = await resolveSender(supabase, charge.tenant_id, fam!.primary_location_id);
         await sendEmail({
-          to: fam.parent_email,
+          to: fam!.parent_email,
           subject: `Balance payment failed — action required`,
           html: failedEmailHtml({
-            parentName: parentName2,
+            parentName,
             amountCents: charge.amount_cents,
-            planName: mem.plan_name,
+            planName: mem!.plan_name,
             failureReason: reason,
+            retryDays,
           }),
           businessName,
           replyToEmail,
@@ -333,7 +458,7 @@ Deno.serve(async (req) => {
       }
 
       results.failed++;
-      console.log(`[collect-scheduled-charges] charge=${charge.id} failed: ${reason}`);
+      console.log(`[collect-scheduled-charges] charge=${charge.id} failed attempt=${attemptNum}/${maxAttempts} nextRetry=${nextRetryAt ?? 'none'}: ${reason}`);
     }
 
     if (!fam.stripe_connected_customer_id) {
@@ -367,6 +492,27 @@ Deno.serve(async (req) => {
       'Stripe-Account': connectedAccountId,
     };
 
+    // Reconcile any previously recorded PaymentIntent before creating a new one
+    // so an interrupted run can never double-charge even beyond Stripe's 24h idempotency window.
+    if (charge.stripe_payment_intent_id) {
+      const prevRes = await fetch(
+        `https://api.stripe.com/v1/payment_intents/${encodeURIComponent(charge.stripe_payment_intent_id)}`,
+        { headers: stripeHeaders },
+      );
+      if (prevRes.ok) {
+        const prevPi = await prevRes.json() as { id?: string; status?: string };
+        if (prevPi.status === 'succeeded' && prevPi.id) {
+          await settlePaid(prevPi.id);
+          continue;
+        }
+        if (prevPi.status === 'processing') {
+          // Still settling asynchronously at Stripe — do not create a second PaymentIntent.
+          results.skipped++;
+          continue;
+        }
+      }
+    }
+
     // Get customer's default payment method
     const custRes = await fetch(
       `https://api.stripe.com/v1/customers/${encodeURIComponent(fam.stripe_connected_customer_id)}`,
@@ -388,7 +534,8 @@ Deno.serve(async (req) => {
       continue;
     }
 
-    // Create and immediately confirm a PaymentIntent
+    // Create and immediately confirm a PaymentIntent with a deterministic
+    // per-attempt Idempotency-Key so retries/interruptions never double-charge.
     const piParams = new URLSearchParams({
       amount: String(charge.amount_cents),
       currency: 'usd',
@@ -398,11 +545,15 @@ Deno.serve(async (req) => {
       off_session: 'true',
       'metadata[scheduled_charge_id]': charge.id,
       'metadata[membership_id]': charge.membership_id,
+      'metadata[attempt_number]': String(attemptNum),
     });
 
     const piRes = await fetch('https://api.stripe.com/v1/payment_intents', {
       method: 'POST',
-      headers: stripeHeaders,
+      headers: {
+        ...stripeHeaders,
+        'Idempotency-Key': `scheduled-charge-${charge.id}-attempt-${attemptNum}`,
+      },
       body: piParams.toString(),
     });
     const piData = await piRes.json() as {
@@ -412,58 +563,16 @@ Deno.serve(async (req) => {
       last_payment_error?: { message?: string; code?: string };
     };
 
-    const now = new Date().toISOString();
-
     if (piData.status === 'succeeded' && piData.id) {
-      // Mark charge paid
+      await settlePaid(piData.id);
+    } else if (piData.status === 'processing' && piData.id) {
+      // Persist the PaymentIntent ID so the next run reconciles it instead of re-charging.
       await supabase
         .from('scheduled_charges')
-        .update({ status: 'paid', stripe_payment_intent_id: piData.id, updated_at: now })
-        .eq('id', charge.id);
-
-      // Recover membership: restore active + clear payment_failed_at
-      // (mirrors stripe-webhook invoice.payment_succeeded behavior — lets in-app
-      //  banners clear and re-enables normal portal/mobile flows)
-      await supabase
-        .from('memberships')
-        .update({ status: 'active', payment_failed_at: null, updated_at: now })
-        .eq('id', charge.membership_id)
-        .in('status', ['active', 'payment_overdue']);
-
-      // Insert payment_events row (family_id NOT NULL; method must be 'eft'|'card'|'cash')
-      const peInsert = await supabase.from('payment_events').insert({
-        tenant_id:               charge.tenant_id,
-        family_id:               charge.family_id,
-        membership_id:           charge.membership_id,
-        amount_cents:            charge.amount_cents,
-        status:                  'paid',
-        payment_method:          'card',
-        stripe_payment_intent_id: piData.id,
-        created_at:              now,
-      });
-      if (peInsert.error) {
-        console.error(`[collect-scheduled-charges] payment_events insert (paid) error:`, peInsert.error.message);
-      }
-
-      // Send receipt email
-      if (resendKey) {
-        const { businessName, replyToEmail } = await resolveSender(supabase, charge.tenant_id, fam.primary_location_id);
-        await sendEmail({
-          to: fam.parent_email,
-          subject: `Payment received — $${(charge.amount_cents / 100).toFixed(2)}`,
-          html: receiptEmailHtml({
-            parentName,
-            amountCents: charge.amount_cents,
-            planName: mem.plan_name,
-            chargeDate: charge.charge_date,
-          }),
-          businessName,
-          replyToEmail,
-        });
-      }
-
-      results.collected++;
-      console.log(`[collect-scheduled-charges] charge=${charge.id} collected pi=${piData.id}`);
+        .update({ stripe_payment_intent_id: piData.id, updated_at: new Date().toISOString() })
+        .eq('id', charge.id)
+        .eq('claim_token', charge.claim_token);
+      results.skipped++;
     } else {
       const failureReason =
         piData.last_payment_error?.message ??
@@ -471,13 +580,10 @@ Deno.serve(async (req) => {
         piData.status ??
         'Unknown error';
 
-      // Delegate to the unified failure handler: marks charge failed, sets
-      // membership status=payment_overdue + payment_failed_at (same as
-      // stripe-webhook invoice.payment_failed), writes payment_events, sends email.
-      await failCharge(failureReason, piData.id);
+      await failCharge(failureReason, piData.id ?? null);
     }
   }
 
-  console.log(`[collect-scheduled-charges] done — collected=${results.collected} failed=${results.failed}`);
+  console.log(`[collect-scheduled-charges] done — collected=${results.collected} failed=${results.failed} skipped=${results.skipped}`);
   return json({ ok: true, ...results });
 });
