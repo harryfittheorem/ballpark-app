@@ -32,6 +32,10 @@ jobs:
       # Frisco Academy (locations.name). Override the workflow to point member specs elsewhere.
       REGRESSION_LOCATION_ID: a1180001-0000-0000-0000-000000000002
       REGRESSION_SINGLE_CHARGE_DEPLOYED: ${{ vars.REGRESSION_SINGLE_CHARGE_DEPLOYED }}
+      # Set true only after the billing_adjustments migration is applied,
+      # BILLING_SAFETY_ENABLED is on, dispute events are subscribed, and
+      # stripe-webhook is deployed. Unset keeps BILL-27/28 on today's known gap.
+      REGRESSION_BILLING_SAFETY_DEPLOYED: ${{ vars.REGRESSION_BILLING_SAFETY_DEPLOYED }}
       STRIPE_SECRET_KEY: ${{ secrets.REGRESSION_STRIPE_SECRET_KEY }}
       STRIPE_PUBLISHABLE_KEY: ${{ secrets.REGRESSION_STRIPE_PUBLISHABLE_KEY }}
     steps:

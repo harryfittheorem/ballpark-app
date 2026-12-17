@@ -74,6 +74,35 @@ test('reconciliation repairs missing cash ledger repeatedly without charging; re
   assert.equal(f.data.billing_provider_inputs[0].fee_cents,320);
   assert.equal(f.data.billing_provider_inputs[0].net_cents,9680);
 });
+test('charge.refunded records each partial refund once and leaves the paid receipt unchanged',async()=>{
+  const f=fixture();await core.collectOne(f.db,f.stripe,f.o);
+  f.objects.set('re_partial_a',{id:'re_partial_a',amount:4000,status:'succeeded',payment_intent:'pi_1',charge:'ch_fixture',metadata:{}});
+  f.objects.set('re_partial_b',{id:'re_partial_b',amount:2500,status:'pending',payment_intent:'pi_1',charge:'ch_fixture',metadata:{}});
+  const event={type:'charge.refunded',account:f.a.stripe_account_id,data:{object:{id:'ch_fixture'}}};
+  await reconciliation.billingWebhook(f.db,f.stripe,event);
+  await reconciliation.billingWebhook(f.db,f.stripe,event);
+  const refunds=f.data.billing_adjustments.filter(x=>x.kind==='refund'&&x.stripe_object_id.startsWith('re_partial_'));
+  assert.equal(refunds.length,2);
+  assert.deepEqual(refunds.map(x=>x.amount_cents).sort((a,b)=>a-b),[2500,4000]);
+  assert.equal(f.data.payment_events.length,1);
+  assert.equal(f.data.payment_events[0].status,'paid');
+  assert.equal(f.data.payment_events[0].amount_cents,10000);
+});
+test('dispute created and closed keep a single adjustment row',async()=>{
+  const f=fixture();await core.collectOne(f.db,f.stripe,f.o);
+  f.objects.set('dp_fixture',{id:'dp_fixture',amount:10000,status:'needs_response',payment_intent:'pi_1',charge:'ch_fixture',reason:'fraudulent'});
+  const base={account:f.a.stripe_account_id,data:{object:{id:'dp_fixture'}}};
+  await reconciliation.billingWebhook(f.db,f.stripe,{type:'charge.dispute.created',...base});
+  await reconciliation.billingWebhook(f.db,f.stripe,{type:'charge.dispute.created',...base});
+  f.objects.get('dp_fixture').status='lost';
+  await reconciliation.billingWebhook(f.db,f.stripe,{type:'charge.dispute.closed',...base});
+  const disputes=f.data.billing_adjustments.filter(x=>x.kind==='dispute');
+  assert.equal(disputes.length,1);
+  assert.equal(disputes[0].amount_cents,10000);
+  assert.equal(disputes[0].state,'lost');
+  assert.equal(disputes[0].stripe_object_id,'dp_fixture');
+  assert.equal(f.data.payment_events[0].status,'paid');
+});
 test('duplicate and out-of-order refund/dispute webhooks retrieve current provider state',async()=>{
   const f=fixture();await core.collectOne(f.db,f.stripe,f.o);
   f.objects.set('re_external',{id:'re_external',amount:2000,status:'succeeded',payment_intent:'pi_1',charge:'ch_fixture',metadata:{}});

@@ -62,6 +62,16 @@ export async function paymentEventsForEmail(email, env = process.env) {
   return events;
 }
 
+export async function adjustmentsForPaymentEvents(paymentEventIds, env = process.env) {
+  const admin = adminClient(env);
+  if (!admin || !paymentEventIds?.length) return [];
+  const { data, error } = await admin.from('billing_adjustments')
+    .select('id, kind, amount_cents, state, stripe_object_id, payment_event_id, reason')
+    .in('payment_event_id', paymentEventIds);
+  if (error) throw new Error(`billing_adjustments lookup: ${error.message}`);
+  return data ?? [];
+}
+
 export async function billingContextForEmail(email, env = process.env) {
   const admin = adminClient(env);
   if (!admin || !email) return null;
