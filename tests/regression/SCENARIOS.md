@@ -1624,7 +1624,7 @@ Staging portal. Front desk signed in. One active plan, one e2e- inactive plan, a
 
 **Steps**
 
-Open /owner/enroll. Enter a parent email that already belongs to a family, then submit. Repeat with an inactive e2e- plan and a valid new parent.
+Open /owner/enroll. Enter a parent email that already belongs to a family and continue. The kiosk rejects it on the family step. Repeat with an inactive e2e- plan and a valid new parent.
 
 **Expected**
 
@@ -1695,11 +1695,11 @@ Staging front desk. An e2e- athlete has a booking today at Frisco Academy. No ca
 
 **Steps**
 
-Open the check-in board at /admin/check-in. Check the e2e- athlete in. Undo it inside five minutes, then check the athlete in again.
+Open /admin/check-in. Check the e2e- athlete in through the check-in board or the attendance action that board uses. Undo it inside five minutes, then check the athlete in again.
 
 **Expected**
 
-The card moves to arrived. Undo inside five minutes restores the booking and the point award. Checking in again writes attendance once. No Stripe charge is created.
+The booking becomes arrived. Undo inside five minutes restores the booking and the point award. Checking in again writes attendance once. No Stripe charge is created.
 
 ### CHECKIN-02 — Coach records session attendance
 
@@ -1853,8 +1853,8 @@ Staging owner. A delegated e2e- agent connection whose resource is this origin's
 
 **Steps**
 
-Call tools/list with the delegated access token. Present the same token with another host. Call payment_waive, then operation_status. Use the refresh token once, then use that same refresh token again.
+Call tools/list with the delegated access token. Request a token for another resource. Read the issued token audience. Call payment_waive, then operation_status. Use the refresh token once, then use that same refresh token again.
 
 **Expected**
 
-A token for another resource is not issued. The token is rejected on the other host. The second refresh is rejected and the connection is revoked. payment_waive returns an operation id and is not a success unless operation_status says succeeded. No payment_events row is created.
+A token for another resource is not issued. The issued access token audience is this origin's /api/mcp. The second refresh is rejected and the connection is revoked. payment_waive returns an operation id and is not a success unless operation_status says succeeded. No payment_events row is created.

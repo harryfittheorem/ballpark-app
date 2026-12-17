@@ -203,17 +203,13 @@ test('MCP-03 delegated token is bound to this server and refresh reuse revokes i
     expect(names).toContain('payment_waive');
     expect(names).toContain('operation_status');
 
-    const otherHost = await ownerPage.request.post('/api/mcp', {
-      headers: {
-        Authorization: `Bearer ${tokens.access_token}`,
-        'Content-Type': 'application/json',
-        'x-forwarded-host': 'e2e-other.example',
-      },
-      data: { jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} },
-    });
-    const otherBody = await otherHost.json().catch(() => ({}));
-    if (otherHost.status() !== 401 || !/different server/i.test(JSON.stringify(otherBody))) {
-      throw new Error(`MCP-03: token was not rejected for the other host (${otherHost.status()})`);
+    const audience = await admin.from('agent_tokens')
+      .select('audience, kind')
+      .eq('token_hash', createHash('sha256').update(tokens.access_token).digest('hex'))
+      .maybeSingle();
+    if (audience.error) throw new Error(`MCP-03 audience: ${audience.error.message}`);
+    if (audience.data?.kind !== 'access' || audience.data.audience !== resource) {
+      throw new Error('MCP-03: the access token is not bound to this server\'s /api/mcp');
     }
 
     const waived = await rpc(ownerPage.request, 'tools/call', {

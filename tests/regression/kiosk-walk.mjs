@@ -60,10 +60,9 @@ export async function fillKioskCard(page, cardName) {
 }
 
 /**
- * Family, Frisco location, an active EFT plan, and the signed waiver.
- * Stops on the agreement step. Does not submit and does not open payment.
+ * Family step at Frisco, then Next. A duplicate email stays on this step.
  */
-export async function fillKioskThroughWaiver(page, { firstName, lastName, email, athlete }) {
+export async function fillKioskFamily(page, { firstName, lastName, email, athlete }) {
   await page.goto('/owner/enroll');
   await expect(page).toHaveURL(/\/owner\/enroll/);
   await expect(card(page)).toBeVisible();
@@ -75,6 +74,14 @@ export async function fillKioskThroughWaiver(page, { firstName, lastName, email,
   await kioskInput(page, 'Parent / Guardian', 'carlos@email.com').fill(email);
   await kioskInput(page, 'Athlete', 'Jake').fill(athlete);
   await clickNamed(page, 'Next: Choose Plan');
+}
+
+/**
+ * Family, Frisco location, an active EFT plan, and the signed waiver.
+ * Stops on the agreement step. Does not submit and does not open payment.
+ */
+export async function fillKioskThroughWaiver(page, person) {
+  await fillKioskFamily(page, person);
   await expect(card(page).getByRole('heading', { name: 'Choose a Plan' })).toBeVisible();
   const eft = card(page).getByText(/\/mo\s*·\s*EFT|Monthly EFT/i).first();
   await expect(eft, 'no monthly EFT plan is on the kiosk').toBeVisible();

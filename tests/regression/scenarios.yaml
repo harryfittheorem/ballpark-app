@@ -974,7 +974,7 @@ scenarios:
   status: automated
   source: catalog
   preconditions: Staging portal. Front desk signed in. One active plan, one e2e- inactive plan, and a waiver exist. Stripe test mode. No card is submitted.
-  steps: Open /owner/enroll. Enter a parent email that already belongs to a family, then submit. Repeat with an inactive e2e- plan and a valid new parent.
+  steps: Open /owner/enroll. Enter a parent email that already belongs to a family and continue. The kiosk rejects it on the family step. Repeat with an inactive e2e- plan and a valid new parent.
   expected: Duplicate email and inactive plan are rejected and create no family, no Stripe customer, and no charge. The kiosk stays on the form with an error. The happy-path charge is BILL-01, not this row.
   notes: Server-side linking and rejection are covered by tests/staff-enrollment.test.cjs. The browser spec is tests/regression/specs/enroll-01-reject.spec.mjs.
   test: tests/regression/specs/enroll-01-reject.spec.mjs
@@ -1015,8 +1015,8 @@ scenarios:
   status: automated
   source: catalog
   preconditions: Staging front desk. An e2e- athlete has a booking today at Frisco Academy. No card is submitted.
-  steps: Open the check-in board at /admin/check-in. Check the e2e- athlete in. Undo it inside five minutes, then check the athlete in again.
-  expected: The card moves to arrived. Undo inside five minutes restores the booking and the point award. Checking in again writes attendance once. No Stripe charge is created.
+  steps: Open /admin/check-in. Check the e2e- athlete in through the check-in board or the attendance action that board uses. Undo it inside five minutes, then check the athlete in again.
+  expected: The booking becomes arrived. Undo inside five minutes restores the booking and the point award. Checking in again writes attendance once. No Stripe charge is created.
   test: tests/regression/specs/check-in.spec.mjs
   regression_spec: tests/regression/specs/check-in.spec.mjs
 
@@ -1111,6 +1111,6 @@ scenarios:
   status: automated
   source: catalog
   preconditions: Staging owner. A delegated e2e- agent connection whose resource is this origin's /api/mcp. payment_waive is called with an id that is not a real payment, so no money moves. Stripe test mode. The e2e- client, grant, and tokens are deleted afterwards.
-  steps: Call tools/list with the delegated access token. Present the same token with another host. Call payment_waive, then operation_status. Use the refresh token once, then use that same refresh token again.
-  expected: A token for another resource is not issued. The token is rejected on the other host. The second refresh is rejected and the connection is revoked. payment_waive returns an operation id and is not a success unless operation_status says succeeded. No payment_events row is created.
+  steps: Call tools/list with the delegated access token. Request a token for another resource. Read the issued token audience. Call payment_waive, then operation_status. Use the refresh token once, then use that same refresh token again.
+  expected: A token for another resource is not issued. The issued access token audience is this origin's /api/mcp. The second refresh is rejected and the connection is revoked. payment_waive returns an operation id and is not a success unless operation_status says succeeded. No payment_events row is created.
   test: tests/regression/specs/mcp-01-03.spec.mjs

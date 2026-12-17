@@ -4,7 +4,7 @@
  * The inactive plan is an e2e- row and is deleted afterwards.
  */
 import { expect, test } from '../fixtures.mjs';
-import { fillKioskThroughWaiver } from '../kiosk-walk.mjs';
+import { fillKioskFamily } from '../kiosk-walk.mjs';
 import {
   TINY_PNG_DATA_URL,
   assertFriscoStripeUnchanged,
@@ -35,15 +35,15 @@ test('ENROLL-01 duplicate email and inactive plan create no family and no charge
   const waiver = await admin.from('waivers').select('id').eq('tenant_id', tenant.tenantId).eq('is_active', true).limit(1).maybeSingle();
   if (waiver.error || !waiver.data?.id) throw new Error(`ENROLL-01 waiver: ${waiver.error?.message ?? 'none active'}`);
   try {
-    await fillKioskThroughWaiver(frontDeskPage, {
+    await fillKioskFamily(frontDeskPage, {
       firstName: 'e2e-Reject',
       lastName: 'Parent',
       email: duplicateEmail,
       athlete: 'e2e-Reject',
     });
-    await frontDeskPage.locator('.gx-kiosk-card').last().getByRole('button', { name: /I Agree & Sign/ }).click();
     const error = frontDeskPage.locator('.gx-kiosk-card').last().getByText(/already exists/i);
     await expect(error, 'ENROLL-01: the kiosk did not show the duplicate-email error').toBeVisible({ timeout: 20_000 });
+    await expect(frontDeskPage.getByRole('heading', { name: 'Choose a Plan' })).toHaveCount(0);
     await expect(frontDeskPage.getByRole('heading', { name: 'Payment' })).toHaveCount(0);
     await expect(frontDeskPage.getByText('Enrollment Complete!')).toHaveCount(0);
     await expect(frontDeskPage).toHaveURL(/\/owner\/enroll/);
