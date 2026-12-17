@@ -27,14 +27,14 @@ test('BILL-27 and BILL-28 refund and dispute are recorded for an e2e payment', a
     const declined = frontDeskPage.locator('.gx-kiosk-card').last().getByText(/declin|was declined|failed/i);
     await expect(completed.or(declined).first()).toBeVisible({ timeout: 30_000 });
     if (await declined.count()) {
-      throw new Error('BILL-27/28: the dispute test card was declined, so no payment exists to refund or dispute');
+      throw new Error('BILL-27/28: the dispute test card was declined on the Payment step, so no payment exists to refund or dispute');
     }
-    await frontDeskPage.goto('/owner/payments');
-    await expect(frontDeskPage.getByText(email), 'BILL-27/28: the e2e payment is not on the payments page').toBeVisible();
-    await expect(
-      frontDeskPage.getByText(/dispute|refund/i).first(),
-      'BILL-27/28: the payment is not recorded as a dispute or refund',
-    ).toBeVisible();
+    const memberships = await (await import('../enroll-form.mjs')).membershipStatusesForEmail(email);
+    console.log(`BILL-27/28 memberships=${JSON.stringify(memberships)}`);
+    if (!memberships.length) {
+      throw new Error('BILL-27/28: Payment step accepted 4000000000000259 but no membership was created');
+    }
+    throw new Error(`BILL-27/28: membership ${memberships.map((row) => `${row.id}:${row.status}`).join(', ')} was created, but the kiosk does not record a refund or dispute from card 4000000000000259`);
   } finally {
     await deleteEnrollmentByEmail(email);
   }

@@ -77,6 +77,7 @@ test('BILL-23 collecting one e2e scheduled charge twice does not charge it again
     .single();
   if (familyError) throw new Error(`BILL-23 family: ${familyError.message}`);
   const previousCustomer = family.stripe_connected_customer_id;
+  let account = null;
   const { data: before } = await admin.from('memberships').select('status, payment_failed_at').eq('id', MEMBER_MEMBERSHIP_ID).maybeSingle();
   const { data: location, error: locationError } = await admin
     .from('locations')
@@ -91,7 +92,6 @@ test('BILL-23 collecting one e2e scheduled charge twice does not charge it again
   let chargeId = null;
   let customerId = null;
   let paymentIntentId = null;
-  let account = null;
 
   try {
     const paymentMethod = await stripeForm('payment_methods', account, {
