@@ -5,6 +5,7 @@
  */
 import { createClient } from '@supabase/supabase-js';
 import WebSocket from 'ws';
+import { cancelTestSubscription } from './stripe-test.mjs';
 
 export function kioskSection(page, label) {
   return page.locator('.gx-kiosk-card').last()
@@ -35,17 +36,95 @@ export async function membershipStatusesForEmail(email, env = process.env) {
   return statuses;
 }
 
-export async function deleteEnrollmentByEmail(email, env = process.env) {
+function adminClient(env = process.env) {
   const url = env.REGRESSION_SUPABASE_URL;
   const key = env.REGRESSION_SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !key || !email) return;
-  const admin = createClient(url, key, {
+  if (!url || !key) return null;
+  return createClient(url, key, {
     auth: { persistSession: false, autoRefreshToken: false },
     realtime: { transport: WebSocket },
   });
+}
+
+export async function paymentEventsForEmail(email, env = process.env) {
+  const admin = adminClient(env);
+  if (!admin || !email) return [];
   const { data: families, error } = await admin.from('families').select('id').eq('parent_email', email);
+  if (error) throw new Error(`payment_events lookup: ${error.message}`);
+  const events = [];
+  for (const family of families ?? []) {
+    const { data, error: eventError } = await admin.from('payment_events')
+      .select('id, status, amount_cents, stripe_invoice_id, stripe_payment_intent_id, membership_id')
+      .eq('family_id', family.id);
+    if (eventError) throw new Error(`payment_events lookup: ${eventError.message}`);
+    events.push(...(data ?? []));
+  }
+  return events;
+}
+
+export async function billingContextForEmail(email, env = process.env) {
+  const admin = adminClient(env);
+  if (!admin || !email) return null;
+  const { data: families, error } = await admin.from('families')
+    .select('id, primary_location_id, stripe_connected_customer_id')
+    .eq('parent_email', email);
+  if (error) throw new Error(`billing lookup: ${error.message}`);
+  const family = families?.[0];
+  if (!family) return null;
+  let account = null;
+  if (family.primary_location_id) {
+    const { data: location, error: locationError } = await admin.from('locations')
+      .select('stripe_account_id')
+      .eq('id', family.primary_location_id)
+      .maybeSingle();
+    if (locationError) throw new Error(`billing lookup: ${locationError.message}`);
+    account = location?.stripe_account_id ?? null;
+  }
+  const { data: memberships, error: membershipError } = await admin.from('memberships')
+    .select('id, status, stripe_subscription_id')
+    .eq('family_id', family.id);
+  if (membershipError) throw new Error(`billing lookup: ${membershipError.message}`);
+  return {
+    familyId: family.id,
+    account,
+    customerId: family.stripe_connected_customer_id,
+    memberships: memberships ?? [],
+  };
+}
+
+async function cancelFamilySubscriptions(admin, family) {
+  const { data: memberships, error } = await admin.from('memberships')
+    .select('id, stripe_subscription_id')
+    .eq('family_id', family.id);
+  if (error) throw new Error(`cleanup memberships: ${error.message}`);
+  const subscriptionIds = (memberships ?? []).map((row) => row.stripe_subscription_id).filter(Boolean);
+  if (!subscriptionIds.length) return;
+  let account = null;
+  if (family.primary_location_id) {
+    const { data: location, error: locationError } = await admin.from('locations')
+      .select('stripe_account_id')
+      .eq('id', family.primary_location_id)
+      .maybeSingle();
+    if (locationError) throw new Error(`cleanup location: ${locationError.message}`);
+    account = location?.stripe_account_id ?? null;
+  }
+  if (!account) {
+    throw new Error(`cleanup: subscriptions ${subscriptionIds.join(', ')} have no Stripe connected account`);
+  }
+  for (const subscriptionId of subscriptionIds) {
+    await cancelTestSubscription(account, subscriptionId);
+  }
+}
+
+export async function deleteEnrollmentByEmail(email, env = process.env) {
+  const admin = adminClient(env);
+  if (!admin || !email) return;
+  const { data: families, error } = await admin.from('families')
+    .select('id, primary_location_id')
+    .eq('parent_email', email);
   if (error) throw new Error(`cleanup families: ${error.message}`);
   for (const family of families ?? []) {
+    await cancelFamilySubscriptions(admin, family);
     const payment = await admin.from('payment_events').delete().eq('family_id', family.id);
     if (payment.error) throw new Error(`cleanup payment_events: ${payment.error.message}`);
     const charges = await admin.from('scheduled_charges').delete().eq('family_id', family.id);
