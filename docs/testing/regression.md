@@ -96,10 +96,14 @@ export REGRESSION_BASE_URL='https://ih.fittcoaching.ai'
 export REGRESSION_SUPABASE_URL='https://exjcwvvglthnxerzpukw.supabase.co'
 export REGRESSION_SUPABASE_ANON_KEY='<staging anon key>'
 export REGRESSION_SUPABASE_SERVICE_ROLE_KEY='<staging service role>'
-export REGRESSION_OWNER_EMAIL='owner@staging.test'
-export REGRESSION_FRONT_DESK_EMAIL='frontdesk@staging.test'
-export REGRESSION_MEMBER_EMAIL='member@staging.test'
-export REGRESSION_COACH_EMAIL='coach@staging.test'
+export REGRESSION_OWNER_EMAIL='qa.owner@infinitehitting.test'
+export REGRESSION_OWNER_PASSWORD='<GitHub secret REGRESSION_OWNER_PASSWORD>'
+export REGRESSION_FRONT_DESK_EMAIL='qa.staff@infinitehitting.test'
+export REGRESSION_FRONT_DESK_PASSWORD='<GitHub secret REGRESSION_FRONT_DESK_PASSWORD>'
+export REGRESSION_COACH_EMAIL='qa.coach@infinitehitting.test'
+export REGRESSION_COACH_PASSWORD='<GitHub secret REGRESSION_COACH_PASSWORD>'
+export REGRESSION_MEMBER_EMAIL='<e2e- parent at Plano Training Center>'
+export REGRESSION_MEMBER_PASSWORD='<GitHub secret REGRESSION_MEMBER_PASSWORD>'
 export STRIPE_SECRET_KEY='sk_test_...'
 export STRIPE_PUBLISHABLE_KEY='pk_test_...'
 npm run test:regression
@@ -111,7 +115,7 @@ Playwright writes three things under `generated-artifacts/regression/` (gitignor
 - `results.json` JSON report
 - `test-results/` screenshots and traces, kept on failure
 
-Role fixtures are `ownerPage`, `frontDeskPage`, and `memberPage` in `tests/regression/fixtures.mjs`. They sign in with a Supabase magic link for that role's staging user, using the same cookie shape as `tests/e2e/harness.mjs`. A fixture skips when its email or keys are missing. It does not fall back to a production user.
+Role fixtures are `ownerPage`, `frontDeskPage`, and `memberPage` in `tests/regression/fixtures.mjs`. Owner, front desk, and coach sign in with `signInWithPassword`. The password is read only from `REGRESSION_OWNER_PASSWORD`, `REGRESSION_FRONT_DESK_PASSWORD`, or `REGRESSION_COACH_PASSWORD`. The member is a parent and cannot open the web portal, so booking and waitlist specs sign in the same way and call `create_customer_booking` and `join_waitlist`. A fixture skips when its email or password is missing. It does not fall back to another account.
 
 The two specs in `tests/regression/specs/` are the scaffold: signed-out health and login redirect, and the owner dashboard. They skip when `REGRESSION_BASE_URL` and `REGRESSION_SUPABASE_URL` are unset.
 
@@ -133,11 +137,15 @@ GitHub Actions sets the two URLs in the workflow. Every credential is a reposito
 | GitHub secret | Used as | Why |
 | --- | --- | --- |
 | `REGRESSION_SUPABASE_ANON_KEY` | `REGRESSION_SUPABASE_ANON_KEY` | Anon key for the test Supabase project. Opens the browser session. |
-| `REGRESSION_SUPABASE_SERVICE_ROLE_KEY` | `REGRESSION_SUPABASE_SERVICE_ROLE_KEY` | Service role for that project. Mints a magic link for an `e2e-` account. Never printed. |
-| `REGRESSION_OWNER_EMAIL` | `REGRESSION_OWNER_EMAIL` | Dedicated owner test account. |
-| `REGRESSION_FRONT_DESK_EMAIL` | `REGRESSION_FRONT_DESK_EMAIL` | Dedicated front-desk test account. Kiosk enrollment and check-in. |
-| `REGRESSION_MEMBER_EMAIL` | `REGRESSION_MEMBER_EMAIL` | Dedicated member or parent test account. Booking and waitlist. |
-| `REGRESSION_COACH_EMAIL` | `REGRESSION_COACH_EMAIL` | Dedicated coach test account. |
+| `REGRESSION_SUPABASE_SERVICE_ROLE_KEY` | `REGRESSION_SUPABASE_SERVICE_ROLE_KEY` | Service role for that project. Not a login password. Never printed. |
+| `REGRESSION_OWNER_EMAIL` | `REGRESSION_OWNER_EMAIL` | Owner account `qa.owner@infinitehitting.test`. |
+| `REGRESSION_OWNER_PASSWORD` | `REGRESSION_OWNER_PASSWORD` | Password for that owner. Never printed. |
+| `REGRESSION_FRONT_DESK_EMAIL` | `REGRESSION_FRONT_DESK_EMAIL` | Front desk account `qa.staff@infinitehitting.test`. |
+| `REGRESSION_FRONT_DESK_PASSWORD` | `REGRESSION_FRONT_DESK_PASSWORD` | Password for that front-desk account. Never printed. |
+| `REGRESSION_MEMBER_EMAIL` | `REGRESSION_MEMBER_EMAIL` | The new `e2e-` parent at Plano Training Center. Mobile APIs only. |
+| `REGRESSION_MEMBER_PASSWORD` | `REGRESSION_MEMBER_PASSWORD` | Password for that parent. Never printed. |
+| `REGRESSION_COACH_EMAIL` | `REGRESSION_COACH_EMAIL` | Coach account `qa.coach@infinitehitting.test`. |
+| `REGRESSION_COACH_PASSWORD` | `REGRESSION_COACH_PASSWORD` | Password for that coach. Never printed. |
 | `REGRESSION_STRIPE_SECRET_KEY` | `STRIPE_SECRET_KEY` | Test-mode Stripe secret (`sk_test_`). `sk_live_` and `rk_live_` fail the guard. |
 | `REGRESSION_STRIPE_PUBLISHABLE_KEY` | `STRIPE_PUBLISHABLE_KEY` | Test-mode publishable key (`pk_test_`). `pk_live_` fails the guard, including a key the portal HTML serves. |
 

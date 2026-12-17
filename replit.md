@@ -157,7 +157,7 @@ Foundation, Home dashboard, Booking system (private/group/cage with coaches, upc
 
 ## Cross-tenant RLS audit
 
-Run `node scripts/audit-tenant-isolation.mjs 'AuditFixtures2026!'` (exit 0 = PASS). One-time setup per env: `node scripts/provision-audit-fixtures.mjs 'AuditFixtures2026!'` then `node scripts/seed-audit-rows.mjs`. Full results, methodology, migration SQL, defence-in-depth notes: **`docs/TENANT_ISOLATION_AUDIT.md`**.
+Run `node scripts/audit-tenant-isolation.mjs '<password in the team secret store; ask Harry>'` (exit 0 = PASS). One-time setup per env: `node scripts/provision-audit-fixtures.mjs '<password in the team secret store; ask Harry>'` then `node scripts/seed-audit-rows.mjs`. Full results, methodology, migration SQL, defence-in-depth notes: **`docs/TENANT_ISOLATION_AUDIT.md`**.
 
 ## v0.5 Deferred (intentional, still relevant)
 

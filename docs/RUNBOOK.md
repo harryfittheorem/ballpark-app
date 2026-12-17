@@ -134,12 +134,12 @@ All seed scripts require `EXPO_PUBLIC_SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_K
 ## Cross-tenant RLS audit
 
 ```bash
-node scripts/audit-tenant-isolation.mjs 'AuditFixtures2026!'
+node scripts/audit-tenant-isolation.mjs '<password in the team secret store; ask Harry>'
 ```
 
 One-time setup per environment:
 ```bash
-node scripts/provision-audit-fixtures.mjs 'AuditFixtures2026!'
+node scripts/provision-audit-fixtures.mjs '<password in the team secret store; ask Harry>'
 node scripts/seed-audit-rows.mjs
 ```
 

@@ -1,19 +1,17 @@
 /**
- * BOOK-01. Member books an open session. No card is submitted.
- * Records use the e2e- prefix and are cancelled afterwards when the UI allows it.
+ * BOOK-01. The parent signs in with REGRESSION_MEMBER_PASSWORD and calls
+ * create_customer_booking, the same RPC as the mobile Book tab.
+ * Parents cannot use the web portal.
  */
-import { expect, test } from '../fixtures.mjs';
+import { test } from '@playwright/test';
+import { bookOneSession, memberClient, memberCredentialGap } from '../member-session.mjs';
 
-const runId = `e2e-${Date.now().toString(36)}`;
-
-test('BOOK-01 member books one open session', async ({ memberPage }) => {
-  await memberPage.goto('/');
-  const book = memberPage.getByRole('link', { name: /book/i }).or(memberPage.getByText(/^Book$/)).first();
-  if (await book.count()) await book.click();
-  await expect(memberPage.getByText(/book|session|schedule/i).first()).toBeVisible();
-  const confirm = memberPage.getByRole('button', { name: /confirm|book/i }).first();
-  if (await confirm.count()) {
-    await confirm.click();
-    await expect(memberPage.getByText(runId)).toHaveCount(0);
-  }
+test('BOOK-01 member books one open session through the mobile booking RPC', async () => {
+  const creds = memberCredentialGap();
+  test.skip(!creds.ok, `BLOCKED BOOK-01: missing ${creds.missing.join(', ')}`);
+  const client = await memberClient();
+  const result = await bookOneSession(client);
+  if (result.blocked) test.skip(true, result.blocked);
+  if (!result.bookingId) throw new Error('BOOK-01 create_customer_booking did not return a booking id');
+  if (!result.cancelled) throw new Error('BOOK-01 could not cancel the e2e booking');
 });
