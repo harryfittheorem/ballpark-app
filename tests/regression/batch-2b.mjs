@@ -7,7 +7,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
 import WebSocket from 'ws';
 import { deleteEnrollmentByEmail } from './enroll-form.mjs';
-import { FRISCO_LOCATION_ID, MEMBER_FAMILY_ID } from './member-session.mjs';
+import { FRISCO_COACH_ID, FRISCO_LOCATION_ID, MEMBER_FAMILY_ID } from './member-session.mjs';
 
 const FRISCO_STRIPE_FIELDS = 'stripe_account_id, stripe_onboarding_status';
 
@@ -267,22 +267,56 @@ export async function createCheckInAthlete(admin) {
 export async function deleteCheckInAthlete(admin, record) {
   if (!admin || !record?.kidId) return;
   const errors = [];
+  const note = (error) => { if (error) errors.push(error.message); };
   const bookings = await admin.from('bookings').select('id').eq('kid_id', record.kidId);
-  if (bookings.error) errors.push(bookings.error.message);
+  note(bookings.error);
   const ids = (bookings.data ?? []).map((row) => row.id);
   if (ids.length) {
-    const requests = await admin.from('booking_creation_requests').delete().in('booking_id', ids);
-    if (requests.error) errors.push(requests.error.message);
+    note((await admin.from('booking_instructor_history').delete().in('booking_id', ids)).error);
+    note((await admin.from('booking_creation_requests').delete().in('booking_id', ids)).error);
   }
-  const ledger = await admin.from('points_ledger').delete().eq('kid_id', record.kidId);
-  if (ledger.error) errors.push(ledger.error.message);
-  const removedBookings = await admin.from('bookings').delete().eq('kid_id', record.kidId);
-  if (removedBookings.error) errors.push(removedBookings.error.message);
-  const memberships = await admin.from('memberships').delete().eq('kid_id', record.kidId);
-  if (memberships.error) errors.push(memberships.error.message);
-  const kid = await admin.from('kids').delete().eq('id', record.kidId);
-  if (kid.error) errors.push(kid.error.message);
+  note((await admin.from('points_ledger').delete().eq('kid_id', record.kidId)).error);
+  note((await admin.from('bookings').delete().eq('kid_id', record.kidId)).error);
+  const memberships = await admin.from('memberships').select('id').eq('kid_id', record.kidId);
+  note(memberships.error);
+  const membershipIds = (memberships.data ?? []).map((row) => row.id);
+  if (record.membershipId && !membershipIds.includes(record.membershipId)) membershipIds.push(record.membershipId);
+  if (membershipIds.length) {
+    note((await admin.from('booking_credit_debits').delete().in('membership_id', membershipIds)).error);
+  }
+  note((await admin.from('memberships').delete().eq('kid_id', record.kidId)).error);
+  note((await admin.from('kids').delete().eq('id', record.kidId)).error);
   if (errors.length) throw new Error(`check-in cleanup: ${errors.join('; ')}`);
+}
+
+/** Books a private lesson far enough out to miss a leftover e2e slot. */
+export async function bookStaffCheckIn(client, athlete) {
+  let last = 'slot_not_available';
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    const offsetMin = 20 + attempt * (athlete.durationMinutes + 15);
+    const start = new Date(Date.now() + offsetMin * 60 * 1000);
+    const end = new Date(start.getTime() + athlete.durationMinutes * 60 * 1000);
+    const booked = await client.rpc('create_staff_booking', {
+      p_kid_id: athlete.kidId,
+      p_location_id: FRISCO_LOCATION_ID,
+      p_session_type_id: athlete.sessionTypeId,
+      p_scheduled_start: start.toISOString(),
+      p_scheduled_end: end.toISOString(),
+      p_coach_id: FRISCO_COACH_ID,
+      p_cage_number: null,
+      p_notes: 'e2e regression check-in',
+      p_request_id: randomUUID(),
+    });
+    if (!booked.error) {
+      const payload = typeof booked.data === 'string' ? JSON.parse(booked.data) : booked.data;
+      const bookingId = payload?.id ?? payload?.booking?.id ?? null;
+      if (!bookingId) throw new Error('CHECKIN-01 create_staff_booking did not return a booking id');
+      return bookingId;
+    }
+    last = booked.error.message;
+    if (!/slot_not_available/.test(last)) throw new Error(`CHECKIN-01 create_staff_booking: ${last}`);
+  }
+  throw new Error(`CHECKIN-01 create_staff_booking: ${last}`);
 }
 
 export function checkInWindow(durationMinutes, now = new Date()) {

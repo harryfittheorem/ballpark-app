@@ -8,7 +8,7 @@ import { expect, test } from '../fixtures.mjs';
 import { signInRole } from '../auth.mjs';
 import {
   assertFriscoStripeUnchanged,
-  checkInWindow,
+  bookStaffCheckIn,
   createCheckInAthlete,
   deleteCheckInAthlete,
   friscoStripeSnapshot,
@@ -44,22 +44,7 @@ test('CHECKIN-01 and REWARD-01 front desk checks in an e2e athlete and awards po
   let bookingId = null;
   try {
     const owner = await signInRole('owner');
-    const window = checkInWindow(athlete.durationMinutes);
-    const booked = await owner.client.rpc('create_staff_booking', {
-      p_kid_id: athlete.kidId,
-      p_location_id: FRISCO_LOCATION_ID,
-      p_session_type_id: athlete.sessionTypeId,
-      p_scheduled_start: window.start,
-      p_scheduled_end: window.end,
-      p_coach_id: FRISCO_COACH_ID,
-      p_cage_number: null,
-      p_notes: 'e2e regression check-in',
-      p_request_id: window.requestId,
-    });
-    if (booked.error) throw new Error(`CHECKIN-01 create_staff_booking: ${booked.error.message}`);
-    const payload = typeof booked.data === 'string' ? JSON.parse(booked.data) : booked.data;
-    bookingId = payload?.id ?? payload?.booking?.id ?? null;
-    if (!bookingId) throw new Error('CHECKIN-01 create_staff_booking did not return a booking id');
+    bookingId = await bookStaffCheckIn(owner.client, athlete);
 
     const before = await pointsFor(admin, athlete.kidId);
     const origin = new URL(process.env.REGRESSION_BASE_URL).origin;
