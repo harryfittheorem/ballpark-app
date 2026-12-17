@@ -15,6 +15,7 @@ function stripeKey() {
 async function stripeRequest(method, path, account, params) {
   const headers = {
     Authorization: `Bearer ${stripeKey()}`,
+    'Stripe-Version': '2024-06-20',
     ...(account ? { 'Stripe-Account': account } : {}),
   };
   let body;
@@ -37,21 +38,19 @@ function errorMessage(payload, response) {
   return payload?.error?.message ?? response.statusText;
 }
 
-export async function paymentIntentForSubscription(account, subscriptionId) {
-  const query = new URLSearchParams({ 'expand[]': 'latest_invoice.payment_intent' });
-  const { response, payload } = await stripeRequest('GET', `subscriptions/${subscriptionId}?${query}`, account);
+export async function paymentIntentForInvoice(account, invoiceId) {
+  const query = new URLSearchParams({ 'expand[]': 'payment_intent' });
+  const { response, payload } = await stripeRequest('GET', `invoices/${invoiceId}?${query}`, account);
   if (!response.ok) {
-    throw new Error(`could not read subscription ${subscriptionId}: status=${response.status} ${errorMessage(payload, response)}`);
+    throw new Error(`could not read invoice ${invoiceId}: status=${response.status} ${errorMessage(payload, response)}`);
   }
-  assertTestMode(payload, `subscription ${subscriptionId}`);
-  const invoice = payload.latest_invoice;
-  const paymentIntent = invoice && typeof invoice === 'object' ? invoice.payment_intent : null;
+  assertTestMode(payload, `invoice ${invoiceId}`);
+  const paymentIntent = payload.payment_intent;
   const paymentIntentId = typeof paymentIntent === 'string' ? paymentIntent : paymentIntent?.id;
-  const invoiceId = typeof invoice === 'string' ? invoice : invoice?.id;
   if (!paymentIntentId) {
-    throw new Error(`subscription ${subscriptionId} has no PaymentIntent on its latest invoice`);
+    throw new Error(`invoice ${invoiceId} has no PaymentIntent`);
   }
-  return { paymentIntentId, invoiceId };
+  return paymentIntentId;
 }
 
 export async function refundTestPaymentIntent(account, paymentIntentId) {

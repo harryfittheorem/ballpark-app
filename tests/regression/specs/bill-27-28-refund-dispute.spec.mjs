@@ -12,7 +12,7 @@
 import { expect, test } from '../fixtures.mjs';
 import { billingContextForEmail, deleteEnrollmentByEmail, paymentEventsForEmail } from '../enroll-form.mjs';
 import { fillKioskCard, submitKioskPayment, walkKioskToPayment } from '../kiosk-walk.mjs';
-import { paymentIntentForSubscription, refundTestPaymentIntent } from '../stripe-test.mjs';
+import { paymentIntentForInvoice, refundTestPaymentIntent } from '../stripe-test.mjs';
 
 const KNOWN_GAP = 'P0 known gap. BILLING_SAFETY_ENABLED is off and charge.dispute.created / charge.dispute.closed are not subscribed on the Connect webhook. A succeeded dispute-card charge and a test-mode refund leave payment_events with only the paid row.';
 
@@ -62,11 +62,11 @@ test('BILL-27 and BILL-28 a refund and dispute are not recorded today', async ({
       throw new Error(`BILL-27/28: enrollment did not leave an active membership with a subscription. context=${JSON.stringify(context)}`);
     }
     const paid = await waitForPaidEvent(email);
-    const { paymentIntentId, invoiceId } = await paymentIntentForSubscription(context.account, membership.stripe_subscription_id);
-    if (paid.stripe_invoice_id && invoiceId && paid.stripe_invoice_id !== invoiceId) {
-      throw new Error(`BILL-27/28: paid row invoice ${paid.stripe_invoice_id} does not match subscription invoice ${invoiceId}`);
+    if (!paid.stripe_invoice_id) {
+      throw new Error(`BILL-27/28: the paid payment_events row ${paid.id} has no stripe_invoice_id, so the webhook receipt cannot be refunded`);
     }
-    console.log(`BILL-27/28 webhook delivered membership=${membership.id} subscription=${membership.stripe_subscription_id} invoice=${invoiceId} payment_intent=${paymentIntentId} payment_event=${paid.id} status=${paid.status}`);
+    const paymentIntentId = await paymentIntentForInvoice(context.account, paid.stripe_invoice_id);
+    console.log(`BILL-27/28 webhook delivered membership=${membership.id} subscription=${membership.stripe_subscription_id} invoice=${paid.stripe_invoice_id} payment_intent=${paymentIntentId} payment_event=${paid.id} status=${paid.status}`);
 
     await refundTestPaymentIntent(context.account, paymentIntentId);
 
