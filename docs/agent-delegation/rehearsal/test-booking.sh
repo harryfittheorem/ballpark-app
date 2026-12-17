@@ -22,18 +22,26 @@ CREATE TABLE families(id uuid,tenant_id uuid,primary_location_id uuid,parent_use
 CREATE TABLE session_types(id uuid,tenant_id uuid,type_category text,duration_minutes int,is_active boolean);
 CREATE TABLE booking_creation_requests(tenant_id uuid,actor_id uuid,request_id uuid,payload jsonb,booking_id uuid);
 CREATE TABLE tenant_config(tenant_id uuid,booking_cancel_window_hours int,booking_cancel_fee_cents int);
-CREATE TABLE points_ledger(tenant_id uuid,kid_id uuid,delta int,balance_after int,reason text,reference_id uuid);
+CREATE TABLE points_ledger(tenant_id uuid,kid_id uuid,delta int,balance_after int,reason text,reference_id uuid,reference_type text, CHECK (delta<>0 OR reason='booking_cancelled'));
+ALTER TABLE bookings ADD is_guest boolean DEFAULT false, ADD guest_name text, ADD guest_email text, ADD guest_phone text;
+CREATE TABLE locations(id uuid,tenant_id uuid);
+INSERT INTO locations VALUES(auth.uid(),auth.uid());
+CREATE TABLE booking_friend_requests(tenant_id uuid,actor_id uuid,request_id uuid,payload jsonb,result jsonb);
+CREATE TABLE coach_locations(coach_id uuid,location_id uuid);
 INSERT INTO kids VALUES(auth.uid(),auth.uid(),0);
 INSERT INTO families VALUES(auth.uid(),auth.uid(),auth.uid(),auth.uid());
 INSERT INTO session_types VALUES(auth.uid(),auth.uid(),'private',60,true);
 SQL
 sed -n '/^CREATE FUNCTION public.create_staff_booking(/,/^\$\$;/p' "$m"/20261120000010_*.sql
 sed -n '/^CREATE OR REPLACE FUNCTION public.cancel_booking(/,/^\$\$;/p' "$m"/20260602000004_*.sql
-cat "$m"/20261120000013_*.sql "$m"/20261120000026_*.sql "$m"/20261226000000_*.sql booking-credit.sql
+cat "$m"/20261120000013_*.sql "$m"/20261120000026_*.sql "$m"/20261120000030_*.sql
+sed -n '/^CREATE FUNCTION public.guard_booking_mutations()/,/^REVOKE ALL ON FUNCTION public.guard_booking_mutations()/p' "$m"/20261120000011_*.sql
+cat "$m"/20261226000000_*.sql "$m"/20261228000000_*.sql
 cat <<'SQL'
 DO $$
 DECLARE bid uuid; result jsonb; date_start timestamptz; scenario text;
 BEGIN
+  PERFORM set_config('app.booking_attendance','on',true);
   FOREACH scenario IN ARRAY ARRAY['timely','late','no_show','completed','undo','expired'] LOOP
     UPDATE memberships SET status='cancelled';
     INSERT INTO memberships DEFAULT VALUES;
@@ -60,3 +68,32 @@ BEGIN
 END; $$;
 SQL
 } | psql -U postgres -X -q -h "$db" -d postgres -v ON_ERROR_STOP=1
+pg=(psql -X -U postgres -qAt -h "$db" -d postgres -v ON_ERROR_STOP=1)
+"${pg[@]}" -f booking-cases.sql
+# Hold the winning transaction open until a second session is waiting on it.
+id=$("${pg[@]}" -c "SELECT create_staff_booking(auth.uid(),auth.uid(),auth.uid(),now()+interval '5 days',now()+interval '121 hours',p_request_id=>gen_random_uuid())->>'id'")
+"${pg[@]}" >"$db/winner" <<SQL &
+BEGIN;
+SELECT cancel_booking('$id',NULL,true)->>'credit_restored';
+\\! touch "$db/locked"
+\\! timeout 10 bash -c 'until test -e "$db/release"; do sleep .05; done'
+COMMIT;
+SQL
+winner=$!
+for i in {1..100}; do [[ -e $db/locked ]] && break; sleep .05; done
+test -e "$db/locked"
+PGAPPNAME=second_cancel "${pg[@]}" -c "select cancel_booking('$id',null,true)->>'code'" >"$db/second" &
+second=$!
+for i in {1..80}; do
+  waiting=$("${pg[@]}" -c "select count(*) from pg_stat_activity where application_name='second_cancel' and wait_event_type='Lock'")
+  [[ $waiting == 1 ]] && break
+  sleep .05
+done
+touch "$db/release"
+wait "$winner"; wait "$second"
+[[ $waiting == 1 && $(cat "$db/winner") == true && $(cat "$db/second") == ALREADY_CANCELLED ]]
+[[ $("${pg[@]}" -c "select sessions_remaining from memberships where status='active'") == 4 ]]
+[[ $("${pg[@]}" -c "select count(*) from points_ledger where reference_id='$id'") == 1 ]]
+"${pg[@]}" -f rollback-booking-credit.sql
+[[ $("${pg[@]}" -c "select count(*) from booking_credit_debits where booking_id='$id' and restored_at is not null") == 1 ]]
+echo 'Booking credit, concurrent cancellation and ledger-preserving rollback passed'

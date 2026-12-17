@@ -1,6 +1,6 @@
 # Pre-demo checks: shared MCP and Ask or jump
 
-These are **local fixture results**, not evidence of a deployed change. Both callers continue to use the role-based registry, delegated handlers and operation ledger. No shared migration, deployment, provider activation, real outreach, customer change or real payment was performed. Billing Safety and refunds remain locked.
+These are **local fixture results**, not evidence of a deployed change. Both callers continue to use the role-based registry, delegated handlers and operation ledger. During the original demo rehearsal no shared migration, deployment, provider activation, real outreach, customer change or real payment was performed. Billing Safety and refunds remain locked.
 
 ## Reproduce from the project root
 
@@ -24,7 +24,7 @@ These are **local fixture results**, not evidence of a deployed change. Both cal
 
 ## Pending checks before relying on this in a demo
 
-1. No authorized signed-in deployed session or verified shared-schema comparison was available. Compare current RPCs and columns read-only before considering promotion. `rehearsal/booking-credit.sql` is **outside automatic migrations** and requires separate approval after the entitlement gate. Only newly recorded debits have proven pack identity. No historical repair is included. Do not infer the original pack from the latest active membership.
+1. The separately approved shared entitlement gate and booking debit migration have since been applied (see [release evidence](booking-credit-release.md)). Signed-in published checks remain pending. Do not infer historical debits from the newest pack.
 2. The subscription cancellation Edge Function needs separate rollout. Local portal builds do not deploy it. Recheck both scheduling modes, the saved-card subscription guard, and the refusal paths on verified test infrastructure.
 3. The designated family, connected merchant test mode and controlled recipient were not independently verified. No Stripe or email provider was called. Confirm the order, linked transaction, receipt inbox and explicit resend only in an approved test environment. A paid order missing its ledger link needs reconciliation, not a fresh charge.
 4. With authorized test accounts, verify deployed discovery, waiver and enrollment IDs, counts and locations, test-contact tag state and messaging latency, then inspect the signed-in launcher and thread. Do not use live outreach to validate policy holds.

@@ -1,4 +1,4 @@
--- Approval required. Apply only after the membership entitlement gate.
+-- Apply after the membership entitlement gate.
 -- Existing unlinked bookings cannot prove a debit; never infer it from recency.
 BEGIN;
 CREATE TABLE public.booking_credit_debits (
