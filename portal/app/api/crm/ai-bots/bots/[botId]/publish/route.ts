@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { goLiveRefusal } from '@/lib/crm/ai-bots/go-live';
 import { canEdit, EDIT_DENIED, json, loadBot, staffContext, type BotParams } from '@/lib/crm/ai-bots/manager';
 import { parseBotSettings, SettingsError } from '@/lib/crm/ai-bots/settings';
 import { settingsHash } from '@/lib/crm/ai-bots/versioning';
@@ -55,6 +56,8 @@ export async function POST(request: Request, { params }: BotParams) {
       p_content_hash: settingsHash(version.settings), p_eval_run: parsed.data.eval_run_id ?? null,
       p_override_reason: parsed.data.eval_run_id ? null : parsed.data.override_reason ?? null, p_actor: ctx.userId,
     });
+    const refused = goLiveRefusal(error);
+    if (refused) return json({ error: `This bot is on. ${refused}` }, 409);
     if (error) throw new Error('publish failed');
     if (!data.ok) {
       const [status, message] = REASONS[data.reason as string] ?? [409, 'The version was not published.'];

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { SCENARIOS } from '@/lib/crm/ai-bots/evals/scenarios';
 import { EVAL_CAP_USD } from '@/lib/crm/ai-bots/evals/estimate';
+import { goLiveProblem, goLiveRefusal } from '@/lib/crm/ai-bots/go-live';
 import { canEdit, EDIT_DENIED, json, loadBot, locationInfo, pgCode, staffContext, type BotParams } from '@/lib/crm/ai-bots/manager';
 import { loadModelCatalog } from '@/lib/crm/ai-bots/store';
 import { settingsHash } from '@/lib/crm/ai-bots/versioning';
@@ -82,12 +83,23 @@ export async function PATCH(request: Request, { params }: BotParams) {
     const bot = await loadBot(ctx, botId.data, db);
     if (!bot) return json({ error: 'Bot not found.' }, 404);
     if (parsed.data.status === 'active' && !bot.live_version_id) return json({ error: 'Publish a version before turning the bot on.' }, 409);
+    if (parsed.data.status === 'active') {
+      const [live, others] = await Promise.all([
+        db.from('crm_ai_bot_versions').select('settings').eq('id', bot.live_version_id as string).single(),
+        db.from('crm_ai_bots').select('id').eq('location_id', bot.location_id).eq('status', 'active').neq('id', bot.id).limit(1),
+      ]);
+      if (live.error || others.error) throw new Error('go-live check failed');
+      const problem = goLiveProblem({ liveSettings: live.data.settings, otherActiveBots: others.data.length });
+      if (problem) return json({ error: problem }, 409);
+    }
     const patch: Record<string, unknown> = {};
     if (parsed.data.name !== undefined) patch.name = parsed.data.name;
     if (parsed.data.description !== undefined) patch.description = parsed.data.description || null;
     if (parsed.data.status !== undefined) patch.status = parsed.data.status;
     const { error } = await db.from('crm_ai_bots').update(patch).eq('id', bot.id).eq('tenant_id', ctx.tenantId);
     if (error) {
+      const refused = goLiveRefusal(error);
+      if (refused) return json({ error: refused }, 409);
       if (pgCode(error) === '23505') return json({ error: 'A bot with this name already exists at this location.' }, 409);
       throw new Error('update failed');
     }

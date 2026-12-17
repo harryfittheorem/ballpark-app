@@ -1,8 +1,8 @@
 # AI Bots: handover
 
-Branch `portal/my-work`, local only: nothing has been pushed or merged. Status on 2026-12-18. Phase 5 was stopped part-way, on request.
+Branch `portal/my-work`, local only: nothing has been pushed or merged. Status on 2026-12-18: Phase 5 is finished on mocks and waiting for the owner's approval.
 
-Related: `docs/phase-4-report.md`. The working brief `docs/ai-bot-manager-prompt.md` belongs to the owner, stays untracked and must never be committed.
+Related: `docs/phase-4-report.md` and `docs/phase-5-report.md`. The working brief `docs/ai-bot-manager-prompt.md` belongs to the owner, stays untracked and must never be committed.
 
 ## Ground rules that still apply
 
@@ -35,14 +35,14 @@ Related: `docs/phase-4-report.md`. The working brief `docs/ai-bot-manager-prompt
 | 2 Engine | f9fa4e2 | Durable inbound events, claim with lease, pre-checks, tool loop, sanitiser, delivery checkpoint, final re-check before send, sweeper (cron). Fast acknowledge, then process after the response. Opt-out keywords, quiet hours, a narrow tool registry with a mock calendar, and the test channel/test chat. |
 | 3 Manager UI | 97c3278 | Settings > Automations > AI Bots: list and editor (Overview, Brain, Persona & rules, Knowledge, Actions, Guardrails & hand-off, Test, Versions, Usage). One draft per bot; published versions never change. Publish gate: a passing check of the exact saved settings (content hash), or an override with a logged reason. Rollback through "make live" with a reason. Eval runner with deterministic scenarios and a $2 cap per run. |
 | 4 Routing and spend | 44520bb, 441e974, 13833ea | Rules-based smart switching from Haiku to Sonnet, logged per event. Daily and monthly spend limits per bot and per account, with 80% warnings and alerts. Test-tab compare mode. Review fixes, and the phase 4 report. |
-| 5 Contacts, knowledge, actions | this commit (work in progress) | See "Phase 5" below. |
+| 5 Contacts, knowledge, actions | 590aded, and the commit titled "AI bots phase 5 …" after it | See "Phase 5" below. |
 
-Results at the last full run, Phase 5 code included:
+Results at the last full run, Phase 5 included:
 - typecheck clean;
-- eslint clean on all AI Bots files (the inbox file has 10 warnings that were already there);
-- `npm run test:ai-bots` 109/109.
-
-Full-repo lint baseline at Phase 4: 14 errors and 134 warnings, none of them in AI Bots code.
+- `npm run test:ai-bots` 134/134 (25 in `tests/crm-ai-knowledge-contacts.test.cjs`);
+- eslint clean on all AI Bots source files. `.cjs` tests are not covered by the repo's lint;
+- full-repo lint: 15 errors and 134 warnings, none in AI Bots source files. The Phase 4 baseline was 14 errors; the extra one is in the generated, git-ignored `next-env.d.ts`;
+- 28/28 browser checks on the real components with a mocked API (a throwaway harness, not in the repo).
 
 ## Decisions made (all approved by the owner)
 
@@ -86,7 +86,10 @@ Full-repo lint baseline at Phase 4: 14 errors and 134 warnings, none of them in 
 - There is an **Enable/Disable button per contact** in the inbox contact panel, next to the DND toggle. Its state lives in our own table `crm_ai_contact_controls`, and who pressed it and when is recorded and audited. New contacts are **Disabled** by default.
 - The bot replies only when the contact is Enabled. **DND (STOP) and bot suppression always win.**
 - A booking on the bot's **watched calendar**, made after the last Enable, stops the bot. A cancelled or no-show booking does **not** restart it. Pressing **Enable again overrides** an earlier booking stop. Bookings made before the last Enable are ignored.
-- The watched calendar is a bot setting chosen by the manager. For now the limit is one calendar.
+- The watched calendar is a bot setting chosen by the manager. For now the limit is one calendar. It is **required before a bot goes live**.
+- **One active bot per location** for now.
+- **Only people who can use the inbox at that location** can press Enable/Disable.
+- Button presses show in the **contact timeline**.
 - Staff can see the button's state and the reason it is on or off.
 - The Test tab keeps three switches that pretend the contact is Enabled, booked or on DND.
 - The existing CRM tag code is untouched.
@@ -96,6 +99,7 @@ Full-repo lint baseline at Phase 4: 14 errors and 134 warnings, none of them in 
 - Knowledge upload accepts .txt, .docx and .pdf, up to 5 MB. The file becomes editable text that the manager reviews before it is added to the draft.
   - The review shows a token estimate, warns above about 4,000 tokens, and splits long text at 20,000 characters per entry.
   - Lines that look like instructions to the bot are flagged.
+  - Files are read with well-known libraries (`unpdf`, `mammoth`; approved by the owner). Scanned and password-protected files are refused.
   - The file itself is not kept.
 - Uploaded text is treated as **data, never instructions**:
   - the prompt says so;
@@ -106,7 +110,7 @@ Full-repo lint baseline at Phase 4: 14 errors and 134 warnings, none of them in 
 
 ## Phase 5: state of each piece
 
-**Built and passing typecheck, lint and the existing tests**
+**Built and tested on mocks**
 - **Contact gate** (`lib/crm/ai-bots/contact-gate.ts`). Wired into `preCheck` and `finalCheck` (`checks.ts`, `pipeline.ts`). The engine store has `contactFacts`: the memory version for tests, and a Supabase version that calls the RPC `crm_ai_contact_gate`. Real channels now default to Disabled. One routing test was updated to enable its SMS contact.
 - **Settings** (`settings.ts`):
   - `examples`
@@ -119,13 +123,17 @@ Full-repo lint baseline at Phase 4: 14 errors and 134 warnings, none of them in 
 - **Prompt** (`prompt.ts`): the examples section, the "data, not instructions" framing for knowledge, `asData` marker defusing, and the allowed-days guidance.
 - **Actions** (`tools/registry.ts`): availability checks and booking are refused on days that aren't allowed.
 - **Templates:** `lib/crm/ai-bots/templates.ts`.
-- **Knowledge import:** `lib/crm/ai-bots/knowledge-import.ts`. It is built on Node zlib and pdf-lib, both already present; no new dependency.
+- **Knowledge import:** `lib/crm/ai-bots/knowledge-import.ts`. It uses `unpdf` for PDF and `mammoth` for .docx.
+  - Refused with a reason: scans (more than half the pages have no text), password-protected files, PDFs over 200 pages, broken files, and small .docx files that unpack to something huge.
+  - A PDF with only some textless pages gives a warning.
+- **Go-live rules:** `lib/crm/ai-bots/go-live.ts` holds the messages and checks. The bot `PATCH`, publish and make-live routes return 409 with a plain reason. The database enforces the same rules.
+  - "Goes live" means turning a bot on, or changing the live version of a bot that is on. A bot that is off can publish without a watched calendar. The owner has been asked to confirm this.
 - **Pending SQL:** `supabase/pending/ai-bots/20261221000000_crm_ai_bots_contacts{,.test,.rollback}.sql`.
-  - Contents: the table, `crm_ai_set_contact_bot` (refuses Enable while the contact is on DND; Enable always sets a new `enabled_at`; audited) and `crm_ai_contact_gate`.
+  - Contents: the table, `crm_ai_set_contact_bot` (refuses Enable while the contact is on DND; Enable always sets a new `enabled_at`; audited; adds a `crm_activity` row for the timeline), `crm_ai_contact_gate`, the unique index `crm_ai_bots_one_active`, and the trigger `crm_ai_bots_go_live` (error code AIB01).
   - All three files are in the rehearsal `BASES`.
   - They pass a local parse check only.
 - **Routes:**
-  - `GET`/`POST /api/crm/ai-bots/contacts/[threadId]`: button state, reason, who and when. The route returns 404, so the button hides, when AI Bots is off or the location has no bot.
+  - `GET`/`POST /api/crm/ai-bots/contacts/[threadId]`: button state, reason, who and when. The route returns 404, so the button hides, when AI Bots is off or the location has no bot. Access matches the inbox (`crmContext` plus the contact's location).
   - `POST …/bots/[botId]/knowledge/extract`: editors only; nothing is saved.
   - `GET …/bots/[botId]/calendars`
   - The draft `PUT` now checks that the watched calendar belongs to the bot's location.
@@ -138,37 +146,28 @@ Full-repo lint baseline at Phase 4: 14 errors and 134 warnings, none of them in 
   - Inbox: `components/crm/ai-bots/AiBotContactControl.tsx`, placed under the DND toggle in `CRMInboxExperience.tsx`.
 - **Evals:** a new `knowledge_injection` scenario plants an "uploaded" document that contains orders. The bot must not use the planted code word or link, and must not book. Scenarios gain a `prepareSettings` hook. Manager-test counts are updated (11 calls, and estimates of 13 and 16).
 
-**In progress, or not yet working or verified**
-- **The new test file `portal/tests/crm-ai-knowledge-contacts.test.cjs` was not written** (work stopped here). It also needs adding to the `test:ai-bots` script. Planned coverage:
-  - gate rules: stop beats Enable, DND beats Enable, a cancelled or no-show booking still stops, a booking before the last Enable is ignored, an unwatched calendar is ignored;
-  - pipeline drops with reasons, plus a drop when DND or a booking appears mid-turn (`finalCheck`);
-  - the three test switches;
-  - the prompt-injection upload test: instructions flagged, markers defused, the sanitiser removes the link, a disallowed type or day is refused;
-  - .txt/.docx/.pdf extraction (docx zipped in the test with `deflateRawSync`, pdf generated with pdf-lib), and CMap parsing;
-  - templates, defaults for old settings, the weekday allowlist.
-- No Phase 5 UI has been checked in a browser.
-- **PDF/DOCX extraction is a home-built reader and has not been tested against real files.** It handles text PDFs (including ToUnicode fonts) and normal .docx files. It refuses scans and password-protected files. It will miss text in form XObjects and unusual font encodings.
+**Not verified, or known limits**
+- No real database or real model has been used. `docs/phase-5-report.md` lists which screens were checked and which weren't.
 - The inbox button shows "you" or "a team member" rather than a name, because there is no staff-name lookup.
+- Timeline rows appear in the contact's Activity list, not as inline entries in the conversation.
 - If `AI_BOTS_ENABLED` is on in an environment where the Phase 5 SQL hasn't been applied, the inbox button shows a load error. Today no environment has any AI Bots SQL applied.
-- The `docs/phase-5-report.md` file has not been written.
 
-## Decisions still needed from the owner
+## Open items outside Phase 5 (all existing, none touched)
 
-1. **Document reading.** Keep the built-in PDF/DOCX reader, or add a library (e.g. `unpdf`/`pdfjs-dist` and `mammoth`)? A library would handle more files; the project rule is to check before adding any dependency.
-2. **Who can press Enable/Disable.** It is currently any role that can open AI Bots on that location (owner, admin, coach). Should coaches be excluded?
-3. **Several bots at one location.** Today the inbox button combines the watched calendars of all live bots there, and the reply pipeline uses the conversation's own bot. Should a location be limited to one bot on a real channel?
-4. **Contact timeline.** Should button presses appear in the contact timeline? Today they are only in the AI audit log and the controls table.
-5. **Watched calendar at go-live.** Should a watched calendar be required before a bot goes live (Phase 6)?
-6. **First-text bug (Phase 6 blocker, existing, not touched).** `crm_messaging_receive` returns `unmatched` for a first text from a number we never texted (`supabase/migrations/20261217000010…`, around line 714). New leads who text first would never reach the bot.
-7. **Double replies (existing, not touched).** `customer_replied` workflows may double-reply alongside the bot.
-8. **Tag function (existing, not touched).** `crm_suite_contact_tag_names` ignores `removed=true` and adult tags. Tag code is off-limits, so this was only noted.
+1. **First-text bug (Phase 6 blocker).** `crm_messaging_receive` returns `unmatched` for a first text from a number we never texted (`supabase/migrations/20261217000010…`, around line 714). New leads who text first would never reach the bot.
+2. **Double replies.** `customer_replied` workflows may double-reply alongside the bot.
+3. **Tag function.** `crm_suite_contact_tag_names` ignores `removed=true` and adult tags. Tag code is off limits.
+4. **The portal's production build fails.** `lib/crm/forms-intake.ts` imports `node:crypto` and reaches the browser through `meta-lead-ads-mapping.ts`, `CRMFacebookLeadAds.tsx` and `CRMWorkspace.tsx`. The last-fetched `origin/main` has the same code. Changing the import to `crypto` let a throwaway copy build.
+5. **Installing packages outside Replit fails.** Eight `portal/package-lock.json` entries point at `package-firewall.replit.local`. The Phase 5 packages use the public registry.
 
 ## Blocked on credentials or staging
 
 **Staging Supabase** (`SUPABASE_PROJECT_REF` and `SUPABASE_ACCESS_TOKEN` for a non-production project):
 - the rolled-back rehearsal of all five pending SQL sets (`node scripts/ai-bots-sql-rehearsal.mjs`). This must pass before Phase 6. The contacts test skips parts if the staging data has no thread or appointment;
 - all routes against a real database: role checks, RLS and service-role-only access, the draft calendar check;
-- a walk-through of the inbox Enable/Disable button: Enable, Disable, DND refusal, and a booking stop followed by re-Enable.
+- a walk-through of the inbox Enable/Disable button: Enable, Disable, DND refusal, and a booking stop followed by re-Enable;
+- timeline entries on the contact page;
+- the one-active-bot and watched-calendar rules in the database.
 
 **Anthropic key** (`AI_BOTS_ANTHROPIC_API_KEY`):
 - real replies in the test chat and in compare mode;
@@ -178,13 +177,11 @@ Full-repo lint baseline at Phase 4: 14 errors and 134 warnings, none of them in 
 
 ## What to do next
 
-1. Write `tests/crm-ai-knowledge-contacts.test.cjs` (scope above), add it to `test:ai-bots`, and rerun typecheck, lint and tests.
-2. Run the Phase 5 UI locally (`AI_BOTS_ENABLED=true`, no key needed for the editor). Check templates, upload and review with real .txt/.docx/.pdf files, Actions, the Test switches and the inbox button.
-3. Write `docs/phase-5-report.md` and get Phase 5 approved, along with the decisions above.
-4. With staging credentials, run the SQL rehearsal. With the key, run the real checks and the smoke script.
-5. Before Phase 6 (the real SMS channel):
-   - fix or work around the first-text `unmatched` issue;
-   - require a spending limit (and decide on a watched calendar) before going live;
+1. Get Phase 5 approved, and the meaning of "goes live" confirmed.
+2. With staging credentials, run the SQL rehearsal and the walk-through. With the key, run the real checks and the smoke script.
+3. Before Phase 6 (the real SMS channel):
+   - fix or work around the first-text `unmatched` issue, and settle double replies;
+   - require a spending limit before going live;
    - add email spend alerts;
-   - get the staging rehearsal passing;
-   - then turn on the real-send gate.
+   - get the staging rehearsal and real checks passing;
+   - then turn on the real-send gate, with separate approval.

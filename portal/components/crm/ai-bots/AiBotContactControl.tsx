@@ -16,6 +16,8 @@ interface ContactBotState extends Record<string, unknown> {
   on: boolean;
   label: string;
   reason: string;
+  /** False when no bot is turned on at this location, so no one gets a reply yet. */
+  bot_on: boolean;
   enabled: boolean;
   dnd: boolean;
   enabled_at: string | null;
@@ -58,7 +60,7 @@ export function AiBotContactControl({ threadId, dnd, timezone, disabled }: { thr
     if (!state) return;
     setBusy(true);
     setError("");
-    const result = await call(threadId, !state.enabled || !state.on);
+    const result = await call(threadId, !state.on);
     if (result.ok) setState(result.state);
     else setError(result.error);
     setBusy(false);
@@ -75,6 +77,7 @@ export function AiBotContactControl({ threadId, dnd, timezone, disabled }: { thr
     <div className="cx-dnd-toggle" style={{ cursor: "default", justifyContent: "space-between" }} aria-live="polite">
       <div>
         <strong>{state ? state.label : "AI bot"}</strong>
+        {state && !state.bot_on ? <span>No AI bot is turned on at this location, so no contact gets a bot reply.</span> : null}
         {state ? <span>{state.reason}{history ? ` ${history}` : ""}</span> : null}
         {error ? <span role="alert">{error}</span> : null}
       </div>

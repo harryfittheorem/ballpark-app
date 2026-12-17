@@ -9,7 +9,7 @@ import { isValidTimeZone } from './time';
  * because the catalog is data.
  */
 
-const shortText = (max: number) => z.string().trim().min(1).max(max);
+const shortText = (max: number) => z.string().trim().min(1, 'Fill in the empty field or remove it').max(max);
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use HH:MM (24-hour)');
 const modelId = z.string().regex(/^claude-[a-z0-9-]{1,60}$/, 'Only Anthropic Claude model IDs are allowed');
 

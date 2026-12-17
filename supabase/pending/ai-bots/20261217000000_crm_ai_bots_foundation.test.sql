@@ -44,7 +44,7 @@ BEGIN
   SELECT location_id INTO v_other_loc FROM crm_locations WHERE tenant_id <> v_tenant LIMIT 1;
   INSERT INTO ai_fx VALUES ('loc', v_loc), ('tenant', v_tenant), ('actor', gen_random_uuid()),
     ('other_loc', v_other_loc), ('bot', gen_random_uuid()), ('bot2', gen_random_uuid()),
-    ('v1', gen_random_uuid()), ('v2', gen_random_uuid()), ('v_other', gen_random_uuid());
+    ('v1', gen_random_uuid()), ('v2', gen_random_uuid()), ('v_other', gen_random_uuid()), ('cal', gen_random_uuid());
 END;
 $$;
 
@@ -69,7 +69,7 @@ BEGIN
   SELECT (SELECT v FROM ai_fx WHERE k = 'loc') AS loc, (SELECT v FROM ai_fx WHERE k = 'tenant') AS tenant,
          (SELECT v FROM ai_fx WHERE k = 'actor') AS actor, (SELECT v FROM ai_fx WHERE k = 'bot') AS bot,
          (SELECT v FROM ai_fx WHERE k = 'bot2') AS bot2, (SELECT v FROM ai_fx WHERE k = 'v1') AS v1,
-         (SELECT v FROM ai_fx WHERE k = 'v2') AS v2, (SELECT v FROM ai_fx WHERE k = 'v_other') AS v_other
+         (SELECT v FROM ai_fx WHERE k = 'cal') AS cal, (SELECT v FROM ai_fx WHERE k = 'v2') AS v2, (SELECT v FROM ai_fx WHERE k = 'v_other') AS v_other
     INTO f;
 
   INSERT INTO crm_ai_bots (id, tenant_id, location_id, name, created_by) VALUES (f.bot, f.tenant, f.loc, 'Rehearsal bot', f.actor);
@@ -84,7 +84,11 @@ BEGIN
     VALUES (f.v1, f.tenant, f.bot, 1, '{"persona":"draft"}', f.actor);
   INSERT INTO crm_ai_bot_versions (id, tenant_id, bot_id, version, settings, created_by)
     VALUES (f.v_other, f.tenant, f.bot2, 1, '{"persona":"other"}', f.actor);
-  UPDATE crm_ai_bot_versions SET settings = '{"persona":"edited draft"}' WHERE id = f.v1;
+  -- An active bot must watch a calendar (Phase 5 file), so version 1 gets a synthetic one.
+  INSERT INTO crm_lead_calendars (id, tenant_id, location_id, slug, data)
+    VALUES (f.cal, f.tenant, f.loc, 'ai-bots-rehearsal-' || f.cal, '{"name":"Rehearsal calendar","active":false}');
+  UPDATE crm_ai_bot_versions SET settings = jsonb_build_object('persona', 'edited draft',
+    'stop_on_booking', jsonb_build_object('calendar_ids', jsonb_build_array(f.cal))) WHERE id = f.v1;
   PERFORM pg_temp.ai_expect_error(format('UPDATE crm_ai_bot_versions SET version = 9 WHERE id = %L', f.v1), 'renumbering a version');
 
   PERFORM pg_temp.ai_expect_error(format(

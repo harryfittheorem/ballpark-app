@@ -362,9 +362,9 @@ export function ActionsPanel({ settings, update, readOnly, botId }: PanelProps &
       <p className="aib-notice">Open times and bookings use a <strong>practice calendar (mock)</strong>. Nothing is read from or added to your real calendars until the calendar connection is approved.</p>
       <Section title="Who the bot answers" description="The bot never texts first. It answers only contacts a team member has enabled with the AI bot button in the inbox contact panel. DND and opt-outs always win.">
         <SelectField label="Stop when booked on" value={watched} disabled={readOnly || calendars === null}
-          helper={calendarError || "When an enabled contact books on this calendar, the bot stops for them (even if the booking is later cancelled or a no-show). Pressing Enable again turns it back on."}
+          helper={calendarError || "When an enabled contact books on this calendar, the bot stops for them (even if the booking is later cancelled or a no-show). Pressing Enable again turns it back on. A bot needs this before it can be turned on."}
           onChange={(id) => update((s) => ({ ...s, stop_on_booking: { calendar_ids: id ? [id] : [] } }))}>
-          <option value="">No calendar (a booking does not stop the bot)</option>
+          <option value="">No calendar chosen (the bot can&apos;t be turned on)</option>
           {(calendars ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}{c.active ? "" : " (inactive)"}</option>)}
           {watched && calendars && !calendars.some((c) => c.id === watched) ? <option value={watched}>A calendar that is no longer here</option> : null}
         </SelectField>

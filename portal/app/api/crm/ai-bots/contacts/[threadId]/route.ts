@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { z } from 'zod';
 import { contactGate, gateLabel, parseContactFacts } from '@/lib/crm/ai-bots/contact-gate';
+import { watchedCalendars } from '@/lib/crm/ai-bots/go-live';
 import { hasLocation, json, listBots, locationInfo, staffContext, type StaffCtx } from '@/lib/crm/ai-bots/manager';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 
@@ -14,13 +15,16 @@ export const dynamic = 'force-dynamic';
  *   POST { enabled }  -> the new state. Enable is refused while the contact is on DND.
  * New contacts are off. DND and bot opt-outs always win; a booking on a watched
  * calendar made after the last Enable turns it off until someone presses Enable again.
- * Any CRM staff role that can open AI Bots on the contact's location can press it.
+ * Who can press it: whoever can use the inbox at the contact's location. It is
+ * the inbox's own check: crmContext (staff role, and for coaches and admins an
+ * explicit CRM location grant) plus the contact being at one of those locations.
+ * Every press is recorded and shown in the contact timeline.
  */
 
 type Params = { params: Promise<{ threadId: string }> };
 const bodySchema = z.object({ enabled: z.boolean() }).strict();
 
-interface Scope { db: SupabaseClient; ctx: StaffCtx; thread: { id: string; tenant_id: string; location_id: string } ; watched: string[] }
+interface Scope { db: SupabaseClient; ctx: StaffCtx; thread: { id: string; tenant_id: string; location_id: string } ; watched: string[]; botOn: boolean }
 
 async function scope(request: Request, params: Params['params']): Promise<Scope | Response> {
   const ctx = await staffContext(request);
@@ -33,18 +37,16 @@ async function scope(request: Request, params: Params['params']): Promise<Scope 
   if (!thread || thread.tenant_id !== ctx.tenantId || !hasLocation(ctx, thread.location_id)) return json({ error: 'Contact not found.' }, 404);
   const bots = (await listBots(thread.location_id, db)).filter((b) => b.status !== 'archived');
   if (!bots.length) return json({ error: 'No AI bot at this location.' }, 404);
-  // Watched calendars of the published versions at this location.
-  const liveIds = bots.map((b) => b.live_version_id).filter((id): id is string => Boolean(id));
+  // One bot can be on per location. While none is, show what their published versions watch.
+  const active = bots.filter((b) => b.status === 'active');
+  const liveIds = (active.length ? active : bots).map((b) => b.live_version_id).filter((id): id is string => Boolean(id));
   let watched: string[] = [];
   if (liveIds.length) {
     const { data: versions, error: versionError } = await db.from('crm_ai_bot_versions').select('settings').in('id', liveIds);
     if (versionError) throw new Error('version lookup failed');
-    watched = [...new Set((versions ?? []).flatMap((v) => {
-      const ids = (v.settings as { stop_on_booking?: { calendar_ids?: unknown } } | null)?.stop_on_booking?.calendar_ids;
-      return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : [];
-    }))];
+    watched = [...new Set((versions ?? []).flatMap((v) => watchedCalendars(v.settings)))];
   }
-  return { db, ctx, thread, watched };
+  return { db, ctx, thread, watched, botOn: active.length > 0 };
 }
 
 async function state(s: Scope) {
@@ -57,6 +59,7 @@ async function state(s: Scope) {
   const label = gateLabel(contactGate(facts, s.watched), info.timezone);
   return {
     ...label,
+    bot_on: s.botOn,
     enabled: facts.enabled,
     dnd: facts.dnd,
     enabled_at: facts.enabledAt?.toISOString() ?? null,

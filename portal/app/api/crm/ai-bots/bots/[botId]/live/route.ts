@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { goLiveRefusal } from '@/lib/crm/ai-bots/go-live';
 import { canEdit, EDIT_DENIED, json, loadBot, staffContext, type BotParams } from '@/lib/crm/ai-bots/manager';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 
@@ -43,6 +44,8 @@ export async function POST(request: Request, { params }: BotParams) {
     const { data, error } = await db.rpc('crm_ai_set_live_version', {
       p_bot: bot.id, p_tenant: ctx.tenantId, p_version: parsed.data.version_id, p_reason: parsed.data.reason, p_actor: ctx.userId,
     });
+    const refused = goLiveRefusal(error);
+    if (refused) return json({ error: `This bot is on, and that version watches no calendar. ${refused}` }, 409);
     if (error) throw new Error('set live failed');
     if (!data.ok) return json({ error: 'Only a published version can go live.' }, 409);
     return json({ ok: true, version: data.version, unchanged: data.unchanged });

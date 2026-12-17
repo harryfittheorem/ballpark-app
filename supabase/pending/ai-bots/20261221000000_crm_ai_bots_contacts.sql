@@ -1,4 +1,5 @@
--- AI Bots, Phase 5: per-contact Enable/Disable and the "stop on booking" gate.
+-- AI Bots, Phase 5: per-contact Enable/Disable, the "stop on booking" gate and
+-- the go-live rules (one active bot per location, with a watched calendar).
 --
 -- PENDING: NOT APPROVED FOR THE SHARED DATABASE.
 -- Lives outside supabase/migrations/ on purpose (post-merge pushes that folder
@@ -6,8 +7,9 @@
 -- manager and routing files. Rehearse with scripts/ai-bots-sql-rehearsal.mjs
 -- (always rolls back) against a staging project only.
 --
--- Additive only: one new table and three new functions. Nothing existing is
--- changed; CRM tags are not read or written. Reverse with
+-- Additive only: one new table, four new functions, and one index and one
+-- trigger on crm_ai_bots. Button presses add rows to the existing crm_activity
+-- (the contact timeline). CRM tags are not read or written. Reverse with
 -- 20261221000000_crm_ai_bots_contacts.rollback.sql.
 --
 -- Rules (enforced by the app's contact gate, outside the model):
@@ -17,6 +19,38 @@
 --   * A booking on a watched calendar made after the last Enable stops it,
 --     whatever its status (a cancelled or no-show booking does not restart it).
 --   * Pressing Enable again sets a new enabled_at, which overrides that stop.
+
+-- ---------------------------------------------------------------------------
+-- Going live: one active bot per location, and it must watch a calendar
+-- ---------------------------------------------------------------------------
+CREATE UNIQUE INDEX crm_ai_bots_one_active ON public.crm_ai_bots (location_id) WHERE status = 'active';
+
+-- Checked when a bot is turned on and whenever an active bot's live version
+-- changes (publish, rollback). SQLSTATE AIB01 lets the portal explain it.
+CREATE FUNCTION public.crm_ai_guard_bot_active()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+  v_ids jsonb;
+BEGIN
+  IF NEW.status <> 'active' OR NEW.live_version_id IS NULL THEN
+    RETURN NEW;
+  END IF;
+  SELECT v.settings->'stop_on_booking'->'calendar_ids' INTO v_ids FROM crm_ai_bot_versions v WHERE v.id = NEW.live_version_id;
+  IF NOT EXISTS (
+    SELECT 1
+    FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(v_ids) = 'array' THEN v_ids ELSE '[]'::jsonb END) AS w(id)
+    JOIN crm_lead_calendars c ON c.id::text = w.id AND c.location_id = NEW.location_id AND c.tenant_id = NEW.tenant_id
+  ) THEN
+    RAISE EXCEPTION 'An active AI bot needs a watched calendar at its location' USING ERRCODE = 'AIB01';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+CREATE TRIGGER crm_ai_bots_go_live BEFORE INSERT OR UPDATE OF status, live_version_id, location_id ON public.crm_ai_bots
+  FOR EACH ROW EXECUTE FUNCTION public.crm_ai_guard_bot_active();
 
 -- ---------------------------------------------------------------------------
 -- Per-contact control (one row per CRM thread)
@@ -63,7 +97,7 @@ CREATE TRIGGER crm_ai_contact_controls_scope BEFORE INSERT OR UPDATE ON public.c
 -- Returns {ok, changed, enabled, enabled_at, enabled_by, disabled_at, disabled_by}
 -- or {ok:false, reason:'not_found'|'dnd'}. Enable always sets a new enabled_at
 -- (so it overrides an earlier booking stop); Disable on a disabled contact
--- changes nothing. Every change is audited.
+-- changes nothing. Every change is audited and shown in the contact timeline.
 CREATE FUNCTION public.crm_ai_set_contact_bot(p_tenant uuid, p_thread uuid, p_enabled boolean, p_actor uuid)
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -103,6 +137,11 @@ BEGIN
     INSERT INTO crm_ai_audit (tenant_id, location_id, bot_id, actor_id, action, detail)
     VALUES (t.tenant_id, t.location_id, NULL, p_actor, CASE WHEN p_enabled THEN 'contact.enable' ELSE 'contact.disable' END,
       jsonb_build_object('thread_id', p_thread));
+    INSERT INTO crm_activity (tenant_id, location_id, thread_id, actor, kind, evidence)
+    VALUES (t.tenant_id, t.location_id, p_thread, p_actor,
+      CASE WHEN p_enabled THEN 'ai bot enabled' ELSE 'ai bot disabled' END,
+      jsonb_build_object('status', CASE WHEN p_enabled THEN 'enabled' ELSE 'disabled' END,
+        'summary', CASE WHEN p_enabled THEN 'AI bot enabled for this contact' ELSE 'AI bot disabled for this contact' END));
   END IF;
 
   RETURN jsonb_build_object('ok', true, 'changed', v_changed, 'enabled', coalesce(c.enabled, false),
@@ -158,6 +197,7 @@ GRANT SELECT ON public.crm_ai_contact_controls TO service_role;
 
 REVOKE ALL ON FUNCTION
   public.crm_ai_contact_controls_scope(),
+  public.crm_ai_guard_bot_active(),
   public.crm_ai_set_contact_bot(uuid, uuid, boolean, uuid),
   public.crm_ai_contact_gate(uuid, uuid[])
 FROM PUBLIC, anon, authenticated;

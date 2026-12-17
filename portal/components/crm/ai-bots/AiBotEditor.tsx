@@ -9,6 +9,7 @@ import { Input, TextArea } from "@/components/ui/Input";
 import { Loader } from "@/components/ui/Loader";
 import { Tabs, tabPanelProps } from "@/components/ui/Tabs";
 import { canonicalJson, SETTING_LABELS } from "@/lib/crm/ai-bots/diff";
+import { NEEDS_CALENDAR, watchedCalendars } from "@/lib/crm/ai-bots/go-live";
 import { botSettingsSchema, type BotSettings } from "@/lib/crm/ai-bots/settings";
 import { api, botsPath, errorText, formatWhen, STATUS_LABEL, STATUS_TONE, type BotDetail, type BotStatus } from "./api";
 import { ActionsPanel, BrainPanel, GuardrailsPanel, KnowledgePanel, PersonaPanel, type UpdateSettings } from "./AiBotSettingsPanels";
@@ -226,6 +227,7 @@ function Overview({ detail, onChanged, onTab }: { detail: BotDetail; onChanged: 
   }
 
   const setStatus = (next: BotStatus) => patch({ status: next });
+  const needsCalendar = !!live && watchedCalendars(detail.live?.settings).length === 0;
 
   return (
     <div className="aib-stack">
@@ -258,16 +260,17 @@ function Overview({ detail, onChanged, onTab }: { detail: BotDetail; onChanged: 
         <section className="aib-section" aria-labelledby="aib-ov-status">
           <header>
             <h3 id="aib-ov-status">On or off</h3>
-            <p>When a bot is paused, it stops replying and staff handle messages as usual. Archived bots are hidden from use.</p>
+            <p>When a bot is paused, it stops replying and staff handle messages as usual. Archived bots are hidden from use. Only one bot can be on at a location.</p>
           </header>
           <div className="aib-inline">
             {status !== "active" && status !== "archived" ? (
-              <Button size="sm" type="button" disabled={busy || !live} onClick={() => void setStatus("active")}>Turn on</Button>
+              <Button size="sm" type="button" disabled={busy || !live || needsCalendar} onClick={() => void setStatus("active")}>Turn on</Button>
             ) : null}
             {status === "active" ? <Button size="sm" variant="secondary" type="button" disabled={busy} onClick={() => void setStatus("paused")}>Pause</Button> : null}
             {status !== "archived" ? <Button size="sm" variant="ghost" type="button" disabled={busy} onClick={() => setArchiveOpen(true)}>Archive</Button> : null}
             {status === "archived" ? <Button size="sm" variant="secondary" type="button" disabled={busy} onClick={() => void setStatus(live ? "paused" : "draft")}>Restore</Button> : null}
             {!live && status !== "archived" ? <span className="aib-muted">Publish a version first. <button type="button" className="aib-row-button" onClick={() => onTab("versions")}>Go to Versions</button></span> : null}
+            {needsCalendar && status !== "active" && status !== "archived" ? <span className="aib-muted">{NEEDS_CALENDAR} <button type="button" className="aib-row-button" onClick={() => onTab("actions")}>Go to Actions</button></span> : null}
           </div>
         </section>
       ) : null}

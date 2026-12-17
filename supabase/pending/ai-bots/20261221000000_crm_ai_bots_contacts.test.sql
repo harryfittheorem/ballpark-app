@@ -66,6 +66,9 @@ BEGIN
   g := crm_ai_contact_gate(v_thread, '{}');
   PERFORM pg_temp.ai_assert((g->>'enabled')::boolean AND NOT (g->>'dnd')::boolean, 'gate sees the contact enabled');
 
+  PERFORM pg_temp.ai_assert((SELECT count(*) = 1 AND bool_and(actor = f.actor AND evidence->>'summary' = 'AI bot enabled for this contact')
+    FROM crm_activity WHERE thread_id = v_thread AND kind = 'ai bot enabled'), 'Enable shown in the contact timeline');
+
   -- Enable again moves enabled_at (this is what overrides a booking stop).
   r := crm_ai_set_contact_bot(f.tenant, v_thread, true, f.actor);
   PERFORM pg_temp.ai_assert((r->>'enabled_at')::timestamptz > v_first, 'second Enable sets a newer enabled_at');
@@ -76,6 +79,7 @@ BEGIN
   r := crm_ai_set_contact_bot(f.tenant, v_thread, false, f.actor);
   PERFORM pg_temp.ai_assert(NOT (r->>'changed')::boolean, 'second Disable is a no-op');
   PERFORM pg_temp.ai_assert((SELECT count(*) FROM crm_ai_audit WHERE action = 'contact.disable' AND detail->>'thread_id' = v_thread::text) = 1, 'one Disable audited');
+  PERFORM pg_temp.ai_assert((SELECT count(*) FROM crm_activity WHERE thread_id = v_thread AND kind = 'ai bot disabled') = 1, 'one Disable in the timeline');
 
   -- Direct writes cannot move a control to another thread's scope.
   PERFORM pg_temp.ai_expect_error_like(format('UPDATE crm_ai_contact_controls SET location_id = %L WHERE thread_id = %L', gen_random_uuid(), v_thread),
@@ -95,5 +99,44 @@ BEGIN
     g := crm_ai_contact_gate(v_appt.thread_id, ARRAY[gen_random_uuid()]);
     PERFORM pg_temp.ai_assert(jsonb_array_length(g->'bookings') = 0, 'unwatched calendars are ignored');
   END IF;
+END;
+$$;
+
+-- Going live: a watched calendar is required, and one active bot per location.
+DO $$
+DECLARE
+  f record;
+  r jsonb;
+  v_bot uuid;
+  v_version uuid;
+BEGIN
+  SELECT (SELECT v FROM ai_fx WHERE k = 'loc') AS loc, (SELECT v FROM ai_fx WHERE k = 'tenant') AS tenant,
+         (SELECT v FROM ai_fx WHERE k = 'actor') AS actor, (SELECT v FROM ai_fx WHERE k = 'bot') AS bot,
+         (SELECT v FROM ai_fx WHERE k = 'cal') AS cal
+  INTO f;
+  UPDATE crm_ai_bots SET status = 'paused' WHERE id = f.bot;
+
+  -- No calendar, or a calendar that does not exist here: the bot cannot be turned on.
+  r := crm_ai_create_bot(f.tenant, f.loc, 'Go-live rehearsal bot', NULL, '{"persona":"no calendar"}', f.actor);
+  v_bot := (r->>'bot_id')::uuid;
+  v_version := (r->>'version_id')::uuid;
+  UPDATE crm_ai_bot_versions SET status = 'published', published_at = now(), published_by = f.actor,
+    content_hash = repeat('c', 64), publish_override_reason = 'Rehearsal override' WHERE id = v_version;
+  UPDATE crm_ai_bots SET live_version_id = v_version WHERE id = v_bot;
+  PERFORM pg_temp.ai_expect_error_like(format('UPDATE crm_ai_bots SET status = %L WHERE id = %L', 'active', v_bot),
+    '%needs a watched calendar%', 'turning on without a watched calendar');
+
+  -- The rehearsal bot watches a calendar, so it can be turned on again.
+  UPDATE crm_ai_bots SET status = 'active' WHERE id = f.bot;
+
+  r := crm_ai_create_draft(v_bot, f.tenant, v_version, f.actor);
+  v_version := (r->>'version_id')::uuid;
+  UPDATE crm_ai_bot_versions SET settings = jsonb_build_object('stop_on_booking', jsonb_build_object('calendar_ids', jsonb_build_array(f.cal)))
+    WHERE id = v_version;
+  UPDATE crm_ai_bot_versions SET status = 'published', published_at = now(), published_by = f.actor,
+    content_hash = repeat('d', 64), publish_override_reason = 'Rehearsal override' WHERE id = v_version;
+  UPDATE crm_ai_bots SET live_version_id = v_version WHERE id = v_bot;
+  PERFORM pg_temp.ai_expect_error_like(format('UPDATE crm_ai_bots SET status = %L WHERE id = %L', 'active', v_bot),
+    '%crm_ai_bots_one_active%', 'second active bot at a location');
 END;
 $$;
