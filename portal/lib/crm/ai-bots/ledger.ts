@@ -16,6 +16,10 @@ export interface UsageContext {
   botId?: string | null;
   botVersionId?: string | null;
   conversationId?: string | null;
+  /** The inbound message this call answers (test chat and real channels). */
+  eventId?: string | null;
+  /** The evaluation run this call belongs to; its $2 cap applies. */
+  evalRunId?: string | null;
   /** Spend-cap reservation that covers this call, when one was taken. */
   reservationId?: string | null;
   purpose: UsagePurpose;

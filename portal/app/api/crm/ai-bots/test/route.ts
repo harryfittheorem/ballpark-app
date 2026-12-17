@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { after } from 'next/server';
 import { z } from 'zod';
-import { crmContext } from '@/lib/crm/context';
+import { json, loadBot, staffContext, type StaffCtx } from '@/lib/crm/ai-bots/manager';
 import { acknowledgeInbound } from '@/lib/crm/ai-bots/pipeline';
-import { aiBotsReadiness, createServerPipeline } from '@/lib/crm/ai-bots/server';
+import { createServerPipeline } from '@/lib/crm/ai-bots/server';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 
 export const runtime = 'nodejs';
@@ -11,49 +11,29 @@ export const dynamic = 'force-dynamic';
 
 /**
  * AI Bots test chat (staff only, nothing leaves the app).
- *   POST { bot_id, conversation_id?, message }  -> 202 { conversation_id, event_id }
- *        The message is stored and acknowledged at once; the reply is produced
- *        after the response (and by the sweeper if that fails).
- *   GET  ?conversation_id=...                    -> transcript and state
+ *   POST { bot_id, conversation_id?, version?, message } -> 202 { conversation_id, event_id }
+ *        A new chat uses the draft (default when there is one) or the live
+ *        version. The message is stored and acknowledged at once; the reply is
+ *        produced after the response (and by the sweeper if that fails).
+ *   GET  ?conversation_id=...  -> transcript with, per bot reply: model, tokens,
+ *        cost and route reason; plus state and pending work.
  * Permissions (approved): any CRM staff role on the bot's location may test;
  * each tester sees only their own test chats.
  */
 
-const NO_STORE = { 'Cache-Control': 'no-store' };
-const json = (body: unknown, status = 200) => Response.json(body, { status, headers: NO_STORE });
 const uuid = z.string().uuid();
 
 const postSchema = z.object({
   bot_id: uuid,
   conversation_id: uuid.optional(),
+  version: z.enum(['draft', 'live']).optional(),
   message: z.string().trim().min(1, 'Type a message').max(1000, 'Keep test messages under 1,000 characters'),
 }).strict();
 
-type Ctx = Awaited<ReturnType<typeof crmContext>>;
-
-async function staff(request: Request): Promise<Ctx | Response> {
-  try {
-    const ctx = await crmContext(request);
-    if (ctx.preview) return json({ error: 'The AI Bots test chat is not available in isolated staging.' }, 400);
-    return ctx;
-  } catch {
-    return json({ error: 'Staff sign-in required.' }, 401);
-  }
-}
-
-async function loadBot(ctx: Ctx, botId: string) {
-  const db = createServiceClient();
-  const { data: bot, error } = await db.from('crm_ai_bots')
-    .select('id, tenant_id, location_id, status, live_version_id').eq('id', botId).maybeSingle();
-  if (error) throw new Error('bot lookup failed');
-  if (!bot || bot.tenant_id !== ctx.tenantId || !ctx.locations.some((l) => l.id === bot.location_id)) return null;
-  return bot;
-}
-
-async function loadOwnConversation(ctx: Ctx, conversationId: string) {
+async function loadOwnConversation(ctx: StaffCtx, conversationId: string) {
   const db = createServiceClient();
   const { data, error } = await db.from('crm_ai_conversations')
-    .select('id, tenant_id, location_id, bot_id, channel, state, handoff_reason, test_actor_id')
+    .select('id, tenant_id, location_id, bot_id, bot_version_id, channel, state, handoff_reason, test_actor_id')
     .eq('id', conversationId).maybeSingle();
   if (error) throw new Error('conversation lookup failed');
   if (!data || data.channel !== 'test' || data.test_actor_id !== ctx.userId || data.tenant_id !== ctx.tenantId
@@ -62,9 +42,7 @@ async function loadOwnConversation(ctx: Ctx, conversationId: string) {
 }
 
 export async function POST(request: Request) {
-  const ready = aiBotsReadiness();
-  if (!ready.ok) return json({ error: ready.error }, ready.status);
-  const ctx = await staff(request);
+  const ctx = await staffContext(request, { needsModel: true });
   if (ctx instanceof Response) return ctx;
 
   const parsed = postSchema.safeParse(await request.json().catch(() => null));
@@ -82,15 +60,14 @@ export async function POST(request: Request) {
       if (!conversation || conversation.bot_id !== bot.id) return json({ error: 'Test chat not found.' }, 404);
     } else {
       const db = createServiceClient();
-      // Test the live version, or the newest draft before the first publish.
-      let versionId: string | null = bot.live_version_id;
+      const { data: draft, error: draftError } = await db.from('crm_ai_bot_versions').select('id')
+        .eq('bot_id', bot.id).eq('status', 'draft').maybeSingle();
+      if (draftError) throw new Error('version lookup failed');
+      const wanted = input.version ?? (draft ? 'draft' : 'live');
+      const versionId = wanted === 'draft' ? draft?.id ?? null : bot.live_version_id;
       if (!versionId) {
-        const { data: latest, error } = await db.from('crm_ai_bot_versions').select('id').eq('bot_id', bot.id)
-          .order('version', { ascending: false }).limit(1).maybeSingle();
-        if (error) throw new Error('version lookup failed');
-        versionId = latest?.id ?? null;
+        return json({ error: wanted === 'draft' ? 'There is no draft to test. Start one, or test the live version.' : 'Nothing is published yet. Test the draft instead.' }, 409);
       }
-      if (!versionId) return json({ error: 'This bot has no settings yet.' }, 409);
       const { data: created, error } = await db.from('crm_ai_conversations').insert({
         tenant_id: bot.tenant_id, location_id: bot.location_id, bot_id: bot.id, bot_version_id: versionId,
         channel: 'test', test_actor_id: ctx.userId,
@@ -111,10 +88,10 @@ export async function POST(request: Request) {
   }
 }
 
+interface ReplyMeta { calls: number; input_tokens: number; output_tokens: number; cost_usd: number; latency_ms: number; models: string[]; route_reason: string | null }
+
 export async function GET(request: Request) {
-  const ready = aiBotsReadiness();
-  if (!ready.ok) return json({ error: ready.error }, ready.status);
-  const ctx = await staff(request);
+  const ctx = await staffContext(request);
   if (ctx instanceof Response) return ctx;
   const id = uuid.safeParse(new URL(request.url).searchParams.get('conversation_id'));
   if (!id.success) return json({ error: 'conversation_id is required.' }, 400);
@@ -123,18 +100,49 @@ export async function GET(request: Request) {
     const conversation = await loadOwnConversation(ctx, id.data);
     if (!conversation) return json({ error: 'Test chat not found.' }, 404);
     const db = createServiceClient();
-    const [messages, deliveries, pending] = await Promise.all([
-      db.from('crm_ai_messages').select('author, body, model, created_at').eq('conversation_id', conversation.id).order('seq').limit(200),
-      db.from('crm_ai_deliveries').select('kind, state, reason, release_at, created_at').eq('conversation_id', conversation.id).order('created_at').limit(200),
-      db.from('crm_ai_inbound_events').select('id', { count: 'exact', head: true }).eq('conversation_id', conversation.id)
-        .in('status', ['pending', 'processing', 'deferred']),
+    const [messages, deliveries, pending, usage, version] = await Promise.all([
+      db.from('crm_ai_messages').select('author, body, model, delivery_id, created_at').eq('conversation_id', conversation.id).order('seq').limit(200),
+      db.from('crm_ai_deliveries').select('id, event_id, kind, state, reason, release_at, created_at').eq('conversation_id', conversation.id).order('created_at').limit(200),
+      db.from('crm_ai_inbound_events').select('status, outcome, process_after').eq('conversation_id', conversation.id)
+        .in('status', ['pending', 'processing', 'deferred']).limit(50),
+      db.from('crm_ai_usage').select('event_id, model_id, input_tokens, output_tokens, cache_write_5m_tokens, cache_write_1h_tokens, cost_usd, latency_ms, route_reason')
+        .eq('conversation_id', conversation.id).limit(1000),
+      db.from('crm_ai_bot_versions').select('version, status').eq('id', conversation.bot_version_id).maybeSingle(),
     ]);
-    if (messages.error || deliveries.error || pending.error) throw new Error('transcript load failed');
+    if (messages.error || deliveries.error || pending.error || usage.error || version.error) throw new Error('transcript load failed');
+
+    const meta = new Map<string, ReplyMeta>();
+    for (const row of usage.data ?? []) {
+      if (!row.event_id) continue;
+      const m = meta.get(row.event_id) ?? { calls: 0, input_tokens: 0, output_tokens: 0, cost_usd: 0, latency_ms: 0, models: [], route_reason: null };
+      m.calls += 1;
+      m.input_tokens += row.input_tokens + row.cache_write_5m_tokens + row.cache_write_1h_tokens;
+      m.output_tokens += row.output_tokens;
+      m.cost_usd += Number(row.cost_usd);
+      m.latency_ms += row.latency_ms;
+      if (!m.models.includes(row.model_id)) m.models.push(row.model_id);
+      m.route_reason = m.route_reason ?? row.route_reason;
+      meta.set(row.event_id, m);
+    }
+    const byDelivery = new Map((deliveries.data ?? []).map((d) => [d.id, d] as const));
     return json({
-      conversation: { id: conversation.id, state: conversation.state, handoff_reason: conversation.handoff_reason },
-      messages: messages.data,
-      deliveries: deliveries.data,
-      waiting: pending.count ?? 0,
+      conversation: {
+        id: conversation.id, state: conversation.state, handoff_reason: conversation.handoff_reason,
+        version: version.data?.version ?? null, version_status: version.data?.status ?? null,
+      },
+      messages: (messages.data ?? []).map((m) => {
+        const delivery = m.delivery_id ? byDelivery.get(m.delivery_id) : undefined;
+        return {
+          author: m.author, body: m.body, created_at: m.created_at,
+          kind: delivery?.kind ?? null,
+          meta: delivery?.event_id ? meta.get(delivery.event_id) ?? null : null,
+        };
+      }),
+      // Replies not shown yet: held for quiet hours, dropped, or still sending.
+      pending_deliveries: (deliveries.data ?? []).filter((d) => d.state !== 'accepted')
+        .map((d) => ({ kind: d.kind, state: d.state, reason: d.reason, release_at: d.release_at })),
+      waiting: (pending.data ?? []).length,
+      deferred_until: (pending.data ?? []).filter((e) => e.status === 'deferred').map((e) => e.process_after).sort()[0] ?? null,
     });
   } catch {
     return json({ error: 'The test chat could not be loaded. Try again shortly.' }, 503);

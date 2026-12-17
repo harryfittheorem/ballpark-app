@@ -23,7 +23,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DIR = path.join(ROOT, 'supabase/pending/ai-bots');
 /** Applied in this order, rolled back in reverse. */
-export const BASES = ['20261217000000_crm_ai_bots_foundation', '20261218000000_crm_ai_bots_engine'];
+export const BASES = ['20261217000000_crm_ai_bots_foundation', '20261218000000_crm_ai_bots_engine', '20261219000000_crm_ai_bots_manager'];
 const MARKER = 'AI_BOTS_REHEARSAL_OK';
 
 const read = (base, suffix) => fs.readFileSync(path.join(DIR, `${base}${suffix}`), 'utf8');

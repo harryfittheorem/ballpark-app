@@ -1,0 +1,83 @@
+/* AI Bots (Settings > Automations > AI Bots). Scoped to the integrated CRM shell. */
+
+.crm-integrated .aib-root { display: grid; gap: 16px; min-width: 0; }
+.crm-integrated .aib-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.crm-integrated .aib-head h2 { margin: 0; font-size: var(--ui-text-h2); color: var(--ui-text); }
+.crm-integrated .aib-head p { margin: 4px 0 0; color: var(--ui-text-2); font-size: var(--ui-text-body); max-width: 70ch; }
+.crm-integrated .aib-back { display: inline-flex; align-items: center; gap: 6px; }
+
+.crm-integrated .aib-stack { display: grid; gap: 16px; min-width: 0; }
+.crm-integrated .aib-section { display: grid; gap: 12px; padding: 16px; border: 1px solid var(--ui-border); border-radius: var(--ui-radius-card); background: var(--ui-surface-1); }
+.crm-integrated .aib-section > header h3 { margin: 0; font-size: var(--ui-text-h3); color: var(--ui-text); }
+.crm-integrated .aib-section > header p { margin: 4px 0 0; color: var(--ui-text-2); font-size: var(--ui-text-helper); }
+.crm-integrated .aib-fields { display: grid; gap: 14px; }
+.crm-integrated .aib-grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+.crm-integrated .aib-inline { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.crm-integrated .aib-muted { color: var(--ui-text-3); font-size: var(--ui-text-helper); }
+.crm-integrated .aib-center { text-align: center; }
+.crm-integrated .aib-count { color: var(--ui-text-3); font-size: var(--ui-text-caption); text-align: right; }
+.crm-integrated .aib-toggle { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.crm-integrated .aib-toggle p { margin: 2px 0 0; color: var(--ui-text-2); font-size: var(--ui-text-helper); }
+.crm-integrated .aib-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.crm-integrated .aib-radio { display: inline-flex; align-items: center; gap: 6px; color: var(--ui-text); font-size: var(--ui-text-body); }
+.crm-integrated .aib-radio input:disabled + * , .crm-integrated .aib-radio:has(input:disabled) { color: var(--ui-text-4); }
+.crm-integrated .aib-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+.crm-integrated .aib-notice,
+.crm-integrated .aib-warning { margin: 0; padding: 10px 12px; border-radius: var(--ui-radius-inset); font-size: var(--ui-text-helper); line-height: 1.45; }
+.crm-integrated .aib-notice { background: var(--ui-info-bg); color: var(--ui-text); border: 1px solid var(--ui-border); }
+.crm-integrated .aib-warning { background: var(--ui-warning-bg); color: var(--ui-text); border: 1px solid var(--ui-warning-chip-border, var(--ui-border)); }
+.crm-integrated .aib-success { margin: 0; padding: 10px 12px; border-radius: var(--ui-radius-inset); background: var(--ui-success-bg); color: var(--ui-text); font-size: var(--ui-text-helper); }
+
+.crm-integrated .aib-knowledge { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--ui-border); border-radius: var(--ui-radius-inset); background: var(--ui-surface-2); }
+.crm-integrated .aib-knowledge-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+
+/* List */
+.crm-integrated .aib-row-button { all: unset; cursor: pointer; color: var(--ui-text); font-weight: 600; }
+.crm-integrated .aib-row-button:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 2px; border-radius: 4px; }
+.crm-integrated .aib-row-sub { display: block; margin-top: 2px; color: var(--ui-text-3); font-size: var(--ui-text-caption); font-weight: 400; }
+
+/* Editor */
+.crm-integrated .aib-tabs { overflow-x: auto; }
+.crm-integrated .aib-savebar { position: sticky; bottom: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; border: 1px solid var(--ui-line-gold, var(--ui-border)); border-radius: var(--ui-radius-card); background: var(--ui-raised, var(--ui-surface-2)); box-shadow: var(--ui-shadow-pop); }
+.crm-integrated .aib-savebar p { margin: 0; color: var(--ui-text); font-size: var(--ui-text-helper); }
+.crm-integrated .aib-facts { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); margin: 0; }
+.crm-integrated .aib-facts div { padding: 10px 12px; border: 1px solid var(--ui-border); border-radius: var(--ui-radius-inset); background: var(--ui-surface-2); }
+.crm-integrated .aib-facts dt { color: var(--ui-text-3); font-size: var(--ui-text-caption); text-transform: uppercase; letter-spacing: 0.08em; }
+.crm-integrated .aib-facts dd { margin: 4px 0 0; color: var(--ui-text); font-weight: 600; }
+
+/* Test chat */
+.crm-integrated .aib-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.crm-integrated .aib-chat { display: flex; flex-direction: column; gap: 12px; min-height: 280px; max-height: 520px; overflow-y: auto; padding: 14px; border: 1px solid var(--ui-border); border-radius: var(--ui-radius-card); background: var(--ui-surface-2); }
+.crm-integrated .aib-msg { display: grid; gap: 4px; max-width: min(78%, 560px); }
+.crm-integrated .aib-msg.is-contact { align-self: flex-end; justify-items: end; }
+.crm-integrated .aib-msg.is-bot { align-self: flex-start; }
+.crm-integrated .aib-bubble { padding: 9px 12px; border-radius: 14px; font-size: var(--ui-text-body); line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.crm-integrated .aib-msg.is-contact .aib-bubble { background: var(--ui-accent); color: var(--ui-on-accent); border-bottom-right-radius: 4px; }
+.crm-integrated .aib-msg.is-bot .aib-bubble { background: var(--ui-surface-1); color: var(--ui-text); border: 1px solid var(--ui-border); border-bottom-left-radius: 4px; }
+.crm-integrated .aib-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--ui-text-3); font-size: var(--ui-text-caption); }
+.crm-integrated .aib-typing { letter-spacing: 0.2em; color: var(--ui-text-3); }
+.crm-integrated .aib-composer { display: flex; align-items: flex-end; gap: 10px; }
+.crm-integrated .aib-composer textarea { flex: 1; resize: vertical; min-height: 44px; }
+
+/* Checks and versions */
+.crm-integrated .aib-steps { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); margin: 0; padding: 0; list-style: none; counter-reset: aib-step; }
+.crm-integrated .aib-steps li { counter-increment: aib-step; display: grid; gap: 4px; padding: 10px 12px; border: 1px solid var(--ui-border); border-radius: var(--ui-radius-inset); background: var(--ui-surface-2); color: var(--ui-text-2); font-size: var(--ui-text-helper); }
+.crm-integrated .aib-steps li::before { content: "Step " counter(aib-step); color: var(--ui-text-3); font-size: var(--ui-text-caption); text-transform: uppercase; letter-spacing: 0.08em; }
+.crm-integrated .aib-steps li strong { color: var(--ui-text); }
+.crm-integrated .aib-steps li.is-done { border-color: var(--ui-success); }
+.crm-integrated .aib-results td { vertical-align: top; }
+.crm-integrated .aib-results ul { margin: 4px 0 0; padding-left: 18px; color: var(--ui-text-2); font-size: var(--ui-text-caption); }
+.crm-integrated .aib-results details { margin-top: 4px; }
+.crm-integrated .aib-results summary { cursor: pointer; color: var(--ui-text-3); font-size: var(--ui-text-caption); }
+.crm-integrated .aib-transcript { display: grid; gap: 4px; margin: 6px 0 0; padding: 8px; border-radius: var(--ui-radius-inset); background: var(--ui-surface-2); font-size: var(--ui-text-caption); color: var(--ui-text-2); }
+.crm-integrated .aib-transcript b { color: var(--ui-text); }
+.crm-integrated .aib-diff { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.crm-integrated .aib-diff li { display: grid; gap: 4px; padding: 8px 10px; border: 1px solid var(--ui-border); border-radius: var(--ui-radius-inset); background: var(--ui-surface-2); font-size: var(--ui-text-helper); }
+.crm-integrated .aib-diff del { color: var(--ui-danger-text); text-decoration: line-through; white-space: pre-wrap; overflow-wrap: anywhere; }
+.crm-integrated .aib-diff ins { color: var(--ui-success); text-decoration: none; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+@media (max-width: 720px) {
+  .crm-integrated .aib-msg { max-width: 92%; }
+  .crm-integrated .aib-composer { flex-direction: column; align-items: stretch; }
+}

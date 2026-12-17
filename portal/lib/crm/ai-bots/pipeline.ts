@@ -283,7 +283,7 @@ async function processClaim(deps: PipelineDeps, claim: Claim): Promise<ProcessOu
     callClaude: deps.callClaude,
     usage: {
       tenantId: conversation.tenantId, locationId: conversation.locationId, botId: conversation.botId,
-      botVersionId: conversation.botVersionId, conversationId: conversation.id, purpose: 'reply', routeReason: 'default_model',
+      botVersionId: conversation.botVersionId, conversationId: conversation.id, eventId: event.id, purpose: 'reply', routeReason: 'default_model',
     },
   });
 

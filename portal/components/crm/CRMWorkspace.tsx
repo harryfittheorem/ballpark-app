@@ -25,6 +25,7 @@ const CRMLeadCalendars = dynamic(() => import("./CRMLeadCalendars"), { ssr: fals
 const CRMCustomDataSettings = dynamic(() => import("./CRMCustomDataSettings"), { ssr: false });
 const CRMLeadCaptureStudio = dynamic(() => import("./CRMLeadCaptureStudio"), { ssr: false });
 const CRMFacebookLeadAds = dynamic(() => import("./CRMFacebookLeadAds"), { ssr: false });
+const CRMAiBots = dynamic(() => import("./ai-bots/CRMAiBots"), { ssr: false });
 import type { SuiteView } from "@/lib/crm/suite-types";
 import { useNavigationSearch } from "@/components/navigation/useNavigationSearch";
 
@@ -41,6 +42,7 @@ const VIEWS: { id: CRMView; label: string }[] = [
   { id: "reviews", label: "Google reviews" },
   { id: "journeys", label: "Journey builder" },
   { id: "audiences", label: "Tags & audiences" },
+  { id: "ai-bots", label: "AI Bots" },
   { id: "reports", label: "Reports" },
   { id: "recovery", label: "Recovery" },
   { id: "rollout", label: "Rollout" },
@@ -400,7 +402,7 @@ export default function CRMWorkspace({ preview = false, portal = false, interfac
     if (preview) await withThread("select_slot", { slot_id: slot.id });
   };
 
-  const decoupledReviews = (view === "reviews" || view === "forms") && !!locationId;
+  const decoupledReviews = (view === "reviews" || view === "forms" || view === "ai-bots") && !!locationId;
 
   if (loading && !state && !decoupledReviews) {
     const loadingScreen = modern
@@ -457,6 +459,7 @@ export default function CRMWorkspace({ preview = false, portal = false, interfac
       {actionFeedback}
       {view === "calendars" && locationId && <CRMLeadCalendars key={`${locationId}:${preview}`} locationId={locationId} live={!preview} onOpenThread={openThread}/>}
       {view === "reviews" && locationId && <CRMReviews key={`reviews:${locationId}:${preview}`} locationId={locationId} locationName={state?.location.name || locations.find(l => l.id === locationId)?.name || "Your facility"} preview={preview} />}
+      {view === "ai-bots" && locationId && <CRMAiBots key={`ai-bots:${locationId}:${preview}`} locationId={locationId} preview={preview} />}
       {view === "forms" && locationId && <CRMLeadCaptureStudio key={`forms:${locationId}:${preview}`} locationId={locationId} locationName={state?.location.name || locations.find(l => l.id === locationId)?.name || "Your facility"} preview={preview} onOpenContact={openExactContact} />}
       {modern && state && <div hidden={view !== "contacts"} aria-hidden={view !== "contacts"}>
         <CRMSuitePanel key={`${actorId}:${locationId}:persistent-contacts`} portal={embedded} view="contacts" experience="contacts"

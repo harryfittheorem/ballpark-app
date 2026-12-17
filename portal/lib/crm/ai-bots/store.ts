@@ -34,6 +34,8 @@ export class SupabaseUsageLedger implements UsageLedger {
       bot_id: entry.botId ?? null,
       bot_version_id: entry.botVersionId ?? null,
       conversation_id: entry.conversationId ?? null,
+      event_id: entry.eventId ?? null,
+      eval_run_id: entry.evalRunId ?? null,
       // Only database reservations are UUIDs; an in-memory guard's ids are not stored.
       reservation_id: entry.reservationId && UUID.test(entry.reservationId) ? entry.reservationId : null,
       purpose: entry.purpose,
@@ -69,7 +71,7 @@ export class SupabaseSpendGuard implements SpendGuard {
     if (!context.tenantId) return { ok: false, reason: 'No account for the spend check' };
     const { data, error } = await this.db.rpc('crm_ai_reserve_spend', {
       p_reservation: randomUUID(), p_tenant: context.tenantId, p_bot: context.botId ?? null,
-      p_eval_run: null, p_amount: maxCostUsd, p_ttl_seconds: 900,
+      p_eval_run: context.evalRunId ?? null, p_amount: maxCostUsd, p_ttl_seconds: 900,
     });
     if (error || !data) return { ok: false, reason: 'Spend check unavailable' };
     if (!data.ok) return { ok: false, reason: `Spend cap reached (${data.scope ?? 'cap'}, ${data.period ?? 'period'})` };

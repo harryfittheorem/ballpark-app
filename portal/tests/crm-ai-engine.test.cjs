@@ -113,6 +113,11 @@ test('books a mock appointment end to end, with an append-only tool loop', async
   assert.match(h.calls[0].messages[0].content[0].text, /^Context from the business system/);
   assert.match(h.calls[0].messages[0].content[0].text, /Wednesday, December 16, 2026/);
   assert.equal(h.ledger.entries.length, 4, 'every model call is in the cost ledger');
+  // Each cost row names the inbound message it answered (test chat shows cost per reply).
+  const eventIds = h.ledger.entries.map((e) => e.eventId);
+  assert.ok(eventIds.every((id) => typeof id === 'string' && id.length > 0), 'every cost row carries its event id');
+  assert.equal(new Set(eventIds).size, 2, 'two parent messages, two event ids');
+  assert.ok(h.ledger.entries.every((e) => e.evalRunId == null), 'live replies are not tagged as checks');
   // Tool audit records redact personal data.
   const record = [...h.store.toolCalls.values()].find((r) => r.tool === 'book_appointment');
   assert.equal(record.status, 'succeeded');
