@@ -67,10 +67,9 @@ export async function walkKioskToPayment(page, { firstName, lastName, email, ath
   await page.goto('/owner/enroll');
   await expect(page).toHaveURL(/\/owner\/enroll/);
   await expect(card(page)).toBeVisible();
-  const location = card(page).locator('select');
-  if (await location.count()) {
-    await location.selectOption({ label: FRISCO_NAME });
-  }
+  const location = card(page).locator('select').filter({ hasText: FRISCO_NAME });
+  await expect(location, 'Frisco Academy is not in the kiosk location list').toHaveCount(1);
+  await location.selectOption({ label: FRISCO_NAME });
   await kioskInput(page, 'Parent / Guardian', 'Carlos').fill(firstName);
   await kioskInput(page, 'Parent / Guardian', 'Martinez').fill(lastName);
   await kioskInput(page, 'Parent / Guardian', 'carlos@email.com').fill(email);
