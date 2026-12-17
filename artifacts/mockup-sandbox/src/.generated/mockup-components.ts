@@ -52,7 +52,7 @@ export const modules: ModuleMap = {
   "./components/mockups/futuristic-gold-glass/MotionStatesLight.tsx": () => import("../components/mockups/futuristic-gold-glass/MotionStatesLight.tsx"),
   "./components/mockups/futuristic-gold-glass/Shell.tsx": () => import("../components/mockups/futuristic-gold-glass/Shell.tsx"),
   "./components/mockups/futuristic-gold-glass/ShellLight.tsx": () => import("../components/mockups/futuristic-gold-glass/ShellLight.tsx"),
+  "./components/mockups/pitch-deck/PitchDeck.tsx": () => import("../components/mockups/pitch-deck/PitchDeck.tsx"),
   "./components/mockups/meta-report-details/Compact.tsx": () => import("../components/mockups/meta-report-details/Compact.tsx"),
-  "./components/mockups/meta-report-details/Current.tsx": () => import("../components/mockups/meta-report-details/Current.tsx"),
-  "./components/mockups/pitch-deck/PitchDeck.tsx": () => import("../components/mockups/pitch-deck/PitchDeck.tsx")
+  "./components/mockups/meta-report-details/Current.tsx": () => import("../components/mockups/meta-report-details/Current.tsx")
 };
