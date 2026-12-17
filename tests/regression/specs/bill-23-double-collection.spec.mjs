@@ -1,20 +1,21 @@
 /**
- * BILL-23. P0. Success card 4242 4242 4242 4242 only, if a charge is created.
+ * BILL-23. P0. Success card 4242 4242 4242 4242.
  * https://docs.stripe.com/testing
  *
  * Posts one e2e- scheduled_charge_id twice. Never posts {}.
- * Stays blocked until REGRESSION_SINGLE_CHARGE_DEPLOYED=true.
- * When REGRESSION_E2E_SCHEDULED_CHARGE_ID is unset, the spec inserts one
- * pending charge for the e2e parent and deletes it afterwards.
+ * The first call must collect a succeeded test PaymentIntent and mark the
+ * charge paid. The second call must not collect again.
  */
 import { createClient } from '@supabase/supabase-js';
 import WebSocket from 'ws';
 import { test } from '@playwright/test';
 import { missingGithubSecrets } from '../env-guard.mjs';
-import { MEMBER_FAMILY_ID, MEMBER_MEMBERSHIP_ID } from '../member-session.mjs';
+import { FRISCO_LOCATION_ID, MEMBER_FAMILY_ID, MEMBER_MEMBERSHIP_ID } from '../member-session.mjs';
+import { digitsOnly, testCard } from '../test-cards.mjs';
 
 const FUNCTION_PATH = '/functions/v1/collect-scheduled-charges';
 const TENANT_ID = '00000000-0000-0000-0000-000000000001';
+const AMOUNT_CENTS = 100;
 
 function adminClient() {
   return createClient(process.env.REGRESSION_SUPABASE_URL, process.env.REGRESSION_SUPABASE_SERVICE_ROLE_KEY, {
@@ -23,7 +24,43 @@ function adminClient() {
   });
 }
 
+function redact(value) {
+  return JSON.stringify(value).replace(/[sr]k_(?:live|test)_[A-Za-z0-9]+/g, '[redacted]');
+}
+
+async function stripeForm(path, account, body) {
+  const key = process.env.STRIPE_SECRET_KEY;
+  if (!key) throw new Error('BILL-23: STRIPE_SECRET_KEY is not set');
+  const response = await fetch(`https://api.stripe.com/v1/${path}`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${key}`,
+      'Content-Type': 'application/x-www-form-urlencoded',
+      'Stripe-Account': account,
+    },
+    body: new URLSearchParams(body),
+  });
+  const payload = await response.json();
+  if (!response.ok) {
+    throw new Error(`BILL-23 Stripe ${path} failed: ${payload?.error?.message ?? response.status}`);
+  }
+  return payload;
+}
+
+async function stripeGet(path, account) {
+  const key = process.env.STRIPE_SECRET_KEY;
+  const response = await fetch(`https://api.stripe.com/v1/${path}`, {
+    headers: { Authorization: `Bearer ${key}`, 'Stripe-Account': account },
+  });
+  const payload = await response.json();
+  if (!response.ok) {
+    throw new Error(`BILL-23 Stripe read ${path} failed: ${payload?.error?.message ?? response.status}`);
+  }
+  return payload;
+}
+
 test('BILL-23 collecting one e2e scheduled charge twice does not charge it again', async ({ request }) => {
+  test.setTimeout(90_000);
   const missing = missingGithubSecrets(process.env).map((secret) => secret.name);
   const deployed = process.env.REGRESSION_SINGLE_CHARGE_DEPLOYED === 'true';
   const reasons = [];
@@ -33,56 +70,124 @@ test('BILL-23 collecting one e2e scheduled charge twice does not charge it again
 
   const admin = adminClient();
   const startedAt = new Date().toISOString();
-  const existingId = process.env.REGRESSION_E2E_SCHEDULED_CHARGE_ID;
-  let chargeId = existingId;
-  let createdHere = false;
+  const { data: family, error: familyError } = await admin
+    .from('families')
+    .select('stripe_connected_customer_id')
+    .eq('id', MEMBER_FAMILY_ID)
+    .single();
+  if (familyError) throw new Error(`BILL-23 family: ${familyError.message}`);
+  const previousCustomer = family.stripe_connected_customer_id;
   const { data: before } = await admin.from('memberships').select('status, payment_failed_at').eq('id', MEMBER_MEMBERSHIP_ID).maybeSingle();
+  const { data: location, error: locationError } = await admin
+    .from('locations')
+    .select('stripe_account_id')
+    .eq('id', FRISCO_LOCATION_ID)
+    .single();
+  if (locationError || !location?.stripe_account_id) {
+    throw new Error('BILL-23: Frisco has no Stripe connected account');
+  }
+  account = location.stripe_account_id;
+  const pan = digitsOnly(testCard('success'));
+  let chargeId = null;
+  let customerId = null;
+  let paymentIntentId = null;
+  let account = null;
 
   try {
-    if (!chargeId) {
-      const { data, error } = await admin.from('scheduled_charges').insert({
-        tenant_id: TENANT_ID,
-        family_id: MEMBER_FAMILY_ID,
-        membership_id: MEMBER_MEMBERSHIP_ID,
-        amount_cents: 100,
-        charge_date: new Date().toISOString().slice(0, 10),
-        status: 'pending',
-      }).select('id').single();
-      if (error) throw new Error(`BILL-23 could not insert an e2e scheduled charge: ${error.message}`);
-      chargeId = data.id;
-      createdHere = true;
-    }
+    const paymentMethod = await stripeForm('payment_methods', account, {
+      type: 'card',
+      'card[number]': pan,
+      'card[exp_month]': '12',
+      'card[exp_year]': '2034',
+      'card[cvc]': '123',
+    });
+    const customer = await stripeForm('customers', account, {
+      email: 'e2e-parent-plano@ballpark.test',
+      name: 'e2e-Parent Plano',
+    });
+    customerId = customer.id;
+    await stripeForm(`payment_methods/${paymentMethod.id}/attach`, account, { customer: customerId });
+    await stripeForm(`customers/${customerId}`, account, {
+      'invoice_settings[default_payment_method]': paymentMethod.id,
+    });
+    const linked = await admin.from('families').update({ stripe_connected_customer_id: customerId }).eq('id', MEMBER_FAMILY_ID);
+    if (linked.error) throw new Error(`BILL-23 family link: ${linked.error.message}`);
+
+    const inserted = await admin.from('scheduled_charges').insert({
+      tenant_id: TENANT_ID,
+      family_id: MEMBER_FAMILY_ID,
+      membership_id: MEMBER_MEMBERSHIP_ID,
+      amount_cents: AMOUNT_CENTS,
+      charge_date: new Date().toISOString().slice(0, 10),
+      status: 'pending',
+    }).select('id').single();
+    if (inserted.error) throw new Error(`BILL-23 charge insert: ${inserted.error.message}`);
+    chargeId = inserted.data.id;
 
     const url = `${process.env.REGRESSION_SUPABASE_URL}${FUNCTION_PATH}`;
     const headers = {
       Authorization: `Bearer ${process.env.REGRESSION_SUPABASE_SERVICE_ROLE_KEY}`,
       'Content-Type': 'application/json',
     };
-    const body = JSON.stringify({ scheduled_charge_id: chargeId });
-    const first = await request.post(url, { headers, data: body });
-    const second = await request.post(url, { headers, data: body });
+    const payload = JSON.stringify({ scheduled_charge_id: chargeId });
+    const first = await request.post(url, { headers, data: payload });
+    const second = await request.post(url, { headers, data: payload });
     const firstBody = await first.json();
     const secondBody = await second.json();
-    if (first.status() === 401 || second.status() === 401) {
-      throw new Error(`BILL-23 unauthorized: ${JSON.stringify(firstBody)} ${JSON.stringify(secondBody)}`);
+    console.log(`BILL-23 first status=${first.status()} body=${redact(firstBody)}`);
+    console.log(`BILL-23 second status=${second.status()} body=${redact(secondBody)}`);
+
+    const row = await admin.from('scheduled_charges').select('status, stripe_payment_intent_id').eq('id', chargeId).single();
+    if (row.error) throw new Error(`BILL-23 charge read: ${row.error.message}`);
+    paymentIntentId = row.data.stripe_payment_intent_id;
+    console.log(`BILL-23 charge status=${row.data.status} payment_intent=${paymentIntentId ?? 'none'}`);
+
+    if (first.status() !== 200 || firstBody.collected !== 1) {
+      throw new Error(`BILL-23 first call did not collect: status=${first.status()} body=${redact(firstBody)}`);
     }
-    if (first.status() === 403 || second.status() === 403) {
-      throw new Error(`BILL-23 refused: ${JSON.stringify(firstBody)} ${JSON.stringify(secondBody)}`);
+    if (row.data.status !== 'paid' || !paymentIntentId) {
+      throw new Error(`BILL-23 charge was not marked paid: status=${row.data.status} payment_intent=${paymentIntentId ?? 'none'}`);
     }
-    const collected = (firstBody.collected ?? 0) + (secondBody.collected ?? 0);
-    if (collected > 1) {
-      throw new Error(`BILL-23 charged more than once: first=${firstBody.collected} second=${secondBody.collected}`);
+    const intent = await stripeGet(`payment_intents/${paymentIntentId}`, account);
+    console.log(`BILL-23 payment_intent=${intent.id} stripe_status=${intent.status}`);
+    if (intent.status !== 'succeeded') {
+      throw new Error(`BILL-23 PaymentIntent ${intent.id} status is ${intent.status}`);
+    }
+    const secondCollected = secondBody.collected ?? 0;
+    if (second.status() === 200 && secondCollected > 0) {
+      throw new Error(`BILL-23 second call collected again: status=${second.status()} body=${redact(secondBody)}`);
     }
   } finally {
-    if (createdHere && chargeId) {
-      await admin.from('payment_events').delete().eq('membership_id', MEMBER_MEMBERSHIP_ID).eq('family_id', MEMBER_FAMILY_ID).eq('amount_cents', 100).eq('status', 'failed').gte('created_at', startedAt);
+    if (chargeId) {
+      await admin.from('payment_events').delete().eq('family_id', MEMBER_FAMILY_ID).eq('amount_cents', AMOUNT_CENTS).gte('created_at', startedAt);
       await admin.from('scheduled_charges').delete().eq('id', chargeId);
     }
-    if (before && createdHere) {
+    if (before) {
       await admin.from('memberships').update({
         status: before.status,
         payment_failed_at: before.payment_failed_at,
       }).eq('id', MEMBER_MEMBERSHIP_ID);
+    }
+    await admin.from('families').update({ stripe_connected_customer_id: previousCustomer }).eq('id', MEMBER_FAMILY_ID);
+    if (paymentIntentId && account && process.env.STRIPE_SECRET_KEY) {
+      await fetch('https://api.stripe.com/v1/refunds', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${process.env.STRIPE_SECRET_KEY}`,
+          'Content-Type': 'application/x-www-form-urlencoded',
+          'Stripe-Account': account,
+        },
+        body: new URLSearchParams({ payment_intent: paymentIntentId }),
+      }).catch(() => {});
+    }
+    if (customerId && account && process.env.STRIPE_SECRET_KEY) {
+      await fetch(`https://api.stripe.com/v1/customers/${customerId}`, {
+        method: 'DELETE',
+        headers: {
+          Authorization: `Bearer ${process.env.STRIPE_SECRET_KEY}`,
+          'Stripe-Account': account,
+        },
+      }).catch(() => {});
     }
   }
 });

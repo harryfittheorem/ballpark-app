@@ -16,6 +16,25 @@ export function kioskInput(page, sectionLabel, placeholder) {
   return kioskSection(page, sectionLabel).locator(`input[placeholder="${placeholder}"]`);
 }
 
+export async function membershipStatusesForEmail(email, env = process.env) {
+  const url = env.REGRESSION_SUPABASE_URL;
+  const key = env.REGRESSION_SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !key || !email) return [];
+  const admin = createClient(url, key, {
+    auth: { persistSession: false, autoRefreshToken: false },
+    realtime: { transport: WebSocket },
+  });
+  const { data: families, error } = await admin.from('families').select('id').eq('parent_email', email);
+  if (error) throw new Error(`membership lookup: ${error.message}`);
+  const statuses = [];
+  for (const family of families ?? []) {
+    const { data, error: membershipError } = await admin.from('memberships').select('id, status').eq('family_id', family.id);
+    if (membershipError) throw new Error(`membership lookup: ${membershipError.message}`);
+    statuses.push(...(data ?? []));
+  }
+  return statuses;
+}
+
 export async function deleteEnrollmentByEmail(email, env = process.env) {
   const url = env.REGRESSION_SUPABASE_URL;
   const key = env.REGRESSION_SUPABASE_SERVICE_ROLE_KEY;

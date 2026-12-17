@@ -1,44 +1,35 @@
 /**
- * BILL-12. P0. Decline-after-attach card 4000 0000 0000 0341.
+ * BILL-12. P0. Decline card 4000 0000 0000 0341.
  * https://docs.stripe.com/testing
- * The kiosk must fail closed. It must not show success or send "membership active".
+ * Walks the kiosk to Payment, submits the decline card, and requires the
+ * decline to be shown. A missing card field fails the test.
  */
 import { expect, test } from '../fixtures.mjs';
-import { deleteEnrollmentByEmail, kioskInput } from '../enroll-form.mjs';
-import { fillTestCard } from '../test-cards.mjs';
+import { deleteEnrollmentByEmail, membershipStatusesForEmail } from '../enroll-form.mjs';
+import { fillKioskCard, submitKioskPayment, walkKioskToPayment } from '../kiosk-walk.mjs';
 
 test('BILL-12 declined first monthly charge at the kiosk does not activate', async ({ frontDeskPage }) => {
+  test.setTimeout(120_000);
   const runId = `e2e-${Date.now().toString(36)}-r${test.info().retry}`;
   const email = `${runId}@ballpark.test`;
   try {
-    await frontDeskPage.goto('/owner/enroll');
-    await expect(frontDeskPage).toHaveURL(/\/owner\/enroll/);
-    await expect(frontDeskPage.locator('.gx-kiosk-card').last()).toBeVisible();
-    const parentFirst = kioskInput(frontDeskPage, 'Parent / Guardian', 'Carlos');
-    const parentLast = kioskInput(frontDeskPage, 'Parent / Guardian', 'Martinez');
-    const parentEmail = kioskInput(frontDeskPage, 'Parent / Guardian', 'carlos@email.com');
-    const athleteFirst = kioskInput(frontDeskPage, 'Athlete', 'Jake');
-    await expect(parentFirst).toHaveCount(1);
-    await parentFirst.fill(runId);
-    await expect(parentLast).toHaveCount(1);
-    await parentLast.fill('Parent');
-    await expect(parentEmail).toHaveCount(1);
-    await parentEmail.fill(email);
-    await expect(athleteFirst).toHaveCount(1);
-    await athleteFirst.fill(runId);
-    const monthly = frontDeskPage.getByText('Monthly EFT autopay').first();
-    if (await monthly.count()) await monthly.click();
-    const card = frontDeskPage.locator('input[name="cardnumber"], input[autocomplete="cc-number"], iframe[title*="card" i]').first();
-    if (await card.count()) {
-      const frame = frontDeskPage.frameLocator('iframe[title*="card" i], iframe[name*="card" i]').first();
-      const frameInput = frame.locator('input[name="cardnumber"], input[autocomplete="cc-number"]');
-      if (await frameInput.count()) await fillTestCard(frameInput, 'decline_after_attach');
-      else await fillTestCard(card, 'decline_after_attach');
-    }
-    const submit = frontDeskPage.locator('.gx-kiosk-card').last().getByRole('button', { name: /pay|enroll|submit|continue/i });
-    if (await submit.count()) await submit.click();
+    await walkKioskToPayment(frontDeskPage, {
+      firstName: runId,
+      lastName: 'Parent',
+      email,
+      athlete: runId,
+    });
+    await fillKioskCard(frontDeskPage, 'decline_after_attach');
+    await submitKioskPayment(frontDeskPage);
+    const decline = frontDeskPage.locator('.gx-kiosk-card').last().getByText(/declin|was declined|card_declined|do not honor|insufficient/i);
+    await expect(decline, 'BILL-12: the decline was not shown after submitting 4000000000000341').toBeVisible({ timeout: 30_000 });
     await expect(frontDeskPage.getByText('Enrollment Complete!')).toHaveCount(0);
     await expect(frontDeskPage.getByText(/membership active/i)).toHaveCount(0);
+    const memberships = await membershipStatusesForEmail(email);
+    const active = memberships.filter((row) => row.status === 'active');
+    if (active.length) {
+      throw new Error(`BILL-12: membership ${active.map((row) => row.id).join(', ')} is active after the decline`);
+    }
   } finally {
     await deleteEnrollmentByEmail(email);
   }
