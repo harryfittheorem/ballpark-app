@@ -531,8 +531,17 @@ export default function BookScreen() {
                       ]}
                     >
                       <View style={shellStyles.dateBadge}>
-                        <Text style={shellStyles.dateBadgeTop}>{badge.top}</Text>
-                        <Text style={shellStyles.dateBadgeBottom}>{badge.bottom}</Text>
+                        <Text style={shellStyles.dateBadgeTop} numberOfLines={1}>
+                          {badge.top}
+                        </Text>
+                        <Text
+                          style={shellStyles.dateBadgeBottom}
+                          numberOfLines={1}
+                          adjustsFontSizeToFit
+                          minimumFontScale={0.85}
+                        >
+                          {badge.bottom}
+                        </Text>
                       </View>
                       <View style={shellStyles.upcomingMiddle}>
                         <Text style={shellStyles.upcomingTitle} numberOfLines={1}>
@@ -689,8 +698,10 @@ const shellStyles = StyleSheet.create({
     letterSpacing: tracking.wide,
   },
   dateBadge: {
-    width: 52,
-    height: 52,
+    minWidth: 64,
+    minHeight: 54,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
     borderRadius: radius.xl,
     backgroundColor: colors.gold,
     alignItems: 'center',
@@ -702,13 +713,13 @@ const shellStyles = StyleSheet.create({
     fontFamily: fontFamilies.oswaldBold,
     fontSize: fontSizes.base,
     letterSpacing: tracking.wide,
-    lineHeight: 14,
+    lineHeight: 18,
   },
   dateBadgeBottom: {
     color: colors.dark,
-    fontFamily: fontFamilies.interRegular,
-    fontSize: fontSizes.xs,
-    lineHeight: 12,
+    fontFamily: fontFamilies.interMedium,
+    fontSize: 11,
+    lineHeight: 14,
     marginTop: 2,
   },
   upcomingMiddle: {

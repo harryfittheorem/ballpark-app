@@ -1504,8 +1504,17 @@ export type HittraxLeaderboardEntry = {
   maxDistance: number | null;
 };
 
+export type PointsRule = {
+  id: string;
+  ruleKey: string | null;
+  action: string;
+  points: number;
+  active: boolean;
+};
+
 export type PointsRewardsData = {
   products: PointsProduct[];
+  rules: PointsRule[];
   totalPointsIssued: number;
   topEarners: Array<{ name: string; kidId: string | null; points: number }>;
   hittraxLeaderboard: HittraxLeaderboardEntry[];
@@ -1597,7 +1606,29 @@ export async function getPointsRewardsData(supabase: SupabaseClient, tenantId: s
       maxDistance: maxDist || null,
     }));
 
+  const { data: rulesRows } = await supabase
+    .from('points_rules')
+    .select('id, rule_key, action, points, is_active')
+    .eq('tenant_id', tenantId)
+    .order('sort_order', { ascending: true })
+    .order('created_at', { ascending: true });
+
+  const rules: PointsRule[] = ((rulesRows ?? []) as Array<{
+    id: string;
+    rule_key: string | null;
+    action: string;
+    points: number;
+    is_active: boolean;
+  }>).map((r) => ({
+    id: r.id,
+    ruleKey: r.rule_key,
+    action: r.action,
+    points: r.points,
+    active: r.is_active,
+  }));
+
   return {
+    rules,
     products: (products ?? []).map(p => {
       const row = p as unknown as {
         id: string;
