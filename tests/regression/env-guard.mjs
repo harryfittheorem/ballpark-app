@@ -63,27 +63,47 @@ export const REQUIRED_GITHUB_SECRETS = Object.freeze([
   {
     name: 'REGRESSION_SUPABASE_SERVICE_ROLE_KEY',
     env: 'REGRESSION_SUPABASE_SERVICE_ROLE_KEY',
-    purpose: 'Service role for that same test project. Used only to mint a magic link for a dedicated e2e- account. It is never printed.',
+    purpose: 'Service role for that same test project. Not used as a login password. It is never printed.',
   },
   {
     name: 'REGRESSION_OWNER_EMAIL',
     env: 'REGRESSION_OWNER_EMAIL',
-    purpose: 'Email of the dedicated owner test account. Create it in the test portal; the local part should start with e2e-.',
+    purpose: 'Email of the owner test account (qa.owner@infinitehitting.test).',
+  },
+  {
+    name: 'REGRESSION_OWNER_PASSWORD',
+    env: 'REGRESSION_OWNER_PASSWORD',
+    purpose: 'Password for the owner test account. Read only from this GitHub secret. Never printed or committed.',
   },
   {
     name: 'REGRESSION_FRONT_DESK_EMAIL',
     env: 'REGRESSION_FRONT_DESK_EMAIL',
-    purpose: 'Email of the dedicated front-desk test account (e2e- prefix). Used for kiosk enrollment and check-in.',
+    purpose: 'Email of the front-desk test account (qa.staff@infinitehitting.test). Used for kiosk enrollment and check-in.',
+  },
+  {
+    name: 'REGRESSION_FRONT_DESK_PASSWORD',
+    env: 'REGRESSION_FRONT_DESK_PASSWORD',
+    purpose: 'Password for the front-desk test account. Read only from this GitHub secret. Never printed or committed.',
   },
   {
     name: 'REGRESSION_MEMBER_EMAIL',
     env: 'REGRESSION_MEMBER_EMAIL',
-    purpose: 'Email of the dedicated member or parent test account (e2e- prefix). Used for booking, waitlist, and the member app.',
+    purpose: 'Email of the e2e- parent at Plano Training Center. Parents sign in through Supabase for the mobile booking APIs, not the web portal.',
+  },
+  {
+    name: 'REGRESSION_MEMBER_PASSWORD',
+    env: 'REGRESSION_MEMBER_PASSWORD',
+    purpose: 'Password for the e2e- parent. Read only from this GitHub secret. Never printed or committed.',
   },
   {
     name: 'REGRESSION_COACH_EMAIL',
     env: 'REGRESSION_COACH_EMAIL',
-    purpose: 'Email of the dedicated coach test account (e2e- prefix). Used for coach attendance and mobile staff enrollment.',
+    purpose: 'Email of the coach test account (qa.coach@infinitehitting.test).',
+  },
+  {
+    name: 'REGRESSION_COACH_PASSWORD',
+    env: 'REGRESSION_COACH_PASSWORD',
+    purpose: 'Password for the coach test account. Read only from this GitHub secret. Never printed or committed.',
   },
   {
     name: 'REGRESSION_STRIPE_SECRET_KEY',
@@ -314,12 +334,20 @@ export function roleCredentialStatus(role, env = process.env) {
     member: 'REGRESSION_MEMBER_EMAIL',
     coach: 'REGRESSION_COACH_EMAIL',
   };
+  const passwordKeys = {
+    owner: 'REGRESSION_OWNER_PASSWORD',
+    front_desk: 'REGRESSION_FRONT_DESK_PASSWORD',
+    member: 'REGRESSION_MEMBER_PASSWORD',
+    coach: 'REGRESSION_COACH_PASSWORD',
+  };
   const emailKey = emailKeys[role];
-  if (!emailKey) {
+  const passwordKey = passwordKeys[role];
+  if (!emailKey || !passwordKey) {
     return { ok: false, missing: [`unknown role ${role}`] };
   }
   const missing = [];
   if (!unwrap(env[emailKey])) missing.push(emailKey);
+  if (!unwrap(env[passwordKey])) missing.push(passwordKey);
   if (!unwrap(env.REGRESSION_SUPABASE_URL)) missing.push('REGRESSION_SUPABASE_URL');
   if (!unwrap(env.REGRESSION_SUPABASE_ANON_KEY) && !unwrap(env.EXPO_PUBLIC_SUPABASE_ANON_KEY)) {
     missing.push('REGRESSION_SUPABASE_ANON_KEY');
@@ -331,6 +359,7 @@ export function roleCredentialStatus(role, env = process.env) {
     ok: missing.length === 0,
     missing,
     email: unwrap(env[emailKey]),
+    password: unwrap(env[passwordKey]),
     supabaseUrl: unwrap(env.REGRESSION_SUPABASE_URL),
     anonKey: unwrap(env.REGRESSION_SUPABASE_ANON_KEY) || unwrap(env.EXPO_PUBLIC_SUPABASE_ANON_KEY),
     serviceKey: unwrap(env.REGRESSION_SUPABASE_SERVICE_ROLE_KEY) || unwrap(env.SUPABASE_SERVICE_ROLE_KEY),
