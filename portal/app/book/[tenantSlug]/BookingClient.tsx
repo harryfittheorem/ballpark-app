@@ -283,6 +283,50 @@ export function BookingClient({
         if (!error && data) {
           if (scheduledStart) setSlotEligibility(data as BookingEligibility);
           else setEligibility(data as BookingEligibility);
+        } else {
+          // Fallback if check_booking_eligibility RPC is not yet installed:
+          // check the athlete's memberships directly so paused members are still blocked.
+          const { data: memRows } = await db
+            .from("memberships")
+            .select("id, plan_name, plan_type, status, sessions_total, sessions_remaining, sessions_per_week, weekly_sessions_used, weekly_period_start, expires_at, pause_start, pause_end")
+            .eq("kid_id", kidId);
+          const rows = (memRows ?? []) as Array<{
+            id: string;
+            plan_name: string | null;
+            plan_type: string | null;
+            status: string;
+            sessions_total: number | null;
+            sessions_remaining: number | null;
+            sessions_per_week: number | null;
+            weekly_sessions_used: number | null;
+            weekly_period_start: string | null;
+            expires_at: string | null;
+            pause_start: string | null;
+            pause_end: string | null;
+          }>;
+          const hasOtherActive = rows.some((r) => r.status === "active" && (!r.pause_start || (scheduledStart ? scheduledStart.slice(0, 10) < r.pause_start || (r.pause_end != null && scheduledStart.slice(0, 10) > r.pause_end) : false)));
+          const pausedRow = rows.find((r) => r.status === "paused")
+            ?? rows.find((r) => r.status === "active" && r.pause_start && scheduledStart && scheduledStart.slice(0, 10) >= r.pause_start && (!r.pause_end || scheduledStart.slice(0, 10) <= r.pause_end));
+          if (pausedRow && !hasOtherActive) {
+            const fallback: BookingEligibility = {
+              eligible: false,
+              reason: "membership_paused",
+              membership_id: pausedRow.id,
+              plan_name: pausedRow.plan_name,
+              plan_type: pausedRow.plan_type === "otc" ? "otc" : pausedRow.plan_type === "eft" ? "eft" : null,
+              status: "paused",
+              sessions_remaining: pausedRow.sessions_remaining,
+              sessions_total: pausedRow.sessions_total,
+              weekly_remaining: null,
+              weekly_total: pausedRow.sessions_per_week,
+              expires_at: pausedRow.expires_at,
+              pause_start: pausedRow.pause_start,
+              pause_end: pausedRow.pause_end,
+              cancel_effective_at: null,
+            };
+            if (scheduledStart) setSlotEligibility(fallback);
+            else setEligibility(fallback);
+          }
         }
       } finally {
         setLoadingEligibility(false);

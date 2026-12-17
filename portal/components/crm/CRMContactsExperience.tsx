@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
-import { Activity, ArrowLeft, ArrowUpRight, Ban, Briefcase, ChevronDown, ChevronUp, FileText, History, Mail, MessageCircle, MessageSquare, Phone, Plus, Search, RefreshCw, SlidersHorizontal, Star, Tag, Workflow, X } from "lucide-react";
+import { Activity, ArrowLeft, ArrowUpRight, Ban, Briefcase, ChevronDown, ChevronUp, FileText, History, Mail, MessageCircle, MessageSquare, Phone, Plus, Search, RefreshCw, SlidersHorizontal, Star, Tag, UserPlus, Workflow, X } from "lucide-react";
 import CRMExperienceDialog from "./CRMExperienceDialog";
 import ContactFiltersDrawer, { buildActiveFilterChips } from "./ContactFiltersDrawer";
 import ContactTagsEditor, { tagScopeLabel } from "./ContactTagsEditor";
@@ -403,8 +403,15 @@ export default function CRMContactsExperience(props: Props) {
       <button type="button" className="ghc-link-btn" onClick={clearSelection}>Clear selection</button>
     </div>}
     {loading && <p role="status">Refreshing Contacts…</p>}
-    <div className="ghc-list"><table className="ghc-table"><thead><tr>{canBulk && <th><input type="checkbox" aria-label="Select visible contacts" disabled={busy || !pageContacts.length} checked={selectAllMatching || allPageSelected} onChange={e => { if (e.target.checked) { setChecked(ids => [...new Set([...ids, ...pageContacts.map(c => c.id)])]); } else { const pageIds = new Set(pageContacts.map(c => c.id)); setChecked(ids => ids.filter(id => !pageIds.has(id))); setSelectAllMatching(false); } }}/></th>}<th>Contact name</th><th>Phone</th><th>Linked athletes · opportunities</th><th>Customer status / plan</th><th>Tags</th><th>Source</th><th>Owner</th><th>Contact dates</th></tr></thead><tbody>
-      {pageContacts.map(c => <tr key={c.id}>{canBulk && <td><input type="checkbox" aria-label={`Select ${c.name}`} disabled={busy} checked={selectAllMatching || checked.includes(c.id)} onChange={e => { if (selectAllMatching) { setSelectAllMatching(false); setChecked(pageContacts.filter(item => item.id !== c.id).map(item => item.id)); } else { setChecked(ids => e.target.checked ? [...ids, c.id] : ids.filter(id => id !== c.id)); } }}/></td>}<td><div className="ghc-contact-cell"><span className="ghc-contact-avatar">{initial(c.name)}</span><button className="ghc-name-button" onClick={() => open(c)}><span className="ghc-person-name">{c.name}{isContactDnd(c) && <span className="ghc-dnd-badge" title="Do Not Disturb enabled">DND</span>}</span><span className="ghc-subline">{c.email || (c.family_id ? "Native family linked" : "Identity link not verified")}</span></button></div></td>
+    <div className="ghc-list"><table className="ghc-table"><thead><tr>{canBulk && <th><input type="checkbox" aria-label="Select visible contacts" disabled={busy || !pageContacts.length} checked={selectAllMatching || allPageSelected} onChange={e => { if (e.target.checked) { setChecked(ids => [...new Set([...ids, ...pageContacts.map(c => c.id)])]); } else { const pageIds = new Set(pageContacts.map(c => c.id)); setChecked(ids => ids.filter(id => !pageIds.has(id))); setSelectAllMatching(false); } }}/></th>}<th>Contact name</th><th>Phone</th><th>Linked athletes · opportunities</th><th>Customer status / plan</th><th>Tags</th><th>Source</th><th>Owner</th><th>Contact dates</th><th>Actions</th></tr></thead><tbody>
+      {pageContacts.map(c => {
+        const enrollContactId = c.family_id
+          ? `family:${c.family_id}`
+          : c.opportunities[0]?.thread_id
+            ? `thread:${c.opportunities[0].thread_id}`
+            : c.id;
+        const enrollHref = `/owner/enroll?contact_id=${encodeURIComponent(enrollContactId)}&location_id=${encodeURIComponent(props.locationId)}`;
+        return <tr key={c.id}>{canBulk && <td><input type="checkbox" aria-label={`Select ${c.name}`} disabled={busy} checked={selectAllMatching || checked.includes(c.id)} onChange={e => { if (selectAllMatching) { setSelectAllMatching(false); setChecked(pageContacts.filter(item => item.id !== c.id).map(item => item.id)); } else { setChecked(ids => e.target.checked ? [...ids, c.id] : ids.filter(id => id !== c.id)); } }}/></td>}<td><div className="ghc-contact-cell"><span className="ghc-contact-avatar">{initial(c.name)}</span><button className="ghc-name-button" onClick={() => open(c)}><span className="ghc-person-name">{c.name}{isContactDnd(c) && <span className="ghc-dnd-badge" title="Do Not Disturb enabled">DND</span>}</span><span className="ghc-subline">{c.email || (c.family_id ? "Native family linked" : "Identity link not verified")}</span></button></div></td>
         <td>{c.phone || "Not recorded"}</td><td>{c.athletes.map((a, idx) => <div className="ghc-opp-line" key={`ath:${a.id}:${idx}`}><strong>{a.name}</strong></div>)}{c.opportunities.filter(o => !o.kid_id || !c.athletes.some(a => a.id === o.kid_id)).map((o, idx) => <div key={`opp:${o.id || o.thread_id || "item"}:${idx}`}>{o.name || o.athlete || "Athlete not linked"}</div>)}</td>
         <td><div className="ghc-level-stack">{[...contactKinds(c, now)].map(kind => <span key={kind} className={`ghc-customer-tag ${kind}`}>{CUSTOMER_LABELS[kind]}</span>)}{c.athletes.flatMap((a, aIdx) => a.memberships.map((m, mIdx) => <span className="ghc-subline" key={`${a.id}:${m.id}:${aIdx}:${mIdx}`}>{a.name} · {m.plan || "Unnamed plan"}{m.type === "otc" ? ` · ${m.remaining ?? "Unknown"} sessions · ${m.expiry_known ? m.expires_at ? `expires ${date(m.expires_at)}` : "No expiry" : "Expiry unavailable"}` : ""}</span>))}</div></td>
         <td><div className="ghc-tags">{(c.tags || []).map((tag, idx) => <button key={`ctag:${tag.id}:${idx}`} className="ghc-tag" title={tagScopeLabel(tag.entity)} onClick={() => open(c, "tags")}>{tag.name}</button>)}
@@ -412,7 +419,9 @@ export default function CRMContactsExperience(props: Props) {
           <button className="ghc-tag-add" aria-label={`Edit tags for ${c.name}`} onClick={() => open(c, "tags")}><Plus size={12}/></button></div></td>
         <td>{unique(contactSources(c)).join(", ") || "Unknown"}</td><td>{unique(contactOwners(c)).join(", ") || "Unassigned"}</td>
         <td><div className="ghc-contact-dates">{([["Created", c.created_at], ["Updated", c.updated_at], ["Last activity", c.last_activity_at]] as const).map(([label, value]) => <span key={label}><small>{label}</small><time dateTime={value || undefined}>{date(value)}</time></span>)}</div></td>
-      </tr>)}
+        <td><a className="ghc-btn" href={enrollHref} aria-label={`Enroll Contact ${c.name}`}><UserPlus size={13}/> Enroll Contact</a></td>
+      </tr>;
+      })}
     </tbody></table>{!loading && !visible.length && <div className="ghc-empty"><strong>{error && !snapshot ? "Contacts unavailable" : "No matching contacts"}</strong><p>{filters.segment === "review" ? "No contacts currently need status review." : "Try another search or clear the filters. Missing membership evidence is shown under Needs review."}</p><button className="ghc-btn" onClick={() => { setFilters({ ...EMPTY_FILTERS }); setActiveList(""); }}>Clear filters</button></div>}</div>
     {totalPages > 1 && <div className="ghc-pagination" aria-label="Contacts pagination">
       <span>Showing {safePage * PAGE_SIZE + 1}–{Math.min((safePage + 1) * PAGE_SIZE, visible.length)} of {visible.length} matching contacts</span>
@@ -506,6 +515,12 @@ export default function CRMContactsExperience(props: Props) {
                 </div>
               </div>
               <div className="ghc-ghl-topbar-actions">
+                <a
+                  className="ghc-btn primary"
+                  href={`/owner/enroll?contact_id=${encodeURIComponent(workspaceContactId)}&location_id=${encodeURIComponent(props.locationId)}`}
+                >
+                  <UserPlus size={13} /> Enroll Contact
+                </a>
                 {activeThreadId && (
                   <>
                     <props.CallControl key={activeThreadId} threadId={activeThreadId} contactName={selected.name} phone={selected.phone} />

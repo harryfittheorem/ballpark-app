@@ -99,8 +99,71 @@ export async function checkBookingEligibility(
     p_kid_id: kidId,
     p_scheduled_start: scheduledStart ?? null,
   });
-  if (error) throw error;
-  return data as BookingEligibility;
+  if (!error && data) return data as BookingEligibility;
+
+  // Fallback if check_booking_eligibility RPC is unavailable: inspect the
+  // parent's RLS-scoped memberships directly so paused members are still blocked.
+  const { data: rows, error: memErr } = await untypedClient
+    .from('memberships')
+    .select(
+      'id, plan_name, plan_type, status, sessions_total, sessions_remaining, sessions_per_week, weekly_sessions_used, weekly_period_start, expires_at, pause_start, pause_end',
+    )
+    .eq('kid_id', kidId);
+  if (memErr) throw error ?? memErr;
+  const list = (rows ?? []) as Array<{
+    id: string;
+    plan_name: string | null;
+    plan_type: string | null;
+    status: string;
+    sessions_total: number | null;
+    sessions_remaining: number | null;
+    sessions_per_week: number | null;
+    expires_at: string | null;
+    pause_start: string | null;
+    pause_end: string | null;
+  }>;
+  const targetDay = scheduledStart ? scheduledStart.slice(0, 10) : new Date().toISOString().slice(0, 10);
+  const inPause = (r: { pause_start: string | null; pause_end: string | null }) =>
+    Boolean(r.pause_start && targetDay >= r.pause_start && (!r.pause_end || targetDay <= r.pause_end));
+  const activeUnpaused = list.find((r) => r.status === 'active' && !inPause(r));
+  if (activeUnpaused) {
+    return {
+      eligible: true,
+      reason: 'ok',
+      membership_id: activeUnpaused.id,
+      plan_name: activeUnpaused.plan_name,
+      plan_type: activeUnpaused.plan_type === 'otc' ? 'otc' : activeUnpaused.plan_type === 'eft' ? 'eft' : null,
+      status: 'active',
+      sessions_remaining: activeUnpaused.sessions_remaining,
+      sessions_total: activeUnpaused.sessions_total,
+      weekly_remaining: null,
+      weekly_total: activeUnpaused.sessions_per_week,
+      expires_at: activeUnpaused.expires_at,
+      pause_start: activeUnpaused.pause_start,
+      pause_end: activeUnpaused.pause_end,
+      cancel_effective_at: null,
+    };
+  }
+  const paused = list.find((r) => r.status === 'paused' || (r.status === 'active' && inPause(r)));
+  if (paused) {
+    return {
+      eligible: false,
+      reason: 'membership_paused',
+      membership_id: paused.id,
+      plan_name: paused.plan_name,
+      plan_type: paused.plan_type === 'otc' ? 'otc' : paused.plan_type === 'eft' ? 'eft' : null,
+      status: 'paused',
+      sessions_remaining: paused.sessions_remaining,
+      sessions_total: paused.sessions_total,
+      weekly_remaining: null,
+      weekly_total: paused.sessions_per_week,
+      expires_at: paused.expires_at,
+      pause_start: paused.pause_start,
+      pause_end: paused.pause_end,
+      cancel_effective_at: null,
+    };
+  }
+  throw error ?? new Error('Could not verify booking eligibility.');
 }
 
 /**

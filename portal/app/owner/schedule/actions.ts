@@ -243,7 +243,7 @@ async function loadAthleteMembershipMap(
   const map = new Map<string, AthleteMembershipSummary>();
   if (kidIds.length === 0) return map;
 
-  const { data } = await client
+  let res = await client
     .from('memberships')
     .select(
       'id, kid_id, plan_name, plan_type, status, sessions_total, sessions_remaining, sessions_per_week, weekly_sessions_used, weekly_period_start, expires_at, pause_start, pause_end, cancel_effective_at, started_at',
@@ -252,11 +252,21 @@ async function loadAthleteMembershipMap(
     .in('kid_id', kidIds)
     .order('started_at', { ascending: false });
 
+  if (res.error) {
+    res = await client
+      .from('memberships')
+      .select(
+        'id, kid_id, plan_name, plan_type, status, sessions_total, sessions_remaining, sessions_per_week, weekly_sessions_used, weekly_period_start, expires_at, pause_start, pause_end',
+      )
+      .eq('tenant_id', tenantId)
+      .in('kid_id', kidIds) as typeof res;
+  }
+
   const grouped = new Map<string, RawMembershipRow[]>();
-  for (const row of (data ?? []) as unknown as RawMembershipRow[]) {
+  for (const row of (res.data ?? []) as unknown as RawMembershipRow[]) {
     if (!row.kid_id) continue;
     const list = grouped.get(row.kid_id) ?? [];
-    list.push(row);
+    list.push({ ...row, cancel_effective_at: row.cancel_effective_at ?? null, started_at: row.started_at ?? null });
     grouped.set(row.kid_id, list);
   }
 

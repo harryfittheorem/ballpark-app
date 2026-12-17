@@ -466,16 +466,25 @@ function BookSessionModal({ member, onClose }: {
     );
   }
 
+  const isPausedMember = !isDemo(member) && (member as MemberDetail).status === 'paused';
+
   return (
     <ModalShell
       title={`Book Session for ${member.name}`}
       onClose={onClose}
       maxWidth={720}
-      bodyPadding={isDemo(member) || !kidId ? 24 : 0}
+      bodyPadding={isDemo(member) || !kidId || isPausedMember ? 24 : 0}
     >
       {isDemo(member) || !kidId ? (
         <div style={{ fontSize: 13, color: brand.textMuted }}>
           This is a demo record and cannot have real bookings created for it.
+          <div style={{ marginTop: 16, textAlign: 'right' }}>
+            <OButton variant="secondary" onClick={onClose}>Close</OButton>
+          </div>
+        </div>
+      ) : isPausedMember ? (
+        <div role="alert" style={{ fontSize: 13, color: brand.textLight, lineHeight: 1.5 }}>
+          <strong style={{ color: brand.warning }}>Membership is paused.</strong> Session bookings are restricted while this membership is paused. Resume the membership first to book a session.
           <div style={{ marginTop: 16, textAlign: 'right' }}>
             <OButton variant="secondary" onClick={onClose}>Close</OButton>
           </div>
@@ -2342,7 +2351,16 @@ export function MemberDetailContent({ member: initialMember, waiverStatus, waive
             )}
             <OButton variant="secondary" icon={MessageCircle} onClick={() => setActiveModal('message')}>Message</OButton>
             <OButton variant="secondary" icon={Edit2} onClick={() => setActiveModal('edit')}>Edit</OButton>
-            <OButton variant="gold" icon={Calendar} onClick={() => setActiveModal('book')}>Book Session</OButton>
+            <span title={rawMemberStatus === 'paused' ? 'Membership is paused — resume before booking sessions.' : undefined}>
+              <OButton
+                variant="gold"
+                icon={Calendar}
+                disabled={rawMemberStatus === 'paused'}
+                onClick={() => setActiveModal('book')}
+              >
+                Book Session
+              </OButton>
+            </span>
           </>
         }
       />

@@ -42,6 +42,8 @@ import { readAppRole, readTenantId } from '@/lib/auth';
 import { buildEmailSender, sendResendEmail } from '@/lib/email';
 import { agreement, billingSafetyEnabled, checked, provider, ready, recordCollection } from '@/lib/stripe/billingSafety';
 import { validateFutureChargeDate } from '@/lib/futureChargeDate';
+import { getRevenueCategoryForOfferingType } from '@/lib/enrollmentCatalog';
+import { parseCrmContactId } from '@/lib/enrollmentContacts';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -50,6 +52,13 @@ const STRIPE_VERSION = '2024-06-20';
 
 function err(status: number, message: string) {
   return NextResponse.json({ error: message }, { status });
+}
+
+function isMissingColumnError(error: { code?: string; message?: string } | null): boolean {
+  if (!error) return false;
+  if (error.code === 'PGRST204' || error.code === '42703') return true;
+  const msg = error.message ?? '';
+  return /Could not find the '.*' column|column .* does not exist/i.test(msg);
 }
 
 type CardDetail = { brand: string; last4: string; exp_month: number; exp_year: number };
@@ -243,14 +252,13 @@ export async function POST(req: NextRequest) {
   const tenantId = readTenantId(session);
   if (!tenantId) return err(401, 'No tenant in session');
 
-  const stripeKey = process.env.STRIPE_SECRET_KEY;
-  if (!stripeKey) return err(500, 'Stripe not configured');
-
   let body: {
     family_id?: string;
     membership_id?: string;
     stripe_intent_id?: string;
     intent_type?: string;
+    free_completion?: boolean;
+    crm_contact_id?: string;
     split_deposit_cents?: number;
     split_due_date?: string;
     deferred_charge_date?: string;
@@ -262,10 +270,16 @@ export async function POST(req: NextRequest) {
     return err(400, 'Invalid JSON body');
   }
 
-  const { family_id, membership_id, stripe_intent_id, split_deposit_cents, split_due_date, deferred_charge_date, first_charge_date } = body;
+  const {
+    family_id, membership_id, stripe_intent_id, free_completion, crm_contact_id,
+    split_deposit_cents, split_due_date, deferred_charge_date, first_charge_date,
+  } = body;
   if (!family_id) return err(422, 'family_id required');
   if (!membership_id) return err(422, 'membership_id required');
-  if (!stripe_intent_id) return err(422, 'stripe_intent_id required');
+  if (!free_completion && !stripe_intent_id) return err(422, 'stripe_intent_id required');
+
+  const stripeKey = process.env.STRIPE_SECRET_KEY;
+  if (!free_completion && !stripeKey) return err(500, 'Stripe not configured');
 
   const serviceClient = createServiceClient();
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
@@ -273,13 +287,31 @@ export async function POST(req: NextRequest) {
 
   // ── Load authoritative payment data from DB (never trust client) ──────────
 
-  const { data: membership } = await serviceClient
+  let membershipRes = await serviceClient
     .from('memberships')
-    .select('id, tenant_id, family_id, kid_id, plan_type, plan_name, amount_cents, status, stripe_subscription_id')
+    .select('id, tenant_id, family_id, kid_id, plan_type, plan_name, amount_cents, status, stripe_subscription_id, offering_type, offering_id, billing_type, crm_contact_id')
     .eq('id', membership_id)
     .eq('tenant_id', tenantId)
     .single();
 
+  if (membershipRes.error && isMissingColumnError(membershipRes.error)) {
+    membershipRes = await serviceClient
+      .from('memberships')
+      .select('id, tenant_id, family_id, kid_id, plan_type, plan_name, amount_cents, status, stripe_subscription_id, offering_type, offering_id, billing_type')
+      .eq('id', membership_id)
+      .eq('tenant_id', tenantId)
+      .single() as typeof membershipRes;
+    if (membershipRes.error && isMissingColumnError(membershipRes.error)) {
+      membershipRes = await serviceClient
+        .from('memberships')
+        .select('id, tenant_id, family_id, kid_id, plan_type, plan_name, amount_cents, status, stripe_subscription_id')
+        .eq('id', membership_id)
+        .eq('tenant_id', tenantId)
+        .single() as typeof membershipRes;
+    }
+  }
+
+  const membership = membershipRes.data;
   if (!membership) return err(404, 'Membership not found');
 
   if ((membership as { family_id: string }).family_id !== family_id) {
@@ -289,6 +321,192 @@ export async function POST(req: NextRequest) {
   const planType = (membership as { plan_type: string }).plan_type as 'eft' | 'otc';
   const amountCents = (membership as { amount_cents: number }).amount_cents;
   const planName = (membership as { plan_name: string }).plan_name;
+  const offeringType = ((membership as { offering_type?: string | null }).offering_type) ?? null;
+  const offeringId = ((membership as { offering_id?: string | null }).offering_id) ?? null;
+  const billingType = ((membership as { billing_type?: string | null }).billing_type) ?? null;
+  const resolvedCrmContactId =
+    (crm_contact_id && crm_contact_id.trim()) ||
+    ((membership as { crm_contact_id?: string | null }).crm_contact_id ?? null);
+  const revenueCategory = getRevenueCategoryForOfferingType(offeringType);
+
+  /**
+   * Links a CRM contact (`thread:<uuid>` lead or `family:<uuid>` household) ONLY
+   * after enrollment & payment have succeeded. Preserves all original lead data
+   * (sales owner, lead source, notes, conversation history) and records an audit
+   * event on the contact timeline. Non-fatal if CRM tables are absent in tests.
+   */
+  const finalizeCrmContactLink = async (opts: {
+    locationId: string | null;
+    paymentReference: string | null;
+    capturedCents: number;
+  }) => {
+    const parsedContact = parseCrmContactId(resolvedCrmContactId);
+    if (!parsedContact) return;
+
+    try {
+      const kidId = (membership as { kid_id: string }).kid_id;
+      let eventLocationId = opts.locationId;
+
+      if (parsedContact.kind === 'thread') {
+        const { data: threadRow } = await serviceClient
+          .from('crm_threads')
+          .select('id, location_id, family_id, kid_id')
+          .eq('id', parsedContact.id)
+          .eq('tenant_id', tenantId)
+          .maybeSingle();
+
+        if (threadRow) {
+          const tr = threadRow as {
+            id: string;
+            location_id: string | null;
+            family_id: string | null;
+            kid_id: string | null;
+          };
+          eventLocationId = tr.location_id ?? eventLocationId;
+          // Link family_id (and kid_id if unset) without touching `data` so
+          // sales owner, lead source, and conversation history stay intact.
+          const linkPatch: Record<string, unknown> = {};
+          if (!tr.family_id) linkPatch.family_id = family_id;
+          if (!tr.kid_id && kidId) linkPatch.kid_id = kidId;
+          if (Object.keys(linkPatch).length > 0) {
+            await serviceClient
+              .from('crm_threads')
+              .update(linkPatch)
+              .eq('id', tr.id)
+              .eq('tenant_id', tenantId);
+          }
+        }
+      }
+
+      if (eventLocationId) {
+        await serviceClient.from('crm_contact_workspace_events').insert({
+          tenant_id: tenantId,
+          location_id: eventLocationId,
+          contact_id: `family:${family_id}`,
+          actor: session.user.id,
+          kind: 'enrollment_completed',
+          evidence: {
+            original_contact_id: parsedContact.canonical,
+            family_id,
+            kid_id: kidId,
+            membership_id,
+            offering_type: offeringType,
+            offering_id: offeringId,
+            billing_type: billingType,
+            plan_name: planName,
+            amount_cents: opts.capturedCents,
+            payment_reference: opts.paymentReference,
+          },
+        });
+      }
+    } catch (linkErr) {
+      console.warn('[enroll/attach-payment] CRM contact link non-fatal:', linkErr);
+    }
+  };
+
+  // ── $0.00 Free Package Completion (Complimentary / Referral Lesson) ───────
+  if (free_completion) {
+    if (planType !== 'otc' || amountCents !== 0) {
+      return err(422, 'Free completion is only allowed for $0.00 one-time offerings.');
+    }
+
+    const currentStatus = (membership as { status?: string }).status;
+    if (currentStatus !== 'pending_enrollment' && currentStatus !== 'active') {
+      return err(409, `Cannot complete a ${currentStatus ?? 'non-pending'} enrollment.`);
+    }
+
+    const { data: freeFamilyRow } = await serviceClient
+      .from('families')
+      .select('id, parent_user_id, parent_first_name, parent_last_name, parent_email, primary_location_id')
+      .eq('id', family_id)
+      .eq('tenant_id', tenantId)
+      .single();
+    if (!freeFamilyRow) return err(404, 'Family not found');
+
+    if (currentStatus === 'pending_enrollment') {
+      const { error: freeActivateErr } = await serviceClient
+        .from('memberships')
+        .update({ status: 'active', updated_at: new Date().toISOString() })
+        .eq('id', membership_id)
+        .eq('tenant_id', tenantId)
+        .eq('status', 'pending_enrollment');
+      if (freeActivateErr) {
+        return err(500, `Could not activate complimentary offering: ${freeActivateErr.message}`);
+      }
+    }
+
+    // Record a $0.00 payment_events audit row (idempotent by membership_id)
+    const { data: existingFreeEvent } = await serviceClient
+      .from('payment_events')
+      .select('id')
+      .eq('membership_id', membership_id)
+      .eq('amount_cents', 0)
+      .limit(1)
+      .maybeSingle();
+
+    if (!existingFreeEvent) {
+      const baseEvent = {
+        tenant_id: tenantId,
+        family_id,
+        membership_id,
+        amount_cents: 0,
+        status: 'paid',
+        payment_method: 'cash',
+        stripe_payment_intent_id: null,
+      };
+      const firstInsert = await serviceClient
+        .from('payment_events')
+        .insert({ ...baseEvent, revenue_category: revenueCategory });
+      if (firstInsert.error && isMissingColumnError(firstInsert.error)) {
+        await serviceClient.from('payment_events').insert(baseEvent);
+      }
+    }
+
+    const [{ data: freeKidRow }, { data: freeTenantRow }] = await Promise.all([
+      serviceClient
+        .from('kids')
+        .select('first_name, last_name, age_group')
+        .eq('id', (membership as { kid_id: string }).kid_id)
+        .single(),
+      serviceClient.from('tenants').select('name').eq('id', tenantId).single(),
+    ]);
+
+    let freeReplyTo: string | null = null;
+    const freeLocId = (freeFamilyRow as { primary_location_id?: string | null }).primary_location_id ?? null;
+    if (freeLocId) {
+      const { data: locRow } = await serviceClient
+        .from('locations')
+        .select('email')
+        .eq('id', freeLocId)
+        .maybeSingle();
+      freeReplyTo = (locRow as { email?: string | null } | null)?.email ?? null;
+    }
+
+    await finalizeCrmContactLink({
+      locationId: freeLocId,
+      paymentReference: null,
+      capturedCents: 0,
+    });
+
+    await sendWelcomeEmail({
+      parentEmail: (freeFamilyRow as { parent_email: string }).parent_email ?? '',
+      parentFirstName: (freeFamilyRow as { parent_first_name: string }).parent_first_name ?? '',
+      kidFirstName: freeKidRow ? (freeKidRow as { first_name: string }).first_name : '',
+      kidLastName: freeKidRow ? ((freeKidRow as { last_name: string | null }).last_name ?? null) : null,
+      ageGroup: freeKidRow ? ((freeKidRow as { age_group: string | null }).age_group ?? null) : null,
+      planName,
+      planType,
+      amountCents: 0,
+      resetLink: null,
+      businessName: (freeTenantRow as { name?: string } | null)?.name ?? 'Your facility',
+      replyToEmail: freeReplyTo,
+    });
+
+    return NextResponse.json({ ok: true, activated: true, free_completion: true });
+  }
+
+  const resolvedStripeKey = stripeKey!;
+  const resolvedStripeIntentId = stripe_intent_id!;
 
   // Validate split params server-side
   let isSplit = false;
@@ -331,7 +549,7 @@ export async function POST(req: NextRequest) {
 
   const { data: familyRow } = await serviceClient
     .from('families')
-    .select('id, parent_user_id, parent_first_name, parent_last_name, parent_email, primary_location_id, stripe_connected_customer_id')
+    .select('id, parent_user_id, parent_first_name, parent_last_name, parent_email, primary_location_id, stripe_connected_customer_id, card_last4')
     .eq('id', family_id)
     .eq('tenant_id', tenantId)
     .single();
@@ -367,7 +585,7 @@ export async function POST(req: NextRequest) {
     try {
       boundMerchant = await agreement(serviceClient, membership_id, tenantId);
       connectedAccountId = boundMerchant.stripe_account_id;
-      await ready(provider(stripeKey), connectedAccountId);
+      await ready(provider(resolvedStripeKey), connectedAccountId);
     } catch (e) { return err(409, e instanceof Error ? e.message : 'Merchant ownership could not be verified'); }
   }
   if (!connectedAccountId) {
@@ -381,7 +599,7 @@ export async function POST(req: NextRequest) {
     .single();
 
   const stripeHeaders: Record<string, string> = {
-    Authorization: `Bearer ${stripeKey}`,
+    Authorization: `Bearer ${resolvedStripeKey}`,
     'Stripe-Version': STRIPE_VERSION,
   };
   if (connectedAccountId) stripeHeaders['Stripe-Account'] = connectedAccountId;
@@ -390,7 +608,7 @@ export async function POST(req: NextRequest) {
   // Deferred OTC uses a SetupIntent (card vault only, charge fires via cron later)
   const expectedIntentType: 'setup' | 'payment' = (planType === 'otc' && !isDeferred) ? 'payment' : 'setup';
 
-  const intentIdPrefix = stripe_intent_id.split('_')[0];
+  const intentIdPrefix = resolvedStripeIntentId.split('_')[0];
   const validPrefix = expectedIntentType === 'payment' ? 'pi' : 'seti';
   if (intentIdPrefix !== validPrefix) {
     return err(422, `Stripe intent ID prefix "${intentIdPrefix}" does not match plan type "${planType}"${isDeferred ? ' (deferred)' : ''}`);
@@ -402,7 +620,7 @@ export async function POST(req: NextRequest) {
     // ── EFT: SetupIntent flow ─────────────────────────────────────────────
 
     const siRes = await fetch(
-      `https://api.stripe.com/v1/setup_intents/${encodeURIComponent(stripe_intent_id)}?expand[]=payment_method`,
+      `https://api.stripe.com/v1/setup_intents/${encodeURIComponent(resolvedStripeIntentId)}?expand[]=payment_method`,
       { headers: stripeHeaders },
     );
     const siData = await siRes.json() as {
@@ -620,7 +838,7 @@ export async function POST(req: NextRequest) {
     // ── OTC: PaymentIntent flow ───────────────────────────────────────────
 
     const piRes = await fetch(
-      `https://api.stripe.com/v1/payment_intents/${encodeURIComponent(stripe_intent_id)}?expand[]=payment_method`,
+      `https://api.stripe.com/v1/payment_intents/${encodeURIComponent(resolvedStripeIntentId)}?expand[]=payment_method`,
       { headers: stripeHeaders },
     );
     const piData = await piRes.json() as {
@@ -660,23 +878,30 @@ export async function POST(req: NextRequest) {
       (familyRow as { parent_last_name: string }).parent_last_name,
     ].filter(Boolean).join(' ');
 
-    let otcCustomerId: string | null = null;
+    const existingFamilyCustomerId = (familyRow.stripe_connected_customer_id as string | null) ?? null;
+    const existingSavedCardLast4 = ((familyRow as { card_last4?: string | null }).card_last4) ?? null;
+    const savedOtcCustomer = boundMerchant?.stripe_customer_id ?? existingFamilyCustomerId;
+
+    let otcCustomerId: string | null = savedOtcCustomer;
+    let cardAttachedAsDefault = false;
+
     const otcCustParams = new URLSearchParams();
     if (otcEmail) otcCustParams.append('email', otcEmail);
     if (otcName) otcCustParams.append('name', otcName);
     otcCustParams.append('metadata[family_id]', family_id);
     otcCustParams.append('metadata[membership_id]', membership_id);
 
-    const otcCustRes = boundMerchant?.stripe_customer_id
-      ? Response.json({ id: boundMerchant.stripe_customer_id })
+    const otcCustRes = savedOtcCustomer
+      ? Response.json({ id: savedOtcCustomer })
       : await fetch('https://api.stripe.com/v1/customers', {
-      method: 'POST',
-      headers: {
-        ...stripeHeaders, 'Content-Type': 'application/x-www-form-urlencoded',
-        ...(isMobileEnrollment(req) ? { 'Idempotency-Key': `mobile-enroll-customer-${membership_id}` } : {}),
-      },
-      body: otcCustParams.toString(),
-    });
+          method: 'POST',
+          headers: {
+            ...stripeHeaders,
+            'Content-Type': 'application/x-www-form-urlencoded',
+            ...(isMobileEnrollment(req) ? { 'Idempotency-Key': `mobile-enroll-customer-${membership_id}` } : {}),
+          },
+          body: otcCustParams.toString(),
+        });
     const otcCustData = await otcCustRes.json() as { id?: string; error?: { message?: string } };
 
     if (otcCustRes.ok && otcCustData.id) {
@@ -685,14 +910,19 @@ export async function POST(req: NextRequest) {
         try {
           await checked(serviceClient.from('billing_agreements').update({ stripe_customer_id: otcCustomerId })
             .eq('id', boundMerchant.id).eq('tenant_id', tenantId));
-          const confirmed = await provider(stripeKey)(`payment_intents/${stripe_intent_id}`, connectedAccountId);
-          await recordCollection(serviceClient, provider(stripeKey), { ...boundMerchant, stripe_customer_id: otcCustomerId }, confirmed);
+          const confirmed = await provider(resolvedStripeKey)(`payment_intents/${resolvedStripeIntentId}`, connectedAccountId);
+          await recordCollection(serviceClient, provider(resolvedStripeKey), { ...boundMerchant, stripe_customer_id: otcCustomerId }, confirmed);
         } catch { return err(503, 'Payment exists; ledger confirmation needs recovery. Retry this same enrollment, not another payment.'); }
       }
 
-      // Attach the card as default so collect-scheduled-charges can charge off-session.
-      // For split payments this is REQUIRED — fail the enrollment if it doesn't work.
-      if (piData.payment_method?.id) {
+      // Attach the card as default only when needed:
+      //  - Split payments require the card on file for future balance collection.
+      //  - Families without a saved card yet can have the card attached best-effort.
+      //  - Existing members with an active customer + saved card making a non-split
+      //    one-time purchase (Cage Rental, Camp, Package) must keep their existing
+      //    default recurring payment method untouched.
+      const shouldAttachCard = isSplit || !existingFamilyCustomerId || !existingSavedCardLast4;
+      if (shouldAttachCard && piData.payment_method?.id) {
         const pmId = piData.payment_method.id;
         const attachParams = new URLSearchParams({ customer: otcCustData.id });
         const attachRes = await fetch(
@@ -708,13 +938,10 @@ export async function POST(req: NextRequest) {
         if (!attachRes.ok) {
           const msg = attachData.error?.message ?? `Card attach failed (${attachRes.status})`;
           if (isSplit) {
-            // For split payments the card on file is mandatory — fail hard.
             return err(502, `Could not save card for future balance collection: ${msg}. Please try again.`);
           }
-          // Non-split: log and continue — card storage is best-effort.
           console.warn('[attach-payment] OTC card attach failed (non-split, continuing):', msg);
         } else {
-          // Set as customer's default payment method
           const updateCustParams = new URLSearchParams();
           updateCustParams.append('invoice_settings[default_payment_method]', pmId);
           const updateCustRes = await fetch(
@@ -725,38 +952,46 @@ export async function POST(req: NextRequest) {
               body: updateCustParams.toString(),
             },
           );
-          if (!updateCustRes.ok && isSplit) {
-            const ud = await updateCustRes.json() as { error?: { message?: string } };
-            const msg = ud.error?.message ?? `Customer update failed (${updateCustRes.status})`;
-            return err(502, `Could not set default payment method for balance collection: ${msg}. Please try again.`);
+          if (!updateCustRes.ok) {
+            if (isSplit) {
+              const ud = await updateCustRes.json() as { error?: { message?: string } };
+              const msg = ud.error?.message ?? `Customer update failed (${updateCustRes.status})`;
+              return err(502, `Could not set default payment method for balance collection: ${msg}. Please try again.`);
+            }
+          } else {
+            cardAttachedAsDefault = true;
           }
         }
       } else if (isSplit) {
-        // PI has no payment_method attached — cannot schedule the balance charge
         return err(422, 'No payment method found on the confirmed payment. Cannot schedule balance charge.');
       }
     } else {
       const msg = otcCustData.error?.message ?? `Customer creation failed (${otcCustRes.status})`;
       if (isSplit) {
-        // For split payments, Stripe customer is required for future collection.
         return err(502, `Could not create Stripe customer for balance collection: ${msg}. Please try again.`);
       }
       console.warn('[attach-payment] OTC customer creation failed (non-split, continuing):', msg);
     }
 
-    // Save card shadow columns + customer id to families row
-    const otcFamilyUpdate: Record<string, unknown> = {
-      card_last4: cardDetails?.last4 ?? null,
-      card_brand: cardDetails?.brand ?? null,
-      card_exp_month: cardDetails?.exp_month ?? null,
-      card_exp_year: cardDetails?.exp_year ?? null,
-    };
-    if (otcCustomerId) otcFamilyUpdate.stripe_connected_customer_id = otcCustomerId;
+    // Only write card shadow columns when the card was attached as default or the
+    // family had no saved card yet; never clobber an existing member's customer or card.
+    const otcFamilyUpdate: Record<string, unknown> = {};
+    if (cardAttachedAsDefault || !existingSavedCardLast4) {
+      otcFamilyUpdate.card_last4 = cardDetails?.last4 ?? null;
+      otcFamilyUpdate.card_brand = cardDetails?.brand ?? null;
+      otcFamilyUpdate.card_exp_month = cardDetails?.exp_month ?? null;
+      otcFamilyUpdate.card_exp_year = cardDetails?.exp_year ?? null;
+    }
+    if (otcCustomerId && !existingFamilyCustomerId) {
+      otcFamilyUpdate.stripe_connected_customer_id = otcCustomerId;
+    }
 
-    await serviceClient
-      .from('families')
-      .update(otcFamilyUpdate)
-      .eq('id', family_id);
+    if (Object.keys(otcFamilyUpdate).length > 0) {
+      await serviceClient
+        .from('families')
+        .update(otcFamilyUpdate)
+        .eq('id', family_id);
+    }
 
     if (isSplit && splitBalanceCents != null && split_due_date) {
       // ── OTC split: activate membership + create scheduled charge ATOMICALLY ──
@@ -804,18 +1039,29 @@ export async function POST(req: NextRequest) {
     // charges) was writing payment_events; the initial in-app payment was not.
     const capturedAmountCents = isSplit ? split_deposit_cents! : amountCents;
     const { data: recordedPayment } = await serviceClient.from('payment_events')
-      .select('id').eq('stripe_payment_intent_id', stripe_intent_id).limit(1).maybeSingle();
-    const { error: paymentEventErr } = recordedPayment ? { error: null } : await serviceClient
-      .from('payment_events')
-      .insert({
-        tenant_id: tenantId,
-        family_id,
-        membership_id,
-        amount_cents: capturedAmountCents,
-        status: 'paid',
-        payment_method: 'card',
-        stripe_payment_intent_id: stripe_intent_id,
-      });
+      .select('id').eq('stripe_payment_intent_id', resolvedStripeIntentId).limit(1).maybeSingle();
+    const basePaymentEvent = {
+      tenant_id: tenantId,
+      family_id,
+      membership_id,
+      amount_cents: capturedAmountCents,
+      status: 'paid',
+      payment_method: 'card',
+      stripe_payment_intent_id: resolvedStripeIntentId,
+    };
+    let paymentEventErr: { code?: string; message: string } | null = null;
+    if (!recordedPayment) {
+      const insertPayload = offeringType
+        ? { ...basePaymentEvent, revenue_category: revenueCategory }
+        : basePaymentEvent;
+      const firstRes = await serviceClient.from('payment_events').insert(insertPayload);
+      if (firstRes.error && offeringType && isMissingColumnError(firstRes.error)) {
+        const retryRes = await serviceClient.from('payment_events').insert(basePaymentEvent);
+        paymentEventErr = retryRes.error;
+      } else {
+        paymentEventErr = firstRes.error;
+      }
+    }
 
     if (paymentEventErr) {
       // Non-fatal: the membership is already active and the charge already
@@ -824,6 +1070,13 @@ export async function POST(req: NextRequest) {
       if (isMobileEnrollment(req)) return err(500, 'Payment succeeded but its receipt could not be saved. Retry confirmation, not payment.');
     }
   }
+
+  // ── Finalize CRM contact link now that payment & activation succeeded ──────
+  await finalizeCrmContactLink({
+    locationId: primaryLocationId,
+    paymentReference: resolvedStripeIntentId ?? null,
+    capturedCents: isSplit ? split_deposit_cents! : amountCents,
+  });
 
   // ── Send welcome email now that membership is confirmed active ────────────
   let resetLink: string | null = null;
