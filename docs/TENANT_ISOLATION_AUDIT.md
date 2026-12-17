@@ -29,7 +29,7 @@ Both scripts are idempotent — re-running is a no-op.
 | T2 parent | `audit.parent.t2@ballpark.test` | Test Tenant Two (`…0002`) | parent | Family + 1 kid auto-created (folded-in #85) |
 | T2 coach | `audit.coach.t2@ballpark.test` | Test Tenant Two (`…0002`) | coach | |
 
-Fixture password (dev-only, deterministic for re-runs): **`AuditFixtures2026!`**
+Fixture passwords are the GitHub secrets `AUDIT_FIXTURE_PARENT_T1_PASSWORD`, `AUDIT_FIXTURE_COACH_T1_PASSWORD`, `AUDIT_FIXTURE_PARENT_T2_PASSWORD`, and `AUDIT_FIXTURE_COACH_T2_PASSWORD`. `scripts/audit-tenant-isolation.mjs` reads one secret per account and does not print them.
 
 These are dedicated `*.ballpark.test` accounts — *not* the human-owned test accounts (`harjinderharry@gmail.com`, `h@g.com`, `coach.mike@infinitehitting.com`). Coupling the audit to human accounts was rejected because (a) their passwords are unknown / rotating and (b) probe writes would surface in real human UI sessions.
 
@@ -208,13 +208,13 @@ The new tenant pin is a true no-op for legitimate parents because their JWT `ten
 
 ```bash
 # 1. (one-time per environment) provision the four fixtures
-node scripts/provision-audit-fixtures.mjs 'AuditFixtures2026!'
+node scripts/provision-audit-fixtures.mjs "$AUDIT_FIXTURE_PARENT_T1_PASSWORD"
 
 # 2. (one-time per environment) seed the per-tenant sentinel rows
 node scripts/seed-audit-rows.mjs
 
 # 3. run the audit
-node scripts/audit-tenant-isolation.mjs 'AuditFixtures2026!'
+node scripts/audit-tenant-isolation.mjs
 #    exit code 0 = PASS, non-zero = leak count
 ```
 

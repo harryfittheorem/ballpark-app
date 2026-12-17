@@ -1,0 +1,79 @@
+# Job name `verify` is the check to require in branch protection later.
+# This workflow does not change branch protection, environments, or secrets.
+
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  verify:
+    name: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            portal/package-lock.json
+            artifacts/mockup-sandbox/package-lock.json
+
+      - name: Install PostgreSQL and Python
+        run: sudo apt-get update && sudo apt-get install -y postgresql python-is-python3
+
+      - name: Install root dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Install portal dependencies
+        working-directory: portal
+        run: npm ci --no-audit --no-fund
+
+      - name: Install portal UI test dependencies
+        working-directory: artifacts/mockup-sandbox
+        run: npm ci --no-audit --no-fund
+
+      # TODO: npm run typecheck (about 3848 errors, mostly Deno edge functions
+      # and the root tsconfig typechecking the portal) and npm run typecheck:mobile
+      # (18 errors: re_evaluations is missing from generated types, and HitTrax /
+      # kiosk routes are missing from the navigation params) already fail on main.
+      # Portal tsc is the typecheck that passes, so it is the gate. The other two
+      # still run and are reported, and their failures do not fail this job.
+      - name: Typecheck
+        run: |
+          set +e
+          npm run typecheck
+          root=$?
+          npm run typecheck:mobile
+          mobile=$?
+          set -e
+          npm --prefix portal run typecheck
+          if [ "$root" -ne 0 ] || [ "$mobile" -ne 0 ]; then
+            echo "::notice title=Pre-existing typecheck failures::TODO: npm run typecheck exited $root and npm run typecheck:mobile exited $mobile. Both already fail on main. Portal typecheck is the gate. Details are in docs/testing/regression.md."
+          fi
+
+      # TODO: npm run lint already fails on main (67 errors, 211 warnings).
+      # The step runs so the log shows the current count, then exits 0.
+      - name: Lint
+        run: |
+          set +e
+          npm run lint
+          code=$?
+          set -e
+          if [ "$code" -ne 0 ]; then
+            echo "::notice title=Lint already failing on main::TODO: npm run lint exited $code. It is not a gate until the existing errors are cleared. Details are in docs/testing/regression.md."
+          fi
+
+      - name: Unit and portal tests
+        run: node scripts/ci-unit-tests.mjs
+
+      - name: Regression catalog
+        run: npm run test:regression:guard
