@@ -75,7 +75,7 @@ Only the official test numbers from [Stripe's testing docs](https://docs.stripe.
 | Refund, asynchronous success | 4000 0000 0000 7726 | Refund stays `pending`, then succeeds |
 | Refund, asynchronous failure | 4000 0000 0000 5126 | Refund looks succeeded, then fails |
 
-P0 row 12 uses 0341. P0 row 23 uses the success card for the charge that must not be collected twice. P0 rows 27 and 28 use the asynchronous-refund card and the dispute card. Do not change the Frisco location's Stripe Connect settings. Do not use a live key or a live card.
+P0 row 12 uses 0341. P0 row 23 uses the success card for the charge that must not be collected twice. That row calls `collect-scheduled-charges` with `scheduled_charge_id` only. The family email or parent name must start with `e2e-`, and a live Stripe key is refused. An empty body is still the daily job and is not used by the regression spec. The spec stays blocked until the regression secrets exist and `REGRESSION_SINGLE_CHARGE_DEPLOYED=true` (set that only after the function is deployed). P0 rows 27 and 28 use the asynchronous-refund card and the dispute card. Do not change the Frisco location's Stripe Connect settings. Do not use a live key or a live card.
 
 ```bash
 npm run test:regression:guard

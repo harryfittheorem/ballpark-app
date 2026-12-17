@@ -369,7 +369,7 @@ scenarios:
   source: Clubhouse Stripe Billing Test Checklist
   preconditions: Stripe test mode on a staging Connect account. Checklist row 23. Stripe test mode only. Use the named allowlisted test card. Do not use a live key or change the Frisco location's Stripe Connect settings.
   steps: |-
-      Run it twice. Allowlisted Stripe test card: 4242 4242 4242 4242.
+      POST /functions/v1/collect-scheduled-charges with {"scheduled_charge_id":"<one pending charge>"} twice. The family email or parent name must start with e2e-. Do not POST an empty body. Allowlisted Stripe test card: 4242 4242 4242 4242.
   expected: Could double-charge today; protected only in locked safe mode
   notes: |-
       critical #3
