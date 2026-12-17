@@ -65,7 +65,7 @@ export async function fillKioskCard(page, cardName) {
  * stay off, so a pack is paid in full today.
  * Returns once the card field is visible. Throws otherwise.
  */
-export async function walkKioskToPayment(page, { firstName, lastName, email, athlete, plan = 'monthly' }) {
+export async function walkKioskToPayment(page, { firstName, lastName, email, athlete, plan = 'monthly', planName }) {
   await page.goto('/owner/enroll');
   await expect(page).toHaveURL(/\/owner\/enroll/);
   await expect(card(page)).toBeVisible();
@@ -79,18 +79,10 @@ export async function walkKioskToPayment(page, { firstName, lastName, email, ath
   await clickNamed(page, 'Next: Choose Plan');
   await expect(card(page).getByRole('heading', { name: 'Choose a Plan' })).toBeVisible();
   if (plan === 'pack') {
-    const labels = card(page).getByText(/·\s*OTC/);
-    await expect(labels.first(), 'no one-time pack (OTC) plan is on the kiosk').toBeVisible();
-    const count = await labels.count();
-    let index = 0;
-    for (let i = 0; i < count; i += 1) {
-      const tileText = await labels.nth(i).locator('xpath=ancestor::div[2]').innerText();
-      if (/\d+\s*[- ]?(?:pack|session|lesson)/i.test(tileText)) {
-        index = i;
-        break;
-      }
-    }
-    await labels.nth(index).click();
+    const name = planName ?? 'e2e-4-Pack';
+    const pack = card(page).getByText(name, { exact: true });
+    await expect(pack, `one-time pack "${name}" is not on the kiosk`).toBeVisible();
+    await pack.click();
   } else {
     const eft = card(page).getByText(/\/mo\s*·\s*EFT|Monthly EFT/i).first();
     await expect(eft, 'no monthly EFT plan is on the kiosk').toBeVisible();

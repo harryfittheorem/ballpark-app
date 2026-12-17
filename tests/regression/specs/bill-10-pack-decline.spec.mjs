@@ -9,19 +9,24 @@
  */
 import { expect, test } from '../fixtures.mjs';
 import { billingContextForEmail, deleteEnrollmentByEmail, paymentEventsForEmail } from '../enroll-form.mjs';
+import { adminClient, deleteE2ePackPlan, E2E_PACK_PLAN_NAME, ensureE2ePackPlan, readFriscoAccount } from '../billing-harness.mjs';
 import { fillKioskCard, submitKioskPayment, walkKioskToPayment } from '../kiosk-walk.mjs';
 
 test('BILL-10 a declined pack card is shown and grants no credits', async ({ frontDeskPage }) => {
   test.setTimeout(150_000);
+  const admin = adminClient();
+  const frisco = admin ? await readFriscoAccount(admin) : null;
   const runId = `e2e-${Date.now().toString(36)}-r${test.info().retry}`;
   const email = `${runId}-decline@ballpark.test`;
   try {
+    if (admin && frisco) await ensureE2ePackPlan(admin, frisco.tenantId);
     await walkKioskToPayment(frontDeskPage, {
       firstName: runId,
       lastName: 'Parent',
       email,
       athlete: runId,
       plan: 'pack',
+      planName: E2E_PACK_PLAN_NAME,
     });
     await fillKioskCard(frontDeskPage, 'generic_decline');
     await submitKioskPayment(frontDeskPage);
@@ -46,5 +51,6 @@ test('BILL-10 a declined pack card is shown and grants no credits', async ({ fro
     }
   } finally {
     await deleteEnrollmentByEmail(email);
+    if (admin && frisco) await deleteE2ePackPlan(admin, frisco.tenantId);
   }
 });

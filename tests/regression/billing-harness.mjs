@@ -277,3 +277,42 @@ export async function paymentIntentStatus(account, paymentIntentId) {
 export async function deleteStripeCustomer(account, customerId) {
   await deleteTestCustomer(account, customerId);
 }
+
+const E2E_PACK_PLAN_NAME = 'e2e-4-Pack';
+
+/**
+ * The kiosk only lists active plans. The test tenant has monthly plans and no
+ * one-time pack, so pack scenarios insert this row and delete it afterwards.
+ * 100 cents keeps the test charge small. The name encodes 4 credits.
+ */
+export async function ensureE2ePackPlan(admin, tenantId) {
+  const { data: existing, error: readError } = await admin.from('membership_plans')
+    .select('id')
+    .eq('tenant_id', tenantId)
+    .eq('name', E2E_PACK_PLAN_NAME)
+    .maybeSingle();
+  if (readError) throw new Error(`e2e pack plan lookup: ${readError.message}`);
+  if (existing?.id) return { id: existing.id, created: false };
+  const inserted = await admin.from('membership_plans').insert({
+    tenant_id: tenantId,
+    name: E2E_PACK_PLAN_NAME,
+    plan_type: 'otc',
+    amount_cents: 100,
+    description: 'e2e one-time 4-pack',
+    sort_order: 0,
+    is_active: true,
+  }).select('id').single();
+  if (inserted.error) throw new Error(`e2e pack plan insert: ${inserted.error.message}`);
+  return { id: inserted.data.id, created: true };
+}
+
+export async function deleteE2ePackPlan(admin, tenantId) {
+  if (!admin || !tenantId) return;
+  const removed = await admin.from('membership_plans')
+    .delete()
+    .eq('tenant_id', tenantId)
+    .eq('name', E2E_PACK_PLAN_NAME);
+  if (removed.error) throw new Error(`e2e pack plan cleanup: ${removed.error.message}`);
+}
+
+export { E2E_PACK_PLAN_NAME };
