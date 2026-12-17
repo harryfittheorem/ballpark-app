@@ -151,6 +151,9 @@ test('assistant and MCP tool lists are identical (names and schemas) for owner, 
     assert.deepEqual(assistant, mcp, `${role}: same tools, same order, same schemas`);
     assert.ok(mcp.length > 0, role);
   }
+  const restricted = describeAgentTools(ctxFor('owner'), ['read']).map(t=>t.name);
+  assert.ok(restricted.includes('waivers_list'));
+  assert.ok(!restricted.includes('waiver_reminder') && !restricted.includes('waiver_publish_version'));
   const ownerCount = describeAgentTools(ctxFor('owner')).length;
   assert.ok(ownerCount >= 140, `owners get the whole registry (${ownerCount}), nothing dropped`);
   assert.ok(modelToolsFor(ctxFor('owner')).at(-1).cache_control, 'the large tool list is cached between steps');
@@ -158,7 +161,7 @@ test('assistant and MCP tool lists are identical (names and schemas) for owner, 
 
 test('the MCP route lists and calls tools through the same helpers the assistant uses', () => {
   const route = fs.readFileSync(path.join(root, 'app/api/mcp/route.ts'), 'utf8');
-  assert.match(route, /tools: describeAgentTools\(d\.ctx\)/);
+  assert.match(route, /tools: describeAgentTools\(d\.ctx, d\.grant\.capabilityGroups\)/);
   assert.match(route, /agentCallReply\(await callAgentTool\(d, name, params\.arguments\)\)/);
   const agent = fs.readFileSync(path.join(root, 'lib/assistant/agent.ts'), 'utf8');
   assert.deepEqual(agent.match(/fetch\(/g), ['fetch('], 'the only HTTP call is the model request');
@@ -388,4 +391,21 @@ test('a persistently cut-off answer is still returned after the retry limit (nev
   const { result, requests } = await askScripted([cut('a'), cut('b'), cut('c')]);
   assert.equal(requests.length, 3);
   assert.equal(result.answer, 'Pages:');
+});
+
+test('both surfaces execute a tag change immediately and preserve deferred cancellation intent',async()=>{
+  for (const [name,args] of [
+    ['crm_command',{location_id:LOCATION,area:'contacts',command:{kind:'add_tag',contact_id:`thread:${MEMBERSHIP}`,tag_id:LOCATION}}],
+    ['membership_cancel',{membership_id:MEMBERSHIP,immediate:false}],
+  ]) {
+    const external=await mcpCall(mcpContext('owner'),name,args);
+    const ask=await askWithCall('owner',name,args);
+    assert.equal(JSON.parse(external.text).status,'succeeded');assert.equal(ask.result.actions[0].status,'succeeded');
+    assert.equal(ask.result.actions[0].tool,name);
+    for (const call of calls.slice(-2)) {
+      if(name==='crm_command') assert.equal(call.body.command.kind,'tag_update');
+      else assert.equal(call.body.immediate,false);
+    }
+  }
+  assert.equal(calls.length,4);
 });

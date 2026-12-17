@@ -268,3 +268,17 @@ test('overview MRR is recurring only, matching the package breakdown', () => {
   const source = fs.readFileSync(path.join(root, 'lib/supabase/ownerQueries.ts'), 'utf8');
   assert.match(source, /active\.filter\(m => m\.plan_type !== 'otc'\)/);
 });
+
+test('overview and retention count distinct active athletes on one snapshot, even beyond a page',async()=>{
+  const memberships=Array.from({length:1002},(_,i)=>({id:String(i),tenant_id:'t1',kid_id:String(i%1001),status:'active',amount_cents:100}));
+  memberships.push({tenant_id:'t1',kid_id:'paused',status:'paused'},{tenant_id:'t2',kid_id:'elsewhere',status:'active'});
+  const db=fakeSupabase({memberships});
+  const [overview,ltv]=await Promise.all([q.getOwnerKPIs(db,'t1',true),q.getLTVData(db,'t1')]);
+  assert.equal(overview.activeMembers,1001);assert.equal(ltv.activeMemberCount,overview.activeMembers);
+});
+
+test('POS revenue uses linked order snapshots without a membership join',async()=>{
+  const db=fakeSupabase({payment_events:[{id:'tx',tenant_id:'t1',created_at:'2026-12-17T12:00:00Z',amount_cents:100,status:'paid',pos_order_id:'order',revenue_category:'misc',pos_orders:{tenant_id:'t1',customer_email:'demo@example.test',card_brand:'visa',card_last4:'4242',pos_order_items:[{category:'other'}]}}]});
+  const [tx]=await q.getRevenueTransactions(db,'t1','2026-12-17','2026-12-17');
+  assert.deepEqual([tx.parentEmail,tx.cardBrand,tx.cardLast4,tx.planType],['demo@example.test','visa','4242','OTHER']);
+});

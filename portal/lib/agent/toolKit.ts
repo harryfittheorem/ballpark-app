@@ -128,7 +128,7 @@ export interface WriteSpec {
   /** ... or an allow-listed server action (see actionBridge). Exactly one target is used. */
   action?: { name: string; input: (operationId: string) => unknown };
   /** Multi-step composition of allow-listed routes; must state its own replay safety. */
-  steps?: { replaySafe: boolean; routes: [WriteMethod, string][]; run: (operationId: string, call: (method: WriteMethod | 'GET', path: string, body: unknown) => Promise<DispatchResult>) => Promise<DispatchResult> };
+  steps?: { replaySafe: boolean; routes: [WriteMethod | 'GET', string][]; run: (operationId: string, call: (method: WriteMethod | 'GET', path: string, body: unknown) => Promise<DispatchResult>) => Promise<DispatchResult> };
   targetKey?: string | null;
   amountCents?: number | null;
   /** Shape the handler response for the agent (drop contact details). */

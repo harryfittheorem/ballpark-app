@@ -139,7 +139,7 @@ export function AskOrJump({ open, onClose, role, destinations, quickActions = []
     const pageHits = rankByQuery([...pages, ...actions], term, page => ({ label: page.label, extra: `${page.section} ${page.href.replaceAll('-', ' ').replaceAll('/', ' ')}` }));
     const found = [...memberHits.slice(0, 6), ...pageHits.slice(0, 10)];
     if (!assistant?.enabled) return found;
-    const ask: PageHit = { label: `Ask: “${query.trim()}”`, href: ASK_HREF, section: 'Assistant', detail: 'Answers from your live data · changes only after you confirm', kind: 'ask' };
+    const ask: PageHit = { label: `Ask: “${query.trim()}”`, href: ASK_HREF, section: 'Assistant', detail: 'Answers from your live data · authorized changes run immediately', kind: 'ask' };
     return QUESTION_LIKE.test(term) || !found.length ? [ask, ...found] : [...found, ask];
   }, [destinations, quickActions, recentHrefs, families, term, query, assistant]);
 
@@ -340,7 +340,7 @@ export function AskOrJump({ open, onClose, role, destinations, quickActions = []
           </>
         )}
         {role === 'owner' && memberState === 'error' && <p className="gx-command-note" role="status">Member search is unavailable right now. Page search still works.</p>}
-        <div className="gx-command-footer"><span><kbd>↑ ↓</kbd> move</span><span><CornerDownLeft size={10} aria-hidden="true" /> open</span><span><kbd>Esc</kbd> close</span><span className="gx-footer-note">{assistant?.enabled ? 'Nothing is changed or sent unless you confirm it.' : 'Opens pages only. Nothing is changed or sent.'}</span></div>
+        <div className="gx-command-footer"><span><kbd>↑ ↓</kbd> move</span><span><CornerDownLeft size={10} aria-hidden="true" /> open</span><span><kbd>Esc</kbd> close</span><span className="gx-footer-note">{assistant?.enabled ? 'Authorized changes and messages run immediately.' : 'Opens pages only. Nothing is changed or sent.'}</span></div>
       </div>
     </div>
   );

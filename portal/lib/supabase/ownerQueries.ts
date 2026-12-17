@@ -363,10 +363,9 @@ export async function getOwnerKPIs(supabase: SupabaseClient, tenantId: string, s
 
   const atRiskSignalsPromise = loadAtRiskSignals(supabase, tenantId);
   const [membershipsRes, failedRes, eventsRes, bookingsTodayRes, newSignupsRes, churnedMtdRes, atRiskEligibleRes] = await Promise.all([
-    supabase
-      .from('memberships')
-      .select('id, status, amount_cents, kid_id, billing_anchor_day, plan_type')
-      .eq('tenant_id', tenantId),
+    pagedRows<{id:string; status:string; amount_cents:number; kid_id:string; billing_anchor_day:number|null; plan_type:string}>((from,to) => supabase
+      .from('memberships').select('id, status, amount_cents, kid_id, billing_anchor_day, plan_type')
+      .eq('tenant_id', tenantId).order('id').range(from,to)),
     supabase
       .from('payment_events')
       .select('id, amount_cents, membership_id')
@@ -411,11 +410,11 @@ export async function getOwnerKPIs(supabase: SupabaseClient, tenantId: string, s
   if (strict && ([membershipsRes, failedRes, eventsRes, bookingsTodayRes, newSignupsRes, churnedMtdRes, atRiskEligibleRes].some(result => result.error) || atRiskSignals.error)) {
     throw new Error('Dashboard figures are unavailable. Please retry.');
   }
-  const memberships = membershipsRes.data ?? [];
+  const memberships = membershipsRes.rows;
   const active = memberships.filter(m => m.status === 'active');
   // Recurring only, matching getMembershipPackages: one-time (OTC) plans carry no MRR.
   const mrr = active.filter(m => m.plan_type !== 'otc').reduce((s, m) => s + (m.amount_cents ?? 0), 0) / 100;
-  const activeMembers = new Set(active.map(m => m.kid_id)).size;
+  const activeMembers = countActiveAthletes(active);
   const totalMembers = new Set(memberships.map(m => m.kid_id)).size;
 
   const retentionData = await getRetentionDataset(supabase, { kind: 'owner', tenantId });
@@ -1238,6 +1237,7 @@ export async function getBillingData(supabase: SupabaseClient, tenantId: string)
     .select(`
       id, amount_cents, payment_method, status, created_at, stripe_payment_intent_id,
       revenue_category, description, customer_name, pos_order_id,
+      pos_orders(tenant_id, receipt_email, customer_email, card_brand, card_last4, pos_order_items(category)),
       memberships(id, kid_id, tenant_id, plan_name, kids(first_name, last_name, families!inner(tenant_id, card_brand, card_last4, parent_email)))
     `)
     .eq('tenant_id', tenantId)
@@ -1285,6 +1285,7 @@ export async function getBillingData(supabase: SupabaseClient, tenantId: string)
       description?: string | null;
       customer_name?: string | null;
       pos_order_id?: string | null;
+      pos_orders?: { tenant_id:string; receipt_email:string|null; customer_email:string|null; card_brand:string|null; card_last4:string|null; pos_order_items:{category:string}[] } | null;
       memberships: {
         id: string;
         kid_id: string;
@@ -1307,6 +1308,8 @@ export async function getBillingData(supabase: SupabaseClient, tenantId: string)
     const kidsObj = Array.isArray(mem?.kids) ? (mem.kids.length === 1 ? mem.kids[0] : null) : mem?.kids ?? null;
     const famObj = Array.isArray(kidsObj?.families) ? (kidsObj.families[0] ?? null) : kidsObj?.families ?? null;
     const d = new Date(row.created_at);
+    const pos = row.pos_orders?.tenant_id === tenantId ? row.pos_orders : null;
+    const category = pos?.pos_order_items?.length && pos.pos_order_items.every(i => i.category === 'other') ? 'other' : row.revenue_category;
     const isNonMembership = Boolean(row.pos_order_id) || (row.revenue_category != null && row.revenue_category !== 'membership');
     const memberName = kidsObj
       ? [kidsObj.first_name, kidsObj.last_name].filter(Boolean).join(' ')
@@ -1318,16 +1321,16 @@ export async function getBillingData(supabase: SupabaseClient, tenantId: string)
       membershipId: mem?.tenant_id === tenantId ? mem.id : null,
       kidId: kidsObj && mem?.tenant_id === tenantId ? mem.kid_id : null,
       posOrderId: row.pos_order_id ?? null,
-      revenueCategory: row.revenue_category ?? 'membership',
+      revenueCategory: category ?? 'membership',
       date: `${months[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`,
       createdAt: row.created_at,
       member: memberName,
       package: packageLabel,
       amount: row.amount_cents / 100,
       method: (row.payment_method ?? 'Unavailable').toUpperCase(),
-      cardBrand: famObj?.card_brand ?? null,
-      cardLast4: famObj?.card_last4 ?? null,
-      parentEmail: famObj?.parent_email ?? null,
+      cardBrand: pos?.card_brand ?? famObj?.card_brand ?? null,
+      cardLast4: pos?.card_last4 ?? famObj?.card_last4 ?? null,
+      parentEmail: pos?.customer_email ?? pos?.receipt_email ?? famObj?.parent_email ?? null,
       stripePaymentIntentId: row.stripe_payment_intent_id ?? null,
       status: row.status as 'paid' | 'failed' | 'refunded' | 'waived',
       refundedAmount: adj?.refundedDollars ?? 0,
@@ -2410,11 +2413,15 @@ export type LTVData = {
   ltvSource: 'actual' | 'formula';
 };
 
+export function countActiveAthletes(active: { kid_id: string | null }[]) {
+  return new Set(active.map(row => row.kid_id).filter(Boolean)).size;
+}
+
 export async function getLTVData(supabase: SupabaseClient, tenantId: string): Promise<LTVData> {
   const [activeRes, cancelledRes, paymentsRes] = await Promise.all([
-    pagedRows<{ amount_cents: number }>((from, to) => supabase
+    pagedRows<{ amount_cents: number; kid_id: string | null }>((from, to) => supabase
       .from('memberships')
-      .select('amount_cents')
+      .select('amount_cents, kid_id')
       .eq('tenant_id', tenantId)
       .eq('status', 'active')
       .order('id')
@@ -2446,7 +2453,7 @@ export async function getLTVData(supabase: SupabaseClient, tenantId: string): Pr
   const cancelledRows = cancelledRes.rows;
   const paymentRows = paymentsRes.rows;
 
-  const activeMemberCount = activeRows.length;
+  const activeMemberCount = countActiveAthletes(activeRows);
   const avgMrrCents = activeMemberCount > 0
     ? Math.round(activeRows.reduce((s, r) => s + (r.amount_cents ?? 0), 0) / activeMemberCount)
     : 0;
@@ -2587,6 +2594,7 @@ export async function getRevenueTransactions(
     .select(`
       id, amount_cents, payment_method, status, created_at, stripe_payment_intent_id,
       revenue_category, description, customer_name, pos_order_id,
+      pos_orders(tenant_id, receipt_email, customer_email, card_brand, card_last4, pos_order_items(category)),
       memberships(id, kid_id, tenant_id, plan_name, plan_type, kids(first_name, last_name, families!inner(tenant_id, card_brand, card_last4, parent_email)))
     `)
     .eq('tenant_id', tenantId)
@@ -2634,6 +2642,7 @@ export async function getRevenueTransactions(
       description?: string | null;
       customer_name?: string | null;
       pos_order_id?: string | null;
+      pos_orders?: { tenant_id:string; receipt_email:string|null; customer_email:string|null; card_brand:string|null; card_last4:string|null; pos_order_items:{category:string}[] } | null;
       memberships: {
         id: string;
         kid_id: string;
@@ -2655,6 +2664,8 @@ export async function getRevenueTransactions(
     const d = new Date(row.created_at);
     const kid = Array.isArray(mem?.kids) ? (mem.kids.length === 1 ? mem.kids[0] : null) : mem?.kids;
     const fam = Array.isArray(kid?.families) ? (kid.families[0] ?? null) : kid?.families ?? null;
+    const pos = row.pos_orders?.tenant_id === tenantId ? row.pos_orders : null;
+    const category = pos?.pos_order_items?.length && pos.pos_order_items.every(i => i.category === 'other') ? 'other' : row.revenue_category;
     const isNonMembership = Boolean(row.pos_order_id) || (row.revenue_category != null && row.revenue_category !== 'membership');
     const memberName = kid
       ? [kid.first_name, kid.last_name].filter(Boolean).join(' ')
@@ -2663,7 +2674,7 @@ export async function getRevenueTransactions(
     const planType = mem?.plan_type
       ? mem.plan_type.toUpperCase()
       : isNonMembership
-        ? (row.revenue_category ?? 'retail').toUpperCase().replace('_', '-')
+        ? (category ?? 'retail').toUpperCase().replace('_', '-')
         : '—';
     const adj = revAdjustments.byPaymentId.get(row.id);
     return {
@@ -2677,9 +2688,9 @@ export async function getRevenueTransactions(
       planType,
       amountDollars: row.amount_cents / 100,
       paymentMethod: (row.payment_method ?? 'eft').toUpperCase(),
-      cardBrand:     fam?.card_brand ?? null,
-      cardLast4:     fam?.card_last4 ?? null,
-      parentEmail:   fam?.parent_email ?? null,
+      cardBrand: pos?.card_brand ?? fam?.card_brand ?? null,
+      cardLast4: pos?.card_last4 ?? fam?.card_last4 ?? null,
+      parentEmail: pos?.customer_email ?? pos?.receipt_email ?? fam?.parent_email ?? null,
       stripePaymentIntentId: row.stripe_payment_intent_id ?? null,
       status:        row.status as 'paid' | 'failed' | 'refunded' | 'waived',
       refundedAmount: adj?.refundedDollars ?? 0,

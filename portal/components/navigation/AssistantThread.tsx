@@ -21,6 +21,8 @@ export interface AskTurnState { question: string; status: 'loading' | 'done' | '
 
 /** Minimal, safe formatting: paragraphs, "- " bullets and **bold**. No HTML is injected. */
 function Formatted({ text }: { text: string }) {
+  text = text.replace(/```(?:json)?\s*[\[{][\s\S]*?```/gi, '').trim();
+  if (!text || /^[{[]\s*(?:["{\]]|$)/.test(text)) text = 'No plain-language answer was returned. Check the action status before retrying.';
   const inline = (line: string): ReactNode[] => line.split(/(\*\*[^*]+\*\*)/g).map((part, index) =>
     part.startsWith('**') && part.endsWith('**') ? <strong key={index}>{part.slice(2, -2)}</strong> : <Fragment key={index}>{part}</Fragment>);
   const blocks: ReactNode[] = [];
@@ -143,7 +145,7 @@ export function AssistantThread({ turns, onNavigate, onReply }: { turns: AskTurn
       {turns.map((turn, index) => (
         <article key={index} className="gx-answer gx-ai-turn">
           <p className="gx-ai-question">{turn.question}</p>
-          {turn.status === 'loading' && <p className="gx-ai-loading"><Spinner size={13} label="Thinking" /> Checking your data…</p>}
+          {turn.status === 'loading' && <p className="gx-ai-loading"><Spinner size={13} label="Thinking" /> Working on your request…</p>}
           {turn.status === 'error' && <p className="gx-ai-error" role="alert">{turn.error}</p>}
           {turn.result && <>
             <p className="gx-eyebrow"><Sparkles size={10} aria-hidden="true" /> {turn.result.needs?.length ? 'A few details needed' : turn.result.confident ? 'Answer' : 'Best answer — not fully sure'}</p>
