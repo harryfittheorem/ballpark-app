@@ -21,6 +21,9 @@ export const MEMBER_FAMILY_ID = 'c6e89b61-bab2-41f5-b208-2418f9c28044';
 /** Frisco Academy, from public.locations where name = 'Frisco Academy'. */
 export const FRISCO_LOCATION_ID = 'a1180001-0000-0000-0000-000000000002';
 export const MEMBER_MEMBERSHIP_ID = 'fb0e2998-14ef-4758-a0e5-0fe69779e58f';
+/** qa coach at Frisco Academy. Slot keys are `<this id>_<ISO start, no ms>`. */
+export const FRISCO_COACH_ID = '65b911c9-1e04-46f4-99bb-91ccfa722e2e';
+const FALLBACK_TENANT_ID = '00000000-0000-0000-0000-000000000001';
 
 export function regressionLocationId(env = process.env) {
   const configured = typeof env.REGRESSION_LOCATION_ID === 'string' ? env.REGRESSION_LOCATION_ID.trim() : '';
@@ -190,6 +193,8 @@ async function memberContext(client, purpose) {
     const need = purpose === 'waitlist' ? 'group' : 'private';
     return { blocked: `BLOCKED: no active ${need} session type is visible to the member.` };
   }
+  const family = await client.from('families').select('tenant_id').eq('id', MEMBER_FAMILY_ID).maybeSingle();
+  await throwOn(family.error, 'families');
   const coachLocs = await client.from('coach_locations').select('coach_id').eq('location_id', locationId);
   await throwOn(coachLocs.error, 'coach_locations');
   const coachIds = [...new Set((coachLocs.data ?? []).map((row) => row.coach_id))];
@@ -205,9 +210,10 @@ async function memberContext(client, purpose) {
   return {
     locationId,
     cageAllowed,
+    tenantId: family.data?.tenant_id ?? FALLBACK_TENANT_ID,
     timezone: location.data.timezone || 'America/Chicago',
     sessionType,
-    availability: availability.data ?? [],
+    availability: (availability.data ?? []).map((row) => ({ ...row, day_of_week: Number(row.day_of_week) })),
   };
 }
 
@@ -218,49 +224,107 @@ function assertBookingCancelled(bookingId, result) {
   if (body.ok !== true) throw new Error(`cancel_booking ${bookingId} did not cancel`);
 }
 
-async function openSlot(client, context) {
+function coachForLocation(context) {
+  const ids = new Set(context.availability.map((row) => row.coach_id));
+  if (ids.has(FRISCO_COACH_ID)) return FRISCO_COACH_ID;
+  return context.availability[0]?.coach_id ?? null;
+}
+
+async function openSlots(client, context) {
+  const coachId = coachForLocation(context);
+  if (!coachId) return [];
   const duration = context.sessionType.duration_minutes ?? 30;
   const now = new Date();
   const windowEnd = new Date(now.getTime() + 8 * 24 * 60 * 60 * 1000);
+  const reported = await client.rpc('get_day_slot_availability', {
+    p_tenant_id: context.tenantId,
+    p_session_type_id: context.sessionType.id,
+    p_start: now.toISOString(),
+    p_end: windowEnd.toISOString(),
+  });
+  await throwOn(reported.error, 'get_day_slot_availability');
+  const full = new Set();
+  const reportedOpen = [];
+  for (const row of reported.data ?? []) {
+    const key = String(row.session_slot_key ?? '');
+    if (!key.startsWith(`${coachId}_`)) continue;
+    if (Number(row.confirmed_count) >= Number(row.capacity)) full.add(key);
+    else reportedOpen.push(key);
+  }
   const existing = await client
     .from('bookings')
     .select('coach_id, scheduled_start, scheduled_end, status')
+    .eq('coach_id', coachId)
     .gte('scheduled_start', now.toISOString())
     .lt('scheduled_start', windowEnd.toISOString())
     .not('status', 'in', '("cancelled","no_show")');
   await throwOn(existing.error, 'bookings');
-  const [slot] = slotsFromAvailability({
-    availability: context.availability,
+  const generated = slotsFromAvailability({
+    availability: context.availability.filter((row) => row.coach_id === coachId),
     bookings: existing.data ?? [],
     durationMinutes: duration,
     timezone: context.timezone,
     now,
-  });
-  if (!slot) return null;
-  return { ...slot, sessionTypeId: context.sessionType.id };
+  }).filter((slot) => !full.has(slot.slotKey));
+  const preferred = reportedOpen
+    .map((key) => generated.find((slot) => slot.slotKey === key))
+    .filter(Boolean);
+  const rest = generated.filter((slot) => !preferred.includes(slot));
+  return [...preferred, ...rest].map((slot) => ({ ...slot, sessionTypeId: context.sessionType.id }));
+}
+
+async function cancelStaleKidBookings(client) {
+  const existing = await client
+    .from('bookings')
+    .select('id')
+    .eq('kid_id', MEMBER_KID_ID)
+    .not('status', 'in', '("cancelled","no_show")');
+  await throwOn(existing.error, 'bookings');
+  for (const row of existing.data ?? []) {
+    const cancelled = await client.rpc('cancel_booking', {
+      p_booking_id: row.id,
+      p_reason: 'e2e regression cleanup',
+      p_override: false,
+    });
+    if (cancelled.error) throw new Error(`cancel_booking ${row.id}: ${cancelled.error.message}`);
+  }
 }
 
 export async function bookOneSession(client) {
   const context = await memberContext(client, 'booking');
   if (context.blocked) return context;
-  const slot = await openSlot(client, context);
-  if (!slot) {
-    return { blocked: `BLOCKED BOOK-01: no open coach slot at ${context.locationId} in the next 7 days.` };
+  await cancelStaleKidBookings(client);
+  const slots = await openSlots(client, context);
+  if (slots.length === 0) {
+    return { blocked: `BLOCKED BOOK-01: get_day_slot_availability has no open slot for coach ${coachForLocation(context) ?? 'none'} at ${context.locationId}.` };
   }
   let bookingId = null;
+  let slotKeyUsed = null;
+  let lastError = null;
   try {
-    const created = await client.rpc('create_customer_booking', {
-      p_kid_id: MEMBER_KID_ID,
-      p_location_id: context.locationId,
-      p_session_type_id: slot.sessionTypeId,
-      p_scheduled_start: slot.start,
-      p_request_id: randomUUID(),
-      p_coach_id: slot.coachId,
-    });
-    if (created.error) throw new Error(`create_customer_booking: ${created.error.message}`);
-    bookingId = created.data?.booking?.id ?? null;
-    if (!bookingId) throw new Error('create_customer_booking did not return a booking id');
-    return { bookingId, slotKey: slot.slotKey };
+    for (const slot of slots.slice(0, 8)) {
+      const created = await client.rpc('create_customer_booking', {
+        p_kid_id: MEMBER_KID_ID,
+        p_location_id: context.locationId,
+        p_session_type_id: slot.sessionTypeId,
+        p_scheduled_start: slot.start,
+        p_request_id: randomUUID(),
+        p_coach_id: slot.coachId,
+      });
+      if (created.error?.message?.includes('slot_not_available')) {
+        lastError = created.error.message;
+        continue;
+      }
+      if (created.error) throw new Error(`create_customer_booking: ${created.error.message}`);
+      bookingId = created.data?.booking?.id ?? null;
+      slotKeyUsed = slot.slotKey;
+      if (!bookingId) throw new Error('create_customer_booking did not return a booking id');
+      break;
+    }
+    if (!bookingId) {
+      throw new Error(`create_customer_booking: ${lastError ?? 'slot_not_available'}`);
+    }
+    return { bookingId, slotKey: slotKeyUsed };
   } finally {
     if (bookingId) {
       assertBookingCancelled(bookingId, await client.rpc('cancel_booking', {
@@ -275,7 +339,7 @@ export async function bookOneSession(client) {
 export async function joinAndLeaveWaitlist(client) {
   const context = await memberContext(client, 'waitlist');
   if (context.blocked) return context;
-  const slot = await openSlot(client, context);
+  const [slot] = await openSlots(client, context);
   if (!slot) {
     return { blocked: `BLOCKED BOOK-02: no open coach slot at ${context.locationId} in the next 7 days.` };
   }
