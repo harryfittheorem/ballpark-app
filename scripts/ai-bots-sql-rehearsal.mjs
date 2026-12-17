@@ -1,0 +1,95 @@
+#!/usr/bin/env node
+// Rehearses the pending AI Bots schema against the shared Supabase project
+// WITHOUT committing anything.
+//
+// One SQL script is sent: BEGIN; the foundation file; its assertions; its
+// rollback file; a check that every crm_ai_* object is gone; then a DO block
+// that always raises AI_BOTS_REHEARSAL_OK. The raise aborts the transaction,
+// so all of it is rolled back whatever the API's transaction handling. The run
+// passes only when the error that comes back is that marker.
+//
+// Usage:
+//   node scripts/ai-bots-sql-rehearsal.mjs          # needs SUPABASE_ACCESS_TOKEN
+//                                                   # and SUPABASE_PROJECT_REF or
+//                                                   # NEXT_PUBLIC_SUPABASE_URL
+//   node scripts/ai-bots-sql-rehearsal.mjs --print  # print the script instead
+//                                                   # (e.g. for a staging SQL editor)
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const DIR = path.join(ROOT, 'supabase/pending/ai-bots');
+const BASE = '20261217000000_crm_ai_bots_foundation';
+const MARKER = 'AI_BOTS_REHEARSAL_OK';
+
+const read = (suffix) => fs.readFileSync(path.join(DIR, `${BASE}${suffix}`), 'utf8');
+
+export function rehearsalScript() {
+  for (const sql of [read('.sql'), read('.test.sql'), read('.rollback.sql')]) {
+    // A COMMIT would end the rehearsal transaction early; PL/pgSQL "END;" is fine.
+    if (/^\s*COMMIT\b/im.test(sql)) throw new Error('Pending AI Bots SQL must not contain COMMIT');
+  }
+  return [
+    'BEGIN;',
+    read('.sql'),
+    read('.test.sql'),
+    read('.rollback.sql'),
+    `DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'public' AND c.relname LIKE 'crm\\_ai\\_%'
+  ) OR EXISTS (
+    SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname = 'public' AND p.proname LIKE 'crm\\_ai\\_%'
+  ) THEN
+    RAISE EXCEPTION 'REHEARSAL_FAIL: rollback file left crm_ai_ objects behind';
+  END IF;
+  RAISE EXCEPTION '${MARKER}';
+END;
+$$;`,
+    'ROLLBACK;',
+  ].join('\n\n');
+}
+
+function projectRef() {
+  if (process.env.SUPABASE_PROJECT_REF) return process.env.SUPABASE_PROJECT_REF;
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.EXPO_PUBLIC_SUPABASE_URL || '';
+  const m = /^https:\/\/([a-z0-9]+)\.supabase\.co/.exec(url);
+  if (!m) throw new Error('Set SUPABASE_PROJECT_REF or NEXT_PUBLIC_SUPABASE_URL to choose the Supabase project.');
+  return m[1];
+}
+
+async function main() {
+  const script = rehearsalScript();
+  if (process.argv.includes('--print')) {
+    process.stdout.write(script + '\n');
+    return;
+  }
+  const token = process.env.SUPABASE_ACCESS_TOKEN;
+  if (!token) throw new Error('SUPABASE_ACCESS_TOKEN is not set; the rehearsal needs it to reach the Supabase Management API.');
+  const ref = projectRef();
+  console.log(`Rehearsing ${BASE} against project ${ref} (always rolled back)...`);
+  const res = await fetch(`https://api.supabase.com/v1/projects/${ref}/database/query`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ query: script }),
+  });
+  const text = await res.text();
+  if (text.includes(MARKER)) {
+    console.log('PASS: schema applied, every assertion held, rollback file removed everything, transaction rolled back.');
+    return;
+  }
+  const fail = /REHEARSAL_FAIL: [^"\\]*/.exec(text);
+  console.error(fail ? `FAIL: ${fail[0]}` : `FAIL (HTTP ${res.status}): ${text.slice(0, 800)}`);
+  console.error('Nothing was committed: the script never reaches a COMMIT.');
+  process.exitCode = 1;
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch((error) => {
+    console.error(error.message);
+    process.exitCode = 1;
+  });
+}

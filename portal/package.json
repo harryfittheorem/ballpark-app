@@ -15,9 +15,12 @@
     "test:theme": "node --test tests/theme-tokens.test.cjs",
     "test:agent": "node --test tests/agent-delegation.test.cjs tests/assistant-mcp-parity.test.cjs tests/membership-pause.test.cjs",
     "test:packs": "node --test tests/packs-assign.test.cjs",
-    "test:crm-plpgsql": "node --test tests/crm-plpgsql-check.test.cjs && node ../scripts/check-crm-plpgsql.mjs"
+    "ai-bots:smoke": "node scripts/ai-bots-smoke.cjs",
+    "test:ai-bots":"node --test tests/crm-ai-catalog.test.cjs tests/crm-ai-cost.test.cjs tests/crm-ai-client.test.cjs",
+    "test:crm-plpgsql":"node --test tests/crm-plpgsql-check.test.cjs && node ../scripts/check-crm-plpgsql.mjs"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.22.0",
     "@mux/mux-player-react": "^3.13.0",
     "@stripe/react-stripe-js": "^6.6.0",
     "@stripe/stripe-js": "^9.8.0",
@@ -31,7 +34,8 @@
     "pdf-lib": "^1.17.1",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "react-signature-canvas": "^1.1.0-alpha.2"
+    "react-signature-canvas": "^1.1.0-alpha.2",
+    "zod": "^3.25.76"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.0.0",
