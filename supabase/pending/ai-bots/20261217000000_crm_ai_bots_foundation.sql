@@ -337,9 +337,12 @@ CREATE TRIGGER crm_ai_spend_reservations_updated_at BEFORE UPDATE ON public.crm_
 -- Spend reservation functions
 -- ---------------------------------------------------------------------------
 -- Reserve a call's worst-case cost against every active cap that applies
--- (tenant, the bot, the eval run). All counters are locked in cap-id order, so
--- concurrent calls serialise and can never overshoot a 'pause_handoff' cap.
--- Idempotent on p_reservation.
+-- (tenant, the bot, the eval run). A check (eval) run counts toward its own
+-- cap and the tenant's, never the bot's, so a check cannot stop replies to
+-- parents. All counters are locked in cap-id order, so concurrent calls
+-- serialise and can never overshoot a 'pause_handoff' cap.
+-- When blocked, resume_at is when every blocking cap's period has ended
+-- (NULL if one of them is a 'total' cap). Idempotent on p_reservation.
 CREATE FUNCTION public.crm_ai_reserve_spend(
   p_reservation uuid,
   p_tenant uuid,
@@ -361,6 +364,10 @@ DECLARE
   v_keys jsonb := '[]'::jsonb;
   v_warnings jsonb := '[]'::jsonb;
   v_total numeric;
+  v_block jsonb;
+  v_next timestamptz;
+  v_resume timestamptz;
+  v_never boolean := false;
 BEGIN
   IF p_reservation IS NULL OR p_tenant IS NULL THEN
     RAISE EXCEPTION 'Reservation id and tenant are required';
@@ -386,7 +393,7 @@ BEGIN
     SELECT * FROM crm_ai_spend_caps c
     WHERE c.tenant_id = p_tenant AND c.active
       AND (c.scope = 'tenant'
-        OR (c.scope = 'bot' AND p_bot IS NOT NULL AND c.bot_id = p_bot)
+        OR (c.scope = 'bot' AND p_bot IS NOT NULL AND c.bot_id = p_bot AND p_eval_run IS NULL)
         OR (c.scope = 'eval_run' AND p_eval_run IS NOT NULL AND c.eval_run_id = p_eval_run))
     ORDER BY c.id
   LOOP
@@ -401,9 +408,23 @@ BEGIN
       WHERE cap_id = cap.id AND period_start = v_start FOR UPDATE;
     v_total := counter.spent_usd + counter.reserved_usd + p_amount;
     IF cap.on_cap = 'pause_handoff' AND v_total > cap.limit_usd THEN
-      RETURN jsonb_build_object('ok', false, 'reason', 'spend_cap', 'cap_id', cap.id, 'scope', cap.scope,
-        'period', cap.period, 'limit_usd', cap.limit_usd);
+      -- Keep looking: the call may resume only when every blocking cap has reset.
+      IF v_block IS NULL THEN
+        v_block := jsonb_build_object('ok', false, 'reason', 'spend_cap', 'cap_id', cap.id, 'scope', cap.scope,
+          'period', cap.period, 'limit_usd', cap.limit_usd);
+      END IF;
+      v_next := CASE cap.period
+        WHEN 'day' THEN (v_start + 1)::timestamp AT TIME ZONE cap.timezone
+        WHEN 'month' THEN (v_start + interval '1 month')::timestamp AT TIME ZONE cap.timezone
+      END;
+      IF v_next IS NULL THEN
+        v_never := true;
+      ELSIF v_resume IS NULL OR v_next > v_resume THEN
+        v_resume := v_next;
+      END IF;
+      CONTINUE;
     END IF;
+    CONTINUE WHEN v_block IS NOT NULL;
     IF v_total > cap.limit_usd THEN
       v_warnings := v_warnings || jsonb_build_object('cap_id', cap.id, 'scope', cap.scope, 'kind', 'over_cap', 'limit_usd', cap.limit_usd);
     ELSIF v_total >= cap.limit_usd * cap.warn_ratio AND counter.warned_at IS NULL THEN
@@ -411,6 +432,10 @@ BEGIN
     END IF;
     v_keys := v_keys || jsonb_build_object('cap_id', cap.id, 'period_start', v_start);
   END LOOP;
+
+  IF v_block IS NOT NULL THEN
+    RETURN v_block || jsonb_build_object('resume_at', CASE WHEN v_never THEN NULL ELSE v_resume END);
+  END IF;
 
   -- Pass 2: hold the amount on every counter (rows are already locked).
   UPDATE crm_ai_spend_counters c

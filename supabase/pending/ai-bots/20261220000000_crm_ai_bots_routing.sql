@@ -7,8 +7,8 @@
 -- manager files. Rehearse with scripts/ai-bots-sql-rehearsal.mjs (always rolls
 -- back) against a staging project only.
 --
--- Additive only: two new tables, new functions, new columns with defaults and
--- one new constraint on crm_ai_conversations. Reverse with
+-- Additive only: two new tables, new functions, new columns (with defaults or
+-- nullable), one new constraint on crm_ai_conversations and a column comment. Reverse with
 -- 20261220000000_crm_ai_bots_routing.rollback.sql.
 
 -- ---------------------------------------------------------------------------
@@ -18,7 +18,15 @@
 ALTER TABLE public.crm_ai_conversations
   ADD COLUMN sticky_calm_turns integer NOT NULL DEFAULT 0 CHECK (sticky_calm_turns >= 0),
   ADD COLUMN turns_since_progress integer NOT NULL DEFAULT 0 CHECK (turns_since_progress >= 0),
-  ADD COLUMN test_overrides jsonb;
+  ADD COLUMN test_overrides jsonb,
+  -- When the chat was last handed to a person: a staff reply after this keeps
+  -- it with staff even when handoff_until has passed.
+  ADD COLUMN handoff_at timestamptz;
+
+-- Routing settings live in each bot version (settings.routing); this Phase 1
+-- column is not read by anything.
+COMMENT ON COLUMN public.crm_ai_bots.router_mode IS
+  'Unused. Routing is set per bot version in settings.routing (Phase 4).';
 
 -- Comparison settings are for the private test chat only, never a real channel.
 ALTER TABLE public.crm_ai_conversations
@@ -42,7 +50,8 @@ CREATE TABLE public.crm_ai_route_decisions (
     signals <@ ARRAY['upset', 'sensitive', 'multi_step', 'keyword', 'no_progress', 'tool_failure', 'output_check']::text[]
   ),
   sticky boolean NOT NULL DEFAULT false,
-  outcome text CHECK (outcome IS NULL OR outcome IN ('tool_failure', 'output_check', 'progress', 'no_progress')),
+  -- answered / no_actions: the turn does not count toward "no progress".
+  outcome text CHECK (outcome IS NULL OR outcome IN ('tool_failure', 'output_check', 'progress', 'answered', 'no_actions', 'no_progress')),
   outcome_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
@@ -137,7 +146,8 @@ $$;
 
 -- ---------------------------------------------------------------------------
 -- Spend alerts: warning (80% by default), over the limit (alert-only limits)
--- and blocked (limits that pause and hand over). One per limit, period, kind.
+-- and blocked (limits that pause and hand over). One per limit, period, kind
+-- and limit amount: after a limit is changed mid-period it can alert again.
 -- ---------------------------------------------------------------------------
 CREATE TABLE public.crm_ai_spend_alerts (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -152,7 +162,7 @@ CREATE TABLE public.crm_ai_spend_alerts (
   spent_usd numeric(14, 8) NOT NULL DEFAULT 0 CHECK (spent_usd >= 0),
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
-  UNIQUE (cap_id, period_start, kind)
+  UNIQUE (cap_id, period_start, kind, limit_usd)
 );
 CREATE INDEX crm_ai_spend_alerts_tenant_time ON public.crm_ai_spend_alerts (tenant_id, created_at DESC);
 CREATE INDEX crm_ai_spend_alerts_bot_time ON public.crm_ai_spend_alerts (bot_id, created_at DESC) WHERE bot_id IS NOT NULL;
@@ -196,7 +206,7 @@ BEGIN
     FROM crm_ai_spend_counters c WHERE c.cap_id = cap.id AND c.period_start = v_start;
   INSERT INTO crm_ai_spend_alerts (tenant_id, cap_id, bot_id, scope, period, period_start, kind, limit_usd, spent_usd)
   VALUES (cap.tenant_id, cap.id, cap.bot_id, cap.scope, cap.period, v_start, p_kind, cap.limit_usd, coalesce(v_spent, 0))
-  ON CONFLICT (cap_id, period_start, kind) DO NOTHING;
+  ON CONFLICT (cap_id, period_start, kind, limit_usd) DO NOTHING;
   GET DIAGNOSTICS v_rows = ROW_COUNT;
   RETURN v_rows > 0;
 END;
@@ -229,7 +239,8 @@ $$;
 
 -- Set, change or remove (p_limit NULL) a daily or monthly limit for a bot or
 -- the whole account. Audited. A limit's time zone is fixed when created, so
--- changing it never moves an open period.
+-- changing it never moves an open period. A new amount (or a re-enabled
+-- limit) may warn again in the current period.
 CREATE FUNCTION public.crm_ai_set_spend_cap(
   p_tenant uuid,
   p_scope text,
@@ -297,6 +308,9 @@ BEGIN
     UPDATE crm_ai_spend_caps
        SET limit_usd = p_limit, on_cap = p_on_cap, warn_ratio = p_warn_ratio, active = true
      WHERE id = existing.id;
+    IF NOT existing.active OR existing.limit_usd <> p_limit THEN
+      UPDATE crm_ai_spend_counters SET warned_at = NULL WHERE cap_id = existing.id AND warned_at IS NOT NULL;
+    END IF;
     v_id := existing.id;
   ELSE
     IF p_timezone IS NULL OR NOT EXISTS (SELECT 1 FROM pg_timezone_names WHERE name = p_timezone) THEN

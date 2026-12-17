@@ -89,7 +89,7 @@ const SWITCH_SIGNALS: { key: keyof RoutingSettings["signals"]; label: string; he
   { key: "multi_step", label: "Requests with several parts", helper: "Several days, times or children in one message. Length alone never counts." },
   { key: "tool_failure", label: "An action failed", helper: "Checking times or booking did not work, so the next replies use the stronger model." },
   { key: "output_check", label: "A reply was stopped by a check", helper: "A reply broke a rule and was held back, so the next replies use the stronger model." },
-  { key: "no_progress", label: "Going round in circles", helper: "Many messages without anything getting done." },
+  { key: "no_progress", label: "Going round in circles", helper: "Many messages without anything getting done. Questions the bot answers normally don't count, and it never applies to a bot with no actions." },
 ];
 
 function RoutingSection({ settings, update, readOnly }: PanelProps) {
@@ -119,7 +119,7 @@ function RoutingSection({ settings, update, readOnly }: PanelProps) {
             onChange={(keywords) => setRouting((r) => ({ ...r, keywords }))} />
           <SelectField label="After switching" value={routing.sticky_reset_turns === null ? "stay" : "reset"} disabled={readOnly}
             helper="Staying on is safer for upset parents. Going back saves money on long chats."
-            onChange={(choice) => setRouting((r) => ({ ...r, sticky_reset_turns: choice === "stay" ? null : r.sticky_reset_turns ?? 3 }))}>
+            onChange={(choice) => setRouting((r) => ({ ...r, sticky_reset_turns: choice === "stay" ? null : r.sticky_reset_turns ?? 5 }))}>
             <option value="stay">Stay on the stronger model for the rest of the chat</option>
             <option value="reset">Go back to the main model after some calm messages</option>
           </SelectField>
@@ -228,7 +228,9 @@ export function GuardrailsPanel({ settings, update, readOnly, locationTimezone }
         <LinesField label="Words that hand off to a person" max={50} value={settings.handoff.keywords} disabled={readOnly}
           onChange={(keywords) => update((s) => ({ ...s, handoff: { ...s.handoff, keywords } }))} />
         <ToggleField label="Bot comes back on its own" checked={resume !== null} disabled={readOnly}
-          helper={resume === null ? "Off: the bot stays quiet until someone on your team turns it back on for that chat." : "After this many minutes without a staff reply, the bot answers again."}
+          helper={resume === null
+            ? "Off: the bot stays quiet until someone on your team turns it back on for that chat. Chats stopped by a spending limit still come back when the limit resets, unless your team has replied."
+            : "After this many minutes the bot answers again, unless someone on your team has replied in the chat."}
           onChange={(on) => update((s) => ({ ...s, handoff: { ...s.handoff, auto_resume_minutes: on ? 240 : null } }))} />
         {resume !== null ? <NumberField label="Comes back after" suffix="minutes" min={5} max={10080} value={resume} disabled={readOnly}
           onChange={(n) => update((s) => ({ ...s, handoff: { ...s.handoff, auto_resume_minutes: n } }))} /> : null}

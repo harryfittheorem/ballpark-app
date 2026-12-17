@@ -128,9 +128,24 @@ export interface TurnOutcome {
   outputRejected: boolean;
   /** A tool call (other than handing over) succeeded. */
   progress: boolean;
+  /** The parent asked a question and the bot replied normally. */
+  answered?: boolean;
+  /** The bot has at least one action besides handing over. */
+  actionsEnabled?: boolean;
 }
 
-export type OutcomeLabel = 'tool_failure' | 'output_check' | 'progress' | 'no_progress';
+/**
+ * answered / no_actions: the turn does not count toward "no progress" (the
+ * counter is left as it was).
+ */
+export type OutcomeLabel = 'tool_failure' | 'output_check' | 'progress' | 'answered' | 'no_actions' | 'no_progress';
+
+const QUESTION_START = /^\s*(who|what|when|where|why|how|which|whose|do|does|did|can|could|is|are|was|were|will|would|should|may|might|have|has)\b/i;
+
+/** A question: it has a question mark or starts with a question word. */
+export function isQuestion(text: string): boolean {
+  return text.includes('?') || QUESTION_START.test(text);
+}
 
 /**
  * State after a turn. A failed action or a rejected reply switches the NEXT
@@ -138,7 +153,9 @@ export type OutcomeLabel = 'tool_failure' | 'output_check' | 'progress' | 'no_pr
  * can be repeated.
  */
 export function afterTurn(settings: BotSettings, state: RouteState, outcome: TurnOutcome): { label: OutcomeLabel; next: RouteState } {
-  const turnsSinceProgress = outcome.progress ? 0 : state.turnsSinceProgress + 1;
+  const failed = outcome.toolFailed || outcome.outputRejected;
+  const notCounted = !failed && !outcome.progress && (outcome.answered === true || outcome.actionsEnabled === false);
+  const turnsSinceProgress = outcome.progress ? 0 : notCounted ? state.turnsSinceProgress : state.turnsSinceProgress + 1;
   const routing = settings.routing;
   const failure: RouteSignal | null = outcome.toolFailed && routing.signals.tool_failure ? 'tool_failure'
     : outcome.outputRejected && routing.signals.output_check ? 'output_check' : null;
@@ -146,7 +163,8 @@ export function afterTurn(settings: BotSettings, state: RouteState, outcome: Tur
     const reason = signalReason([failure]);
     return { label: failure, next: { stickyModel: settings.escalation_model, stickyReason: reason, calmTurns: 0, turnsSinceProgress } };
   }
-  const label: OutcomeLabel = outcome.toolFailed ? 'tool_failure' : outcome.outputRejected ? 'output_check' : outcome.progress ? 'progress' : 'no_progress';
+  const label: OutcomeLabel = outcome.toolFailed ? 'tool_failure' : outcome.outputRejected ? 'output_check' : outcome.progress ? 'progress'
+    : outcome.answered ? 'answered' : outcome.actionsEnabled === false ? 'no_actions' : 'no_progress';
   return { label, next: { ...state, turnsSinceProgress } };
 }
 

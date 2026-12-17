@@ -94,7 +94,11 @@ export type ClaudeResult =
     })
   | (Outcome & { kind: 'refusal'; category: string | null })
   | (Outcome & { kind: 'truncated' })
-  | (Outcome & { kind: 'error'; code: ClaudeErrorCode; status: number | null; message: string; retryable: boolean; billingUnconfirmed: boolean });
+  | (Outcome & {
+    kind: 'error'; code: ClaudeErrorCode; status: number | null; message: string; retryable: boolean; billingUnconfirmed: boolean;
+    /** spend_cap only: when the blocking limits reset (null: not on its own). */
+    resumeAt?: Date | null;
+  });
 
 export const DEFAULT_TIMEOUT_MS = 60_000;
 /** Longest Retry-After the wrapper waits for before giving up on a 429/529. */
@@ -187,7 +191,7 @@ export function createClaudeCaller(deps: ClaudeCallerDeps) {
       const decision = await deps.spend.reserve(context, estimate.costUsd);
       if (!decision.ok) {
         log({ event: 'spend_blocked', model: model.model_id, purpose, attempt, detail: decision.reason, conversationId: context.conversationId ?? null });
-        return { kind: 'blocked' as const, reason: decision.reason };
+        return { kind: 'blocked' as const, reason: decision.reason, resumeAt: decision.resumeAt ?? null };
       }
       for (const warning of decision.warnings) log({ event: 'spend_warning', model: model.model_id, purpose, detail: warning });
 
@@ -273,7 +277,10 @@ export function createClaudeCaller(deps: ClaudeCallerDeps) {
       let sent;
       try { sent = await send(model, call, maxTokens, attempt, purpose, entries, state); }
       catch (error) { return fail(classifyError(error)); }
-      if (sent.kind === 'blocked') return { ...fail({ code: 'spend_cap', status: null, retryable: false, billingUnconfirmed: false, waitMs: null }) };
+      if (sent.kind === 'blocked') {
+        const blocked = fail({ code: 'spend_cap', status: null, retryable: false, billingUnconfirmed: false, waitMs: null });
+        return blocked.kind === 'error' ? { ...blocked, resumeAt: sent.resumeAt } : blocked;
+      }
       if (sent.kind === 'failed') return fail(sent.classified);
 
       const response = sent.response;

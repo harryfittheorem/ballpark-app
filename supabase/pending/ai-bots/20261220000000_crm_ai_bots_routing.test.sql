@@ -59,6 +59,21 @@ BEGIN
   PERFORM pg_temp.ai_assert(crm_ai_record_turn_outcome(v_event2, 'no_progress', '{"sticky_model":"","sticky_reason":"","calm_turns":0,"turns_since_progress":1}'), 'second event outcome recorded');
   PERFORM pg_temp.ai_assert((SELECT sticky_model IS NULL AND sticky_reason IS NULL FROM crm_ai_conversations WHERE id = v_conv), 'empty sticky model clears it');
 
+  -- Turns that do not count toward "no progress".
+  v_event2 := (crm_ai_accept_inbound(v_conv, 'test:routing-3', 'what time do you open?', now())->'event'->>'id')::uuid;
+  PERFORM crm_ai_record_route(v_event2, 'claude-haiku-5-5', 'default_model', NULL, false, '{"turns_since_progress":1}');
+  PERFORM pg_temp.ai_assert(crm_ai_record_turn_outcome(v_event2, 'answered', '{"turns_since_progress":1}'), 'answered outcome accepted');
+  v_event2 := (crm_ai_accept_inbound(v_conv, 'test:routing-4', 'ok thanks', now())->'event'->>'id')::uuid;
+  PERFORM crm_ai_record_route(v_event2, 'claude-haiku-5-5', 'default_model', NULL, false, '{"turns_since_progress":1}');
+  PERFORM pg_temp.ai_assert(crm_ai_record_turn_outcome(v_event2, 'no_actions', '{"turns_since_progress":1}'), 'no_actions outcome accepted');
+  PERFORM pg_temp.ai_assert((SELECT turns_since_progress FROM crm_ai_conversations WHERE id = v_conv) = 1, 'neutral turns leave the counter alone');
+
+  -- Handoff time (for the staff-reply rule) and the unused router_mode note.
+  UPDATE crm_ai_conversations SET handoff_at = now() WHERE id = v_conv;
+  PERFORM pg_temp.ai_assert((SELECT handoff_at IS NOT NULL FROM crm_ai_conversations WHERE id = v_conv), 'handoff time stored');
+  PERFORM pg_temp.ai_assert(col_description('public.crm_ai_bots'::regclass,
+    (SELECT attnum FROM pg_attribute WHERE attrelid = 'public.crm_ai_bots'::regclass AND attname = 'router_mode')) LIKE 'Unused.%', 'router_mode marked unused');
+
   INSERT INTO ai_fx VALUES ('route_bot', v_bot) ON CONFLICT (k) DO UPDATE SET v = EXCLUDED.v;
 END;
 $$;
@@ -119,6 +134,19 @@ BEGIN
     AND (c->>'reserved_usd')::numeric = 0.85 AND (c->>'limit_usd')::numeric = 1), 'overview shows the bot limit and reserved spend');
   PERFORM pg_temp.ai_assert(NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r) c WHERE c->>'scope' = 'eval_run'), 'overview leaves out check limits');
   PERFORM crm_ai_settle_spend(res1, 0.05);
+
+  -- Changing the limit mid-period: the new limit warns and blocks (and alerts) again.
+  PERFORM crm_ai_set_spend_cap(f.tenant, 'bot', f.bot, 'day', 0.06, 'pause_handoff', 0.8, 'America/Chicago', f.actor);
+  PERFORM pg_temp.ai_assert(NOT EXISTS (SELECT 1 FROM crm_ai_spend_counters WHERE cap_id = v_cap AND warned_at IS NOT NULL), 'new limit clears the warning flag');
+  r := crm_ai_reserve_spend(gen_random_uuid(), f.tenant, f.bot, NULL, 0.005);
+  PERFORM pg_temp.ai_assert(EXISTS (SELECT 1 FROM jsonb_array_elements(r->'warnings') w WHERE (w->>'cap_id')::uuid = v_cap AND w->>'kind' = 'warning'), 'warning again under the new limit');
+  PERFORM pg_temp.ai_assert(crm_ai_note_spend_alert(v_cap, 'warning'), 'warning alert for the new limit recorded');
+  r := crm_ai_reserve_spend(gen_random_uuid(), f.tenant, f.bot, NULL, 0.01);
+  PERFORM pg_temp.ai_assert(NOT (r->>'ok')::boolean AND (r->>'resume_at') IS NOT NULL, 'blocked under the new limit, with a resume time');
+  PERFORM pg_temp.ai_assert(crm_ai_note_spend_alert(v_cap, 'blocked'), 'blocked alert for the new limit recorded');
+  PERFORM pg_temp.ai_assert(NOT crm_ai_note_spend_alert(v_cap, 'blocked'), 'still once per limit and period');
+  PERFORM pg_temp.ai_assert((SELECT count(*) FROM crm_ai_spend_alerts WHERE cap_id = v_cap AND kind = 'blocked') = 2, 'one blocked alert per limit amount');
+  PERFORM crm_ai_set_spend_cap(f.tenant, 'bot', f.bot, 'day', 1.00, 'pause_handoff', 0.8, 'America/Chicago', f.actor);
 
   -- Account limit: upsert (the foundation test made a monthly one), then remove.
   r := crm_ai_set_spend_cap(f.tenant, 'tenant', NULL, 'month', 500, 'pause_handoff', 0.8, 'America/Chicago', f.actor);

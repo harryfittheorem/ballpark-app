@@ -36,7 +36,8 @@ const SLOTS: { scope: Scope; period: Period; label: string }[] = [
   { scope: "account", period: "month", label: "Whole account, per month" },
 ];
 
-const SUGGESTED: { period: Period; limit: number }[] = [{ period: "day", limit: 5 }, { period: "month", limit: 50 }];
+/** Suggestions only: they fill in the form and are never saved without a click on Save. */
+const SUGGESTED: Record<Period, number> = { day: 5, month: 50 };
 
 const ON_LIMIT_LABEL: Record<OnLimit, string> = {
   pause_handoff: "Stop AI replies and hand chats to a person",
@@ -106,26 +107,32 @@ export function AiBotSpendLimits({ botId }: { botId: string }) {
   }
 
   const noLimit = data.limits.length === 0;
-  const startEdit = (scope: Scope, period: Period) => {
+  const startEdit = (scope: Scope, period: Period, suggested?: number) => {
     const current = find(scope, period);
     setSaveError("");
-    setDraft({ scope, period, text: current ? String(current.limit_usd) : "", on_limit: current?.on_limit ?? "pause_handoff", warn_percent: current?.warn_percent ?? 80 });
+    const amount = suggested ?? current?.limit_usd;
+    setDraft({ scope, period, text: amount !== undefined ? String(amount) : "", on_limit: current?.on_limit ?? "pause_handoff", warn_percent: current?.warn_percent ?? 80 });
   };
 
   return (
     <section className="aib-section" aria-label="Spending limits">
       <header>
         <h3>Spending limits</h3>
-        <p>Checked before every AI call, including test chats and checks. A warning is recorded at the percentage you choose. Days and months follow the time zone shown.</p>
+        <p>Checked before every AI call. Bot limits count replies and test chats but not checks, so a check can never stop replies to parents; account limits count everything. A warning is recorded at the percentage you choose. Days and months follow the time zone shown.</p>
       </header>
       {noLimit ? (
         <div className="aib-warning" role="status">
           No spending limit applies to this bot, so its AI costs are not capped.
           {data.can_edit_bot ? (
-            <> <Button size="sm" variant="secondary" type="button" disabled={saving}
-              onClick={() => void save(SUGGESTED.map((s) => ({ scope: "bot", period: s.period, limit_usd: s.limit, on_limit: "pause_handoff", warn_percent: 80 })))}>
-              Set $5 a day and $50 a month for this bot
-            </Button></>
+            <span className="aib-inline">
+              <span>Suggested:</span>
+              {(["day", "month"] as const).map((period) => (
+                <Button key={period} size="sm" variant="secondary" type="button" disabled={saving}
+                  onClick={() => startEdit("bot", period, SUGGESTED[period])}>
+                  Fill in ${SUGGESTED[period]} a {period}
+                </Button>
+              ))}
+            </span>
           ) : null}
         </div>
       ) : null}
@@ -176,7 +183,7 @@ export function AiBotSpendLimits({ botId }: { botId: string }) {
                 onChange={(event) => setDraft({ ...draft, text: event.target.value })} />
             </FieldWrapper>
             <SelectField label="When the limit is reached" value={draft.on_limit}
-              helper={draft.on_limit === "pause_handoff" ? "The bot stops calling the AI and each new message goes to your team. It starts again when the next day or month begins." : "Calls carry on past the limit. Use this only if someone watches the alerts."}
+              helper={draft.on_limit === "pause_handoff" ? "The bot stops calling the AI and each new message goes to your team. Those chats go back to the bot when the next day or month begins, unless someone on your team has replied." : "Calls carry on past the limit. Use this only if someone watches the alerts."}
               onChange={(value) => setDraft({ ...draft, on_limit: value as OnLimit })}>
               <option value="pause_handoff">{ON_LIMIT_LABEL.pause_handoff}</option>
               <option value="alert_only">{ON_LIMIT_LABEL.alert_only}</option>

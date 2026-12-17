@@ -77,7 +77,11 @@ export class SupabaseSpendGuard implements SpendGuard {
     if (error || !data) return { ok: false, reason: 'Spend check unavailable' };
     if (!data.ok) {
       if (data.cap_id) await this.noteAlert(String(data.cap_id), 'blocked');
-      return { ok: false, reason: `Spend cap reached (${data.scope ?? 'cap'}, ${data.period ?? 'period'})`, capId: data.cap_id ?? undefined, scope: data.scope ?? undefined };
+      const resumeAt = data.resume_at ? new Date(String(data.resume_at)) : null;
+      return {
+        ok: false, reason: `Spend cap reached (${data.scope ?? 'cap'}, ${data.period ?? 'period'})`, capId: data.cap_id ?? undefined, scope: data.scope ?? undefined,
+        resumeAt: resumeAt && !Number.isNaN(resumeAt.getTime()) ? resumeAt : null,
+      };
     }
     const raw = (data.warnings ?? []) as { cap_id?: string; scope?: string; kind?: string; limit_usd?: number }[];
     await Promise.all(raw.filter((w) => w.cap_id).map((w) => this.noteAlert(String(w.cap_id), w.kind === 'over_cap' ? 'over_cap' : 'warning')));

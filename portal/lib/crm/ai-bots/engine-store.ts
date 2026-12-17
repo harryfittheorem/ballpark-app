@@ -75,6 +75,8 @@ export interface ConversationRow {
   state: ConversationState;
   handoffReason: string | null;
   handoffUntil: Date | null;
+  /** When the chat was last handed to a person (absent on older rows). */
+  handoffAt?: Date | null;
 }
 
 export interface Runtime {
@@ -138,7 +140,9 @@ export interface EngineStore {
   history(conversationId: string, uptoSeq: number, limit: number): Promise<MessageRecord[]>;
   isSuppressed(key: string): Promise<boolean>;
   suppress(entry: { key: string; tenantId: string; locationId: string; conversationId: string; source: 'keyword' | 'staff' }): Promise<void>;
-  setConversationState(conversationId: string, patch: { state: ConversationState; handoffReason?: string | null; handoffUntil?: Date | null }): Promise<void>;
+  setConversationState(conversationId: string, patch: { state: ConversationState; handoffReason?: string | null; handoffUntil?: Date | null; handoffAt?: Date | null }): Promise<void>;
+  /** A team member has written in the chat at or after `since` (any time, when since is null). */
+  staffRepliedSince(conversationId: string, since: Date | null): Promise<boolean>;
   getDelivery(idempotencyKey: string): Promise<Delivery | null>;
   /** Insert, or return the existing delivery with the same key unchanged. */
   createDelivery(input: Pick<Delivery, 'conversationId' | 'eventId' | 'answersSeq' | 'idempotencyKey' | 'kind' | 'text' | 'model'>): Promise<Delivery>;
@@ -266,12 +270,22 @@ export class MemoryEngineStore implements EngineStore {
     this.suppressions.add(entry.key);
   }
 
-  async setConversationState(conversationId: string, patch: { state: ConversationState; handoffReason?: string | null; handoffUntil?: Date | null }) {
+  async setConversationState(conversationId: string, patch: { state: ConversationState; handoffReason?: string | null; handoffUntil?: Date | null; handoffAt?: Date | null }) {
     const runtime = this.runtimes.get(conversationId);
     if (!runtime) return;
     runtime.conversation.state = patch.state;
     if (patch.handoffReason !== undefined) runtime.conversation.handoffReason = patch.handoffReason;
     if (patch.handoffUntil !== undefined) runtime.conversation.handoffUntil = patch.handoffUntil;
+    if (patch.handoffAt !== undefined) runtime.conversation.handoffAt = patch.handoffAt;
+  }
+
+  async staffRepliedSince(conversationId: string, since: Date | null) {
+    return this.messages.some((m) => m.conversationId === conversationId && m.author === 'staff' && (!since || m.createdAt >= since));
+  }
+
+  /** Tests: a team member writes in the chat. */
+  addStaffMessage(conversationId: string, text: string, at: Date = this.clock()) {
+    this.messages.push({ id: randomUUID(), conversationId, seq: ++this.seq, author: 'staff', text, createdAt: at, deliveryId: null });
   }
 
   async getDelivery(idempotencyKey: string) {

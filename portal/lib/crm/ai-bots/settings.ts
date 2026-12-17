@@ -18,7 +18,7 @@ export const DEFAULT_ROUTING = Object.freeze({
   signals: Object.freeze({ upset: true, sensitive: true, multi_step: true, tool_failure: true, output_check: true, no_progress: true }),
   keywords: Object.freeze([] as string[]),
   no_progress_turns: 6,
-  sticky_reset_turns: null as number | null,
+  sticky_reset_turns: 5 as number | null,
 });
 
 export const routingSchema = z.object({

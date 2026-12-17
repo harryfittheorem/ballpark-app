@@ -67,7 +67,7 @@ export class SupabaseEngineStore implements EngineStore {
 
   async loadRuntime(conversationId: string): Promise<Runtime | null> {
     const { data: c, error } = await this.db.from('crm_ai_conversations')
-      .select('id, tenant_id, location_id, bot_id, bot_version_id, channel, state, handoff_reason, handoff_until, sticky_model, sticky_reason, sticky_calm_turns, turns_since_progress, test_overrides')
+      .select('id, tenant_id, location_id, bot_id, bot_version_id, channel, state, handoff_reason, handoff_until, handoff_at, sticky_model, sticky_reason, sticky_calm_turns, turns_since_progress, test_overrides')
       .eq('id', conversationId).maybeSingle();
     if (error) fail('load conversation');
     if (!c) return null;
@@ -80,7 +80,7 @@ export class SupabaseEngineStore implements EngineStore {
     if (bot.error || version.error || crmLocation.error || location.error) fail('load bot');
     const conversation: ConversationRow = {
       id: c.id, tenantId: c.tenant_id, locationId: c.location_id, botId: c.bot_id, botVersionId: c.bot_version_id,
-      channel: c.channel as Channel, state: c.state as ConversationState, handoffReason: c.handoff_reason, handoffUntil: date(c.handoff_until),
+      channel: c.channel as Channel, state: c.state as ConversationState, handoffReason: c.handoff_reason, handoffUntil: date(c.handoff_until), handoffAt: date(c.handoff_at),
     };
     return {
       conversation,
@@ -172,13 +172,22 @@ export class SupabaseEngineStore implements EngineStore {
     if (error) fail('record opt-out');
   }
 
-  async setConversationState(conversationId: string, patch: { state: ConversationState; handoffReason?: string | null; handoffUntil?: Date | null }) {
+  async setConversationState(conversationId: string, patch: { state: ConversationState; handoffReason?: string | null; handoffUntil?: Date | null; handoffAt?: Date | null }) {
     const update: Row = { state: patch.state };
     if (patch.handoffReason !== undefined) update.handoff_reason = patch.handoffReason;
     if (patch.handoffUntil !== undefined) update.handoff_until = patch.handoffUntil ? patch.handoffUntil.toISOString() : null;
+    if (patch.handoffAt !== undefined) update.handoff_at = patch.handoffAt ? patch.handoffAt.toISOString() : null;
     if (patch.state === 'closed') update.closed_at = new Date().toISOString();
     const { error } = await this.db.from('crm_ai_conversations').update(update).eq('id', conversationId);
     if (error) fail('update conversation');
+  }
+
+  async staffRepliedSince(conversationId: string, since: Date | null) {
+    let query = this.db.from('crm_ai_messages').select('id').eq('conversation_id', conversationId).eq('author', 'staff');
+    if (since) query = query.gte('created_at', since.toISOString());
+    const { data, error } = await query.limit(1);
+    if (error) fail('check staff replies');
+    return (data ?? []).length > 0;
   }
 
   async getDelivery(idempotencyKey: string) {

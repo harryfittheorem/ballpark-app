@@ -158,6 +158,8 @@ BEGIN
   r := crm_ai_reserve_spend(res3, f.tenant, f.bot, NULL, 0.2);
   PERFORM pg_temp.ai_assert(NOT (r->>'ok')::boolean AND r->>'reason' = 'spend_cap', 'reservation over the hard cap blocked');
   PERFORM pg_temp.ai_assert(NOT EXISTS (SELECT 1 FROM crm_ai_spend_reservations WHERE id = res3), 'blocked reservation not stored');
+  PERFORM pg_temp.ai_assert((r->>'resume_at')::timestamptz = (SELECT (((now() AT TIME ZONE c.timezone)::date + 1)::timestamp AT TIME ZONE c.timezone)
+    FROM crm_ai_spend_caps c WHERE c.id = v_cap), 'blocked by a daily cap: resumes at the next local midnight');
 
   r := crm_ai_reserve_spend(res1, f.tenant, f.bot, NULL, 0.5);
   PERFORM pg_temp.ai_assert((r->>'replayed')::boolean, 'reserve replay is idempotent');
@@ -182,6 +184,15 @@ BEGIN
     VALUES (f.tenant, 'eval_run', run_id, 'total', 2.00);
   r := crm_ai_reserve_spend(res4, f.tenant, NULL, run_id, 2.01);
   PERFORM pg_temp.ai_assert(NOT (r->>'ok')::boolean, 'eval run cap blocks over $2');
+  PERFORM pg_temp.ai_assert(r ? 'resume_at' AND r->'resume_at' = 'null'::jsonb, 'a total cap never resumes on its own');
+
+  -- A check run counts toward its own cap and the tenant's, never the bot's:
+  -- 0.9 would pass the bot's $1 day cap (0.5 already spent), yet it is allowed.
+  r := crm_ai_reserve_spend(gen_random_uuid(), f.tenant, f.bot, run_id, 0.9);
+  PERFORM pg_temp.ai_assert((r->>'ok')::boolean, 'check spend is not blocked by the bot cap');
+  PERFORM pg_temp.ai_assert((SELECT reserved_usd FROM crm_ai_spend_counters c WHERE c.cap_id = v_cap) = 0.2, 'bot counter untouched by check spend');
+  PERFORM pg_temp.ai_assert((SELECT c.reserved_usd FROM crm_ai_spend_counters c JOIN crm_ai_spend_caps k ON k.id = c.cap_id
+    WHERE k.tenant_id = f.tenant AND k.scope = 'tenant' AND k.period = 'month' AND k.limit_usd = 0.01) >= 0.9, 'tenant counter includes check spend');
 END;
 $$;
 

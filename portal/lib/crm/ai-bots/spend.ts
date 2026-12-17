@@ -1,5 +1,5 @@
 import type { UsageContext } from './ledger';
-import { DEFAULT_TIMEZONE, localDate } from './time';
+import { DEFAULT_TIMEZONE, localDate, zonedTimeToUtc } from './time';
 
 /**
  * Spend caps are checked before every model call. The caller reserves the
@@ -8,7 +8,8 @@ import { DEFAULT_TIMEZONE, localDate } from './time';
  * never be exceeded, even with calls running in parallel.
  *
  * Limits apply per bot, per account (tenant) and per check run, by day, month
- * or in total. At a 'pause_handoff' limit the call is refused (the bot hands
+ * or in total. Check runs count toward their own cap and the account's, never
+ * the bot's, so a check can't stop replies to parents. At a 'pause_handoff' limit the call is refused (the bot hands
  * the conversation to a person); at an 'alert_only' limit it goes ahead and an
  * alert is raised. A warning is raised once per period at warn_ratio (80%).
  *
@@ -18,7 +19,8 @@ import { DEFAULT_TIMEZONE, localDate } from './time';
 
 export type SpendDecision =
   | { ok: true; reservationId: string; warnings: string[] }
-  | { ok: false; reason: string; capId?: string; scope?: CapScope };
+  /** resumeAt: when every blocking limit's period has ended (null: not before a person acts). */
+  | { ok: false; reason: string; capId?: string; scope?: CapScope; resumeAt?: Date | null };
 
 export type CapScope = 'tenant' | 'bot' | 'eval_run';
 export type CapPeriod = 'day' | 'month' | 'total';
@@ -102,6 +104,8 @@ export interface SpendAlert {
   scope: CapScope;
   kind: SpendAlertKind;
   periodStart: string;
+  /** The limit when the alert was raised: a changed limit can alert again. */
+  limitUsd: string;
 }
 
 /** Start of the cap's current period, as crm_ai_spend_period_start computes it. */
@@ -109,6 +113,14 @@ export function periodStart(period: CapPeriod, now: Date, timeZone: string): str
   if (period === 'total') return '1970-01-01';
   const day = localDate(now, timeZone);
   return period === 'day' ? day : `${day.slice(0, 7)}-01`;
+}
+
+/** When the cap's next period starts (local midnight); null for 'total'. */
+export function nextPeriodStart(period: CapPeriod, now: Date, timeZone: string): Date | null {
+  if (period === 'total') return null;
+  const [y, m, d] = periodStart(period, now, timeZone).split('-').map(Number);
+  const next = period === 'day' ? new Date(Date.UTC(y, m - 1, d + 1)) : new Date(Date.UTC(y, m, 1));
+  return zonedTimeToUtc(next.toISOString().slice(0, 10), 0, timeZone);
 }
 
 /**
@@ -131,7 +143,7 @@ export class MemoryCapsGuard implements SpendGuard {
     return this.caps
       .filter((cap) => (cap.active ?? true) && cap.tenantId === context.tenantId && (
         cap.scope === 'tenant'
-        || (cap.scope === 'bot' && !!context.botId && cap.botId === context.botId)
+        || (cap.scope === 'bot' && !!context.botId && cap.botId === context.botId && !context.evalRunId)
         || (cap.scope === 'eval_run' && !!context.evalRunId && cap.evalRunId === context.evalRunId)))
       .sort((a, b) => a.id.localeCompare(b.id));
   }
@@ -151,8 +163,18 @@ export class MemoryCapsGuard implements SpendGuard {
 
   private note(cap: CapRule, kind: SpendAlertKind, key: string): void {
     const start = key.split('|')[1];
-    if (this.alerts.some((a) => a.capId === cap.id && a.kind === kind && a.periodStart === start)) return;
-    this.alerts.push({ capId: cap.id, scope: cap.scope, kind, periodStart: start });
+    if (this.alerts.some((a) => a.capId === cap.id && a.kind === kind && a.periodStart === start && a.limitUsd === cap.limitUsd)) return;
+    this.alerts.push({ capId: cap.id, scope: cap.scope, kind, periodStart: start, limitUsd: cap.limitUsd });
+  }
+
+  /** As crm_ai_set_spend_cap: a new limit amount may warn again this period. */
+  setLimit(capId: string, limitUsd: string): void {
+    const cap = this.caps.find((c) => c.id === capId);
+    if (!cap) throw new Error('Unknown cap');
+    if (cap.limitUsd !== limitUsd) {
+      for (const [key, counter] of this.counters) if (key.startsWith(`${capId}|`)) counter.warned = false;
+    }
+    cap.limitUsd = limitUsd;
   }
 
   async reserve(context: UsageContext, maxCostUsd: string): Promise<SpendDecision> {
@@ -161,15 +183,23 @@ export class MemoryCapsGuard implements SpendGuard {
     const warnings: string[] = [];
     const raised: { cap: CapRule; key: string; kind: SpendAlertKind }[] = [];
     const keys: string[] = [];
+    let block: { cap: CapRule; key: string } | null = null;
+    let resumeAt: Date | null = null;
+    let never = false;
     for (const cap of this.applicable(context)) {
       const key = this.key(cap);
       const counter = this.counter(key);
       const limit = usdUnits(cap.limitUsd);
       const total = counter.spent + counter.reserved + amount;
       if (cap.onCap === 'pause_handoff' && total > limit) {
-        this.note(cap, 'blocked', key);
-        return { ok: false, reason: `Spend cap reached (${cap.scope}, ${cap.period})`, capId: cap.id, scope: cap.scope };
+        // Every blocking limit is looked at, so the chat returns only when all have reset.
+        block ??= { cap, key };
+        const next = nextPeriodStart(cap.period, this.clock(), cap.timezone ?? DEFAULT_TIMEZONE);
+        if (!next) never = true;
+        else if (!resumeAt || next > resumeAt) resumeAt = next;
+        continue;
       }
+      if (block) continue;
       if (total > limit) {
         raised.push({ cap, key, kind: 'over_cap' });
         warnings.push(`Over the ${cap.scope} cap of $${cap.limitUsd}`);
@@ -178,6 +208,13 @@ export class MemoryCapsGuard implements SpendGuard {
         warnings.push(`Near the ${cap.scope} cap of $${cap.limitUsd}`);
       }
       keys.push(key);
+    }
+    if (block) {
+      this.note(block.cap, 'blocked', block.key);
+      return {
+        ok: false, reason: `Spend cap reached (${block.cap.scope}, ${block.cap.period})`, capId: block.cap.id, scope: block.cap.scope,
+        resumeAt: never ? null : resumeAt,
+      };
     }
     // Nothing is held until every cap has room (as in the database).
     for (const key of keys) this.counter(key).reserved += amount;

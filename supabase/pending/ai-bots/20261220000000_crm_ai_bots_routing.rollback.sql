@@ -16,6 +16,9 @@ DROP TABLE IF EXISTS public.crm_ai_route_decisions;
 
 ALTER TABLE IF EXISTS public.crm_ai_conversations DROP CONSTRAINT IF EXISTS crm_ai_conversations_test_overrides_check;
 ALTER TABLE IF EXISTS public.crm_ai_conversations
+  DROP COLUMN IF EXISTS handoff_at,
   DROP COLUMN IF EXISTS test_overrides,
   DROP COLUMN IF EXISTS turns_since_progress,
   DROP COLUMN IF EXISTS sticky_calm_turns;
+
+COMMENT ON COLUMN public.crm_ai_bots.router_mode IS NULL;

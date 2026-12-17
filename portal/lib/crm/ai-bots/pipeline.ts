@@ -5,7 +5,7 @@ import { runTurn, type HandoffReason } from './engine';
 import type { Claim, Delivery, EngineStore, InboundEvent, Runtime } from './engine-store';
 import { isOptOutMessage } from './opt-out';
 import { buildContextText, buildMessages, buildSystemBlocks } from './prompt';
-import { afterTurn, INITIAL_ROUTE_STATE, routeTurn } from './routing';
+import { afterTurn, INITIAL_ROUTE_STATE, isQuestion, routeTurn } from './routing';
 import { sanitizeReply } from './sanitize';
 import { applyTestOverrides, parseBotSettings, type BotSettings } from './settings';
 import type { CalendarProvider } from './tools/calendar';
@@ -183,17 +183,25 @@ async function settleDelivery(deps: PipelineDeps, claim: Claim, delivery: Delive
   return { status: deliverStatus(outcome), reason: outcome };
 }
 
+/**
+ * Hand the chat to a person. It comes back to the bot at handoffUntil: for a
+ * spending limit, when the limit's day or month ends; otherwise after the
+ * bot's auto-resume minutes, if set. Either way it stays with staff if a team
+ * member has replied in the meantime (checked in processClaim).
+ */
 async function handoff(
   deps: PipelineDeps, claim: Claim, runtime: Runtime, settings: BotSettings,
-  reason: HandoffReason | 'handoff_keyword' | 'reply_limit' | 'attempts_exhausted', escalation?: Escalation,
+  reason: HandoffReason | 'handoff_keyword' | 'reply_limit' | 'attempts_exhausted', escalation?: Escalation, resumeAt?: Date | null,
 ): Promise<ProcessOutcome> {
   const now = clock(deps);
   const minutes = settings.handoff.auto_resume_minutes;
   const note = escalation ? `${reason} (${escalation.reason}): ${escalation.summary}` : reason;
+  const until = reason === 'spend_cap' && resumeAt ? resumeAt : minutes ? new Date(now.getTime() + minutes * 60_000) : null;
   await deps.store.setConversationState(runtime.conversation.id, {
     state: 'handoff',
     handoffReason: note.slice(0, 500),
-    handoffUntil: minutes ? new Date(now.getTime() + minutes * 60_000) : null,
+    handoffUntil: until,
+    handoffAt: now,
   });
   await deps.store.audit({
     tenantId: runtime.conversation.tenantId, locationId: runtime.conversation.locationId, botId: runtime.conversation.botId,
@@ -227,7 +235,7 @@ async function processClaim(deps: PipelineDeps, claim: Claim): Promise<ProcessOu
     ? applyTestOverrides(versionSettings, runtime.testOverrides)
     : versionSettings;
   if (!settings) {
-    await deps.store.setConversationState(runtime.conversation.id, { state: 'handoff', handoffReason: 'invalid_bot_settings' });
+    await deps.store.setConversationState(runtime.conversation.id, { state: 'handoff', handoffReason: 'invalid_bot_settings', handoffAt: now });
     await finish(deps, claim, 'failed', 'invalid_settings');
     return { status: 'failed', reason: 'invalid_settings' };
   }
@@ -241,6 +249,16 @@ async function processClaim(deps: PipelineDeps, claim: Claim): Promise<ProcessOu
 
   const conversation = runtime.conversation;
   const suppressionKey = adapter.suppressionKey(conversation);
+
+  // A handed-off chat due back with the bot stays with staff once a team member has replied.
+  let handoffUntil = conversation.handoffUntil;
+  if (conversation.state === 'handoff' && handoffUntil && handoffUntil.getTime() <= now.getTime()
+    && await deps.store.staffRepliedSince(conversation.id, conversation.handoffAt ?? null)) {
+    await deps.store.setConversationState(conversation.id, { state: 'handoff', handoffUntil: null });
+    handoffUntil = null;
+    log(deps, { event: 'handoff_kept_staff_replied', conversationId: conversation.id, eventId: event.id });
+  }
+
   const windowStart = new Date(now.getTime() - settings.limits.window_minutes * 60_000);
   const [suppressed, newerInbound, recentInboundCount, botReplyCount] = await Promise.all([
     deps.store.isSuppressed(suppressionKey),
@@ -250,7 +268,7 @@ async function processClaim(deps: PipelineDeps, claim: Claim): Promise<ProcessOu
   ]);
   const pre = preCheck({
     text: event.text, settings, channel: conversation.channel, botStatus: runtime.botStatus,
-    conversationState: conversation.state, handoffUntil: conversation.handoffUntil,
+    conversationState: conversation.state, handoffUntil,
     suppressed, newerInbound, recentInboundCount, botReplyCount, timezone: runtime.timezone, now,
   });
   log(deps, { event: 'pre_check', conversationId: conversation.id, eventId: event.id, reason: pre.action === 'drop' || pre.action === 'handoff' || pre.action === 'defer' ? `${pre.action}:${pre.reason}` : pre.action });
@@ -315,7 +333,7 @@ async function processClaim(deps: PipelineDeps, claim: Claim): Promise<ProcessOu
   switch (turn.kind) {
     case 'handoff':
       if (turn.reason === 'refusal') log(deps, { event: 'refusal', conversationId: conversation.id, eventId: event.id, reason: turn.refusalCategory ?? 'unspecified' });
-      return handoff(deps, claim, runtime, settings, turn.reason, turn.escalation);
+      return handoff(deps, claim, runtime, settings, turn.reason, turn.escalation, turn.resumeAt);
     case 'retry_later':
       if (event.attempts >= maxAttempts) return handoff(deps, claim, runtime, settings, 'model_error');
       await finish(deps, claim, 'pending', `model_${turn.errorCode}`, new Date(now.getTime() + (deps.retryDelayMs ?? DEFAULT_RETRY_DELAY_MS) * event.attempts));
@@ -343,7 +361,11 @@ async function processClaim(deps: PipelineDeps, claim: Claim): Promise<ProcessOu
   }
 
   // Router state for the next turn (a failure here switches later turns).
-  const outcome = afterTurn(settings, routedState, { toolFailed, outputRejected, progress });
+  const outcome = afterTurn(settings, routedState, {
+    toolFailed, outputRejected, progress,
+    answered: kind === 'reply' && isQuestion(event.text),
+    actionsEnabled: tools.some((tool) => tool.name !== 'escalate_to_human'),
+  });
   await deps.store.recordTurnOutcome({ eventId: event.id, conversationId: conversation.id, label: outcome.label, next: outcome.next });
 
   const delivery = await deps.store.createDelivery({

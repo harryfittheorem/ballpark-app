@@ -31,7 +31,7 @@ export type HandoffReason = 'escalate_tool' | 'refusal' | 'loop_limit' | 'spend_
 
 export type TurnResult =
   | { kind: 'reply'; text: string; model: string; truncated: boolean; toolCalls: number }
-  | { kind: 'handoff'; reason: HandoffReason; escalation?: Escalation; refusalCategory?: string | null; errorCode?: ClaudeErrorCode }
+  | { kind: 'handoff'; reason: HandoffReason; escalation?: Escalation; refusalCategory?: string | null; errorCode?: ClaudeErrorCode; resumeAt?: Date | null }
   | { kind: 'fallback'; reason: 'max_tokens' | 'empty' }
   | { kind: 'retry_later'; errorCode: ClaudeErrorCode };
 
@@ -63,7 +63,7 @@ export async function runTurn(input: TurnInput): Promise<TurnResult> {
     });
 
     if (result.kind === 'error') {
-      if (result.code === 'spend_cap') return { kind: 'handoff', reason: 'spend_cap', errorCode: result.code };
+      if (result.code === 'spend_cap') return { kind: 'handoff', reason: 'spend_cap', errorCode: result.code, resumeAt: result.resumeAt ?? null };
       if (RETRY_LATER.has(result.code)) return { kind: 'retry_later', errorCode: result.code };
       return { kind: 'handoff', reason: 'model_error', errorCode: result.code };
     }
