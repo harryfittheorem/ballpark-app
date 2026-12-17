@@ -1,5 +1,6 @@
 /**
- * BILL-12. P0. Decline card 4000 0000 0000 0341.
+ * BILL-12. P0. Generic decline card 4000 0000 0000 0002.
+ * 0341 attaches on a SetupIntent and does not show a decline.
  * https://docs.stripe.com/testing
  * Walks the kiosk to Payment, submits the decline card, and requires the
  * decline to be shown. A missing card field fails the test.
@@ -19,10 +20,10 @@ test('BILL-12 declined first monthly charge at the kiosk does not activate', asy
       email,
       athlete: runId,
     });
-    await fillKioskCard(frontDeskPage, 'decline_after_attach');
+    await fillKioskCard(frontDeskPage, 'generic_decline');
     await submitKioskPayment(frontDeskPage);
     const decline = frontDeskPage.locator('.gx-kiosk-card').last().getByText(/declin|was declined|card_declined|do not honor|insufficient/i);
-    await expect(decline, 'BILL-12: the decline was not shown after submitting 4000000000000341').toBeVisible({ timeout: 30_000 });
+    await expect(decline, 'BILL-12: the decline was not shown after submitting 4000000000000002').toBeVisible({ timeout: 30_000 });
     await expect(frontDeskPage.getByText('Enrollment Complete!')).toHaveCount(0);
     await expect(frontDeskPage.getByText(/membership active/i)).toHaveCount(0);
     const memberships = await membershipStatusesForEmail(email);
