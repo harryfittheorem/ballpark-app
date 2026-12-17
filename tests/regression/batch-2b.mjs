@@ -276,14 +276,8 @@ export async function deleteCheckInAthlete(admin, record) {
     note((await admin.from('booking_creation_requests').delete().in('booking_id', ids)).error);
   }
   note((await admin.from('points_ledger').delete().eq('kid_id', record.kidId)).error);
+  note((await admin.from('sessions').delete().eq('kid_id', record.kidId)).error);
   note((await admin.from('bookings').delete().eq('kid_id', record.kidId)).error);
-  const memberships = await admin.from('memberships').select('id').eq('kid_id', record.kidId);
-  note(memberships.error);
-  const membershipIds = (memberships.data ?? []).map((row) => row.id);
-  if (record.membershipId && !membershipIds.includes(record.membershipId)) membershipIds.push(record.membershipId);
-  if (membershipIds.length) {
-    note((await admin.from('booking_credit_debits').delete().in('membership_id', membershipIds)).error);
-  }
   note((await admin.from('memberships').delete().eq('kid_id', record.kidId)).error);
   note((await admin.from('kids').delete().eq('id', record.kidId)).error);
   if (errors.length) throw new Error(`check-in cleanup: ${errors.join('; ')}`);
