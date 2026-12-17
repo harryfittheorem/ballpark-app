@@ -4,7 +4,10 @@
  *
  * Enrolls with the dispute card 4000 0000 0000 0259, confirms the membership
  * is active, refunds that PaymentIntent in Stripe test mode, and checks that
- * the webhook wrote only the paid payment_events row. BILLING_SAFETY_ENABLED
+ * the webhook wrote only the paid payment_events row. Card 0259 disputes the
+ * charge immediately, and Stripe then refuses the refund because the charge
+ * was charged back. Any other refund failure still fails the spec.
+ * BILLING_SAFETY_ENABLED
  * is off and charge.dispute.created / charge.dispute.closed are not subscribed,
  * so neither the refund nor the dispute becomes an adjustment.
  * https://docs.stripe.com/testing
@@ -68,7 +71,14 @@ test('BILL-27 and BILL-28 a refund and dispute are not recorded today', async ({
     const paymentIntentId = await paymentIntentForInvoice(context.account, paid.stripe_invoice_id);
     console.log(`BILL-27/28 webhook delivered membership=${membership.id} subscription=${membership.stripe_subscription_id} invoice=${paid.stripe_invoice_id} payment_intent=${paymentIntentId} payment_event=${paid.id} status=${paid.status}`);
 
-    await refundTestPaymentIntent(context.account, paymentIntentId);
+    try {
+      await refundTestPaymentIntent(context.account, paymentIntentId);
+      console.log(`BILL-27/28 refunded ${paymentIntentId}`);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (!/charged back/i.test(message)) throw error;
+      console.log(`BILL-27/28 refund refused because the dispute card already charged the payment back: ${message}`);
+    }
 
     const deadline = Date.now() + 15_000;
     let events = [paid];
