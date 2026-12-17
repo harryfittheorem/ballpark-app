@@ -16,7 +16,7 @@
     "test:agent": "node --test tests/agent-delegation.test.cjs tests/assistant-mcp-parity.test.cjs tests/membership-pause.test.cjs",
     "test:packs": "node --test tests/packs-assign.test.cjs",
     "ai-bots:smoke": "node scripts/ai-bots-smoke.cjs",
-    "test:ai-bots":"node --test tests/crm-ai-catalog.test.cjs tests/crm-ai-cost.test.cjs tests/crm-ai-client.test.cjs",
+    "test:ai-bots":"node --test tests/crm-ai-catalog.test.cjs tests/crm-ai-cost.test.cjs tests/crm-ai-client.test.cjs tests/crm-ai-guards.test.cjs tests/crm-ai-engine.test.cjs",
     "test:crm-plpgsql":"node --test tests/crm-plpgsql-check.test.cjs && node ../scripts/check-crm-plpgsql.mjs"
   },
   "dependencies": {

@@ -1,7 +1,9 @@
+import { randomUUID } from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { ModelCatalog } from './catalog';
-import type { UsageEntry, UsageLedger } from './ledger';
+import type { UsageContext, UsageEntry, UsageLedger } from './ledger';
+import type { SpendDecision, SpendGuard } from './spend';
 
 /**
  * Database access for AI Bots foundation tables. Server only, service role:
@@ -52,5 +54,32 @@ export class SupabaseUsageLedger implements UsageLedger {
     });
     // Never include the row or provider details in the error.
     if (error) throw new Error('AI Bots usage ledger write failed');
+  }
+}
+
+/**
+ * Hard spend caps in the database (crm_ai_reserve_spend / crm_ai_settle_spend).
+ * Fails closed: if the check cannot run, the model call does not happen.
+ * Cap rows and their pause/alert behaviour are managed in Phase 4.
+ */
+export class SupabaseSpendGuard implements SpendGuard {
+  constructor(private readonly db: SupabaseClient = createServiceClient()) {}
+
+  async reserve(context: UsageContext, maxCostUsd: string): Promise<SpendDecision> {
+    if (!context.tenantId) return { ok: false, reason: 'No account for the spend check' };
+    const { data, error } = await this.db.rpc('crm_ai_reserve_spend', {
+      p_reservation: randomUUID(), p_tenant: context.tenantId, p_bot: context.botId ?? null,
+      p_eval_run: null, p_amount: maxCostUsd, p_ttl_seconds: 900,
+    });
+    if (error || !data) return { ok: false, reason: 'Spend check unavailable' };
+    if (!data.ok) return { ok: false, reason: `Spend cap reached (${data.scope ?? 'cap'}, ${data.period ?? 'period'})` };
+    const warnings = ((data.warnings ?? []) as { scope?: string; kind?: string; limit_usd?: number }[])
+      .map((w) => (w.kind === 'over_cap' ? `Over the ${w.scope} cap of $${w.limit_usd}` : `Near the ${w.scope} cap of $${w.limit_usd}`));
+    return { ok: true, reservationId: String(data.reservation_id), warnings };
+  }
+
+  async settle(reservationId: string, actualCostUsd: string): Promise<void> {
+    const { error } = await this.db.rpc('crm_ai_settle_spend', { p_reservation: reservationId, p_actual: actualCostUsd });
+    if (error) throw new Error('AI Bots spend settle failed');
   }
 }

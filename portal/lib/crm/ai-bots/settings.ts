@@ -1,0 +1,143 @@
+import { z } from 'zod';
+import { EFFORTS, type ModelCatalog } from './catalog';
+import { KEYWORD_PATTERN } from './opt-out';
+import { isValidTimeZone } from './time';
+
+/**
+ * A bot version's settings: a full snapshot, validated on every load. Model
+ * names are checked against the catalog separately (validateAgainstCatalog),
+ * because the catalog is data.
+ */
+
+const shortText = (max: number) => z.string().trim().min(1).max(max);
+const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use HH:MM (24-hour)');
+const modelId = z.string().regex(/^claude-[a-z0-9-]{1,60}$/, 'Only Anthropic Claude model IDs are allowed');
+const hostname = z.string().trim().toLowerCase().regex(/^(?!-)[a-z0-9-]{1,63}(?:\.[a-z0-9-]{1,63})+$/, 'Use a domain such as example.com');
+
+export const botSettingsSchema = z.object({
+  persona: shortText(4000),
+  rules: z.array(shortText(500)).max(40),
+  greeting: z.string().trim().max(480),
+  fallback_message: shortText(480),
+  escalation_message: shortText(480),
+  language: z.enum(['en']),
+  default_model: modelId,
+  escalation_model: modelId,
+  effort: z.enum(EFFORTS),
+  thinking: z.enum(['adaptive', 'off']),
+  max_reply_tokens: z.number().int().min(64).max(8192),
+  history_limit: z.number().int().min(2).max(60),
+  max_tool_loops: z.number().int().min(1).max(8),
+  tools: z.object({
+    check_availability: z.object({ enabled: z.boolean(), max_days_ahead: z.number().int().min(1).max(60) }).strict(),
+    book_appointment: z.object({ enabled: z.boolean(), allowed_session_types: z.array(shortText(60)).max(20) }).strict(),
+    escalate_to_human: z.object({ enabled: z.boolean() }).strict(),
+  }).strict(),
+  guardrails: z.object({
+    max_reply_chars: z.number().int().min(80).max(1600),
+    blocked_phrases: z.array(shortText(100)).max(50),
+    allowed_link_domains: z.array(hostname).max(20),
+  }).strict(),
+  handoff: z.object({
+    keywords: z.array(shortText(60)).max(50),
+    /** null: stay with staff until someone resumes the bot. */
+    auto_resume_minutes: z.number().int().min(5).max(10_080).nullable(),
+  }).strict(),
+  quiet_hours: z.object({
+    enabled: z.boolean(),
+    start: hhmm,
+    end: hhmm,
+    /** null: the location's time zone. */
+    timezone: z.string().refine(isValidTimeZone, 'Unknown time zone').nullable(),
+  }).strict(),
+  opt_out: z.object({
+    /** Added to the defaults; the defaults can never be removed. */
+    extra_keywords: z.array(z.string().trim().max(30).regex(KEYWORD_PATTERN, 'Letters, digits and single spaces only')).max(20),
+  }).strict(),
+  limits: z.object({
+    max_inbound_per_window: z.number().int().min(1).max(100),
+    window_minutes: z.number().int().min(1).max(1440),
+    max_bot_replies_per_conversation: z.number().int().min(1).max(500),
+  }).strict(),
+  knowledge: z.array(z.object({ title: shortText(120), body: shortText(20_000) }).strict()).max(50),
+}).strict().superRefine((s, ctx) => {
+  if (s.tools.book_appointment.enabled && s.tools.book_appointment.allowed_session_types.length === 0) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['tools', 'book_appointment', 'allowed_session_types'], message: 'Choose at least one session type the bot may book' });
+  }
+  if (s.tools.book_appointment.enabled && !s.tools.check_availability.enabled) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['tools', 'check_availability', 'enabled'], message: 'Booking needs the availability check turned on' });
+  }
+});
+
+export type BotSettings = z.infer<typeof botSettingsSchema>;
+
+export class SettingsError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'SettingsError';
+  }
+}
+
+export function parseBotSettings(raw: unknown): BotSettings {
+  const parsed = botSettingsSchema.safeParse(raw);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    throw new SettingsError(`Bot settings are invalid at ${issue.path.join('.') || 'settings'}: ${issue.message}`);
+  }
+  return parsed.data;
+}
+
+/** Settings for a new bot: cheap model, low effort, quiet 21:00-08:00. */
+export function defaultBotSettings(): BotSettings {
+  return {
+    persona: 'You are the friendly front-desk assistant for a youth baseball and softball training facility. You help parents with questions and booking sessions.',
+    rules: [
+      'Keep replies short: one to three sentences, plain text, no lists or formatting.',
+      'Only offer times that the availability tool returned.',
+      'Never discuss prices, refunds or medical questions; offer a team member instead.',
+    ],
+    greeting: '',
+    fallback_message: "Sorry, I couldn't put that together. A team member will follow up shortly.",
+    escalation_message: 'Thanks! A team member will reply to you here shortly.',
+    language: 'en',
+    default_model: 'claude-haiku-5-5',
+    escalation_model: 'claude-sonnet-5-5',
+    effort: 'low',
+    thinking: 'adaptive',
+    max_reply_tokens: 1024,
+    history_limit: 20,
+    max_tool_loops: 4,
+    tools: {
+      check_availability: { enabled: true, max_days_ahead: 21 },
+      book_appointment: { enabled: true, allowed_session_types: ['Hitting Lesson', 'Evaluation'] },
+      escalate_to_human: { enabled: true },
+    },
+    guardrails: { max_reply_chars: 480, blocked_phrases: [], allowed_link_domains: [] },
+    handoff: { keywords: ['refund', 'lawyer', 'complaint', 'injured', 'injury'], auto_resume_minutes: null },
+    quiet_hours: { enabled: true, start: '21:00', end: '08:00', timezone: null },
+    opt_out: { extra_keywords: [] },
+    limits: { max_inbound_per_window: 10, window_minutes: 10, max_bot_replies_per_conversation: 40 },
+    knowledge: [],
+  };
+}
+
+/** Problems with the models in these settings, as plain sentences. Empty = fine. */
+export function validateAgainstCatalog(settings: BotSettings, catalog: ModelCatalog): string[] {
+  const problems: string[] = [];
+  for (const [label, id] of [['Default model', settings.default_model], ['Escalation model', settings.escalation_model]] as const) {
+    let model;
+    try {
+      model = catalog.get(id);
+    } catch {
+      problems.push(`${label} ${id} is not an active model.`);
+      continue;
+    }
+    const caps = model.capabilities;
+    if (!caps.efforts.includes(settings.effort)) problems.push(`${label} ${id} does not accept effort ${settings.effort}.`);
+    if (settings.thinking === 'off' && (caps.thinking_off === null || !caps.thinking_off_efforts.includes(settings.effort))) {
+      problems.push(`${label} ${id} cannot turn thinking off at effort ${settings.effort}.`);
+    }
+    if (settings.max_reply_tokens > caps.max_output_tokens) problems.push(`${label} ${id} allows at most ${caps.max_output_tokens} reply tokens.`);
+  }
+  return problems;
+}

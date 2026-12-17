@@ -1,40 +1,44 @@
 #!/usr/bin/env node
-// Rehearses the pending AI Bots schema against the shared Supabase project
-// WITHOUT committing anything.
+// Rehearses the pending AI Bots schema against a Supabase project WITHOUT
+// committing anything.
 //
-// One SQL script is sent: BEGIN; the foundation file; its assertions; its
-// rollback file; a check that every crm_ai_* object is gone; then a DO block
-// that always raises AI_BOTS_REHEARSAL_OK. The raise aborts the transaction,
-// so all of it is rolled back whatever the API's transaction handling. The run
-// passes only when the error that comes back is that marker.
+// One SQL script is sent: BEGIN; each schema file in order; each test file;
+// each rollback file in reverse order; a check that every crm_ai_* object is
+// gone; then a DO block that always raises AI_BOTS_REHEARSAL_OK. The raise
+// aborts the transaction, so all of it is rolled back whatever the API's
+// transaction handling. The run passes only when that marker comes back.
+// The cron schedule file is never part of a rehearsal.
+//
+// The target must be named explicitly with SUPABASE_PROJECT_REF, and the
+// script refuses the project the app itself uses (NEXT_PUBLIC_SUPABASE_URL),
+// which is shared with production. Use a staging project.
 //
 // Usage:
-//   node scripts/ai-bots-sql-rehearsal.mjs          # needs SUPABASE_ACCESS_TOKEN
-//                                                   # and SUPABASE_PROJECT_REF or
-//                                                   # NEXT_PUBLIC_SUPABASE_URL
-//   node scripts/ai-bots-sql-rehearsal.mjs --print  # print the script instead
-//                                                   # (e.g. for a staging SQL editor)
+//   SUPABASE_ACCESS_TOKEN=... SUPABASE_PROJECT_REF=<staging ref> node scripts/ai-bots-sql-rehearsal.mjs
+//   node scripts/ai-bots-sql-rehearsal.mjs --print   # print the script (e.g. for a staging SQL editor)
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DIR = path.join(ROOT, 'supabase/pending/ai-bots');
-const BASE = '20261217000000_crm_ai_bots_foundation';
+/** Applied in this order, rolled back in reverse. */
+export const BASES = ['20261217000000_crm_ai_bots_foundation', '20261218000000_crm_ai_bots_engine'];
 const MARKER = 'AI_BOTS_REHEARSAL_OK';
 
-const read = (suffix) => fs.readFileSync(path.join(DIR, `${BASE}${suffix}`), 'utf8');
+const read = (base, suffix) => fs.readFileSync(path.join(DIR, `${base}${suffix}`), 'utf8');
 
 export function rehearsalScript() {
-  for (const sql of [read('.sql'), read('.test.sql'), read('.rollback.sql')]) {
+  const files = BASES.flatMap((base) => ['.sql', '.test.sql', '.rollback.sql'].map((suffix) => read(base, suffix)));
+  for (const sql of files) {
     // A COMMIT would end the rehearsal transaction early; PL/pgSQL "END;" is fine.
     if (/^\s*COMMIT\b/im.test(sql)) throw new Error('Pending AI Bots SQL must not contain COMMIT');
   }
   return [
     'BEGIN;',
-    read('.sql'),
-    read('.test.sql'),
-    read('.rollback.sql'),
+    ...BASES.map((base) => read(base, '.sql')),
+    ...BASES.map((base) => read(base, '.test.sql')),
+    ...[...BASES].reverse().map((base) => read(base, '.rollback.sql')),
     `DO $$
 BEGIN
   IF EXISTS (
@@ -44,7 +48,7 @@ BEGIN
     SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
     WHERE n.nspname = 'public' AND p.proname LIKE 'crm\\_ai\\_%'
   ) THEN
-    RAISE EXCEPTION 'REHEARSAL_FAIL: rollback file left crm_ai_ objects behind';
+    RAISE EXCEPTION 'REHEARSAL_FAIL: rollback files left crm_ai_ objects behind';
   END IF;
   RAISE EXCEPTION '${MARKER}';
 END;
@@ -53,12 +57,16 @@ $$;`,
   ].join('\n\n');
 }
 
-function projectRef() {
-  if (process.env.SUPABASE_PROJECT_REF) return process.env.SUPABASE_PROJECT_REF;
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.EXPO_PUBLIC_SUPABASE_URL || '';
-  const m = /^https:\/\/([a-z0-9]+)\.supabase\.co/.exec(url);
-  if (!m) throw new Error('Set SUPABASE_PROJECT_REF or NEXT_PUBLIC_SUPABASE_URL to choose the Supabase project.');
-  return m[1];
+function refFromUrl(url) {
+  return /^https:\/\/([a-z0-9]+)\.supabase\.co/.exec(url || '')?.[1] ?? null;
+}
+
+export function targetProject(env = process.env) {
+  const ref = env.SUPABASE_PROJECT_REF;
+  if (!ref) throw new Error('Set SUPABASE_PROJECT_REF to a staging project. The rehearsal never defaults to the app\'s project.');
+  const shared = [refFromUrl(env.NEXT_PUBLIC_SUPABASE_URL), refFromUrl(env.EXPO_PUBLIC_SUPABASE_URL)].filter(Boolean);
+  if (shared.includes(ref)) throw new Error(`Refusing to rehearse against ${ref}: it is the app's own (shared) project. Use a staging project.`);
+  return ref;
 }
 
 async function main() {
@@ -69,8 +77,8 @@ async function main() {
   }
   const token = process.env.SUPABASE_ACCESS_TOKEN;
   if (!token) throw new Error('SUPABASE_ACCESS_TOKEN is not set; the rehearsal needs it to reach the Supabase Management API.');
-  const ref = projectRef();
-  console.log(`Rehearsing ${BASE} against project ${ref} (always rolled back)...`);
+  const ref = targetProject();
+  console.log(`Rehearsing ${BASES.join(' + ')} against project ${ref} (always rolled back)...`);
   const res = await fetch(`https://api.supabase.com/v1/projects/${ref}/database/query`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
@@ -78,7 +86,7 @@ async function main() {
   });
   const text = await res.text();
   if (text.includes(MARKER)) {
-    console.log('PASS: schema applied, every assertion held, rollback file removed everything, transaction rolled back.');
+    console.log('PASS: schema applied, every assertion held, rollback files removed everything, transaction rolled back.');
     return;
   }
   const fail = /REHEARSAL_FAIL: [^"\\]*/.exec(text);
