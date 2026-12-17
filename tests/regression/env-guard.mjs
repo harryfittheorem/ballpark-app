@@ -68,42 +68,22 @@ export const REQUIRED_GITHUB_SECRETS = Object.freeze([
   {
     name: 'REGRESSION_OWNER_EMAIL',
     env: 'REGRESSION_OWNER_EMAIL',
-    purpose: 'Email of the owner test account (qa.owner@infinitehitting.test).',
-  },
-  {
-    name: 'REGRESSION_OWNER_PASSWORD',
-    env: 'REGRESSION_OWNER_PASSWORD',
-    purpose: 'Password for the owner test account. Read only from this GitHub secret. Never printed or committed.',
+    purpose: 'Email of the owner test account (qa.owner@infinitehitting.test). Portal roles sign in with a service-role magic link. REGRESSION_OWNER_PASSWORD is optional.',
   },
   {
     name: 'REGRESSION_FRONT_DESK_EMAIL',
     env: 'REGRESSION_FRONT_DESK_EMAIL',
-    purpose: 'Email of the front-desk test account (qa.staff@infinitehitting.test). Used for kiosk enrollment and check-in.',
-  },
-  {
-    name: 'REGRESSION_FRONT_DESK_PASSWORD',
-    env: 'REGRESSION_FRONT_DESK_PASSWORD',
-    purpose: 'Password for the front-desk test account. Read only from this GitHub secret. Never printed or committed.',
+    purpose: 'Email of the front-desk test account (qa.staff@infinitehitting.test). Used for kiosk enrollment and check-in. REGRESSION_FRONT_DESK_PASSWORD is optional.',
   },
   {
     name: 'REGRESSION_MEMBER_EMAIL',
     env: 'REGRESSION_MEMBER_EMAIL',
-    purpose: 'Email of the e2e- parent at Plano Training Center. Parents sign in through Supabase for the mobile booking APIs, not the web portal.',
-  },
-  {
-    name: 'REGRESSION_MEMBER_PASSWORD',
-    env: 'REGRESSION_MEMBER_PASSWORD',
-    purpose: 'Password for the e2e- parent. Read only from this GitHub secret. Never printed or committed.',
+    purpose: 'Email of the e2e- parent at Plano Training Center (e2e-parent-plano@ballpark.test). Parents sign in through Supabase for the mobile booking APIs, not the web portal. REGRESSION_MEMBER_PASSWORD is optional for portal specs and required by the member booking specs.',
   },
   {
     name: 'REGRESSION_COACH_EMAIL',
     env: 'REGRESSION_COACH_EMAIL',
-    purpose: 'Email of the coach test account (qa.coach@infinitehitting.test).',
-  },
-  {
-    name: 'REGRESSION_COACH_PASSWORD',
-    env: 'REGRESSION_COACH_PASSWORD',
-    purpose: 'Password for the coach test account. Read only from this GitHub secret. Never printed or committed.',
+    purpose: 'Email of the coach test account (qa.coach@infinitehitting.test). REGRESSION_COACH_PASSWORD is optional.',
   },
   {
     name: 'REGRESSION_STRIPE_SECRET_KEY',
@@ -347,7 +327,6 @@ export function roleCredentialStatus(role, env = process.env) {
   }
   const missing = [];
   if (!unwrap(env[emailKey])) missing.push(emailKey);
-  if (!unwrap(env[passwordKey])) missing.push(passwordKey);
   if (!unwrap(env.REGRESSION_SUPABASE_URL)) missing.push('REGRESSION_SUPABASE_URL');
   if (!unwrap(env.REGRESSION_SUPABASE_ANON_KEY) && !unwrap(env.EXPO_PUBLIC_SUPABASE_ANON_KEY)) {
     missing.push('REGRESSION_SUPABASE_ANON_KEY');

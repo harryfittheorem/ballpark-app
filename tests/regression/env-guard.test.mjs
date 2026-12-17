@@ -173,14 +173,14 @@ test('an allowlisted Stripe test card is accepted and a fake number is refused b
 
 test('CI names each missing GitHub secret', () => {
   const missing = missingGithubSecrets({});
-  assert.equal(missing.length, 12);
+  assert.equal(missing.length, 8);
   for (const name of [
     'REGRESSION_OWNER_PASSWORD',
     'REGRESSION_FRONT_DESK_PASSWORD',
     'REGRESSION_COACH_PASSWORD',
     'REGRESSION_MEMBER_PASSWORD',
   ]) {
-    assert.ok(missing.some((secret) => secret.name === name), name);
+    assert.equal(missing.some((secret) => secret.name === name), false, name);
   }
   assert.ok(missing.some((secret) => secret.name === 'REGRESSION_STRIPE_SECRET_KEY'));
   assert.ok(missing.some((secret) => secret.name === 'REGRESSION_SUPABASE_SERVICE_ROLE_KEY'));
@@ -191,7 +191,6 @@ test('role credentials report the missing names and never require a live key', (
   assert.equal(missing.ok, false);
   assert.deepEqual(missing.missing, [
     'REGRESSION_OWNER_EMAIL',
-    'REGRESSION_OWNER_PASSWORD',
     'REGRESSION_SUPABASE_URL',
     'REGRESSION_SUPABASE_ANON_KEY',
     'REGRESSION_SUPABASE_SERVICE_ROLE_KEY',
