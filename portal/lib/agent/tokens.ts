@@ -73,13 +73,16 @@ export function canonicalJson(value: unknown): string {
 
 /**
  * Idempotency identity when the agent does not send its own key: the same
- * command with the same arguments inside one 10-minute window converges on one
- * operation, so a retried or duplicated request never runs twice. Agents that
- * intend a genuine repeat send a new idempotencyKey.
+ * command with the same arguments on the same connection (grant) inside one
+ * 10-minute window converges on one operation, so a retried or duplicated
+ * request never runs twice. The grant is part of the key so the same person's
+ * call on another connection (e.g. Ask or jump, then an external MCP agent) is
+ * a separate request, not a silent replay. Agents that intend a genuine repeat
+ * send a new idempotencyKey.
  */
-export function derivedIdempotencyKey(command: string, args: unknown, now = Date.now(), windowMinutes = 10): string {
+export function derivedIdempotencyKey(grantId: string, command: string, args: unknown, now = Date.now(), windowMinutes = 10): string {
   const bucket = Math.floor(now / (windowMinutes * 60_000));
-  return `auto:${createHash('sha256').update(`${command}|${canonicalJson(args)}|${bucket}`).digest('hex').slice(0, 40)}`;
+  return `auto:${createHash('sha256').update(`${grantId}|${command}|${canonicalJson(args)}|${bucket}`).digest('hex').slice(0, 40)}`;
 }
 
 export function validIdempotencyKey(value: unknown): value is string {

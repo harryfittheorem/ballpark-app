@@ -4,6 +4,12 @@ import { useEffect, useCallback, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/Button";
 import { Skeleton } from "@/components/ui/Loader";
+import {
+  formatEligibilityBanner,
+  formatPackDate,
+  formatPortalBookingError,
+  type BookingEligibility,
+} from "@/lib/bookingEntitlement";
 import type { SupabaseClient, Session } from "@supabase/supabase-js";
 
 // ---------------------------------------------------------------------------
@@ -37,7 +43,6 @@ interface KidRow {
   last_name: string;
 }
 
-type AuthMode = "signin" | "signup";
 type FlowState = "browse" | "auth" | "confirm" | "success";
 
 // ---------------------------------------------------------------------------
@@ -148,7 +153,6 @@ export function BookingClient({
   const [pendingSlot, setPendingSlot] = useState<AvailabilitySlot | null>(null);
 
   // ── Auth ──────────────────────────────────────────────────────────────────
-  const [authMode, setAuthMode] = useState<AuthMode>("signin");
   const [authError, setAuthError] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState(false);
   const [session, setSession] = useState<Session | null>(null);
@@ -157,17 +161,12 @@ export function BookingClient({
   const [siEmail, setSiEmail] = useState("");
   const [siPassword, setSiPassword] = useState("");
 
-  // ── Sign-up fields ────────────────────────────────────────────────────────
-  const [suFirst, setSuFirst] = useState("");
-  const [suLast, setSuLast] = useState("");
-  const [suEmail, setSuEmail] = useState("");
-  const [suPassword, setSuPassword] = useState("");
-  const [suKidFirst, setSuKidFirst] = useState("");
-  const [suKidLast, setSuKidLast] = useState("");
-
-  // ── Confirm ───────────────────────────────────────────────────────────────
+  // ── Confirm & Eligibility ─────────────────────────────────────────────────
   const [kids, setKids] = useState<KidRow[]>([]);
   const [selectedKidId, setSelectedKidId] = useState<string | null>(null);
+  const [eligibility, setEligibility] = useState<BookingEligibility | null>(null);
+  const [slotEligibility, setSlotEligibility] = useState<BookingEligibility | null>(null);
+  const [loadingEligibility, setLoadingEligibility] = useState(false);
   const [confirmLoading, setConfirmLoading] = useState(false);
   const [confirmError, setConfirmError] = useState<string | null>(null);
   const [confirmedId, setConfirmedId] = useState<string | null>(null);
@@ -243,7 +242,13 @@ export function BookingClient({
 
   // ── Load kids when session present ────────────────────────────────────────
   const loadKids = useCallback(async () => {
-    if (!session) return;
+    if (!session) {
+      setKids([]);
+      setSelectedKidId(null);
+      setEligibility(null);
+      setSlotEligibility(null);
+      return;
+    }
     const db = supabase as unknown as import("@supabase/supabase-js").SupabaseClient;
     const { data } = await db
       .from("kids")
@@ -259,6 +264,47 @@ export function BookingClient({
   useEffect(() => {
     loadKids();
   }, [loadKids]);
+
+  // ── Load upfront member eligibility ───────────────────────────────────────
+  const loadEligibility = useCallback(
+    async (kidId: string | null, scheduledStart?: string | null) => {
+      if (!session || !kidId) {
+        if (scheduledStart) setSlotEligibility(null);
+        else setEligibility(null);
+        return;
+      }
+      setLoadingEligibility(true);
+      try {
+        const db = supabase as unknown as import("@supabase/supabase-js").SupabaseClient;
+        const { data, error } = await db.rpc("check_booking_eligibility", {
+          p_kid_id: kidId,
+          p_scheduled_start: scheduledStart ?? null,
+        });
+        if (!error && data) {
+          if (scheduledStart) setSlotEligibility(data as BookingEligibility);
+          else setEligibility(data as BookingEligibility);
+        }
+      } finally {
+        setLoadingEligibility(false);
+      }
+    },
+    [session, supabase],
+  );
+
+  useEffect(() => {
+    void loadEligibility(selectedKidId, null);
+  }, [loadEligibility, selectedKidId]);
+
+  useEffect(() => {
+    if (flowState === "confirm" && pendingSlot && selectedKidId) {
+      const startIso = new Date(
+        `${pendingSlot.slot_date}T${pendingSlot.start_time}`
+      ).toISOString();
+      void loadEligibility(selectedKidId, startIso);
+    } else {
+      setSlotEligibility(null);
+    }
+  }, [flowState, pendingSlot, selectedKidId, loadEligibility]);
 
   // ── Derived ───────────────────────────────────────────────────────────────
   // Slots for the selected date, filtered by coach, with is_available = true
@@ -298,66 +344,16 @@ export function BookingClient({
       setAuthError(error.message);
       return;
     }
-    setFlowState("confirm");
-  }
-
-  async function handleSignUp(e: React.FormEvent) {
-    e.preventDefault();
-    setAuthLoading(true);
-    setAuthError(null);
-
-    const { data: signUpData, error: signUpError } =
-      await supabase.auth.signUp({
-        email: suEmail,
-        password: suPassword,
-        options: {
-          data: {
-            first_name: suFirst,
-            last_name: suLast,
-            tenant_slug: tenantSlug,
-          },
-        },
-      });
-
-    if (signUpError) {
-      setAuthError(signUpError.message);
-      setAuthLoading(false);
-      return;
-    }
-
-    if (!signUpData.session) {
-      setAuthError(
-        "Account created! Please check your email to confirm, then sign in here."
-      );
-      setAuthMode("signin");
-      setSiEmail(suEmail);
-      setAuthLoading(false);
-      return;
-    }
-
-    // Family + kid created by handle_new_user trigger — add the kid row
-    const db = supabase as unknown as import("@supabase/supabase-js").SupabaseClient;
-    const { data: familyData } = await db
-      .from("families")
-      .select("id")
-      .maybeSingle();
-    const familyId = (familyData as { id: string } | null)?.id ?? null;
-
-    if (familyId) {
-      await db.from("kids").insert({
-        family_id: familyId,
-        first_name: suKidFirst,
-        last_name: suKidLast,
-      });
-    }
-
-    await loadKids();
-    setAuthLoading(false);
-    setFlowState("confirm");
+    setFlowState(pendingSlot ? "confirm" : "browse");
   }
 
   async function handleConfirmBooking() {
     if (!pendingSlot || !selectedType || !session) return;
+    const activeEligibility = slotEligibility ?? eligibility;
+    if (activeEligibility && !activeEligibility.eligible) {
+      setConfirmError(formatEligibilityBanner(activeEligibility));
+      return;
+    }
     setConfirmLoading(true);
     setConfirmError(null);
 
@@ -387,13 +383,14 @@ export function BookingClient({
     });
 
     if (error) {
-      const msg =
-        error.message === "slot_not_available"
-          ? "This slot was just taken — please choose another time."
-          : error.message === "family_not_found"
-          ? "Account setup incomplete. Please contact the facility."
-          : error.message;
-      setConfirmError(msg);
+      const isEftLimited =
+        activeEligibility?.plan_type === "eft" && activeEligibility.weekly_total != null;
+      setConfirmError(
+        formatPortalBookingError(error.message, {
+          expiresAt: activeEligibility?.expires_at,
+          isEftLimited,
+        })
+      );
       setConfirmLoading(false);
       return;
     }
@@ -427,6 +424,7 @@ export function BookingClient({
     }
 
     loadAvailability();
+    void loadEligibility(kidId, null);
   }
 
   function handleClose() {
@@ -464,6 +462,56 @@ export function BookingClient({
       </header>
 
       <main className="bk-main">
+        {/* ─── Upfront Member Gate / Pack Balance Banner ──────────────── */}
+        {!session ? (
+          <div className="bk-notice" role="status">
+            <p>
+              <strong>Members only:</strong> Sign in with your existing {tenantName} member account to book a class.
+            </p>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                setAuthError(null);
+                setFlowState("auth");
+              }}
+            >
+              Member Sign In
+            </Button>
+          </div>
+        ) : eligibility && !eligibility.eligible ? (
+          <div className="bk-notice bk-notice--danger" role="alert">
+            <p><strong>Booking unavailable</strong></p>
+            <p>{formatEligibilityBanner(eligibility)}</p>
+          </div>
+        ) : eligibility && eligibility.eligible ? (
+          <div className="bk-notice" role="status">
+            <p>
+              <strong>{eligibility.plan_name ?? "Active Membership"}</strong>
+              {eligibility.plan_type === "otc" &&
+                eligibility.sessions_remaining != null && (
+                  <>
+                    {" · "}
+                    {eligibility.sessions_total != null
+                      ? `${eligibility.sessions_remaining} of ${eligibility.sessions_total} credits remaining`
+                      : `${eligibility.sessions_remaining} credit${eligibility.sessions_remaining === 1 ? "" : "s"} remaining`}
+                    {formatPackDate(eligibility.expires_at)
+                      ? ` · Expires ${formatPackDate(eligibility.expires_at)}`
+                      : ""}
+                  </>
+                )}
+              {eligibility.plan_type === "eft" &&
+                eligibility.weekly_total != null &&
+                eligibility.weekly_remaining != null && (
+                  <>
+                    {" · "}
+                    {eligibility.weekly_remaining} of {eligibility.weekly_total} credits this week
+                  </>
+                )}
+            </p>
+          </div>
+        ) : null}
 
         {/* ─── Step 1: Session Type (REQUIRED) ────────────────────────── */}
         <section className="bk-step">
@@ -656,28 +704,12 @@ export function BookingClient({
                 </div>
               )}
 
-              {/* ── AUTH ─────────────────────────────────────────────────── */}
+              {/* ── AUTH (Existing Members Only) ─────────────────────────── */}
               {flowState === "auth" && (
-                <div>
-                  {/* Tabs */}
-                  <div className="bk-tabs" role="tablist">
-                    {(["signin", "signup"] as AuthMode[]).map((mode) => (
-                      <button
-                        key={mode}
-                        type="button"
-                        role="tab"
-                        aria-selected={authMode === mode}
-                        onClick={() => {
-                          setAuthMode(mode);
-                          setAuthError(null);
-                        }}
-                        disabled={authLoading}
-                        className="bk-tab"
-                      >
-                        {mode === "signin" ? "Sign In" : "Create Account"}
-                      </button>
-                    ))}
-                  </div>
+                <div className="bk-stack">
+                  <p className="bk-notice">
+                    Member classes require an existing account with an active membership or session pack. New to {tenantName}? Contact the facility to get set up.
+                  </p>
 
                   {authError && (
                     <div className="bk-notice bk-notice--danger" role="alert">
@@ -685,118 +717,42 @@ export function BookingClient({
                     </div>
                   )}
 
-                  {authMode === "signin" ? (
-                    <form onSubmit={handleSignIn} className="bk-form" aria-busy={authLoading || undefined}>
-                      <FieldGroup label="Email">
-                        <input
-                          type="email"
-                          required
-                          autoComplete="email"
-                          value={siEmail}
-                          onChange={(e) => setSiEmail(e.target.value)}
-                          className={FIELD}
-                          placeholder="you@example.com"
-                        />
-                      </FieldGroup>
-                      <FieldGroup label="Password">
-                        <input
-                          type="password"
-                          required
-                          autoComplete="current-password"
-                          value={siPassword}
-                          onChange={(e) => setSiPassword(e.target.value)}
-                          className={FIELD}
-                          placeholder="••••••••"
-                        />
-                      </FieldGroup>
-                      <GoldButton type="submit" loading={authLoading} loadingLabel="Signing in…">
-                        Sign In & Continue
-                      </GoldButton>
-                    </form>
-                  ) : (
-                    <form onSubmit={handleSignUp} className="bk-form" aria-busy={authLoading || undefined}>
-                      <div className="bk-form-row">
-                        <FieldGroup label="Your First Name">
-                          <input
-                            type="text"
-                            required
-                            value={suFirst}
-                            onChange={(e) => setSuFirst(e.target.value)}
-                            className={FIELD}
-                            placeholder="Jane"
-                          />
-                        </FieldGroup>
-                        <FieldGroup label="Your Last Name">
-                          <input
-                            type="text"
-                            required
-                            value={suLast}
-                            onChange={(e) => setSuLast(e.target.value)}
-                            className={FIELD}
-                            placeholder="Smith"
-                          />
-                        </FieldGroup>
-                      </div>
-                      <FieldGroup label="Email">
-                        <input
-                          type="email"
-                          required
-                          autoComplete="email"
-                          value={suEmail}
-                          onChange={(e) => setSuEmail(e.target.value)}
-                          className={FIELD}
-                          placeholder="you@example.com"
-                        />
-                      </FieldGroup>
-                      <FieldGroup label="Password">
-                        <input
-                          type="password"
-                          required
-                          minLength={8}
-                          autoComplete="new-password"
-                          value={suPassword}
-                          onChange={(e) => setSuPassword(e.target.value)}
-                          className={FIELD}
-                          placeholder="min. 8 characters"
-                        />
-                      </FieldGroup>
-                      <div className="bk-athlete">
-                        <p className="bk-step-label">
-                          Athlete Details
-                        </p>
-                        <div className="bk-form-row">
-                          <FieldGroup label="First Name">
-                            <input
-                              type="text"
-                              required
-                              value={suKidFirst}
-                              onChange={(e) => setSuKidFirst(e.target.value)}
-                              className={FIELD}
-                              placeholder="Alex"
-                            />
-                          </FieldGroup>
-                          <FieldGroup label="Last Name">
-                            <input
-                              type="text"
-                              required
-                              value={suKidLast}
-                              onChange={(e) => setSuKidLast(e.target.value)}
-                              className={FIELD}
-                              placeholder="Smith"
-                            />
-                          </FieldGroup>
-                        </div>
-                      </div>
-                      <GoldButton type="submit" loading={authLoading} loadingLabel="Creating account…">
-                        Create Account & Continue
-                      </GoldButton>
-                    </form>
-                  )}
+                  <form onSubmit={handleSignIn} className="bk-form" aria-busy={authLoading || undefined}>
+                    <FieldGroup label="Email">
+                      <input
+                        type="email"
+                        required
+                        autoComplete="email"
+                        value={siEmail}
+                        onChange={(e) => setSiEmail(e.target.value)}
+                        className={FIELD}
+                        placeholder="you@example.com"
+                      />
+                    </FieldGroup>
+                    <FieldGroup label="Password">
+                      <input
+                        type="password"
+                        required
+                        autoComplete="current-password"
+                        value={siPassword}
+                        onChange={(e) => setSiPassword(e.target.value)}
+                        className={FIELD}
+                        placeholder="••••••••"
+                      />
+                    </FieldGroup>
+                    <GoldButton type="submit" loading={authLoading} loadingLabel="Signing in…">
+                      Sign In & Continue
+                    </GoldButton>
+                  </form>
                 </div>
               )}
 
               {/* ── CONFIRM ──────────────────────────────────────────────── */}
-              {flowState === "confirm" && (
+              {flowState === "confirm" && (() => {
+                const activeEligibility = slotEligibility ?? eligibility;
+                const isBlocked = !!activeEligibility && !activeEligibility.eligible;
+                const expDate = formatPackDate(activeEligibility?.expires_at);
+                return (
                 <div className="bk-stack">
                   {/* Athlete picker (multi-kid) */}
                   {kids.length > 1 && (
@@ -821,9 +777,26 @@ export function BookingClient({
 
                   {kids.length === 0 && (
                     <p className="bk-notice bk-notice--warning">
-                      No athlete found on this account. Please contact the
-                      facility or create an account instead.
+                      No athlete found on this account. Please contact the facility for assistance.
                     </p>
+                  )}
+
+                  {activeEligibility && activeEligibility.eligible && activeEligibility.plan_type === "otc" && activeEligibility.sessions_remaining != null && (
+                    <div className="bk-notice" role="status">
+                      <p>
+                        <strong>{activeEligibility.plan_name ?? "Session Pack"}:</strong>{" "}
+                        {activeEligibility.sessions_total != null
+                          ? `${activeEligibility.sessions_remaining} of ${activeEligibility.sessions_total} credits remaining`
+                          : `${activeEligibility.sessions_remaining} credits remaining`}
+                        {expDate ? ` · Expires ${expDate}` : ""}
+                      </p>
+                    </div>
+                  )}
+
+                  {isBlocked && activeEligibility && (
+                    <div className="bk-notice bk-notice--danger" role="alert">
+                      {formatEligibilityBanner(activeEligibility)}
+                    </div>
                   )}
 
                   {confirmError && (
@@ -834,7 +807,7 @@ export function BookingClient({
 
                   <GoldButton
                     onClick={handleConfirmBooking}
-                    disabled={kids.length === 0}
+                    disabled={kids.length === 0 || loadingEligibility || isBlocked}
                     loading={confirmLoading}
                     loadingLabel="Booking…"
                   >
@@ -844,7 +817,8 @@ export function BookingClient({
                     A confirmation will be sent to your email.
                   </p>
                 </div>
-              )}
+                );
+              })()}
 
               {/* ── SUCCESS ──────────────────────────────────────────────── */}
               {flowState === "success" && (

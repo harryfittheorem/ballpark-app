@@ -90,6 +90,43 @@ export function viewForRange(input: {
   };
 }
 
+export interface RequestedSeriesView {
+  /** The dates the caller asked for (or the stored coverage when none were given). */
+  window: { from: string; to: string };
+  /** Dates the returned daily rows cover. */
+  coverage: { from: string; to: string };
+  daily: DailyPoint[];
+  campaign_daily: CampaignDailyPoint[];
+  /** Totals for `window`, summed from the daily rows. */
+  summary: MetricBlock;
+  /** True when the stored history does not reach every requested day. */
+  partial: boolean;
+}
+
+/**
+ * Shape one stored account series for an explicit request.
+ * The window and summary always follow the requested dates. The daily rows
+ * are cut to the same dates unless `keepCoverage` is set; the Marketing page
+ * keeps the wider history so it can switch presets and compare periods
+ * without another request.
+ */
+export function seriesForRequest(input: {
+  daily: DailyPoint[];
+  campaign_daily: CampaignDailyPoint[];
+  reach_window: ReachWindow | null;
+}, stored: { from: string; to: string }, requested: { from: string; to: string } | null, keepCoverage = false): RequestedSeriesView {
+  const window = requested ?? stored;
+  const view = viewForRange(input, window.from, window.to);
+  return {
+    window: { ...window },
+    coverage: keepCoverage ? { ...stored } : { ...window },
+    daily: keepCoverage ? input.daily : view.daily,
+    campaign_daily: keepCoverage ? input.campaign_daily : input.campaign_daily.filter((row) => inWindow(row.date, window.from, window.to)),
+    summary: view.summary,
+    partial: window.from < stored.from || window.to > stored.to,
+  };
+}
+
 export interface AdSlice {
   id: string;
   name: string;

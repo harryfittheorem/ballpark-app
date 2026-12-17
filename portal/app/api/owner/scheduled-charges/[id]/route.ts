@@ -18,6 +18,7 @@ import { type NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { readAppRole, readTenantId } from '@/lib/auth';
+import { AGENT_CEILING_HEADER, ceilingDenial } from '@/lib/agent/ceiling';
 import { buildEmailSender, sendResendEmail } from '@/lib/email';
 import { validateFutureChargeDate } from '@/lib/futureChargeDate';
 
@@ -188,6 +189,12 @@ export async function PATCH(
   }
   if (charge.status !== 'pending') {
     return err(409, `Cannot modify a scheduled charge with status "${charge.status}". Only pending charges can be changed.`);
+  }
+
+  if (rawAction === 'reschedule') {
+    // Moving a charge commits that amount to a new date; an agent connection's limit applies.
+    const ceilingRefusal = ceilingDenial(req.headers.get(AGENT_CEILING_HEADER), charge.amount_cents);
+    if (ceilingRefusal) return err(403, ceilingRefusal.replace('Nothing was charged.', 'The charge was not moved.'));
   }
 
   const oldDate = charge.charge_date as string;

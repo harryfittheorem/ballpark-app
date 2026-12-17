@@ -44,6 +44,7 @@ export function HQInviteModal({ onClose, locations }: Props) {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (loading) return;
     setError(null);
 
     // Show confirmation step for super_admin role.
@@ -77,10 +78,11 @@ export function HQInviteModal({ onClose, locations }: Props) {
         if (form.role === 'coach' && form.locationId) {
           payload.locationId = form.locationId;
         }
+        const idemKey = crypto.randomUUID();
         const res = await fetch('/api/hq/invite', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
+          headers: { 'Content-Type': 'application/json', 'Idempotency-Key': idemKey },
+          body: JSON.stringify({ ...payload, idempotencyKey: idemKey }),
         });
         const body = await res.json();
         if (!res.ok) throw new Error(body.error ?? 'Failed to send invite');

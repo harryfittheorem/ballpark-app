@@ -1,21 +1,48 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, Check, ChevronDown, ChevronUp, Film, GitBranch, Paperclip, Plus, Search, Tag, Trash2, Upload, User, Users, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ArrowLeft, Bell, Briefcase, Check, CheckSquare, ChevronDown, ChevronRight, ChevronUp, Clock, FileText, Film, GitBranch, LogOut, Mail, MessageSquare, Paperclip, Plus, PlusCircle, Search, Tag, Trash2, Upload, User, Users, Workflow, X, XCircle } from "lucide-react";
+import CRMWorkflowListView from "./CRMWorkflowListView";
 import type { CRMState } from "@/lib/crm/types";
 import type { CalendarAppointment, CalendarSnapshot, LeadCalendar } from "@/lib/crm/calendar-types";
 import type { PipelineSnapshot, SalesOpportunity, SalesPipeline, SalesStage } from "@/lib/crm/pipeline-types";
-import type { AppointmentEnrollTarget, AppointmentStatusFilterRow, AppointmentStatusValue, ConditionBranch, ConditionRule, ConditionRuleOperator, ConditionSegment, ContactCreatedFilterRow, FacebookLeadFormFilterRow, StageChangedFilterRow, SuiteSnapshot, SuiteWorkflow, WorkflowSmsAttachment, WorkflowStep, WorkflowTimeWindow, WorkflowTrigger } from "@/lib/crm/suite-types";
+import type { AppointmentEnrollTarget, AppointmentStatusFilterRow, AppointmentStatusValue, ConditionBranch, ConditionRule, ConditionRuleOperator, ConditionSegment, ContactCreatedFilterRow, FacebookLeadFormFilterRow, FormSubmittedFilterRow, InternalNotificationChannel, InternalNotificationRedirect, InternalNotificationUserType, RemoveWorkflowScope, StageChangedFilterRow, SuiteSnapshot, SuiteWorkflow, WorkflowSmsAttachment, WorkflowStep, WorkflowTimeWindow, WorkflowTrigger } from "@/lib/crm/suite-types";
 import {
+  formatWorkflowEnrollmentSummary,
+  REMOVE_WORKFLOW_SCOPES,
+  validateWorkflowEnrollmentStep,
+} from "@/lib/crm/workflow-enrollment-actions";
+import {
+  formatInternalNotificationSummary,
+  getDefaultUserTypeForChannel,
+  getUserTypeOptionsForChannel,
+  INTERNAL_NOTIFICATION_CHANNELS,
+  INTERNAL_NOTIFICATION_REDIRECTS,
+  normalizeCustomPhone,
+  validateInternalNotificationStep,
+} from "@/lib/crm/workflow-internal-notification";
+import {
+  collectBranchChain,
   CONDITION_OPERATOR_META,
   createDefaultConditionBranch,
   createDefaultConditionRule,
   createDefaultConditionSegment,
+  createMorningAfternoonEveningRecipe,
+  createOutsideBusinessHoursRecipe,
+  CURRENT_HOUR_OPTIONS,
   formatConditionBranchSummary,
   formatConditionStepSummary,
+  formatHourEnd12h,
+  formatTime12h,
+  getBranchOwnedStepIds,
   getConditionBranches,
   isStructuredConditionStep,
+  normalizeToWholeHour,
+  removeStepFromBranchGraph,
+  TIME_OF_DAY_OPTIONS,
   validateConditionStep,
+  wireStepIntoBranch,
+  type BranchInsertContext,
 } from "@/lib/crm/workflow-condition";
 import type { MetaLeadAdsSnapshot } from "@/lib/crm/meta-lead-ads-types";
 import {
@@ -30,6 +57,14 @@ import {
   type FacebookFormOption,
   type FacebookPageOption,
 } from "@/lib/crm/workflow-facebook-trigger";
+import {
+  createEmptyFormFilter,
+  FORM_FILTER_LABELS,
+  formatFormTriggerSummary,
+  getFormTriggerFilterRows,
+  type FormFilterKind,
+  type LeadCaptureFormOption,
+} from "@/lib/crm/workflow-form-trigger";
 import {
   APPOINTMENT_ENROLL_TARGETS,
   APPOINTMENT_EVENT_TYPES,
@@ -102,6 +137,14 @@ import {
 import CRMExperienceDialog from "./CRMExperienceDialog";
 import CRMCustomMerge from "./CRMCustomMerge";
 import WorkflowEmailEditor from "./WorkflowEmailEditor";
+import WorkflowEnrollmentHistoryTab from "./WorkflowEnrollmentHistoryTab";
+import WorkflowExecutionLogsTab from "./WorkflowExecutionLogsTab";
+import {
+  buildContactDirectory,
+  buildEnrollmentHistoryRows,
+  buildExecutionLogRows,
+  resolveContactForThread,
+} from "@/lib/crm/workflow-pathway-logs";
 import {
   firstEmailStepError,
   htmlToPlainText,
@@ -122,7 +165,10 @@ type Props = {
   onSave: (stepsOverride?: WorkflowStep[], triggersOverride?: WorkflowTrigger[]) => Promise<boolean>; onPublish?: () => Promise<boolean>;
   onTogglePause?: (pauseNew: boolean, pauseOutbound: boolean) => Promise<boolean>;
   onTest: (threadId: string) => Promise<boolean>;
+  onTestEnroll?: (threadId: string) => Promise<boolean>;
   onEnroll?: (threadId: string) => Promise<boolean>;
+  onRefresh?: () => Promise<void> | void;
+  onCancelRun?: (runId: string, contactName: string) => Promise<boolean>;
   onOpenLocationWorkflow: () => void;
   onCreateTag?: (name: string) => Promise<{ id: string; name: string } | null>;
   feedback?: ReactNode;
@@ -351,26 +397,65 @@ function WorkflowTagPicker({
   );
 }
 
-const kinds: { type: WorkflowStep["type"]; label: string; subtitle: string }[] = [
-  { type: "wait", label: "Wait", subtitle: "Pause this workflow run for a set duration." },
-  { type: "branch", label: "Condition", subtitle: "Route contacts down yes, no, or unknown paths." },
-  { type: "reply_or_timeout", label: "Reply or timeout", subtitle: "Wait for a reply or branch when time expires." },
-  { type: "task", label: "Staff task", subtitle: "Create an internal follow-up task for staff." },
-  { type: "tag", label: "Apply tag", subtitle: "Add a specified tag to the contact." },
-  { type: "remove_tag", label: "Remove tag", subtitle: "Remove one or more tags from the contact." },
-  { type: "find_opportunity", label: "Find opportunity", subtitle: "Check if the contact has a matching opportunity (e.g. Won)." },
-  { type: "upsert_opportunity", label: "Create / Update Opportunity", subtitle: "Create or update an opportunity in a selected pipeline and stage." },
-  { type: "draft", label: "Message draft", subtitle: "Prepare a draft message for staff review." },
-  { type: "sms", label: "SMS action", subtitle: "Send an automated SMS message to the contact." },
-  { type: "email", label: "Send email", subtitle: "Send an automated email via the location's Gmail OAuth." },
-  { type: "exit", label: "Exit", subtitle: "End this workflow run for the contact." },
+type ActionCategory = "Communication" | "Contact" | "Opportunities" | "Workflow & Flow";
+
+const ACTION_CATEGORIES: ActionCategory[] = [
+  "Communication",
+  "Contact",
+  "Opportunities",
+  "Workflow & Flow",
 ];
+
+const kinds: { type: WorkflowStep["type"]; label: string; subtitle: string; category: ActionCategory }[] = [
+  { type: "wait", label: "Wait", subtitle: "Pause this workflow run for a set duration.", category: "Workflow & Flow" },
+  { type: "branch", label: "Condition", subtitle: "Route contacts down yes, no, or unknown paths.", category: "Workflow & Flow" },
+  { type: "reply_or_timeout", label: "Reply or timeout", subtitle: "Wait for a reply or branch when time expires.", category: "Workflow & Flow" },
+  { type: "task", label: "Staff task", subtitle: "Create an internal follow-up task for staff.", category: "Contact" },
+  { type: "tag", label: "Apply tag", subtitle: "Add a specified tag to the contact.", category: "Contact" },
+  { type: "remove_tag", label: "Remove tag", subtitle: "Remove one or more tags from the contact.", category: "Contact" },
+  { type: "find_opportunity", label: "Find opportunity", subtitle: "Check if the contact has a matching opportunity (e.g. Won).", category: "Opportunities" },
+  { type: "upsert_opportunity", label: "Create / Update Opportunity", subtitle: "Create or update an opportunity in a selected pipeline and stage.", category: "Opportunities" },
+  { type: "sms", label: "SMS action", subtitle: "Send an automated SMS message to the contact.", category: "Communication" },
+  { type: "email", label: "Send email", subtitle: "Send an automated email via the location's Gmail OAuth.", category: "Communication" },
+  { type: "internal_notification", label: "Internal Notification", subtitle: "Send a notification to someone other than the contact.", category: "Communication" },
+  { type: "add_to_workflow", label: "Add to Workflow", subtitle: "Adds the Contact to another workflow.", category: "Workflow & Flow" },
+  { type: "remove_from_workflow", label: "Remove from Workflow", subtitle: "Removes the Contact from a specific workflow.", category: "Workflow & Flow" },
+  { type: "exit", label: "Exit", subtitle: "End this workflow run for the contact.", category: "Workflow & Flow" },
+];
+
+function renderActionIcon(type: WorkflowStep["type"]) {
+  switch (type) {
+    case "sms": return <MessageSquare size={15} />;
+    case "email": return <Mail size={15} />;
+    case "draft": return <FileText size={15} />;
+    case "internal_notification": return <Bell size={15} />;
+    case "tag": return <Tag size={15} />;
+    case "remove_tag": return <Tag size={15} />;
+    case "task": return <CheckSquare size={15} />;
+    case "find_opportunity": return <Search size={15} />;
+    case "upsert_opportunity": return <Briefcase size={15} />;
+    case "branch": return <GitBranch size={15} />;
+    case "wait": return <Clock size={15} />;
+    case "reply_or_timeout": return <Clock size={15} />;
+    case "add_to_workflow": return <PlusCircle size={15} />;
+    case "remove_from_workflow": return <XCircle size={15} />;
+    case "exit": return <LogOut size={15} />;
+    default: return <Workflow size={15} />;
+  }
+}
+
+type ActionPickerTarget =
+  | { kind: "main"; afterIndex: number; label: string }
+  | { kind: "branch"; pickerKey: string; ctx: BranchInsertContext; label: string };
+
+const RECENT_ACTIONS_STORAGE_KEY = "cg_wf_recent_action_types_v1";
 
 const triggers: Array<[WorkflowTrigger["type"], string]> = [
   ["lead_created", "Contact created"],
   ["stage_changed", "Pipeline stage changed"],
   ["tag_changed", "Contact tag"],
   ["appointment_status", "Appointment status"],
+  ["form_submitted", "Form submitted"],
   ["facebook_lead_form_submitted", "Facebook lead form submitted"],
   ["booking", "Booking updated"],
   ["attendance", "Attendance updated"],
@@ -461,9 +546,19 @@ export default function CRMWorkflowExperience(p: Props) {
   const [tab, setTab] = useState("Builder");
   const [query, setQuery] = useState("");
   const [insert, setInsert] = useState<number | null>(null);
+  const [branchPickerKey, setBranchPickerKey] = useState<string | null>(null);
+  const [branchInsert, setBranchInsert] = useState<BranchInsertContext | null>(null);
   const [testOpen, setTestOpen] = useState(false);
+  const [testMode, setTestMode] = useState<"lead" | "simulate">("lead");
+  const [testLeadSearch, setTestLeadSearch] = useState("");
   const [testThread, setTestThread] = useState("");
   const [testCompleted, setTestCompleted] = useState(false);
+  const [testRunDone, setTestRunDone] = useState(false);
+  const [testRunThreadId, setTestRunThreadId] = useState("");
+  const [testLeadCreateOpen, setTestLeadCreateOpen] = useState(false);
+  const [testLeadCreating, setTestLeadCreating] = useState(false);
+  const [testLeadError, setTestLeadError] = useState("");
+  const [newTestLead, setNewTestLead] = useState({ name: "", phone: "", email: "" });
   const [testEnrollOpen, setTestEnrollOpen] = useState(false);
   const [testEnrollSearch, setTestEnrollSearch] = useState("");
   const [testEnrollThread, setTestEnrollThread] = useState("");
@@ -473,7 +568,20 @@ export default function CRMWorkflowExperience(p: Props) {
   const [mergePickerOpen, setMergePickerOpen] = useState(false);
 
   // Right-hand inspector drawer state (step-level save like GoHighLevel)
-  const [drawerMode, setDrawerMode] = useState<"none" | "trigger" | "step">("none");
+  const [drawerMode, setDrawerMode] = useState<"none" | "trigger" | "step" | "actions">("none");
+  const [actionPickerTarget, setActionPickerTarget] = useState<ActionPickerTarget | null>(null);
+  const [actionSearch, setActionSearch] = useState("");
+  const [recentActionTypes, setRecentActionTypes] = useState<WorkflowStep["type"][]>(() => {
+    if (typeof window === "undefined") return [];
+    try {
+      const raw = window.localStorage.getItem(RECENT_ACTIONS_STORAGE_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed.filter((t): t is WorkflowStep["type"] => typeof t === "string").slice(0, 5) : [];
+    } catch {
+      return [];
+    }
+  });
   const [draftStep, setDraftStep] = useState<WorkflowStep | null>(null);
   const [draftStepIsNew, setDraftStepIsNew] = useState(false);
   const [draftInsertAfter, setDraftInsertAfter] = useState<number>(-1);
@@ -487,6 +595,8 @@ export default function CRMWorkflowExperience(p: Props) {
   const [testSmsResult, setTestSmsResult] = useState<{ ok: boolean; message: string } | null>(null);
   const smsFileInputRef = useRef<HTMLInputElement | null>(null);
   const canvasRef = useRef<HTMLDivElement | null>(null);
+  const editorSectionRef = useRef<HTMLElement | null>(null);
+  const [editorViewportHeight, setEditorViewportHeight] = useState<number | null>(null);
   const [pendingScrollNodeId, setPendingScrollNodeId] = useState<string | null>(null);
   const scrollNodeIntoCanvas = (nodeId: string) => {
     setPendingScrollNodeId(nodeId);
@@ -517,22 +627,19 @@ export default function CRMWorkflowExperience(p: Props) {
   }, [pendingScrollNodeId, p.steps.length, drawerMode, draftStep?.id, insert]);
 
   useEffect(() => {
-    if (insert === null) return;
-    const onPointerDown = (event: MouseEvent) => {
-      const target = event.target as HTMLElement | null;
-      if (target?.closest(".cg-plus-anchor")) return;
-      setInsert(null);
-    };
+    if (drawerMode !== "actions") return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setInsert(null);
+      if (event.key === "Escape") {
+        setDrawerMode("none");
+        setActionPickerTarget(null);
+        setActionSearch("");
+      }
     };
-    document.addEventListener("mousedown", onPointerDown);
     document.addEventListener("keydown", onKeyDown);
     return () => {
-      document.removeEventListener("mousedown", onPointerDown);
       document.removeEventListener("keydown", onKeyDown);
     };
-  }, [insert]);
+  }, [drawerMode]);
 
   // Send email drawer UI state
   const [emailFieldErrors, setEmailFieldErrors] = useState<EmailStepFieldErrors>({});
@@ -560,6 +667,7 @@ export default function CRMWorkflowExperience(p: Props) {
     who_to_enroll: AppointmentEnrollTarget;
     appointment_filters: AppointmentStatusFilterRow[];
     facebook_filters: FacebookLeadFormFilterRow[];
+    form_filters: FormSubmittedFilterRow[];
     replied_to_workflow_id: string;
     contains_phrases: string;
     contact_has_tags: string[];
@@ -580,6 +688,8 @@ export default function CRMWorkflowExperience(p: Props) {
   const [facebookPages, setFacebookPages] = useState<FacebookPageOption[]>([]);
   const [facebookForms, setFacebookForms] = useState<FacebookFormOption[]>([]);
   const [facebookLoading, setFacebookLoading] = useState(false);
+  const [leadCaptureForms, setLeadCaptureForms] = useState<LeadCaptureFormOption[]>([]);
+  const [leadCaptureFormsLoading, setLeadCaptureFormsLoading] = useState(false);
 
   const effectiveLocationIdForPipelines = p.locationId || p.state.location.id;
   useEffect(() => {
@@ -677,6 +787,35 @@ export default function CRMWorkflowExperience(p: Props) {
     };
   }, [effectiveLocationIdForPipelines, p.preview]);
 
+  useEffect(() => {
+    if (!effectiveLocationIdForPipelines) return;
+    let active = true;
+    setLeadCaptureFormsLoading(true);
+    const url = `/api/crm/forms?location_id=${encodeURIComponent(effectiveLocationIdForPipelines)}${p.preview ? "&preview=1" : ""}`;
+    fetch(url, { credentials: "include", cache: "no-store" })
+      .then(res => (res.ok ? res.json() : null))
+      .then((payload: { data?: { forms?: Array<{ id: string; name: string; slug: string; status?: string }> } } | null) => {
+        if (!active || !payload?.data?.forms) return;
+        setLeadCaptureForms(
+          payload.data.forms.map(f => ({
+            id: String(f.id),
+            name: String(f.name || f.slug || f.id),
+            slug: String(f.slug || ""),
+            status: f.status,
+          })),
+        );
+      })
+      .catch(() => {
+        /* non-fatal; dropdowns still allow Any */
+      })
+      .finally(() => {
+        if (active) setLeadCaptureFormsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [effectiveLocationIdForPipelines, p.preview]);
+
   const activePipelines = getActivePipelines(pipelines);
 
   const deepLinkApplied = useRef(false);
@@ -723,9 +862,63 @@ export default function CRMWorkflowExperience(p: Props) {
       subject: String(r.data.subject || r.data.name || ""),
       wording: String(r.data.wording || ""),
     }));
-  const runs = p.snapshot.records.filter(r => r.kind === "run" && r.data.workflow_id === workflow?.id);
+  const runs = useMemo(
+    () => p.snapshot.records.filter(r => r.kind === "run" && r.data.workflow_id === workflow?.id),
+    [p.snapshot.records, workflow?.id],
+  );
   const record = p.snapshot.records.find(r => r.id === workflow?.id);
-  const history = Array.isArray(record?.data.history) ? record.data.history as Record<string, unknown>[] : [];
+  const contactDirectory = useMemo(
+    () =>
+      buildContactDirectory({
+        threads: p.state.threads,
+        opportunities: p.snapshot.opportunities,
+        runs,
+      }),
+    [p.state.threads, p.snapshot.opportunities, runs],
+  );
+  const enrollmentHistoryRows = useMemo(
+    () =>
+      buildEnrollmentHistoryRows({
+        runs,
+        workflow,
+        liveSteps: p.steps,
+        contactDirectory,
+      }),
+    [runs, workflow, p.steps, contactDirectory],
+  );
+  const executionLogRows = useMemo(
+    () =>
+      buildExecutionLogRows({
+        runs,
+        workflow,
+        liveSteps: p.steps,
+        contactDirectory,
+      }),
+    [runs, workflow, p.steps, contactDirectory],
+  );
+  const logThreadFilterLabel = useMemo(() => {
+    if (!logThreadFilter) return "";
+    const resolved = resolveContactForThread(contactDirectory, logThreadFilter);
+    return resolved.subtext ? `${resolved.name} · ${resolved.subtext}` : resolved.name;
+  }, [contactDirectory, logThreadFilter]);
+  const hasActiveWorkflowRuns = useMemo(
+    () => enrollmentHistoryRows.some(r => r.isActive),
+    [enrollmentHistoryRows],
+  );
+  const onRefreshRef = useRef(p.onRefresh);
+  onRefreshRef.current = p.onRefresh;
+  useEffect(() => {
+    if (tab !== "Enrollment history" && tab !== "Execution logs") return;
+    if (!p.busy) {
+      void onRefreshRef.current?.();
+    }
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      if (p.busy) return;
+      void onRefreshRef.current?.();
+    }, 10000);
+    return () => window.clearInterval(timer);
+  }, [tab, p.busy]);
   const savedTimeWindow = (workflow?.time_window ?? (record?.data.time_window as WorkflowTimeWindow | null | undefined)) ?? null;
   const timeWindow = parseTimeWindow(p.value("time_window", ""), savedTimeWindow);
   const savedStopOnResponse = Boolean(workflow?.stop_on_response ?? record?.data.stop_on_response ?? false);
@@ -796,6 +989,14 @@ export default function CRMWorkflowExperience(p: Props) {
       const opErr = validateFindOpportunityStep(step, pipelineStages);
       if (opErr) return opErr;
     }
+    if (step.type === "internal_notification") {
+      const notifErr = validateInternalNotificationStep(step);
+      if (notifErr) return notifErr;
+    }
+    if (step.type === "add_to_workflow" || step.type === "remove_from_workflow") {
+      const enrollErr = validateWorkflowEnrollmentStep(step, p.snapshot.workflows, workflow?.id);
+      if (enrollErr) return enrollErr;
+    }
     if (!validTargets(step, list)) {
       return "Choose valid branch targets before saving this action.";
     }
@@ -818,7 +1019,7 @@ export default function CRMWorkflowExperience(p: Props) {
       : firstStepIssue;
 
   const isPublishedActive = Boolean(
-    workflow && workflow.status === "published" && !workflow.pause_new && !workflow.pause_outbound,
+    workflow && workflow.status === "published" && !workflow.pause_new,
   );
 
   function getWaitUnit(stepId: string, minutes: number | undefined): "minutes" | "hours" | "days" {
@@ -868,8 +1069,31 @@ export default function CRMWorkflowExperience(p: Props) {
     setTestEmailResult(null);
   };
 
+  const openActionPicker = (target: ActionPickerTarget) => {
+    const isSame =
+      drawerMode === "actions" &&
+      actionPickerTarget &&
+      ((target.kind === "main" && actionPickerTarget.kind === "main" && target.afterIndex === actionPickerTarget.afterIndex) ||
+        (target.kind === "branch" && actionPickerTarget.kind === "branch" && target.pickerKey === actionPickerTarget.pickerKey));
+    if (isSame) {
+      closeDrawer();
+      return;
+    }
+    setInsert(null);
+    setBranchPickerKey(null);
+    setDraftStep(null);
+    setDraftStepIsNew(false);
+    setTriggerDraft(null);
+    setDrawerError("");
+    setActionPickerTarget(target);
+    setActionSearch("");
+    setDrawerMode("actions");
+  };
+
   const closeDrawer = () => {
     setDrawerMode("none");
+    setActionPickerTarget(null);
+    setActionSearch("");
     setDraftStep(null);
     setDraftStepIsNew(false);
     setDrawerError("");
@@ -1036,6 +1260,7 @@ export default function CRMWorkflowExperience(p: Props) {
       who_to_enroll: getAppointmentEnrollTarget(t),
       appointment_filters: getAppointmentTriggerFilterRows(t),
       facebook_filters: getFacebookTriggerFilterRows(t, true),
+      form_filters: getFormTriggerFilterRows(t, true),
       replied_to_workflow_id: t.filters?.replied_to_workflow_id || "",
       contains_phrases: (t.filters?.contains_phrases || []).join(", "),
       contact_has_tags: dedupeTagNames(t.filters?.contact_has_tags || [], tagOptions),
@@ -1146,18 +1371,21 @@ export default function CRMWorkflowExperience(p: Props) {
       ...(triggerDraft.name.trim() ? { name: triggerDraft.name.trim() } : {}),
       type: triggerDraft.type,
       filters: {
-        ...(triggerDraft.type !== "tag_changed" && triggerDraft.type !== "stage_changed" && triggerDraft.type !== "appointment_status" && triggerDraft.type !== "facebook_lead_form_submitted" && triggerDraft.source.trim()
+        ...(triggerDraft.type !== "tag_changed" && triggerDraft.type !== "stage_changed" && triggerDraft.type !== "appointment_status" && triggerDraft.type !== "facebook_lead_form_submitted" && triggerDraft.type !== "form_submitted" && triggerDraft.source.trim()
           ? { source: triggerDraft.source.trim() }
           : {}),
-        ...(triggerDraft.type !== "tag_changed" && triggerDraft.type !== "stage_changed" && triggerDraft.type !== "appointment_status" && triggerDraft.type !== "facebook_lead_form_submitted" && triggerDraft.program.trim()
+        ...(triggerDraft.type !== "tag_changed" && triggerDraft.type !== "stage_changed" && triggerDraft.type !== "appointment_status" && triggerDraft.type !== "facebook_lead_form_submitted" && triggerDraft.type !== "form_submitted" && triggerDraft.program.trim()
           ? { program: triggerDraft.program.trim() }
           : {}),
-        ...(triggerDraft.type !== "tag_changed" && triggerDraft.type !== "stage_changed" && triggerDraft.type !== "appointment_status" && triggerDraft.type !== "facebook_lead_form_submitted" && triggerDraft.stage.trim()
+        ...(triggerDraft.type !== "tag_changed" && triggerDraft.type !== "stage_changed" && triggerDraft.type !== "appointment_status" && triggerDraft.type !== "facebook_lead_form_submitted" && triggerDraft.type !== "form_submitted" && triggerDraft.stage.trim()
           ? { stage: triggerDraft.stage.trim() }
           : {}),
-        ...(triggerDraft.type !== "stage_changed" && triggerDraft.type !== "appointment_status" && triggerDraft.type !== "lead_created" && triggerDraft.type !== "facebook_lead_form_submitted" && cleanTag ? { tag: cleanTag } : {}),
+        ...(triggerDraft.type !== "stage_changed" && triggerDraft.type !== "appointment_status" && triggerDraft.type !== "lead_created" && triggerDraft.type !== "facebook_lead_form_submitted" && triggerDraft.type !== "form_submitted" && cleanTag ? { tag: cleanTag } : {}),
         ...(triggerDraft.type === "facebook_lead_form_submitted" && triggerDraft.facebook_filters.length > 0
           ? { facebook_filters: triggerDraft.facebook_filters }
+          : {}),
+        ...(triggerDraft.type === "form_submitted" && triggerDraft.form_filters.length > 0
+          ? { form_filters: triggerDraft.form_filters }
           : {}),
         ...(triggerDraft.type === "lead_created" && cleanedContactFilters && cleanedContactFilters.length > 0
           ? { contact_filters: cleanedContactFilters }
@@ -1254,7 +1482,7 @@ export default function CRMWorkflowExperience(p: Props) {
     setDrawerMode("step");
   };
 
-  const startAddStep = (type: WorkflowStep["type"], after: number) => {
+  const startAddStep = (type: WorkflowStep["type"], after: number, branchCtx?: BranchInsertContext | null) => {
     const kindMeta = kinds.find(k => k.type === type);
     const step: WorkflowStep = {
       id: crypto.randomUUID(),
@@ -1297,15 +1525,58 @@ export default function CRMWorkflowExperience(p: Props) {
             interaction_tags: { enabled: false, on_open: [], on_click: [] },
           }
         : {}),
+      ...(type === "internal_notification"
+        ? {
+            notification_channel: "sms" as InternalNotificationChannel,
+            notify_user_type: "custom_number" as InternalNotificationUserType,
+            notify_custom_number: "",
+            notify_custom_email: "",
+            notify_user_id: "",
+            notify_contact_followers: false,
+            notify_opportunity_followers: false,
+            notification_title: "",
+            notification_redirect: "contact" as InternalNotificationRedirect,
+            from_name: "",
+            from_email: "",
+            cc: "",
+            bcc: "",
+            subject: "",
+            text: "",
+            attachments: [],
+          }
+        : {}),
+      ...(type === "add_to_workflow"
+        ? {
+            target_workflow_id: p.snapshot.workflows.find(w => w.id !== workflow?.id)?.id || "",
+            pass_trigger_params: false,
+          }
+        : {}),
+      ...(type === "remove_from_workflow"
+        ? {
+            remove_workflow_scope: "current" as RemoveWorkflowScope,
+            target_workflow_id: "",
+          }
+        : {}),
       ...(["draft", "sms", "task", "reply_or_timeout"].includes(type) ? { text: "" } : {}),
     };
     setInsert(null);
+    setBranchPickerKey(null);
+    setActionPickerTarget(null);
+    setActionSearch("");
+    setRecentActionTypes(prev => {
+      const next = [type, ...prev.filter(t => t !== type)].slice(0, 5);
+      if (typeof window !== "undefined") {
+        try { window.localStorage.setItem(RECENT_ACTIONS_STORAGE_KEY, JSON.stringify(next)); } catch {}
+      }
+      return next;
+    });
+    setBranchInsert(branchCtx ?? null);
     openStepDrawer(step, true, after);
     scrollNodeIntoCanvas(step.id);
   };
 
   const handleSendTestEmail = async () => {
-    if (!draftStep || draftStep.type !== "email" || testEmailSending) return;
+    if (!draftStep || (draftStep.type !== "email" && !(draftStep.type === "internal_notification" && draftStep.notification_channel === "email")) || testEmailSending) return;
     const parsedTo = parseEmailList(testEmailsInput);
     if (parsedTo.invalid.length > 0) {
       setTestEmailResult({ ok: false, message: `Invalid test email address: ${parsedTo.invalid.join(", ")}` });
@@ -1425,6 +1696,14 @@ export default function CRMWorkflowExperience(p: Props) {
       setEmailOpenPendingTag("");
       setEmailClickPendingTag("");
       setDraftStep(nextDraft);
+    } else if (nextDraft.type === "internal_notification") {
+      if (nextDraft.notification_channel === "sms" && nextDraft.notify_user_type === "custom_number") {
+        const normalized = normalizeCustomPhone(String(nextDraft.notify_custom_number || ""));
+        if (normalized) {
+          nextDraft = { ...nextDraft, notify_custom_number: normalized };
+          setDraftStep(nextDraft);
+        }
+      }
     } else if (isTagStep) {
       const pendingTags = stepPendingTag
         .split(",")
@@ -1450,11 +1729,13 @@ export default function CRMWorkflowExperience(p: Props) {
     }
 
     const candidateSteps = draftStepIsNew
-      ? (() => {
-          const next = [...p.steps];
-          next.splice(draftInsertAfter + 1, 0, nextDraft);
-          return next;
-        })()
+      ? branchInsert
+        ? wireStepIntoBranch(p.steps, branchInsert, nextDraft)
+        : (() => {
+            const next = [...p.steps];
+            next.splice(draftInsertAfter + 1, 0, nextDraft);
+            return next;
+          })()
       : p.steps.map(s => (s.id === nextDraft.id ? nextDraft : s));
     const err = validateSingleStep(nextDraft, candidateSteps);
     if (err) {
@@ -1462,6 +1743,7 @@ export default function CRMWorkflowExperience(p: Props) {
       return null;
     }
     p.onSteps(candidateSteps);
+    setBranchInsert(null);
     setTestCompleted(false);
     setSaveNotice("Action saved — click Save in the top right to save the workflow.");
     const savedId = nextDraft.id;
@@ -1473,10 +1755,11 @@ export default function CRMWorkflowExperience(p: Props) {
   const deleteDraftStep = () => {
     if (!draftStep) return;
     if (!draftStepIsNew) {
-      p.onSteps(p.steps.filter(s => s.id !== draftStep.id));
+      p.onSteps(removeStepFromBranchGraph(p.steps, draftStep.id));
       setTestCompleted(false);
       setSaveNotice("Action removed — click Save in the top right to save the workflow.");
     }
+    setBranchInsert(null);
     closeDrawer();
   };
 
@@ -1538,7 +1821,7 @@ export default function CRMWorkflowExperience(p: Props) {
     if (p.busy || p.readOnly || !p.onPublish) return;
     if (isPublishedActive) {
       if (!p.onTogglePause) return;
-      const ok = await p.onTogglePause(true, true);
+      const ok = await p.onTogglePause(true, Boolean(workflow?.pause_outbound));
       if (ok) setSaveNotice("Workflow set to Draft (paused).");
       return;
     }
@@ -1674,49 +1957,36 @@ export default function CRMWorkflowExperience(p: Props) {
     if (step.type === "reply_or_timeout") {
       return `${formatWaitSummary(step.minutes)} for reply`;
     }
+    if (step.type === "internal_notification") {
+      return formatInternalNotificationSummary(step);
+    }
+    if (step.type === "add_to_workflow" || step.type === "remove_from_workflow") {
+      return formatWorkflowEnrollmentSummary(step, p.snapshot.workflows);
+    }
     if (step.type === "exit") return "End this workflow run";
     return "";
   };
 
   const insertControl = (index: number) => {
-    const openAbove = p.steps.length >= 2 && index >= p.steps.length - 1;
+    const isActive =
+      drawerMode === "actions" &&
+      actionPickerTarget?.kind === "main" &&
+      actionPickerTarget.afterIndex === index;
+    const slotLabel = index < 0 ? "Insert as first action" : `Insert after Step ${index + 1}`;
     return (
       <div className="cg-node-wrap" data-wf-node={`insert-${index}`}>
         <div className="cg-line" />
         <div className="cg-plus-anchor">
           <button
             type="button"
-            className="cg-plus"
+            className={`cg-plus${isActive ? " active" : ""}`}
             aria-label={index < 0 ? "Add first action" : `Add action after step ${index + 1}`}
-            aria-expanded={insert === index}
+            aria-expanded={isActive}
             disabled={p.readOnly || p.busy}
-            onClick={() => {
-              const next = insert === index ? null : index;
-              setInsert(next);
-              if (next !== null) scrollNodeIntoCanvas(`insert-${index}`);
-            }}
+            onClick={() => openActionPicker({ kind: "main", afterIndex: index, label: slotLabel })}
           >
             +
           </button>
-          {insert === index && (
-            <div
-              className={`cg-action-popover${openAbove ? " above" : ""}`}
-              role="menu"
-              aria-label="Choose action type"
-            >
-              {kinds.map(kind => (
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="cg-button"
-                  key={kind.type}
-                  onClick={() => startAddStep(kind.type, index)}
-                >
-                  {kind.label}
-                </button>
-              ))}
-            </div>
-          )}
         </div>
         <div className="cg-line" />
       </div>
@@ -1749,172 +2019,157 @@ export default function CRMWorkflowExperience(p: Props) {
   const activeTriggerFiltersCount = (["source", "program", "stage", "tag"] as const)
     .filter(k => Boolean(p.value(`filter_${k}`, workflow?.filters?.[k] || "").trim())).length;
 
+  useEffect(() => {
+    if (!editing || tab !== "Builder" || typeof document === "undefined") {
+      setEditorViewportHeight(null);
+      return;
+    }
+    const portalMain = document.getElementById("portal-main");
+    if (portalMain) portalMain.scrollTop = 0;
+    window.scrollTo({ top: 0 });
+
+    const measure = () => {
+      if (window.innerWidth <= 960) {
+        setEditorViewportHeight(null);
+        return;
+      }
+      const el = editorSectionRef.current;
+      if (!el) return;
+      const top = el.getBoundingClientRect().top;
+      const available = Math.floor(window.innerHeight - top - 12);
+      setEditorViewportHeight(Math.max(300, available));
+    };
+
+    const raf = window.requestAnimationFrame(measure);
+    window.addEventListener("resize", measure);
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;
+    if (ro && portalMain) ro.observe(portalMain);
+    if (ro && document.body) ro.observe(document.body);
+
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.removeEventListener("resize", measure);
+      ro?.disconnect();
+    };
+  }, [editing, tab, workflow?.id, p.feedback, saveNotice, saveBlocker]);
+
   return (
-    <section className="crm-ghl-live" aria-label="Workflow workspace">
+    <section
+      ref={editorSectionRef}
+      className={`crm-ghl-live${editing && tab === "Builder" ? " cg-wf-editor-locked" : ""}`}
+      style={editing && tab === "Builder" && editorViewportHeight ? { height: `${editorViewportHeight}px` } : undefined}
+      aria-label="Workflow workspace"
+    >
       {!editing ? (
-        <>
-          <header className="cg-heading">
-            <div>
-              <span className="cg-eyebrow">{p.state.location.name} · Automation</span>
-              <h1>Workflows</h1>
-              <p>Clear, reviewable follow-up rules for the front desk team.</p>
-            </div>
-            <button className="cg-button primary" disabled={p.readOnly || p.busy} onClick={() => choose("__new__")}>
-              <Plus size={16} /> Create workflow
-            </button>
-          </header>
-          <div className="cg-toolbar">
-            <label className="cg-search">
-              <input aria-label="Search workflows" placeholder="Search workflows" value={query} onChange={e => setQuery(e.target.value)} />
-            </label>
-            <span className="cg-count">{p.snapshot.workflows.length + 1} workflows</span>
-          </div>
-          <div className="cg-table-wrap">
-            <table className="cg-table">
-              <thead>
-                <tr>
-                  <th>Workflow name</th>
-                  <th>Trigger</th>
-                  <th>Status</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {"location inquiry follow-up".includes(query.toLowerCase()) && (
-                  <tr>
-                    <td>
-                      <strong>Location inquiry follow-up</strong>
-                      <small>Built-in sequence · v{p.state.workflow.version}</small>
-                    </td>
-                    <td>New inquiry</td>
-                    <td>{p.state.workflow.enabled ? "Enabled" : "Paused"}</td>
-                    <td>
-                      <button className="cg-button" onClick={p.onOpenLocationWorkflow}>Open location workflow</button>
-                    </td>
-                  </tr>
-                )}
-                {p.snapshot.workflows
-                  .filter(w => `${w.name} ${w.trigger} ${w.status}`.toLowerCase().includes(query.toLowerCase()))
-                  .map(w => (
-                    <tr key={w.id}>
-                      <td>
-                        <strong>{w.name}</strong>
-                        <small>{w.steps.length} steps · v{w.version}</small>
-                      </td>
-                      <td>{(() => {
-                        const rec = p.snapshot.records.find(r => r.id === w.id);
-                        const recTrigs = Array.isArray(rec?.data.triggers) ? (rec?.data.triggers as WorkflowTrigger[]) : undefined;
-                        const primaryType = w.triggers?.[0]?.type || recTrigs?.[0]?.type || w.trigger;
-                        return triggers.find(t => t[0] === primaryType)?.[1] || primaryType;
-                      })()}</td>
-                      <td>
-                        {w.status === "published" && !w.pause_new && !w.pause_outbound ? "Published" : w.status}
-                        <small>
-                          {w.pause_new ? "New runs paused" : "New runs enabled"} · {w.pause_outbound ? "Outbound paused" : "Outbound enabled"}
-                        </small>
-                      </td>
-                      <td>
-                        <button className="cg-button" onClick={() => choose(w.id)}>Open builder</button>
-                      </td>
-                    </tr>
-                  ))}
-              </tbody>
-            </table>
-          </div>
-        </>
+        <CRMWorkflowListView
+          state={p.state}
+          snapshot={p.snapshot}
+          busy={p.busy}
+          readOnly={p.readOnly}
+          triggerLabels={triggers}
+          onSelectWorkflow={choose}
+          onOpenLocationWorkflow={p.onOpenLocationWorkflow}
+        />
       ) : (
         <>
-          {/* Persistent Workflow-Level Header Bar (visible across Builder, Settings, History, Logs) */}
-          <div className="cg-wf-header">
-            <div className="cg-wf-header-left">
-              <button type="button" className="cg-button" onClick={handleBackToList}>
-                <ArrowLeft size={15} /> Workflows list
-              </button>
-            </div>
-            <div className="cg-wf-name-wrap">
-              <input
-                className="cg-wf-name-input"
-                aria-label="Workflow name"
-                value={name}
-                placeholder="Enter workflow name…"
-                disabled={p.readOnly || p.busy}
-                onChange={e => p.setValue("name", e.target.value)}
-              />
-            </div>
-            <div className="cg-wf-header-right">
-              <button
-                type="button"
-                className="cg-button"
-                disabled={p.busy || !workflow || dirty}
-                title={dirty ? "Save workflow before testing" : "Simulate this saved workflow"}
-                onClick={() => { setTestOpen(true); setTestCompleted(false); }}
-              >
-                Test workflow
-              </button>
-              {p.onEnroll && (
+          {/* Sticky Workflow-Level Header & Tabs (floats over all scroll depth across Builder, Settings, History, Logs) */}
+          <div className="cg-wf-sticky-chrome">
+            <div className="cg-wf-header">
+              <div className="cg-wf-header-left">
+                <button type="button" className="cg-button" onClick={handleBackToList}>
+                  <ArrowLeft size={15} /> Workflows list
+                </button>
+              </div>
+              <div className="cg-wf-name-wrap">
+                <input
+                  className="cg-wf-name-input"
+                  aria-label="Workflow name"
+                  value={name}
+                  placeholder="Enter workflow name…"
+                  disabled={p.readOnly || p.busy}
+                  onChange={e => p.setValue("name", e.target.value)}
+                />
+              </div>
+              <div className="cg-wf-header-right">
                 <button
                   type="button"
                   className="cg-button"
-                  disabled={p.busy || p.readOnly || !workflow || workflow.status !== "published" || dirty}
-                  title={!workflow || workflow.status !== "published" ? "Publish this workflow first to test-enroll a contact" : "Enroll 1 test contact into this published workflow"}
-                  onClick={() => { setTestEnrollOpen(true); setTestEnrollDone(false); setTestEnrollSearch(""); }}
+                  disabled={p.busy || !workflow}
+                  title={dirty ? "Save changes and test this workflow" : "Send a test lead through this workflow or run a dry-run simulation"}
+                  onClick={async () => {
+                    if (dirty && !p.readOnly) {
+                      if (!valid) {
+                        setSaveNotice(saveBlocker || "Fix highlighted workflow settings before testing.");
+                        return;
+                      }
+                      await handleWorkflowSave();
+                    }
+                    setTestOpen(true);
+                    setTestMode(p.onTestEnroll && !p.readOnly ? "lead" : "simulate");
+                    setTestCompleted(false);
+                    setTestRunDone(false);
+                    setTestRunThreadId("");
+                    setTestLeadSearch("");
+                    setTestLeadCreateOpen(false);
+                    setTestLeadError("");
+                  }}
                 >
-                  Test Enroll (1 Contact)
+                  Test workflow
                 </button>
-              )}
-              <button
-                type="button"
-                role="switch"
-                aria-checked={isPublishedActive}
-                aria-label={isPublishedActive ? "Workflow is published; click to switch to draft" : "Workflow is draft; click to publish"}
-                className={`cg-wf-publish-toggle${p.busy || p.readOnly || !p.onPublish || (!isPublishedActive && !valid && drawerMode === "none") ? " disabled" : ""}`}
-                disabled={p.busy || p.readOnly || !p.onPublish}
-                title={isPublishedActive ? "Switch to Draft (pauses workflow)" : saveBlocker || "Publish workflow"}
-                onClick={() => void handlePublishToggle()}
-              >
-                <span className={!isPublishedActive ? "active-label" : ""}>Draft</span>
-                <span className={`cg-switch${isPublishedActive ? " on" : ""}`} />
-                <span className={isPublishedActive ? "active-label" : ""}>Publish</span>
-              </button>
-              <button
-                type="button"
-                className="cg-button primary cg-wf-save-btn"
-                disabled={p.busy || p.readOnly || (!dirty && drawerMode === "none") || (!valid && drawerMode === "none")}
-                title={saveBlocker || (dirty ? "Save all workflow changes" : "All changes saved")}
-                onClick={() => void handleWorkflowSave()}
-              >
-                {p.busy ? "Saving…" : "Save"}
-                {(dirty || drawerMode !== "none") && <span className="cg-unsaved-dot" aria-label="Unsaved changes" />}
-              </button>
-            </div>
-          </div>
-
-          {p.feedback && <div style={{ marginBottom: 10 }}>{p.feedback}</div>}
-
-          {(saveBlocker || saveNotice) && (
-            <div className="cg-notice" role="status" style={{ marginBottom: 10, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
-              <span>{saveBlocker || saveNotice}</span>
-              {saveNotice && !saveBlocker && (
-                <button type="button" className="cg-button" style={{ minHeight: 24, padding: "2px 8px", fontSize: 11 }} onClick={() => setSaveNotice("")}>
-                  Dismiss
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={isPublishedActive}
+                  aria-label={isPublishedActive ? "Workflow is published; click to switch to draft" : "Workflow is draft; click to publish"}
+                  className={`cg-wf-publish-toggle${p.busy || p.readOnly || !p.onPublish || (!isPublishedActive && !valid && drawerMode !== "trigger" && drawerMode !== "step") ? " disabled" : ""}`}
+                  disabled={p.busy || p.readOnly || !p.onPublish}
+                  title={isPublishedActive ? "Switch to Draft (pauses workflow)" : saveBlocker || "Publish workflow"}
+                  onClick={() => void handlePublishToggle()}
+                >
+                  <span className={!isPublishedActive ? "active-label" : ""}>Draft</span>
+                  <span className={`cg-switch${isPublishedActive ? " on" : ""}`} />
+                  <span className={isPublishedActive ? "active-label" : ""}>Publish</span>
                 </button>
-              )}
+                <button
+                  type="button"
+                  className="cg-button primary cg-wf-save-btn"
+                  disabled={p.busy || p.readOnly || (!dirty && drawerMode !== "trigger" && drawerMode !== "step") || (!valid && drawerMode !== "trigger" && drawerMode !== "step")}
+                  title={saveBlocker || (dirty ? "Save all workflow changes" : "All changes saved")}
+                  onClick={() => void handleWorkflowSave()}
+                >
+                  {p.busy ? "Saving…" : "Save"}
+                  {(dirty || drawerMode === "trigger" || drawerMode === "step") && <span className="cg-unsaved-dot" aria-label="Unsaved changes" />}
+                </button>
+              </div>
             </div>
-          )}
 
-          <div className="cg-tabs" role="tablist">
-            {["Builder", "Settings", "Enrollment history", "Execution logs"].map(label => (
-              <button
-                type="button"
-                key={label}
-                role="tab"
-                aria-selected={tab === label}
-                className={tab === label ? "active" : ""}
-                onClick={() => setTab(label)}
-              >
-                {label}
-              </button>
-            ))}
+            {p.feedback && <div style={{ marginBottom: 8 }}>{p.feedback}</div>}
+
+            {(saveBlocker || saveNotice) && (
+              <div className="cg-notice" role="status" style={{ marginBottom: 8, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+                <span>{saveBlocker || saveNotice}</span>
+                {saveNotice && !saveBlocker && (
+                  <button type="button" className="cg-button" style={{ minHeight: 24, padding: "2px 8px", fontSize: 12 }} onClick={() => setSaveNotice("")}>
+                    Dismiss
+                  </button>
+                )}
+              </div>
+            )}
+
+            <div className="cg-tabs" role="tablist" style={{ marginBottom: 0 }}>
+              {["Builder", "Settings", "Enrollment history", "Execution logs"].map(label => (
+                <button
+                  type="button"
+                  key={label}
+                  role="tab"
+                  aria-selected={tab === label}
+                  className={tab === label ? "active" : ""}
+                  onClick={() => setTab(label)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
 
           {tab === "Builder" ? (
@@ -1952,6 +2207,8 @@ export default function CRMWorkflowExperience(p: Props) {
                       summaryParts.push(formatContactTriggerSummary(trig));
                     } else if (trig.type === "facebook_lead_form_submitted") {
                       summaryParts.push(formatFacebookTriggerSummary(trig, facebookPages, facebookForms));
+                    } else if (trig.type === "form_submitted") {
+                      summaryParts.push(formatFormTriggerSummary(trig, leadCaptureForms));
                     } else {
                       if (repliedWf) summaryParts.push(`Workflow: ${repliedWf}`);
                       if (trig.filters?.contains_phrases?.length) summaryParts.push(`Phrases: ${trig.filters.contains_phrases.join(", ")}`);
@@ -1981,7 +2238,7 @@ export default function CRMWorkflowExperience(p: Props) {
                               <span>{trig.name || `Trigger ${workflowTriggers.length > 1 ? idx + 1 : ""}`}</span>
                               <span className="cg-node-badge">{trigLabel}</span>
                             </span>
-                            <span className="cg-count" style={{ fontSize: 11 }}>Edit</span>
+                            <span className="cg-count" style={{ fontSize: 12 }}>Edit</span>
                           </div>
                           <p className="cg-node-preview">
                             {trigErr || (stageWarnings.length ? `⚠ ${stageWarnings[0]}` : summaryParts.length ? summaryParts.join(" · ") : `Starts when: ${trigLabel}`)}
@@ -2019,7 +2276,7 @@ export default function CRMWorkflowExperience(p: Props) {
                               <span>{draftStep.label || kindMeta?.label || draftStep.type}</span>
                               <span className="cg-node-badge">Step {previewNum} · New</span>
                             </span>
-                            <span className="cg-count" style={{ fontSize: 11 }}>{kindMeta?.label || draftStep.type}</span>
+                            <span className="cg-count" style={{ fontSize: 12 }}>{kindMeta?.label || draftStep.type}</span>
                           </div>
                           <p className="cg-node-preview">{stepSummary(draftStep) || "Configure on the right and click Save action…"}</p>
                         </div>
@@ -2028,17 +2285,206 @@ export default function CRMWorkflowExperience(p: Props) {
                     );
                   };
 
+                  const stepById = new Map(p.steps.map(s => [s.id, s]));
+                  const branchOwnedIds = getBranchOwnedStepIds(p.steps);
+
+                  const renderBranchInsertControl = (
+                    pickerKey: string,
+                    ctx: BranchInsertContext,
+                    ariaLabel: string,
+                  ) => {
+                    const isActive =
+                      drawerMode === "actions" &&
+                      actionPickerTarget?.kind === "branch" &&
+                      actionPickerTarget.pickerKey === pickerKey;
+                    return (
+                      <div className="cg-node-wrap" style={{ width: "100%" }} data-wf-node={`branch-insert-${pickerKey}`}>
+                        <div className="cg-line" style={{ height: 14 }} />
+                        <div className="cg-plus-anchor">
+                          <button
+                            type="button"
+                            className={`cg-plus${isActive ? " active" : ""}`}
+                            aria-label={ariaLabel}
+                            aria-expanded={isActive}
+                            disabled={p.readOnly || p.busy}
+                            onClick={() => openActionPicker({ kind: "branch", pickerKey, ctx, label: ariaLabel })}
+                          >
+                            +
+                          </button>
+                        </div>
+                        <div className="cg-line" style={{ height: 14 }} />
+                      </div>
+                    );
+                  };
+
+                  const renderBranchChain = (
+                    condStepId: string,
+                    branchKey: BranchInsertContext["branchKey"],
+                    startStepId: string | undefined,
+                    branchLabel: string,
+                  ): React.ReactNode => {
+                    const chain = collectBranchChain(startStepId, stepById);
+                    const keyPrefix = branchKey.kind === "none" ? `${condStepId}:none` : `${condStepId}:${branchKey.branchId}`;
+                    const headInsertMatchesDraft =
+                      hasNewDraft &&
+                      branchInsert?.condStepId === condStepId &&
+                      branchInsert.afterStepId === null &&
+                      ((branchKey.kind === "none" && branchInsert.branchKey.kind === "none") ||
+                        (branchKey.kind === "branch" &&
+                          branchInsert.branchKey.kind === "branch" &&
+                          branchInsert.branchKey.branchId === branchKey.branchId));
+
+                    return (
+                      <>
+                        {renderBranchInsertControl(
+                          `${keyPrefix}:head`,
+                          { condStepId, branchKey, afterStepId: null },
+                          `Add action to ${branchLabel}`,
+                        )}
+                        {headInsertMatchesDraft && renderNewDraftPreview()}
+                        {chain.map((bStep) => {
+                          const bIdx = p.steps.findIndex(s => s.id === bStep.id);
+                          const bSelected = drawerMode === "step" && !draftStepIsNew && draftStep?.id === bStep.id;
+                          const bDisplay = bSelected && draftStep ? draftStep : bStep;
+                          const bKindMeta = kinds.find(k => k.type === bDisplay.type);
+                          const bErr = validateSingleStep(bDisplay, p.steps);
+                          const afterMatchesDraft =
+                            hasNewDraft &&
+                            branchInsert?.condStepId === condStepId &&
+                            branchInsert.afterStepId === bStep.id;
+
+                          return (
+                            <div
+                              key={bStep.id}
+                              className={`cg-node-wrap${isStructuredConditionStep(bDisplay) ? " is-fork" : ""}`}
+                              style={isStructuredConditionStep(bDisplay) ? undefined : { width: "100%" }}
+                              data-wf-node={bStep.id}
+                            >
+                              <button
+                                type="button"
+                                className={`cg-node-card${bSelected ? " selected" : ""}${bErr ? " invalid" : ""}`}
+                                onClick={() => openStepDrawer(bStep, false)}
+                              >
+                                <div className="cg-node-card-head">
+                                  <span className="cg-node-card-title">
+                                    <span>{bDisplay.label || bKindMeta?.label || bDisplay.type}</span>
+                                    <span className="cg-node-badge">Step {bIdx + 1}</span>
+                                  </span>
+                                  <span className="cg-count" style={{ fontSize: 12 }}>{bKindMeta?.label || bDisplay.type}</span>
+                                </div>
+                                <p className="cg-node-preview">{bErr || stepSummary(bDisplay)}</p>
+                              </button>
+                              {isStructuredConditionStep(bDisplay) ? (
+                                renderConditionFork(bDisplay)
+                              ) : (
+                                <>
+                                  {renderBranchInsertControl(
+                                    `${keyPrefix}:after:${bStep.id}`,
+                                    { condStepId, branchKey, afterStepId: bStep.id },
+                                    `Add action after ${bDisplay.label || bDisplay.type} in ${branchLabel}`,
+                                  )}
+                                  {afterMatchesDraft && renderNewDraftPreview()}
+                                </>
+                              )}
+                            </div>
+                          );
+                        })}
+                        {!(chain.length > 0 && isStructuredConditionStep(chain[chain.length - 1])) && (
+                          <span className="cg-cond-end-pill">END</span>
+                        )}
+                      </>
+                    );
+                  };
+
+                  const renderConditionFork = (condStep: WorkflowStep): React.ReactNode => {
+                    const condBranches = getConditionBranches(condStep);
+                    const noneLabel = condStep.none_label?.trim() || "None";
+                    return (
+                      <div className="cg-cond-fork">
+                        <div className="cg-line" style={{ height: 18 }} />
+                        <div className="cg-cond-fork-row">
+                          {condBranches.map((br) => (
+                            <div key={br.id} className="cg-cond-branch-col">
+                              <button
+                                type="button"
+                                onClick={() => openStepDrawer(condStep, false)}
+                                style={{
+                                  width: "100%",
+                                  textAlign: "center",
+                                  padding: "10px 12px",
+                                  borderRadius: 10,
+                                  border: "1px solid rgba(139, 92, 246, 0.45)",
+                                  borderBottom: "3px solid rgba(139, 92, 246, 0.85)",
+                                  background: "var(--cg-surface, rgba(255,255,255,0.04))",
+                                  color: "inherit",
+                                  cursor: "pointer",
+                                }}
+                              >
+                                <div style={{ display: "inline-flex", alignItems: "center", gap: 6, fontWeight: 600, fontSize: 13 }}>
+                                  <GitBranch size={13} style={{ color: "#8b5cf6" }} />
+                                  <span>{br.name || "Branch"}</span>
+                                </div>
+                                <p style={{ margin: "4px 0 0", fontSize: 12, color: "var(--cg-muted)", lineHeight: 1.35 }}>
+                                  {formatConditionBranchSummary(br)}
+                                </p>
+                              </button>
+                              {renderBranchChain(
+                                condStep.id,
+                                { kind: "branch", branchId: br.id },
+                                br.target,
+                                br.name || "Branch",
+                              )}
+                            </div>
+                          ))}
+                          <div className="cg-cond-branch-col">
+                            <button
+                              type="button"
+                              onClick={() => openStepDrawer(condStep, false)}
+                              style={{
+                                width: "100%",
+                                textAlign: "center",
+                                padding: "10px 12px",
+                                borderRadius: 10,
+                                border: "1px solid rgba(139, 92, 246, 0.35)",
+                                borderBottom: "3px solid rgba(139, 92, 246, 0.65)",
+                                background: "var(--cg-surface, rgba(255,255,255,0.03))",
+                                color: "inherit",
+                                cursor: "pointer",
+                              }}
+                            >
+                              <div style={{ display: "inline-flex", alignItems: "center", gap: 6, fontWeight: 600, fontSize: 13 }}>
+                                <GitBranch size={13} style={{ color: "#8b5cf6" }} />
+                                <span>{noneLabel}</span>
+                              </div>
+                              <p style={{ margin: "4px 0 0", fontSize: 12, color: "var(--cg-muted)", lineHeight: 1.35 }}>
+                                When none of the conditions are met
+                              </p>
+                            </button>
+                            {renderBranchChain(
+                              condStep.id,
+                              { kind: "none" },
+                              condStep.none_target,
+                              noneLabel,
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  };
+
                   return (
                     <>
-                      {draftInsertAfter === -1 && renderNewDraftPreview()}
+                      {draftInsertAfter === -1 && !branchInsert && renderNewDraftPreview()}
                       {p.steps.map((step, index) => {
+                        if (branchOwnedIds.has(step.id)) return null;
                         const isSelected = drawerMode === "step" && !draftStepIsNew && draftStep?.id === step.id;
                         const displayStep = isSelected && draftStep ? draftStep : step;
                         const kindMeta = kinds.find(k => k.type === displayStep.type);
                         const stepErr = validateSingleStep(displayStep, p.steps);
-                        const displayNum = hasNewDraft && index > draftInsertAfter ? index + 2 : index + 1;
+                        const displayNum = hasNewDraft && !branchInsert && index > draftInsertAfter ? index + 2 : index + 1;
+                        const isFork = isStructuredConditionStep(displayStep);
                         return (
-                          <div key={step.id} className="cg-node-wrap" data-wf-node={step.id}>
+                          <div key={step.id} className={`cg-node-wrap${isFork ? " is-fork" : ""}`} data-wf-node={step.id}>
                             <button
                               type="button"
                               className={`cg-node-card${isSelected ? " selected" : ""}${stepErr ? " invalid" : ""}`}
@@ -2049,134 +2495,18 @@ export default function CRMWorkflowExperience(p: Props) {
                                   <span>{displayStep.label || kindMeta?.label || displayStep.type}</span>
                                   <span className="cg-node-badge">Step {displayNum}</span>
                                 </span>
-                                <span className="cg-count" style={{ fontSize: 11 }}>{kindMeta?.label || displayStep.type}</span>
+                                <span className="cg-count" style={{ fontSize: 12 }}>{kindMeta?.label || displayStep.type}</span>
                               </div>
                               <p className="cg-node-preview">{stepErr || stepSummary(displayStep)}</p>
                             </button>
-                            {isStructuredConditionStep(displayStep) && (() => {
-                              const condBranches = getConditionBranches(displayStep);
-                              const noneLabel = displayStep.none_label?.trim() || "None";
-                              const resolveTargetLabel = (targetId?: string) => {
-                                if (!targetId) return "";
-                                const targetIdx = p.steps.findIndex(s => s.id === targetId);
-                                if (targetIdx < 0) return "";
-                                const targetStep = p.steps[targetIdx];
-                                return `Step ${targetIdx + 1}: ${targetStep.label || kinds.find(k => k.type === targetStep.type)?.label || targetStep.type}`;
-                              };
-                              return (
-                                <div className="cg-cond-fork" style={{ display: "flex", flexDirection: "column", alignItems: "center", width: "100%", maxWidth: 680 }}>
-                                  <div className="cg-line" style={{ height: 18 }} />
-                                  <div
-                                    style={{
-                                      display: "flex",
-                                      alignItems: "flex-start",
-                                      justifyContent: "center",
-                                      gap: 16,
-                                      flexWrap: "wrap",
-                                      width: "100%",
-                                      borderTop: "2px solid var(--cg-line, rgba(255,255,255,0.16))",
-                                      paddingTop: 14,
-                                    }}
-                                  >
-                                    {condBranches.map((br) => {
-                                      const targetText = resolveTargetLabel(br.target);
-                                      return (
-                                        <div
-                                          key={br.id}
-                                          style={{ display: "flex", flexDirection: "column", alignItems: "center", flex: "1 1 200px", maxWidth: 260 }}
-                                        >
-                                          <button
-                                            type="button"
-                                            onClick={() => openStepDrawer(step, false)}
-                                            style={{
-                                              width: "100%",
-                                              textAlign: "center",
-                                              padding: "10px 12px",
-                                              borderRadius: 10,
-                                              border: "1px solid rgba(139, 92, 246, 0.45)",
-                                              borderBottom: "3px solid rgba(139, 92, 246, 0.85)",
-                                              background: "var(--cg-surface, rgba(255,255,255,0.04))",
-                                              color: "inherit",
-                                              cursor: "pointer",
-                                            }}
-                                          >
-                                            <div style={{ display: "inline-flex", alignItems: "center", gap: 6, fontWeight: 600, fontSize: 13 }}>
-                                              <GitBranch size={13} style={{ color: "#a78bfa" }} />
-                                              <span>{br.name || "Branch"}</span>
-                                            </div>
-                                            <p style={{ margin: "4px 0 0", fontSize: 11.5, color: "var(--cg-muted)", lineHeight: 1.35 }}>
-                                              {formatConditionBranchSummary(br)}
-                                            </p>
-                                          </button>
-                                          <div className="cg-line" style={{ height: 14 }} />
-                                          <span
-                                            style={{
-                                              fontSize: 11,
-                                              fontWeight: 600,
-                                              padding: "3px 10px",
-                                              borderRadius: 999,
-                                              background: targetText ? "rgba(139, 92, 246, 0.16)" : "rgba(255,255,255,0.08)",
-                                              color: targetText ? "#c4b5fd" : "var(--cg-muted)",
-                                              border: "1px solid rgba(255,255,255,0.1)",
-                                            }}
-                                          >
-                                            {targetText || "END"}
-                                          </span>
-                                        </div>
-                                      );
-                                    })}
-                                    <div
-                                      style={{ display: "flex", flexDirection: "column", alignItems: "center", flex: "1 1 200px", maxWidth: 260 }}
-                                    >
-                                      <button
-                                        type="button"
-                                        onClick={() => openStepDrawer(step, false)}
-                                        style={{
-                                          width: "100%",
-                                          textAlign: "center",
-                                          padding: "10px 12px",
-                                          borderRadius: 10,
-                                          border: "1px solid rgba(139, 92, 246, 0.35)",
-                                          borderBottom: "3px solid rgba(139, 92, 246, 0.65)",
-                                          background: "var(--cg-surface, rgba(255,255,255,0.03))",
-                                          color: "inherit",
-                                          cursor: "pointer",
-                                        }}
-                                      >
-                                        <div style={{ display: "inline-flex", alignItems: "center", gap: 6, fontWeight: 600, fontSize: 13 }}>
-                                          <GitBranch size={13} style={{ color: "#a78bfa" }} />
-                                          <span>{noneLabel}</span>
-                                        </div>
-                                        <p style={{ margin: "4px 0 0", fontSize: 11.5, color: "var(--cg-muted)", lineHeight: 1.35 }}>
-                                          When none of the conditions are met
-                                        </p>
-                                      </button>
-                                      <div className="cg-line" style={{ height: 14 }} />
-                                      {(() => {
-                                        const noneTargetText = resolveTargetLabel(displayStep.none_target);
-                                        return (
-                                          <span
-                                            style={{
-                                              fontSize: 11,
-                                              fontWeight: 600,
-                                              padding: "3px 10px",
-                                              borderRadius: 999,
-                                              background: noneTargetText ? "rgba(139, 92, 246, 0.16)" : "rgba(255,255,255,0.08)",
-                                              color: noneTargetText ? "#c4b5fd" : "var(--cg-muted)",
-                                              border: "1px solid rgba(255,255,255,0.1)",
-                                            }}
-                                          >
-                                            {noneTargetText || "END"}
-                                          </span>
-                                        );
-                                      })()}
-                                    </div>
-                                  </div>
-                                </div>
-                              );
-                            })()}
-                            {insertControl(index)}
-                            {draftInsertAfter === index && renderNewDraftPreview()}
+                            {isFork ? (
+                              renderConditionFork(displayStep)
+                            ) : (
+                              <>
+                                {insertControl(index)}
+                                {draftInsertAfter === index && !branchInsert && renderNewDraftPreview()}
+                              </>
+                            )}
                           </div>
                         );
                       })}
@@ -2188,6 +2518,121 @@ export default function CRMWorkflowExperience(p: Props) {
                   <p className="cg-empty">Click + above to add your first action, then click Save action.</p>
                 )}
               </div>
+
+              {/* Right-Hand Action Picker Drawer (GoHighLevel-style searchable & categorized catalog) */}
+              {drawerMode === "actions" && actionPickerTarget && (() => {
+                const q = actionSearch.trim().toLowerCase();
+                const matchesQuery = (k: (typeof kinds)[number]) =>
+                  !q ||
+                  k.label.toLowerCase().includes(q) ||
+                  k.subtitle.toLowerCase().includes(q) ||
+                  k.category.toLowerCase().includes(q);
+                const pickAction = (type: WorkflowStep["type"]) => {
+                  if (actionPickerTarget.kind === "main") {
+                    startAddStep(type, actionPickerTarget.afterIndex);
+                  } else {
+                    startAddStep(type, p.steps.length - 1, actionPickerTarget.ctx);
+                  }
+                };
+                const recentItems = !q
+                  ? recentActionTypes
+                      .map(t => kinds.find(k => k.type === t))
+                      .filter((k): k is (typeof kinds)[number] => Boolean(k))
+                  : [];
+                const filteredGroups = ACTION_CATEGORIES
+                  .map(category => ({
+                    category,
+                    items: kinds.filter(k => k.category === category && matchesQuery(k)),
+                  }))
+                  .filter(g => g.items.length > 0);
+                return (
+                  <aside className="cg-wf-drawer cg-wf-actions-drawer" aria-label="Choose workflow action">
+                    <div className="cg-wf-drawer-head">
+                      <div>
+                        <h3>Actions</h3>
+                        <p>{actionPickerTarget.label}</p>
+                      </div>
+                      <button type="button" className="cg-button" aria-label="Close actions panel" onClick={closeDrawer}>
+                        <X size={15} />
+                      </button>
+                    </div>
+                    <div className="cg-action-search-wrap">
+                      <label className="cg-action-search">
+                        <Search size={14} aria-hidden="true" />
+                        <input
+                          type="search"
+                          value={actionSearch}
+                          onChange={e => setActionSearch(e.target.value)}
+                          placeholder="Search actions…"
+                          aria-label="Search workflow actions"
+                          autoFocus
+                        />
+                        {actionSearch && (
+                          <button
+                            type="button"
+                            className="cg-action-search-clear"
+                            aria-label="Clear search"
+                            onClick={() => setActionSearch("")}
+                          >
+                            <X size={13} />
+                          </button>
+                        )}
+                      </label>
+                    </div>
+                    <div className="cg-wf-drawer-body cg-action-catalog-body">
+                      {recentItems.length > 0 && (
+                        <div className="cg-action-group">
+                          <div className="cg-action-group-title">Recent actions</div>
+                          <div className="cg-action-list">
+                            {recentItems.map(kind => (
+                              <button
+                                type="button"
+                                key={`recent-${kind.type}`}
+                                className="cg-action-row"
+                                onClick={() => pickAction(kind.type)}
+                              >
+                                <span className="cg-action-row-icon">{renderActionIcon(kind.type)}</span>
+                                <span className="cg-action-row-text">
+                                  <span className="cg-action-row-label">{kind.label}</span>
+                                  <span className="cg-action-row-sub">{kind.subtitle}</span>
+                                </span>
+                                <ChevronRight size={14} className="cg-action-row-chev" />
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                      {filteredGroups.map(group => (
+                        <div key={group.category} className="cg-action-group">
+                          <div className="cg-action-group-title">{group.category}</div>
+                          <div className="cg-action-list">
+                            {group.items.map(kind => (
+                              <button
+                                type="button"
+                                key={kind.type}
+                                className="cg-action-row"
+                                onClick={() => pickAction(kind.type)}
+                              >
+                                <span className="cg-action-row-icon">{renderActionIcon(kind.type)}</span>
+                                <span className="cg-action-row-text">
+                                  <span className="cg-action-row-label">{kind.label}</span>
+                                  <span className="cg-action-row-sub">{kind.subtitle}</span>
+                                </span>
+                                <ChevronRight size={14} className="cg-action-row-chev" />
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      ))}
+                      {filteredGroups.length === 0 && (
+                        <p className="cg-empty" style={{ margin: "12px 0" }}>
+                          No actions match &ldquo;{actionSearch}&rdquo;.
+                        </p>
+                      )}
+                    </div>
+                  </aside>
+                );
+              })()}
 
               {/* Right-Hand Step / Trigger Inspector Drawer (GoHighLevel-style Save action) */}
               {drawerMode === "trigger" && triggerDraft && (
@@ -2252,7 +2697,7 @@ export default function CRMWorkflowExperience(p: Props) {
                           </label>
 
                           <div style={{ display: "grid", gap: 10 }}>
-                            <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.04em", color: "var(--cg-muted)" }}>
+                            <span style={{ fontSize: 12, fontWeight: 700, letterSpacing: "0.04em", color: "var(--cg-muted)" }}>
                               FILTERS (OPTIONAL)
                             </span>
 
@@ -2395,10 +2840,10 @@ export default function CRMWorkflowExperience(p: Props) {
 
                           <div style={{ display: "grid", gap: 10 }}>
                             <div style={{ display: "grid", gap: 3 }}>
-                              <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.04em", color: "var(--cg-muted)" }}>
+                              <span style={{ fontSize: 12, fontWeight: 700, letterSpacing: "0.04em", color: "var(--cg-muted)" }}>
                                 FILTERS
                               </span>
-                              <small style={{ color: "var(--cg-muted)", fontSize: 11 }}>
+                              <small style={{ color: "var(--cg-muted)", fontSize: 12 }}>
                                 Please ensure your Facebook form fields are mapped in Lead Capture → Facebook Lead Ads.
                               </small>
                             </div>
@@ -2600,6 +3045,263 @@ export default function CRMWorkflowExperience(p: Props) {
                           </div>
                         </>
                       );
+                    })() : triggerDraft.type === "form_submitted" ? (() => {
+                      const rows = triggerDraft.form_filters;
+                      const usedKinds = new Set(rows.map(r => r.kind));
+                      const nextAvailableKind: FormFilterKind | null =
+                        (["form", "tag", "source"] as FormFilterKind[]).find(k => !usedKinds.has(k)) || "tag";
+
+                      const updateRow = (rowId: string, nextRow: FormSubmittedFilterRow) => {
+                        setTriggerDraft({
+                          ...triggerDraft,
+                          form_filters: rows.map(r => (r.id === rowId ? nextRow : r)),
+                        });
+                        setDrawerError("");
+                      };
+
+                      const removeRow = (rowId: string) => {
+                        setTriggerDraft({
+                          ...triggerDraft,
+                          form_filters: rows.filter(r => r.id !== rowId),
+                        });
+                        setDrawerError("");
+                      };
+
+                      return (
+                        <>
+                          <p style={{ margin: 0, fontSize: 12, color: "var(--cg-muted)" }}>
+                            Activates upon submission of the chosen Lead Capture form and filters.
+                          </p>
+                          <label>
+                            WORKFLOW TRIGGER NAME
+                            <input
+                              aria-label="Workflow trigger name"
+                              placeholder="Form Submitted"
+                              disabled={p.readOnly || p.busy}
+                              value={triggerDraft.name}
+                              onChange={e => setTriggerDraft({ ...triggerDraft, name: e.target.value })}
+                            />
+                          </label>
+
+                          <div style={{ display: "grid", gap: 10 }}>
+                            <div style={{ display: "grid", gap: 3 }}>
+                              <span style={{ fontSize: 12, fontWeight: 700, letterSpacing: "0.04em", color: "var(--cg-muted)" }}>
+                                FILTERS
+                              </span>
+                              <small style={{ color: "var(--cg-muted)", fontSize: 12 }}>
+                                Select one or more forms from Front Desk → Lead Capture, plus optional tag or source filters.
+                              </small>
+                            </div>
+
+                            {rows.length === 0 && (
+                              <p style={{ margin: 0, fontSize: 12, color: "var(--cg-muted)" }}>
+                                No filters: fires when any Lead Capture form in this location is submitted.
+                              </p>
+                            )}
+
+                            {rows.map(row => (
+                              <div
+                                key={row.id}
+                                style={{
+                                  border: "1px solid var(--cg-line)",
+                                  borderRadius: 8,
+                                  padding: 10,
+                                  background: "var(--ui-surface-2)",
+                                  display: "grid",
+                                  gap: 8,
+                                }}
+                              >
+                                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                                  <select
+                                    aria-label="Form trigger filter field"
+                                    disabled={p.readOnly || p.busy}
+                                    value={row.kind}
+                                    style={{ flex: 1 }}
+                                    onChange={e => {
+                                      const nextKind = e.target.value as FormFilterKind;
+                                      const replacement = { ...createEmptyFormFilter(nextKind), id: row.id };
+                                      updateRow(row.id, replacement);
+                                    }}
+                                  >
+                                    {(["form", "tag", "source"] as FormFilterKind[]).map(k => (
+                                      <option key={k} value={k}>
+                                        {FORM_FILTER_LABELS[k]}
+                                      </option>
+                                    ))}
+                                  </select>
+                                  {!p.readOnly && (
+                                    <button
+                                      type="button"
+                                      className="cg-button"
+                                      aria-label={`Remove ${FORM_FILTER_LABELS[row.kind]} filter`}
+                                      disabled={p.busy}
+                                      style={{ padding: "6px 8px", minHeight: 32 }}
+                                      onClick={() => removeRow(row.id)}
+                                    >
+                                      <Trash2 size={14} />
+                                    </button>
+                                  )}
+                                </div>
+
+                                {row.kind === "form" && (
+                                  <div style={{ display: "grid", gap: 6 }}>
+                                    <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                                      {row.form_ids.length === 0 ? (
+                                        <span
+                                          style={{
+                                            fontSize: 12,
+                                            padding: "3px 8px",
+                                            borderRadius: 999,
+                                            background: "var(--ui-surface-3, rgba(148,163,184,0.16))",
+                                            color: "var(--cg-muted)",
+                                          }}
+                                        >
+                                          Any form
+                                        </span>
+                                      ) : (
+                                        row.form_ids.map(fid => {
+                                          const match = leadCaptureForms.find(f => f.id === fid || f.slug === fid);
+                                          return (
+                                            <span
+                                              key={fid}
+                                              style={{
+                                                display: "inline-flex",
+                                                alignItems: "center",
+                                                gap: 6,
+                                                fontSize: 12,
+                                                padding: "3px 8px",
+                                                borderRadius: 999,
+                                                background: "rgba(37, 99, 235, 0.12)",
+                                                color: "var(--cg-ink)",
+                                                fontWeight: 500,
+                                              }}
+                                            >
+                                              {match?.name || fid}
+                                              {!p.readOnly && (
+                                                <button
+                                                  type="button"
+                                                  aria-label={`Remove ${match?.name || fid}`}
+                                                  style={{
+                                                    border: "none",
+                                                    background: "transparent",
+                                                    color: "inherit",
+                                                    cursor: "pointer",
+                                                    padding: 0,
+                                                    lineHeight: 1,
+                                                    fontWeight: 700,
+                                                  }}
+                                                  onClick={() =>
+                                                    updateRow(row.id, {
+                                                      ...row,
+                                                      form_ids: row.form_ids.filter(id => id !== fid),
+                                                    })
+                                                  }
+                                                >
+                                                  ×
+                                                </button>
+                                              )}
+                                            </span>
+                                          );
+                                        })
+                                      )}
+                                    </div>
+                                    <select
+                                      aria-label="Select Lead Capture form"
+                                      disabled={p.readOnly || p.busy}
+                                      value=""
+                                      onChange={e => {
+                                        const val = e.target.value;
+                                        if (!val) return;
+                                        if (val === "__ANY__") {
+                                          updateRow(row.id, { ...row, form_ids: [] });
+                                          return;
+                                        }
+                                        if (!row.form_ids.includes(val)) {
+                                          updateRow(row.id, { ...row, form_ids: [...row.form_ids, val] });
+                                        }
+                                      }}
+                                    >
+                                      <option value="">
+                                        {leadCaptureFormsLoading
+                                          ? "Loading Lead Capture forms…"
+                                          : leadCaptureForms.length === 0
+                                            ? "Any (no Lead Capture forms created yet)"
+                                            : row.form_ids.length === 0
+                                              ? "Select a form…"
+                                              : "Add another form or reset to Any…"}
+                                      </option>
+                                      {row.form_ids.length > 0 && <option value="__ANY__">Any (match all forms)</option>}
+                                      {leadCaptureForms
+                                        .filter(f => !row.form_ids.includes(f.id))
+                                        .map(f => (
+                                          <option key={f.id} value={f.id}>
+                                            {f.name}{f.status && f.status !== "published" ? ` (${f.status})` : ""}
+                                          </option>
+                                        ))}
+                                    </select>
+                                  </div>
+                                )}
+
+                                {row.kind === "tag" && (
+                                  <div style={{ display: "grid", gap: 6 }}>
+                                    <select
+                                      aria-label="Tag filter operator"
+                                      disabled={p.readOnly || p.busy}
+                                      value={row.operator}
+                                      onChange={e =>
+                                        updateRow(row.id, {
+                                          ...row,
+                                          operator: e.target.value as "equals" | "not_equals" | "contains_any",
+                                        })
+                                      }
+                                    >
+                                      <option value="contains_any">Includes any</option>
+                                      <option value="equals">Includes all</option>
+                                      <option value="not_equals">Does not include</option>
+                                    </select>
+                                    <WorkflowTagPicker
+                                      label="Tags"
+                                      values={row.tags}
+                                      tags={tagOptions}
+                                      disabled={p.readOnly || p.busy}
+                                      placeholder="Select or type tags…"
+                                      onChange={nextTags => updateRow(row.id, { ...row, tags: nextTags })}
+                                      onCreateTag={p.onCreateTag}
+                                    />
+                                  </div>
+                                )}
+
+                                {row.kind === "source" && (
+                                  <input
+                                    aria-label="Form source value"
+                                    placeholder="e.g. web-lead or web-eval"
+                                    disabled={p.readOnly || p.busy}
+                                    value={row.value}
+                                    onChange={e => updateRow(row.id, { ...row, value: e.target.value })}
+                                  />
+                                )}
+                              </div>
+                            ))}
+
+                            {!p.readOnly && nextAvailableKind && (
+                              <button
+                                type="button"
+                                className="cg-button"
+                                disabled={p.busy}
+                                style={{ justifySelf: "start" }}
+                                onClick={() =>
+                                  setTriggerDraft({
+                                    ...triggerDraft,
+                                    form_filters: [...rows, createEmptyFormFilter(nextAvailableKind)],
+                                  })
+                                }
+                              >
+                                <Plus size={14} /> Add filters
+                              </button>
+                            )}
+                          </div>
+                        </>
+                      );
                     })() : triggerDraft.type === "appointment_status" ? (() => {
                       const rows = triggerDraft.appointment_filters;
                       const { warnings: liveWarnings } = validateAppointmentTriggerFilters(rows, locationCalendars, {
@@ -2649,7 +3351,7 @@ export default function CRMWorkflowExperience(p: Props) {
                           </label>
 
                           <div style={{ display: "grid", gap: 6 }}>
-                            <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.04em", color: "var(--cg-muted)" }}>
+                            <span style={{ fontSize: 12, fontWeight: 700, letterSpacing: "0.04em", color: "var(--cg-muted)" }}>
                               WHO SHOULD BE ENROLLED INTO THE WORKFLOW?
                             </span>
                             <div
@@ -2691,7 +3393,7 @@ export default function CRMWorkflowExperience(p: Props) {
                           </div>
 
                           <div style={{ display: "grid", gap: 10 }}>
-                            <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.04em", color: "var(--cg-muted)" }}>
+                            <span style={{ fontSize: 12, fontWeight: 700, letterSpacing: "0.04em", color: "var(--cg-muted)" }}>
                               FILTERS (ALL MUST MATCH)
                             </span>
 
@@ -2899,7 +3601,7 @@ export default function CRMWorkflowExperience(p: Props) {
                                           })}
                                         </div>
                                       ) : (
-                                        <p style={{ margin: 0, fontSize: 11, color: "var(--cg-muted)" }}>
+                                        <p style={{ margin: 0, fontSize: 12, color: "var(--cg-muted)" }}>
                                           No calendar selected — applies to all calendars in this location.
                                         </p>
                                       )}
@@ -2985,7 +3687,7 @@ export default function CRMWorkflowExperience(p: Props) {
                           </label>
 
                           <div style={{ display: "grid", gap: 10 }}>
-                            <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.04em", color: "var(--cg-muted)" }}>
+                            <span style={{ fontSize: 12, fontWeight: 700, letterSpacing: "0.04em", color: "var(--cg-muted)" }}>
                               FILTERS (ALL MUST MATCH)
                             </span>
 
@@ -3574,7 +4276,7 @@ export default function CRMWorkflowExperience(p: Props) {
                                 </label>
                               </div>
 
-                              <small style={{ fontSize: 11, color: "var(--cg-muted)" }}>
+                              <small style={{ fontSize: 12, color: "var(--cg-muted)" }}>
                                 Location timezone: {p.state.location.timezone}.
                                 {draftStep.minutes === 0 ? " A 0-minute wait resumes immediately at the next eligible window." : ""}
                               </small>
@@ -3804,7 +4506,7 @@ export default function CRMWorkflowExperience(p: Props) {
 
                           {/* Create email choice: Quick compose vs Saved template */}
                           <div style={{ display: "grid", gap: 6 }}>
-                            <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.06em", color: "var(--cg-muted)" }}>
+                            <span style={{ fontSize: 12, fontWeight: 700, letterSpacing: "0.06em", color: "var(--cg-muted)" }}>
                               CREATE EMAIL
                             </span>
                             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
@@ -3863,7 +4565,7 @@ export default function CRMWorkflowExperience(p: Props) {
 
                           {/* 3. Rich-text editor */}
                           <div style={{ display: "grid", gap: 6 }}>
-                            <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.06em", color: "var(--cg-muted)" }}>
+                            <span style={{ fontSize: 12, fontWeight: 700, letterSpacing: "0.06em", color: "var(--cg-muted)" }}>
                               EMAIL BODY *
                             </span>
                             <WorkflowEmailEditor
@@ -4044,7 +4746,7 @@ export default function CRMWorkflowExperience(p: Props) {
 
                           {/* 5. Test email */}
                           <div style={{ display: "grid", gap: 6, paddingTop: 4, borderTop: "1px solid var(--cg-border)" }}>
-                            <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.06em", color: "var(--cg-muted)" }}>
+                            <span style={{ fontSize: 12, fontWeight: 700, letterSpacing: "0.06em", color: "var(--cg-muted)" }}>
                               TEST EMAILS *
                             </span>
                             <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
@@ -4164,7 +4866,7 @@ export default function CRMWorkflowExperience(p: Props) {
                               <Upload size={14} />
                               <span>{smsUploading ? "Uploading…" : "Add attachments"}</span>
                             </button>
-                            <small style={{ fontSize: 11, color: "var(--cg-muted)" }}>
+                            <small style={{ fontSize: 12, color: "var(--cg-muted)" }}>
                               JPG, PNG, GIF, or short video (max 5 MB)
                             </small>
                           </div>
@@ -4280,7 +4982,7 @@ export default function CRMWorkflowExperience(p: Props) {
                                       >
                                         {displayName}
                                       </a>
-                                      <span style={{ fontSize: 11, color: "var(--cg-muted)" }}>
+                                      <span style={{ fontSize: 12, color: "var(--cg-muted)" }}>
                                         {isVid ? "Video" : isImg ? "Image" : "Attachment"}
                                         {sizeLabel ? ` · ${sizeLabel}` : ""}
                                       </span>
@@ -4312,7 +5014,7 @@ export default function CRMWorkflowExperience(p: Props) {
                             borderTop: "1px solid var(--cg-border)",
                           }}
                         >
-                          <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.04em", color: "var(--cg-muted)" }}>
+                          <span style={{ fontSize: 12, fontWeight: 700, letterSpacing: "0.04em", color: "var(--cg-muted)" }}>
                             TEST PHONE NUMBER
                           </span>
                           <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
@@ -4699,17 +5401,39 @@ export default function CRMWorkflowExperience(p: Props) {
                               aria-label="Scenario recipe"
                               value="build_your_own"
                               disabled={p.readOnly || p.busy}
-                              onChange={() => {}}
+                              onChange={e => {
+                                if (e.target.value === "outside_business_hours") {
+                                  const recipe = createOutsideBusinessHoursRecipe();
+                                  setDraftStep({
+                                    ...draftStep,
+                                    label: draftStep.label?.trim() ? draftStep.label : recipe.label,
+                                    branches: recipe.branches,
+                                    none_label: recipe.none_label,
+                                  });
+                                  setDrawerError("");
+                                } else if (e.target.value === "morning_afternoon_evening") {
+                                  const recipe = createMorningAfternoonEveningRecipe();
+                                  setDraftStep({
+                                    ...draftStep,
+                                    label: draftStep.label?.trim() ? draftStep.label : recipe.label,
+                                    branches: recipe.branches,
+                                    none_label: recipe.none_label,
+                                  });
+                                  setDrawerError("");
+                                }
+                              }}
                             >
                               <option value="build_your_own">Build your own</option>
+                              <option value="morning_afternoon_evening">Morning / Afternoon / Evening (+ None)</option>
+                              <option value="outside_business_hours">Outside Business Hours (After 8:00 PM / Before 9:00 AM)</option>
                             </select>
                             <small style={{ color: "var(--cg-muted)" }}>
-                              Build custom If/Else branches. More condition metrics will appear alongside Tags in upcoming updates.
+                              Choose a pre-built recipe or build custom If/Else branches using Tags, Current hour, or Time of the day ({p.state.location.timezone}).
                             </small>
                           </label>
 
                           <div style={{ display: "grid", gap: 10 }}>
-                            <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.06em", color: "var(--cg-muted)" }}>
+                            <span style={{ fontSize: 12, fontWeight: 700, letterSpacing: "0.06em", color: "var(--cg-muted)" }}>
                               BRANCHES
                             </span>
 
@@ -4762,13 +5486,13 @@ export default function CRMWorkflowExperience(p: Props) {
                                   >
                                     {segIndex > 0 && (
                                       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                                        <span style={{ fontSize: 11, fontWeight: 700, color: "#a78bfa" }}>OR SEGMENT</span>
+                                        <span style={{ fontSize: 12, fontWeight: 700, color: "#a78bfa" }}>OR SEGMENT</span>
                                         <button
                                           type="button"
                                           className="cg-button"
                                           disabled={p.readOnly || p.busy}
                                           onClick={() => updateBranch(br.id, { segments: br.segments.filter(s => s.id !== seg.id) })}
-                                          style={{ padding: "2px 6px", fontSize: 11 }}
+                                          style={{ padding: "2px 6px", fontSize: 12 }}
                                         >
                                           Remove segment
                                         </button>
@@ -4781,7 +5505,7 @@ export default function CRMWorkflowExperience(p: Props) {
                                         <div key={rule.id} style={{ display: "grid", gap: 8 }}>
                                           {ruleIndex > 0 && (
                                             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                                              <span style={{ fontSize: 11, fontWeight: 700, color: "var(--cg-muted)" }}>
+                                              <span style={{ fontSize: 12, fontWeight: 700, color: "var(--cg-muted)" }}>
                                                 {seg.combinator.toUpperCase()}
                                               </span>
                                               <button
@@ -4793,7 +5517,7 @@ export default function CRMWorkflowExperience(p: Props) {
                                                     rules: seg.rules.filter(r => r.id !== rule.id),
                                                   })
                                                 }
-                                                style={{ padding: "2px 6px", fontSize: 11 }}
+                                                style={{ padding: "2px 6px", fontSize: 12 }}
                                               >
                                                 <Trash2 size={12} />
                                               </button>
@@ -4804,38 +5528,177 @@ export default function CRMWorkflowExperience(p: Props) {
                                             aria-label="Condition metric"
                                             value={rule.field}
                                             disabled={p.readOnly || p.busy}
-                                            onChange={() => {}}
+                                            onChange={e => {
+                                              const raw = e.target.value;
+                                              const nextField =
+                                                raw === "current_hour"
+                                                  ? "current_hour"
+                                                  : raw === "time_of_day"
+                                                    ? "time_of_day"
+                                                    : "tags";
+                                              const existingTimeOp: ConditionRuleOperator =
+                                                rule.operator === "on_or_before" || rule.operator === "between"
+                                                  ? rule.operator
+                                                  : "on_or_after";
+                                              if (nextField === "current_hour") {
+                                                updateRule(br.id, seg.id, rule.id, {
+                                                  field: "current_hour",
+                                                  operator: existingTimeOp,
+                                                  time: normalizeToWholeHour(rule.time, existingTimeOp === "on_or_before" ? "11:00" : "07:00"),
+                                                  end_time: existingTimeOp === "between" ? normalizeToWholeHour(rule.end_time, "11:00") : undefined,
+                                                  tags: undefined,
+                                                });
+                                              } else if (nextField === "time_of_day") {
+                                                updateRule(br.id, seg.id, rule.id, {
+                                                  field: "time_of_day",
+                                                  operator: existingTimeOp,
+                                                  time: rule.time || "20:00",
+                                                  end_time: existingTimeOp === "between" ? (rule.end_time || "20:00") : undefined,
+                                                  tags: undefined,
+                                                });
+                                              } else {
+                                                updateRule(br.id, seg.id, rule.id, {
+                                                  field: "tags",
+                                                  operator: "includes",
+                                                  tags: rule.tags || [],
+                                                  time: undefined,
+                                                  end_time: undefined,
+                                                });
+                                              }
+                                            }}
                                           >
                                             <option value="tags">Tags</option>
+                                            <option value="current_hour">Current hour</option>
+                                            <option value="time_of_day">Time of the day</option>
                                           </select>
 
-                                          <select
-                                            aria-label="Condition operator"
-                                            value={rule.operator}
-                                            disabled={p.readOnly || p.busy}
-                                            onChange={e =>
-                                              updateRule(br.id, seg.id, rule.id, {
-                                                operator: e.target.value as ConditionRuleOperator,
-                                              })
-                                            }
-                                          >
-                                            <option value="includes">Includes</option>
-                                            <option value="does_not_include">Does not include</option>
-                                          </select>
+                                          {rule.field === "current_hour" || rule.field === "time_of_day" ? (
+                                            (() => {
+                                              const isHour = rule.field === "current_hour";
+                                              const timeOptions = isHour ? CURRENT_HOUR_OPTIONS : TIME_OF_DAY_OPTIONS;
+                                              const defaultStart = isHour
+                                                ? (rule.operator === "on_or_before" ? "11:00" : "07:00")
+                                                : (rule.operator === "on_or_before" ? "09:00" : "20:00");
+                                              const defaultEnd = isHour ? "11:00" : "20:00";
+                                              const startValue = isHour
+                                                ? normalizeToWholeHour(rule.time, defaultStart)
+                                                : (rule.time || defaultStart);
+                                              const endValue = isHour
+                                                ? normalizeToWholeHour(rule.end_time, defaultEnd)
+                                                : (rule.end_time || defaultEnd);
+                                              return (
+                                                <>
+                                                  <select
+                                                    aria-label="Condition operator"
+                                                    value={
+                                                      rule.operator === "on_or_before" || rule.operator === "between"
+                                                        ? rule.operator
+                                                        : "on_or_after"
+                                                    }
+                                                    disabled={p.readOnly || p.busy}
+                                                    onChange={e => {
+                                                      const nextOp = e.target.value as ConditionRuleOperator;
+                                                      const fallbackStart = isHour
+                                                        ? (nextOp === "on_or_before" ? "11:00" : "07:00")
+                                                        : (nextOp === "on_or_before" ? "09:00" : "20:00");
+                                                      updateRule(br.id, seg.id, rule.id, {
+                                                        operator: nextOp,
+                                                        time: rule.time
+                                                          ? (isHour ? normalizeToWholeHour(rule.time, fallbackStart) : rule.time)
+                                                          : fallbackStart,
+                                                        end_time: nextOp === "between"
+                                                          ? (rule.end_time
+                                                            ? (isHour ? normalizeToWholeHour(rule.end_time, defaultEnd) : rule.end_time)
+                                                            : defaultEnd)
+                                                          : undefined,
+                                                      });
+                                                    }}
+                                                  >
+                                                    <option value="on_or_after">Is on or after</option>
+                                                    <option value="on_or_before">Is on or before</option>
+                                                    <option value="between">Is between</option>
+                                                  </select>
 
-                                          <WorkflowTagPicker
-                                            label=""
-                                            values={rule.tags || []}
-                                            tags={tagOptions}
-                                            disabled={p.readOnly || p.busy}
-                                            placeholder="Select or create tags…"
-                                            onChange={nextTags => updateRule(br.id, seg.id, rule.id, { tags: nextTags })}
-                                            onCreateTag={p.onCreateTag}
-                                            onError={setDrawerError}
-                                          />
-                                          <small style={{ fontSize: 11.5, color: "var(--cg-muted)", lineHeight: 1.35 }}>
-                                            {opMeta.helperText}
-                                          </small>
+                                                  <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                                                    <select
+                                                      aria-label={isHour ? "Current hour" : "Time of day"}
+                                                      value={startValue}
+                                                      disabled={p.readOnly || p.busy}
+                                                      style={{ flex: 1 }}
+                                                      onChange={e => updateRule(br.id, seg.id, rule.id, { time: e.target.value })}
+                                                    >
+                                                      {timeOptions.map(opt => (
+                                                        <option key={opt.value} value={opt.value}>
+                                                          {opt.label}
+                                                        </option>
+                                                      ))}
+                                                    </select>
+                                                    {rule.operator === "between" && (
+                                                      <>
+                                                        <span style={{ fontSize: 12, color: "var(--cg-muted)" }}>and</span>
+                                                        <select
+                                                          aria-label={isHour ? "End current hour" : "End time of day"}
+                                                          value={endValue}
+                                                          disabled={p.readOnly || p.busy}
+                                                          style={{ flex: 1 }}
+                                                          onChange={e => updateRule(br.id, seg.id, rule.id, { end_time: e.target.value })}
+                                                        >
+                                                          {timeOptions.map(opt => (
+                                                            <option key={opt.value} value={opt.value}>
+                                                              {opt.label}
+                                                            </option>
+                                                          ))}
+                                                        </select>
+                                                      </>
+                                                    )}
+                                                  </div>
+                                                  <small style={{ fontSize: 12, color: "var(--cg-muted)", lineHeight: 1.35 }}>
+                                                    {isHour
+                                                      ? rule.operator === "on_or_before"
+                                                        ? `The condition will be true before ${formatHourEnd12h(startValue)} (${p.state.location.timezone}).`
+                                                        : rule.operator === "between"
+                                                          ? `The condition will be true from ${formatTime12h(startValue)} through ${formatHourEnd12h(endValue)} (${p.state.location.timezone}).`
+                                                          : `The condition will be true post ${formatTime12h(startValue)} (${p.state.location.timezone}).`
+                                                      : rule.operator === "on_or_before"
+                                                        ? `The condition will be true up to ${formatTime12h(startValue)} (${p.state.location.timezone}).`
+                                                        : rule.operator === "between"
+                                                          ? `The condition will be true between ${formatTime12h(startValue)} and ${formatTime12h(endValue)} (${p.state.location.timezone}).`
+                                                          : `The condition will be true from ${formatTime12h(startValue)} onward (${p.state.location.timezone}).`}
+                                                  </small>
+                                                </>
+                                              );
+                                            })()
+                                          ) : (
+                                            <>
+                                              <select
+                                                aria-label="Condition operator"
+                                                value={rule.operator === "does_not_include" ? "does_not_include" : "includes"}
+                                                disabled={p.readOnly || p.busy}
+                                                onChange={e =>
+                                                  updateRule(br.id, seg.id, rule.id, {
+                                                    operator: e.target.value as ConditionRuleOperator,
+                                                  })
+                                                }
+                                              >
+                                                <option value="includes">Includes</option>
+                                                <option value="does_not_include">Does not include</option>
+                                              </select>
+
+                                              <WorkflowTagPicker
+                                                label=""
+                                                values={rule.tags || []}
+                                                tags={tagOptions}
+                                                disabled={p.readOnly || p.busy}
+                                                placeholder="Select or create tags…"
+                                                onChange={nextTags => updateRule(br.id, seg.id, rule.id, { tags: nextTags })}
+                                                onCreateTag={p.onCreateTag}
+                                                onError={setDrawerError}
+                                              />
+                                              <small style={{ fontSize: 12, color: "var(--cg-muted)", lineHeight: 1.35 }}>
+                                                {opMeta.helperText}
+                                              </small>
+                                            </>
+                                          )}
                                         </div>
                                       );
                                     })}
@@ -4860,11 +5723,19 @@ export default function CRMWorkflowExperience(p: Props) {
                                         className="cg-button"
                                         aria-label="Add condition to segment"
                                         disabled={p.readOnly || p.busy}
-                                        onClick={() =>
+                                        onClick={() => {
+                                          const lastRule = seg.rules[seg.rules.length - 1];
+                                          const nextField = lastRule?.field || "tags";
+                                          const nextOp: ConditionRuleOperator =
+                                            nextField === "current_hour" || nextField === "time_of_day"
+                                              ? lastRule?.operator === "on_or_after"
+                                                ? "on_or_before"
+                                                : "on_or_after"
+                                              : "includes";
                                           updateSegment(br.id, seg.id, {
-                                            rules: [...seg.rules, createDefaultConditionRule()],
-                                          })
-                                        }
+                                            rules: [...seg.rules, createDefaultConditionRule(nextOp, [], nextField)],
+                                          });
+                                        }}
                                         style={{ padding: "5px 9px" }}
                                       >
                                         <Plus size={13} />
@@ -4889,7 +5760,7 @@ export default function CRMWorkflowExperience(p: Props) {
                                   </button>
                                 </div>
 
-                                <label style={{ fontSize: 11.5 }}>
+                                <label style={{ fontSize: 12 }}>
                                   WHEN TRUE, GO TO
                                   <select
                                     aria-label={`Branch ${br.name || brIndex + 1} next step`}
@@ -4937,7 +5808,7 @@ export default function CRMWorkflowExperience(p: Props) {
                           >
                             <div>
                               <strong style={{ fontSize: 13 }}>None branch</strong>
-                              <p style={{ margin: "2px 0 0", fontSize: 11.5, color: "var(--cg-muted)" }}>
+                              <p style={{ margin: "2px 0 0", fontSize: 12, color: "var(--cg-muted)" }}>
                                 When no condition is met
                               </p>
                             </div>
@@ -4948,7 +5819,7 @@ export default function CRMWorkflowExperience(p: Props) {
                               placeholder="None"
                               onChange={e => setDraftStep({ ...draftStep, none_label: e.target.value })}
                             />
-                            <label style={{ fontSize: 11.5 }}>
+                            <label style={{ fontSize: 12 }}>
                               WHEN FALSE / NONE, GO TO
                               <select
                                 aria-label="None branch next step"
@@ -5121,8 +5992,613 @@ export default function CRMWorkflowExperience(p: Props) {
                       </>
                     )}
 
+                    {draftStep.type === "internal_notification" && (() => {
+                      const channel: InternalNotificationChannel = draftStep.notification_channel || "sms";
+                      const userTypeOptions = getUserTypeOptionsForChannel(channel);
+                      const userType: InternalNotificationUserType =
+                        draftStep.notify_user_type && userTypeOptions.some(o => o.value === draftStep.notify_user_type)
+                          ? draftStep.notify_user_type
+                          : getDefaultUserTypeForChannel(channel);
+                      const messageText = draftStep.text || "";
+                      const wordCount = messageText.trim() ? messageText.trim().split(/\s+/).length : 0;
+                      const staffOwners = Array.from(
+                        new Set(p.state.threads.map(t => (t.owner || "").trim()).filter(Boolean)),
+                      );
+                      const insertNotifToken = (token: string) => {
+                        setDraftStep({ ...draftStep, text: `${messageText}${messageText && !messageText.endsWith(" ") ? " " : ""}${token}` });
+                      };
+                      const followersBlock = (
+                        <div
+                          style={{
+                            display: "grid",
+                            gap: 8,
+                            padding: 10,
+                            borderRadius: 8,
+                            border: "1px solid var(--cg-line, rgba(255,255,255,0.12))",
+                            background: "rgba(255,255,255,0.02)",
+                          }}
+                        >
+                          <strong style={{ fontSize: 12 }}>Notify followers</strong>
+                          <label className="cg-wf-toggle-row" style={{ margin: 0, alignItems: "center" }}>
+                            <input
+                              type="checkbox"
+                              aria-label="Notify contact followers"
+                              checked={Boolean(draftStep.notify_contact_followers)}
+                              disabled={p.readOnly || p.busy}
+                              style={{ width: "auto" }}
+                              onChange={e => setDraftStep({ ...draftStep, notify_contact_followers: e.target.checked })}
+                            />
+                            <span style={{ fontSize: 12.5 }}>Contact followers</span>
+                          </label>
+                          <label className="cg-wf-toggle-row" style={{ margin: 0, alignItems: "center" }}>
+                            <input
+                              type="checkbox"
+                              aria-label="Notify opportunity followers"
+                              checked={Boolean(draftStep.notify_opportunity_followers)}
+                              disabled={p.readOnly || p.busy}
+                              style={{ width: "auto" }}
+                              onChange={e => setDraftStep({ ...draftStep, notify_opportunity_followers: e.target.checked })}
+                            />
+                            <span style={{ fontSize: 12.5 }}>Opportunity followers</span>
+                          </label>
+                        </div>
+                      );
+                      const userTypeBlock = (
+                        <>
+                          <label>
+                            TO USER TYPE
+                            <select
+                              aria-label="Notification recipient type"
+                              value={userType}
+                              disabled={p.readOnly || p.busy}
+                              onChange={e => {
+                                setDraftStep({
+                                  ...draftStep,
+                                  notify_user_type: e.target.value as InternalNotificationUserType,
+                                });
+                                setDrawerError("");
+                              }}
+                            >
+                              {userTypeOptions.map(opt => (
+                                <option key={opt.value} value={opt.value}>{opt.label}</option>
+                              ))}
+                            </select>
+                          </label>
+
+                          {userType === "particular_user" && (
+                            <label>
+                              PARTICULAR USER
+                              <input
+                                aria-label="Particular staff user"
+                                list="cg-notif-staff-list"
+                                placeholder="Enter staff name or user ID…"
+                                value={draftStep.notify_user_id || ""}
+                                disabled={p.readOnly || p.busy}
+                                onChange={e => {
+                                  setDraftStep({ ...draftStep, notify_user_id: e.target.value });
+                                  setDrawerError("");
+                                }}
+                              />
+                              {staffOwners.length > 0 && (
+                                <datalist id="cg-notif-staff-list">
+                                  {staffOwners.map(o => <option key={o} value={o} />)}
+                                </datalist>
+                              )}
+                            </label>
+                          )}
+
+                          {channel === "sms" && userType === "custom_number" && (
+                            <label>
+                              TO CUSTOM NUMBER
+                              <input
+                                type="tel"
+                                aria-label="Custom SMS number"
+                                placeholder="+1 (201) 555-0123"
+                                value={draftStep.notify_custom_number || ""}
+                                disabled={p.readOnly || p.busy}
+                                onChange={e => {
+                                  setDraftStep({ ...draftStep, notify_custom_number: e.target.value });
+                                  setDrawerError("");
+                                }}
+                              />
+                              <small style={{ color: "var(--cg-muted)" }}>
+                                Enter the phone number that should receive this internal SMS notification.
+                              </small>
+                            </label>
+                          )}
+
+                          {channel === "email" && userType === "custom_email" && (
+                            <label>
+                              TO CUSTOM EMAIL
+                              <input
+                                type="text"
+                                aria-label="Custom email address"
+                                placeholder="gm@facility.com, owner@facility.com"
+                                value={draftStep.notify_custom_email || ""}
+                                disabled={p.readOnly || p.busy}
+                                onChange={e => {
+                                  setDraftStep({ ...draftStep, notify_custom_email: e.target.value });
+                                  setDrawerError("");
+                                }}
+                              />
+                              <small style={{ color: "var(--cg-muted)" }}>
+                                Separate multiple email addresses with commas.
+                              </small>
+                            </label>
+                          )}
+                        </>
+                      );
+
+                      return (
+                        <div style={{ display: "grid", gap: 12 }}>
+                          <label>
+                            TYPE OF NOTIFICATION
+                            <select
+                              aria-label="Type of notification"
+                              value={channel}
+                              disabled={p.readOnly || p.busy}
+                              onChange={e => {
+                                const nextChannel = e.target.value as InternalNotificationChannel;
+                                const nextAllowed = getUserTypeOptionsForChannel(nextChannel).map(o => o.value);
+                                const nextUserType =
+                                  draftStep.notify_user_type && nextAllowed.includes(draftStep.notify_user_type)
+                                    ? draftStep.notify_user_type
+                                    : getDefaultUserTypeForChannel(nextChannel);
+                                setDraftStep({
+                                  ...draftStep,
+                                  notification_channel: nextChannel,
+                                  notify_user_type: nextUserType,
+                                });
+                                setDrawerError("");
+                              }}
+                            >
+                              {INTERNAL_NOTIFICATION_CHANNELS.map(ch => (
+                                <option key={ch.value} value={ch.value}>{ch.label}</option>
+                              ))}
+                            </select>
+                          </label>
+
+                          {channel === "sms" && (
+                            <>
+                              {userTypeBlock}
+                              {followersBlock}
+                              <label>
+                                MESSAGE
+                                <textarea
+                                  aria-label="Internal SMS notification message"
+                                  rows={5}
+                                  placeholder="Type your internal SMS notification…"
+                                  value={messageText}
+                                  disabled={p.readOnly || p.busy}
+                                  onChange={e => {
+                                    setDraftStep({ ...draftStep, text: e.target.value });
+                                    setDrawerError("");
+                                  }}
+                                />
+                                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, flexWrap: "wrap", marginTop: 4 }}>
+                                  <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+                                    {[
+                                      { label: "Contact Name", token: "{{contact.name}}" },
+                                      { label: "First Name", token: "{{contact.first_name}}" },
+                                      { label: "Location", token: "{{location.name}}" },
+                                    ].map(tk => (
+                                      <button
+                                        key={tk.token}
+                                        type="button"
+                                        className="cg-button"
+                                        style={{ padding: "2px 6px", fontSize: 12 }}
+                                        disabled={p.readOnly || p.busy}
+                                        onClick={() => insertNotifToken(tk.token)}
+                                      >
+                                        + {tk.label}
+                                      </button>
+                                    ))}
+                                  </div>
+                                  <small style={{ color: "var(--cg-muted)" }}>
+                                    {messageText.length} characters | {wordCount} {wordCount === 1 ? "word" : "words"}
+                                  </small>
+                                </div>
+                              </label>
+
+                              <div style={{ display: "grid", gap: 6 }}>
+                                <span style={{ fontSize: 12, fontWeight: 700, letterSpacing: "0.04em", color: "var(--cg-muted)" }}>
+                                  ATTACHMENTS
+                                </span>
+                                <div style={{ display: "flex", gap: 6 }}>
+                                  <input
+                                    type="url"
+                                    aria-label="Add attachment URL"
+                                    placeholder="Add files through URL (https://…)"
+                                    value={smsAttachmentUrlInput}
+                                    disabled={p.readOnly || p.busy}
+                                    onChange={e => setSmsAttachmentUrlInput(e.target.value)}
+                                    style={{ flex: 1 }}
+                                  />
+                                  <button
+                                    type="button"
+                                    className="cg-button"
+                                    disabled={p.readOnly || p.busy || !smsAttachmentUrlInput.trim()}
+                                    onClick={handleAddSmsAttachmentUrl}
+                                  >
+                                    + Add
+                                  </button>
+                                </div>
+                                {Array.isArray(draftStep.attachments) && draftStep.attachments.length > 0 && (
+                                  <div style={{ display: "grid", gap: 4 }}>
+                                    {draftStep.attachments.map((att, attIdx) => (
+                                      <div
+                                        key={`${att.url}-${attIdx}`}
+                                        style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, fontSize: 12 }}
+                                      >
+                                        <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                                          <Paperclip size={12} style={{ marginRight: 4 }} />
+                                          {att.name || att.url}
+                                        </span>
+                                        <button
+                                          type="button"
+                                          className="cg-button"
+                                          style={{ padding: "2px 6px", fontSize: 12 }}
+                                          onClick={() =>
+                                            setDraftStep({
+                                              ...draftStep,
+                                              attachments: (draftStep.attachments || []).filter((_, i) => i !== attIdx),
+                                            })
+                                          }
+                                        >
+                                          <X size={12} />
+                                        </button>
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+
+                              <div style={{ display: "grid", gap: 6 }}>
+                                <span style={{ fontSize: 12, fontWeight: 700, letterSpacing: "0.04em", color: "var(--cg-muted)" }}>
+                                  TEST PHONE NUMBER
+                                </span>
+                                <div style={{ display: "flex", gap: 6 }}>
+                                  <input
+                                    type="tel"
+                                    aria-label="Test phone number for internal SMS"
+                                    placeholder="+1 (201) 555-0123"
+                                    value={testSmsPhone}
+                                    disabled={p.busy || testSmsSending}
+                                    onChange={e => setTestSmsPhone(e.target.value)}
+                                    style={{ flex: 1 }}
+                                  />
+                                  <button
+                                    type="button"
+                                    className="cg-button"
+                                    disabled={p.busy || testSmsSending || !testSmsPhone.trim() || !messageText.trim()}
+                                    onClick={() => void handleSendTestSms()}
+                                  >
+                                    {testSmsSending ? "Sending…" : "Send test SMS"}
+                                  </button>
+                                </div>
+                                {testSmsResult && (
+                                  <small style={{ color: testSmsResult.ok ? "var(--cg-green)" : "var(--ui-danger-text, #f87171)" }}>
+                                    {testSmsResult.message}
+                                  </small>
+                                )}
+                              </div>
+                            </>
+                          )}
+
+                          {channel === "email" && (
+                            <>
+                              <label>
+                                From Name
+                                <input
+                                  aria-label="Internal email From Name"
+                                  placeholder="From name"
+                                  value={draftStep.from_name || ""}
+                                  disabled={p.readOnly || p.busy}
+                                  onChange={e => setDraftStep({ ...draftStep, from_name: e.target.value })}
+                                />
+                                <small style={{ color: "var(--cg-muted)" }}>
+                                  If &apos;From Name&apos; and &apos;From Email&apos; fields are empty then Email will be sent using Default Values
+                                </small>
+                              </label>
+                              <label>
+                                From Email
+                                <input
+                                  type="email"
+                                  aria-label="Internal email From Email"
+                                  placeholder="From email"
+                                  value={draftStep.from_email || ""}
+                                  disabled={p.readOnly || p.busy}
+                                  onChange={e => setDraftStep({ ...draftStep, from_email: e.target.value })}
+                                />
+                              </label>
+                              {userTypeBlock}
+                              {followersBlock}
+                              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                                <label>
+                                  Cc
+                                  <input
+                                    aria-label="Internal email Cc"
+                                    placeholder="cc@facility.com"
+                                    value={draftStep.cc || ""}
+                                    disabled={p.readOnly || p.busy}
+                                    onChange={e => setDraftStep({ ...draftStep, cc: e.target.value })}
+                                  />
+                                </label>
+                                <label>
+                                  Bcc
+                                  <input
+                                    aria-label="Internal email Bcc"
+                                    placeholder="bcc@facility.com"
+                                    value={draftStep.bcc || ""}
+                                    disabled={p.readOnly || p.busy}
+                                    onChange={e => setDraftStep({ ...draftStep, bcc: e.target.value })}
+                                  />
+                                </label>
+                              </div>
+                              <label>
+                                Subject *
+                                <input
+                                  aria-label="Internal email subject"
+                                  placeholder="Subject"
+                                  value={draftStep.subject || ""}
+                                  disabled={p.readOnly || p.busy}
+                                  onChange={e => {
+                                    setDraftStep({ ...draftStep, subject: e.target.value });
+                                    setDrawerError("");
+                                  }}
+                                />
+                              </label>
+                              <label>
+                                Message
+                                <textarea
+                                  aria-label="Internal email notification message"
+                                  rows={6}
+                                  placeholder="Type a message…"
+                                  value={messageText}
+                                  disabled={p.readOnly || p.busy}
+                                  onChange={e => {
+                                    setDraftStep({ ...draftStep, text: e.target.value });
+                                    setDrawerError("");
+                                  }}
+                                />
+                                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, flexWrap: "wrap", marginTop: 4 }}>
+                                  <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+                                    {[
+                                      { label: "Contact Name", token: "{{contact.name}}" },
+                                      { label: "First Name", token: "{{contact.first_name}}" },
+                                      { label: "Location", token: "{{location.name}}" },
+                                    ].map(tk => (
+                                      <button
+                                        key={tk.token}
+                                        type="button"
+                                        className="cg-button"
+                                        style={{ padding: "2px 6px", fontSize: 12 }}
+                                        disabled={p.readOnly || p.busy}
+                                        onClick={() => insertNotifToken(tk.token)}
+                                      >
+                                        + {tk.label}
+                                      </button>
+                                    ))}
+                                  </div>
+                                  <small style={{ color: "var(--cg-muted)" }}>
+                                    {messageText.length} characters | {wordCount} {wordCount === 1 ? "word" : "words"}
+                                  </small>
+                                </div>
+                              </label>
+                              <div style={{ display: "grid", gap: 6 }}>
+                                <span style={{ fontSize: 12, fontWeight: 700, letterSpacing: "0.04em", color: "var(--cg-muted)" }}>
+                                  TEST EMAILS
+                                </span>
+                                <div style={{ display: "flex", gap: 6 }}>
+                                  <input
+                                    type="email"
+                                    aria-label="Test email address for internal notification"
+                                    placeholder="Test emails"
+                                    value={testEmailsInput}
+                                    disabled={p.busy || testEmailSending}
+                                    onChange={e => setTestEmailsInput(e.target.value)}
+                                    style={{ flex: 1 }}
+                                  />
+                                  <button
+                                    type="button"
+                                    className="cg-button"
+                                    disabled={p.busy || testEmailSending || !testEmailsInput.trim() || !String(draftStep.subject || "").trim() || !messageText.trim()}
+                                    onClick={() => void handleSendTestEmail()}
+                                  >
+                                    {testEmailSending ? "Sending…" : "Send test mail"}
+                                  </button>
+                                </div>
+                                {testEmailResult && (
+                                  <small style={{ color: testEmailResult.ok ? "var(--cg-green)" : "var(--ui-danger-text, #f87171)" }}>
+                                    {testEmailResult.message}
+                                  </small>
+                                )}
+                              </div>
+                            </>
+                          )}
+
+                          {channel === "in_app" && (
+                            <>
+                              <label>
+                                TITLE
+                                <input
+                                  aria-label="In-app notification title"
+                                  placeholder="Enter notification title…"
+                                  value={draftStep.notification_title || ""}
+                                  disabled={p.readOnly || p.busy}
+                                  onChange={e => {
+                                    setDraftStep({ ...draftStep, notification_title: e.target.value });
+                                    setDrawerError("");
+                                  }}
+                                />
+                              </label>
+                              <label>
+                                MESSAGE
+                                <textarea
+                                  aria-label="In-app notification message"
+                                  rows={5}
+                                  placeholder="Type a message…"
+                                  value={messageText}
+                                  disabled={p.readOnly || p.busy}
+                                  onChange={e => {
+                                    setDraftStep({ ...draftStep, text: e.target.value });
+                                    setDrawerError("");
+                                  }}
+                                />
+                                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, flexWrap: "wrap", marginTop: 4 }}>
+                                  <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+                                    {[
+                                      { label: "Contact Name", token: "{{contact.name}}" },
+                                      { label: "First Name", token: "{{contact.first_name}}" },
+                                      { label: "Location", token: "{{location.name}}" },
+                                    ].map(tk => (
+                                      <button
+                                        key={tk.token}
+                                        type="button"
+                                        className="cg-button"
+                                        style={{ padding: "2px 6px", fontSize: 12 }}
+                                        disabled={p.readOnly || p.busy}
+                                        onClick={() => insertNotifToken(tk.token)}
+                                      >
+                                        + {tk.label}
+                                      </button>
+                                    ))}
+                                  </div>
+                                  <small style={{ color: "var(--cg-muted)" }}>
+                                    {messageText.length} characters | {wordCount} {wordCount === 1 ? "word" : "words"}
+                                  </small>
+                                </div>
+                              </label>
+                              <label>
+                                REDIRECT PAGE
+                                <select
+                                  aria-label="Notification redirect page"
+                                  value={draftStep.notification_redirect || "contact"}
+                                  disabled={p.readOnly || p.busy}
+                                  onChange={e =>
+                                    setDraftStep({
+                                      ...draftStep,
+                                      notification_redirect: e.target.value as InternalNotificationRedirect,
+                                    })
+                                  }
+                                >
+                                  {INTERNAL_NOTIFICATION_REDIRECTS.map(r => (
+                                    <option key={r.value} value={r.value}>{r.label}</option>
+                                  ))}
+                                </select>
+                              </label>
+                              {userTypeBlock}
+                              {followersBlock}
+                            </>
+                          )}
+                        </div>
+                      );
+                    })()}
+
+                    {draftStep.type === "add_to_workflow" && (() => {
+                      const otherWorkflows = p.snapshot.workflows.filter(w => w.id !== workflow?.id);
+                      return (
+                        <div style={{ display: "grid", gap: 12 }}>
+                          <label>
+                            WORKFLOW
+                            <select
+                              aria-label="Target workflow to add contact to"
+                              value={draftStep.target_workflow_id || ""}
+                              disabled={p.readOnly || p.busy}
+                              onChange={e => {
+                                setDraftStep({ ...draftStep, target_workflow_id: e.target.value });
+                                setDrawerError("");
+                              }}
+                            >
+                              <option value="">Select workflow</option>
+                              {otherWorkflows.map(w => (
+                                <option key={w.id} value={w.id}>
+                                  {w.name} ({w.status === "published" ? "Published" : "Draft"})
+                                </option>
+                              ))}
+                            </select>
+                            {otherWorkflows.length === 0 && (
+                              <small style={{ color: "var(--cg-muted)" }}>
+                                Create another workflow in this location to enroll contacts into it.
+                              </small>
+                            )}
+                          </label>
+                          <label className="cg-wf-toggle-row" style={{ margin: 0, alignItems: "center" }}>
+                            <input
+                              type="checkbox"
+                              aria-label="Pass input trigger parameters"
+                              checked={Boolean(draftStep.pass_trigger_params)}
+                              disabled={p.readOnly || p.busy}
+                              style={{ width: "auto" }}
+                              onChange={e => setDraftStep({ ...draftStep, pass_trigger_params: e.target.checked })}
+                            />
+                            <div>
+                              <strong style={{ fontSize: 12 }}>PASS INPUT TRIGGER PARAMETERS</strong>
+                              <p style={{ margin: "2px 0 0", fontSize: 12, color: "var(--cg-muted)" }}>
+                                Carry the originating trigger context into the target workflow run.
+                              </p>
+                            </div>
+                          </label>
+                        </div>
+                      );
+                    })()}
+
+                    {draftStep.type === "remove_from_workflow" && (() => {
+                      const scope: RemoveWorkflowScope = draftStep.remove_workflow_scope || "current";
+                      const otherWorkflows = p.snapshot.workflows.filter(w => w.id !== workflow?.id);
+                      return (
+                        <div style={{ display: "grid", gap: 12 }}>
+                          <label>
+                            WORKFLOW
+                            <select
+                              aria-label="Remove from workflow scope"
+                              value={scope}
+                              disabled={p.readOnly || p.busy}
+                              onChange={e => {
+                                const nextScope = e.target.value as RemoveWorkflowScope;
+                                setDraftStep({
+                                  ...draftStep,
+                                  remove_workflow_scope: nextScope,
+                                  target_workflow_id:
+                                    nextScope === "another"
+                                      ? draftStep.target_workflow_id || otherWorkflows[0]?.id || ""
+                                      : "",
+                                });
+                                setDrawerError("");
+                              }}
+                            >
+                              {REMOVE_WORKFLOW_SCOPES.map(opt => (
+                                <option key={opt.value} value={opt.value}>{opt.label}</option>
+                              ))}
+                            </select>
+                          </label>
+                          {scope === "another" && (
+                            <label>
+                              SELECT WORKFLOW
+                              <select
+                                aria-label="Specific workflow to remove contact from"
+                                value={draftStep.target_workflow_id || ""}
+                                disabled={p.readOnly || p.busy}
+                                onChange={e => {
+                                  setDraftStep({ ...draftStep, target_workflow_id: e.target.value });
+                                  setDrawerError("");
+                                }}
+                              >
+                                <option value="">Select workflow</option>
+                                {otherWorkflows.map(w => (
+                                  <option key={w.id} value={w.id}>
+                                    {w.name} ({w.status === "published" ? "Published" : "Draft"})
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                          )}
+                        </div>
+                      );
+                    })()}
+
                     {draftStep.type === "exit" && <p style={{ margin: 0, color: "var(--cg-muted)" }}>Ends this workflow run for the contact.</p>}
-                    {draftStep.type === "sms" && <small style={{ color: "var(--cg-muted)" }}>Sending remains subject to DND (STOP), time window, and location transport policy.</small>}
+                    {draftStep.type === "sms" && <small style={{ color: "var(--cg-muted)" }}>Sends via the location&apos;s connected SMS number (only skipped if the contact replied STOP).</small>}
                     {draftStep.type === "email" && <small style={{ color: "var(--cg-muted)" }}>Sends via the location&apos;s connected Google Workspace / Gmail OAuth account with fail-closed merge tokens.</small>}
                     {drawerError && <p role="alert" style={{ margin: 0, color: "var(--ui-danger-text, #f87171)", fontSize: 12, fontWeight: 650 }}>{drawerError}</p>}
                   </div>
@@ -5189,37 +6665,20 @@ export default function CRMWorkflowExperience(p: Props) {
                 </label>
 
                 {workflow && p.onTogglePause && (
-                  <>
-                    <label className="cg-wf-toggle-row">
-                      <input
-                        type="checkbox"
-                        aria-label="Pause new enrollments"
-                        checked={Boolean(workflow.pause_new)}
-                        disabled={p.readOnly || p.busy}
-                        style={{ width: "auto", marginTop: 3 }}
-                        onChange={e => { void p.onTogglePause?.(e.target.checked, Boolean(workflow.pause_outbound)); }}
-                      />
-                      <div>
-                        <strong>Pause new enrollments</strong>
-                        <p>Stops new contacts from entering this workflow while existing runs remain unaffected.</p>
-                      </div>
-                    </label>
-
-                    <label className="cg-wf-toggle-row">
-                      <input
-                        type="checkbox"
-                        aria-label="Pause outbound messages"
-                        checked={Boolean(workflow.pause_outbound)}
-                        disabled={p.readOnly || p.busy}
-                        style={{ width: "auto", marginTop: 3 }}
-                        onChange={e => { void p.onTogglePause?.(Boolean(workflow.pause_new), e.target.checked); }}
-                      />
-                      <div>
-                        <strong>Pause outbound messages</strong>
-                        <p>Holds automated SMS and email dispatches from this workflow until resumed.</p>
-                      </div>
-                    </label>
-                  </>
+                  <label className="cg-wf-toggle-row">
+                    <input
+                      type="checkbox"
+                      aria-label="Pause new enrollments"
+                      checked={Boolean(workflow.pause_new)}
+                      disabled={p.readOnly || p.busy}
+                      style={{ width: "auto", marginTop: 3 }}
+                      onChange={e => { void p.onTogglePause?.(e.target.checked, false); }}
+                    />
+                    <div>
+                      <strong>Pause new enrollments</strong>
+                      <p>Stops new contacts from entering this workflow while existing runs remain unaffected.</p>
+                    </div>
+                  </label>
                 )}
 
                 <div className="cg-form">
@@ -5333,213 +6792,431 @@ export default function CRMWorkflowExperience(p: Props) {
                 </p>
               </div>
             </div>
+          ) : tab === "Enrollment history" ? (
+            <WorkflowEnrollmentHistoryTab
+              rows={enrollmentHistoryRows}
+              timezone={p.snapshot.timezone || "America/Chicago"}
+              busy={p.busy}
+              readOnly={p.readOnly}
+              autoRefreshing={hasActiveWorkflowRuns}
+              onRefresh={p.onRefresh}
+              onOpenContactLogs={threadId => {
+                setLogThreadFilter(threadId);
+                setTab("Execution logs");
+              }}
+              onJumpToStep={stepId => {
+                const targetStep = p.steps.find(s => s.id === stepId);
+                setTab("Builder");
+                if (targetStep) openStepDrawer(targetStep, false);
+              }}
+              onCancelRun={p.onCancelRun}
+            />
           ) : (
-            <div className="cg-panel cg-history">
-              <h2>{tab}</h2>
-              {tab === "Enrollment history" ? (
-                runs.length ? (
-                  runs.map(run => (
-                    <article key={run.id}>
-                      <strong>{String(run.data.status || "Unknown")}</strong>
-                      <p>{String(run.data.reason || "No reason recorded")}</p>
-                      <small>{new Date(run.updated_at).toLocaleString()}</small>
-                    </article>
-                  ))
-                ) : (
-                  <p>No persisted enrollments for this workflow.</p>
-                )
-              ) : (
-                (() => {
-                  const filteredRuns = logThreadFilter
-                    ? runs.filter(run => String(run.data.thread_id || "") === logThreadFilter)
-                    : runs;
-                  const matchedThread = logThreadFilter ? p.state.threads.find(t => t.id === logThreadFilter) : undefined;
-                  return (
-                    <>
-                      {logThreadFilter && (
-                        <div className="cg-notice" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
-                          <span>
-                            Showing execution logs for{" "}
-                            <strong>
-                              {matchedThread ? `${matchedThread.parent}${matchedThread.athlete ? ` · ${matchedThread.athlete}` : ""}` : `contact thread ${logThreadFilter.slice(-8)}`}
-                            </strong>
-                          </span>
-                          <button type="button" className="cg-button" onClick={() => setLogThreadFilter("")}>Show all logs</button>
-                        </div>
-                      )}
-                      {!logThreadFilter && history.map((entry, index) => (
-                        <article key={index}>
-                          <strong>Published version {String(entry.version || "")}</strong>
-                          <p>{String(entry.published_at || "")}</p>
-                        </article>
-                      ))}
-                      {filteredRuns.map(run => {
-                        const runThread = p.state.threads.find(t => t.id === String(run.data.thread_id || ""));
-                        const runHistory = Array.isArray(run.data.history) ? run.data.history as Record<string, unknown>[] : [];
-                        return (
-                          <article key={run.id}>
-                            <strong>{String(run.data.status || "Unknown")}{runThread ? ` · ${runThread.parent}` : ""}</strong>
-                            <p>{String(run.data.reason || run.data.exit_reason || "No execution detail recorded")}</p>
-                            <small>{new Date(run.updated_at).toLocaleString()}{run.data.cursor ? ` · Step: ${String(run.data.cursor)}` : ""}</small>
-                            {runHistory.length > 0 && (
-                              <ul style={{ margin: "6px 0 0", paddingLeft: 18, fontSize: 11 }}>
-                                {runHistory.map((step, i) => (
-                                  <li key={i}>
-                                    {String(step.step || step.type || step.action || "Step")}: {String(step.result || step.status || "")}
-                                    {step.at ? ` (${new Date(String(step.at)).toLocaleString()})` : ""}
-                                  </li>
-                                ))}
-                              </ul>
-                            )}
-                          </article>
-                        );
-                      })}
-                      {!filteredRuns.length && (logThreadFilter || !history.length) && (
-                        <p>{logThreadFilter ? "No execution log records found for this contact in this workflow." : "No execution records have been persisted for this workflow."}</p>
-                      )}
-                      <small>This view shows persisted run summaries and publication history, not invented per-step delivery events.</small>
-                    </>
-                  );
-                })()
-              )}
-            </div>
+            <WorkflowExecutionLogsTab
+              rows={executionLogRows}
+              enrollmentRows={enrollmentHistoryRows}
+              workflowName={name || workflow?.name || "workflow"}
+              timezone={p.snapshot.timezone || "America/Chicago"}
+              busy={p.busy}
+              autoRefreshing={hasActiveWorkflowRuns}
+              threadFilter={logThreadFilter}
+              threadFilterLabel={logThreadFilterLabel}
+              onClearThreadFilter={() => setLogThreadFilter("")}
+              onFilterByThread={threadId => setLogThreadFilter(threadId)}
+              onJumpToStep={stepId => {
+                const targetStep = p.steps.find(s => s.id === stepId);
+                setTab("Builder");
+                if (targetStep) openStepDrawer(targetStep, false);
+              }}
+              onRefresh={p.onRefresh}
+            />
           )}
         </>
       )}
 
-      {testOpen && (
-        <CRMExperienceDialog label="Test workflow" busy={p.busy} onClose={() => setTestOpen(false)}>
+      {testOpen && workflow && (
+        <CRMExperienceDialog label="Test workflow" busy={p.busy || testLeadCreating} onClose={() => setTestOpen(false)}>
           {p.feedback}
-          <h2>Test saved workflow</h2>
-          <p>The server simulates the saved draft. No contact is enrolled and no message is sent.</p>
-          <label>
-            Sample conversation{" "}
-            <select
-              aria-label="Test conversation"
-              value={testThread}
-              onChange={e => { setTestThread(e.target.value); setTestCompleted(false); }}
-            >
-              <option value="">Choose a conversation</option>
-              {p.state.threads.map(thread => (
-                <option key={thread.id} value={thread.id}>{thread.parent} · {thread.athlete}</option>
-              ))}
-            </select>
-          </label>
-          {(() => {
-            const apptTrig = workflowTriggers.find(t => t.type === "appointment_status");
-            if (!apptTrig) return null;
-            const threadAppts = testThread ? locationAppointments.filter(a => a.thread_id === testThread) : [];
-            const candidateAppts = threadAppts.length > 0 ? threadAppts : locationAppointments;
-            const chosenAppt =
-              candidateAppts.find(a => a.id === testAppointmentId) ||
-              threadAppts[0] ||
-              candidateAppts[0] ||
-              null;
-            const evalResult = evaluateAppointmentTriggerMatch(apptTrig, chosenAppt, locationCalendars);
-            return (
-              <div style={{ display: "grid", gap: 8, marginTop: 8 }}>
-                <label>
-                  Test appointment{" "}
-                  <select
-                    aria-label="Test appointment"
-                    value={chosenAppt?.id || ""}
-                    onChange={e => setTestAppointmentId(e.target.value)}
-                  >
-                    {candidateAppts.length === 0 && <option value="">No appointments found in this location</option>}
-                    {candidateAppts.map(appt => (
-                      <option key={appt.id} value={appt.id}>
-                        {appt.parent || "Contact"} · {appt.calendar_name || "Calendar"} ({formatAppointmentStatusLabel(appt.status)})
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <div
-                  className="cg-notice"
-                  style={{
-                    borderColor: evalResult.matched ? "var(--cg-green)" : "var(--ui-danger, #ef4444)",
-                  }}
-                >
-                  <strong>
-                    Appointment trigger check: {evalResult.matched ? "Matches all filters" : "Does not match"}
-                  </strong>
-                  {evalResult.passedFilters.map((msg, i) => (
-                    <p key={`ap-${i}`} style={{ margin: "4px 0 0", fontSize: 12 }}>✓ {msg}</p>
-                  ))}
-                  {evalResult.failedFilters.map((msg, i) => (
-                    <p key={`af-${i}`} style={{ margin: "4px 0 0", fontSize: 12, color: "var(--ui-danger-text, #f87171)" }}>
-                      ✗ {msg}
-                    </p>
-                  ))}
-                </div>
-              </div>
-            );
-          })()}
-          {(() => {
-            const stageTrig = workflowTriggers.find(t => t.type === "stage_changed");
-            if (!stageTrig || !testThread) return null;
-            const opp = pipelineOpportunities.find(
-              o => o.thread_id === testThread || o.contact_id === `thread:${testThread}`,
-            );
-            const tagNameById = new Map(tagOptions.map(t => [t.id, t.name]));
-            const contactTags = p.snapshot.records
-              .filter(
-                rec =>
-                  rec.kind === "tagging" &&
-                  (String(rec.data.entity_id || "") === testThread ||
-                    String(rec.data.entity_id || "") === `thread:${testThread}`),
-              )
-              .map(rec => {
-                const raw = String(rec.data.tag_id || "");
-                return tagNameById.get(raw) || raw;
-              })
-              .filter(Boolean);
-            const evalResult = evaluateStageTriggerMatch(stageTrig, opp, contactTags, activePipelines, pipelineStages);
-            return (
-              <div
-                className="cg-notice"
-                style={{
-                  marginTop: 8,
-                  borderColor: evalResult.matched ? "var(--cg-green)" : "var(--ui-danger, #ef4444)",
-                }}
-              >
-                <strong>
-                  Trigger filter check: {evalResult.matched ? "Matches all filters" : "Does not match"}
-                </strong>
-                {evalResult.passedFilters.map((msg, i) => (
-                  <p key={`p-${i}`} style={{ margin: "4px 0 0", fontSize: 12 }}>✓ {msg}</p>
-                ))}
-                {evalResult.failedFilters.map((msg, i) => (
-                  <p key={`f-${i}`} style={{ margin: "4px 0 0", fontSize: 12, color: "var(--ui-danger-text, #f87171)" }}>
-                    ✗ {msg}
-                  </p>
-                ))}
-              </div>
-            );
-          })()}
-          <div className="cg-actions">
-            <button
-              type="button"
-              className="cg-button"
-              disabled={p.busy || dirty || !testThread}
-              onClick={async () => {
-                setTestCompleted(false);
-                if (await p.onTest(testThread)) setTestCompleted(true);
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
+            <h2 style={{ margin: 0 }}>Test workflow</h2>
+            <span
+              className="cg-badge"
+              style={{
+                fontSize: 11,
+                padding: "3px 8px",
+                borderRadius: 999,
+                border: "1px solid var(--cg-line)",
+                background: workflow.status === "published" ? "rgba(34,197,94,0.12)" : "rgba(245,158,11,0.12)",
+                color: workflow.status === "published" ? "var(--cg-green, #16a34a)" : "var(--cg-amber, #d97706)",
               }}
             >
-              Run simulation
-            </button>
-            <button type="button" className="cg-button" onClick={() => setTestOpen(false)}>Close test</button>
+              {workflow.status === "published" ? `Published v${workflow.version}` : "Draft · runs saved draft steps"}
+            </span>
           </div>
-          {testCompleted && p.snapshot.simulation && (
-            <div className="cg-history" aria-live="polite">
-              {p.snapshot.simulation.steps.map((step, index) => (
-                <article key={`${step.id}:${index}`}>
-                  <strong>{step.type}</strong>
-                  <p>{step.result}</p>
-                  <small>{step.at}</small>
-                </article>
-              ))}
+
+          {p.onTestEnroll && !p.readOnly && (
+            <div role="tablist" aria-label="Test workflow mode" style={{ display: "flex", gap: 6, marginTop: 10, marginBottom: 10 }}>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={testMode === "lead"}
+                className={`cg-button${testMode === "lead" ? " primary" : ""}`}
+                style={{ flex: 1 }}
+                onClick={() => { setTestMode("lead"); setTestCompleted(false); setTestLeadError(""); }}
+              >
+                Send test lead
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={testMode === "simulate"}
+                className={`cg-button${testMode === "simulate" ? " primary" : ""}`}
+                style={{ flex: 1 }}
+                onClick={() => { setTestMode("simulate"); setTestRunDone(false); setTestLeadError(""); }}
+              >
+                Simulate only (no messages)
+              </button>
             </div>
+          )}
+
+          {testMode === "lead" && p.onTestEnroll && !p.readOnly ? (
+            <div style={{ display: "grid", gap: 10 }}>
+              <p style={{ margin: 0, fontSize: 13, color: "var(--cg-muted)" }}>
+                Send a test lead through <strong>{workflow.name}</strong> ({workflow.status === "published" ? `Published v${workflow.version}` : "saved Draft"}). Real workflow actions (SMS, Email, Tags, Notifications) will execute for this test contact and be logged as a <strong>Test workflow run</strong>.
+              </p>
+
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+                <strong style={{ fontSize: 13 }}>{testLeadCreateOpen ? "New test lead" : "Choose an existing test contact"}</strong>
+                <button
+                  type="button"
+                  className="cg-button"
+                  style={{ minHeight: 28, padding: "4px 10px", fontSize: 12, flexShrink: 0 }}
+                  disabled={p.busy || testLeadCreating}
+                  onClick={() => {
+                    setTestLeadCreateOpen(v => !v);
+                    setTestLeadError("");
+                    setTestRunDone(false);
+                  }}
+                >
+                  {testLeadCreateOpen ? "Use existing contact" : "+ Create new test lead"}
+                </button>
+              </div>
+
+              {testLeadCreateOpen ? (
+                <div style={{ display: "grid", gap: 8, padding: 10, borderRadius: 8, border: "1px solid var(--cg-line)" }}>
+                  <label style={{ display: "grid", gap: 4 }}>
+                    <span>Full name</span>
+                    <input
+                      aria-label="New test lead name"
+                      placeholder="e.g. Test Lead"
+                      value={newTestLead.name}
+                      onChange={e => { setNewTestLead(prev => ({ ...prev, name: e.target.value })); setTestLeadError(""); }}
+                    />
+                  </label>
+                  <label style={{ display: "grid", gap: 4 }}>
+                    <span>Phone number (for SMS steps)</span>
+                    <input
+                      aria-label="New test lead phone"
+                      placeholder="e.g. +15551234567"
+                      value={newTestLead.phone}
+                      onChange={e => { setNewTestLead(prev => ({ ...prev, phone: e.target.value })); setTestLeadError(""); }}
+                    />
+                  </label>
+                  <label style={{ display: "grid", gap: 4 }}>
+                    <span>Email (optional, for Email steps)</span>
+                    <input
+                      type="email"
+                      aria-label="New test lead email"
+                      placeholder="e.g. test@example.com"
+                      value={newTestLead.email}
+                      onChange={e => { setNewTestLead(prev => ({ ...prev, email: e.target.value })); setTestLeadError(""); }}
+                    />
+                  </label>
+                </div>
+              ) : (
+                <>
+                  <label style={{ display: "grid", gap: 4 }}>
+                    <span>Search contact by name, phone, or email</span>
+                    <input
+                      aria-label="Search test lead contact"
+                      placeholder="Type name, phone, or email…"
+                      value={testLeadSearch}
+                      onChange={e => setTestLeadSearch(e.target.value)}
+                    />
+                  </label>
+                  <label style={{ display: "grid", gap: 4 }}>
+                    <span>Select test lead</span>
+                    <select
+                      aria-label="Select test lead"
+                      value={testThread}
+                      onChange={e => { setTestThread(e.target.value); setTestRunDone(false); setTestLeadError(""); }}
+                    >
+                      <option value="">Choose a contact</option>
+                      {p.state.threads
+                        .filter(t => {
+                          const q = testLeadSearch.trim().toLowerCase();
+                          if (!q) return true;
+                          const email = (t as { email?: string | null }).email || "";
+                          return `${t.parent || ""} ${t.athlete || ""} ${t.phone || ""} ${email}`.toLowerCase().includes(q);
+                        })
+                        .map(thread => {
+                          const email = (thread as { email?: string | null }).email || "";
+                          return (
+                            <option key={thread.id} value={thread.id}>
+                              {thread.parent || "Contact"} {thread.phone ? `(${thread.phone})` : ""} {email ? `· ${email}` : ""} {thread.athlete ? `· ${thread.athlete}` : ""}
+                            </option>
+                          );
+                        })}
+                    </select>
+                  </label>
+                </>
+              )}
+
+              {(() => {
+                const firstSms = p.steps.find(s => s.type === "sms");
+                const firstEmail = p.steps.find(s => s.type === "email");
+                const selected = !testLeadCreateOpen ? p.state.threads.find(t => t.id === testThread) : null;
+                const displayName = testLeadCreateOpen ? (newTestLead.name.trim() || "Test Lead") : (selected?.parent || "");
+                if (!displayName || (!firstSms?.text && !firstEmail?.subject)) return null;
+                const resolvePreview = (tpl: string) =>
+                  tpl
+                    .replace(/\{\{\s*contact\.name\s*\}\}/g, displayName)
+                    .replace(/\{\{\s*contact\.first_name\s*\}\}/g, displayName.split(/\s+/)[0] || displayName)
+                    .replace(/\{\{\s*location\.name\s*\}\}/g, p.state.location.name);
+                return (
+                  <div className="cg-notice">
+                    {firstSms?.text && (
+                      <div>
+                        <strong>First SMS preview for {displayName}:</strong>
+                        <p style={{ margin: "4px 0 0", whiteSpace: "pre-wrap" }}>{resolvePreview(firstSms.text)}</p>
+                      </div>
+                    )}
+                    {!firstSms?.text && firstEmail?.subject && (
+                      <div>
+                        <strong>First Email preview for {displayName}:</strong>
+                        <p style={{ margin: "4px 0 0" }}>{resolvePreview(firstEmail.subject)}</p>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
+              {testLeadError && (
+                <div className="cg-notice" role="alert" style={{ borderColor: "var(--ui-danger, #ef4444)", color: "var(--ui-danger-text, #f87171)" }}>
+                  {testLeadError}
+                </div>
+              )}
+
+              {testRunDone && (
+                <div className="cg-notice" role="status" style={{ borderColor: "var(--cg-green)", display: "grid", gap: 8 }}>
+                  <strong>Test lead sent through {workflow.name}!</strong>
+                  <p style={{ margin: 0, fontSize: 12 }}>
+                    Inspect the live pathway in Enrollment history or Execution logs.
+                  </p>
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                    <button
+                      type="button"
+                      className="cg-button"
+                      onClick={() => {
+                        setTestOpen(false);
+                        setTab("Enrollment history");
+                      }}
+                    >
+                      View Enrollment history
+                    </button>
+                    <button
+                      type="button"
+                      className="cg-button"
+                      onClick={() => {
+                        if (testRunThreadId) setLogThreadFilter(testRunThreadId);
+                        setTestOpen(false);
+                        setTab("Execution logs");
+                      }}
+                    >
+                      View Execution logs
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <div className="cg-actions" style={{ marginTop: 4 }}>
+                <button
+                  type="button"
+                  className="cg-button primary"
+                  disabled={
+                    p.busy ||
+                    testLeadCreating ||
+                    dirty ||
+                    p.steps.length === 0 ||
+                    (testLeadCreateOpen ? !newTestLead.name.trim() || (!newTestLead.phone.trim() && !newTestLead.email.trim()) : !testThread)
+                  }
+                  onClick={async () => {
+                    setTestRunDone(false);
+                    setTestLeadError("");
+                    let targetThreadId = testThread;
+                    if (testLeadCreateOpen) {
+                      const locId = effectiveLocationIdForPipelines;
+                      if (!locId) {
+                        setTestLeadError("Location is not available.");
+                        return;
+                      }
+                      setTestLeadCreating(true);
+                      try {
+                        const createId = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+                          ? crypto.randomUUID()
+                          : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+                        const res = await fetch(`/api/crm/contacts${p.preview ? "?preview=1" : ""}`, {
+                          method: "POST",
+                          headers: { "Content-Type": "application/json" },
+                          credentials: "include",
+                          body: JSON.stringify({
+                            location_id: locId,
+                            command: {
+                              kind: "contact_create",
+                              key: `test-lead:${createId}`,
+                              id: createId,
+                              name: newTestLead.name.trim(),
+                              phone: newTestLead.phone.trim(),
+                              email: newTestLead.email.trim(),
+                              source: "Test Workflow",
+                            },
+                          }),
+                        });
+                        const payload = await res.json().catch(() => ({}));
+                        if (!res.ok) {
+                          setTestLeadError(payload?.error || "Could not create test lead.");
+                          return;
+                        }
+                        const contactsList = Array.isArray(payload?.data?.contacts)
+                          ? payload.data.contacts
+                          : Array.isArray(payload?.contacts)
+                            ? payload.contacts
+                            : [];
+                        const created = contactsList.find(
+                          (c: { id?: string; phone?: string; email?: string; name?: string }) =>
+                            c.id === createId ||
+                            (newTestLead.phone.trim() && c.phone && c.phone.replace(/\D/g, "").endsWith(newTestLead.phone.replace(/\D/g, "").slice(-10))) ||
+                            (newTestLead.email.trim() && c.email?.toLowerCase() === newTestLead.email.trim().toLowerCase()),
+                        );
+                        targetThreadId = created?.opportunities?.[0]?.thread_id || "";
+                        if (!targetThreadId) {
+                          setTestLeadError("Test lead was created, but its conversation thread could not be located. Switch to Use existing contact and select it.");
+                          void p.onRefresh?.();
+                          return;
+                        }
+                        setTestThread(targetThreadId);
+                        setTestLeadCreateOpen(false);
+                        setNewTestLead({ name: "", phone: "", email: "" });
+                      } catch {
+                        setTestLeadError("Network error while creating test lead.");
+                        return;
+                      } finally {
+                        setTestLeadCreating(false);
+                      }
+                    }
+                    if (!targetThreadId) return;
+                    if (await p.onTestEnroll!(targetThreadId)) {
+                      setTestRunThreadId(targetThreadId);
+                      setTestRunDone(true);
+                    }
+                  }}
+                >
+                  {testLeadCreating ? "Creating test lead…" : p.busy ? "Running test…" : testLeadCreateOpen ? "Create & run test" : "Run test"}
+                </button>
+                <button type="button" className="cg-button" onClick={() => setTestOpen(false)}>Close</button>
+              </div>
+            </div>
+          ) : (
+            <>
+              <p>The server simulates the saved draft. No contact is enrolled and no message is sent.</p>
+              <label>
+                Sample conversation{" "}
+                <select
+                  aria-label="Test conversation"
+                  value={testThread}
+                  onChange={e => { setTestThread(e.target.value); setTestCompleted(false); }}
+                >
+                  <option value="">Choose a conversation</option>
+                  {p.state.threads.map(thread => (
+                    <option key={thread.id} value={thread.id}>{thread.parent} · {thread.athlete}</option>
+                  ))}
+                </select>
+              </label>
+              {(() => {
+                const apptTrig = workflowTriggers.find(t => t.type === "appointment_status");
+                if (!apptTrig) return null;
+                const threadAppts = testThread ? locationAppointments.filter(a => a.thread_id === testThread) : [];
+                const candidateAppts = threadAppts.length > 0 ? threadAppts : locationAppointments;
+                const chosenAppt =
+                  candidateAppts.find(a => a.id === testAppointmentId) ||
+                  threadAppts[0] ||
+                  candidateAppts[0] ||
+                  null;
+                const evalResult = evaluateAppointmentTriggerMatch(apptTrig, chosenAppt, locationCalendars);
+                return (
+                  <div style={{ display: "grid", gap: 8, marginTop: 8 }}>
+                    <label>
+                      Test appointment{" "}
+                      <select
+                        aria-label="Test appointment"
+                        value={chosenAppt?.id || ""}
+                        onChange={e => setTestAppointmentId(e.target.value)}
+                      >
+                        {candidateAppts.length === 0 && <option value="">No appointments found in this location</option>}
+                        {candidateAppts.map(appt => (
+                          <option key={appt.id} value={appt.id}>
+                            {appt.parent || "Contact"} · {appt.calendar_name || "Calendar"} ({formatAppointmentStatusLabel(appt.status)})
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <div
+                      className="cg-notice"
+                      style={{
+                        borderColor: evalResult.matched ? "var(--cg-green)" : "var(--ui-danger, #ef4444)",
+                      }}
+                    >
+                      <strong>
+                        Appointment trigger check: {evalResult.matched ? "Matches all filters" : "Does not match"}
+                      </strong>
+                      {evalResult.passedFilters.map((msg, i) => (
+                        <p key={`ap-${i}`} style={{ margin: "4px 0 0", fontSize: 12 }}>✓ {msg}</p>
+                      ))}
+                      {evalResult.failedFilters.map((msg, i) => (
+                        <p key={`af-${i}`} style={{ margin: "4px 0 0", fontSize: 12, color: "var(--ui-danger-text, #f87171)" }}>
+                          ✗ {msg}
+                        </p>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })()}
+              <div className="cg-actions">
+                <button
+                  type="button"
+                  className="cg-button"
+                  disabled={p.busy || dirty || !testThread}
+                  onClick={async () => {
+                    setTestCompleted(false);
+                    if (await p.onTest(testThread)) setTestCompleted(true);
+                  }}
+                >
+                  Run simulation
+                </button>
+                <button type="button" className="cg-button" onClick={() => setTestOpen(false)}>Close test</button>
+              </div>
+              {testCompleted && p.snapshot.simulation && (
+                <div className="cg-history" aria-live="polite">
+                  {p.snapshot.simulation.steps.map((step, index) => (
+                    <article key={`${step.id}:${index}`}>
+                      <strong>{step.type}</strong>
+                      <p>{step.result}</p>
+                      <small>{step.at}</small>
+                    </article>
+                  ))}
+                </div>
+              )}
+            </>
           )}
         </CRMExperienceDialog>
       )}
@@ -5578,48 +7255,6 @@ export default function CRMWorkflowExperience(p: Props) {
                 ))}
             </select>
           </label>
-          {(() => {
-            const stageTrig = workflowTriggers.find(t => t.type === "stage_changed");
-            if (!stageTrig || !testEnrollThread) return null;
-            const opp = pipelineOpportunities.find(
-              o => o.thread_id === testEnrollThread || o.contact_id === `thread:${testEnrollThread}`,
-            );
-            const tagNameById = new Map(tagOptions.map(t => [t.id, t.name]));
-            const contactTags = p.snapshot.records
-              .filter(
-                rec =>
-                  rec.kind === "tagging" &&
-                  (String(rec.data.entity_id || "") === testEnrollThread ||
-                    String(rec.data.entity_id || "") === `thread:${testEnrollThread}`),
-              )
-              .map(rec => {
-                const raw = String(rec.data.tag_id || "");
-                return tagNameById.get(raw) || raw;
-              })
-              .filter(Boolean);
-            const evalResult = evaluateStageTriggerMatch(stageTrig, opp, contactTags, activePipelines, pipelineStages);
-            return (
-              <div
-                className="cg-notice"
-                style={{
-                  marginTop: 8,
-                  borderColor: evalResult.matched ? "var(--cg-green)" : "var(--ui-danger, #ef4444)",
-                }}
-              >
-                <strong>
-                  Trigger filter check: {evalResult.matched ? "Matches all filters" : "Does not match"}
-                </strong>
-                {evalResult.passedFilters.map((msg, i) => (
-                  <p key={`ep-${i}`} style={{ margin: "4px 0 0", fontSize: 12 }}>✓ {msg}</p>
-                ))}
-                {evalResult.failedFilters.map((msg, i) => (
-                  <p key={`ef-${i}`} style={{ margin: "4px 0 0", fontSize: 12, color: "var(--ui-danger-text, #f87171)" }}>
-                    ✗ {msg}
-                  </p>
-                ))}
-              </div>
-            );
-          })()}
           {(() => {
             const firstSms = p.steps.find(s => s.type === "sms");
             const selected = p.state.threads.find(t => t.id === testEnrollThread);

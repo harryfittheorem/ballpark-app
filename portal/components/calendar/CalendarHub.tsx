@@ -14,6 +14,7 @@ import {
 } from '@/lib/calendar/grid';
 import type { CalendarSnapshot, LeadCalendar } from '@/lib/crm/calendar-types';
 import CRMLeadCalendars from '@/components/crm/CRMLeadCalendars';
+import CRMCalendarConnections from '@/components/crm/CRMCalendarConnections';
 import { AppointmentPanel, type BookableCalendar } from './AppointmentPanel';
 import { CalendarGrid } from './CalendarGrid';
 import { UpcomingPanel } from './UpcomingPanel';
@@ -25,6 +26,7 @@ const VIEWS = [
   { id: 'calendar', label: 'Calendar' },
   { id: 'upcoming', label: 'Upcoming' },
   { id: 'calendars', label: 'Calendar Settings' },
+  { id: 'connections', label: 'Connections' },
 ] as const;
 const LISTS: UpcomingList[] = ['today', 'next7', 'needs-outcome', 'cancelled'];
 const MEMORY = 'ballpark.calendarHub';
@@ -100,7 +102,7 @@ export function CalendarHub({
   }
 
   useEffect(() => {
-    if (view === 'calendars') return;
+    if (view === 'calendars' || view === 'connections') return;
     let cancelled = false;
     const range = view === 'upcoming' ? upcomingWindow(list) : visibleRange(span, cursor);
     setLoading(true);
@@ -112,6 +114,23 @@ export function CalendarHub({
     }).finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
   }, [view, span, cursor, locationId, list, revision, tenantId]);
+
+  useEffect(() => {
+    if (view !== 'upcoming' || list !== 'today') return;
+    const triggerRefresh = () => {
+      if (document.visibilityState === 'visible') {
+        setRevision(value => value + 1);
+      }
+    };
+    const timer = window.setInterval(triggerRefresh, 30_000);
+    window.addEventListener('focus', triggerRefresh);
+    document.addEventListener('visibilitychange', triggerRefresh);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', triggerRefresh);
+      document.removeEventListener('visibilitychange', triggerRefresh);
+    };
+  }, [view, list]);
 
   useEffect(() => {
     if (!locationId) { setSnapshot(null); return; }
@@ -253,6 +272,18 @@ export function CalendarHub({
           ) : (
             <div className="cal-hub-toolbar">
               <p className="ui-helper">Choose a location from the sidebar to load calendars.</p>
+            </div>
+          )}
+        </div>
+      )}
+
+      {view === 'connections' && (
+        <div className="clubhouse-crm crm-integrated calendar-hub-calendars">
+          {locationId ? (
+            <CRMCalendarConnections locationId={locationId} />
+          ) : (
+            <div className="cal-hub-toolbar">
+              <p className="ui-helper">Choose a location from the sidebar to manage calendar connections.</p>
             </div>
           )}
         </div>

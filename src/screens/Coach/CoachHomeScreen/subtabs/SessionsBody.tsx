@@ -16,8 +16,8 @@
  * portal check-ins appear within a few seconds.
  */
 
-import { CheckCircle, ChevronDown, ChevronUp, RotateCcw, UserCircle, XCircle } from 'lucide-react-native';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { CheckCircle, ChevronDown, ChevronUp, MapPin, RotateCcw, Search, UserCircle, X, XCircle } from 'lucide-react-native';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Animated,
@@ -33,6 +33,7 @@ import {
 
 import { useAuth } from '@/hooks/useAuth';
 import { useCoach } from '@/hooks/useCoach';
+import { useStaffLocation } from '@/hooks/useStaffLocation';
 import { isWithinUndoWindow, useStaffSessions, type StaffBookingWithPending } from '@/hooks/useStaffSessions';
 import { colors, fontFamilies, fontSizes, radius, spacing } from '@/theme';
 import { getCheckInInstructors, correctBookingInstructor, type CheckInInstructor } from '@/api/bookings';
@@ -64,8 +65,9 @@ function rosterDateLabel(day: string): string {
 // ─── Session grouping ─────────────────────────────────────────────────────────
 
 type SessionGroup = {
-  key: string; // `${scheduled_start}__${coach_id ?? 'none'}`
+  key: string; // `${scheduled_start}__${coach_id ?? 'none'}__${location_id}`
   scheduled_start: string;
+  location_id: string;
   coach_first_name: string | null;
   coach_last_name: string | null;
   session_type_name: string | null;
@@ -77,11 +79,12 @@ function groupIntoSessions(bookings: StaffBookingWithPending[]): SessionGroup[] 
   const map = new Map<string, SessionGroup>();
 
   for (const b of bookings) {
-    const key = `${b.scheduled_start}__${b.coach_id ?? 'none'}`;
+    const key = `${b.scheduled_start}__${b.coach_id ?? 'none'}__${b.location_id}`;
     if (!map.has(key)) {
       map.set(key, {
         key,
         scheduled_start: b.scheduled_start,
+        location_id: b.location_id,
         coach_first_name: b.coach_first_name,
         coach_last_name: b.coach_last_name,
         session_type_name: b.session_type_name,
@@ -123,7 +126,7 @@ const badgeStyles = StyleSheet.create({
   },
   text: {
     fontFamily: fontFamilies.oswaldBold,
-    fontSize: 9,
+    fontSize: 12,
     textTransform: 'uppercase',
     letterSpacing: 0.5,
   },
@@ -139,16 +142,24 @@ type RosterRowProps = {
 function RosterRow({ booking: b, onAction }: RosterRowProps) {
   const navigation = useNavigation<CoachInboxStackScreenProps<'InboxHome'>['navigation']>();
   const [instructors, setInstructors] = useState<CheckInInstructor[]>([]);
-  const [actualCoachId, setActualCoachId] = useState('');
+  const [actualCoachId, setActualCoachId] = useState(b.actual_coach_id ?? b.coach_id ?? '');
   const [reason, setReason] = useState('');
   const [instructorError, setInstructorError] = useState('');
   const [correcting, setCorrecting] = useState(false);
   useEffect(() => {
     let active = true;
-    getCheckInInstructors(b.location_id).then(rows => { if (active) setInstructors(rows); })
+    getCheckInInstructors(b.location_id).then(rows => {
+      if (!active) return;
+      setInstructors(rows);
+      setActualCoachId(prev => {
+        if (prev && rows.some(r => r.id === prev)) return prev;
+        const preferred = b.actual_coach_id ?? b.coach_id ?? '';
+        return preferred && rows.some(r => r.id === preferred) ? preferred : '';
+      });
+    })
       .catch(error => { if (active) setInstructorError(error.message ?? 'Instructors unavailable.'); });
     return () => { active = false; };
-  }, [b.location_id]);
+  }, [b.location_id, b.actual_coach_id, b.coach_id]);
   const canUndo = isWithinUndoWindow(b);
   const isPending = !!b.pending || correcting;
   const isActionable = b.status === 'confirmed' || b.status === 'pending';
@@ -375,10 +386,11 @@ const rosterStyles = StyleSheet.create({
 
 type SessionCardProps = {
   session: SessionGroup;
+  locationBadgeName?: string | null;
   onAction: (action: 'checkin' | 'noshow' | 'undo' | 'refresh', id: string, actualCoachId?: string) => void;
 };
 
-function SessionCard({ session, onAction }: SessionCardProps) {
+function SessionCard({ session, locationBadgeName, onAction }: SessionCardProps) {
   const [expanded, setExpanded] = useState(true);
 
   const checkedInCount = session.bookings.filter((b) => b.status === 'completed').length;
@@ -397,7 +409,17 @@ function SessionCard({ session, onAction }: SessionCardProps) {
         accessibilityState={{ expanded }}
       >
         <View style={cardStyles.headerLeft}>
-          <Text style={cardStyles.time}>{formatTime(session.scheduled_start)}</Text>
+          <View style={cardStyles.timeRow}>
+            <Text style={cardStyles.time}>{formatTime(session.scheduled_start)}</Text>
+            {locationBadgeName ? (
+              <View style={cardStyles.locationBadge}>
+                <MapPin size={10} color={colors.gold} strokeWidth={2} />
+                <Text style={cardStyles.locationBadgeText} numberOfLines={1}>
+                  {locationBadgeName}
+                </Text>
+              </View>
+            ) : null}
+          </View>
           <View style={cardStyles.headerMeta}>
             {coachName ? <Text style={cardStyles.metaText}>{coachName}</Text> : null}
             {session.session_type_name ? (
@@ -449,12 +471,30 @@ const cardStyles = StyleSheet.create({
     gap: spacing.lg,
   },
   headerLeft: { flex: 1, gap: 3 },
+  timeRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: spacing.sm },
   time: {
     color: colors.gold,
     fontFamily: fontFamilies.oswaldBold,
     fontSize: fontSizes.lg,
     textTransform: 'uppercase',
     letterSpacing: 0.8,
+  },
+  locationBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: radius.full,
+    borderWidth: 1,
+    borderColor: 'rgba(212, 175, 55, 0.45)',
+    backgroundColor: 'rgba(212, 175, 55, 0.12)',
+    maxWidth: 160,
+  },
+  locationBadgeText: {
+    color: colors.gold,
+    fontFamily: fontFamilies.interBold,
+    fontSize: 12,
   },
   headerMeta: { flexDirection: 'row', flexWrap: 'wrap', gap: 4 },
   metaText: {
@@ -548,15 +588,30 @@ const toastStyles = StyleSheet.create({
 
 export default function SessionsBody() {
   const { appRole } = useAuth();
-  const { coach } = useCoach();
+  const { coach, loading: coachLoading } = useCoach();
+  const {
+    selectedLocationId,
+    selectedLocation,
+    hasMultipleLocations,
+    locationNameById,
+  } = useStaffLocation();
 
-  const isCoach = appRole === 'coach';
-  const coachId = isCoach ? (coach?.id ?? undefined) : undefined;
+  const coachPreset = (coach as { capabilities?: { preset?: string } | null } | null)?.capabilities?.preset;
+  const isStaffPresetCoach = appRole === 'coach' && coachPreset === 'staff';
+  const isInstructorCoach = appRole === 'coach' && !isStaffPresetCoach;
+  const waitForCoachRole = appRole === 'coach' && coachLoading;
+  const coachId = isInstructorCoach ? (coach?.id ?? undefined) : undefined;
   const [day, setDay] = useState(localDateValue);
   const [dateDraft, setDateDraft] = useState(localDateValue);
   const [dateError, setDateError] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
 
-  const { bookings, isPending, isError, error, refetch, mutate } = useStaffSessions(coachId, isCoach, day);
+  const { bookings, isPending, isError, error, refetch, mutate } = useStaffSessions(
+    coachId,
+    isInstructorCoach,
+    day,
+    waitForCoachRole,
+  );
 
   const [refreshing, setRefreshing] = useState(false);
   const [toast, setToast] = useState<ToastState>(null);
@@ -604,7 +659,23 @@ export default function SessionsBody() {
     setDay(candidate);
   }, [dateDraft]);
 
-  const sessions = groupIntoSessions(bookings);
+  const filteredBookings = useMemo(() => {
+    const byLocation = selectedLocationId
+      ? bookings.filter((b) => b.location_id === selectedLocationId)
+      : bookings;
+    const term = searchQuery.trim().toLowerCase();
+    if (!term) return byLocation;
+    return byLocation.filter((b) => {
+      const fullName = [b.kid_first_name, b.kid_last_name].filter(Boolean).join(' ').toLowerCase();
+      return fullName.includes(term);
+    });
+  }, [bookings, selectedLocationId, searchQuery]);
+
+  const sessions = useMemo(
+    () => groupIntoSessions(filteredBookings),
+    [filteredBookings],
+  );
+  const showLocationBadges = hasMultipleLocations && !selectedLocationId;
   const dateToolbar = (
     <View style={bodyStyles.datePanel}>
       <Text style={bodyStyles.dateLabel}>ROSTER DATE</Text>
@@ -634,6 +705,29 @@ export default function SessionsBody() {
       </View>
       {!!dateError && <Text accessibilityRole="alert" style={bodyStyles.dateError}>{dateError}</Text>}
       <Text style={bodyStyles.selectedDate}>Showing {rosterDateLabel(day)}</Text>
+      <View style={bodyStyles.searchRow}>
+        <Search size={15} color={colors.textMuted} />
+        <TextInput
+          value={searchQuery}
+          onChangeText={setSearchQuery}
+          placeholder="Search athletes by name..."
+          placeholderTextColor={colors.textMuted}
+          style={bodyStyles.searchInput}
+          accessibilityLabel="Search athletes by name"
+          returnKeyType="search"
+          autoCorrect={false}
+        />
+        {searchQuery.length > 0 ? (
+          <Pressable
+            onPress={() => setSearchQuery('')}
+            accessibilityRole="button"
+            accessibilityLabel="Clear athlete search"
+            hitSlop={8}
+          >
+            <X size={16} color={colors.textLight} />
+          </Pressable>
+        ) : null}
+      </View>
     </View>
   );
 
@@ -661,6 +755,7 @@ export default function SessionsBody() {
   }
 
   if (sessions.length === 0) {
+    const trimmedSearch = searchQuery.trim();
     return (
       <ScrollView
         contentContainerStyle={bodyStyles.emptyContent}
@@ -670,7 +765,22 @@ export default function SessionsBody() {
         }
       >
         {dateToolbar}
-        <Text style={bodyStyles.emptyText}>No sessions scheduled for {rosterDateLabel(day)}.</Text>
+        <Text style={bodyStyles.emptyText}>
+          {trimmedSearch
+            ? `No athletes matching "${trimmedSearch}".`
+            : selectedLocation
+              ? `No sessions scheduled at ${selectedLocation.name} for ${rosterDateLabel(day)}.`
+              : `No sessions scheduled for ${rosterDateLabel(day)}.`}
+        </Text>
+        {trimmedSearch ? (
+          <Pressable
+            style={[bodyStyles.retryBtn, { alignSelf: 'center', marginTop: spacing.lg }]}
+            onPress={() => setSearchQuery('')}
+            accessibilityRole="button"
+          >
+            <Text style={bodyStyles.retryText}>Clear search</Text>
+          </Pressable>
+        ) : null}
       </ScrollView>
     );
   }
@@ -687,7 +797,13 @@ export default function SessionsBody() {
             tintColor={colors.gold} colors={[colors.gold]} />
         }
         renderItem={({ item }) => (
-          <SessionCard session={item} onAction={handleAction} />
+          <SessionCard
+            session={item}
+            locationBadgeName={
+              showLocationBadges ? (locationNameById[item.location_id] ?? null) : null
+            }
+            onAction={handleAction}
+          />
         )}
       />
       <Toast toast={toast} />
@@ -762,4 +878,23 @@ const bodyStyles = StyleSheet.create({
   todayButtonText: { color: colors.gold, fontFamily: fontFamilies.interBold, fontSize: fontSizes.sm },
   selectedDate: { color: colors.textLight, fontFamily: fontFamilies.interRegular, fontSize: fontSizes.xs },
   dateError: { color: '#F87171', fontFamily: fontFamilies.interRegular, fontSize: fontSizes.xs },
+  searchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    backgroundColor: colors.darkest,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    paddingHorizontal: spacing.md,
+    marginTop: spacing.xs,
+  },
+  searchInput: {
+    flex: 1,
+    minWidth: 0,
+    color: colors.cream,
+    paddingVertical: spacing.md,
+    fontFamily: fontFamilies.interMedium,
+    fontSize: fontSizes.md,
+  },
 });

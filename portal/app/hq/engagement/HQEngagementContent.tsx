@@ -85,7 +85,7 @@ export function HQEngagementContent() {
             </div>
             <div>
               <div style={{ fontSize: 20, fontWeight: 700, fontFamily: fonts.display, color: brand.text }}>{k.value}</div>
-              <div style={{ fontSize: 11, color: brand.textMuted }}>{k.label}</div>
+              <div style={{ fontSize: 12, color: brand.textMuted }}>{k.label}</div>
             </div>
           </div>
         ))}
@@ -104,7 +104,7 @@ export function HQEngagementContent() {
       {/* Filters */}
       <div style={{ display: 'flex', gap: 24, marginBottom: 16, flexWrap: 'wrap' }}>
         <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-          <span style={{ fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.6, textTransform: 'uppercase' }}>Role</span>
+          <span style={{ fontSize: 12, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.6, textTransform: 'uppercase' }}>Role</span>
           {(['All', 'Owner', 'GM', 'Instructor'] as RoleFilter[]).map(r => (
             <button key={r} onClick={() => setRoleFilter(r)} style={{
               padding: '5px 12px', borderRadius: 20, fontSize: 12, fontWeight: 700, cursor: 'pointer',
@@ -115,7 +115,7 @@ export function HQEngagementContent() {
           ))}
         </div>
         <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-          <span style={{ fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.6, textTransform: 'uppercase' }}>Status</span>
+          <span style={{ fontSize: 12, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.6, textTransform: 'uppercase' }}>Status</span>
           {(['All', 'Active', 'Warning', 'Inactive'] as StatusFilter[]).map(s => (
             <button key={s} onClick={() => setStatusFilter(s)} style={{
               padding: '5px 12px', borderRadius: 20, fontSize: 12, fontWeight: 700, cursor: 'pointer',
@@ -133,7 +133,7 @@ export function HQEngagementContent() {
           <thead>
             <tr style={{ background: brand.surfaceAlt, borderBottom: `1px solid ${brand.border}` }}>
               {['Name', 'Role', 'Location', 'Last Active', 'Logins (30d)', 'Avg Session', 'Checklist', 'Trainual', 'Score', 'Status'].map(h => (
-                <th key={h} style={{ padding: '10px 14px', textAlign: 'left', fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.7, textTransform: 'uppercase', fontFamily: fonts.display, whiteSpace: 'nowrap' }}>
+                <th key={h} style={{ padding: '10px 14px', textAlign: 'left', fontSize: 12, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.7, textTransform: 'uppercase', fontFamily: fonts.display, whiteSpace: 'nowrap' }}>
                   {h}
                 </th>
               ))}
@@ -156,7 +156,7 @@ export function HQEngagementContent() {
                     <span style={{ fontWeight: 700, color: scoreColor(u.score) }}>{u.score}</span>
                   </td>
                   <td style={{ padding: '11px 14px' }}>
-                    <span style={{ fontSize: 11, fontWeight: 700, padding: '2px 8px', borderRadius: 10, background: st.bg, color: st.color }}>{st.label}</span>
+                    <span style={{ fontSize: 12, fontWeight: 700, padding: '2px 8px', borderRadius: 10, background: st.bg, color: st.color }}>{st.label}</span>
                   </td>
                 </tr>
               );

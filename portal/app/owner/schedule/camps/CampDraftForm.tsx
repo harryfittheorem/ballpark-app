@@ -2,6 +2,7 @@
 
 import { useRef, useState } from 'react';
 import { OButton } from '@/components/owner/ui';
+import { brand } from '@/lib/ownerBrandTokens';
 import type { getSchedulingOptions } from '../actions';
 import { fetchCampEvents, saveCampDraft } from './actions';
 
@@ -99,27 +100,27 @@ export function CampDraftForm({
     padding: 9,
     marginTop: 5,
     marginBottom: 14,
-    border: '1px solid #3A3836',
+    border: `1px solid ${brand.border}`,
     borderRadius: 6,
-    background: '#1C1B1A',
-    color: '#FAF6E8',
+    background: brand.surfaceAlt,
+    color: brand.text,
   };
 
   return (
     <form
       onSubmit={submit}
       style={{
-        border: '1px solid #3A3836',
+        border: `1px solid ${brand.border}`,
         borderRadius: 8,
         padding: 20,
         margin: '16px 0',
-        background: '#2D2B2A',
-        color: '#FAF6E8',
+        background: brand.surface,
+        color: brand.text,
       }}
     >
       <h2>{event ? 'Edit camp or clinic draft' : 'New camp or clinic draft'}</h2>
       {error && (
-        <p role="alert" style={{ color: '#f87171' }}>
+        <p role="alert" style={{ color: brand.dangerText }}>
           {error}
         </p>
       )}
@@ -216,11 +217,11 @@ export function CampDraftForm({
           key={index}
           disabled={busy}
           style={{
-            border: '1px solid #3A3836',
+            border: `1px solid ${brand.border}`,
             padding: 12,
             margin: '12px 0',
-            background: '#1C1B1A',
-            color: '#FAF6E8',
+            background: brand.surfaceAlt,
+            color: brand.text,
           }}
         >
           <legend>Day/window {index + 1}</legend>
@@ -274,7 +275,7 @@ export function CampDraftForm({
       >
         Add day
       </OButton>
-      <p style={{ marginTop: 12, opacity: 0.8 }}>
+      <p style={{ marginTop: 12, color: brand.textMuted }}>
         Saving creates a draft. Once saved, click &ldquo;Enable Paid Sales&rdquo; on the camp card to
         publish it for live Stripe checkout on the mobile Home screen.
       </p>

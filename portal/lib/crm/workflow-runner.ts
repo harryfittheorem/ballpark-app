@@ -82,6 +82,30 @@ const SAFE_BUILTINS = new Set(["contact.name", "contact.first_name", "location.n
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const KEY_RE = /^[a-z][a-z0-9_]{0,63}$/;
 
+function parseTokenRef(rawInner: string): { ref: string; fallback?: string } {
+  const pipeIdx = rawInner.indexOf("|");
+  if (pipeIdx < 0) return { ref: rawInner.trim() };
+  return {
+    ref: rawInner.slice(0, pipeIdx).trim(),
+    fallback: rawInner.slice(pipeIdx + 1).trim(),
+  };
+}
+
+function tokenDisplayLabel(ref: string, definitions?: CustomDefinition[]): string {
+  if (ref.startsWith("custom.")) {
+    const customRef = ref.slice(7);
+    const def = (definitions ?? []).find(d => d.id === customRef || d.key === customRef);
+    if (def?.label) return def.label;
+  }
+  return ref;
+}
+
+function formatMergeWarnings(warnings: string[]): string {
+  if (!warnings.length) return "";
+  const unique = [...new Set(warnings)];
+  return `Warning: unset merge token(s): ${unique.join(", ")}`;
+}
+
 /** Validate workflow template wording for safe merge tokens (mirrors crm_suite_validate_tokens). */
 export function validateWorkflowMergeTokens(
   text: string,
@@ -98,7 +122,7 @@ export function validateWorkflowMergeTokens(
   const re = /\{\{([^{}]+)\}\}/g;
   let match: RegExpExecArray | null;
   while ((match = re.exec(text)) !== null) {
-    const ref = match[1].trim();
+    const { ref } = parseTokenRef(match[1]);
     if (SAFE_BUILTINS.has(ref)) continue;
     if (ref.startsWith("custom.")) {
       const customRef = ref.slice(7);
@@ -119,36 +143,53 @@ export function validateWorkflowMergeTokens(
   return { valid: errors.length === 0, errors };
 }
 
-/** Resolve merge tokens for a workflow message in contact/opportunity/location context. Fails closed. */
+/**
+ * Resolve merge tokens for a workflow message in contact/opportunity/location context.
+ * Supports optional inline fallback values via `{{token|default value}}`.
+ * Unset, empty, or unknown merge tokens substitute their fallback (or empty string)
+ * and emit a run warning instead of blocking workflow SMS/email delivery.
+ */
 export function resolveWorkflowMessageText(
   template: string,
   ctx: BulkMergeContext & { opportunityId?: string },
-): { ok: boolean; text: string; errors: string[] } {
-  if (!template) return { ok: false, text: "", errors: ["Message wording is empty."] };
-  const base = resolveBulkMergeText(template, ctx);
-  let text = base.text;
-  const errors = [...base.errors];
+): { ok: boolean; text: string; errors: string[]; warnings: string[] } {
+  if (!template) return { ok: false, text: "", errors: ["Message wording is empty."], warnings: [] };
+  const warnings: string[] = [];
 
-  // If opportunity-scoped tokens remain (or to handle opportunity context explicitly), resolve them too.
-  if (ctx.opportunityId && /\{\{custom\.[^}]+\}\}/.test(text)) {
-    const opp = resolveCustom(text, ctx.definitions ?? [], ctx.values ?? [], {
-      location: ctx.locationId,
-      contact: ctx.contactId,
-      opportunity: ctx.opportunityId,
-    });
-    text = opp.text;
-    errors.length = 0;
-    errors.push(...opp.errors);
-  }
+  const replaced = template.replace(/\{\{([^{}]+)\}\}/g, (_full, rawInner: string) => {
+    const { ref, fallback } = parseTokenRef(rawInner);
+    const bareToken = `{{${ref}}}`;
+    let resolved = resolveBulkMergeText(bareToken, ctx);
 
-  if (/\{\{|\}\}/.test(text)) {
-    if (!errors.length) errors.push("Unresolved merge token remained after rendering.");
-    return { ok: false, text: "", errors };
-  }
-  if (errors.length > 0) {
-    return { ok: false, text: "", errors };
-  }
-  return { ok: true, text, errors: [] };
+    if (
+      (resolved.errors.length > 0 || /\{\{|\}\}/.test(resolved.text)) &&
+      ctx.opportunityId &&
+      ref.startsWith("custom.")
+    ) {
+      resolved = resolveCustom(bareToken, ctx.definitions ?? [], ctx.values ?? [], {
+        location: ctx.locationId,
+        contact: ctx.contactId,
+        opportunity: ctx.opportunityId,
+      });
+    }
+
+    if (resolved.errors.length === 0 && !/\{\{|\}\}/.test(resolved.text) && resolved.text !== "") {
+      return resolved.text;
+    }
+
+    const label = tokenDisplayLabel(ref, ctx.definitions);
+    if (fallback) {
+      warnings.push(`${label} (used fallback)`);
+      return fallback;
+    }
+    warnings.push(`${label} (blanked)`);
+    return "";
+  });
+
+  // Strip any stray/empty {{}} braces and normalize extra horizontal spacing while preserving newlines.
+  const text = replaced.replace(/\{\{[^{}]*\}\}/g, "").replace(/[ \t]{2,}/g, " ").trim();
+  if (!text) return { ok: false, text: "", errors: ["Message wording is empty."], warnings };
+  return { ok: true, text, errors: [], warnings };
 }
 
 export type WorkflowRunnerDeps = {
@@ -470,10 +511,15 @@ export async function advanceWorkflowsAcrossLocations(
         await finishSms({
           runId: item.run_id,
           ok: false,
-          reason: `Unresolved merge token: ${rendered.errors[0] || "missing required value"}`,
+          reason: rendered.errors[0] || "Message wording is empty.",
           preview,
         });
         continue;
+      }
+
+      const smsWarningNote = formatMergeWarnings(rendered.warnings);
+      if (smsWarningNote) {
+        console.warn(`[workflow-runner] SMS run=${item.run_id} ${smsWarningNote}`);
       }
 
       if (preview) {
@@ -481,7 +527,9 @@ export async function advanceWorkflowsAcrossLocations(
         await finishSms({
           runId: item.run_id,
           ok: true,
-          reason: "Simulated workflow SMS dispatched",
+          reason: smsWarningNote
+            ? `Simulated workflow SMS dispatched · ${smsWarningNote}`
+            : "Simulated workflow SMS dispatched",
           renderedBody: rendered.text,
           attemptId: item.attempt_key,
           preview: true,
@@ -544,7 +592,9 @@ export async function advanceWorkflowsAcrossLocations(
         await finishSms({
           runId: item.run_id,
           ok: true,
-          reason: `Workflow SMS ${result.status}`,
+          reason: smsWarningNote
+            ? `Workflow SMS ${result.status} · ${smsWarningNote}`
+            : `Workflow SMS ${result.status}`,
           renderedBody: rendered.text,
           attemptId: item.attempt_key,
           preview,
@@ -587,31 +637,7 @@ export async function advanceWorkflowsAcrossLocations(
         ? resolveWorkflowMessageText(item.preheader, mergeCtx)
         : null;
 
-      if (
-        !renderedSubject.ok ||
-        !renderedBody.ok ||
-        (renderedHtmlRes && !renderedHtmlRes.ok) ||
-        (renderedFromName && !renderedFromName.ok) ||
-        (renderedPreheader && !renderedPreheader.ok)
-      ) {
-        summary.failed += 1;
-        const firstErr =
-          renderedSubject.errors[0] ||
-          renderedBody.errors[0] ||
-          renderedHtmlRes?.errors[0] ||
-          renderedFromName?.errors[0] ||
-          renderedPreheader?.errors[0] ||
-          "missing required value";
-        await finishEmail({
-          runId: item.run_id,
-          ok: false,
-          reason: `Unresolved merge token: ${firstErr}`,
-          preview,
-        });
-        continue;
-      }
-
-      let finalHtml = renderedHtmlRes?.text || "";
+      let finalHtml = renderedHtmlRes?.ok ? renderedHtmlRes.text : "";
       if (finalHtml && item.utm_tracking) {
         finalHtml = applyUtmParameters(finalHtml, {
           source: "clubhouse_workflow",
@@ -619,16 +645,41 @@ export async function advanceWorkflowsAcrossLocations(
           campaign: item.workflow_name || "workflow_email",
         });
       }
-      const finalPlain = renderedBody.text || htmlToPlainText(finalHtml);
+      const finalPlain = (renderedBody.ok ? renderedBody.text : "") || htmlToPlainText(finalHtml);
+      const finalSubject = (renderedSubject.ok ? renderedSubject.text : "") || "Message";
+
+      if (!finalPlain && !finalHtml) {
+        summary.failed += 1;
+        await finishEmail({
+          runId: item.run_id,
+          ok: false,
+          reason: "Message wording is empty.",
+          preview,
+        });
+        continue;
+      }
+
+      const emailWarningNote = formatMergeWarnings([
+        ...renderedSubject.warnings,
+        ...renderedBody.warnings,
+        ...(renderedHtmlRes?.warnings ?? []),
+        ...(renderedFromName?.warnings ?? []),
+        ...(renderedPreheader?.warnings ?? []),
+      ]);
+      if (emailWarningNote) {
+        console.warn(`[workflow-runner] Email run=${item.run_id} ${emailWarningNote}`);
+      }
 
       if (preview) {
         summary.sent += 1;
         await finishEmail({
           runId: item.run_id,
           ok: true,
-          reason: "Simulated workflow email dispatched",
-          renderedSubject: renderedSubject.text,
-          renderedBody: renderedBody.text,
+          reason: emailWarningNote
+            ? `Simulated workflow email dispatched · ${emailWarningNote}`
+            : "Simulated workflow email dispatched",
+          renderedSubject: finalSubject,
+          renderedBody: finalPlain,
           attemptId: item.attempt_key,
           preview: true,
         });
@@ -668,11 +719,11 @@ export async function advanceWorkflowsAcrossLocations(
           key: item.attempt_key,
           thread_id: item.thread_id,
           thread_revision: item.thread_revision,
-          subject: renderedSubject.text,
+          subject: finalSubject,
           text: finalPlain,
           ...(finalHtml ? { body_html: finalHtml } : {}),
-          ...(renderedFromName?.text ? { from_name: renderedFromName.text } : {}),
-          ...(renderedPreheader?.text ? { preheader: renderedPreheader.text } : {}),
+          ...(renderedFromName?.ok && renderedFromName.text ? { from_name: renderedFromName.text } : {}),
+          ...(renderedPreheader?.ok && renderedPreheader.text ? { preheader: renderedPreheader.text } : {}),
           ...(ccParsed.valid.length ? { cc: ccParsed.valid } : {}),
           ...(bccParsed.valid.length ? { bcc: bccParsed.valid } : {}),
           workflow_id: item.workflow_id,
@@ -687,8 +738,8 @@ export async function advanceWorkflowsAcrossLocations(
           runId: item.run_id,
           ok: false,
           reason: "Gmail provider rejected workflow email",
-          renderedSubject: renderedSubject.text,
-          renderedBody: renderedBody.text,
+          renderedSubject: finalSubject,
+          renderedBody: finalPlain,
           attemptId: item.attempt_key,
           preview,
         });
@@ -697,9 +748,11 @@ export async function advanceWorkflowsAcrossLocations(
         await finishEmail({
           runId: item.run_id,
           ok: true,
-          reason: `Workflow email ${result.status}`,
-          renderedSubject: renderedSubject.text,
-          renderedBody: renderedBody.text,
+          reason: emailWarningNote
+            ? `Workflow email ${result.status} · ${emailWarningNote}`
+            : `Workflow email ${result.status}`,
+          renderedSubject: finalSubject,
+          renderedBody: finalPlain,
           attemptId: item.attempt_key,
           preview,
         });

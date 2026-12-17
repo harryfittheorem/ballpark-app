@@ -104,7 +104,7 @@ test('a sports-academy booking signs with the env key and refuses a taken slot',
     if (name === 'crm_lead_execute') return { data: { id: 'appt-1', starts_at: '2030-04-01T18:00:00Z', status: 'confirmed', calendar_name: 'Eval', location: 'Frisco', host: 'Coach Mike' }, error: null };
     throw new Error(`unexpected ${name}`);
   });
-  const response = await livePublicBooking(request(guest()), db, env());
+  const response = await livePublicBooking(request(guest({ thread_id: '99999999-9999-4999-8999-999999999999' })), db, env());
   assert.equal(response.status, 200);
   const body = await response.json();
   const token = signLeadBooking(KEY, SLUG, BOOKING_KEY);
@@ -118,6 +118,7 @@ test('a sports-academy booking signs with the env key and refuses a taken slot',
   assert.equal(execute.args.p_cmd.athlete_name, 'Mason');
   assert.equal(execute.args.p_cmd.age, '11');
   assert.equal(execute.args.p_cmd.company_website, undefined);
+  assert.equal(execute.args.p_cmd.thread_id, undefined);
   assert.equal(execute.args.p_hash, createHash('sha256').update(token).digest('hex'));
   assert.equal(db.calls.find(call => call.name === 'crm_lead_booking_allow').args.p_phone, '+12125550123');
 

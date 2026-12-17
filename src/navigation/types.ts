@@ -115,6 +115,7 @@ export type CoachInboxStackParamList = {
   ReviewAssignment: { assignmentId: string };
   CoachVideoPlayback: { playbackId: string };
   ScanRedemption: undefined;
+  LocationsManagement: undefined;
 };
 
 export type CoachInboxStackScreenProps<T extends keyof CoachInboxStackParamList> =

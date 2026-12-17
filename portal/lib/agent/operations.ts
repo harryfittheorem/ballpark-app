@@ -42,7 +42,7 @@ export const LEASE_MS = 2 * 60_000;
 const SELECT = 'id, command, status, summary, result, error, attempts, reported_approval, authorization_basis, idempotency_key, target_key, created_at, updated_at, completed_at, client_label, lease_until, request';
 const db = (): SupabaseClient => createServiceClient() as unknown as SupabaseClient;
 
-const SENSITIVE = /^(email|phone|to|text|body|message|subject|note|notes|parent_email|parent_phone|adult_name|athlete_name|athleteName|contact_name)$/i;
+const SENSITIVE = /^(email|phone|to|text|body|message|subject|note|notes|parent_email|parent_phone|parentEmail|parentPhone|adult_name|athlete_name|athleteName|contact_name|message_text|messageText|signature_image_data|signatureImageData|test_emails|test_phones|client_secret|clientSecret|access_token|feedback|description)$/i;
 
 /** Keep identifiers and choices; replace contact details and message text with their length. */
 export function redact(value: unknown, key = ''): unknown {
@@ -89,15 +89,35 @@ export function authorizationBasis(grant: ActiveGrant, role: string, tenantId: s
   };
 }
 
-export function statusFromHttp(status: number, replaySafe: boolean): { status: OperationStatus; transient: boolean } {
+/**
+ * A refusal the server made before doing anything: a per-action rate limit
+ * (`rateLimited: true`, set by rateLimitResponse) or an explicit
+ * `notPerformed: true` (e.g. the billing-safety lock). These are definite
+ * failures, not uncertain outcomes, even when the HTTP status is 429/503.
+ */
+export function definiteRefusal(body: unknown): boolean {
+  if (!body || typeof body !== 'object') return false;
+  const b = body as { rateLimited?: unknown; notPerformed?: unknown };
+  return b.rateLimited === true || b.notPerformed === true;
+}
+
+export function statusFromHttp(status: number, replaySafe: boolean, body?: unknown): { status: OperationStatus; transient: boolean } {
   if (status === 202) return { status: 'queued', transient: false };
   if (status >= 200 && status < 300) return { status: 'succeeded', transient: false };
+  // Nothing happened, so there is nothing to reconcile. Rate limits clear on their own.
+  if (definiteRefusal(body)) return { status: 'failed', transient: status === 429 };
   if (status >= 500 || status === 429) return replaySafe ? { status: 'failed', transient: true } : { status: 'needs_reconciliation', transient: true };
   return { status: 'failed', transient: false };
 }
 
 function messageOf(body: unknown): string | null {
-  if (body && typeof body === 'object' && typeof (body as { error?: unknown }).error === 'string') return ((body as { error: string }).error).slice(0, 400);
+  if (!body || typeof body !== 'object') return null;
+  const b = body as { error?: unknown; message?: unknown };
+  if (typeof b.error === 'string') return b.error.slice(0, 400);
+  // Some handlers answer { error: { code, message } } or { message }.
+  const nested = (b.error as { message?: unknown } | null | undefined)?.message;
+  if (typeof nested === 'string') return nested.slice(0, 400);
+  if (typeof b.message === 'string') return b.message.slice(0, 400);
   return null;
 }
 
@@ -150,6 +170,50 @@ export function paymentRetryOutcome(body: unknown): DomainOutcome | null {
   };
 }
 
+/**
+ * A POS sale is complete only when Stripe reports the PaymentIntent
+ * succeeded and the order was recorded. Anything else (requires_action,
+ * processing) is not a sale yet.
+ */
+export function posSaleOutcome(body: unknown): DomainOutcome | null {
+  const b = (body ?? {}) as { status?: unknown; order_id?: unknown };
+  if (b.status === 'succeeded') return null;
+  return {
+    status: 'needs_reconciliation',
+    error: `The card charge is not confirmed (status: ${String(b.status ?? 'unknown')}). The sale is NOT complete. Check it with pos_confirm_sale for order ${String(b.order_id ?? 'unknown')}; do not ring the sale up again.`,
+  };
+}
+
+/** A refund is done only when Stripe reports it succeeded; pending is not done, failed is failed. */
+export function refundOutcome(body: unknown): DomainOutcome | null {
+  const state = ((body ?? {}) as { result?: { state?: unknown } }).result?.state;
+  if (state === 'succeeded') return null;
+  if (state === 'pending') return { status: 'queued', error: 'Stripe accepted the refund and it is still pending. Check the transaction later; do not refund again.' };
+  if (state === 'failed' || state === 'canceled') return { status: 'failed', error: `Stripe reports the refund ${state}. No money was returned.` };
+  return { status: 'needs_reconciliation', error: `The refund outcome is not confirmed (state: ${String(state ?? 'unknown')}). Check the payment before trying again.` };
+}
+
+/**
+ * Staff enrollment creates a membership that stays pending until the family
+ * completes card setup and the first payment on their own secure link.
+ * Creation is therefore never "active and paid".
+ */
+export function enrollmentOutcome(body: unknown): DomainOutcome | null {
+  const b = (body ?? {}) as { membership_id?: unknown; link?: { ok?: unknown; emailSent?: unknown; error?: unknown } };
+  if (typeof b.membership_id !== 'string') return { status: 'needs_reconciliation', error: 'The enrollment response did not include a membership. Check the family before trying again.' };
+  if (b.link?.ok === true && b.link.emailSent === true) {
+    return { status: 'queued', error: `Enrollment created; membership ${b.membership_id} is PENDING until the family completes card setup and the first payment on the emailed secure link. It is not active or paid yet. Check it later with get_member_detail.` };
+  }
+  return { status: 'needs_reconciliation', error: `Enrollment created (membership ${b.membership_id}, pending), but the secure enrollment link was not emailed${typeof b.link?.error === 'string' ? `: ${b.link.error}` : ''}. Send it with enrollment_send_link.` };
+}
+
+/** A resent enrollment link means the outcome is pending on the family, never paid. */
+export function enrollmentLinkOutcome(body: unknown): DomainOutcome | null {
+  const b = (body ?? {}) as { ok?: unknown; emailSent?: unknown };
+  if (b.ok === true && b.emailSent === true) return { status: 'queued', error: 'The secure enrollment link was emailed. The membership stays pending until the family enters their card and the first payment succeeds.' };
+  return { status: 'needs_reconciliation', error: 'The link was not confirmed as emailed. Check email delivery before sending again.' };
+}
+
 export interface RunOutcome {
   operation_id: string;
   status: OperationStatus;
@@ -163,6 +227,7 @@ function outcome(row: OperationRecord, replayed: boolean): RunOutcome {
   const next = row.status === 'needs_reconciliation'
     ? 'The result is uncertain (the system did not confirm it). Check the record with a read tool, then call operation_reconcile with what you found. Replay-safe commands can instead be repeated with the same idempotencyKey. Do not repeat with a NEW key until you have checked.'
     : row.status === 'running' ? 'Still running. Call operation_status with this operation_id.'
+    : row.status === 'queued' ? 'Pending on the family or the payment provider. Check the record later with a read tool, then call operation_reconcile with what you found. Do not repeat the action.'
     : row.status === 'blocked' ? 'Another operation is changing the same record. Check operation_list, then retry with the same idempotencyKey.'
     : undefined;
   return { operation_id: row.id, status: row.status, replayed, result: row.result, error: row.error, ...(next ? { next_step: next } : {}) };
@@ -170,7 +235,7 @@ function outcome(row: OperationRecord, replayed: boolean): RunOutcome {
 
 export async function runOperation(input: RunInput): Promise<RunOutcome> {
   const client = db();
-  const key = validIdempotencyKey(input.idempotencyKey) ? `agent:${input.idempotencyKey}` : derivedIdempotencyKey(input.command, input.args);
+  const key = validIdempotencyKey(input.idempotencyKey) ? `agent:${input.idempotencyKey}` : derivedIdempotencyKey(input.grant.id, input.command, input.args);
   const now = new Date();
   const insert = await client.from('agent_operations').insert({
     tenant_id: input.tenantId, grant_id: input.grant.id, actor_user_id: input.grant.userId, client_label: input.grant.label,
@@ -228,7 +293,7 @@ async function execute(row: OperationRecord, input: Pick<RunInput, 'grant' | 'ta
       ? finish(row.id, 'failed', { transient: true }, 'The operation failed unexpectedly before completing. Retrying with the same idempotencyKey is safe.')
       : finish(row.id, 'needs_reconciliation', { transient: true }, 'The operation was interrupted and its effect is uncertain.');
   }
-  const mapped = statusFromHttp(result.status, input.replaySafe);
+  const mapped = statusFromHttp(result.status, input.replaySafe, result.body);
   const domain = mapped.status === 'succeeded' && input.interpret ? input.interpret(result.body) : null;
   if (domain) return finish(row.id, domain.status, { http_status: result.status, transient: false, domain_outcome: true, response: redactResponse(result.body) }, domain.error);
   const error = mapped.status === 'succeeded' ? null : messageOf(result.body) ?? `Request ended with status ${result.status}`;
@@ -258,7 +323,7 @@ export async function resolveUncertain(userId: string, id: string, applied: bool
     error: applied ? null : 'Agent checked the record and reported the change was not applied.',
     result: { resolution: applied ? 'applied' : 'not_applied', provenance: 'agent_checked_source_record', evidence: evidence.slice(0, 300) },
     updated_at: new Date().toISOString(), completed_at: new Date().toISOString(), lease_until: null,
-  }).eq('id', id).eq('actor_user_id', userId).eq('status', 'needs_reconciliation').select(SELECT).maybeSingle();
+  }).eq('id', id).eq('actor_user_id', userId).in('status', ['needs_reconciliation', 'queued']).select(SELECT).maybeSingle();
   return data as OperationRecord | null;
 }
 

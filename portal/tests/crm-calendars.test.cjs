@@ -255,6 +255,96 @@ test('persisted lead calendar scheduling contract', async t => {
     const afterNoShow = await (await handlers.GET(new Request(`http://fixture/api/crm/calendars?location_id=${L}&booking_id=${directNoShowId}`))).json();
     assert.equal(afterNoShow.appointment.status, 'no_show');
   });
+  await t.test('staff booking with thread_id attaches to the open contact even when a newer contact shares the same email', async () => {
+    const { execFileSync: runPsql } = require('node:child_process');
+    const migrationSql = fs.readFileSync('supabase/migrations/20261224210000_crm_lead_booking_thread_id.sql', 'utf8');
+    // The isolated calendar-check profile only loads the 4-arg crm_suite_emit; bridge the 5-arg signature used in production migrations.
+    await sql(`
+      DO $$ BEGIN
+        IF to_regprocedure('public.crm_suite_emit(uuid,text,uuid,text,jsonb)') IS NULL THEN
+          CREATE FUNCTION public.crm_suite_emit(p_location uuid, p_event text, p_thread uuid, p_key text, p_meta jsonb)
+          RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $fn$
+          BEGIN
+            PERFORM public.crm_suite_emit(p_location, p_event, p_thread, p_key);
+          END; $fn$;
+        END IF;
+      END $$;
+      SELECT true;
+    `);
+    runPsql('psql', ['-XqAt', '-h', '/tmp/crm-calendar-check-pg', '-p', '15439', '-U', 'postgres', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1'], {
+      input: migrationSql,
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+
+    const sharedEmail = 'shared-family@example.test';
+    const olderThreadId = randomUUID();
+    const newerThreadId = randomUUID();
+    const otherLoc = '20000000-0000-0000-0000-000000000002';
+    const foreignThreadId = randomUUID();
+    await sql(`
+      INSERT INTO crm_threads(id, tenant_id, location_id, phone, created_at, data)
+      VALUES
+        ('${olderThreadId}', '${T}', '${L}', '+15005550901', '2026-01-01T10:00:00Z',
+          '{"parent":"Older Contact","athlete":"Older Kid","email":"${sharedEmail}","stage":"New inquiry"}'::jsonb),
+        ('${newerThreadId}', '${T}', '${L}', '+15005550902', '2026-06-01T10:00:00Z',
+          '{"parent":"Newer Contact","athlete":"Newer Kid","email":"${sharedEmail}","stage":"New inquiry"}'::jsonb),
+        ('${foreignThreadId}', '${T}', '${otherLoc}', '+15005550903', '2026-06-02T10:00:00Z',
+          '{"parent":"Foreign Contact","athlete":"Foreign Kid","email":"foreign@example.test","stage":"New inquiry"}'::jsonb);
+      SELECT true;
+    `);
+
+    const handlers = calendarHandlers(async () => staff);
+    const post = (command) => handlers.POST(new Request(`http://fixture/api/crm/calendars?location_id=${L}`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ command }),
+    }));
+
+    // Invalid thread_id is rejected before reaching SQL.
+    const badThread = await post({
+      kind: 'book', slug: cfg.slug, key: randomUUID(), starts_at: '2030-09-01T18:00:00Z',
+      thread_id: 'not-a-uuid', adult_name: 'Older Contact', athlete_name: 'Older Kid',
+      age: 12, phone: '+15005550901', email: sharedEmail,
+    });
+    assert.equal(badThread.status, 409);
+
+    // Staff booking with olderThreadId attaches to olderThreadId despite newerThreadId sharing the same email.
+    const bookedRes = await post({
+      kind: 'book', slug: cfg.slug, key: randomUUID(), starts_at: '2030-09-02T18:00:00Z',
+      thread_id: olderThreadId, adult_name: 'Older Contact', athlete_name: 'Older Kid',
+      age: 12, phone: '+15005550999', email: sharedEmail,
+    });
+    assert.equal(bookedRes.status, 200);
+    const { appointment: bookedAppt } = await bookedRes.json();
+    assert.ok(bookedAppt?.id);
+
+    const linkage = await sql(`
+      SELECT jsonb_build_object('appt_thread', a.thread_id, 'booking_prospect', b.crm_prospect_id)
+      FROM crm_lead_appointments a
+      JOIN bookings b ON b.id = a.booking_id
+      WHERE a.id = '${bookedAppt.id}';
+    `);
+    assert.equal(linkage.appt_thread, olderThreadId);
+    assert.equal(linkage.booking_prospect, olderThreadId);
+
+    // ContactAppointmentsPanel lookup immediately returns the appointment for olderThreadId and not newerThreadId.
+    const olderList = await (await handlers.GET(new Request(`http://fixture/api/crm/calendars?location_id=${L}&thread_ids=${olderThreadId}`))).json();
+    assert.equal(olderList.appointments.length, 1);
+    assert.equal(olderList.appointments[0].appointment_id, bookedAppt.id);
+
+    const newerList = await (await handlers.GET(new Request(`http://fixture/api/crm/calendars?location_id=${L}&thread_ids=${newerThreadId}`))).json();
+    assert.equal(newerList.appointments.length, 0);
+
+    // A thread_id from another location must never be attached to a booking in location L.
+    const foreignRes = await post({
+      kind: 'book', slug: cfg.slug, key: randomUUID(), starts_at: '2030-09-03T18:00:00Z',
+      thread_id: foreignThreadId, adult_name: 'Cross Loc', athlete_name: 'Cross Kid',
+      age: 12, phone: '+15005550998', email: sharedEmail,
+    });
+    assert.equal(foreignRes.status, 200);
+    const { appointment: foreignAppt } = await foreignRes.json();
+    const foreignLink = await sql(`SELECT to_json(thread_id) FROM crm_lead_appointments WHERE id = '${foreignAppt.id}';`);
+    assert.notEqual(foreignLink, foreignThreadId);
+    assert.equal(foreignLink, newerThreadId);
+  });
 });
 test('staging calendar and legacy suite contrast overrides stay explicitly scoped', () => {
   const calendars = fs.readFileSync('portal/components/crm/crm-lead-calendars.css', 'utf8');

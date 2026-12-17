@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { exportCsv } from '@/lib/exportCsv';
 import type { OwnerKPIs, OwnerMember, RevenueMonth, MembershipPackage } from '@/lib/supabase/ownerQueries';
+import { stripeStatusLabel, type StripeBanner } from '@/lib/stripeLocationBanner';
 
 type Props = {
   kpis: OwnerKPIs;
@@ -18,12 +19,12 @@ type Props = {
   packages: MembershipPackage[];
   locationName: string;
   tenantName: string;
-  stripeConnected?: boolean;
+  stripeBanner?: StripeBanner | null;
 };
 
 // ── Component ──────────────────────────────────────────────────────────────
 
-export function DashboardContent({ kpis: rawKpis, members: rawMembers, revenueMonthly: rawRevenue, packages: rawPackages, tenantName, stripeConnected }: Props) {
+export function DashboardContent({ kpis: rawKpis, members: rawMembers, revenueMonthly: rawRevenue, packages: rawPackages, tenantName, stripeBanner }: Props) {
   const router = useRouter();
   const [stripeBannerDismissed, setStripeBannerDismissed] = React.useState(false);
   const [toast, setToast] = React.useState<string | null>(null);
@@ -37,7 +38,10 @@ export function DashboardContent({ kpis: rawKpis, members: rawMembers, revenueMo
   const revenueMonthly = rawRevenue;
   const packages = rawPackages;
 
-  const atRisk    = members.filter(m => m.status === 'active' && (m.churnRisk === 'high' || m.churnRisk === 'medium'));
+  // Same rule as kpis.atRiskCount and the retention follow-up list.
+  const atRisk    = members.filter(m => m.atRisk === true);
+  // getOwnerMembers already reports paused, cancelled and pending rows at $0 MRR;
+  // active at-risk rows have status 'at-risk', so do not filter on 'active'.
   const atRiskMrr = atRisk.reduce((s, m) => s + m.mrr, 0);
   const totalMrr  = kpis.mrr;
   const facilityMonth = new Intl.DateTimeFormat('en', { month: 'long' }).format(new Date()).toUpperCase();
@@ -67,11 +71,15 @@ export function DashboardContent({ kpis: rawKpis, members: rawMembers, revenueMo
         }
       />
 
-      {stripeConnected === false && !stripeBannerDismissed && (
+      {stripeBanner && !stripeBannerDismissed && (
         <div style={{ margin: '0 24px' }}>
-          <Notice tone="warning" title="Card payments are not yet enabled." onDismiss={() => setStripeBannerDismissed(true)} style={{ alignItems: 'center', marginBottom: 0 }}>
+          <Notice tone="warning" title={stripeBanner.title} onDismiss={() => setStripeBannerDismissed(true)} style={{ alignItems: 'center', marginBottom: 0 }}>
             <span style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', justifyContent: 'space-between' }}>
-              <span>Connect a Stripe account to allow parents to pay by card.</span>
+              <span>
+                {stripeBanner.connected.length > 0 && <>Connected: {stripeBanner.connected.join(', ')}. </>}
+                Needs attention: {stripeBanner.notReady.map(l => `${l.name} (${stripeStatusLabel(l.status)})`).join(', ')}.
+                {stripeBanner.selected && <> The location in use, {stripeBanner.selected.name}, {stripeBanner.selected.connected ? 'takes card payments' : 'cannot take card payments yet'}.</>}
+              </span>
               <OButton variant="secondary" size="sm" icon={CreditCard} onClick={() => router.push('/owner/payments')}>Set Up Payments →</OButton>
             </span>
           </Notice>

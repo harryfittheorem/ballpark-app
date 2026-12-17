@@ -26,7 +26,7 @@ type WorkflowWithFilters = SuiteWorkflow & { filters?: WorkflowFilters };
 const DEFAULT_STAGES = ["New inquiry", "In follow-up", "Evaluation booked", "Evaluated", "Decision pending", "Enrolled", "Lost"];
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const TRIGGERS = ["lead_created", "stage_changed", "tag_changed", "booking", "appointment_status", "facebook_lead_form_submitted", "attendance", "enrollment", "customer_replied"];
-const STEP_TYPES: WorkflowStep["type"][] = ["wait", "branch", "reply_or_timeout", "task", "tag", "remove_tag", "draft", "sms", "email", "find_opportunity", "upsert_opportunity", "exit"];
+const STEP_TYPES: WorkflowStep["type"][] = ["wait", "branch", "reply_or_timeout", "task", "tag", "remove_tag", "draft", "sms", "email", "internal_notification", "add_to_workflow", "remove_from_workflow", "find_opportunity", "upsert_opportunity", "exit"];
 const recordValue = (record: SuiteRecord, key: string) => record.data[key];
 const stringValue = (value: unknown, fallback = "") => typeof value === "string" || typeof value === "number" ? String(value) : fallback;
 const dataString = (record: SuiteRecord, key: string, fallback = "") => stringValue(recordValue(record, key), fallback);
@@ -149,21 +149,23 @@ export default function CRMSuitePanel({ view, locationId, actorId, grantedLocati
     return `/api/crm/suite?${query.toString()}`;
   }, [locationId, preview, view]);
 
-  const reload = useCallback(async () => {
+  const reload = useCallback(async (force = false) => {
     const url = queryUrl();
-    const cached = peekCachedSuite(url);
-    const cachedSuite = cached?.ok ? (cached.payload as ApiPayload | null)?.suite ?? null : null;
-    if (cachedSuite) {
-      setSnapshot(cachedSuite);
-      setSnapshotScope(scope);
-      setLoading(false);
-    } else {
-      setLoading(true);
+    if (!force) {
+      const cached = peekCachedSuite(url);
+      const cachedSuite = cached?.ok ? (cached.payload as ApiPayload | null)?.suite ?? null : null;
+      if (cachedSuite) {
+        setSnapshot(cachedSuite);
+        setSnapshotScope(scope);
+        setLoading(false);
+      } else {
+        setLoading(true);
+      }
     }
     setError(""); setDenied(false);
     try {
       // First load reuses the request the workspace started in parallel with /api/crm.
-      const shared = firstLoad.current ? takeSharedSuite(url) : null;
+      const shared = !force && firstLoad.current ? takeSharedSuite(url) : null;
       firstLoad.current = false;
       let response: { ok: boolean; status: number }, payload: ApiPayload;
       if (shared) {
@@ -171,7 +173,7 @@ export default function CRMSuitePanel({ view, locationId, actorId, grantedLocati
         response = result;
         payload = (result.payload ?? {}) as ApiPayload;
       } else {
-        const live = await fetch(url, { credentials: "include", headers: { Accept: "application/json" } });
+        const live = await fetch(url, { credentials: "include", cache: "no-store", headers: { Accept: "application/json" } });
         response = live;
         payload = await live.json() as ApiPayload;
       }
@@ -235,6 +237,7 @@ export default function CRMSuitePanel({ view, locationId, actorId, grantedLocati
       if (kind === "stage_config" && fields.preview === true && payload.suite.preview !== true) throw new Error("The server did not confirm a stage preview. Apply remains disabled.");
       setSnapshot(payload.suite);
       setSnapshotScope(scope);
+      setCachedSuite(queryUrl(), { ok: true, status: response.status, payload });
       if (kind === "stage_config" && fields.preview === true && payload.suite.preview === true) {
         setStagePreview({
           actorId,
@@ -492,7 +495,7 @@ export default function CRMSuitePanel({ view, locationId, actorId, grantedLocati
         <div className="suite-actions" style={{ marginTop: 9 }}>{STEP_TYPES.map((type) => <button key={type} className="suite-btn quiet" onClick={() => setWorkflowVal("steps", safeJson([...editorSteps, newStep(type)]))}>+ {type.replaceAll("_", " / ")}</button>)}</div>
         <div className="suite-actions" style={{ marginTop: 13 }}>
           <button className="suite-btn primary" disabled={busy || readOnly || !workflowVal("name", activeWorkflow?.name ?? "").trim() || !workflowStepsValid} onClick={() => void send("workflow_save", { ...(activeWorkflow ? { id: activeWorkflow.id } : {}), name: workflowVal("name", activeWorkflow?.name ?? "").trim(), trigger: workflowVal("trigger", activeWorkflow?.trigger ?? TRIGGERS[0]), steps: editorSteps, reentry: workflowVal("reentry", activeWorkflow?.reentry ?? "never"), filters: { ...(workflowVal("filter_source", activeFilters.source ?? "") ? { source: workflowVal("filter_source", activeFilters.source ?? "") } : {}), ...(workflowVal("filter_program", activeFilters.program ?? "") ? { program: workflowVal("filter_program", activeFilters.program ?? "") } : {}), ...(workflowVal("filter_stage", activeFilters.stage ?? "") ? { stage: workflowVal("filter_stage", activeFilters.stage ?? "") } : {}) }, authority: workflowVal("authority", "draft"), approved_sms: workflowVal("approved_sms", "false") === "true" })}>Save draft</button>
-          {activeWorkflow && <><button className="suite-btn" disabled={busy || !val("simulate_thread", threads[0]?.id ?? "")} onClick={() => void send("workflow_simulate", { id: activeWorkflow.id, thread_id: val("simulate_thread", threads[0]?.id ?? "") })}>Preview / simulate</button><button className="suite-btn" disabled={busy || readOnly} onClick={() => void send("workflow_publish", { id: activeWorkflow.id })}>Review & publish</button><button className="suite-btn" disabled={busy || readOnly} onClick={() => void send("workflow_pause", { id: activeWorkflow.id, pause_new: !activeWorkflow.pause_new, pause_outbound: activeWorkflow.pause_outbound })}>{activeWorkflow.pause_new ? "Resume new runs" : "Pause new runs"}</button><button className="suite-btn" disabled={busy || readOnly} onClick={() => void send("workflow_pause", { id: activeWorkflow.id, pause_new: activeWorkflow.pause_new, pause_outbound: !activeWorkflow.pause_outbound })}>{activeWorkflow.pause_outbound ? "Resume queued outreach" : "Pause queued outreach"}</button></>}
+          {activeWorkflow && <><button className="suite-btn" disabled={busy || !val("simulate_thread", threads[0]?.id ?? "")} onClick={() => void send("workflow_simulate", { id: activeWorkflow.id, thread_id: val("simulate_thread", threads[0]?.id ?? "") })}>Preview / simulate</button><button className="suite-btn" disabled={busy || readOnly} onClick={() => void send("workflow_publish", { id: activeWorkflow.id })}>Review & publish</button><button className="suite-btn" disabled={busy || readOnly} onClick={() => void send("workflow_pause", { id: activeWorkflow.id, pause_new: !activeWorkflow.pause_new, pause_outbound: false })}>{activeWorkflow.pause_new ? "Resume new runs" : "Pause new runs"}</button></>}
         </div>
         {activeWorkflow && <label className="suite-field" style={{ marginTop: 10, maxWidth: 420 }}><span>Simulation recipient thread</span><select aria-label="Simulation recipient thread" value={val("simulate_thread", threads[0]?.id ?? "")} onChange={(event) => setVal("simulate_thread", event.target.value)}><option value="">Choose a thread</option>{threads.map((thread) => <option key={thread.id} value={thread.id}>{thread.parent} · {thread.athlete}</option>)}</select></label>}
         {snapshot?.simulation && <div className="suite-banner" role="status" style={{ marginTop: 12 }}><strong>Simulation · no side effects</strong><br />Sample recipient: {snapshot.simulation.recipient} · Facility: {snapshot.simulation.facility_time} · Recipient: {snapshot.simulation.recipient_time}<div className="suite-list" style={{ marginTop: 8 }}>{snapshot.simulation.steps.map((step) => <div className="suite-record" key={step.id}><strong>{step.type}</strong><p>{step.result} · {dateLabel(step.at, snapshot.timezone)}</p></div>)}</div></div>}
@@ -755,7 +758,10 @@ export default function CRMSuitePanel({ view, locationId, actorId, grantedLocati
       }}
       onTogglePause={(pauseNew, pauseOutbound) => activeWorkflow ? send("workflow_pause", { id: activeWorkflow.id, pause_new: pauseNew, pause_outbound: pauseOutbound }) : Promise.resolve(false)}
       onTest={threadId => activeWorkflow ? send("workflow_simulate", { id: activeWorkflow.id, thread_id: threadId }) : Promise.resolve(false)}
+      onTestEnroll={threadId => activeWorkflow ? send("workflow_test_enroll", { id: activeWorkflow.id, thread_id: threadId }) : Promise.resolve(false)}
       onEnroll={threadId => activeWorkflow ? send("workflow_enroll", { id: activeWorkflow.id, thread_id: threadId }) : Promise.resolve(false)}
+      onRefresh={() => reload(true)}
+      onCancelRun={(runId, contactName) => send("run_cancel", { id: runId, reason: `Removed ${contactName} from workflow enrollment history` })}
     /> : <p role="alert">The location workflow navigation is unavailable.</p>}
     <p className="cg-notice">Stage changes save to this location.</p>
   </section>;

@@ -14,7 +14,7 @@ type Mode = 'retention' | 'churn' | 'network';
 type Props = { data: RetentionDataset; mode?: Mode; showHeader?: boolean };
 type Period = 'month' | 'quarter' | 'year' | 'custom';
 const panel: CSSProperties = { background: brand.surface, border: `1px solid ${brand.border}`, borderRadius: 12, padding: 18 };
-const labelStyle: CSSProperties = { display: 'grid', gap: 6, color: brand.textMuted, fontSize: 10, fontWeight: 700, letterSpacing: 0.8, textTransform: 'uppercase', fontFamily: fonts.display };
+const labelStyle: CSSProperties = { display: 'grid', gap: 6, color: brand.textMuted, fontSize: 12, fontWeight: 700, letterSpacing: 0.8, textTransform: 'uppercase', fontFamily: fonts.display };
 const controlStyle: CSSProperties = { width: '100%', minHeight: 42, borderRadius: 7, border: `1px solid ${brand.borderStrong}`, background: brand.surfaceAlt, color: brand.text, padding: '8px 10px', fontSize: 13, fontFamily: fonts.body };
 const fmtMonth = (value: string) => {
   if (!/^\d{4}-\d{2}$/.test(value)) return value || 'Unavailable';
@@ -30,9 +30,9 @@ function SelectField({ label, value, onChange, options }: { label: string; value
 
 function Metric({ title, value, sub, accent }: { title: string; value: string; sub: string; accent?: string }) {
   return <div style={{ ...panel, minHeight: 126, borderTop: `2px solid ${accent ?? brand.goldDeep}` }}>
-    <div style={{ color: brand.textMuted, fontFamily: fonts.display, fontSize: 11, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase' }}>{title}</div>
+    <div style={{ color: brand.textMuted, fontFamily: fonts.display, fontSize: 12, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase' }}>{title}</div>
     <div style={{ color: brand.text, fontFamily: fonts.display, fontSize: 30, lineHeight: 1.15, fontWeight: 700, marginTop: 15 }}>{value}</div>
-    <div style={{ color: brand.textMuted, fontSize: 11, marginTop: 8 }}>{sub}</div>
+    <div style={{ color: brand.textMuted, fontSize: 12, marginTop: 8 }}>{sub}</div>
   </div>;
 }
 
@@ -40,7 +40,7 @@ function DataTable({ caption, headers, rows, empty }: { caption: string; headers
   return <div role="region" aria-label={`${caption}. Scroll horizontally to view all columns.`} tabIndex={0} className="portal-table-scroll gx-table-wrap">
     <table className="gx-table" style={{ width: '100%', borderCollapse: 'collapse', minWidth: 520, fontSize: 12 }}>
       <caption style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0, 0, 0, 0)' }}>{caption}</caption>
-      <thead><tr>{headers.map((h, i) => <th key={h} scope="col" style={{ textAlign: i ? 'right' : 'left', padding: '11px 13px', background: brand.surfaceAlt, color: brand.textMuted, borderBottom: `1px solid ${brand.border}`, fontFamily: fonts.display, letterSpacing: 0.8, fontSize: 10, whiteSpace: 'nowrap' }}>{h}</th>)}</tr></thead>
+      <thead><tr>{headers.map((h, i) => <th key={h} scope="col" style={{ textAlign: i ? 'right' : 'left', padding: '11px 13px', background: brand.surfaceAlt, color: brand.textMuted, borderBottom: `1px solid ${brand.border}`, fontFamily: fonts.display, letterSpacing: 0.8, fontSize: 12, whiteSpace: 'nowrap' }}>{h}</th>)}</tr></thead>
       {rows.length ? <tbody>{rows.map((row, i) => <tr key={i} style={{ borderBottom: i === rows.length - 1 ? 0 : `1px solid ${brand.border}` }}>{row.map((cell, j) => <td key={j} style={{ textAlign: j ? 'right' : 'left', padding: '11px 13px', color: brand.text, fontFamily: j ? fonts.mono : fonts.body, whiteSpace: 'nowrap' }}>{cell}</td>)}</tr>)}</tbody> : <tbody><tr><td colSpan={headers.length} style={{ padding: 22, textAlign: 'center', color: brand.textMuted }}>{empty}</td></tr></tbody>}
     </table>
   </div>;
@@ -106,7 +106,7 @@ export function RetentionReportContent({ data, mode = data.scope === 'network' ?
           <SelectField label="Sport" value={sport} onChange={setSport} options={[{ value: '', label: 'All recorded sports' }, ...sports.map(v => ({ value: v, label: v })), { value: 'unknown', label: 'Unknown / not recorded' }]} />
           <SelectField label="Rec / Travel / Both" value={competition} onChange={setCompetition} options={[{ value: '', label: 'All competition types' }, ...unique(['Rec', 'Travel', 'Both', ...competitions]).map(v => ({ value: v, label: v })), { value: 'unknown', label: 'Unknown / not recorded' }]} />
         </div>
-        <div style={{ marginTop: 12, display: 'flex', gap: 8, alignItems: 'center', color: brand.textMuted, fontSize: 11 }}><CalendarDays size={14}/><span>Showing {periodText}. Latest fully completed month across permitted location timezones: <strong style={{ color: brand.text }}>{fmtMonth(completedMonth)}</strong>.</span></div>
+        <div style={{ marginTop: 12, display: 'flex', gap: 8, alignItems: 'center', color: brand.textMuted, fontSize: 12 }}><CalendarDays size={14}/><span>Showing {periodText}. Latest fully completed month across permitted location timezones: <strong style={{ color: brand.text }}>{fmtMonth(completedMonth)}</strong>.</span></div>
       </section>
 
       <details style={{ ...panel, padding: 0, cursor: 'default' }}>
@@ -136,7 +136,7 @@ export function RetentionReportContent({ data, mode = data.scope === 'network' ?
             ? <Metric title="Member churn" value={rate(report.churnRate)} sub="Losses divided by opening opportunities across the selected period" accent={brand.danger}/>
             : <Metric title="Retained at close" value={count(report.retained)} sub="Opening opportunities less evidenced losses" accent={brand.success}/>}
       </section>
-      <div style={{ ...panel, padding: 13, display: 'flex', alignItems: 'flex-start', gap: 9, color: brand.textMuted, fontSize: 11, lineHeight: 1.55 }}><Users size={15} color={brand.goldDeep} style={{ flexShrink: 0, marginTop: 1 }}/><span>Unit: <strong style={{ color: brand.text }}>{report.unit}</strong>. Churn is total losses ÷ total opening opportunities. Historical evidence coverage begins {coverageStarts.length ? coverageStarts.map(date => new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(`${date}T00:00:00Z`))).join(', ') : 'Unavailable'}. {isNetwork ? 'Network view contains aggregates only; player identities and location names are withheld.' : 'Retention is shown only for the owner report. No annualized rates, inferred reasons, or estimated lifetime value are used.'}</span></div>
+      <div style={{ ...panel, padding: 13, display: 'flex', alignItems: 'flex-start', gap: 9, color: brand.textMuted, fontSize: 12, lineHeight: 1.55 }}><Users size={15} color={brand.goldDeep} style={{ flexShrink: 0, marginTop: 1 }}/><span>Unit: <strong style={{ color: brand.text }}>{report.unit}</strong>. Churn is total losses ÷ total opening opportunities. Historical evidence coverage begins {coverageStarts.length ? coverageStarts.map(date => new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(`${date}T00:00:00Z`))).join(', ') : 'Unavailable'}. {isNetwork ? 'Network view contains aggregates only; player identities and location names are withheld.' : 'Retention is shown only for the owner report. No annualized rates, inferred reasons, or estimated lifetime value are used.'}</span></div>
 
       <section style={panel}>
         <div style={{ marginBottom: 13 }}><h2 style={sectionTitle}>Monthly trend</h2><p style={sectionSub}>Each month uses its own opening cohort denominator. Summary rates use the combined player-month totals.</p></div>
@@ -157,7 +157,7 @@ export function RetentionReportContent({ data, mode = data.scope === 'network' ?
       <section style={panel}>
         <div style={{ marginBottom: 13 }}><h2 style={sectionTitle}>Scope benchmark</h2><p style={sectionSub}>Same completed months and segment filters, without the selected location filter.</p></div>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 20, alignItems: 'baseline' }}><div><div style={eyebrow}>{isNetwork ? 'Authorized network scope' : 'Owner tenant scope'}</div><strong style={{ fontFamily: fonts.display, fontSize: 25, color: brand.gold }}>{rate(benchmarkRate)}</strong></div><div style={{ color: brand.textMuted, fontSize: 12 }}>Opening {count(benchmark.opening)} · losses {count(benchmark.losses)} · {benchmark.unit}</div></div>
-        {benchmark.unavailable.length > 0 && <p style={{ color: brand.warning, fontSize: 11, marginBottom: 0 }}>{benchmark.unavailable.join(' ')}</p>}
+        {benchmark.unavailable.length > 0 && <p style={{ color: brand.warning, fontSize: 12, marginBottom: 0 }}>{benchmark.unavailable.join(' ')}</p>}
       </section>
 
       <section style={panel}>
@@ -187,5 +187,5 @@ export function RetentionReportContent({ data, mode = data.scope === 'network' ?
 }
 
 const sectionTitle: CSSProperties = { margin: 0, color: brand.text, fontFamily: fonts.display, fontSize: 15, letterSpacing: 0.6, textTransform: 'uppercase' };
-const sectionSub: CSSProperties = { margin: '4px 0 12px', color: brand.textMuted, fontSize: 11, lineHeight: 1.5 };
-const eyebrow: CSSProperties = { color: brand.textMuted, fontFamily: fonts.display, fontSize: 10, fontWeight: 700, letterSpacing: 0.8, textTransform: 'uppercase' };
+const sectionSub: CSSProperties = { margin: '4px 0 12px', color: brand.textMuted, fontSize: 12, lineHeight: 1.5 };
+const eyebrow: CSSProperties = { color: brand.textMuted, fontFamily: fonts.display, fontSize: 12, fontWeight: 700, letterSpacing: 0.8, textTransform: 'uppercase' };

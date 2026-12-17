@@ -69,8 +69,8 @@
     sans-serif;
 
   --text-xs: 0.75rem;
-  --text-sm: 0.8125rem;
-  --text-base: 0.9375rem;
+  --text-sm: 0.875rem;
+  --text-base: 1rem;
   --text-md: 1rem;
   --text-lg: 1.125rem;
   --text-xl: 1.25rem;
@@ -116,6 +116,8 @@ body {
 
 body {
   font-family: var(--font-body);
+  font-size: var(--ui-text-body);
+  line-height: var(--ui-leading-normal);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   min-height: 100dvh;
@@ -210,7 +212,7 @@ main[id="portal-main"] { scroll-padding-top: calc(var(--portal-page-header-heigh
 
 .portal-kpi-explanation {
   color: var(--color-text-light);
-  font-size: 0.7rem;
+  font-size: var(--ui-text-caption);
   line-height: 1.45;
 }
 .portal-kpi-explanation summary {

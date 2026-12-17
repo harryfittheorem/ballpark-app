@@ -6,9 +6,15 @@ import { Button } from '@/components/ui';
 import { useSelectedKid } from '@/hooks/useSelectedKid';
 import { useActiveMembership } from '@/hooks/useActiveMembership';
 import { activeMembershipKey } from '@/hooks/useActiveMembership';
+import { useBookingEligibility } from '@/hooks/useBookingEligibility';
 import { useJoinWaitlist } from '@/hooks/useWaitlistEntries';
 import { colors, fontFamilies, fontSizes, radius, spacing, tracking } from '@/theme';
 import type { Tables } from '@/types/database';
+import {
+  formatBookingErrorMessage,
+  formatEligibilityBlockMessage,
+  formatShortDate,
+} from '@/utils/bookingEntitlement';
 
 import { useCoaches } from '../hooks/useCoaches';
 import { useCreateBooking, isNoSessionCreditsError, type CreateBookingResult } from '../hooks/useCreateBooking';
@@ -130,6 +136,7 @@ export default function SummarySection({
   const qc = useQueryClient();
 
   const [errorVisible, setErrorVisible] = useState(false);
+  const [bookingErrorMessage, setBookingErrorMessage] = useState<string | null>(null);
   const [waitlistErrorMessage, setWaitlistErrorMessage] = useState<string | null>(null);
   const [kidPickerVisible, setKidPickerVisible] = useState(false);
   const [overrideKidId, setOverrideKidId] = useState<string | null>(null);
@@ -178,25 +185,55 @@ export default function SummarySection({
   const dateLabel = ready ? formatDateLabel(date as string, tz) : null;
   const timeLabel = ready ? formatTimeLabel((slot as Slot).start, tz) : null;
 
-  // ── Membership-aware credit state ─────────────────────────────────────────
-  const hasMembership = !!membership;
+  const { data: eligibility } = useBookingEligibility(activeKid?.id, slot?.start ?? null);
+
+  // ── Membership-aware credit & eligibility state ───────────────────────────
+  const isBlocked = eligibility ? !eligibility.eligible : false;
+  const blockMessage =
+    eligibility && !eligibility.eligible
+      ? formatEligibilityBlockMessage(eligibility)
+      : null;
+
+  const hasMembership = eligibility ? !!eligibility.membership_id : !!membership;
   const isFreeSession = sessionType?.base_price_cents === 0;
 
   // OTC pack
   const isOtcPack =
-    membership?.plan_type === 'otc' &&
-    membership.sessions_remaining !== null &&
-    membership.sessions_total !== null;
-  const otcRemaining = isOtcPack ? (membership!.sessions_remaining as number) : null;
-  const otcTotal     = isOtcPack ? (membership!.sessions_total as number) : null;
+    (eligibility?.plan_type === 'otc' &&
+      eligibility.sessions_remaining !== null &&
+      eligibility.sessions_total !== null) ||
+    (membership?.plan_type === 'otc' &&
+      membership.sessions_remaining !== null &&
+      membership.sessions_total !== null);
+  const otcRemaining =
+    eligibility?.plan_type === 'otc' && eligibility.sessions_remaining !== null
+      ? eligibility.sessions_remaining
+      : isOtcPack && membership?.sessions_remaining != null
+        ? membership.sessions_remaining
+        : null;
+  const otcTotal =
+    eligibility?.plan_type === 'otc' && eligibility.sessions_total !== null
+      ? eligibility.sessions_total
+      : isOtcPack && membership?.sessions_total != null
+        ? membership.sessions_total
+        : null;
+  const packExpiresAt = eligibility?.expires_at ?? membership?.expires_at ?? null;
+  const packExpiryLabel = formatShortDate(packExpiresAt);
 
   // EFT limited (has sessions_per_week)
-  const isEftLimited = membership?.plan_type === 'eft' && weeklyTotal !== null;
+  const effectiveWeeklyTotal = eligibility?.weekly_total ?? weeklyTotal;
+  const effectiveWeeklyRemaining = eligibility?.weekly_remaining ?? weeklyRemaining;
+  const isEftLimited =
+    (eligibility?.plan_type ?? membership?.plan_type) === 'eft' &&
+    effectiveWeeklyTotal !== null;
 
   // Out of credits check — covers both OTC and EFT limited
   const outOfCredits =
+    eligibility?.reason === 'no_session_credits' ||
     (otcRemaining !== null && otcRemaining === 0) ||
-    (isEftLimited && weeklyRemaining !== null && weeklyRemaining === 0);
+    (isEftLimited && effectiveWeeklyRemaining !== null && effectiveWeeklyRemaining === 0);
+
+  const cannotBook = isBlocked || outOfCredits;
 
   // Price label for solo booking
   const priceLabel = useMemo((): string | null => {
@@ -221,14 +258,14 @@ export default function SummarySection({
    * - Slot has >= 2 remaining spots
    */
   const bafEligible = useMemo((): boolean => {
-    if (slotIsFull) return false;
+    if (slotIsFull || isBlocked) return false;
     if (slotRemainingSpots !== null && slotRemainingSpots < 2) return false;
     // OTC: need >= 2 remaining
     if (otcRemaining !== null && otcRemaining < 2) return false;
     // EFT limited: need >= 2 weekly remaining
-    if (isEftLimited && weeklyRemaining !== null && weeklyRemaining < 2) return false;
+    if (isEftLimited && effectiveWeeklyRemaining !== null && effectiveWeeklyRemaining < 2) return false;
     return true;
-  }, [slotIsFull, slotRemainingSpots, otcRemaining, isEftLimited, weeklyRemaining]);
+  }, [slotIsFull, isBlocked, slotRemainingSpots, otcRemaining, isEftLimited, effectiveWeeklyRemaining]);
 
   // Credits preview after booking (used in OTC "After booking" row)
   const creditsAfterPrimary = otcRemaining !== null ? Math.max(0, otcRemaining - 1) : null;
@@ -236,8 +273,8 @@ export default function SummarySection({
   const creditsDisplayAfter = bafOptedIn ? creditsAfterBaf : creditsAfterPrimary;
 
   // Weekly credits after booking (EFT limited preview)
-  const weeklyAfterPrimary = weeklyRemaining !== null ? Math.max(0, weeklyRemaining - 1) : null;
-  const weeklyAfterBaf     = weeklyRemaining !== null ? Math.max(0, weeklyRemaining - 2) : null;
+  const weeklyAfterPrimary = effectiveWeeklyRemaining !== null ? Math.max(0, effectiveWeeklyRemaining - 1) : null;
+  const weeklyAfterBaf     = effectiveWeeklyRemaining !== null ? Math.max(0, effectiveWeeklyRemaining - 2) : null;
   const weeklyDisplayAfter = bafOptedIn ? weeklyAfterBaf : weeklyAfterPrimary;
 
   useEffect(() => {
@@ -246,6 +283,7 @@ export default function SummarySection({
     setBafPending(false);
     setBafBookingError(null);
     setErrorVisible(false);
+    setBookingErrorMessage(null);
     setNoCreditsVisible(false);
     setBafOptedIn(false);
     setBafName('');
@@ -260,12 +298,13 @@ export default function SummarySection({
   const friendRequest = useRef<{ payload: string; id: string } | null>(null);
 
   const handleConfirm = async () => {
-    if (!ready || createBooking.isPending || bafPending || !activeKid || outOfCredits) return;
+    if (!ready || createBooking.isPending || bafPending || !activeKid || cannotBook) return;
     if (bafOptedIn && !bafName.trim()) {
       setBafError('Friend\'s name is required to add them.');
       return;
     }
     setErrorVisible(false);
+    setBookingErrorMessage(null);
     setNoCreditsVisible(false);
     setBookingResult(null);
     setBafResult(null);
@@ -301,15 +340,16 @@ export default function SummarySection({
         void qc.invalidateQueries({ queryKey: ['upcoming-session'] });
         void qc.invalidateQueries({ queryKey: ['family_bookings'] });
         void qc.invalidateQueries({ queryKey: activeMembershipKey(activeKid.id) });
+        void qc.invalidateQueries({ queryKey: ['booking_eligibility'] });
         void qc.invalidateQueries({ queryKey: ['family'] });
         void qc.invalidateQueries({ queryKey: ['points_ledger'] });
       } catch (err) {
-        const msg = extractMessage(err);
-        setBafBookingError(
-          msg.includes('no_session_credits')
-            ? 'Not enough credits for Bring-a-Friend (need 2).'
-            : msg,
-        );
+        const friendly = formatBookingErrorMessage(err, {
+          isEftLimited,
+          expiresAt: packExpiresAt,
+          isBaf: true,
+        });
+        setBafBookingError(friendly ?? extractMessage(err));
         onBafError?.();
       } finally {
         setBafPending(false);
@@ -334,7 +374,13 @@ export default function SummarySection({
         setBookingResult(result);
       },
       onError: (err) => {
-        if (isNoSessionCreditsError(err)) {
+        const friendly = formatBookingErrorMessage(err, {
+          isEftLimited,
+          expiresAt: packExpiresAt,
+        });
+        if (friendly) {
+          setBookingErrorMessage(friendly);
+        } else if (isNoSessionCreditsError(err)) {
           setNoCreditsVisible(true);
         } else {
           setErrorVisible(true);
@@ -516,14 +562,27 @@ export default function SummarySection({
               />
             ) : null}
 
+            {!slotIsFull && isOtcPack && packExpiryLabel ? (
+              <SummaryLine
+                label="Pack expires"
+                value={packExpiryLabel}
+                valueStyle={
+                  eligibility?.reason === 'pack_expired' ||
+                  eligibility?.reason === 'booking_past_pack_expiration'
+                    ? styles.lineValueDanger
+                    : undefined
+                }
+              />
+            ) : null}
+
             {/* EFT limited: weekly credit indicator */}
-            {!slotIsFull && isEftLimited && weeklyRemaining !== null && weeklyTotal !== null ? (
+            {!slotIsFull && isEftLimited && effectiveWeeklyRemaining !== null && effectiveWeeklyTotal !== null ? (
               <SummaryLine
                 label="This week"
                 value={
                   outOfCredits
                     ? 'No credits remaining this week'
-                    : `${weeklyDisplayAfter as number} of ${weeklyTotal} remaining${bafOptedIn ? ' after' : ''}`
+                    : `${weeklyDisplayAfter as number} of ${effectiveWeeklyTotal} remaining${bafOptedIn ? ' after' : ''}`
                 }
                 valueStyle={outOfCredits ? styles.lineValueDanger : styles.lineValueGold}
               />
@@ -660,8 +719,12 @@ export default function SummarySection({
               </>
             ) : (
               <>
-                {outOfCredits && ready ? (
-                  <View style={styles.errorBlock}>
+                {blockMessage && ready ? (
+                  <View style={styles.errorBlock} accessibilityRole="alert">
+                    <Text style={styles.errorText}>{blockMessage}</Text>
+                  </View>
+                ) : outOfCredits && ready ? (
+                  <View style={styles.errorBlock} accessibilityRole="alert">
                     <Text style={styles.errorText}>
                       {isEftLimited
                         ? 'You\'ve used all your credits for this week. Come back Monday!'
@@ -679,8 +742,14 @@ export default function SummarySection({
                   onPress={() => { void handleConfirm(); }}
                   variant="primary"
                   loading={createBooking.isPending || bafPending}
-                  disabled={!ready || createBooking.isPending || bafPending || outOfCredits}
+                  disabled={!ready || createBooking.isPending || bafPending || cannotBook}
                 />
+
+                {bookingErrorMessage ? (
+                  <View style={styles.errorBlock} accessibilityRole="alert">
+                    <Text style={styles.errorText}>{bookingErrorMessage}</Text>
+                  </View>
+                ) : null}
 
                 {noCreditsVisible ? (
                   <View style={styles.errorBlock}>

@@ -141,7 +141,7 @@ export function HQOwnersContent() {
     <div style={{ display: 'flex', height: '100%', minHeight: 'calc(100vh - 56px)' }}>
       {/* Left sidebar — owner list */}
       <div style={{ width: 260, flexShrink: 0, borderRight: `1px solid ${brand.border}`, background: brand.surfaceAlt, overflowY: 'auto', padding: '16px 0' }}>
-        <div style={{ padding: '0 16px 12px', fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.8, textTransform: 'uppercase', fontFamily: fonts.display }}>
+        <div style={{ padding: '0 16px 12px', fontSize: 12, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.8, textTransform: 'uppercase', fontFamily: fonts.display }}>
           Franchise Owners ({OWNERS.length})
         </div>
         {OWNERS.map(o => (
@@ -156,14 +156,14 @@ export function HQOwnersContent() {
             }}
           >
             <div style={{ fontWeight: 700, fontSize: 13, color: brand.text }}>{o.name}</div>
-            <div style={{ fontSize: 11, color: brand.textMuted, marginTop: 2 }}>{o.locations[0]}</div>
+            <div style={{ fontSize: 12, color: brand.textMuted, marginTop: 2 }}>{o.locations[0]}</div>
             <div style={{ marginTop: 6, display: 'flex', alignItems: 'center', gap: 6 }}>
               <span style={{
-                fontSize: 10, fontWeight: 700, padding: '1px 7px', borderRadius: 10,
+                fontSize: 12, fontWeight: 700, padding: '1px 7px', borderRadius: 10,
                 background: o.status === 'At Risk' ? brand.dangerBg : o.status === 'New' ? brand.infoBg : brand.successBg,
                 color: o.status === 'At Risk' ? 'var(--ui-danger-text)' : o.status === 'New' ? brand.info : brand.success,
               }}>{o.status}</span>
-              <span style={{ fontSize: 11, color: brand.textMuted }}>${(o.mrr / 1000).toFixed(0)}k MRR</span>
+              <span style={{ fontSize: 12, color: brand.textMuted }}>${(o.mrr / 1000).toFixed(0)}k MRR</span>
             </div>
           </button>
         ))}
@@ -201,7 +201,7 @@ export function HQOwnersContent() {
           ].map(k => (
             <div key={k.label} style={{ background: brand.surface, border: `1px solid ${brand.border}`, borderRadius: 10, padding: '12px 16px' }}>
               <div style={{ fontSize: 18, fontWeight: 700, fontFamily: fonts.display, color: brand.text }}>{k.value}</div>
-              <div style={{ fontSize: 11, color: brand.textMuted }}>{k.label}</div>
+              <div style={{ fontSize: 12, color: brand.textMuted }}>{k.label}</div>
             </div>
           ))}
         </div>
@@ -214,7 +214,7 @@ export function HQOwnersContent() {
           >
             <div style={{ fontFamily: fonts.display, fontWeight: 700, fontSize: 14, color: brand.text, display: 'flex', alignItems: 'center', gap: 8 }}>
               <User size={14} color={brand.goldDeep} /> Call Notes
-              <span style={{ fontSize: 11, fontWeight: 400, color: brand.textMuted }}>({selected.callNotes.length})</span>
+              <span style={{ fontSize: 12, fontWeight: 400, color: brand.textMuted }}>({selected.callNotes.length})</span>
             </div>
             {expandNotes ? <ChevronUp size={16} color={brand.textMuted} /> : <ChevronDown size={16} color={brand.textMuted} />}
           </button>
@@ -224,7 +224,7 @@ export function HQOwnersContent() {
               <div style={{ padding: '10px 20px', display: 'flex', gap: 6, borderBottom: `1px solid ${brand.border}` }}>
                 {(['All', 'Leadership', 'Sales', 'Marketing'] as const).map(d => (
                   <button key={d} onClick={() => setNoteFilter(d)} style={{
-                    padding: '4px 12px', borderRadius: 20, fontSize: 11, fontWeight: 700, cursor: 'pointer',
+                    padding: '4px 12px', borderRadius: 20, fontSize: 12, fontWeight: 700, cursor: 'pointer',
                     background: noteFilter === d ? brand.goldDeep : 'transparent',
                     color: noteFilter === d ? brand.darker : brand.textMuted,
                     border: `1px solid ${noteFilter === d ? brand.goldDeep : brand.border}`,
@@ -236,9 +236,9 @@ export function HQOwnersContent() {
                 return (
                   <div key={i} style={{ padding: '14px 20px', borderBottom: i < filteredNotes.length - 1 ? `1px solid ${brand.border}` : 'none' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
-                      <span style={{ fontSize: 10, fontWeight: 700, padding: '2px 8px', borderRadius: 10, background: c.bg, color: c.color }}>{n.dept}</span>
+                      <span style={{ fontSize: 12, fontWeight: 700, padding: '2px 8px', borderRadius: 10, background: c.bg, color: c.color }}>{n.dept}</span>
                       <span style={{ fontSize: 12, color: brand.textMuted }}>{n.date}</span>
-                      <span style={{ fontSize: 11, color: brand.textMuted }}>by {n.author}</span>
+                      <span style={{ fontSize: 12, color: brand.textMuted }}>by {n.author}</span>
                     </div>
                     <p style={{ fontSize: 13, color: brand.text, lineHeight: 1.6, margin: 0 }}>{n.note}</p>
                   </div>
@@ -261,7 +261,7 @@ export function HQOwnersContent() {
           >
             <div style={{ fontFamily: fonts.display, fontWeight: 700, fontSize: 14, color: brand.text, display: 'flex', alignItems: 'center', gap: 8 }}>
               <CheckSquare size={14} color={brand.goldDeep} /> Action Tracking
-              {selected.actions.some(a => a.status === 'Overdue') && <span style={{ fontSize: 10, fontWeight: 700, padding: '1px 7px', borderRadius: 10, background: brand.dangerBg, color: 'var(--ui-danger-text)' }}>Overdue</span>}
+              {selected.actions.some(a => a.status === 'Overdue') && <span style={{ fontSize: 12, fontWeight: 700, padding: '1px 7px', borderRadius: 10, background: brand.dangerBg, color: 'var(--ui-danger-text)' }}>Overdue</span>}
             </div>
             {expandActions ? <ChevronUp size={16} color={brand.textMuted} /> : <ChevronDown size={16} color={brand.textMuted} />}
           </button>
@@ -271,7 +271,7 @@ export function HQOwnersContent() {
                 <thead>
                   <tr style={{ background: brand.surfaceAlt }}>
                     {['Task', 'Owner', 'Due', 'Status'].map(h => (
-                      <th key={h} style={{ padding: '8px 16px', textAlign: 'left', fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.6, textTransform: 'uppercase', fontFamily: fonts.display }}>{h}</th>
+                      <th key={h} style={{ padding: '8px 16px', textAlign: 'left', fontSize: 12, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.6, textTransform: 'uppercase', fontFamily: fonts.display }}>{h}</th>
                     ))}
                   </tr>
                 </thead>
@@ -283,7 +283,7 @@ export function HQOwnersContent() {
                         <td style={{ padding: '10px 16px', color: brand.text }}>{a.task}</td>
                         <td style={{ padding: '10px 16px', color: brand.textMuted }}>{a.owner}</td>
                         <td style={{ padding: '10px 16px', color: brand.textMuted, fontSize: 12 }}>{a.due}</td>
-                        <td style={{ padding: '10px 16px' }}><span style={{ fontSize: 11, fontWeight: 700, padding: '2px 8px', borderRadius: 10, background: sb.bg, color: sb.color }}>{sb.label}</span></td>
+                        <td style={{ padding: '10px 16px' }}><span style={{ fontSize: 12, fontWeight: 700, padding: '2px 8px', borderRadius: 10, background: sb.bg, color: sb.color }}>{sb.label}</span></td>
                       </tr>
                     );
                   })}
@@ -315,14 +315,14 @@ export function HQOwnersContent() {
                 <thead>
                   <tr style={{ background: brand.surfaceAlt }}>
                     {['Month', 'MRR', 'vs Avg', 'New Members', 'Leads', 'Closing Rate', 'Churn'].map(h => (
-                      <th key={h} style={{ padding: '9px 14px', textAlign: 'left', fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.6, textTransform: 'uppercase', fontFamily: fonts.display, whiteSpace: 'nowrap' }}>{h}</th>
+                      <th key={h} style={{ padding: '9px 14px', textAlign: 'left', fontSize: 12, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.6, textTransform: 'uppercase', fontFamily: fonts.display, whiteSpace: 'nowrap' }}>{h}</th>
                     ))}
                   </tr>
                 </thead>
                 <tbody>
                   {/* Network avg row */}
                   <tr style={{ background: `${withAlpha(brand.gold, '08')}`, borderBottom: `1px solid ${brand.border}` }}>
-                    <td style={{ padding: '8px 14px', fontSize: 11, fontWeight: 700, color: brand.textMuted }}>Network Avg</td>
+                    <td style={{ padding: '8px 14px', fontSize: 12, fontWeight: 700, color: brand.textMuted }}>Network Avg</td>
                     <td style={{ padding: '8px 14px', fontFamily: fonts.mono, color: brand.textMuted }}>${NETWORK_AVG.mrr.toLocaleString()}</td>
                     <td />
                     <td style={{ padding: '8px 14px', color: brand.textMuted }}>{NETWORK_AVG.newMembers}</td>
@@ -338,7 +338,7 @@ export function HQOwnersContent() {
                         <td style={{ padding: '9px 14px', fontWeight: 600, color: brand.text }}>{p.month}</td>
                         <td style={{ padding: '9px 14px', fontFamily: fonts.mono, fontWeight: 700, color: brand.gold }}>${p.mrr.toLocaleString()}</td>
                         <td style={{ padding: '9px 14px' }}>
-                          <span style={{ fontSize: 11, fontWeight: 700, color: pct >= 0 ? brand.success : brand.danger }}>
+                          <span style={{ fontSize: 12, fontWeight: 700, color: pct >= 0 ? brand.success : brand.danger }}>
                             {pct >= 0 ? '+' : ''}{pct}%
                           </span>
                         </td>

@@ -185,7 +185,7 @@ function LocationEditor({
       </div>
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
         <label className="min-w-0 flex-1" htmlFor={`ad-account-${location.location_id}`}>
-          <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-text-light">
+          <span className="mb-1 block text-xs font-semibold uppercase tracking-wider text-text-light">
             Ad account
           </span>
           <select

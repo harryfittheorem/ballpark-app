@@ -3,6 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { colors, fontFamilies, fontSizes, spacing, tracking } from '@/theme';
 
 import type { CoachGreetingHeaderProps } from '../types';
+import StaffLocationSwitcher from './StaffLocationSwitcher';
 
 export default function CoachGreetingHeader({ firstName, appRole }: CoachGreetingHeaderProps) {
   const fallback = appRole === 'admin' ? 'Admin' : 'Coach';
@@ -13,6 +14,7 @@ export default function CoachGreetingHeader({ firstName, appRole }: CoachGreetin
       <Text style={styles.greeting} numberOfLines={1}>
         Hey, {name}
       </Text>
+      <StaffLocationSwitcher />
     </View>
   );
 }

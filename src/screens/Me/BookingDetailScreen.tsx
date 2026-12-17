@@ -11,28 +11,35 @@
  */
 
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
-import { useLayoutEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
   Modal,
   Platform,
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
-import { ChevronLeft } from 'lucide-react-native';
+import { CheckCircle, ChevronLeft } from 'lucide-react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import type { FamilyBooking } from '@/api/bookings';
 import { useBooking } from '@/hooks/useBooking';
 import { useCancelBookingPolicy } from '@/hooks/useCancelBookingPolicy';
+import { useMemberSelfCheckIn } from '@/hooks/useMemberSelfCheckIn';
 import type { MeStackParamList, MeStackScreenProps } from '@/navigation/types';
 import { colors, fontFamilies, fontSizes, radius, spacing, tracking } from '@/theme';
 import { errorMessage } from '@/utils/error';
+import {
+  canMemberSelfCheckIn,
+  formatSelfCheckInError,
+  isBookingCheckedIn,
+} from '@/utils/selfCheckIn';
 
 import StatusBadge from './components/StatusBadge';
 
@@ -93,8 +100,35 @@ export default function BookingDetailScreen() {
 
   const { data: booking, isPending, isError, error, refetch } = useBooking(bookingId);
   const cancelMut = useCancelBookingPolicy();
+  const selfCheckInMut = useMemberSelfCheckIn();
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [checkInError, setCheckInError] = useState<string | null>(null);
   const [lateSheet, setLateSheet] = useState<LateSheet | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    const timer = setInterval(() => setNowMs(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const onRefresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      await refetch();
+    } finally {
+      setRefreshing(false);
+    }
+  }, [refetch]);
+
+  const handleSelfCheckIn = useCallback(async () => {
+    setCheckInError(null);
+    try {
+      await selfCheckInMut.mutateAsync(bookingId);
+    } catch (err) {
+      setCheckInError(formatSelfCheckInError(err));
+    }
+  }, [bookingId, selfCheckInMut]);
 
   useLayoutEffect(() => {
     const handleBack = () => {
@@ -213,9 +247,22 @@ export default function BookingDetailScreen() {
     ? `${booking.session_type.name} · ${booking.session_type.duration_minutes} min`
     : 'Session';
 
+  const checkedIn = isBookingCheckedIn(booking);
+  const showSelfCheckIn = canMemberSelfCheckIn(booking, nowMs);
+
   return (
     <SafeAreaView style={styles.safe} edges={['bottom']}>
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView
+        contentContainerStyle={styles.content}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            tintColor={colors.gold}
+            colors={[colors.gold]}
+          />
+        }
+      >
         <View style={styles.headerRow}>
           <Text style={styles.title}>{sessionLabel}</Text>
           <StatusBadge status={booking.status} />
@@ -225,6 +272,39 @@ export default function BookingDetailScreen() {
         <Text style={styles.timeLine}>
           {formatTimeRange(booking.scheduled_start, booking.scheduled_end)}
         </Text>
+
+        {checkedIn ? (
+          <View style={styles.checkedInBanner} accessibilityRole="text">
+            <CheckCircle size={18} color="#34D399" />
+            <Text style={styles.checkedInBannerText}>
+              {booking.attended_at
+                ? `Checked In · ${formatTime(booking.attended_at)}`
+                : 'Checked In'}
+            </Text>
+          </View>
+        ) : showSelfCheckIn ? (
+          <View style={styles.checkInWrap}>
+            <TouchableOpacity
+              onPress={() => void handleSelfCheckIn()}
+              style={[styles.checkInBtn, selfCheckInMut.isPending && styles.cancelBtnDisabled]}
+              disabled={selfCheckInMut.isPending}
+              accessibilityRole="button"
+              accessibilityLabel="Check In"
+            >
+              {selfCheckInMut.isPending ? (
+                <ActivityIndicator color="#34D399" />
+              ) : (
+                <>
+                  <CheckCircle size={18} color="#34D399" />
+                  <Text style={styles.checkInBtnText}>Check In</Text>
+                </>
+              )}
+            </TouchableOpacity>
+            {checkInError ? (
+              <Text style={styles.inlineError}>{checkInError}</Text>
+            ) : null}
+          </View>
+        ) : null}
 
         <View style={styles.card}>
           <Field label="Athlete" value={kidName} />
@@ -362,6 +442,47 @@ const styles = StyleSheet.create({
     fontSize: fontSizes.md,
     color: colors.textLight,
     marginBottom: spacing['3xl'],
+  },
+  checkedInBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.sm,
+    paddingVertical: spacing.lg,
+    paddingHorizontal: spacing['2xl'],
+    borderRadius: radius.xl,
+    borderWidth: 1,
+    borderColor: '#065f46',
+    backgroundColor: 'rgba(6,78,59,0.28)',
+    marginBottom: spacing['2xl'],
+  },
+  checkedInBannerText: {
+    color: '#34D399',
+    fontFamily: fontFamilies.interBold,
+    fontSize: fontSizes.md,
+    textTransform: 'uppercase',
+    letterSpacing: tracking.wide,
+  },
+  checkInWrap: {
+    marginBottom: spacing['2xl'],
+  },
+  checkInBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.sm,
+    borderColor: '#065f46',
+    backgroundColor: 'rgba(6,78,59,0.35)',
+    borderWidth: 1,
+    borderRadius: radius.xl,
+    paddingVertical: spacing['2xl'],
+  },
+  checkInBtnText: {
+    color: '#34D399',
+    fontFamily: fontFamilies.interBold,
+    fontSize: fontSizes.lg,
+    textTransform: 'uppercase',
+    letterSpacing: tracking.wide,
   },
   card: {
     backgroundColor: colors.darker,

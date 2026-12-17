@@ -323,12 +323,12 @@ const styles = StyleSheet.create({
   },
   senderBadgeText: {
     fontFamily: fontFamilies.oswaldBold,
-    fontSize: 10,
+    fontSize: 12,
     letterSpacing: tracking.wider,
   },
   timeText: {
     fontFamily: fontFamilies.interRegular,
-    fontSize: 10,
+    fontSize: 12,
     color: colors.textMuted,
   },
   videoBubble: {

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { GlassInlineLoading } from '@/components/glass/GlassLoader';
 import { OButton } from '@/components/owner/ui';
+import { brand, withAlpha } from '@/lib/ownerBrandTokens';
 import {
   deleteAnnouncement,
   fetchAnnouncements,
@@ -22,10 +23,10 @@ const CATEGORY_LABELS: Record<AnnouncementCategory, string> = {
 };
 
 const CATEGORY_BADGE_COLORS: Record<AnnouncementCategory, { bg: string; fg: string }> = {
-  announcement: { bg: 'rgba(232,167,71,0.16)', fg: '#E8A747' },
-  location_update: { bg: 'rgba(56,189,248,0.16)', fg: '#38BDF8' },
-  news: { bg: 'rgba(167,139,250,0.16)', fg: '#A78BFA' },
-  camp: { bg: 'rgba(52,211,153,0.16)', fg: '#34D399' },
+  announcement: { bg: brand.warningBg, fg: brand.warning },
+  location_update: { bg: brand.infoBg, fg: brand.info },
+  news: { bg: withAlpha(brand.gold, '1f'), fg: brand.gold },
+  camp: { bg: brand.successBg, fg: brand.success },
 };
 
 function toLocalInput(iso: string | null): string {
@@ -41,10 +42,10 @@ const fieldStyle: React.CSSProperties = {
   padding: 9,
   marginTop: 5,
   marginBottom: 14,
-  border: '1px solid #3A3836',
+  border: `1px solid ${brand.border}`,
   borderRadius: 6,
-  background: '#1C1B1A',
-  color: '#FAF6E8',
+  background: brand.surfaceAlt,
+  color: brand.text,
 };
 
 export function AnnouncementsManager({ campsHref = '/owner/schedule/camps' }: { campsHref?: string }) {
@@ -199,16 +200,16 @@ export function AnnouncementsManager({ campsHref = '/owner/schedule/camps' }: { 
   );
 
   return (
-    <div style={{ padding: 24, maxWidth: 980 }}>
+    <div style={{ padding: 24, maxWidth: 980, color: brand.text }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
         <div>
           <h1 style={{ margin: 0 }}>Announcements &amp; News</h1>
-          <p style={{ marginTop: 6, opacity: 0.8 }}>
+          <p style={{ marginTop: 6, color: brand.textMuted }}>
             Publish facility announcements, location updates, news, and featured camp notices directly to the mobile app Home screen.
           </p>
         </div>
         <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-          <a href={campsHref} style={{ color: '#E8A747', fontSize: 14 }}>
+          <a href={campsHref} style={{ color: brand.gold, fontSize: 14 }}>
             Manage Camps &amp; Clinics
           </a>
           {options?.canManage && !showForm && (
@@ -220,12 +221,12 @@ export function AnnouncementsManager({ campsHref = '/owner/schedule/camps' }: { 
       </div>
 
       {error && (
-        <p role="alert" style={{ color: '#f87171', marginTop: 12 }}>
+        <p role="alert" style={{ color: brand.dangerText, marginTop: 12 }}>
           {error}
         </p>
       )}
       {message && (
-        <p role="status" style={{ color: '#34d399', marginTop: 12 }}>
+        <p role="status" style={{ color: brand.success, marginTop: 12 }}>
           {message}
         </p>
       )}
@@ -244,7 +245,7 @@ export function AnnouncementsManager({ campsHref = '/owner/schedule/camps' }: { 
               <select
                 disabled={busy}
                 value={locationFilter}
-                style={{ marginLeft: 12, padding: 8, background: '#1C1B1A', color: '#FAF6E8', border: '1px solid #3A3836', borderRadius: 6 }}
+                style={{ marginLeft: 12, padding: 8, background: brand.surfaceAlt, color: brand.text, border: `1px solid ${brand.border}`, borderRadius: 6 }}
                 onChange={(e) => setLocationFilter(e.target.value)}
               >
                 <option value="all">All announcements</option>
@@ -262,12 +263,12 @@ export function AnnouncementsManager({ campsHref = '/owner/schedule/camps' }: { 
             <form
               onSubmit={handleSubmit}
               style={{
-                border: '1px solid #3A3836',
+                border: `1px solid ${brand.border}`,
                 borderRadius: 10,
                 padding: 20,
                 marginBottom: 20,
-                background: '#2D2B2A',
-                color: '#FAF6E8',
+                background: brand.surface,
+                color: brand.text,
               }}
             >
               <h2 style={{ marginTop: 0 }}>{editingId ? 'Edit announcement' : 'New announcement'}</h2>
@@ -420,11 +421,11 @@ export function AnnouncementsManager({ campsHref = '/owner/schedule/camps' }: { 
                   <section
                     key={row.id}
                     style={{
-                      border: '1px solid #3A3836',
+                      border: `1px solid ${brand.border}`,
                       borderRadius: 10,
                       padding: 18,
-                      background: '#2D2B2A',
-                      color: '#FAF6E8',
+                      background: brand.surface,
+                      color: brand.text,
                       opacity: row.is_published && !expired ? 1 : 0.7,
                     }}
                   >
@@ -442,18 +443,18 @@ export function AnnouncementsManager({ campsHref = '/owner/schedule/camps' }: { 
                         >
                           {CATEGORY_LABELS[row.category]}
                         </span>
-                        <span style={{ fontSize: 12, opacity: 0.8 }}>{locLabel}</span>
+                        <span style={{ fontSize: 12, color: brand.textMuted }}>{locLabel}</span>
                         {row.is_pinned && (
-                          <span style={{ fontSize: 12, fontWeight: 700, color: '#E8A747' }}>Pinned</span>
+                          <span style={{ fontSize: 12, fontWeight: 700, color: brand.warning }}>Pinned</span>
                         )}
                         {!row.is_published && (
-                          <span style={{ fontSize: 12, fontWeight: 700, color: '#f87171' }}>Unpublished</span>
+                          <span style={{ fontSize: 12, fontWeight: 700, color: brand.dangerText }}>Unpublished</span>
                         )}
                         {expired && (
-                          <span style={{ fontSize: 12, fontWeight: 700, color: '#f87171' }}>Expired</span>
+                          <span style={{ fontSize: 12, fontWeight: 700, color: brand.dangerText }}>Expired</span>
                         )}
                       </div>
-                      <span style={{ fontSize: 12, opacity: 0.7 }}>
+                      <span style={{ fontSize: 12, color: brand.textMuted }}>
                         {new Date(row.published_at).toLocaleString()}
                       </span>
                     </div>
@@ -462,13 +463,13 @@ export function AnnouncementsManager({ campsHref = '/owner/schedule/camps' }: { 
                     <p style={{ margin: 0, whiteSpace: 'pre-wrap', lineHeight: 1.5, opacity: 0.9 }}>{row.body}</p>
 
                     {linkedCamp && (
-                      <p style={{ marginTop: 10, marginBottom: 0, fontSize: 13, color: '#34D399' }}>
+                      <p style={{ marginTop: 10, marginBottom: 0, fontSize: 13, color: brand.success }}>
                         Linked camp: {linkedCamp}
                       </p>
                     )}
 
                     {row.expires_at && (
-                      <p style={{ marginTop: 6, marginBottom: 0, fontSize: 12, opacity: 0.7 }}>
+                      <p style={{ marginTop: 6, marginBottom: 0, fontSize: 12, color: brand.textMuted }}>
                         Expires: {new Date(row.expires_at).toLocaleString()}
                       </p>
                     )}

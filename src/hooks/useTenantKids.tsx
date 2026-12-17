@@ -8,6 +8,7 @@
  * least one source resolves a non-null tenant id.
  */
 
+import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 
 import { listTenantKids, type TenantKid } from '@/api/coachMessages';
@@ -15,41 +16,17 @@ import { listTenantKids, type TenantKid } from '@/api/coachMessages';
 import { useAuth } from './useAuth';
 import { useCoach } from './useCoach';
 
-/**
- * Decode a single string claim from an already-verified JWT access token.
- * We only read it for UX purposes (enabling the query); the server enforces
- * RLS independently, so a plain base64url decode without re-verification is safe.
- */
-function jwtClaim(token: string | undefined, key: string): string | null {
-  if (!token) return null;
-  try {
-    const parts = token.split('.');
-    if (parts.length < 2) return null;
-    let b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
-    const pad = b64.length % 4;
-    if (pad) b64 += '='.repeat(4 - pad);
-    const payload = JSON.parse(globalThis.atob(b64)) as Record<string, unknown>;
-    const val = payload[key];
-    return typeof val === 'string' ? val : null;
-  } catch {
-    return null;
-  }
-}
-
 export function tenantKidsKey(tenantId: string) {
   return ['tenantKids', tenantId] as const;
 }
 
-export function useTenantKids() {
+export function useTenantKids(locationId?: string | null) {
   const { coach } = useCoach();
-  const { session } = useAuth();
+  const { tenantId: jwtTenantId } = useAuth();
 
   // Admin/owner users may not have a row in public.coaches; fall back to the
   // tenant_id claim from the JWT so the query is still enabled for them.
-  const tenantId =
-    coach?.tenant_id ??
-    jwtClaim(session?.access_token, 'tenant_id') ??
-    null;
+  const tenantId = coach?.tenant_id ?? jwtTenantId ?? null;
 
   const query = useQuery({
     queryKey: tenantId ? tenantKidsKey(tenantId) : ['tenantKids', 'anonymous'],
@@ -57,8 +34,14 @@ export function useTenantKids() {
     enabled: !!tenantId,
   });
 
+  const kids = useMemo(() => {
+    const all = (query.data ?? []) as TenantKid[];
+    if (!locationId) return all;
+    return all.filter((k) => k.primaryLocationId === locationId);
+  }, [query.data, locationId]);
+
   return {
-    kids: (query.data ?? []) as TenantKid[],
+    kids,
     loading: !!tenantId && query.isPending,
     error: (query.error as Error | null) ?? null,
     refetch: query.refetch,

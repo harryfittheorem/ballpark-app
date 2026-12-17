@@ -1,4 +1,5 @@
 import type { AssistantContext, AssistantRole } from './context';
+import { todayAt } from './zonedTime';
 
 export type JsonSchema = { type: 'object'; properties: Record<string, unknown>; required?: string[]; additionalProperties?: false };
 
@@ -39,9 +40,11 @@ export function id(args: Record<string, unknown>, key: string): string {
   if (!uuid.test(value)) throw new ToolInputError(`${key} must be an id returned by another tool.`);
   return value;
 }
+
 export function day(args: Record<string, unknown>, key: string): Date {
   const value = str(args, key);
-  if (!value) return new Date();
+  // "Today" is the facility's calendar day (Central time), not the server's UTC day.
+  if (!value) return new Date(`${todayAt('America/Chicago')}T12:00:00`);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) throw new ToolInputError(`${key} must be YYYY-MM-DD.`);
   const date = new Date(`${value}T12:00:00`);
   if (Number.isNaN(date.getTime())) throw new ToolInputError(`${key} is not a valid date.`);

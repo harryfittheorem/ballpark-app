@@ -3,6 +3,11 @@
 // =============================================================================
 // Task #240 — Membership pause flow — nightly auto-resume cron job
 //
+// Also starts scheduled (future-dated) pauses: an owner can book a pause that
+// starts later, which leaves the membership `active` with pause_start set.
+// On/after that date this job moves it to `paused` and pauses Stripe
+// collection (behavior=void, resuming at pause_end) when a subscription exists.
+//
 // Auth: service-role ONLY. The caller must supply the SUPABASE_SERVICE_ROLE_KEY
 // as the Bearer token. Any other token is rejected immediately.
 //
@@ -132,6 +137,107 @@ async function stripeRemovePause(
   }
 }
 
+async function stripePauseCollection(
+  subscriptionId: string,
+  secretKey: string,
+  resumesAt: string | null,
+  stripeAccountId?: string,
+): Promise<void> {
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${secretKey}`,
+    'Content-Type': 'application/x-www-form-urlencoded',
+    'Stripe-Version': STRIPE_API_VERSION,
+  };
+  if (stripeAccountId) headers['Stripe-Account'] = stripeAccountId;
+  const body = new URLSearchParams({ 'pause_collection[behavior]': 'void' });
+  if (resumesAt) body.set('pause_collection[resumes_at]', String(Math.floor(new Date(`${resumesAt}T00:00:00Z`).getTime() / 1000)));
+  const res = await fetch(`https://api.stripe.com/v1/subscriptions/${subscriptionId}`, {
+    method: 'POST',
+    headers,
+    body: body.toString(),
+  });
+  const data = await res.json() as Record<string, unknown>;
+  if (!res.ok) {
+    const err = data.error as { message?: string } | undefined;
+    throw new Error(err?.message ?? `Stripe error ${res.status}`);
+  }
+}
+
+/** Business-local date (YYYY-MM-DD); matches the portal's pause scheduling. */
+function businessToday(): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+}
+
+type ScheduledRow = { id: string; stripe_subscription_id: string | null; pause_start: string; pause_end: string | null; families: unknown };
+
+/** Start every scheduled pause whose start date has arrived. */
+async function startScheduledPauses(
+  supabase: ReturnType<typeof createClient>,
+  stripeKey: string,
+  todayStr: string,
+): Promise<{ started: number; cleared: number; errors: string[] }> {
+  const { data, error } = await supabase
+    .from('memberships')
+    .select('id, stripe_subscription_id, pause_start, pause_end, families!inner(primary_location_id)')
+    .eq('status', 'active')
+    .not('pause_start', 'is', null)
+    .lte('pause_start', todayStr);
+  if (error) return { started: 0, cleared: 0, errors: [`scheduled query: ${error.message}`] };
+  const rows = (data ?? []) as ScheduledRow[];
+  if (rows.length === 0) return { started: 0, cleared: 0, errors: [] };
+
+  const locationIds = [...new Set(rows.map(r => (r.families as { primary_location_id: string | null }).primary_location_id).filter((id): id is string => !!id))];
+  const { data: locations } = locationIds.length
+    ? await supabase.from('locations').select('id, stripe_account_id').in('id', locationIds)
+    : { data: [] };
+  const accountByLocation: Record<string, string | null> = {};
+  for (const loc of (locations ?? []) as { id: string; stripe_account_id: string | null }[]) accountByLocation[loc.id] = loc.stripe_account_id;
+
+  let started = 0, cleared = 0;
+  const errors: string[] = [];
+  for (const row of rows) {
+    try {
+      // The whole window already passed (job missed it): drop the stale pause, stay active.
+      if (row.pause_end && row.pause_end <= todayStr) {
+        const { data: clearedRows, error: clearErr } = await supabase.from('memberships')
+          .update({ pause_start: null, pause_end: null, paused_at: null, updated_at: new Date().toISOString() })
+          .eq('id', row.id).eq('status', 'active').eq('pause_start', row.pause_start)
+          .select('id');
+        if (clearErr) throw new Error(`DB update failed: ${clearErr.message}`);
+        if (clearedRows?.length) cleared++;
+        continue;
+      }
+      // Claim the row first so a concurrent cancel can never leave Stripe paused
+      // while the membership stays active.
+      const { data: claimed, error: updateErr } = await supabase.from('memberships')
+        .update({ status: 'paused', paused_at: new Date().toISOString(), updated_at: new Date().toISOString() })
+        .eq('id', row.id).eq('status', 'active').eq('pause_start', row.pause_start)
+        .select('id');
+      if (updateErr) throw new Error(`DB update failed: ${updateErr.message}`);
+      if (!claimed?.length) continue; // cancelled or changed since the query
+      if (row.stripe_subscription_id) {
+        const account = accountByLocation[(row.families as { primary_location_id: string | null }).primary_location_id ?? ''] ?? undefined;
+        try {
+          await stripePauseCollection(row.stripe_subscription_id, stripeKey, row.pause_end, account);
+        } catch (stripeErr) {
+          // Roll back so the next run retries; the family keeps access meanwhile.
+          await supabase.from('memberships')
+            .update({ status: 'active', paused_at: null, updated_at: new Date().toISOString() })
+            .eq('id', row.id).eq('status', 'paused');
+          throw stripeErr;
+        }
+      }
+      started++;
+      console.log(`[resume-paused-memberships] started scheduled pause membership=${row.id}`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error(`[resume-paused-memberships] scheduled pause failed membership=${row.id}: ${msg}`);
+      errors.push(`${row.id}: ${msg}`);
+    }
+  }
+  return { started, cleared, errors };
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response(null, {
@@ -167,8 +273,12 @@ Deno.serve(async (req) => {
   // Service-role client bypasses RLS — authorized by the token gate above.
   const supabase = createClient(supabaseUrl, serviceKey);
 
+  const todayStr = businessToday();
+
+  // ── Start scheduled pauses whose start date has arrived ───────────────────
+  const scheduled = await startScheduledPauses(supabase, stripeKey, todayStr);
+
   // ── Find all overdue-paused memberships ───────────────────────────────────
-  const todayStr = new Date().toISOString().slice(0, 10);
 
   const { data: toResume, error: queryErr } = await supabase
     .from('memberships')
@@ -186,7 +296,7 @@ Deno.serve(async (req) => {
 
   if (!toResume || toResume.length === 0) {
     console.log('[resume-paused-memberships] no memberships to resume — done');
-    return json({ ok: true, processed: 0, resumed: 0, errors: [] });
+    return json({ ok: scheduled.errors.length === 0, processed: 0, resumed: 0, pauses_started: scheduled.started, stale_pauses_cleared: scheduled.cleared, errors: scheduled.errors });
   }
 
   console.log(`[resume-paused-memberships] found ${toResume.length} membership(s) to resume`);
@@ -289,11 +399,13 @@ Deno.serve(async (req) => {
   }
 
   const summary = {
-    ok: errors.length === 0,
+    ok: errors.length === 0 && scheduled.errors.length === 0,
     processed: toResume.length,
     resumed,
     skipped: toResume.length - resumed - errors.length,
-    errors,
+    pauses_started: scheduled.started,
+    stale_pauses_cleared: scheduled.cleared,
+    errors: [...scheduled.errors, ...errors],
   };
   console.log('[resume-paused-memberships] run complete:', JSON.stringify(summary));
   return json(summary);

@@ -167,7 +167,7 @@ export function AskOrJump({ open, onClose, role, destinations, quickActions = []
       answer: [
         turn.result!.answer,
         turn.result!.needs?.length ? `Asked for: ${turn.result!.needs.map(need => need.label).join('; ')}` : '',
-        turn.result!.proposals.length ? `Prepared for confirmation: ${turn.result!.proposals.map(p => p.title).join('; ')}` : '',
+        turn.result!.actions?.length ? `Ran: ${turn.result!.actions.map(a => `${a.title} (${a.status}${a.error ? `: ${a.error}` : ''})`).join('; ')}` : '',
       ].filter(Boolean).join('\n'),
     }));
     const index = turns.length;

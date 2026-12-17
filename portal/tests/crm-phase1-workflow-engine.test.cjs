@@ -76,28 +76,28 @@ const SAMPLE_DEFS = [
   { id: DEF_ARCHIVED_UUID, version: 1, key: 'old_field', label: 'Old Field', scope: 'contact', type: 'short_text', folder_id: null, order: 3, options: [], archived: true },
 ];
 
-test('1. Merge token validation allows safe built-in, UUID, and key tokens and rejects malformed/unknown tokens', () => {
+test('1. Merge token validation allows safe built-in, UUID, key, and fallback tokens and rejects malformed/unknown tokens', () => {
   const ok = workflowRunner.validateWorkflowMergeTokens(
-    'Hi {{contact.first_name}}, Coach {{custom.coach_name}} at {{location.name}} sent {{custom.' + DEF_BOOKING_UUID + '}}',
+    'Hi {{contact.first_name|there}}, Coach {{custom.coach_name|our coach}} at {{location.name}} sent {{custom.' + DEF_BOOKING_UUID + '|https://ih.fittcoaching.ai/book}}',
     SAMPLE_DEFS,
   );
   assert.equal(ok.valid, true, `Expected valid tokens, got errors: ${ok.errors.join('; ')}`);
 
   assert.equal(workflowRunner.validateWorkflowMergeTokens('Hi {{contact.first_name', SAMPLE_DEFS).valid, false);
   assert.equal(workflowRunner.validateWorkflowMergeTokens('Hi {{custom.{{nested}}}}', SAMPLE_DEFS).valid, false);
-  assert.equal(workflowRunner.validateWorkflowMergeTokens('Hi {{unknown.field}}', SAMPLE_DEFS).valid, false);
-  assert.equal(workflowRunner.validateWorkflowMergeTokens('Hi {{custom.old_field}}', SAMPLE_DEFS).valid, false);
+  assert.equal(workflowRunner.validateWorkflowMergeTokens('Hi {{unknown.field|fallback}}', SAMPLE_DEFS).valid, false);
+  assert.equal(workflowRunner.validateWorkflowMergeTokens('Hi {{custom.old_field|fallback}}', SAMPLE_DEFS).valid, false);
   assert.equal(workflowRunner.validateWorkflowMergeTokens('Hi [First Name]', SAMPLE_DEFS).valid, false);
 });
 
-test('2. Merge token resolution succeeds for valid custom values (both UUID and key) and fails closed on empty/missing values', () => {
+test('2. Merge token resolution supports valid values, per-token fallbacks, and warns on blanked/fallback tokens without blocking', () => {
   const validValues = [
     { definition_id: DEF_COACH_UUID, subject_id: LOC_A, value: 'Alex Mercer', version: 1 },
     { definition_id: DEF_BOOKING_UUID, subject_id: LOC_A, value: 'https://ih.fittcoaching.ai/book-lead/eval', version: 1 },
   ];
 
   const resolved = workflowRunner.resolveWorkflowMessageText(
-    'Hey {{contact.first_name}} ({{contact.name}}), {{custom.coach_name}} at {{location.name}}: {{custom.' + DEF_BOOKING_UUID + '}}',
+    'Hey {{contact.first_name|there}} ({{contact.name}}), {{custom.coach_name|our team}} at {{location.name}}: {{custom.' + DEF_BOOKING_UUID + '}}',
     {
       contactName: 'Jordan Smith',
       locationName: 'Plano Training Center',
@@ -112,14 +112,15 @@ test('2. Merge token resolution succeeds for valid custom values (both UUID and 
     resolved.text,
     'Hey Jordan (Jordan Smith), Alex Mercer at Plano Training Center: https://ih.fittcoaching.ai/book-lead/eval',
   );
+  assert.deepEqual(resolved.warnings, []);
   assert.equal(/\{\{|\}\}/.test(resolved.text), false);
 
-  // Fail closed when custom value is empty
+  // Empty/unset custom values use per-token fallback when supplied, or blank cleanly, and always emit warnings
   const emptyValues = [
     { definition_id: DEF_COACH_UUID, subject_id: LOC_A, value: '', version: 1 },
   ];
-  const failedEmpty = workflowRunner.resolveWorkflowMessageText(
-    'Hey {{contact.first_name}}, Coach {{custom.coach_name}} here.',
+  const resolvedWithFallbackAndBlank = workflowRunner.resolveWorkflowMessageText(
+    'Hey {{contact.first_name|there}}, Coach {{custom.coach_name}} here. Book at {{custom.booking_link|reply here to reschedule}}',
     {
       contactName: 'Jordan Smith',
       locationName: 'Plano Training Center',
@@ -129,9 +130,13 @@ test('2. Merge token resolution succeeds for valid custom values (both UUID and 
       values: emptyValues,
     },
   );
-  assert.equal(failedEmpty.ok, false);
-  assert.equal(failedEmpty.text, '');
-  assert.match(failedEmpty.errors[0], /Coach Name/i);
+  assert.equal(resolvedWithFallbackAndBlank.ok, true);
+  assert.equal(resolvedWithFallbackAndBlank.text, 'Hey Jordan, Coach here. Book at reply here to reschedule');
+  assert.deepEqual(resolvedWithFallbackAndBlank.warnings, [
+    'Coach Name (blanked)',
+    'Booking Link (used fallback)',
+  ]);
+  assert.equal(/\{\{|\}\}/.test(resolvedWithFallbackAndBlank.text), false);
 });
 
 test('3. time_window defers off-hours SMS to the next valid window in location IANA timezone', () => {
@@ -169,7 +174,7 @@ test('3. time_window defers off-hours SMS to the next valid window in location I
   assert.equal(deferredMorning.toISOString(), '2026-12-14T14:00:00.000Z');
 });
 
-test('4. Workflow runner fails closed on empty custom value (never sends) and records workflow_id + workflow_run_id on valid send', async () => {
+test('4. Workflow runner delivers SMS even when a custom value is empty (stripping the unset token) and records workflow_id + workflow_run_id', async () => {
   const sentPayloads = [];
   const finishedCalls = [];
   const queue = [
@@ -244,22 +249,31 @@ test('4. Workflow runner fails closed on empty custom value (never sends) and re
   ]);
 
   assert.equal(tick1.locations_processed, 2);
-  assert.equal(tick1.sent, 1);
-  assert.equal(tick1.failed, 1);
+  assert.equal(tick1.sent, 2);
+  assert.equal(tick1.failed, 0);
   assert.equal(tick2.pending_sms_claimed, 0);
   assert.equal(tick2.sent, 0);
 
-  // Only RUN_1 was sent, with resolved text and workflow_id + workflow_run_id attribution
-  assert.equal(sentPayloads.length, 1);
+  // Both RUN_1 and RUN_2 were sent with workflow_id + workflow_run_id attribution and no raw {{...}}
+  assert.equal(sentPayloads.length, 2);
   assert.equal(sentPayloads[0].text, 'Hi Jordan, Coach Alex Mercer here!');
   assert.equal(sentPayloads[0].workflow_id, WF_1);
   assert.equal(sentPayloads[0].workflow_run_id, RUN_1);
 
-  // RUN_2 failed closed without sending raw {{...}}
-  const failedCall = finishedCalls.find(c => c.runId === RUN_2);
-  assert.ok(failedCall);
-  assert.equal(failedCall.ok, false);
-  assert.match(failedCall.reason, /Unresolved merge token/i);
+  assert.equal(sentPayloads[1].text, 'Hi Taylor, Coach here!');
+  assert.equal(/\{\{|\}\}/.test(sentPayloads[1].text), false);
+  assert.equal(sentPayloads[1].workflow_id, WF_1);
+  assert.equal(sentPayloads[1].workflow_run_id, RUN_2);
+
+  const firstCall = finishedCalls.find(c => c.runId === RUN_1);
+  assert.ok(firstCall);
+  assert.equal(firstCall.ok, true);
+  assert.doesNotMatch(firstCall.reason, /Warning:/);
+
+  const secondCall = finishedCalls.find(c => c.runId === RUN_2);
+  assert.ok(secondCall);
+  assert.equal(secondCall.ok, true);
+  assert.match(secondCall.reason, /Warning: unset merge token\(s\): Coach Name \(blanked\)/);
 });
 
 test('5. Bulk dispatcher records bulk_batch_id across multiple locations without double-sending', async () => {

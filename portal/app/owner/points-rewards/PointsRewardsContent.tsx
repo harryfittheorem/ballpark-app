@@ -77,7 +77,7 @@ const inputStyle: React.CSSProperties = {
 };
 
 const labelStyle: React.CSSProperties = {
-  fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5,
+  fontSize: 12, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5,
   textTransform: 'uppercase', marginBottom: 5, display: 'block',
 };
 
@@ -365,7 +365,7 @@ export function PointsRewardsContent({ data }: Props) {
           <div>
             <div style={{ fontWeight: 700 }}>{r.name as string}</div>
             {Boolean(r.sku) && (
-              <div style={{ fontSize: 10, color: brand.textMuted, fontFamily: fonts.mono }}>SKU: {String(r.sku)}</div>
+              <div style={{ fontSize: 12, color: brand.textMuted, fontFamily: fonts.mono }}>SKU: {String(r.sku)}</div>
             )}
           </div>
         </div>
@@ -464,12 +464,12 @@ export function PointsRewardsContent({ data }: Props) {
                   </div>
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontSize: 13, fontWeight: 700 }}>{r.action}</div>
-                    <div style={{ fontSize: 11, color: r.active ? brand.textMuted : brand.danger, marginTop: 2 }}>
+                    <div style={{ fontSize: 12, color: r.active ? brand.textMuted : brand.danger, marginTop: 2 }}>
                       {r.active ? 'Active · auto-awarded' : 'Inactive'}
                     </div>
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
-                    <div style={{ fontSize: 10, color: brand.textMuted, fontWeight: 700, letterSpacing: 0.5 }}>POINTS</div>
+                    <div style={{ fontSize: 12, color: brand.textMuted, fontWeight: 700, letterSpacing: 0.5 }}>POINTS</div>
                     <div style={{ padding: '6px 14px', background: brand.dark, color: brand.gold, borderRadius: 8, fontSize: 14, fontWeight: 800, fontFamily: fonts.display, minWidth: 50, textAlign: 'center' }}>
                       +{r.points}
                     </div>
@@ -492,9 +492,9 @@ export function PointsRewardsContent({ data }: Props) {
             <div>
               <SectionHeader title="Impact Preview" />
               <OCard>
-                <div style={{ fontSize: 11, color: brand.textMuted, fontWeight: 700, letterSpacing: 1, marginBottom: 10 }}>TOTAL POINTS ISSUED</div>
+                <div style={{ fontSize: 12, color: brand.textMuted, fontWeight: 700, letterSpacing: 1, marginBottom: 10 }}>TOTAL POINTS ISSUED</div>
                 <div style={{ fontSize: 32, fontWeight: 700, fontFamily: fonts.display }}>{totalPointsIssued.toLocaleString()}</div>
-                <div style={{ marginTop: 16, padding: 12, background: brand.infoBg, borderRadius: 8, fontSize: 11, lineHeight: 1.5 }}>
+                <div style={{ marginTop: 16, padding: 12, background: brand.infoBg, borderRadius: 8, fontSize: 12, lineHeight: 1.5 }}>
                   <strong>Changes take effect immediately</strong> for all members. Historical points aren&apos;t affected.
                 </div>
               </OCard>
@@ -506,7 +506,7 @@ export function PointsRewardsContent({ data }: Props) {
                     <div style={{ maxHeight: 480, overflowY: 'auto' }}>
                       {topEarners.map((e, i) => (
                         <div key={i} style={{ padding: '8px 12px', borderBottom: i < topEarners.length - 1 ? `1px solid ${brand.border}` : 'none', display: 'flex', alignItems: 'center', gap: 10 }}>
-                          <div style={{ width: 22, height: 22, borderRadius: 11, background: i === 0 ? brand.gold : i === 1 ? '#aaa' : i === 2 ? '#cd7f32' : brand.dark, color: i < 3 ? brand.dark : brand.gold, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 10, fontWeight: 800, fontFamily: fonts.display, flexShrink: 0 }}>
+                          <div style={{ width: 22, height: 22, borderRadius: 11, background: i === 0 ? brand.gold : i === 1 ? '#aaa' : i === 2 ? '#cd7f32' : brand.dark, color: i < 3 ? brand.dark : brand.gold, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 800, fontFamily: fonts.display, flexShrink: 0 }}>
                             {i + 1}
                           </div>
                           <div style={{ flex: 1, fontSize: 12, fontWeight: 600 }}><PlayerLink name={e.name} reference={{ kidId: e.kidId }} /></div>
@@ -562,7 +562,7 @@ export function PointsRewardsContent({ data }: Props) {
               </div>
               {/* Sport filter */}
               <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                <span style={{ fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.6, textTransform: 'uppercase' }}>Sport</span>
+                <span style={{ fontSize: 12, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.6, textTransform: 'uppercase' }}>Sport</span>
                 {(['All', 'Baseball', 'Softball'] as const).map(s => (
                   <button
                     key={s}
@@ -580,7 +580,7 @@ export function PointsRewardsContent({ data }: Props) {
                   </button>
                 ))}
                 {leaderboard.length !== rawLeaderboard.length && (
-                  <span style={{ fontSize: 11, color: brand.textMuted, marginLeft: 4 }}>({leaderboard.length} of {rawLeaderboard.length} athletes)</span>
+                  <span style={{ fontSize: 12, color: brand.textMuted, marginLeft: 4 }}>({leaderboard.length} of {rawLeaderboard.length} athletes)</span>
                 )}
               </div>
               {ageGroups.length === 0 && (
@@ -597,14 +597,14 @@ export function PointsRewardsContent({ data }: Props) {
                     <SectionHeader title={`${ag} Division`} subtitle={`${rows.length} athlete${rows.length !== 1 ? 's' : ''} by exit velocity`} />
                     <OCard padding={0}>
                       <div style={{ display: 'grid', gridTemplateColumns: '32px 1fr 90px 90px', gap: 0 }}>
-                        <div style={{ padding: '7px 10px', fontSize: 10, fontWeight: 700, letterSpacing: 0.6, color: brand.textMuted, borderBottom: `1px solid ${brand.border}`, background: brand.surfaceAlt }}>#</div>
-                        <div style={{ padding: '7px 10px', fontSize: 10, fontWeight: 700, letterSpacing: 0.6, color: brand.textMuted, borderBottom: `1px solid ${brand.border}`, background: brand.surfaceAlt }}>Athlete</div>
-                        <div style={{ padding: '7px 10px', fontSize: 10, fontWeight: 700, letterSpacing: 0.6, color: brand.textMuted, borderBottom: `1px solid ${brand.border}`, background: brand.surfaceAlt, textAlign: 'right' }}>Best EV (mph)</div>
-                        <div style={{ padding: '7px 10px', fontSize: 10, fontWeight: 700, letterSpacing: 0.6, color: brand.textMuted, borderBottom: `1px solid ${brand.border}`, background: brand.surfaceAlt, textAlign: 'right' }}>Max Dist (ft)</div>
+                        <div style={{ padding: '7px 10px', fontSize: 12, fontWeight: 700, letterSpacing: 0.6, color: brand.textMuted, borderBottom: `1px solid ${brand.border}`, background: brand.surfaceAlt }}>#</div>
+                        <div style={{ padding: '7px 10px', fontSize: 12, fontWeight: 700, letterSpacing: 0.6, color: brand.textMuted, borderBottom: `1px solid ${brand.border}`, background: brand.surfaceAlt }}>Athlete</div>
+                        <div style={{ padding: '7px 10px', fontSize: 12, fontWeight: 700, letterSpacing: 0.6, color: brand.textMuted, borderBottom: `1px solid ${brand.border}`, background: brand.surfaceAlt, textAlign: 'right' }}>Best EV (mph)</div>
+                        <div style={{ padding: '7px 10px', fontSize: 12, fontWeight: 700, letterSpacing: 0.6, color: brand.textMuted, borderBottom: `1px solid ${brand.border}`, background: brand.surfaceAlt, textAlign: 'right' }}>Max Dist (ft)</div>
                         {rows.map((e, i) => (
                           <Fragment key={e.kidId}>
-                            <div style={{ padding: '9px 10px', fontSize: 11, color: brand.textMuted, borderBottom: i < rows.length - 1 ? `1px solid ${brand.border}` : 'none', display: 'flex', alignItems: 'center' }}>
-                              <span style={{ width: 20, height: 20, borderRadius: 10, background: i === 0 ? brand.gold : i === 1 ? '#aaa' : i === 2 ? '#cd7f32' : brand.dark, color: i < 3 ? brand.dark : brand.gold, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 10, fontWeight: 800, fontFamily: fonts.display }}>
+                            <div style={{ padding: '9px 10px', fontSize: 12, color: brand.textMuted, borderBottom: i < rows.length - 1 ? `1px solid ${brand.border}` : 'none', display: 'flex', alignItems: 'center' }}>
+                              <span style={{ width: 20, height: 20, borderRadius: 10, background: i === 0 ? brand.gold : i === 1 ? '#aaa' : i === 2 ? '#cd7f32' : brand.dark, color: i < 3 ? brand.dark : brand.gold, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 800, fontFamily: fonts.display }}>
                                 {i + 1}
                               </span>
                             </div>

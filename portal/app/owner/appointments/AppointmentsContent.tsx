@@ -48,7 +48,7 @@ export function AppointmentsContent({ appointments }: Props) {
           <>
             {upcoming.length > 0 && (
               <>
-                <div style={{ fontSize: 11, fontWeight: 700, color: brand.goldDeep, letterSpacing: 1, textTransform: 'uppercase', marginBottom: 10 }}>
+                <div style={{ fontSize: 12, fontWeight: 700, color: brand.goldDeep, letterSpacing: 1, textTransform: 'uppercase', marginBottom: 10 }}>
                   Upcoming ({upcoming.length})
                 </div>
                 <OCard style={{ marginBottom: 24 }}>
@@ -57,7 +57,7 @@ export function AppointmentsContent({ appointments }: Props) {
                     <thead>
                       <tr style={{ borderBottom: `2px solid ${brand.border}` }}>
                         {['Prospect / Athlete', 'Date & Time', 'Type', 'Location', 'Status', 'Notes'].map(h => (
-                          <th key={h} style={{ textAlign: 'left', padding: '10px 14px', fontSize: 10, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.6, textTransform: 'uppercase' }}>{h}</th>
+                          <th key={h} style={{ textAlign: 'left', padding: '10px 14px', fontSize: 12, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.6, textTransform: 'uppercase' }}>{h}</th>
                         ))}
                       </tr>
                     </thead>
@@ -87,7 +87,7 @@ export function AppointmentsContent({ appointments }: Props) {
 
             {past.length > 0 && (
               <>
-                <div style={{ fontSize: 11, fontWeight: 700, color: brand.textMuted, letterSpacing: 1, textTransform: 'uppercase', marginBottom: 10 }}>
+                <div style={{ fontSize: 12, fontWeight: 700, color: brand.textMuted, letterSpacing: 1, textTransform: 'uppercase', marginBottom: 10 }}>
                   Past ({past.length})
                 </div>
                 <OCard>
@@ -96,7 +96,7 @@ export function AppointmentsContent({ appointments }: Props) {
                     <thead>
                       <tr style={{ borderBottom: `2px solid ${brand.border}` }}>
                         {['Prospect / Athlete', 'Date', 'Type', 'Location', 'Status'].map(h => (
-                          <th key={h} style={{ textAlign: 'left', padding: '10px 14px', fontSize: 10, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.6, textTransform: 'uppercase' }}>{h}</th>
+                          <th key={h} style={{ textAlign: 'left', padding: '10px 14px', fontSize: 12, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.6, textTransform: 'uppercase' }}>{h}</th>
                         ))}
                       </tr>
                     </thead>

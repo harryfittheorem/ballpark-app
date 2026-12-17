@@ -1,13 +1,15 @@
 'use client';
 import Link from 'next/link';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { brand, fonts, withAlpha } from '@/lib/ownerBrandTokens';
 import { KPICard, OButton, PageHeader, OTable, FlashToast } from '@/components/owner/ui';
 import type { TableColumn } from '@/components/owner/ui';
+import { ConfirmDialog } from '@/components/ui';
 import { Battery, Mail, Phone, Loader2, Download, Users } from 'lucide-react';
 import type { LowBalancePack } from '@/lib/supabase/ownerQueries';
 import { exportCsv } from '@/lib/exportCsv';
+import { BulkFollowUpEmailButton } from '@/components/owner/BulkFollowUpEmailButton';
 
 type Props = { packs: LowBalancePack[] };
 
@@ -37,7 +39,7 @@ function makeColumns(onReminder: (pack: LowBalancePack) => void, loadingIds: Set
           </div>
           <div>
             <Link href={`/owner/members/${r.id}?section=package-history#package-history`} style={{ fontWeight: 700, textDecoration: 'underline' }}>{r.kidName as string}</Link>
-            <div style={{ fontSize: 11, color: brand.textMuted }}>{r.parentName as string}</div>
+            <div style={{ fontSize: 12, color: brand.textMuted }}>{r.parentName as string}</div>
           </div>
         </div>
       ),
@@ -89,6 +91,8 @@ type DateFilter = 'all' | 'today' | '7' | '30' | '90' | 'custom';
 export function LowBalancePacksContent({ packs: raw }: Props) {
   const [toast, setToast] = useState<string | null>(null);
   const [loadingIds, setLoadingIds] = useState<Set<string>>(new Set());
+  const [pendingPack, setPendingPack] = useState<LowBalancePack | null>(null);
+  const inFlightRef = useRef<Set<string>>(new Set());
   const [dateFilter, setDateFilter] = useState<DateFilter>('all');
   const [customFrom, setCustomFrom] = useState('');
   const [customTo, setCustomTo] = useState('');
@@ -117,12 +121,21 @@ export function LowBalancePacksContent({ packs: raw }: Props) {
 
   const totalSessionsLeft = filteredPacks.reduce((s, p) => s + p.sessionsRemaining, 0);
 
-  async function sendReminder(pack: LowBalancePack) {
+  function requestReminder(pack: LowBalancePack) {
+    if (inFlightRef.current.has(pack.id) || loadingIds.has(pack.id)) return;
+    setPendingPack(pack);
+  }
+
+  async function executeReminder(pack: LowBalancePack) {
+    if (inFlightRef.current.has(pack.id)) return;
+    inFlightRef.current.add(pack.id);
+    setPendingPack(null);
     setLoadingIds(prev => new Set(prev).add(pack.id));
+    const idemKey = crypto.randomUUID();
     try {
       const res = await fetch('/api/owner/send-renewal-reminder', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': idemKey },
         body: JSON.stringify({
           parentName: pack.parentName,
           parentEmail: pack.parentEmail,
@@ -130,11 +143,12 @@ export function LowBalancePacksContent({ packs: raw }: Props) {
           planName: pack.planName,
           sessionsRemaining: pack.sessionsRemaining,
           expiresAtLabel: null,
+          idempotencyKey: idemKey,
         }),
       });
       const data = await res.json() as { success?: boolean; skipped?: boolean; error?: string };
       if (!res.ok || data.error) {
-        setToast(`Failed to send: ${data.error ?? 'Unknown error'}`);
+        setToast(res.status === 429 ? (data.error ?? 'Reminder already sent recently.') : `Failed to send: ${data.error ?? 'Unknown error'}`);
       } else if (data.skipped) {
         setToast(`Reminder queued for ${pack.parentName} — email not yet configured`);
       } else {
@@ -143,6 +157,7 @@ export function LowBalancePacksContent({ packs: raw }: Props) {
     } catch {
       setToast('Network error — email not sent');
     } finally {
+      inFlightRef.current.delete(pack.id);
       setLoadingIds(prev => { const s = new Set(prev); s.delete(pack.id); return s; });
     }
   }
@@ -163,14 +178,34 @@ export function LowBalancePacksContent({ packs: raw }: Props) {
     setToast(`Exported ${raw.length} packs as CSV`);
   };
 
-  const columns = makeColumns(sendReminder, loadingIds);
+  const columns = makeColumns(requestReminder, loadingIds);
 
   return (
     <div>
       <PageHeader
         title="Low Balance Packs"
         subtitle="OTC memberships running low on sessions — renewal opportunities"
-        actions={<OButton variant="secondary" icon={Download} onClick={handleExport}>Export CSV</OButton>}
+        actions={
+          <>
+            <OButton variant="secondary" icon={Download} onClick={handleExport}>Export CSV</OButton>
+            <BulkFollowUpEmailButton
+              category="low_balance_packs"
+              buttonLabel="Send Renewal Reminders"
+              dialogTitle="Send Low-Balance Pack Reminders?"
+              dialogDescription="Review families with low-balance packs and email copy before sending renewal reminders."
+              recipients={filteredPacks.map((p) => ({
+                id: p.id,
+                parentName: p.parentName,
+                parentEmail: p.parentEmail,
+                memberName: p.kidName,
+                planName: p.planName,
+                detail: `${p.sessionsRemaining} of ${p.sessionsTotal} sessions left`,
+              }))}
+              metricLabel="Low-balance packs"
+              metricValue={`${filteredPacks.length} pack${filteredPacks.length === 1 ? '' : 's'}`}
+            />
+          </>
+        }
       />
 
       <div style={{ padding: 24 }}>
@@ -200,7 +235,7 @@ export function LowBalancePacksContent({ packs: raw }: Props) {
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 16, alignItems: 'center' }}>
           {(['all', 'today', '7', '30', '90', 'custom'] as DateFilter[]).map(f => (
             <button key={f} type="button" onClick={() => setDateFilter(f)} style={{
-              padding: '5px 14px', borderRadius: 20, fontSize: 11, fontWeight: 700, cursor: 'pointer',
+              padding: '5px 14px', borderRadius: 20, fontSize: 12, fontWeight: 700, cursor: 'pointer',
               background: dateFilter === f ? brand.goldDeep : brand.surface,
               color: dateFilter === f ? brand.white : brand.text,
               border: `1px solid ${dateFilter === f ? brand.goldDeep : brand.border}`,
@@ -210,12 +245,12 @@ export function LowBalancePacksContent({ packs: raw }: Props) {
           ))}
           {dateFilter === 'custom' && (
             <>
-              <input type="date" value={customFrom} onChange={e => setCustomFrom(e.target.value)} style={{ padding: '4px 8px', borderRadius: 5, fontSize: 11, border: `1px solid ${brand.border}`, background: brand.surface, color: brand.text }} />
-              <span style={{ fontSize: 11, color: brand.textMuted }}>to</span>
-              <input type="date" value={customTo} onChange={e => setCustomTo(e.target.value)} style={{ padding: '4px 8px', borderRadius: 5, fontSize: 11, border: `1px solid ${brand.border}`, background: brand.surface, color: brand.text }} />
+              <input type="date" value={customFrom} onChange={e => setCustomFrom(e.target.value)} style={{ padding: '4px 8px', borderRadius: 5, fontSize: 12, border: `1px solid ${brand.border}`, background: brand.surface, color: brand.text }} />
+              <span style={{ fontSize: 12, color: brand.textMuted }}>to</span>
+              <input type="date" value={customTo} onChange={e => setCustomTo(e.target.value)} style={{ padding: '4px 8px', borderRadius: 5, fontSize: 12, border: `1px solid ${brand.border}`, background: brand.surface, color: brand.text }} />
             </>
           )}
-          <span style={{ fontSize: 11, color: brand.textMuted, marginLeft: 'auto' }}>{filteredPacks.length} of {raw.length}</span>
+          <span style={{ fontSize: 12, color: brand.textMuted, marginLeft: 'auto' }}>{filteredPacks.length} of {raw.length}</span>
         </div>
 
         {filteredPacks.length === 0 ? (
@@ -229,6 +264,22 @@ export function LowBalancePacksContent({ packs: raw }: Props) {
           />
         )}
       </div>
+
+      <ConfirmDialog
+        open={pendingPack !== null}
+        onClose={() => setPendingPack(null)}
+        onConfirm={() => { if (pendingPack) void executeReminder(pendingPack); }}
+        title="Send Renewal Reminder?"
+        description="Confirm the family and pack details before sending this email."
+        details={pendingPack ? [
+          { label: 'Parent', value: pendingPack.parentName },
+          { label: 'Email', value: pendingPack.parentEmail },
+          { label: 'Athlete', value: pendingPack.kidName },
+          { label: 'Plan', value: pendingPack.planName },
+          { label: 'Sessions left', value: `${pendingPack.sessionsRemaining} of ${pendingPack.sessionsTotal}` },
+        ] : undefined}
+        confirmLabel="Send Reminder"
+      />
 
       <FlashToast message={toast} />
     </div>

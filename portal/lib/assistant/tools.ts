@@ -10,6 +10,8 @@ import { getScopedPlayer } from '@/lib/supabase/playerProfile';
 import { playerHref } from '@/lib/playerLinks';
 import { fuzzyScore } from '@/components/navigation/commandSearch';
 import { featuresFor } from './catalogue';
+import { hasPendingPause, pauseToday } from '@/lib/owner/membershipPause';
+import { parseIsoDate } from '@/lib/owner/membershipLifecycle';
 import type { AssistantContext } from './context';
 import { ActionScopeError, proposeAction, type ActionProposal } from './actions';
 
@@ -50,6 +52,16 @@ function memberSummary(member: OwnerMember) {
   };
 }
 
+/** Plain pause state for the agent: an active membership can carry a pause scheduled for later. */
+export function describePause(status: string, pauseStart: string | null, pauseEnd: string | null) {
+  if (status === 'paused') return { state: 'paused', startDate: pauseStart, resumeDate: pauseEnd, note: 'Paused now; resume_membership ends the pause.' };
+  // The detail view reports risky active members as 'at-risk'; both are active memberships.
+  if (hasPendingPause({ status: status === 'at-risk' ? 'active' : status, pause_start: pauseStart })) {
+    return { state: 'scheduled', startDate: pauseStart, resumeDate: pauseEnd, note: `Active until ${pauseStart}, then pauses automatically; resume_membership cancels the scheduled pause.` };
+  }
+  return { state: 'none' };
+}
+
 export const ASSISTANT_TOOLS: AssistantTool[] = [
   {
     name: 'list_features',
@@ -68,7 +80,7 @@ export const ASSISTANT_TOOLS: AssistantTool[] = [
   {
     name: 'find_members',
     title: 'Find members',
-    description: 'Find players and parents at this location by name. Returns ids needed by other tools.',
+    description: 'Find players and parents by name across all of this business’s locations (all locations). Returns ids needed by other tools.',
     kind: 'read',
     inputSchema: obj({ name: { type: 'string', description: 'Player or parent name (part of it is fine).' } }, ['name']),
     allowed: frontDesk,
@@ -102,13 +114,13 @@ export const ASSISTANT_TOOLS: AssistantTool[] = [
       if (!player) return { found: false };
       const memberships = player.memberships;
       const detail = memberships[0] ? await getMemberDetail(ownerClient(), tenantId, memberships[0].id) : null;
-      return { found: true, profile: playerHref({ kidId }), memberships, currentMembership: detail };
+      return { found: true, profile: playerHref({ kidId }), memberships, currentMembership: detail, pause: detail ? describePause(detail.status, detail.pauseStart, detail.pauseEnd) : null };
     },
   },
   {
     name: 'get_location_overview',
     title: 'Location overview',
-    description: 'Headline numbers for this location: monthly recurring revenue, active members, failed payments, at-risk members, collected this month, auto-pay rate, retention, sessions and utilization today.',
+    description: 'Headline numbers across all of this business’s locations (all locations, not one site): monthly recurring revenue, active members, failed payments, at-risk members, collected this month, auto-pay rate, retention, sessions and utilization today.',
     kind: 'read',
     inputSchema: obj({}),
     allowed: roles('owner'),
@@ -126,7 +138,7 @@ export const ASSISTANT_TOOLS: AssistantTool[] = [
   {
     name: 'get_schedule',
     title: 'Schedule for a day',
-    description: 'All bookings at this location for one day, with occupancy and open slots. Booking ids can be used to propose a cancellation.',
+    description: 'All bookings across all of this business’s locations for one day, with occupancy and open slots. Booking ids can be used to cancel.',
     kind: 'read',
     inputSchema: obj({ date: { type: 'string', description: 'YYYY-MM-DD; defaults to today.' } }),
     allowed: frontDesk,
@@ -168,6 +180,7 @@ export const ASSISTANT_TOOLS: AssistantTool[] = [
       const rows = await getFailedPayments(ownerClient(), tenant(ctx));
       return {
         failedAttempts: rows.length,
+        failedAttemptsWindow: 'all-time',
         note: 'Failed attempts only. Do not add these up or present them as money owed; retries repeat the same invoice and some were later paid. Point to the Failed Payments page for the current status.',
         payments: rows,
         page: '/owner/failed-payments',
@@ -177,7 +190,7 @@ export const ASSISTANT_TOOLS: AssistantTool[] = [
   {
     name: 'get_revenue',
     title: 'Monthly revenue',
-    description: 'Collected revenue per month (recurring EFT vs one-time OTC) for this location.',
+    description: 'Collected revenue per month (recurring EFT vs one-time OTC) across all of this business’s locations (all locations).',
     kind: 'read',
     inputSchema: obj({}),
     allowed: roles('owner'),
@@ -186,7 +199,7 @@ export const ASSISTANT_TOOLS: AssistantTool[] = [
   {
     name: 'get_revenue_between',
     title: 'Revenue between dates',
-    description: 'Payment totals between two dates, grouped by status and payment method.',
+    description: 'Payment totals between two dates (inclusive) across all of this business’s locations (all locations), grouped by status and payment method.',
     kind: 'read',
     inputSchema: obj({ start: { type: 'string', description: 'YYYY-MM-DD' }, end: { type: 'string', description: 'YYYY-MM-DD' } }, ['start', 'end']),
     allowed: roles('owner'),
@@ -352,19 +365,18 @@ export const ASSISTANT_TOOLS: AssistantTool[] = [
   {
     name: 'propose_pause_membership',
     title: 'Propose: pause a membership',
-    description: 'Prepare a membership pause that starts immediately when confirmed (owner only). Scheduled (future-dated) pauses are not supported. Nothing changes until the person confirms it. Needs membershipId from get_member_detail.',
+    description: 'Prepare a membership pause (owner only). With no startDate, or startDate today, the pause starts immediately. A future startDate schedules the pause: the membership stays active until that date, then pauses automatically. Use resume_membership to cancel a scheduled pause or end an active one. Nothing changes until the person confirms it. Needs membershipId from get_member_detail.',
     kind: 'action',
-    inputSchema: obj({ membershipId: { type: 'string' }, startDate: { type: 'string', description: 'YYYY-MM-DD; must be today or omitted. Future dates are refused.' }, resumeDate: { type: 'string', description: 'YYYY-MM-DD, optional expected resume date' }, reason: { type: 'string' } }, ['membershipId']),
+    inputSchema: obj({ membershipId: { type: 'string' }, startDate: { type: 'string', description: 'YYYY-MM-DD; today or later. Omit to pause now. A future date schedules the pause.' }, resumeDate: { type: 'string', description: 'YYYY-MM-DD, optional expected resume date; must be after the start date.' }, reason: { type: 'string' } }, ['membershipId']),
     allowed: roles('owner'),
     run: async (ctx, args) => {
-      const today = new Date().toISOString().slice(0, 10);
+      const today = pauseToday();
       const requested = str(args, 'startDate');
       const resumeDate = str(args, 'resumeDate');
-      for (const value of [requested, resumeDate]) if (value && !/^\d{4}-\d{2}-\d{2}$/.test(value)) throw new ToolInputError('Dates must be YYYY-MM-DD.');
-      // The pause endpoint pauses access as soon as it is called, so only an immediate pause can be offered honestly.
-      if (requested && requested > today) throw new ToolInputError('Pauses take effect immediately when confirmed; scheduling a pause for a later date is not supported. Ask whether to pause now instead.');
-      if (resumeDate && resumeDate <= today) throw new ToolInputError('The resume date must be after today.');
-      const startDate = today;
+      for (const value of [requested, resumeDate]) if (value && !parseIsoDate(value)) throw new ToolInputError('Dates must be valid YYYY-MM-DD dates.');
+      if (requested && requested < today) throw new ToolInputError(`The pause start date cannot be in the past (today is ${today}).`);
+      const startDate = requested ?? today;
+      if (resumeDate && resumeDate <= startDate) throw new ToolInputError('The resume date must be after the pause start date.');
       return proposeAction(ctx, { type: 'pause_membership', membershipId: id(args, 'membershipId'), startDate, resumeDate, reason: str(args, 'reason', { max: 300 }) });
     },
   },

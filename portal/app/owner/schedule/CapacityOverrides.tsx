@@ -87,7 +87,7 @@ export function CapacityOverrides({ onClose, onChanged }: { onClose: () => void;
     <p style={{ fontSize: 13, marginBottom: 16, color: brand.textMuted }}>Change the lesson or rental limit for one dated window at one location.
       This affects all bookings of that category in the window, not just one athlete.
       It does not change normal limits or other recurring dates, and cannot bypass cage conflicts.</p>
-    {error && <p role="alert" style={{ color: '#f87171', marginBottom: 12 }}>{error}</p>}
+    {error && <p role="alert" style={{ color: brand.dangerText, marginBottom: 12 }}>{error}</p>}
     {message && <p role="status" style={{ color: brand.textMuted, marginBottom: 12 }}>{message}</p>}
     {!options ? (error ? <p>Settings unavailable.</p> : <GlassInlineLoading label="Loading locations…" />) : <>
       <label>Location<select required disabled={busy || !!editing} style={field} value={location}

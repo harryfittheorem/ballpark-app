@@ -524,7 +524,7 @@ test('cookie-based portal enrollment still creates the same linked records', asy
     method: 'POST', body: JSON.stringify(payload()),
   }));
   assert.equal(response.status, 200, await response.clone().text());
-  assert.equal(db.memberships[0].status, 'active', 'legacy portal status behavior stays unchanged');
+  assert.equal(db.memberships[0].status, 'pending_enrollment', 'portal enrollments remain pending_enrollment until payment completes');
   assert.equal(db.family_waivers[0].app_version, 'portal-kiosk');
   assert.equal(db.memberships[0].staff_enrollment_request_id, undefined);
 });

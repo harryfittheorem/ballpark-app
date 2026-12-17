@@ -12,6 +12,29 @@ function authorizedLocationIds(ctx: CRMContext): string[] {
   return [...new Set(ctx.locations.map(l => assertUUID(l.id)))];
 }
 
+function buildStaffBookCommand(command: Record<string, unknown>) {
+  const slug = String(command.slug || '');
+  if (!/^[a-z0-9][a-z0-9-]{2,99}$/.test(slug)) throw new Error('Calendar slug required');
+  const key = assertUUID(typeof command.key === 'string' ? command.key : '');
+  const threadId = command.thread_id != null && command.thread_id !== ''
+    ? assertUUID(typeof command.thread_id === 'string' ? command.thread_id : '')
+    : undefined;
+  const token = randomBytes(32).toString('base64url');
+  const hash = createHash('sha256').update(token).digest('hex');
+  const cmd = {
+    kind: 'book',
+    key,
+    starts_at: command.starts_at,
+    adult_name: command.adult_name,
+    athlete_name: command.athlete_name,
+    age: command.age,
+    phone: command.phone,
+    email: command.email,
+    ...(threadId ? { thread_id: threadId } : {}),
+  };
+  return { slug, hash, cmd };
+}
+
 function durationFromRange(startsAt: string | null | undefined, endsAt: string | null | undefined): number | null {
   if (!startsAt || !endsAt) return null;
   const ms = Date.parse(endsAt) - Date.parse(startsAt);
@@ -591,12 +614,7 @@ export function calendarHandlers(resolve: (r: Request) => Promise<CRMContext>) {
               await localSQL(`UPDATE bookings SET notes = ${literal(note)}#>>'{}', updated_at = now() WHERE id = '${bookingId}'::uuid AND tenant_id = '${tenantId}'::uuid; SELECT true;`);
             }
           } else if (command?.kind === 'book') {
-            const slug = String(command.slug || '');
-            if (!/^[a-z0-9][a-z0-9-]{2,99}$/.test(slug)) throw new Error('Calendar slug required');
-            const key = assertUUID(command.key);
-            const token = randomBytes(32).toString('base64url');
-            const hash = createHash('sha256').update(token).digest('hex');
-            const cmd = { kind: 'book', key, starts_at: command.starts_at, adult_name: command.adult_name, athlete_name: command.athlete_name, age: command.age, phone: command.phone, email: command.email };
+            const { slug, hash, cmd } = buildStaffBookCommand(command);
             const appointment = await localSQL(`SELECT crm_lead_execute(${literal(slug)}#>>'{}',${literal(cmd)},'${hash}');`);
             return Response.json({ appointment }, { headers: noStore });
           } else throw new Error('Unknown calendar action');
@@ -608,13 +626,7 @@ export function calendarHandlers(resolve: (r: Request) => Promise<CRMContext>) {
         const cloned = request.clone();
         const payload = await body(cloned);
         if (payload?.command?.kind === 'book') {
-          const command = payload.command;
-          const slug = String(command.slug || '');
-          if (!/^[a-z0-9][a-z0-9-]{2,99}$/.test(slug)) throw new Error('Calendar slug required');
-          const key = assertUUID(command.key);
-          const token = randomBytes(32).toString('base64url');
-          const hash = createHash('sha256').update(token).digest('hex');
-          const cmd = { kind: 'book', key, starts_at: command.starts_at, adult_name: command.adult_name, athlete_name: command.athlete_name, age: command.age, phone: command.phone, email: command.email };
+          const { slug, hash, cmd } = buildStaffBookCommand(payload.command);
           const { createServiceClient } = await import('../supabase/serviceClient');
           const { data, error } = await createServiceClient().rpc('crm_lead_execute', { p_slug: slug, p_cmd: cmd, p_hash: hash });
           const setup = setupError(error);

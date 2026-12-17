@@ -3,8 +3,22 @@ import { createClient } from '@/lib/supabase/server';
 import { readAppRole, readTenantId } from '@/lib/auth';
 import { getTenantName } from '@/lib/supabase/ownerQueries';
 import { buildEmailSender, sendResendEmail } from '@/lib/email';
+import {
+  claimIdempotencyKey,
+  completeIdempotencyKey,
+  consumeActionLimit,
+  inspectActionLimit,
+  rateLimitResponse,
+  readIdempotencyKey,
+  releaseIdempotencyKey,
+  withIdempotencyHold,
+  type IdempotencyHold,
+} from '@/lib/actionGuard';
 
-export async function POST(req: Request) {
+const TEN_MINUTES_MS = 10 * 60_000;
+const TENANT_MAX_REMINDERS = 20;
+
+async function handlePost(req: Request, hold: IdempotencyHold) {
   const supabase = await createClient();
   const { data: { session } } = await supabase.auth.getSession();
 
@@ -24,6 +38,7 @@ export async function POST(req: Request) {
     planName: string;
     sessionsRemaining?: number | null;
     expiresAtLabel?: string | null;
+    idempotencyKey?: string;
   };
 
   const { parentName, parentEmail, kidName, planName, sessionsRemaining, expiresAtLabel } = body;
@@ -32,14 +47,52 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'Missing required fields' }, { status: 400 });
   }
 
+  const tenantId = readTenantId(session);
+  const tenantScope = tenantId ?? session.user.id;
+  const normalizedEmail = parentEmail.trim().toLowerCase();
+
+  const rawIdemKey = readIdempotencyKey(req, body);
+  const scopedIdemKey = rawIdemKey ? `send-renewal-reminder:${tenantScope}:${rawIdemKey}` : null;
+  if (scopedIdemKey) {
+    const claim = claimIdempotencyKey(scopedIdemKey, TEN_MINUTES_MS);
+    if (claim.state === 'in_flight') {
+      return NextResponse.json(
+        { error: 'This renewal reminder is already being sent.' },
+        { status: 409 },
+      );
+    }
+    if (claim.state === 'replay') {
+      return NextResponse.json(claim.responseBody, { status: claim.responseStatus });
+    }
+    hold.key = scopedIdemKey;
+  }
+
+  const tenantLimit = consumeActionLimit(
+    `renewal-reminder-tenant:${tenantScope}`,
+    TENANT_MAX_REMINDERS,
+    TEN_MINUTES_MS,
+  );
+  if (!tenantLimit.allowed) {
+    if (scopedIdemKey) releaseIdempotencyKey(scopedIdemKey);
+    return rateLimitResponse(tenantLimit, 'Renewal reminder emails');
+  }
+
+  const recipientKey = `renewal-reminder-recipient:${tenantScope}:${normalizedEmail}:${planName.trim().toLowerCase()}`;
+  const recipientCheck = inspectActionLimit(recipientKey, 1, TEN_MINUTES_MS);
+  if (!recipientCheck.allowed) {
+    if (scopedIdemKey) releaseIdempotencyKey(scopedIdemKey);
+    return rateLimitResponse(recipientCheck, `Renewal reminder to ${parentEmail}`);
+  }
+
   const resendKey = process.env.RESEND_API_KEY;
 
   if (!resendKey) {
     console.warn('[send-renewal-reminder] RESEND_API_KEY not configured — skipping email delivery');
-    return NextResponse.json({ skipped: true });
+    const skippedPayload = { skipped: true };
+    if (scopedIdemKey) completeIdempotencyKey(scopedIdemKey, 200, skippedPayload, TEN_MINUTES_MS);
+    return NextResponse.json(skippedPayload);
   }
 
-  const tenantId = readTenantId(session);
   const businessName = tenantId ? await getTenantName(supabase, tenantId) : 'Your facility';
 
   const hasExpiry  = !!expiresAtLabel;
@@ -81,8 +134,16 @@ export async function POST(req: Request) {
   const result = await sendResendEmail({ to: parentEmail, subject, text: subject, html, ...sender });
 
   if (!result.ok) {
+    if (scopedIdemKey) releaseIdempotencyKey(scopedIdemKey);
     return NextResponse.json({ error: `Email delivery failed: ${result.error}` }, { status: 502 });
   }
 
-  return NextResponse.json({ success: true });
+  consumeActionLimit(recipientKey, 1, TEN_MINUTES_MS);
+  const payload = { success: true };
+  if (scopedIdemKey) completeIdempotencyKey(scopedIdemKey, 200, payload, TEN_MINUTES_MS);
+  return NextResponse.json(payload);
+}
+
+export async function POST(req: Request) {
+  return withIdempotencyHold((hold) => handlePost(req, hold));
 }

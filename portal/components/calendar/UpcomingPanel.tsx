@@ -1,10 +1,11 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { CheckCircle2, RotateCcw, Search, X } from 'lucide-react';
 import { AppointmentPanel, type BookableCalendar } from './AppointmentPanel';
 import { applyAppointmentOutcome } from './outcome';
 import {
-  displayStaff, inUpcomingList, statusLabel, statusMatches,
+  displayStaff, inUpcomingList, isWithinCheckInUndoWindow, statusLabel, statusMatches,
   type GridEvent, type StaffChoice, type UpcomingList,
 } from '@/lib/calendar/grid';
 import type { CalendarSnapshot } from '@/lib/crm/calendar-types';
@@ -33,21 +34,55 @@ export function UpcomingPanel({
   const [selected, setSelected] = useState<GridEvent | null>(null);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
-  const now = new Date();
+  const [notice, setNotice] = useState('');
+  const [search, setSearch] = useState('');
+  const [chosenCoach, setChosenCoach] = useState<Record<string, string>>({});
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 15_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(''), 3500);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+
+  const now = new Date(nowMs);
+  const searchTerm = search.trim().toLowerCase();
   const visible = events
-    .filter(event => inUpcomingList(list, event.status, event.start, now) && statusMatches(event.status, status))
+    .filter(event => {
+      if (!inUpcomingList(list, event.status, event.start, now) || !statusMatches(event.status, status)) {
+        return false;
+      }
+      if (!searchTerm) return true;
+      const haystack = `${event.title} ${event.attending ?? ''}`.toLowerCase();
+      return haystack.includes(searchTerm);
+    })
     .sort((a, b) => new Date(a.start).getTime() - new Date(b.start).getTime());
 
-  async function outcome(event: GridEvent, next: 'completed' | 'no_show') {
+  async function outcome(event: GridEvent, next: 'completed' | 'no_show' | 'undo') {
     setBusy(event.id);
     setError('');
+    setNotice('');
+    const actualCoachId = chosenCoach[event.id] ?? event.coachId ?? undefined;
     try {
       await applyAppointmentOutcome({
         locationId,
         leadAppointmentId: event.leadAppointmentId,
         bookingId: event.bookingId,
         status: next,
+        actualCoachId: next === 'completed' ? actualCoachId : undefined,
       });
+      setNotice(
+        next === 'completed'
+          ? `${event.title} checked in.`
+          : next === 'undo'
+            ? `Check-in undone for ${event.title}.`
+            : `${event.title} marked no-show.`,
+      );
       onSaved();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'The appointment was not updated.');
@@ -58,38 +93,118 @@ export function UpcomingPanel({
 
   return (
     <section aria-label="Upcoming appointments">
-      <div role="group" aria-label="Lists" className="cal-hub-tabs">
-        {LISTS.map(item => (
-          <button key={item.id} type="button" aria-pressed={list === item.id} className="ui-btn ui-btn--secondary ui-btn--sm" onClick={() => onList(item.id)}>{item.label}</button>
-        ))}
+      <div className="cal-upcoming-bar">
+        <div role="group" aria-label="Lists" className="cal-hub-tabs">
+          {LISTS.map(item => (
+            <button key={item.id} type="button" aria-pressed={list === item.id} className="ui-btn ui-btn--secondary ui-btn--sm" onClick={() => onList(item.id)}>{item.label}</button>
+          ))}
+        </div>
+        <div className="cal-upcoming-search">
+          <Search size={14} aria-hidden="true" />
+          <input
+            type="search"
+            className="ui-input"
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            placeholder="Search by name..."
+            aria-label="Search by name"
+          />
+          {search && (
+            <button type="button" className="ui-btn ui-btn--ghost ui-btn--sm" aria-label="Clear search" onClick={() => setSearch('')}>
+              <X size={14} aria-hidden="true" />
+            </button>
+          )}
+        </div>
       </div>
-      {error && <p role="alert">{error}</p>}
+      {error && <p role="alert" className="cal-reschedule-error">{error}</p>}
+      {notice && <p role="status" className="cal-checkin-notice">{notice}</p>}
       <div className={selected ? 'cal-stage cal-stage--open' : 'cal-stage'}>
         <div className="gx-table-wrap">
           <table className="gx-table">
-            <thead><tr><th>Time</th><th>Contact</th><th>Calendar</th><th>Staff</th><th>Status</th><th></th></tr></thead>
+            <thead><tr><th>Time</th><th>Contact</th><th>Calendar</th><th>Staff</th><th>Status</th><th>Check-In</th></tr></thead>
             <tbody>
-              {visible.map(event => (
-                <tr key={event.id}>
-                  <td>{new Date(event.start).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</td>
-                  <td>
-                    <button type="button" className="ui-btn ui-btn--ghost ui-btn--sm" onClick={() => setSelected(event)}>{event.title}</button>
-                    {event.phone && <small style={{ display: 'block' }}>{event.phone}</small>}
-                  </td>
-                  <td>{event.calendarName}</td>
-                  <td>{displayStaff(event.staff)}</td>
-                  <td>{statusLabel(event.status)}</td>
-                  <td>
-                    {(event.status === 'confirmed' || event.status === 'pending') && <>
-                      <button type="button" disabled={busy === event.id} onClick={() => void outcome(event, 'completed')}>Showed</button>
-                      <button type="button" disabled={busy === event.id} onClick={() => void outcome(event, 'no_show')}>No-show</button>
-                    </>}
-                  </td>
-                </tr>
-              ))}
+              {visible.map(event => {
+                const isMemberBooking = !event.leadAppointmentId && !!event.bookingId;
+                const isActionable = event.status === 'confirmed' || event.status === 'pending';
+                const isCheckedIn = event.status === 'completed';
+                const canUndo = isCheckedIn && isMemberBooking && isWithinCheckInUndoWindow(event.attendedAt, nowMs);
+                const selectedCoach = chosenCoach[event.id] ?? event.coachId ?? '';
+                const showCoachSelect = isActionable && isMemberBooking && staff.length > 0 && event.sessionTypeCategory !== 'cage';
+
+                return (
+                  <tr key={event.id}>
+                    <td>{new Date(event.start).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</td>
+                    <td>
+                      <button type="button" className="ui-btn ui-btn--ghost ui-btn--sm" onClick={() => setSelected(event)}>{event.title}</button>
+                      {event.attending && <small style={{ display: 'block' }}>{event.attending}</small>}
+                      {event.phone && <small style={{ display: 'block' }}>{event.phone}</small>}
+                    </td>
+                    <td>{event.calendarName}</td>
+                    <td>{displayStaff(event.actualCoachName || event.staff)}</td>
+                    <td>
+                      {isCheckedIn ? (
+                        <span className="cal-checked-badge">
+                          <CheckCircle2 size={13} aria-hidden="true" />
+                          Checked In
+                        </span>
+                      ) : statusLabel(event.status)}
+                    </td>
+                    <td>
+                      <div className="cal-row-actions">
+                        {showCoachSelect && (
+                          <select
+                            className="ui-input cal-coach-select"
+                            aria-label={`Actual staff for ${event.title}`}
+                            value={selectedCoach}
+                            disabled={busy === event.id}
+                            onChange={e => setChosenCoach(prev => ({ ...prev, [event.id]: e.target.value }))}
+                          >
+                            <option value="">Select staff…</option>
+                            {staff.map(person => (
+                              <option key={person.id} value={person.id}>{person.name}</option>
+                            ))}
+                          </select>
+                        )}
+                        {isActionable && (
+                          <>
+                            <button
+                              type="button"
+                              className="ui-btn ui-btn--sm cal-checkin-btn"
+                              disabled={busy === event.id}
+                              onClick={() => void outcome(event, 'completed')}
+                            >
+                              <CheckCircle2 size={14} aria-hidden="true" />
+                              {busy === event.id ? 'Saving…' : 'Check In'}
+                            </button>
+                            <button
+                              type="button"
+                              className="ui-btn ui-btn--secondary ui-btn--sm"
+                              disabled={busy === event.id}
+                              onClick={() => void outcome(event, 'no_show')}
+                            >
+                              No-Show
+                            </button>
+                          </>
+                        )}
+                        {canUndo && (
+                          <button
+                            type="button"
+                            className="ui-btn ui-btn--ghost ui-btn--sm"
+                            disabled={busy === event.id}
+                            onClick={() => void outcome(event, 'undo')}
+                          >
+                            <RotateCcw size={13} aria-hidden="true" />
+                            Undo
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
-          {!visible.length && <p>Nothing in this list.</p>}
+          {!visible.length && <p>{searchTerm ? `No appointments matching "${search.trim()}".` : 'Nothing in this list.'}</p>}
         </div>
         {selected && (
           <AppointmentPanel
