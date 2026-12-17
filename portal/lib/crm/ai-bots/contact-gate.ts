@@ -7,7 +7,10 @@
  *   1. DND (the contact replied STOP, or staff set Do Not Disturb) always wins.
  *      Bot opt-outs (crm_ai_suppressions) are checked before this, in preCheck.
  *   2. The contact must be Enabled by a team member. New contacts are not.
- *   3. A booking on a watched calendar made after the last Enable stops it.
+ *   3. A team member texting or emailing the contact after the last Enable
+ *      pauses it (Phase 6): staff have taken over. Workflow and bulk sends do
+ *      not count. Pressing Enable again hands the contact back to the bot.
+ *   4. A booking on a watched calendar made after the last Enable stops it.
  *      Its status does not matter: a cancelled or no-show booking does not
  *      restart the bot. Pressing Enable again overrides an earlier booking.
  */
@@ -28,11 +31,13 @@ export interface ContactFacts {
   disabledAt?: Date | null;
   disabledBy?: string | null;
   dnd: boolean;
+  /** Latest message a team member sent this contact (not workflows or bulk sends). */
+  staffRepliedAt?: Date | null;
   /** Bookings on the watched calendars (any status), newest first or in any order. */
   bookings: readonly WatchedBooking[];
 }
 
-export type GateReason = 'dnd' | 'not_enabled' | 'booked';
+export type GateReason = 'dnd' | 'not_enabled' | 'staff_replied' | 'booked';
 
 export type GateResult =
   | { allowed: true }
@@ -45,6 +50,7 @@ export function contactGate(facts: ContactFacts, watchedCalendarIds: readonly st
   if (!facts.enabled || !facts.enabledAt) return { allowed: false, reason: 'not_enabled' };
   const watched = new Set(watchedCalendarIds);
   const enabledAt = facts.enabledAt.getTime();
+  if (facts.staffRepliedAt && facts.staffRepliedAt.getTime() > enabledAt) return { allowed: false, reason: 'staff_replied' };
   const stop = facts.bookings
     .filter((b) => watched.has(b.calendarId) && b.createdAt.getTime() > enabledAt)
     .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())[0];
@@ -57,6 +63,9 @@ export function gateLabel(result: GateResult, timezone?: string): { on: boolean;
   if (result.allowed) return { on: true, label: 'AI bot on', reason: 'The bot answers this contact when they text.' };
   if (result.reason === 'dnd') return { on: false, label: 'AI bot off', reason: 'Contact is on DND (replied STOP or set by staff). DND always wins.' };
   if (result.reason === 'not_enabled') return { on: false, label: 'AI bot off', reason: 'Not enabled for this contact. New contacts start off.' };
+  if (result.reason === 'staff_replied') {
+    return { on: false, label: 'AI bot paused', reason: 'A team member replied, so the bot stepped back. Press Enable to hand this contact back to the bot.' };
+  }
   const booking = result.booking;
   const when = booking
     ? new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', ...(timezone ? { timeZone: timezone } : {}) }).format(booking.createdAt)
@@ -98,6 +107,7 @@ export function parseContactFacts(raw: unknown): ContactFacts {
     disabledBy: toText(r.disabled_by),
     // Unknown DND state is treated as DND: never text someone who may have opted out.
     dnd: r.dnd !== false,
+    staffRepliedAt: toDate(r.staff_replied_at),
     bookings: bookings.flatMap((b): WatchedBooking[] => {
       if (!b || typeof b !== 'object') return [];
       const row = b as Record<string, unknown>;

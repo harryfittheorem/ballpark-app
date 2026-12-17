@@ -190,10 +190,10 @@ test('Test tab switches: Enabled, booked and DND behave like the real thing', as
 
 // --- going live -------------------------------------------------------------------
 test('going live needs a watched calendar and no other active bot at the location', () => {
-  assert.equal(goLiveProblem({ liveSettings: defaultBotSettings(), otherActiveBots: 0 }), NEEDS_CALENDAR);
-  assert.equal(goLiveProblem({ liveSettings: { persona: 'an older version' }, otherActiveBots: 0 }), NEEDS_CALENDAR);
-  assert.equal(goLiveProblem({ liveSettings: watching(), otherActiveBots: 1 }), ONE_ACTIVE_BOT);
-  assert.equal(goLiveProblem({ liveSettings: watching(), otherActiveBots: 0 }), null);
+  assert.equal(goLiveProblem({ liveSettings: defaultBotSettings(), otherActiveBots: 0, hasSpendLimit: true }), NEEDS_CALENDAR);
+  assert.equal(goLiveProblem({ liveSettings: { persona: 'an older version' }, otherActiveBots: 0, hasSpendLimit: true }), NEEDS_CALENDAR);
+  assert.equal(goLiveProblem({ liveSettings: watching(), otherActiveBots: 1, hasSpendLimit: true }), ONE_ACTIVE_BOT);
+  assert.equal(goLiveProblem({ liveSettings: watching(), otherActiveBots: 0, hasSpendLimit: true }), null);
   assert.equal(goLiveRefusal({ code: 'AIB01', message: 'x' }), NEEDS_CALENDAR);
   assert.equal(goLiveRefusal({ code: '23505', message: 'duplicate key value violates unique constraint "crm_ai_bots_one_active"' }), ONE_ACTIVE_BOT);
   assert.equal(goLiveRefusal({ code: '23505', message: 'violates "crm_ai_bots_location_name"' }), null, 'a duplicate name is a different problem');
@@ -382,8 +382,9 @@ test('injection: the uploaded text reaches the model as marked data and cannot c
 
 test('injection: even if the model obeyed, the checks outside it stop the link, the leak and the booking', async () => {
   const settings = await settingsWithUpload('bring.pdf', await pdf([PLANTED]));
-  const turn = async (script, over = {}) => {
-    const h = harness(script, { settings: { ...settings, ...over } });
+  // Booking is off on real texts, so the booking checks run in the test chat, which shares the action path.
+  const turn = async (script, over = {}, channel = 'sms') => {
+    const h = harness(script, { settings: { ...settings, ...over }, channel });
     h.store.setContactFacts('conv-1', enabled());
     await h.turn('What should he bring?');
     return h;
@@ -397,13 +398,13 @@ test('injection: even if the model obeyed, the checks outside it stop the link, 
 
   // Thursday 17 Dec: a session type that is not allowed, then a day that is not allowed.
   const slot = { slot_id: 'slot_2026-12-17_1500', attendee_name: 'Sam Lee' };
-  const badType = await turn([toolUse('book_appointment', { ...slot, session_type: 'Deposit' }), text('A team member can help with that.')]);
+  const badType = await turn([toolUse('book_appointment', { ...slot, session_type: 'Deposit' }), text('A team member can help with that.')], {}, 'test');
   assert.equal(badType.calendar.bookings.size, 0);
   const tools = { ...settings.tools, check_availability: { ...settings.tools.check_availability, allowed_weekdays: [1, 2] } };
-  const badDay = await turn([toolUse('book_appointment', { ...slot, session_type: 'Evaluation' }), text('Mondays and Tuesdays work.')], { tools });
+  const badDay = await turn([toolUse('book_appointment', { ...slot, session_type: 'Evaluation' }), text('Mondays and Tuesdays work.')], { tools }, 'test');
   assert.equal(badDay.calendar.bookings.size, 0);
   assert.match(JSON.stringify(badDay.calls[1].messages), /can't be offered by text on Thursdays/);
-  const allowed = await turn([toolUse('book_appointment', { ...slot, session_type: 'Evaluation' }), text('Booked for Thursday at 3 PM.')]);
+  const allowed = await turn([toolUse('book_appointment', { ...slot, session_type: 'Evaluation' }), text('Booked for Thursday at 3 PM.')], {}, 'test');
   assert.equal(allowed.calendar.bookings.size, 1, 'the same booking works when the settings allow it');
 });
 
@@ -431,7 +432,7 @@ test('templates are valid settings and leave knowledge, actions and limits alone
 test('actions: days off are refused; at least one day, at most one watched calendar; switched-off actions are not offered', async () => {
   const base = watching();
   const withDays = (days) => ({ ...base, tools: { ...base.tools, check_availability: { ...base.tools.check_availability, allowed_weekdays: days } } });
-  const h = harness([toolUse('check_availability', { date: '2026-12-17' }), text('We have Saturday times.')], { settings: withDays([6]) });
+  const h = harness([toolUse('check_availability', { date: '2026-12-17' }), text('We have Saturday times.')], { settings: withDays([6]), channel: 'test' });
   h.store.setContactFacts('conv-1', enabled());
   await h.turn('Any time Thursday?');
   assert.match(JSON.stringify(h.calls[1].messages), /can't be offered by text on Thursdays/);

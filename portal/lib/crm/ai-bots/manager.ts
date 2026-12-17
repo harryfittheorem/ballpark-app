@@ -6,6 +6,7 @@ import { botPermission, canEditBots } from './access';
 import { aiBotsAnthropicConfigured } from './env';
 import { aiBotsEnabled } from './server';
 import { DEFAULT_TIMEZONE } from './time';
+import { hasBotSpendLimit } from './go-live';
 
 /**
  * Shared server helpers for the AI Bots manager routes. Identity comes from
@@ -56,12 +57,24 @@ export interface BotRow {
   description: string | null;
   status: 'draft' | 'active' | 'paused' | 'archived';
   live_version_id: string | null;
+  /** Phase 6: may it reply to real texts (needs the bot on, a spending limit and live texting). */
+  real_texts: boolean;
   router_mode: string;
   created_at: string;
   updated_at: string;
 }
 
-const BOT_COLUMNS = 'id, tenant_id, location_id, name, description, status, live_version_id, router_mode, created_at, updated_at';
+const BOT_COLUMNS = 'id, tenant_id, location_id, name, description, status, live_version_id, real_texts, router_mode, created_at, updated_at';
+
+/** What going live and real texts depend on (go-live.ts gives the reasons). */
+export async function goLiveFacts(bot: Pick<BotRow, 'id' | 'location_id'>, db: SupabaseClient): Promise<{ hasSpendLimit: boolean; smsLive: boolean }> {
+  const [caps, channel] = await Promise.all([
+    db.from('crm_ai_spend_caps').select('scope, period, active').eq('bot_id', bot.id),
+    db.from('crm_messaging_channels').select('mode').eq('location_id', bot.location_id).eq('channel', 'sms').maybeSingle(),
+  ]);
+  if (caps.error || channel.error) throw new Error('go-live facts failed');
+  return { hasSpendLimit: hasBotSpendLimit(caps.data ?? []), smsLive: channel.data?.mode === 'live' };
+}
 
 /** The bot, if it exists in the caller's tenant and one of their locations. */
 export async function loadBot(ctx: StaffCtx, botId: string, db: SupabaseClient = createServiceClient()): Promise<BotRow | null> {

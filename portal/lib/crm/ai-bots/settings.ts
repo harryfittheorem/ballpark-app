@@ -253,3 +253,19 @@ export function validateAgainstCatalog(settings: BotSettings, catalog: ModelCata
   }
   return problems;
 }
+
+/**
+ * Settings as used on a real channel (Phase 6). Real calendars are not
+ * connected yet, so the bot never offers or books times on real texts: both
+ * calendar actions are off and booking requests go to the team.
+ */
+export function realChannelSettings(settings: BotSettings): BotSettings {
+  return {
+    ...settings,
+    tools: {
+      ...settings.tools,
+      check_availability: { ...settings.tools.check_availability, enabled: false },
+      book_appointment: { ...settings.tools.book_appointment, enabled: false },
+    },
+  };
+}

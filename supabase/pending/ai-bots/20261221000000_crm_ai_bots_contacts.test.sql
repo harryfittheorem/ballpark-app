@@ -136,6 +136,8 @@ BEGIN
   UPDATE crm_ai_bot_versions SET status = 'published', published_at = now(), published_by = f.actor,
     content_hash = repeat('d', 64), publish_override_reason = 'Rehearsal override' WHERE id = v_version;
   UPDATE crm_ai_bots SET live_version_id = v_version WHERE id = v_bot;
+  INSERT INTO crm_ai_spend_caps (tenant_id, scope, bot_id, period, limit_usd, on_cap)
+    VALUES (f.tenant, 'bot', v_bot, 'month', 1000, 'alert_only');
   PERFORM pg_temp.ai_expect_error_like(format('UPDATE crm_ai_bots SET status = %L WHERE id = %L', 'active', v_bot),
     '%crm_ai_bots_one_active%', 'second active bot at a location');
 END;

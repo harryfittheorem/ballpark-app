@@ -8,7 +8,7 @@ import { isOptOutMessage } from './opt-out';
 import { buildContextText, buildMessages, buildSystemBlocks } from './prompt';
 import { afterTurn, INITIAL_ROUTE_STATE, isQuestion, routeTurn } from './routing';
 import { sanitizeReply } from './sanitize';
-import { applyTestOverrides, DEFAULT_TEST_CONTACT, parseBotSettings, type BotSettings } from './settings';
+import { applyTestOverrides, DEFAULT_TEST_CONTACT, parseBotSettings, realChannelSettings, type BotSettings } from './settings';
 import type { CalendarProvider } from './tools/calendar';
 import { BUILTIN_TOOLS, enabledTools, type Escalation, type ToolDefinition } from './tools/registry';
 
@@ -49,6 +49,9 @@ export interface PipelineDeps {
   retryDelayMs?: number;
 }
 
+/** Enough to store an inbound message (no model, no calendar, no key needed). */
+export type AcceptDeps = Pick<PipelineDeps, 'store' | 'channels' | 'log' | 'now'>;
+
 export type ProcessStatus =
   | 'not_claimed' | 'replied' | 'held' | 'dropped' | 'opted_out' | 'deferred' | 'handoff' | 'retry_later' | 'failed' | 'unknown_delivery';
 
@@ -66,8 +69,8 @@ const DEFAULT_RETRY_DELAY_MS = 60_000;
 
 export const replyKey = (eventId: string) => `reply:${eventId}`;
 
-const clock = (deps: PipelineDeps) => (deps.now ? deps.now() : new Date());
-const log = (deps: PipelineDeps, event: PipelineLogEvent) => deps.log?.(event);
+const clock = (deps: Pick<PipelineDeps, 'now'>) => (deps.now ? deps.now() : new Date());
+const log = (deps: Pick<PipelineDeps, 'log'>, event: PipelineLogEvent) => deps.log?.(event);
 
 export class PipelineError extends Error {
   constructor(readonly code: 'conversation_not_found' | 'no_channel', message: string) {
@@ -97,7 +100,7 @@ async function gateFor(deps: PipelineDeps, runtime: Runtime, settings: BotSettin
   return contactGate(facts, watched);
 }
 
-function adapterFor(deps: PipelineDeps, runtime: Runtime): ChannelAdapter {
+function adapterFor(deps: Pick<PipelineDeps, 'channels'>, runtime: Runtime): ChannelAdapter {
   const adapter = deps.channels[runtime.conversation.channel];
   if (!adapter) throw new PipelineError('no_channel', `No adapter for channel ${runtime.conversation.channel}`);
   return adapter;
@@ -111,7 +114,7 @@ function adapterFor(deps: PipelineDeps, runtime: Runtime): ChannelAdapter {
  * Store the inbound message durably and return. Opt-outs are recorded here,
  * before any processing, so a STOP blocks every send path straight away.
  */
-export async function acceptInbound(deps: PipelineDeps, message: InboundMessage): Promise<{ eventId: string; duplicate: boolean; optedOut: boolean }> {
+export async function acceptInbound(deps: AcceptDeps, message: InboundMessage): Promise<{ eventId: string; duplicate: boolean; optedOut: boolean }> {
   const runtime = await deps.store.loadRuntime(message.conversationId);
   if (!runtime) throw new PipelineError('conversation_not_found', 'Conversation not found');
   const adapter = adapterFor(deps, runtime);
@@ -245,9 +248,10 @@ async function processClaim(deps: PipelineDeps, claim: Claim): Promise<ProcessOu
   }
   const versionSettings = settingsOrNull(runtime.settings);
   // Comparison settings exist only on test chats; never on a real channel.
-  const settings = versionSettings && runtime.conversation.channel === 'test'
+  // Real channels never get the calendar actions (no real calendar yet).
+  const settings = !versionSettings ? null : runtime.conversation.channel === 'test'
     ? applyTestOverrides(versionSettings, runtime.testOverrides)
-    : versionSettings;
+    : realChannelSettings(versionSettings);
   if (!settings) {
     await deps.store.setConversationState(runtime.conversation.id, { state: 'handoff', handoffReason: 'invalid_bot_settings', handoffAt: now });
     await finish(deps, claim, 'failed', 'invalid_settings');

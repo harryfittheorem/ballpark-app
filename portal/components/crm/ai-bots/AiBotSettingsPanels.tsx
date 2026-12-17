@@ -359,7 +359,7 @@ export function ActionsPanel({ settings, update, readOnly, botId }: PanelProps &
   });
   return (
     <div className="aib-stack">
-      <p className="aib-notice">Open times and bookings use a <strong>practice calendar (mock)</strong>. Nothing is read from or added to your real calendars until the calendar connection is approved.</p>
+      <p className="aib-notice">Open times and bookings use a <strong>practice calendar (mock)</strong>. Nothing is read from or added to your real calendars until the calendar connection is approved. On real texts the bot never offers or books times: it hands booking requests to your team.</p>
       <Section title="Who the bot answers" description="The bot never texts first. It answers only contacts a team member has enabled with the AI bot button in the inbox contact panel. DND and opt-outs always win.">
         <SelectField label="Stop when booked on" value={watched} disabled={readOnly || calendars === null}
           helper={calendarError || "When an enabled contact books on this calendar, the bot stops for them (even if the booking is later cancelled or a no-show). Pressing Enable again turns it back on. A bot needs this before it can be turned on."}

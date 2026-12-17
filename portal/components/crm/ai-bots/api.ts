@@ -61,7 +61,9 @@ export interface VersionSummary {
 
 export interface BotDetail extends Record<string, unknown> {
   can_edit: boolean;
-  bot: { id: string; name: string; description: string | null; status: BotStatus; location_id: string; live_version_id: string | null; updated_at: string };
+  bot: { id: string; name: string; description: string | null; status: BotStatus; location_id: string; live_version_id: string | null; real_texts: boolean; updated_at: string };
+  /** What turning on and real texts depend on (Phase 6). */
+  go_live: { has_spend_limit: boolean; sms_live: boolean };
   location: { timezone: string; name: string };
   versions: VersionSummary[];
   draft: { id: string; version: number; settings: BotSettings; updated_at: string; content_hash: string } | null;

@@ -102,6 +102,10 @@ BEGIN
   PERFORM pg_temp.ai_expect_error(format('DELETE FROM crm_ai_bot_versions WHERE id = %L', f.v1), 'deleting a published version');
 
   PERFORM pg_temp.ai_expect_error(format('UPDATE crm_ai_bots SET live_version_id = %L WHERE id = %L', f.v_other, f.bot), 'live version from another bot');
+  -- An active bot needs its own daily or monthly limit (Phase 6 sms file). A
+  -- large alert-only monthly limit never affects the spend checks below.
+  INSERT INTO crm_ai_spend_caps (tenant_id, scope, bot_id, period, limit_usd, on_cap)
+    VALUES (f.tenant, 'bot', f.bot, 'month', 1000, 'alert_only');
   UPDATE crm_ai_bots SET live_version_id = f.v1, status = 'active' WHERE id = f.bot;
 
   INSERT INTO crm_ai_bot_versions (id, tenant_id, bot_id, version, settings, created_by)

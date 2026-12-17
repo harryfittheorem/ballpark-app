@@ -44,6 +44,11 @@ function toolGuidance(tools: readonly ToolDefinition[], settings: BotSettings): 
     lines.push(`You may book only these session types: ${settings.tools.book_appointment.allowed_session_types.join(', ')}.`);
     lines.push('Call book_appointment only after the customer has clearly picked one specific time and you know the athlete\'s name. Confirm the booked time in your reply.');
   }
+  if (!names.has('check_availability') && !names.has('book_appointment')) {
+    lines.push(names.has('escalate_to_human')
+      ? 'You cannot look up open times or book sessions. If the customer wants to book or asks which times are free, say a team member will follow up to book, then call escalate_to_human.'
+      : 'You cannot look up open times or book sessions. If the customer wants to book or asks which times are free, say a team member will follow up to book.');
+  }
   if (names.has('escalate_to_human')) lines.push('Call escalate_to_human when the customer asks for a person, is upset, mentions money, refunds, injuries or legal matters, or when you cannot help. After it, stop.');
   else lines.push('If you cannot help, say a team member will follow up.');
   return lines.join('\n');

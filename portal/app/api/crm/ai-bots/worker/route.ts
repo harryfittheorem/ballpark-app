@@ -1,7 +1,9 @@
 import { timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import { sweep } from '@/lib/crm/ai-bots/pipeline';
-import { aiBotsEnabled, createServerPipeline } from '@/lib/crm/ai-bots/server';
+import { aiBotsEnabled, createAlertEmailSender, createServerPipeline } from '@/lib/crm/ai-bots/server';
+import { sendSpendAlertEmails } from '@/lib/crm/ai-bots/spend-alert-email';
+import { createServiceClient } from '@/lib/supabase/serviceClient';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -10,8 +12,9 @@ export const dynamic = 'force-dynamic';
  * AI Bots sweeper, called every minute by pg_cron (pending
  * 20261218000100_crm_ai_bots_worker_cron.sql). Finishes events whose
  * background processing never ran or died, releases replies held for quiet
- * hours, and reconciles unconfirmed deliveries. Same worker secrets as the
- * workflow runner.
+ * hours, and reconciles unconfirmed deliveries. Then sends spend alert
+ * emails (when Resend is configured). Same worker secrets as the workflow
+ * runner.
  */
 
 const NO_STORE = { 'Cache-Control': 'no-store' };
@@ -36,7 +39,20 @@ export async function POST(request: Request) {
   try {
     const deps = await createServerPipeline();
     const summary = await sweep(deps, { limit: parsed.data.limit ?? 25 });
-    return Response.json(summary, { headers: NO_STORE });
+    const send = createAlertEmailSender();
+    let emails: { sent: number; retry: number; skipped: number } | 'not_configured' = 'not_configured';
+    if (send) {
+      const db = createServiceClient();
+      emails = await sendSpendAlertEmails({
+        rpc: async (fn, args) => {
+          const { data, error } = await db.rpc(fn, args);
+          return { data, error };
+        },
+        send,
+        log: (event) => console.info(JSON.stringify(event)),
+      }).catch(() => ({ sent: 0, retry: 0, skipped: 0 }));
+    }
+    return Response.json({ ...summary, alert_emails: emails }, { headers: NO_STORE });
   } catch {
     return Response.json({ error: 'AI Bots worker unavailable; pending work is kept' }, { status: 503, headers: NO_STORE });
   }

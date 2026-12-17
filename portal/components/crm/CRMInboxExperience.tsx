@@ -470,9 +470,11 @@ export default function CRMInboxExperience(props: Props) {
   const timeline = useMemo(() => {
     if (!thread) return [];
     const out = messages.filter(m => m.thread_id === thread.id);
-    const events = (thread.events ?? []).filter(e => !(e.author === "staff" && (e.kind || "").toLowerCase().includes("sms") && out.some(m => m.body === e.body)));
+    // AI bot texts (Phase 6) are outgoing like staff texts.
+    const sentByUs = (author: string | undefined) => author === "staff" || author === "ai bot";
+    const events = (thread.events ?? []).filter(e => !(sentByUs(e.author) && (e.kind || "").toLowerCase().includes("sms") && out.some(m => m.body === e.body)));
     return [
-      ...events.map(e => ({ id: e.id, body: e.body, at: e.at, outgoing: e.author === "staff", note: e.kind === "private note", status: e.author === "staff" && e.status === "queued" ? "unconfirmed" : e.status, author: e.author, simulated: e.simulated, message: null as Message | null,
+      ...events.map(e => ({ id: e.id, body: e.body, at: e.at, outgoing: sentByUs(e.author), note: e.kind === "private note", status: sentByUs(e.author) && e.status === "queued" ? "unconfirmed" : e.status, author: e.author, simulated: e.simulated, message: null as Message | null,
         channel:(e.kind || "").toLowerCase().includes("email")?"email":(e.kind || "").toLowerCase().includes("sms")?"sms":null,
         attemptId:(e as typeof e & {attempt_id?:string}).attempt_id })),
       ...out.map(m => ({ id: m.id, body: m.body, at: m.created_at, outgoing: true, note: false, status: m.status, author: "staff", simulated: location.simulated, message: m,channel:"sms",attemptId:undefined })),
@@ -619,13 +621,13 @@ export default function CRMInboxExperience(props: Props) {
             onOpenContactPanel={openReview}
             history={timeline.filter(item=>!item.note && item.channel===mode && !/^(Provider status|Message status)$/i.test((item.body||"").trim())).map(item=>({
               id:`legacy:${item.id}`,attemptId:item.attemptId,body:item.body,status:item.status,created_at:item.at,
-              direction:item.author==="staff"||item.author==="provider"?"outbound":"inbound",
+              direction:item.author==="staff"||item.author==="ai bot"||item.author==="provider"?"outbound":"inbound",
             }))}
             onChanged={()=>void onRefresh()} onSettings={()=>props.onSettings(mode==="email"?"email":"channels")} />
             : mode === "email" ? <>{channelTabs}<CRMEmailThread locationId={location.id} threadId={thread.id} actorId={actorId} preview={preview} onSettings={() => props.onSettings("email")} /></> : <>
             <div className="cx-messages" aria-live="polite">{timeline.map(item => <article className={`cx-message ${item.outgoing ? "out" : ""} ${item.note ? "note" : ""}`} key={item.id}>
               {item.note && <small>PRIVATE STAFF NOTE</small>}<div className="cx-bubble">{item.body}</div>
-              <small>{item.author === "parent" ? "Contact" : item.author} · {time(item.at, location.timezone)} · {item.message?.scheduled_at && item.status === "queued" ? `Scheduled for ${time(item.message.scheduled_at, location.timezone)}` : statusLabel(item.status, item.message)}{item.simulated ? " · Simulated" : ""}{item.status === "delivered" && <CheckCheck size={13} />}</small>
+              <small>{item.author === "parent" ? "Contact" : item.author === "ai bot" ? "AI bot" : item.author} · {time(item.at, location.timezone)} · {item.message?.scheduled_at && item.status === "queued" ? `Scheduled for ${time(item.message.scheduled_at, location.timezone)}` : statusLabel(item.status, item.message)}{item.simulated ? " · Simulated" : ""}{item.status === "delivered" && <CheckCheck size={13} />}</small>
               {item.message?.reason && <p className="cx-message-reason">{item.message.reason}</p>}
               {["unknown","unconfirmed"].includes(item.status) && <p className="cx-message-reason">Check evidence before resending. <button className="cx-link" onClick={() => props.onSettings("test")}>Inspect delivery evidence</button></p>}
               {item.message && !item.message.attempted_at && ["held", "queued"].includes(item.status) && <div className="cx-message-actions">

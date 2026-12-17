@@ -9,7 +9,7 @@ import { Input, TextArea } from "@/components/ui/Input";
 import { Loader } from "@/components/ui/Loader";
 import { Tabs, tabPanelProps } from "@/components/ui/Tabs";
 import { canonicalJson, SETTING_LABELS } from "@/lib/crm/ai-bots/diff";
-import { NEEDS_CALENDAR, watchedCalendars } from "@/lib/crm/ai-bots/go-live";
+import { NEEDS_CALENDAR, NEEDS_SPEND_LIMIT, realTextsProblem, watchedCalendars } from "@/lib/crm/ai-bots/go-live";
 import { botSettingsSchema, type BotSettings } from "@/lib/crm/ai-bots/settings";
 import { api, botsPath, errorText, formatWhen, STATUS_LABEL, STATUS_TONE, type BotDetail, type BotStatus } from "./api";
 import { ActionsPanel, BrainPanel, GuardrailsPanel, KnowledgePanel, PersonaPanel, type UpdateSettings } from "./AiBotSettingsPanels";
@@ -228,6 +228,9 @@ function Overview({ detail, onChanged, onTab }: { detail: BotDetail; onChanged: 
 
   const setStatus = (next: BotStatus) => patch({ status: next });
   const needsCalendar = !!live && watchedCalendars(detail.live?.settings).length === 0;
+  const needsLimit = !detail.go_live.has_spend_limit;
+  const realOn = detail.bot.real_texts;
+  const realProblem = realTextsProblem({ status, hasSpendLimit: detail.go_live.has_spend_limit, smsLive: detail.go_live.sms_live });
 
   return (
     <div className="aib-stack">
@@ -239,7 +242,9 @@ function Overview({ detail, onChanged, onTab }: { detail: BotDetail; onChanged: 
       </dl>
 
       <p className="aib-notice">
-        This bot is not connected to a text-message number yet, so it does not reply to families even when it is On. Use the Test tab to try it.
+        {status === "active" && realOn
+          ? "This bot replies to real texts from enabled contacts at this location, through the location's own number. It never texts first."
+          : "This bot does not reply to real texts until it is On and \"Reply to real texts\" is turned on below. Use the Test tab to try it."}
         {!live ? " Publish version 1 from the Versions tab before turning it on." : ""}
       </p>
 
@@ -264,13 +269,34 @@ function Overview({ detail, onChanged, onTab }: { detail: BotDetail; onChanged: 
           </header>
           <div className="aib-inline">
             {status !== "active" && status !== "archived" ? (
-              <Button size="sm" type="button" disabled={busy || !live || needsCalendar} onClick={() => void setStatus("active")}>Turn on</Button>
+              <Button size="sm" type="button" disabled={busy || !live || needsCalendar || needsLimit} onClick={() => void setStatus("active")}>Turn on</Button>
             ) : null}
             {status === "active" ? <Button size="sm" variant="secondary" type="button" disabled={busy} onClick={() => void setStatus("paused")}>Pause</Button> : null}
             {status !== "archived" ? <Button size="sm" variant="ghost" type="button" disabled={busy} onClick={() => setArchiveOpen(true)}>Archive</Button> : null}
             {status === "archived" ? <Button size="sm" variant="secondary" type="button" disabled={busy} onClick={() => void setStatus(live ? "paused" : "draft")}>Restore</Button> : null}
             {!live && status !== "archived" ? <span className="aib-muted">Publish a version first. <button type="button" className="aib-row-button" onClick={() => onTab("versions")}>Go to Versions</button></span> : null}
             {needsCalendar && status !== "active" && status !== "archived" ? <span className="aib-muted">{NEEDS_CALENDAR} <button type="button" className="aib-row-button" onClick={() => onTab("actions")}>Go to Actions</button></span> : null}
+            {needsLimit && status !== "active" && status !== "archived" ? <span className="aib-muted">{NEEDS_SPEND_LIMIT} <button type="button" className="aib-row-button" onClick={() => onTab("usage")}>Go to Usage</button></span> : null}
+          </div>
+        </section>
+      ) : null}
+
+      {detail.can_edit && status !== "archived" ? (
+        <section className="aib-section" aria-labelledby="aib-ov-real">
+          <header>
+            <h3 id="aib-ov-real">Reply to real texts</h3>
+            <p>
+              When this is on, the bot answers texts from contacts your team has enabled, through this location&apos;s own number.
+              It never texts first, only replies within 24 hours of a parent&apos;s text, and steps back when a team member replies.
+              On real texts it cannot look up open times or book: it hands booking requests to your team. Pausing the bot turns this off.
+            </p>
+          </header>
+          <div className="aib-inline">
+            {realOn
+              ? <Button size="sm" variant="secondary" type="button" disabled={busy} onClick={() => void patch({ real_texts: false })}>Stop replying to real texts</Button>
+              : <Button size="sm" type="button" disabled={busy || !!realProblem} onClick={() => void patch({ real_texts: true })}>Reply to real texts</Button>}
+            <span className="aib-muted">{realOn ? "On" : realProblem ?? "Off"}</span>
+            {!realOn && realProblem === NEEDS_SPEND_LIMIT ? <button type="button" className="aib-row-button" onClick={() => onTab("usage")}>Go to Usage</button> : null}
           </div>
         </section>
       ) : null}
