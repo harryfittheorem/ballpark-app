@@ -18,7 +18,7 @@ async function pageForRole(browser, role, use, testInfo) {
   const readiness = regressionReadiness(process.env);
   testInfo.skip(!readiness.configured, readiness.notice);
   const creds = roleCredentialStatus(role, process.env);
-  testInfo.skip(!creds.ok, `Skipping ${role}: missing ${creds.missing.join(', ')}`);
+  testInfo.skip(!creds.ok, `BLOCKED ${role}: missing ${creds.missing.join(', ')}`);
   const baseURL = process.env.REGRESSION_BASE_URL;
   const context = await browser.newContext();
   await context.addCookies(await cookiesForRole(role, baseURL, process.env));

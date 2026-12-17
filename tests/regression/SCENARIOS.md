@@ -94,14 +94,14 @@ Numbering, categories, and Built/Partial/Gap status are kept from the Clubhouse 
 | ID | Role | Priority | Status | Scenario | Test |
 | --- | --- | --- | --- | --- | --- |
 | OPS-01 | Owner | P1 | automated | Calendar hub and schedule | tests/e2e/suites/scheduling-ops.mjs |
-| BOOK-01 | Member | P1 | gap | Member books an open session |  |
+| BOOK-01 | Member | P1 | gap | Member books an open session | tests/regression/specs/member-booking.spec.mjs |
 | BOOK-02 | Member | P1 | automated | Waitlist caps at two spots | tests/booking-waitlist-redesign.test.cjs |
 
 ### checkin
 
 | ID | Role | Priority | Status | Scenario | Test |
 | --- | --- | --- | --- | --- | --- |
-| CHECKIN-01 | Front desk | P1 | gap | Front desk checks in a booked athlete |  |
+| CHECKIN-01 | Front desk | P1 | gap | Front desk checks in a booked athlete | tests/regression/specs/check-in.spec.mjs |
 | CHECKIN-02 | Coach | P2 | gap | Coach records session attendance |  |
 
 ### coach
@@ -456,6 +456,7 @@ tested
 - Status: gap
 - Checklist: 12 / Declines and card authentication / Gap
 - Stripe test card: 4000000000000341
+- Regression spec: `tests/regression/specs/bill-12-kiosk-decline.spec.mjs`
 
 **Preconditions**
 
@@ -711,6 +712,7 @@ Overdue, email; no retry, no staff retry button
 - Status: gap
 - Checklist: 23 / Scheduled charges / Gap
 - Stripe test card: 4242424242424242
+- Regression spec: `tests/regression/specs/bill-23-double-collection.spec.mjs`
 - Related test: `tests/billing-safety.test.cjs`
 
 **Preconditions**
@@ -813,6 +815,7 @@ safe mode only
 - Status: gap
 - Checklist: 27 / Refunds, disputes, waivers / Gap
 - Stripe test card: 4000000000007726
+- Regression spec: `tests/regression/specs/bill-27-28-refund-dispute.spec.mjs`
 - Related test: `tests/billing-safety.test.cjs`
 
 **Preconditions**
@@ -839,6 +842,7 @@ critical #1
 - Status: gap
 - Checklist: 28 / Refunds, disputes, waivers / Gap
 - Stripe test card: 4000000000000259
+- Regression spec: `tests/regression/specs/bill-27-28-refund-dispute.spec.mjs`
 - Related test: `tests/billing-safety.test.cjs`
 
 **Preconditions**
@@ -1634,6 +1638,7 @@ Server-side linking and rejection are covered by tests/staff-enrollment.test.cjs
 - Role: Member
 - Priority: P1
 - Status: gap
+- Regression spec: `tests/regression/specs/member-booking.spec.mjs`
 
 **Preconditions**
 
@@ -1654,6 +1659,7 @@ The booking is confirmed once. It shows on the member Home tab and on the portal
 - Priority: P1
 - Status: automated
 - Test: `tests/booking-waitlist-redesign.test.cjs`
+- Regression spec: `tests/regression/specs/member-waitlist.spec.mjs`
 
 **Preconditions**
 
@@ -1677,6 +1683,7 @@ Contract test for the waitlist cap. A browser run on staging is still to be adde
 - Role: Front desk
 - Priority: P1
 - Status: gap
+- Regression spec: `tests/regression/specs/check-in.spec.mjs`
 
 **Preconditions**
 
