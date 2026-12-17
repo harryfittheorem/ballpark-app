@@ -1642,11 +1642,11 @@ Server-side linking and rejection are covered by tests/staff-enrollment.test.cjs
 
 **Preconditions**
 
-The e2e parent at Plano has an active e2e-Test Pack membership. A coach has an open Hitting Lesson or cage slot. Availability comes from get_day_slot_availability.
+The e2e parent at Frisco Academy has an active e2e-Test Pack membership. A coach assigned to that location has an open private lesson. Open slots come from coach_locations and coach_availability, not get_day_slot_availability. The location is REGRESSION_LOCATION_ID, which defaults to Frisco Academy. Cage rental is blocked there.
 
 **Steps**
 
-Sign in as the member through Supabase. Call create_customer_booking for the Plano kid, then cancel_booking.
+Sign in as the member through Supabase. Call create_customer_booking for a private lesson at least 25 hours out, then cancel_booking and require ok.
 
 **Expected**
 
@@ -1667,7 +1667,7 @@ A Hitting Lesson or Cage Rental slot is full. Two waitlist spots are the maximum
 
 **Steps**
 
-Sign in as the member through Supabase. Call join_waitlist with slot key coach id plus the ISO start and no milliseconds, then leave_waitlist.
+Sign in as the member through Supabase. Call join_waitlist for a group session at Frisco Academy. The slot key is the coach id plus the ISO start and no milliseconds. Then leave_waitlist. Private lessons are rejected by join_waitlist. Cage rental is blocked because Frisco has no cages.
 
 **Expected**
 

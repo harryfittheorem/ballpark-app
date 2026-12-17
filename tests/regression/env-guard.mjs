@@ -78,7 +78,7 @@ export const REQUIRED_GITHUB_SECRETS = Object.freeze([
   {
     name: 'REGRESSION_MEMBER_EMAIL',
     env: 'REGRESSION_MEMBER_EMAIL',
-    purpose: 'Email of the e2e- parent at Plano Training Center (e2e-parent-plano@ballpark.test). Parents sign in through Supabase for the mobile booking APIs, not the web portal. REGRESSION_MEMBER_PASSWORD is optional for portal specs and required by the member booking specs.',
+    purpose: 'Email of the e2e parent (e2e-parent-plano@ballpark.test) whose home location is Frisco Academy. Parents sign in through Supabase for the mobile booking APIs, not the web portal. REGRESSION_MEMBER_PASSWORD is optional for portal specs and required by the member booking specs. REGRESSION_LOCATION_ID overrides the Frisco location id.',
   },
   {
     name: 'REGRESSION_COACH_EMAIL',

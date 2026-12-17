@@ -104,6 +104,8 @@ export REGRESSION_COACH_EMAIL='qa.coach@infinitehitting.test'
 export REGRESSION_COACH_PASSWORD='<GitHub secret REGRESSION_COACH_PASSWORD>'
 export REGRESSION_MEMBER_EMAIL='e2e-parent-plano@ballpark.test'
 export REGRESSION_MEMBER_PASSWORD='<GitHub secret REGRESSION_MEMBER_PASSWORD>'
+# Frisco Academy. Omit this to use the same default.
+export REGRESSION_LOCATION_ID='a1180001-0000-0000-0000-000000000002'
 export STRIPE_SECRET_KEY='sk_test_...'
 export STRIPE_PUBLISHABLE_KEY='pk_test_...'
 npm run test:regression
@@ -115,7 +117,13 @@ Playwright writes three things under `generated-artifacts/regression/` (gitignor
 - `results.json` JSON report
 - `test-results/` screenshots and traces, kept on failure
 
-Role fixtures are `ownerPage`, `frontDeskPage`, and `memberPage` in `tests/regression/fixtures.mjs`. Owner, front desk, and coach sign in with a service-role magic link. `REGRESSION_OWNER_PASSWORD`, `REGRESSION_FRONT_DESK_PASSWORD`, and `REGRESSION_COACH_PASSWORD` are optional. When one is set, that role uses `signInWithPassword` instead. The member is a parent and cannot open the web portal. BOOK-01 and BOOK-02 sign that parent in with `REGRESSION_MEMBER_PASSWORD` and call the mobile RPCs. A fixture skips when its email is missing. It does not fall back to another account.
+Role fixtures are `ownerPage`, `frontDeskPage`, and `memberPage` in `tests/regression/fixtures.mjs`. Owner, front desk, and coach sign in with a service-role magic link. `REGRESSION_OWNER_PASSWORD`, `REGRESSION_FRONT_DESK_PASSWORD`, and `REGRESSION_COACH_PASSWORD` are optional. When one is set, that role uses `signInWithPassword` instead. The member is a parent and cannot open the web portal. BOOK-01 and BOOK-02 sign that parent in with `REGRESSION_MEMBER_PASSWORD` and call the mobile RPCs at Frisco Academy. A fixture skips when its email is missing. It does not fall back to another account.
+
+`REGRESSION_LOCATION_ID` selects the location for those member RPCs. When it is unset, the specs use Frisco Academy, `a1180001-0000-0000-0000-000000000002` (`locations.name = 'Frisco Academy'`). The e2e parent and kid (family `c6e89b61-bab2-41f5-b208-2418f9c28044`, kid `c874bfc9-4d29-4c3d-a8c0-a04a9f4cee7f`) use that location. Frisco's connected account can take charges with the sandbox key. Plano Training Center cannot, so the suite does not book there.
+
+Open slots are built from `coach_locations` and `coach_availability` at that location, then existing bookings for those coaches are removed, the same way the mobile Book tab builds its grid. `get_day_slot_availability` is not used to choose a slot. It takes no location and counts bookings for the whole tenant. A slot has to start at least 25 hours out. Cleanup calls `cancel_booking` with no override and requires `{ ok: true }`. A parent cancel inside the 24-hour window returns `LATE_CANCEL`, leaves the booking in place, and does not restore the credit. Parents cannot pass override.
+
+Frisco has `cage_rental_enabled` false and no cage resources. Cage rental specs skip there. The suite does not add resources. BOOK-02 joins a group session, because `join_waitlist` rejects private lessons.
 
 The two specs in `tests/regression/specs/` are the scaffold: signed-out health and login redirect, and the owner dashboard. They skip when `REGRESSION_BASE_URL` and `REGRESSION_SUPABASE_URL` are unset.
 
@@ -140,12 +148,12 @@ GitHub Actions sets the two URLs in the workflow. Every credential is a reposito
 | `REGRESSION_SUPABASE_SERVICE_ROLE_KEY` | `REGRESSION_SUPABASE_SERVICE_ROLE_KEY` | Service role for that project. Not a login password. Never printed. |
 | `REGRESSION_OWNER_EMAIL` | `REGRESSION_OWNER_EMAIL` | Owner account `qa.owner@infinitehitting.test`. Magic link. |
 | `REGRESSION_FRONT_DESK_EMAIL` | `REGRESSION_FRONT_DESK_EMAIL` | Front desk account `qa.staff@infinitehitting.test`. Magic link. |
-| `REGRESSION_MEMBER_EMAIL` | `REGRESSION_MEMBER_EMAIL` | Parent `e2e-parent-plano@ballpark.test`. Mobile APIs only. |
+| `REGRESSION_MEMBER_EMAIL` | `REGRESSION_MEMBER_EMAIL` | Parent `e2e-parent-plano@ballpark.test`. Mobile APIs only. Home location is Frisco Academy. |
 | `REGRESSION_COACH_EMAIL` | `REGRESSION_COACH_EMAIL` | Coach account `qa.coach@infinitehitting.test`. Magic link. |
-
-Optional passwords, passed through when the GitHub secret exists and never printed: `REGRESSION_OWNER_PASSWORD`, `REGRESSION_FRONT_DESK_PASSWORD`, `REGRESSION_COACH_PASSWORD`, `REGRESSION_MEMBER_PASSWORD`. The member booking specs require `REGRESSION_MEMBER_PASSWORD`. The job still starts without the portal passwords.
 | `REGRESSION_STRIPE_SECRET_KEY` | `STRIPE_SECRET_KEY` | Test-mode Stripe secret (`sk_test_`). `sk_live_` and `rk_live_` fail the guard. |
 | `REGRESSION_STRIPE_PUBLISHABLE_KEY` | `STRIPE_PUBLISHABLE_KEY` | Test-mode publishable key (`pk_test_`). `pk_live_` fails the guard, including a key the portal HTML serves. |
+
+Optional passwords, passed through when the GitHub secret exists and never printed: `REGRESSION_OWNER_PASSWORD`, `REGRESSION_FRONT_DESK_PASSWORD`, `REGRESSION_COACH_PASSWORD`, `REGRESSION_MEMBER_PASSWORD`. The member booking specs require `REGRESSION_MEMBER_PASSWORD`. The job still starts without the portal passwords. `REGRESSION_LOCATION_ID` is not a secret. The workflow sets it to Frisco Academy.
 
 ## What already fails on main
 

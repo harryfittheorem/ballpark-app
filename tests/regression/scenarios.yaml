@@ -985,8 +985,8 @@ scenarios:
   priority: P1
   status: gap
   source: catalog
-  preconditions: The e2e parent at Plano has an active e2e-Test Pack membership. A coach has an open Hitting Lesson or cage slot. Availability comes from get_day_slot_availability.
-  steps: Sign in as the member through Supabase. Call create_customer_booking for the Plano kid, then cancel_booking.
+  preconditions: The e2e parent at Frisco Academy has an active e2e-Test Pack membership. A coach assigned to that location has an open private lesson. Open slots come from coach_locations and coach_availability, not get_day_slot_availability. The location is REGRESSION_LOCATION_ID, which defaults to Frisco Academy. Cage rental is blocked there.
+  steps: Sign in as the member through Supabase. Call create_customer_booking for a private lesson at least 25 hours out, then cancel_booking and require ok.
   expected: The booking is confirmed once and then cancelled. No portal login. No 5xx response.
   regression_spec: tests/regression/specs/member-booking.spec.mjs
 
@@ -998,7 +998,7 @@ scenarios:
   status: automated
   source: catalog
   preconditions: A Hitting Lesson or Cage Rental slot is full. Two waitlist spots are the maximum.
-  steps: Sign in as the member through Supabase. Call join_waitlist with slot key coach id plus the ISO start and no milliseconds, then leave_waitlist.
+  steps: Sign in as the member through Supabase. Call join_waitlist for a group session at Frisco Academy. The slot key is the coach id plus the ISO start and no milliseconds. Then leave_waitlist. Private lessons are rejected by join_waitlist. Cage rental is blocked because Frisco has no cages.
   expected: The join is accepted and the leave removes it. A rejected third join is blocked until two more e2e families exist. Joining twice from one family returns the existing entry.
   notes: The two-spot cap is covered by tests/booking-waitlist-redesign.test.cjs. The regression spec asserts join and leave only.
   test: tests/booking-waitlist-redesign.test.cjs
