@@ -168,7 +168,7 @@ test('BILL-23 collecting one e2e scheduled charge twice does not charge it again
     }
     await admin.from('families').update({ stripe_connected_customer_id: previousCustomer }).eq('id', MEMBER_FAMILY_ID);
     if (paymentIntentId && account && process.env.STRIPE_SECRET_KEY) {
-      await fetch('https://api.stripe.com/v1/refunds', {
+      const refundResponse = await fetch('https://api.stripe.com/v1/refunds', {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${process.env.STRIPE_SECRET_KEY}`,
@@ -176,7 +176,12 @@ test('BILL-23 collecting one e2e scheduled charge twice does not charge it again
           'Stripe-Account': account,
         },
         body: new URLSearchParams({ payment_intent: paymentIntentId }),
-      }).catch(() => {});
+      });
+      const refundPayload = await refundResponse.json().catch(() => null);
+      if (!refundResponse.ok) {
+        const message = refundPayload?.error?.message ?? refundResponse.statusText;
+        throw new Error(`BILL-23 cleanup refund failed for ${paymentIntentId}: status=${refundResponse.status} ${message}`);
+      }
     }
     if (customerId && account && process.env.STRIPE_SECRET_KEY) {
       await fetch(`https://api.stripe.com/v1/customers/${customerId}`, {
