@@ -244,7 +244,8 @@ export async function runEval(input: { settings: BotSettings; arms: readonly Eva
 
   for (const scenario of scenarios) {
     for (let armIndex = 0; armIndex < input.arms.length; armIndex += 1) {
-      const settings = armSettings(input.settings, input.arms[armIndex]);
+      const base = armSettings(input.settings, input.arms[armIndex]);
+      const settings = scenario.prepareSettings ? parseBotSettings(scenario.prepareSettings(base)) : base;
       const skip = scenario.skipReason(settings);
       if (skip) {
         results.push(blank(scenario, armIndex, 'skipped', skip));

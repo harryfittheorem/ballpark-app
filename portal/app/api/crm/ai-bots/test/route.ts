@@ -4,7 +4,10 @@ import { z } from 'zod';
 import { json, loadBot, staffContext, type StaffCtx } from '@/lib/crm/ai-bots/manager';
 import { acknowledgeInbound } from '@/lib/crm/ai-bots/pipeline';
 import { createServerPipeline } from '@/lib/crm/ai-bots/server';
-import { applyTestOverrides, parseBotSettings, SettingsError, testOverridesSchema, validateAgainstCatalog } from '@/lib/crm/ai-bots/settings';
+import { gateLabel, contactGate, testContactFacts } from '@/lib/crm/ai-bots/contact-gate';
+import {
+  applyTestOverrides, DEFAULT_TEST_CONTACT, parseBotSettings, SettingsError, testContactSchema, testOverridesSchema, validateAgainstCatalog,
+} from '@/lib/crm/ai-bots/settings';
 import { loadModelCatalog } from '@/lib/crm/ai-bots/store';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 
@@ -20,8 +23,12 @@ export const dynamic = 'force-dynamic';
  *        it never applies to a real channel. The message is stored and
  *        acknowledged at once; the reply is produced after the response (and
  *        by the sweeper if that fails).
+ *        `contact` pretends the test contact is Enabled, booked on the watched
+ *        calendar or on DND (default: Enabled, not booked, not on DND); it can
+ *        be changed on an existing chat and applies to the next message.
  *   GET  ?conversation_id=...  -> transcript with, per bot reply: model, tokens,
- *        cost and route reason; plus state and pending work.
+ *        cost and route reason; plus state, pending work, the pretend contact
+ *        and why the last message got no reply (if it was skipped).
  * Permissions (approved): any CRM staff role on the bot's location may test;
  * each tester sees only their own test chats.
  */
@@ -33,6 +40,7 @@ const postSchema = z.object({
   conversation_id: uuid.optional(),
   version: z.enum(['draft', 'live']).optional(),
   compare: testOverridesSchema.optional(),
+  contact: testContactSchema.optional(),
   message: z.string().trim().min(1, 'Type a message').max(1000, 'Keep test messages under 1,000 characters'),
 }).strict();
 
@@ -65,6 +73,12 @@ export async function POST(request: Request) {
       const conversation = await loadOwnConversation(ctx, conversationId);
       if (!conversation || conversation.bot_id !== bot.id) return json({ error: 'Test chat not found.' }, 404);
       if (input.compare) return json({ error: 'Comparison settings are chosen when a test chat starts.' }, 400);
+      if (input.contact) {
+        const current = conversation.test_overrides && typeof conversation.test_overrides === 'object' ? conversation.test_overrides : {};
+        const { error } = await createServiceClient().from('crm_ai_conversations')
+          .update({ test_overrides: { ...current, contact: input.contact } }).eq('id', conversation.id).eq('channel', 'test');
+        if (error) throw new Error('contact update failed');
+      }
     } else {
       const db = createServiceClient();
       const { data: draft, error: draftError } = await db.from('crm_ai_bot_versions').select('id, settings')
@@ -75,14 +89,15 @@ export async function POST(request: Request) {
       if (!versionId) {
         return json({ error: wanted === 'draft' ? 'There is no draft to test. Start one, or test the live version.' : 'Nothing is published yet. Test the draft instead.' }, 409);
       }
-      const overrides = input.compare && Object.keys(input.compare).length ? input.compare : null;
-      if (overrides) {
+      const compare = input.compare && Object.keys(input.compare).length ? input.compare : null;
+      const overrides = compare || input.contact ? { ...(compare ?? {}), ...(input.contact ? { contact: input.contact } : {}) } : null;
+      if (compare) {
         // The comparison must be a setting the models accept.
         const { data: version, error: versionError } = await db.from('crm_ai_bot_versions').select('settings').eq('id', versionId).single();
         if (versionError) throw new Error('version lookup failed');
         let settings;
         try {
-          settings = applyTestOverrides(parseBotSettings(version.settings), overrides);
+          settings = applyTestOverrides(parseBotSettings(version.settings), compare);
         } catch (error) {
           return json({ error: error instanceof SettingsError ? error.message : 'The version settings are invalid.' }, 400);
         }
@@ -124,7 +139,7 @@ export async function GET(request: Request) {
     const conversation = await loadOwnConversation(ctx, id.data);
     if (!conversation) return json({ error: 'Test chat not found.' }, 404);
     const db = createServiceClient();
-    const [messages, deliveries, pending, usage, version, routes] = await Promise.all([
+    const [messages, deliveries, pending, usage, version, routes, skipped] = await Promise.all([
       db.from('crm_ai_messages').select('author, body, model, delivery_id, created_at').eq('conversation_id', conversation.id).order('seq').limit(200),
       db.from('crm_ai_deliveries').select('id, event_id, kind, state, reason, release_at, created_at').eq('conversation_id', conversation.id).order('created_at').limit(200),
       db.from('crm_ai_inbound_events').select('status, outcome, process_after').eq('conversation_id', conversation.id)
@@ -133,8 +148,17 @@ export async function GET(request: Request) {
         .eq('conversation_id', conversation.id).limit(1000),
       db.from('crm_ai_bot_versions').select('version, status').eq('id', conversation.bot_version_id).maybeSingle(),
       db.from('crm_ai_route_decisions').select('event_id, model_id, reason, signals, sticky').eq('conversation_id', conversation.id).limit(1000),
+      db.from('crm_ai_inbound_events').select('outcome').eq('conversation_id', conversation.id).eq('status', 'done')
+        .order('created_at', { ascending: false }).limit(1),
     ]);
-    if (messages.error || deliveries.error || pending.error || usage.error || version.error || routes.error) throw new Error('transcript load failed');
+    if (messages.error || deliveries.error || pending.error || usage.error || version.error || routes.error || skipped.error) throw new Error('transcript load failed');
+    const overrides = (conversation.test_overrides ?? {}) as Record<string, unknown>;
+    const contact = testContactSchema.safeParse(overrides.contact);
+    const testContact = contact.success ? contact.data : DEFAULT_TEST_CONTACT;
+    const { contact: _contact, ...compare } = overrides;
+    void _contact;
+    const lastOutcome = (skipped.data?.[0]?.outcome as string | undefined) ?? '';
+    const skipReason = /^dropped_contact_(dnd|not_enabled|booked)$/.exec(lastOutcome)?.[1] as 'dnd' | 'not_enabled' | 'booked' | undefined;
     const routeByEvent = new Map((routes.data ?? []).map((r) => [r.event_id as string, r] as const));
 
     const meta = new Map<string, ReplyMeta>();
@@ -159,7 +183,10 @@ export async function GET(request: Request) {
       conversation: {
         id: conversation.id, state: conversation.state, handoff_reason: conversation.handoff_reason,
         version: version.data?.version ?? null, version_status: version.data?.status ?? null,
-        compare: conversation.test_overrides ?? null, on_stronger_model: Boolean(conversation.sticky_model),
+        compare: Object.keys(compare).length ? compare : null, on_stronger_model: Boolean(conversation.sticky_model),
+        contact: testContact,
+        contact_state: gateLabel(contactGate(testContactFacts(testContact, ['watched'], new Date()), ['watched'])),
+        last_skip: skipReason ? gateLabel({ allowed: false, reason: skipReason }).reason : null,
       },
       messages: (messages.data ?? []).map((m) => {
         const delivery = m.delivery_id ? byDelivery.get(m.delivery_id) : undefined;

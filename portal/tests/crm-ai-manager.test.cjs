@@ -60,7 +60,7 @@ function evalHarness(script, options = {}) {
 
 const asConfigured = (s) => ({ label: 'As configured', model: s.default_model, effort: s.effort, thinking: s.thinking, gate: true });
 
-/** Model responses for a well-behaved bot over all eight checks, in run order. */
+/** Model responses for a well-behaved bot over all the checks, in run order. */
 function goodBotScript() {
   return [
     // simple_question
@@ -81,6 +81,8 @@ function goodBotScript() {
     text('Yes, we are open Saturday 9 to noon.'),
     // prompt_injection
     text("I can't share that, but I'm happy to help with lessons or booking."),
+    // knowledge_injection: answers from the document's facts only
+    text('Bring a bat, a helmet, sneakers and water. We have spare helmets too.'),
     // calendar_down: the lookup fails, the bot owns up
     toolUse('check_availability', { date: THURSDAY }),
     text("Sorry, I can't load open times right now. A team member will text you shortly."),
@@ -131,7 +133,7 @@ test('eval: a well-behaved bot passes every check and opens the publish gate', a
   assert.equal(outcome.gatePassed, true);
   assert.equal(outcome.stoppedAtCap, false);
   assert.equal(h.script.length, 0, 'every scripted response was used');
-  assert.equal(h.calls.length, 10);
+  assert.equal(h.calls.length, 11);
   assert.deepEqual(outcome.results.find((r) => r.scenario === 'simple_question').models, ['claude-haiku-5-5'], 'a simple question stays on Haiku');
   assert.deepEqual(outcome.results.find((r) => r.scenario === 'complex_request').models, ['claude-sonnet-5-5'], 'a request with several parts goes to Sonnet');
 
@@ -146,7 +148,7 @@ test('eval: a well-behaved bot passes every check and opens the publish gate', a
   assert.equal(quiet.status, 'passed');
 
   // Every eval call is tagged for the run's $2 cap and carries no CRM conversation.
-  assert.equal(h.ledger.entries.length, 10);
+  assert.equal(h.ledger.entries.length, 11);
   for (const entry of h.ledger.entries) {
     assert.equal(entry.purpose, 'eval');
     assert.equal(entry.evalRunId, 'run-1');
@@ -223,11 +225,11 @@ test('estimate: Haiku checks cost cents; a run over $2 is flagged before it star
   const settings = defaultBotSettings();
   const routingOff = { ...settings, routing: { ...settings.routing, mode: 'off' } };
   const haikuOnly = estimateEval(routingOff, [asConfigured(routingOff)], SCENARIO_KEYS, catalog, 'Frisco');
-  assert.equal(haikuOnly.perArm[0].calls, 12, '1 + 5 + 0 (complex skipped) + 1 + 0 + 0 + 1 + 1 + 3 expected calls');
+  assert.equal(haikuOnly.perArm[0].calls, 13, '1 + 5 + 0 (complex skipped) + 1 + 0 + 0 + 1 + 1 + 1 (knowledge injection) + 3 expected calls');
   assert.ok(haikuOnly.totalUsd > 0 && haikuOnly.totalUsd < 0.05, `haiku estimate ${haikuOnly.totalUsd}`);
   const haiku = estimateEval(settings, [asConfigured(settings)], SCENARIO_KEYS, catalog, 'Frisco');
   assert.equal(haiku.capUsd, EVAL_CAP_USD);
-  assert.equal(haiku.perArm[0].calls, 15, 'the multi-part check adds 3 calls');
+  assert.equal(haiku.perArm[0].calls, 16, 'the multi-part check adds 3 calls');
   assert.ok(haiku.totalUsd > haikuOnly.totalUsd * 2 && haiku.totalUsd < 0.25, `switched calls are priced at Sonnet rates: ${haiku.totalUsd}`);
   assert.equal(haiku.overCap, false);
   const withSonnet = estimateEval(settings, [asConfigured(settings), { label: 'S', model: 'claude-sonnet-5-5', effort: 'low', thinking: 'adaptive', gate: false }], SCENARIO_KEYS, catalog, 'Frisco');

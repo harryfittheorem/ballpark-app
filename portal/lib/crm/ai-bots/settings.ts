@@ -12,6 +12,18 @@ import { isValidTimeZone } from './time';
 const shortText = (max: number) => z.string().trim().min(1).max(max);
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use HH:MM (24-hour)');
 const modelId = z.string().regex(/^claude-[a-z0-9-]{1,60}$/, 'Only Anthropic Claude model IDs are allowed');
+
+export const ALL_WEEKDAYS = Object.freeze([0, 1, 2, 3, 4, 5, 6]);
+export const KNOWLEDGE_BODY_MAX = 20_000;
+export const KNOWLEDGE_MAX_ENTRIES = 50;
+export const EXAMPLES_MAX = 10;
+export const KNOWLEDGE_FILE_TYPES = ['txt', 'docx', 'pdf'] as const;
+
+const knowledgeSource = z.object({
+  kind: z.enum(['upload', 'template']),
+  file_name: z.string().trim().min(1).max(200).nullable(),
+  file_type: z.enum(KNOWLEDGE_FILE_TYPES).nullable(),
+}).strict();
 /** Smart model switching (rules router). Kept in the version, so it is checked and rolled back with it. */
 export const DEFAULT_ROUTING = Object.freeze({
   mode: 'rules' as const,
@@ -63,7 +75,12 @@ export const botSettingsSchema = z.object({
   history_limit: z.number().int().min(2).max(60),
   max_tool_loops: z.number().int().min(1).max(8),
   tools: z.object({
-    check_availability: z.object({ enabled: z.boolean(), max_days_ahead: z.number().int().min(1).max(60) }).strict(),
+    check_availability: z.object({
+      enabled: z.boolean(),
+      max_days_ahead: z.number().int().min(1).max(60),
+      /** Days of the week (0 = Sunday) the bot may offer. Added in Phase 5. */
+      allowed_weekdays: z.array(z.number().int().min(0).max(6)).min(1, 'Choose at least one day').max(7).default(() => [...ALL_WEEKDAYS]),
+    }).strict(),
     book_appointment: z.object({ enabled: z.boolean(), allowed_session_types: z.array(shortText(60)).max(20) }).strict(),
     escalate_to_human: z.object({ enabled: z.boolean() }).strict(),
   }).strict(),
@@ -93,9 +110,21 @@ export const botSettingsSchema = z.object({
     window_minutes: z.number().int().min(1).max(1440),
     max_bot_replies_per_conversation: z.number().int().min(1).max(500),
   }).strict(),
-  knowledge: z.array(z.object({ title: shortText(120), body: shortText(20_000) }).strict()).max(50),
+  knowledge: z.array(z.object({
+    title: shortText(120),
+    body: shortText(KNOWLEDGE_BODY_MAX),
+    /** Where the text came from (Phase 5). The text itself is always what the manager reviewed. */
+    source: knowledgeSource.nullable().default(null),
+  }).strict()).max(KNOWLEDGE_MAX_ENTRIES),
   // Added in Phase 4; versions saved before it get the defaults.
   routing: routingSchema.default(defaultRouting),
+  // Added in Phase 5; versions saved before it get the defaults.
+  /** "Parent says / good reply" pairs shown to the model as style examples. */
+  examples: z.array(z.object({ parent: shortText(500), reply: shortText(480) }).strict()).max(EXAMPLES_MAX).default(() => []),
+  /** A booking on a watched calendar stops the bot for that contact (one calendar for now). */
+  stop_on_booking: z.object({
+    calendar_ids: z.array(z.string().uuid('Choose a calendar from the list')).max(1, 'Choose one calendar for now'),
+  }).strict().default(() => ({ calendar_ids: [] })),
 }).strict().superRefine((s, ctx) => {
   if (s.tools.book_appointment.enabled && s.tools.book_appointment.allowed_session_types.length === 0) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['tools', 'book_appointment', 'allowed_session_types'], message: 'Choose at least one session type the bot may book' });
@@ -136,6 +165,26 @@ export const testOverridesSchema = z.object({
 
 export type TestOverrides = z.infer<typeof testOverridesSchema>;
 
+/**
+ * Test chats only: pretend facts about the contact (Test tab switches), so a
+ * manager can see what the bot does when a contact is not enabled, has booked
+ * on the watched calendar, or is on DND. A real channel reads the real facts.
+ */
+export const testContactSchema = z.object({
+  enabled: z.boolean(),
+  booked: z.boolean(),
+  dnd: z.boolean(),
+}).strict();
+
+export type TestContact = z.infer<typeof testContactSchema>;
+
+export const DEFAULT_TEST_CONTACT: Readonly<TestContact> = Object.freeze({ enabled: true, booked: false, dnd: false });
+
+/** Stored test_overrides of a test chat: comparison settings plus the pretend contact. */
+export const testChatOverridesSchema = testOverridesSchema.extend({ contact: testContactSchema.optional() }).strict();
+
+export type TestChatOverrides = z.infer<typeof testChatOverridesSchema>;
+
 export function applyTestOverrides(settings: BotSettings, overrides: TestOverrides | null | undefined): BotSettings {
   if (!overrides) return settings;
   return {
@@ -168,7 +217,7 @@ export function defaultBotSettings(): BotSettings {
     history_limit: 20,
     max_tool_loops: 4,
     tools: {
-      check_availability: { enabled: true, max_days_ahead: 21 },
+      check_availability: { enabled: true, max_days_ahead: 21, allowed_weekdays: [...ALL_WEEKDAYS] },
       book_appointment: { enabled: true, allowed_session_types: ['Hitting Lesson', 'Evaluation'] },
       escalate_to_human: { enabled: true },
     },
@@ -179,6 +228,8 @@ export function defaultBotSettings(): BotSettings {
     limits: { max_inbound_per_window: 10, window_minutes: 10, max_bot_replies_per_conversation: 40 },
     knowledge: [],
     routing: defaultRouting(),
+    examples: [],
+    stop_on_booking: { calendar_ids: [] },
   };
 }
 

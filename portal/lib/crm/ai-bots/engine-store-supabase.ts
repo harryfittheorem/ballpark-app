@@ -6,7 +6,8 @@ import type {
   RouteRecord, Runtime, ToolCallRecord, ToolCallStatus,
 } from './engine-store';
 import type { OutcomeLabel, RouteSignal, RouteState } from './routing';
-import { testOverridesSchema } from './settings';
+import { NEW_CONTACT, parseContactFacts, type ContactFacts } from './contact-gate';
+import { testChatOverridesSchema } from './settings';
 import { CalendarError, mockSlotsFor, slotDate, type Booking, type CalendarProvider, type CreateBookingInput, type Slot } from './tools/calendar';
 
 /**
@@ -67,7 +68,7 @@ export class SupabaseEngineStore implements EngineStore {
 
   async loadRuntime(conversationId: string): Promise<Runtime | null> {
     const { data: c, error } = await this.db.from('crm_ai_conversations')
-      .select('id, tenant_id, location_id, bot_id, bot_version_id, channel, state, handoff_reason, handoff_until, handoff_at, sticky_model, sticky_reason, sticky_calm_turns, turns_since_progress, test_overrides')
+      .select('id, tenant_id, location_id, bot_id, bot_version_id, channel, state, thread_id, handoff_reason, handoff_until, handoff_at, sticky_model, sticky_reason, sticky_calm_turns, turns_since_progress, test_overrides')
       .eq('id', conversationId).maybeSingle();
     if (error) fail('load conversation');
     if (!c) return null;
@@ -81,6 +82,7 @@ export class SupabaseEngineStore implements EngineStore {
     const conversation: ConversationRow = {
       id: c.id, tenantId: c.tenant_id, locationId: c.location_id, botId: c.bot_id, botVersionId: c.bot_version_id,
       channel: c.channel as Channel, state: c.state as ConversationState, handoffReason: c.handoff_reason, handoffUntil: date(c.handoff_until), handoffAt: date(c.handoff_at),
+      threadId: c.thread_id ?? null,
     };
     return {
       conversation,
@@ -95,7 +97,7 @@ export class SupabaseEngineStore implements EngineStore {
         calmTurns: Number(c.sticky_calm_turns ?? 0), turnsSinceProgress: Number(c.turns_since_progress ?? 0),
       },
       // Bad comparison settings are ignored rather than trusted.
-      testOverrides: c.channel === 'test' && c.test_overrides ? testOverridesSchema.safeParse(c.test_overrides).data ?? null : null,
+      testOverrides: c.channel === 'test' && c.test_overrides ? testChatOverridesSchema.safeParse(c.test_overrides).data ?? null : null,
     };
   }
 
@@ -180,6 +182,13 @@ export class SupabaseEngineStore implements EngineStore {
     if (patch.state === 'closed') update.closed_at = new Date().toISOString();
     const { error } = await this.db.from('crm_ai_conversations').update(update).eq('id', conversationId);
     if (error) fail('update conversation');
+  }
+
+  async contactFacts(conversation: ConversationRow, watchedCalendarIds: readonly string[]): Promise<ContactFacts> {
+    if (!conversation.threadId) return NEW_CONTACT;
+    const { data, error } = await this.db.rpc('crm_ai_contact_gate', { p_thread: conversation.threadId, p_calendar_ids: [...watchedCalendarIds] });
+    if (error || !data) fail('load contact gate');
+    return parseContactFacts(data);
   }
 
   async staffRepliedSince(conversationId: string, since: Date | null) {

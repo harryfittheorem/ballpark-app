@@ -17,6 +17,7 @@ import CRMExperienceDialog from "./CRMExperienceDialog";
 import CRMCustomMerge from "./CRMCustomMerge";
 import CRMInboxReviewsPane, { reviewStars, type ReviewPreviewPayload } from "./CRMInboxReviewsPane";
 import CRMReviewRequestModal from "./CRMReviewRequestModal";
+import { AiBotContactControl } from "./ai-bots/AiBotContactControl";
 import { peekCachedSuite, peekCrmCache, shareSuite, writeCrmCache } from "./suitePrefetch";
 
 type Message = { id: string; thread_id: string; purpose: string; body: string; status: string; reason: string | null; scheduled_at: string | null; created_at: string; attempted_at: string | null };
@@ -709,6 +710,9 @@ export default function CRMInboxExperience(props: Props) {
                 <span>{thread.hold === "STOP" ? "Messaging blocked for this contact" : "Unchecked — SMS & email allowed"}</span>
               </div>
             </label>
+            {!preview && thread.contact_kind !== "staff_test" ? (
+              <AiBotContactControl threadId={thread.id} dnd={thread.hold === "STOP"} timezone={location.timezone} disabled={disabled} />
+            ) : null}
           </div>
           <div className="cx-detail">
             <small>Tags</small>

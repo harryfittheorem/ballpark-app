@@ -247,6 +247,8 @@ test('comparison settings apply to test chats only; real channels ignore them', 
       { conversationId: 'conv-b', botId: 'bot-2', channel: 'sms', botStatus: 'active', testOverrides: { default_model: SONNET } },
     ],
   });
+  // A real channel answers only contacts a team member enabled (Phase 5).
+  h.store.setContactFacts('conv-b', { enabled: true, enabledAt: new Date(0), dnd: false, bookings: [] });
   await h.turn('Do you have lessons for a 9 year old?', 'conv-a');
   await h.turn('Do you have lessons for a 9 year old?', 'conv-b');
   assert.deepEqual(h.models(), [SONNET, HAIKU]);

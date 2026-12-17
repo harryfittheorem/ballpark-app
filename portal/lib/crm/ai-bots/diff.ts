@@ -26,6 +26,7 @@ export const SETTING_LABELS: Readonly<Record<string, string>> = Object.freeze({
   max_tool_loops: 'Action steps per message',
   'tools.check_availability.enabled': 'Can check open times',
   'tools.check_availability.max_days_ahead': 'How far ahead it can look (days)',
+  'tools.check_availability.allowed_weekdays': 'Days it may offer',
   'tools.book_appointment.enabled': 'Can book sessions',
   'tools.book_appointment.allowed_session_types': 'Session types it may book',
   'tools.escalate_to_human.enabled': 'Can hand off to a person',
@@ -42,8 +43,22 @@ export const SETTING_LABELS: Readonly<Record<string, string>> = Object.freeze({
   'limits.max_inbound_per_window': 'Messages allowed per window',
   'limits.window_minutes': 'Window length (minutes)',
   'limits.max_bot_replies_per_conversation': 'Most bot replies per conversation',
+  'stop_on_booking.calendar_ids': 'Stop when booked on',
+  'routing.mode': 'Smart switching',
+  'routing.signals.upset': 'Switch: upset parent',
+  'routing.signals.sensitive': 'Switch: refunds, complaints, legal or injuries',
+  'routing.signals.multi_step': 'Switch: requests with several parts',
+  'routing.signals.tool_failure': 'Switch: an action failed',
+  'routing.signals.output_check': 'Switch: a reply was stopped by a check',
+  'routing.signals.no_progress': 'Switch: going round in circles',
+  'routing.no_progress_turns': 'Messages without progress',
+  'routing.keywords': 'Your own switch words',
+  'routing.sticky_reset_turns': 'Calm messages before going back',
+  examples: 'Example conversations',
   knowledge: 'Business knowledge',
 });
+
+const WEEKDAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 
@@ -127,6 +142,17 @@ export function diffSettings(before: unknown, after: unknown): SettingChange[] {
     if (canonicalJson(x) === canonicalJson(y)) continue;
     if (path === 'knowledge') {
       changes.push(...knowledgeChanges(x, y));
+      continue;
+    }
+    if (path === 'examples') {
+      const count = (v: unknown) => (Array.isArray(v) ? v.length : 0);
+      const text = (v: unknown) => `${count(v)} example${count(v) === 1 ? '' : 's'}`;
+      changes.push({ path, label: SETTING_LABELS.examples, before: text(x), after: count(x) === count(y) ? `${text(y)} (edited)` : text(y) });
+      continue;
+    }
+    if (path === 'tools.check_availability.allowed_weekdays') {
+      const days = (v: unknown) => (Array.isArray(v) ? v.map((d) => WEEKDAY_SHORT[Number(d)] ?? String(d)).join(', ') : 'Every day');
+      changes.push({ path, label: SETTING_LABELS[path], before: days(x), after: days(y) });
       continue;
     }
     changes.push({ path, label: SETTING_LABELS[path] ?? path, before: formatSettingValue(x), after: formatSettingValue(y) });

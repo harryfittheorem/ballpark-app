@@ -70,6 +70,17 @@ function dateWindow(ctx: ToolContext): { first: string; last: string } {
   return { first, last: addDays(first, ctx.settings.tools.check_availability.max_days_ahead) };
 }
 
+const WEEKDAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+/** The manager's allowlist of days (Actions tab). null = allowed. */
+function weekdayRefusal(date: string, ctx: ToolContext): string | null {
+  const day = new Date(`${date}T12:00:00Z`).getUTCDay();
+  const allowed = ctx.settings.tools.check_availability.allowed_weekdays;
+  if (allowed.includes(day)) return null;
+  const names = [...allowed].sort().map((d) => WEEKDAY_NAMES[d]).join(', ');
+  return `Sessions can't be offered by text on ${WEEKDAY_NAMES[day]}s. Days you may offer: ${names}.`;
+}
+
 // ---------------------------------------------------------------------------
 const availabilityInput = z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }).strict();
 
@@ -93,6 +104,8 @@ const checkAvailability: ToolDefinition = {
     if (date < first || date > last) {
       return { ok: false, content: JSON.stringify({ error: `Only dates from ${first} to ${last} can be checked.` }) };
     }
+    const refused = weekdayRefusal(date, ctx);
+    if (refused) return { ok: false, content: JSON.stringify({ error: refused }) };
     const slots = (await ctx.calendar.listSlots({ locationId: ctx.locationId, date, timezone: ctx.timezone }))
       .filter((slot) => slot.start > ctx.now)
       .slice(0, 8);
@@ -150,6 +163,8 @@ const bookAppointment: ToolDefinition = {
     const date = slotDate(input.slot_id);
     const { first, last } = dateWindow(ctx);
     if (!date || date < first || date > last) return { ok: false, content: JSON.stringify({ error: 'Unknown slot_id. Call check_availability and use one of its slot_id values.' }) };
+    const refusedDay = weekdayRefusal(date, ctx);
+    if (refusedDay) return { ok: false, content: JSON.stringify({ error: refusedDay }) };
 
     const key = bookingRequestKey(ctx.conversationId, input.slot_id);
     const confirmed = (booking: { start: Date; sessionType: string }) => ({

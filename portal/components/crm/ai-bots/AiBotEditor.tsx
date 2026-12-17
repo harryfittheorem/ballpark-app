@@ -173,8 +173,8 @@ export function AiBotEditor({ botId, onBack }: { botId: string; onBack: () => vo
         {tab === "overview" ? <Overview detail={detail} onChanged={load} onTab={setTab} /> : null}
         {tab === "brain" ? <BrainPanel settings={settings} update={update} readOnly={readOnly} models={detail.models} /> : null}
         {tab === "persona" ? <PersonaPanel settings={settings} update={update} readOnly={readOnly} /> : null}
-        {tab === "knowledge" ? <KnowledgePanel settings={settings} update={update} readOnly={readOnly} /> : null}
-        {tab === "actions" ? <ActionsPanel settings={settings} update={update} readOnly={readOnly} /> : null}
+        {tab === "knowledge" ? <KnowledgePanel settings={settings} update={update} readOnly={readOnly} botId={botId} /> : null}
+        {tab === "actions" ? <ActionsPanel settings={settings} update={update} readOnly={readOnly} botId={botId} /> : null}
         {tab === "guardrails" ? <GuardrailsPanel settings={settings} update={update} readOnly={readOnly} locationTimezone={detail.location.timezone} /> : null}
         {tab === "test" ? <AiBotTestChat key={`${detail.draft?.id ?? ""}:${detail.live?.id ?? ""}`} detail={detail} dirty={dirty} /> : null}
         {tab === "versions" ? <AiBotVersions detail={detail} dirty={dirty} onChanged={load} onStartDraft={startDraft} /> : null}

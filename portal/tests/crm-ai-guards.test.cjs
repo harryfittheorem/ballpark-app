@@ -148,7 +148,7 @@ test('settings validation names the problem', () => {
 // --- checks ----------------------------------------------------------------
 const base = (over = {}) => ({
   text: 'Do you have anything tomorrow?', settings: defaultBotSettings(), channel: 'test', botStatus: 'draft',
-  conversationState: 'active', handoffUntil: null, suppressed: false, newerInbound: false,
+  conversationState: 'active', handoffUntil: null, suppressed: false, contact: { allowed: true }, newerInbound: false,
   recentInboundCount: 1, botReplyCount: 0, timezone: TZ, now: at('2026-12-16', '14:00'), ...over,
 });
 
@@ -177,7 +177,7 @@ test('handoff auto-resume: the bot answers again after the hold expires', () => 
 });
 
 test('final check: suppression, staff, newer inbound and quiet hours; handoff notices still go out', () => {
-  const fc = (over) => finalCheck({ kind: 'reply', settings: defaultBotSettings(), channel: 'test', botStatus: 'draft', conversationState: 'active', suppressed: false, newerInbound: false, timezone: TZ, now: at('2026-12-16', '14:00'), ...over });
+  const fc = (over) => finalCheck({ kind: 'reply', settings: defaultBotSettings(), channel: 'test', botStatus: 'draft', conversationState: 'active', suppressed: false, contact: { allowed: true }, newerInbound: false, timezone: TZ, now: at('2026-12-16', '14:00'), ...over });
   assert.deepEqual(fc({}), { action: 'send' });
   assert.deepEqual(fc({ suppressed: true, kind: 'handoff_notice' }), { action: 'drop', reason: 'suppressed' });
   assert.deepEqual(fc({ conversationState: 'handoff' }), { action: 'drop', reason: 'with_staff' });

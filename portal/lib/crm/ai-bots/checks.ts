@@ -1,3 +1,4 @@
+import type { GateReason, GateResult } from './contact-gate';
 import { isOptOutMessage } from './opt-out';
 import { containsKeyword } from './text-match';
 import { isQuietTime, quietHoursEnd, type QuietHours } from './quiet-hours';
@@ -31,6 +32,8 @@ export interface PreCheckInput {
   conversationState: ConversationState;
   handoffUntil: Date | null;
   suppressed: boolean;
+  /** Who the bot may talk to (contact-gate.ts): Enabled, not on DND, not stopped by a booking. */
+  contact: GateResult;
   newerInbound: boolean;
   recentInboundCount: number;
   botReplyCount: number;
@@ -38,10 +41,12 @@ export interface PreCheckInput {
   now: Date;
 }
 
+export type ContactDropReason = `contact_${GateReason}`;
+
 export type PreCheck =
   | { action: 'proceed'; resumeFromHandoff: boolean }
   | { action: 'opt_out' }
-  | { action: 'drop'; reason: 'suppressed' | 'bot_unavailable' | 'conversation_closed' | 'with_staff' | 'superseded' | 'rate_limited' }
+  | { action: 'drop'; reason: 'suppressed' | ContactDropReason | 'bot_unavailable' | 'conversation_closed' | 'with_staff' | 'superseded' | 'rate_limited' }
   | { action: 'defer'; reason: 'quiet_hours'; until: Date }
   | { action: 'handoff'; reason: 'handoff_keyword' | 'reply_limit' };
 
@@ -49,6 +54,7 @@ export function preCheck(input: PreCheckInput): PreCheck {
   // Opt-out first, whatever else is true: it must always be recorded.
   if (isOptOutMessage(input.text, input.settings.opt_out.extra_keywords)) return { action: 'opt_out' };
   if (input.suppressed) return { action: 'drop', reason: 'suppressed' };
+  if (!input.contact.allowed) return { action: 'drop', reason: `contact_${input.contact.reason}` };
   if (!botCanRespond(input.botStatus, input.channel)) return { action: 'drop', reason: 'bot_unavailable' };
   if (input.conversationState === 'closed') return { action: 'drop', reason: 'conversation_closed' };
   let resumeFromHandoff = false;
@@ -74,6 +80,8 @@ export interface FinalCheckInput {
   botStatus: BotStatus;
   conversationState: ConversationState;
   suppressed: boolean;
+  /** Re-read just before sending: Disable, DND or a booking mid-turn stops every message, the hand-off notice too. */
+  contact: GateResult;
   newerInbound: boolean;
   timezone: string;
   now: Date;
@@ -82,10 +90,11 @@ export interface FinalCheckInput {
 export type FinalCheck =
   | { action: 'send' }
   | { action: 'hold'; until: Date }
-  | { action: 'drop'; reason: 'suppressed' | 'bot_unavailable' | 'conversation_closed' | 'with_staff' | 'superseded' };
+  | { action: 'drop'; reason: 'suppressed' | ContactDropReason | 'bot_unavailable' | 'conversation_closed' | 'with_staff' | 'superseded' };
 
 export function finalCheck(input: FinalCheckInput): FinalCheck {
   if (input.suppressed) return { action: 'drop', reason: 'suppressed' };
+  if (!input.contact.allowed) return { action: 'drop', reason: `contact_${input.contact.reason}` };
   if (input.conversationState === 'closed') return { action: 'drop', reason: 'conversation_closed' };
   if (input.kind === 'handoff_notice') {
     // The notice tells the customer a person is coming; it is sent even if the

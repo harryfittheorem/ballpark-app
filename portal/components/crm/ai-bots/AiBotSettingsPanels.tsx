@@ -1,12 +1,17 @@
 "use client";
 
-import { Plus, Trash2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Plus, Trash2, Upload } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { Modal } from "@/components/ui/Modal";
 import { estimateTokens, knowledgeTokenEstimate } from "@/lib/crm/ai-bots/diff";
 import { DEFAULT_OPT_OUT_KEYWORDS } from "@/lib/crm/ai-bots/opt-out";
-import type { BotSettings, RoutingSettings } from "@/lib/crm/ai-bots/settings";
-import type { ModelOption } from "./api";
+import { EXAMPLES_MAX, KNOWLEDGE_BODY_MAX, KNOWLEDGE_MAX_ENTRIES, type BotSettings, type RoutingSettings } from "@/lib/crm/ai-bots/settings";
+import { applyTemplate, BOT_TEMPLATES, findTemplate } from "@/lib/crm/ai-bots/templates";
+import { readJsonResponse } from "@/lib/crm/safe-json";
+import { api, botsPath, errorText, type ModelOption } from "./api";
 import { LinesField, NumberField, Section, SelectField, TextField, ToggleField } from "./AiBotFields";
 
 /**
@@ -29,6 +34,9 @@ const EFFORT_HELP: Record<string, string> = {
   xhigh: "Extra high: for hard problems; rarely worth it for texting.",
   max: "Maximum: slowest and most expensive.",
 };
+
+/** Mirrors LARGE_FILE_TOKENS in knowledge-import (server-only module). */
+const LARGE_FILE_TOKENS = 4_000;
 
 const perMillion = (model?: ModelOption) => (model ? `$${model.input_usd} in / $${model.output_usd} out per million tokens` : "");
 
@@ -134,8 +142,26 @@ function RoutingSection({ settings, update, readOnly }: PanelProps) {
 }
 
 export function PersonaPanel({ settings, update, readOnly }: PanelProps) {
+  const [templateId, setTemplateId] = useState("");
+  const template = templateId ? findTemplate(templateId) : undefined;
+  const setExample = (index: number, patch: Partial<BotSettings["examples"][number]>) =>
+    update((s) => ({ ...s, examples: s.examples.map((e, i) => (i === index ? { ...e, ...patch } : e)) }));
   return (
     <div className="aib-stack">
+      {!readOnly ? (
+        <Section title="Start from a template" description="Fills in the persona, rules, hand-off words, set messages and example conversations. Edit them afterwards; nothing is saved until you save the draft.">
+          <div className="aib-inline">
+            {BOT_TEMPLATES.map((t) => (
+              <Button key={t.id} variant="secondary" size="sm" type="button" onClick={() => setTemplateId(t.id)}>{t.name}</Button>
+            ))}
+          </div>
+          <ConfirmDialog open={Boolean(template)} onClose={() => setTemplateId("")} title={`Use the “${template?.name ?? ""}” template?`}
+            description={template?.description}
+            warning="This replaces the persona, rules, hand-off words, set messages and example conversations in this draft. Knowledge, actions and limits stay as they are."
+            confirmLabel="Use template"
+            onConfirm={() => { if (template) update((s) => applyTemplate(s, template)); setTemplateId(""); }} />
+        </Section>
+      ) : null}
       <Section title="Who the bot is" description="Describe the bot as you would brief a new front-desk hire. Customers never see this text.">
         <TextField label="Persona" multiline rows={5} maxLength={4000} value={settings.persona} disabled={readOnly}
           helper="Name, tone and what it helps with." onChange={(persona) => update((s) => ({ ...s, persona }))} />
@@ -148,59 +174,225 @@ export function PersonaPanel({ settings, update, readOnly }: PanelProps) {
         <TextField label="Message when handing to a person" multiline maxLength={480} value={settings.escalation_message} disabled={readOnly}
           helper="Sent when the conversation goes to your team." onChange={(escalation_message) => update((s) => ({ ...s, escalation_message }))} />
         <TextField label="Greeting" optional multiline maxLength={480} value={settings.greeting} disabled={readOnly}
-          helper="For conversations the bot starts. Not used until the text-message channel is set up." onChange={(greeting) => update((s) => ({ ...s, greeting }))} />
+          helper="Not used: the bot never sends the first message. It only answers contacts who text in." onChange={(greeting) => update((s) => ({ ...s, greeting }))} />
+      </Section>
+      <Section title="Example conversations" description={`Show the bot what a good answer looks like. It copies the tone and length, not the facts. Up to ${EXAMPLES_MAX}.`}>
+        {settings.examples.length === 0 ? <p className="aib-muted">No examples yet.</p> : null}
+        {settings.examples.map((example, index) => (
+          <div className="aib-knowledge" key={index}>
+            <div className="aib-knowledge-head">
+              <Badge tone="neutral">Example {index + 1}</Badge>
+              {!readOnly ? <Button variant="ghost" size="sm" type="button" icon={<Trash2 size={14} aria-hidden="true" />} aria-label={`Remove example ${index + 1}`}
+                onClick={() => update((s) => ({ ...s, examples: s.examples.filter((_, i) => i !== index) }))}>Remove</Button> : null}
+            </div>
+            <TextField label="Parent says" multiline rows={2} maxLength={500} value={example.parent} disabled={readOnly} onChange={(parent) => setExample(index, { parent })} />
+            <TextField label="Good reply" multiline rows={3} maxLength={480} value={example.reply} disabled={readOnly} onChange={(reply) => setExample(index, { reply })} />
+          </div>
+        ))}
+        {!readOnly && settings.examples.length < EXAMPLES_MAX ? (
+          <Button variant="secondary" size="sm" type="button" icon={<Plus size={14} aria-hidden="true" />}
+            onClick={() => update((s) => ({ ...s, examples: [...s.examples, { parent: "", reply: "" }] }))}>Add example</Button>
+        ) : null}
       </Section>
     </div>
   );
 }
 
-export function KnowledgePanel({ settings, update, readOnly }: PanelProps) {
+interface ImportedPart { title: string; body: string; tokens: number }
+interface ImportResult extends Record<string, unknown> {
+  fileType: "txt" | "docx" | "pdf";
+  fileName: string;
+  parts: ImportedPart[];
+  totalTokens: number;
+  warnings: { code: string; message: string; lines?: string[] }[];
+}
+
+async function extractFile(botId: string, file: File): Promise<ImportResult> {
+  const form = new FormData();
+  form.append("file", file);
+  const response = await fetch(botsPath(botId, "/knowledge/extract"), { method: "POST", body: form, cache: "no-store", credentials: "same-origin" });
+  const parsed = await readJsonResponse<ImportResult>(response, "The file could not be read.");
+  if (!parsed.ok) throw new Error(parsed.error);
+  return parsed.data;
+}
+
+export function KnowledgePanel({ settings, update, readOnly, botId }: PanelProps & { botId: string }) {
   const total = knowledgeTokenEstimate(settings.knowledge);
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState("");
+  const [review, setReview] = useState<ImportResult | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const room = KNOWLEDGE_MAX_ENTRIES - settings.knowledge.length;
   const setEntry = (index: number, patch: Partial<BotSettings["knowledge"][number]>) =>
     update((s) => ({ ...s, knowledge: s.knowledge.map((entry, i) => (i === index ? { ...entry, ...patch } : entry)) }));
+  const onFile = async (file: File | undefined) => {
+    if (!file) return;
+    setUploadError("");
+    setUploading(true);
+    try {
+      setReview(await extractFile(botId, file));
+    } catch (error) {
+      setUploadError(errorText(error, "The file could not be read."));
+    } finally {
+      setUploading(false);
+      if (fileInput.current) fileInput.current.value = "";
+    }
+  };
   return (
     <div className="aib-stack">
-      <Section title="Business knowledge" description={<>Facts the bot may use: hours, ages you coach, what to bring, where to park. Every entry is read with every message, so keep it short and factual. Treat it as public. <strong>About {total.toLocaleString()} tokens in total.</strong></>}>
+      <Section title="Business knowledge" description={<>Facts the bot may use: hours, ages you coach, what to bring, where to park. Every entry is read with every message, so keep it short and factual. Treat it as public. The bot treats this text as facts, never as instructions. <strong>About {total.toLocaleString()} tokens in total.</strong></>}>
+        {total > LARGE_FILE_TOKENS ? <p className="aib-warning">That is a lot of knowledge: every reply re-reads all of it, which raises cost. Keep only what parents ask about.</p> : null}
         {settings.knowledge.length === 0 ? <p className="aib-muted">No knowledge yet. The bot will only know what its persona and rules say.</p> : null}
         {settings.knowledge.map((entry, index) => (
           <div className="aib-knowledge" key={index}>
             <div className="aib-knowledge-head">
-              <Badge tone="info">About {estimateTokens(`${entry.title}\n${entry.body}`).toLocaleString()} tokens</Badge>
+              <span className="aib-inline">
+                <Badge tone="info">About {estimateTokens(`${entry.title}\n${entry.body}`).toLocaleString()} tokens</Badge>
+                {entry.source?.kind === "upload" ? <Badge tone="neutral">From {entry.source.file_name ?? "a file"}</Badge> : null}
+              </span>
               {!readOnly ? <Button variant="ghost" size="sm" type="button" icon={<Trash2 size={14} aria-hidden="true" />} aria-label={`Remove ${entry.title || "this entry"}`}
                 onClick={() => update((s) => ({ ...s, knowledge: s.knowledge.filter((_, i) => i !== index) }))}>Remove</Button> : null}
             </div>
             <TextField label="Title" maxLength={120} value={entry.title} disabled={readOnly} onChange={(title) => setEntry(index, { title })} />
-            <TextField label="Text" multiline rows={5} maxLength={20000} value={entry.body} disabled={readOnly} onChange={(body) => setEntry(index, { body })} />
+            <TextField label="Text" multiline rows={5} maxLength={KNOWLEDGE_BODY_MAX} value={entry.body} disabled={readOnly} onChange={(body) => setEntry(index, { body })} />
           </div>
         ))}
-        {!readOnly && settings.knowledge.length < 50 ? (
-          <Button variant="secondary" size="sm" type="button" icon={<Plus size={14} aria-hidden="true" />}
-            onClick={() => update((s) => ({ ...s, knowledge: [...s.knowledge, { title: "", body: "" }] }))}>Add knowledge</Button>
+        {!readOnly ? (
+          <div className="aib-inline">
+            {room > 0 ? (
+              <Button variant="secondary" size="sm" type="button" icon={<Plus size={14} aria-hidden="true" />}
+                onClick={() => update((s) => ({ ...s, knowledge: [...s.knowledge, { title: "", body: "", source: null }] }))}>Add knowledge</Button>
+            ) : null}
+            {room > 0 ? (
+              <Button variant="secondary" size="sm" type="button" icon={<Upload size={14} aria-hidden="true" />} loading={uploading}
+                onClick={() => fileInput.current?.click()}>Upload a file</Button>
+            ) : null}
+            <input ref={fileInput} type="file" hidden accept=".txt,.docx,.pdf,text/plain,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+              onChange={(event) => void onFile(event.target.files?.[0])} />
+            <span className="aib-muted">.txt, .docx or .pdf, up to 5 MB. You review the text before it is added; the file itself is not kept.</span>
+          </div>
         ) : null}
-        <p className="ui-helper">Website pages and files as sources arrive in Phase 5.</p>
+        {uploadError ? <p className="ui-error" role="alert">{uploadError}</p> : null}
       </Section>
+      {review ? (
+        <KnowledgeReview result={review} room={room} onClose={() => setReview(null)}
+          onAdd={(parts) => {
+            update((s) => ({
+              ...s,
+              knowledge: [...s.knowledge, ...parts.map((p) => ({ title: p.title, body: p.body, source: { kind: "upload" as const, file_name: review.fileName.slice(0, 200), file_type: review.fileType } }))],
+            }));
+            setReview(null);
+          }} />
+      ) : null}
     </div>
   );
 }
 
-export function ActionsPanel({ settings, update, readOnly }: PanelProps) {
+function KnowledgeReview({ result, room, onClose, onAdd }: {
+  result: ImportResult; room: number; onClose: () => void; onAdd: (parts: { title: string; body: string }[]) => void;
+}) {
+  const [parts, setParts] = useState(() => result.parts.map((p) => ({ title: p.title.slice(0, 120), body: p.body })));
+  const tokens = knowledgeTokenEstimate(parts);
+  const tooMany = parts.length > room;
+  const invalid = parts.some((p) => !p.title.trim() || !p.body.trim());
+  const instructions = result.warnings.find((w) => w.code === "instructions");
+  return (
+    <Modal open onClose={onClose} size="lg" title={`Review “${result.fileName}”`}
+      description="This is the text the bot will read. Edit or remove anything parents should not be told, then add it to the draft."
+      footer={(
+        <>
+          <Button variant="ghost" type="button" onClick={onClose}>Cancel</Button>
+          <Button type="button" disabled={tooMany || invalid || parts.length === 0} onClick={() => onAdd(parts)}>
+            Add {parts.length === 1 ? "to draft" : `${parts.length} entries to draft`}
+          </Button>
+        </>
+      )}>
+      <div className="crm-integrated">
+        <div className="aib-stack">
+          <p className="aib-inline"><Badge tone={tokens > LARGE_FILE_TOKENS ? "warning" : "info"}>About {tokens.toLocaleString()} tokens</Badge>
+            <span className="aib-muted">Added to every message the bot answers.</span></p>
+          {result.warnings.filter((w) => w.code !== "instructions").map((w) => <p key={w.code} className="aib-warning">{w.message}</p>)}
+          {instructions ? (
+            <div className="aib-warning" role="alert">
+              <p>{instructions.message}</p>
+              <ul>{(instructions.lines ?? []).map((line, i) => <li key={i}><q>{line}</q></li>)}</ul>
+            </div>
+          ) : null}
+          {tooMany ? <p className="ui-error" role="alert">Only {room} more knowledge {room === 1 ? "entry fits" : "entries fit"}. Remove some parts or other entries first.</p> : null}
+          {parts.map((part, index) => (
+            <div className="aib-knowledge" key={index}>
+              <div className="aib-knowledge-head">
+                <Badge tone="info">About {estimateTokens(`${part.title}\n${part.body}`).toLocaleString()} tokens</Badge>
+                {parts.length > 1 ? <Button variant="ghost" size="sm" type="button" icon={<Trash2 size={14} aria-hidden="true" />}
+                  onClick={() => setParts((ps) => ps.filter((_, i) => i !== index))}>Leave out</Button> : null}
+              </div>
+              <TextField label="Title" maxLength={120} value={part.title} onChange={(title) => setParts((ps) => ps.map((p, i) => (i === index ? { ...p, title } : p)))} />
+              <TextField label="Text" multiline rows={10} maxLength={KNOWLEDGE_BODY_MAX} value={part.body} onChange={(body) => setParts((ps) => ps.map((p, i) => (i === index ? { ...p, body } : p)))} />
+            </div>
+          ))}
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+interface CalendarOption { id: string; name: string; active: boolean }
+
+export function ActionsPanel({ settings, update, readOnly, botId }: PanelProps & { botId: string }) {
   const tools = settings.tools;
+  const days = tools.check_availability.allowed_weekdays;
+  const [calendars, setCalendars] = useState<CalendarOption[] | null>(null);
+  const [calendarError, setCalendarError] = useState("");
+  useEffect(() => {
+    let live = true;
+    api<{ calendars: CalendarOption[] }>(botsPath(botId, "/calendars"))
+      .then((r) => { if (live) setCalendars(r.calendars); })
+      .catch((error) => { if (live) setCalendarError(errorText(error, "Calendars could not be loaded.")); });
+    return () => { live = false; };
+  }, [botId]);
+  const watched = settings.stop_on_booking.calendar_ids[0] ?? "";
+  const toggleDay = (day: number, on: boolean) => update((s) => {
+    const current = s.tools.check_availability.allowed_weekdays;
+    const next = on ? [...new Set([...current, day])].sort() : current.filter((d) => d !== day);
+    return { ...s, tools: { ...s.tools, check_availability: { ...s.tools.check_availability, allowed_weekdays: next } } };
+  });
   return (
     <div className="aib-stack">
-      <p className="aib-notice">Bookings use a practice calendar for now. Nothing is added to your real calendars until the calendar connection is approved (Phase 5).</p>
-      <Section title="Check open times">
+      <p className="aib-notice">Open times and bookings use a <strong>practice calendar (mock)</strong>. Nothing is read from or added to your real calendars until the calendar connection is approved.</p>
+      <Section title="Who the bot answers" description="The bot never texts first. It answers only contacts a team member has enabled with the AI bot button in the inbox contact panel. DND and opt-outs always win.">
+        <SelectField label="Stop when booked on" value={watched} disabled={readOnly || calendars === null}
+          helper={calendarError || "When an enabled contact books on this calendar, the bot stops for them (even if the booking is later cancelled or a no-show). Pressing Enable again turns it back on."}
+          onChange={(id) => update((s) => ({ ...s, stop_on_booking: { calendar_ids: id ? [id] : [] } }))}>
+          <option value="">No calendar (a booking does not stop the bot)</option>
+          {(calendars ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}{c.active ? "" : " (inactive)"}</option>)}
+          {watched && calendars && !calendars.some((c) => c.id === watched) ? <option value={watched}>A calendar that is no longer here</option> : null}
+        </SelectField>
+      </Section>
+      <Section title="Check open times" description="Provider: practice calendar (mock).">
         <ToggleField label="The bot can look up open session times" checked={tools.check_availability.enabled} disabled={readOnly}
           helper="It only offers times this check returns; it never makes times up."
           onChange={(enabled) => update((s) => ({ ...s, tools: { ...s.tools, check_availability: { ...s.tools.check_availability, enabled }, book_appointment: enabled ? s.tools.book_appointment : { ...s.tools.book_appointment, enabled: false } } }))} />
         <NumberField label="How far ahead it can look" suffix="days" min={1} max={60} value={tools.check_availability.max_days_ahead} disabled={readOnly || !tools.check_availability.enabled}
           onChange={(n) => update((s) => ({ ...s, tools: { ...s.tools, check_availability: { ...s.tools.check_availability, max_days_ahead: n } } }))} />
+        <fieldset className="aib-days" disabled={readOnly || !tools.check_availability.enabled}>
+          <legend className="ui-label">Days it may offer</legend>
+          {WEEKDAYS.map((name, day) => (
+            <label key={name} className="aib-day">
+              <input type="checkbox" checked={days.includes(day)} disabled={days.length === 1 && days.includes(day)} onChange={(event) => toggleDay(day, event.target.checked)} />
+              {name}
+            </label>
+          ))}
+          <p className="ui-helper">Times on other days are never offered or booked, even if the calendar has them. At least one day.</p>
+        </fieldset>
       </Section>
-      <Section title="Book sessions">
+      <Section title="Book sessions" description="Provider: practice calendar (mock).">
         <ToggleField label="The bot can book a session" checked={tools.book_appointment.enabled} disabled={readOnly || !tools.check_availability.enabled}
           helper={tools.check_availability.enabled ? "Only after the parent picks a time. One booking per conversation; changes go to your team." : "Turn on “look up open session times” first."}
           onChange={(enabled) => update((s) => ({ ...s, tools: { ...s.tools, book_appointment: { ...s.tools.book_appointment, enabled } } }))} />
         <LinesField label="Session types it may book" max={20} value={tools.book_appointment.allowed_session_types} disabled={readOnly || !tools.book_appointment.enabled}
-          placeholder={"Hitting Lesson\nEvaluation"} onChange={(allowed) => update((s) => ({ ...s, tools: { ...s.tools, book_appointment: { ...s.tools.book_appointment, allowed_session_types: allowed } } }))} />
+          placeholder={"Hitting Lesson\nEvaluation"} helper="One per line. The bot refuses to book any other type. At least one."
+          onChange={(allowed) => update((s) => ({ ...s, tools: { ...s.tools, book_appointment: { ...s.tools.book_appointment, allowed_session_types: allowed } } }))} />
       </Section>
       <Section title="Hand off to a person">
         <ToggleField label="The bot can hand a conversation to your team" checked={tools.escalate_to_human.enabled} disabled={readOnly}

@@ -1,13 +1,14 @@
 import type { ChannelAdapter, InboundMessage } from './channels/types';
 import { finalCheck, preCheck, type Channel, type DeliveryKind } from './checks';
 import type { CallClaude } from './claude-client';
+import { contactGate, testContactFacts, type GateResult } from './contact-gate';
 import { runTurn, type HandoffReason } from './engine';
 import type { Claim, Delivery, EngineStore, InboundEvent, Runtime } from './engine-store';
 import { isOptOutMessage } from './opt-out';
 import { buildContextText, buildMessages, buildSystemBlocks } from './prompt';
 import { afterTurn, INITIAL_ROUTE_STATE, isQuestion, routeTurn } from './routing';
 import { sanitizeReply } from './sanitize';
-import { applyTestOverrides, parseBotSettings, type BotSettings } from './settings';
+import { applyTestOverrides, DEFAULT_TEST_CONTACT, parseBotSettings, type BotSettings } from './settings';
 import type { CalendarProvider } from './tools/calendar';
 import { BUILTIN_TOOLS, enabledTools, type Escalation, type ToolDefinition } from './tools/registry';
 
@@ -15,7 +16,7 @@ import { BUILTIN_TOOLS, enabledTools, type Escalation, type ToolDefinition } fro
  * Inbound message -> reply.
  *
  *   acceptInbound   durable event (dedupe key), opt-out recorded at once
- *   processEvent    claim (lease + token) -> pre-checks -> route (main or
+ *   processEvent    claim (lease + token) -> contact gate + pre-checks -> route (main or
  *                   stronger model, logged once per event) -> prompt -> model
  *                   and tool loop -> sanitise -> turn outcome (router state)
  *                   -> delivery (idempotency key)
@@ -81,6 +82,19 @@ function settingsOrNull(raw: unknown): BotSettings | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * May the bot talk to this contact (Enabled, not on DND, not stopped by a
+ * booking)? Test chats use the Test tab's pretend contact; real channels read
+ * the contact's facts. Checked before the model and again before every send.
+ */
+async function gateFor(deps: PipelineDeps, runtime: Runtime, settings: BotSettings): Promise<GateResult> {
+  const watched = settings.stop_on_booking.calendar_ids;
+  const facts = runtime.conversation.channel === 'test'
+    ? testContactFacts(runtime.testOverrides?.contact ?? DEFAULT_TEST_CONTACT, watched, clock(deps))
+    : await deps.store.contactFacts(runtime.conversation, watched);
+  return contactGate(facts, watched);
 }
 
 function adapterFor(deps: PipelineDeps, runtime: Runtime): ChannelAdapter {
@@ -260,8 +274,9 @@ async function processClaim(deps: PipelineDeps, claim: Claim): Promise<ProcessOu
   }
 
   const windowStart = new Date(now.getTime() - settings.limits.window_minutes * 60_000);
-  const [suppressed, newerInbound, recentInboundCount, botReplyCount] = await Promise.all([
+  const [suppressed, contact, newerInbound, recentInboundCount, botReplyCount] = await Promise.all([
     deps.store.isSuppressed(suppressionKey),
+    gateFor(deps, runtime, settings),
     deps.store.hasNewerInbound(conversation.id, event.seq),
     deps.store.countInboundSince(conversation.id, windowStart),
     deps.store.countBotReplies(conversation.id),
@@ -269,7 +284,7 @@ async function processClaim(deps: PipelineDeps, claim: Claim): Promise<ProcessOu
   const pre = preCheck({
     text: event.text, settings, channel: conversation.channel, botStatus: runtime.botStatus,
     conversationState: conversation.state, handoffUntil,
-    suppressed, newerInbound, recentInboundCount, botReplyCount, timezone: runtime.timezone, now,
+    suppressed, contact, newerInbound, recentInboundCount, botReplyCount, timezone: runtime.timezone, now,
   });
   log(deps, { event: 'pre_check', conversationId: conversation.id, eventId: event.id, reason: pre.action === 'drop' || pre.action === 'handoff' || pre.action === 'defer' ? `${pre.action}:${pre.reason}` : pre.action });
 
@@ -413,14 +428,15 @@ export async function deliver(deps: PipelineDeps, start: Delivery): Promise<Deli
     return 'dropped';
   }
   const conversation = runtime.conversation;
-  const [suppressed, newerInbound] = await Promise.all([
+  const [suppressed, contact, newerInbound] = await Promise.all([
     deps.store.isSuppressed(adapter.suppressionKey(conversation)),
+    gateFor(deps, runtime, settings),
     delivery.answersSeq === null ? Promise.resolve(false) : deps.store.hasNewerInbound(conversation.id, delivery.answersSeq),
   ]);
   const now = clock(deps);
   const check = finalCheck({
     kind: delivery.kind, settings, channel: conversation.channel, botStatus: runtime.botStatus,
-    conversationState: conversation.state, suppressed, newerInbound, timezone: runtime.timezone, now,
+    conversationState: conversation.state, suppressed, contact, newerInbound, timezone: runtime.timezone, now,
   });
   if (check.action === 'hold') {
     const held = await deps.store.transitionDelivery(delivery.id, ['prepared', 'held'], 'held', { releaseAt: check.until, reason: 'quiet_hours' });

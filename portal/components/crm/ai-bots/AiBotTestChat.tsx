@@ -5,7 +5,7 @@ import { Columns2, RotateCcw, Send } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { routeReasonLabel, SIGNAL_LABELS, type RouteSignal } from "@/lib/crm/ai-bots/routing";
-import type { BotSettings, TestOverrides } from "@/lib/crm/ai-bots/settings";
+import { DEFAULT_TEST_CONTACT, type BotSettings, type TestContact, type TestOverrides } from "@/lib/crm/ai-bots/settings";
 import { api, errorText, formatWhen, usd, type BotDetail, type ModelOption } from "./api";
 import { SelectField, ToggleField } from "./AiBotFields";
 
@@ -25,6 +25,7 @@ interface Transcript extends Record<string, unknown> {
   conversation: {
     id: string; state: "active" | "handoff" | "closed"; handoff_reason: string | null; version: number | null; version_status: "draft" | "published" | null;
     compare: TestOverrides | null; on_stronger_model: boolean;
+    contact?: TestContact; contact_state?: { on: boolean; label: string; reason: string }; last_skip?: string | null;
   };
   messages: ChatMessage[];
   pending_deliveries: { kind: string; state: string; reason: string | null; release_at: string | null }[];
@@ -144,6 +145,7 @@ function ChatPane({ conversationId, pollKey, title, detail, onSpent, onTotal, em
         {thinking ? <div className="aib-msg is-bot"><div className="aib-bubble aib-typing" aria-label="The bot is replying">…</div></div> : null}
         <div ref={endRef} />
       </div>
+      {conversation?.last_skip ? <p className="aib-warning" role="status">No reply to the last message: {conversation.last_skip}</p> : null}
       {transcript?.deferred_until ? <p className="aib-warning" role="status">Quiet hours: the reply will be worked out after {formatWhen(transcript.deferred_until, detail.location.timezone)}.</p> : null}
       {held ? <p className="aib-warning" role="status">A reply is held for quiet hours until {formatWhen(held.release_at, detail.location.timezone)}.</p> : null}
       {conversation?.state === "handoff" ? (
@@ -170,6 +172,7 @@ export function AiBotTestChat({ detail, dirty, onSpent }: { detail: BotDetail; d
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
+  const [contact, setContact] = useState<TestContact>({ ...DEFAULT_TEST_CONTACT });
 
   const started = !!ids.left || !!ids.right;
   const compareModel = detail.models.find((m) => m.model_id === compare?.default_model);
@@ -187,8 +190,8 @@ export function AiBotTestChat({ detail, dirty, onSpent }: { detail: BotDetail; d
   async function sendTo(side: Side, message: string): Promise<void> {
     const id = ids[side];
     const body = id
-      ? { bot_id: detail.bot.id, message, conversation_id: id }
-      : { bot_id: detail.bot.id, message, version: target, ...(side === "right" && compare ? { compare } : {}) };
+      ? { bot_id: detail.bot.id, message, conversation_id: id, contact }
+      : { bot_id: detail.bot.id, message, version: target, contact, ...(side === "right" && compare ? { compare } : {}) };
     const result = await api<{ conversation_id: string }>("/api/crm/ai-bots/test", { method: "POST", body });
     setIds((current) => ({ ...current, [side]: result.conversation_id }));
     setPollKeys((current) => ({ ...current, [side]: current[side] + 1 }));
@@ -249,6 +252,17 @@ export function AiBotTestChat({ detail, dirty, onSpent }: { detail: BotDetail; d
         )}
         <Button variant="ghost" size="sm" type="button" icon={<RotateCcw size={14} aria-hidden="true" />} onClick={reset} disabled={!started}>New test chat</Button>
       </div>
+      <section className="aib-section" aria-label="Pretend contact">
+        <header>
+          <h3>Pretend contact</h3>
+          <p className="ui-helper">On a real channel the bot only answers contacts that are enabled, not on DND and not stopped by a booking on the watched calendar. Change these to see what happens; they apply from the next message{comparing ? ", in both chats" : ""}.</p>
+        </header>
+        <div className="aib-contact-switches">
+          <ToggleField label="Enabled" checked={contact.enabled} onChange={(enabled) => setContact((c) => ({ ...c, enabled }))} />
+          <ToggleField label="Booked on the watched calendar" checked={contact.booked} onChange={(booked) => setContact((c) => ({ ...c, booked }))} />
+          <ToggleField label="On DND" checked={contact.dnd} onChange={(dnd) => setContact((c) => ({ ...c, dnd }))} />
+        </div>
+      </section>
       {dirty && target === "draft" ? <p className="aib-warning" role="status">You have unsaved changes. The test chat uses the last saved draft.</p> : null}
 
       {comparing && compare && !started ? (

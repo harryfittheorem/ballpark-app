@@ -62,6 +62,15 @@ export async function PUT(request: Request, { params }: BotParams) {
     const catalog = await loadModelCatalog(found.db);
     const problems = validateAgainstCatalog(settings.data, catalog);
     if (problems.length) return json({ error: problems[0], problems }, 400);
+    const watched = settings.data.stop_on_booking.calendar_ids;
+    if (watched.length) {
+      const { data: calendars, error: calendarError } = await found.db.from('crm_lead_calendars').select('id')
+        .in('id', watched).eq('location_id', found.bot.location_id).eq('tenant_id', found.bot.tenant_id);
+      if (calendarError) throw new Error('calendar lookup failed');
+      if ((calendars ?? []).length !== watched.length) {
+        return json({ error: 'Choose a calendar from this location for "Stop when booked".', path: ['stop_on_booking', 'calendar_ids'] }, 400);
+      }
+    }
 
     const { data: draft, error: draftError } = await found.db.from('crm_ai_bot_versions')
       .select('id, version, settings, updated_at').eq('bot_id', found.bot.id).eq('status', 'draft').maybeSingle();

@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import type { BotStatus, Channel, ConversationState, DeliveryKind } from './checks';
 import type { OutcomeLabel, RouteSignal, RouteState } from './routing';
-import type { TestOverrides } from './settings';
+import { NEW_CONTACT, type ContactFacts } from './contact-gate';
+import type { TestChatOverrides } from './settings';
 
 /**
  * Storage the message pipeline needs. Every method that guards against double
@@ -77,6 +78,8 @@ export interface ConversationRow {
   handoffUntil: Date | null;
   /** When the chat was last handed to a person (absent on older rows). */
   handoffAt?: Date | null;
+  /** The CRM contact (thread) of an SMS conversation; null for test chats. */
+  threadId?: string | null;
 }
 
 export interface Runtime {
@@ -90,7 +93,7 @@ export interface Runtime {
   /** Router state of the conversation (absent: fresh conversation). */
   route?: RouteState;
   /** Test chats only: comparison settings (Test tab, side by side). */
-  testOverrides?: TestOverrides | null;
+  testOverrides?: TestChatOverrides | null;
 }
 
 export interface RouteRecord {
@@ -141,6 +144,11 @@ export interface EngineStore {
   isSuppressed(key: string): Promise<boolean>;
   suppress(entry: { key: string; tenantId: string; locationId: string; conversationId: string; source: 'keyword' | 'staff' }): Promise<void>;
   setConversationState(conversationId: string, patch: { state: ConversationState; handoffReason?: string | null; handoffUntil?: Date | null; handoffAt?: Date | null }): Promise<void>;
+  /**
+   * Facts for the contact gate (contact-gate.ts): the Enable/Disable state,
+   * DND, and bookings on the watched calendars. A contact nobody enabled is off.
+   */
+  contactFacts(conversation: ConversationRow, watchedCalendarIds: readonly string[]): Promise<ContactFacts>;
   /** A team member has written in the chat at or after `since` (any time, when since is null). */
   staffRepliedSince(conversationId: string, since: Date | null): Promise<boolean>;
   getDelivery(idempotencyKey: string): Promise<Delivery | null>;
@@ -277,6 +285,19 @@ export class MemoryEngineStore implements EngineStore {
     if (patch.handoffReason !== undefined) runtime.conversation.handoffReason = patch.handoffReason;
     if (patch.handoffUntil !== undefined) runtime.conversation.handoffUntil = patch.handoffUntil;
     if (patch.handoffAt !== undefined) runtime.conversation.handoffAt = patch.handoffAt;
+  }
+
+  /** Tests: contact facts by conversation id (default: a new contact, so off). */
+  readonly contacts = new Map<string, ContactFacts>();
+
+  setContactFacts(conversationId: string, facts: ContactFacts) {
+    this.contacts.set(conversationId, facts);
+  }
+
+  async contactFacts(conversation: ConversationRow, watchedCalendarIds: readonly string[]): Promise<ContactFacts> {
+    const facts = this.contacts.get(conversation.id) ?? NEW_CONTACT;
+    const watched = new Set(watchedCalendarIds);
+    return { ...facts, bookings: facts.bookings.filter((b) => watched.has(b.calendarId)) };
   }
 
   async staffRepliedSince(conversationId: string, since: Date | null) {
