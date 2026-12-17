@@ -5609,7 +5609,7 @@ Tick every box within 24h of cutting a pilot build.
 - [ ] **v0.5 Points + rewards** — booking completion auto-credits +10; redemption issues an 8-char code visible in Me → Orders.
 - [ ] **v0.6 Drill assignments** — full lifecycle (pending → submitted → reviewed) works; ledger entry matches `point_reward`.
 - [ ] **Push** — `device_tokens` row present after launch; push delivered on new coach video (TestFlight only).
-- [ ] **Tenant isolation** — `node scripts/audit-tenant-isolation.mjs ` exits 0 (170/170 PASS, 0 skipped).
+- [ ] **Tenant isolation** — `node scripts/audit-tenant-isolation.mjs` exits 0 (170/170 PASS, 0 skipped). The script reads AUDIT_FIXTURE_PARENT_T1_PASSWORD, AUDIT_FIXTURE_COACH_T1_PASSWORD, AUDIT_FIXTURE_PARENT_T2_PASSWORD, and AUDIT_FIXTURE_COACH_T2_PASSWORD.
 
 **Database integrity:**
 
