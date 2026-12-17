@@ -1,4 +1,36 @@
-# Workflow time conditions — awaiting shared database approval
+# Workflow time conditions — installed and verified
+
+## Shared database verification — 2026-12-17
+
+The portal URL and linked project matched `exjcwvvglthnxerzpukw`. Both
+pre-install bodies and the migration file matched the checklist below.
+With explicit approval, the two replacements, evaluator grants and one
+history insert committed together. A separate read confirmed exactly one
+`20261226100000` / `crm_condition_current_hour` row with all four reviewed
+statements, matching signatures, search paths, security modes and grants.
+Both functions remain executable by the owner and `service_role` only,
+not PUBLIC, anon or authenticated. Installed `prosrc` SHA-256:
+
+- Validator: `24a5b36c18d8aeed3d3dab0ea7c9ca31175ddcc4b52a90aabc0280387e0fd538`
+- Evaluator: `4bb9b1127b59f283c7f06065d4836ada650a623e88e745d3e7e95b2dad4e72f8`
+
+In a separate rollback-only transaction on that database, a fresh synthetic
+tenant and disconnected location with a synthetic manager-authorized caller
+passed six `workflow_save` calls. For Time of the day, Current hour and tag
+exclusion, each first read matched the draft steps. After changing only SMS
+text, each second read matched the revised steps on the same draft ID.
+Direct evaluation matched the local minute and whole hour in Asia/Kathmandu
+and the tag exclusion; a different hour selected None for both time fields.
+Saves rejected an unknown field, invalid operator, 24:00, missing range end
+and empty tag list. No runs or outbox rows appeared. After rollback, a new
+read confirmed no test tenant, location, suite records or actions remained.
+
+No customer workflow was edited, published or run. No outreach, other
+migrations, history repairs, hold changes or app deployment. The 16 local
+tests passed again. This verifies the shared database save path, not a
+signed-in browser session. No database blocker remains for retrying Save.
+
+## Pre-install baseline
 
 2026-12-17: The portal URL and linked project both identify `exjcwvvglthnxerzpukw`.
 Read-only inspection found `20261224200000` and `20261228000000` recorded,
@@ -9,7 +41,7 @@ either function. Both release holds existed when the fix landed; post-merge
 would exit before pushing. No historical rollout log was available to
 establish whether a separate rollout was attempted.
 
-## Evidence
+## Earlier private evidence
 
 In a private PostgreSQL 16 CRM fixture, using the installed function bodies,
 the pathway-log workflow command and a synthetic manager, each time field
