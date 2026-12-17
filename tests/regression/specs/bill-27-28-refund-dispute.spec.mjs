@@ -6,17 +6,27 @@
  * Frisco Connect settings are not opened.
  */
 import { expect, test } from '../fixtures.mjs';
+import { deleteEnrollmentByEmail, kioskInput } from '../enroll-form.mjs';
 import { fillTestCard } from '../test-cards.mjs';
 
-const runId = `e2e-${Date.now().toString(36)}`;
-
 test('BILL-27 and BILL-28 refund and dispute are recorded for an e2e payment', async ({ frontDeskPage }) => {
+  const runId = `e2e-${Date.now().toString(36)}-r${test.info().retry}`;
   const email = `${runId}-refund@ballpark.test`;
+  try {
   await frontDeskPage.goto('/owner/enroll');
-  await frontDeskPage.getByPlaceholder('Carlos').fill(runId);
-  await frontDeskPage.getByPlaceholder('Martinez').first().fill('Refund');
-  await frontDeskPage.getByPlaceholder('carlos@email.com').fill(email);
-  await frontDeskPage.getByPlaceholder('Jake').fill(runId);
+  await expect(frontDeskPage.locator('.gx-kiosk-card').last()).toBeVisible();
+  const parentFirst = kioskInput(frontDeskPage, 'Parent / Guardian', 'Carlos');
+  const parentLast = kioskInput(frontDeskPage, 'Parent / Guardian', 'Martinez');
+  const parentEmail = kioskInput(frontDeskPage, 'Parent / Guardian', 'carlos@email.com');
+  const athleteFirst = kioskInput(frontDeskPage, 'Athlete', 'Jake');
+  await expect(parentFirst).toHaveCount(1);
+  await parentFirst.fill(runId);
+  await expect(parentLast).toHaveCount(1);
+  await parentLast.fill('Refund');
+  await expect(parentEmail).toHaveCount(1);
+  await parentEmail.fill(email);
+  await expect(athleteFirst).toHaveCount(1);
+  await athleteFirst.fill(runId);
   const cardFrame = frontDeskPage.frameLocator('iframe[title*="card" i], iframe[name*="card" i]').first();
   const cardInput = cardFrame.locator('input[name="cardnumber"], input[autocomplete="cc-number"]');
   if (await cardInput.count()) {
@@ -29,4 +39,7 @@ test('BILL-27 and BILL-28 refund and dispute are recorded for an e2e payment', a
   const row = frontDeskPage.getByText(email);
   await expect(row).toBeVisible();
   await expect(frontDeskPage.getByText(/dispute|refund/i).first()).toBeVisible();
+  } finally {
+    await deleteEnrollmentByEmail(email);
+  }
 });
