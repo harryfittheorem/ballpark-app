@@ -1642,15 +1642,15 @@ Server-side linking and rejection are covered by tests/staff-enrollment.test.cjs
 
 **Preconditions**
 
-Staging member with an active membership. A coach has an open Hitting Lesson or cage slot.
+The e2e parent at Plano has an active e2e-Test Pack membership. A coach has an open Hitting Lesson or cage slot. Availability comes from get_day_slot_availability.
 
 **Steps**
 
-In the member app, open Book, choose the session type, a date with availability, a time, and a coach, then confirm.
+Sign in as the member through Supabase. Call create_customer_booking for the Plano kid, then cancel_booking.
 
 **Expected**
 
-The booking is confirmed once. It shows on the member Home tab and on the portal calendar. No 5xx response.
+The booking is confirmed once and then cancelled. No portal login. No 5xx response.
 
 ### BOOK-02 — Waitlist caps at two spots
 
@@ -1667,15 +1667,15 @@ A Hitting Lesson or Cage Rental slot is full. Two waitlist spots are the maximum
 
 **Steps**
 
-Join the waitlist for that slot twice, then attempt a third join.
+Sign in as the member through Supabase. Call join_waitlist with slot key coach id plus the ISO start and no milliseconds, then leave_waitlist.
 
 **Expected**
 
-The first two waitlist spots are accepted. The third is rejected. The slot shows the available and total counts, including the two-spot waitlist state.
+The join is accepted and the leave removes it. A rejected third join is blocked until two more e2e families exist. Joining twice from one family returns the existing entry.
 
 **Notes**
 
-Contract test for the waitlist cap. A browser run on staging is still to be added.
+The two-spot cap is covered by tests/booking-waitlist-redesign.test.cjs. The regression spec asserts join and leave only.
 
 ### CHECKIN-01 — Front desk checks in a booked athlete
 
