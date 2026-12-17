@@ -31,13 +31,18 @@
 // plus a JSON blob the docs page reads from.
 //
 // Usage:
-//   node scripts/audit-tenant-isolation.mjs <fixture-password>
+//   node scripts/audit-tenant-isolation.mjs
 //
 // Required env:
 //   EXPO_PUBLIC_SUPABASE_URL
 //   EXPO_PUBLIC_SUPABASE_ANON_KEY
 //   SUPABASE_SERVICE_ROLE_KEY  (only used to look up T1/T2 ids; never
 //                               sent on probe requests)
+//   AUDIT_FIXTURE_PARENT_T1_PASSWORD
+//   AUDIT_FIXTURE_COACH_T1_PASSWORD
+//   AUDIT_FIXTURE_PARENT_T2_PASSWORD
+//   AUDIT_FIXTURE_COACH_T2_PASSWORD
+// Each fixture signs in with its own secret. The values are not printed.
 // =============================================================================
 
 import { createClient } from '@supabase/supabase-js';
@@ -46,14 +51,20 @@ import WebSocket from 'ws';
 const url = process.env.EXPO_PUBLIC_SUPABASE_URL;
 const anonKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
 const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-const password = process.argv[2];
+const PASSWORD_ENV = {
+  'audit.parent.t1@ballpark.test': 'AUDIT_FIXTURE_PARENT_T1_PASSWORD',
+  'audit.coach.t1@ballpark.test': 'AUDIT_FIXTURE_COACH_T1_PASSWORD',
+  'audit.parent.t2@ballpark.test': 'AUDIT_FIXTURE_PARENT_T2_PASSWORD',
+  'audit.coach.t2@ballpark.test': 'AUDIT_FIXTURE_COACH_T2_PASSWORD',
+};
 
 if (!url || !anonKey || !serviceKey) {
   console.error('Missing EXPO_PUBLIC_SUPABASE_URL / EXPO_PUBLIC_SUPABASE_ANON_KEY / SUPABASE_SERVICE_ROLE_KEY.');
   process.exit(2);
 }
-if (!password) {
-  console.error('Usage: node scripts/audit-tenant-isolation.mjs <fixture-password>');
+const missingPasswords = Object.values(PASSWORD_ENV).filter((name) => !process.env[name]);
+if (missingPasswords.length) {
+  console.error(`Missing audit fixture password secrets: ${missingPasswords.join(', ')}`);
   process.exit(2);
 }
 
@@ -105,7 +116,7 @@ async function signIn(fixture) {
   });
   const { data, error } = await sb.auth.signInWithPassword({
     email: fixture.email,
-    password,
+    password: process.env[PASSWORD_ENV[fixture.email]],
   });
   if (error) throw new Error(`signIn ${fixture.email}: ${error.message}`);
   // Build a fresh client that pins the access token on every request.
