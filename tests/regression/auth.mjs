@@ -16,7 +16,7 @@ export function regressionAuthClient(creds) {
   });
 }
 
-export async function createRoleSession(role, env = process.env) {
+export async function signInRole(role, env = process.env) {
   assertSafeRegressionEnvironment(env);
   const creds = roleCredentialStatus(role, env);
   if (!creds.ok) {
@@ -30,7 +30,12 @@ export async function createRoleSession(role, env = process.env) {
   if (error || !data?.session) {
     throw new Error(`Could not sign in the ${role} test account: ${error?.message ?? 'no session'}`);
   }
-  return data.session;
+  return { client, session: data.session };
+}
+
+export async function createRoleSession(role, env = process.env) {
+  const { session } = await signInRole(role, env);
+  return session;
 }
 
 export async function cookiesForRole(role, baseUrl, env = process.env) {
