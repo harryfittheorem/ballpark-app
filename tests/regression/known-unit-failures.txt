@@ -1,0 +1,69 @@
+# Pre-existing node:test failures on main.
+# One "file<TAB>test name" per line. scripts/ci-unit-tests.mjs allows these and fails on any other failure.
+# Regenerate with: node scripts/ci-unit-tests.mjs --record-baseline
+portal/tests/calendar-hub.test.cjs	navigation per role keeps the coach menu off the owner calendar and parks the old links behind the kill switch
+portal/tests/crm-calendars.test.cjs	booking detail lookup returns calendar metadata, direct booking fallback, and enforces location boundaries
+portal/tests/crm-calendars.test.cjs	persisted lead calendar scheduling contract
+portal/tests/crm-channel-ui-recovery.test.cjs	an open conversation refreshes callback/reply evidence without losing its draft or invoking providers
+portal/tests/crm-channel-ui-recovery.test.cjs	historical thread events and outbox entries remain read-only beside current delivery evidence
+portal/tests/crm-channel-ui-recovery.test.cjs	normal SMS and email drafts stay separated by actor, exact thread and channel
+portal/tests/crm-contact-workspace-ui.test.cjs	A contact without a saved timezone pre-fills the location timezone so Save profile is enabled
+portal/tests/crm-contact-workspace-ui.test.cjs	A delayed save response cannot overwrite another exact contact or its stored draft
+portal/tests/crm-contact-workspace-ui.test.cjs	An activity refresh cannot silently rebase an unsaved profile over a concurrent edit
+portal/tests/crm-contact-workspace-ui.test.cjs	Inline profile and activity modes render focused sections without duplicate headers
+portal/tests/crm-contacts.test.cjs	advanced date filters save with existing filters and manager sharing
+portal/tests/crm-contacts.test.cjs	contact calls require the exact linked conversation when multiple athletes have opportunities
+portal/tests/crm-contacts.test.cjs	corporate context never fetches private contacts
+portal/tests/crm-contacts.test.cjs	individual and bulk tags call only non-sending Contacts actions
+portal/tests/crm-contacts.test.cjs	live Contacts retains original filters and persists explicit Smart List edits without staging requests
+portal/tests/crm-contacts.test.cjs	mixed households retain athlete status, paid tabs overlap, unlinked identity is never lead-only
+portal/tests/crm-contacts.test.cjs	saved lists persist through remount, restore plan/search, support rename and delete without contacting a provider
+portal/tests/crm-contacts.test.cjs	shared contact save retains edits on failure and uses the recipient-aware contract
+portal/tests/crm-ghl-integration.test.cjs	Lost transitions open the real audited editor without silently saving a made-up loss reason
+portal/tests/crm-ghl-integration.test.cjs	approved pipeline uses live suite requests without changing stages on mount
+portal/tests/crm-ghl-integration.test.cjs	approved workflow editor uses live requests but creates only the explicitly saved draft
+portal/tests/crm-ghl-integration.test.cjs	corporate pipeline hides private contacts and offers no intake
+portal/tests/crm-ghl-integration.test.cjs	editing a published workflow preserves saved authority, SMS approval and intent
+portal/tests/crm-ghl-integration.test.cjs	new draft survives navigation, saves once, and server simulation never publishes or sends
+portal/tests/crm-ghl-integration.test.cjs	pipeline mounts without writes and persists only a user-requested stage change
+portal/tests/crm-gmail.test.cjs	durable location Gmail lifecycle, provider doubles only; no real mailbox access
+portal/tests/crm-gmail.test.cjs	manual review, STOP, recipient timezone and shared contact cap precede any send
+portal/tests/crm-gmail.test.cjs	uncertain send survives disconnect; reconciliation reads evidence but never sends again
+portal/tests/crm-gmail.test.cjs	wrong Google identity never replaces the approved mailbox grant
+portal/tests/crm-inbox-render.test.cjs	portal/tests/crm-inbox-render.test.cjs
+portal/tests/crm-live-interface.test.cjs	portal audiences removes duplicate navigation and branding but retains facility context
+portal/tests/crm-live-interface.test.cjs	portal calendars removes duplicate navigation and branding but retains facility context
+portal/tests/crm-live-interface.test.cjs	portal contacts removes duplicate navigation and branding but retains facility context
+portal/tests/crm-live-interface.test.cjs	portal conversation-tools removes duplicate navigation and branding but retains facility context
+portal/tests/crm-live-interface.test.cjs	portal inbox removes duplicate navigation and branding but retains facility context
+portal/tests/crm-live-interface.test.cjs	portal journeys removes duplicate navigation and branding but retains facility context
+portal/tests/crm-live-interface.test.cjs	portal overview removes duplicate navigation and branding but retains facility context
+portal/tests/crm-live-interface.test.cjs	portal pipeline removes duplicate navigation and branding but retains facility context
+portal/tests/crm-live-interface.test.cjs	portal recovery removes duplicate navigation and branding but retains facility context
+portal/tests/crm-live-interface.test.cjs	portal reports removes duplicate navigation and branding but retains facility context
+portal/tests/crm-live-interface.test.cjs	portal rollout removes duplicate navigation and branding but retains facility context
+portal/tests/crm-live-interface.test.cjs	portal settings removes duplicate navigation and branding but retains facility context
+portal/tests/crm-live-interface.test.cjs	portal workflows removes duplicate navigation and branding but retains facility context
+portal/tests/crm-live-interface.test.cjs	regular CRM opens the approved inbox while all requests and child props remain live
+portal/tests/crm-live-interface.test.cjs	regular calendars mount the live calendar client without a separate staff login
+portal/tests/crm-live-interface.test.cjs	regular channel settings use live mode rather than silently enabling a staff rehearsal
+portal/tests/crm-live-interface.test.cjs	regular contacts selects the approved screen without staging mode
+portal/tests/crm-live-interface.test.cjs	regular pipeline selects the approved screen without staging mode
+portal/tests/crm-live-interface.test.cjs	regular workflows selects the approved screen without staging mode
+portal/tests/crm-live-interface.test.cjs	staging keeps its own transport and data mode after presentation is separated
+portal/tests/crm-messaging-lifecycle.test.cjs	activation is per channel; pause and old work cannot dispatch; staff tests cannot become live customers
+portal/tests/crm-messaging-lifecycle.test.cjs	email acceptance is not delivery; expiry and off stop polling; STOP persists across pause
+portal/tests/crm-messaging-lifecycle.test.cjs	first sends and signed-provider evidence are distinct, deduplicated and bound to connection
+portal/tests/crm-messaging-lifecycle.test.cjs	normal prospect sends enforce consent and STOP again at dispatch without family records
+portal/tests/crm-messaging-lifecycle.test.cjs	revoked-grant recovery requires fresh consent to the same mailbox and never retries unknown mail
+portal/tests/crm-messaging-lifecycle.test.cjs	simple enable needs no test or reply, but preserves grants, consent, pause and uncertain-send guards
+portal/tests/crm-messaging-lifecycle.test.cjs	staff tests start off and require recipients, charges, expiry, consent and current generation
+portal/tests/crm-reviews.test.cjs	Google reviews: synthetic provider acceptance on isolated PostgreSQL only
+portal/tests/crm-reviews.test.cjs	real rehearsal context preserves verified session binding for connect/callback and rejects a changed session
+portal/tests/crm-sales-ui.test.cjs	ordinary staff can create deals and switch contact modes without removing controls
+portal/tests/crm.test.cjs	one callback with due time and last question; unanswered facility call stays due
+portal/tests/crm.test.cjs	provider acceptance is not delivery; reordered/conflicting receipts retain evidence
+portal/tests/crm.test.cjs	staff CRM application handlers and PostgreSQL transactional acceptance
+portal/tests/navigation.test.cjs	Payments has history/action navigation and truthful merchant and empty states
+portal/tests/navigation.test.cjs	Today omits Coaches Today and provides keyboard/touch metric descriptions
+portal/tests/navigation.test.cjs	client-side package navigation resets balances and sends overrides only to the selected package

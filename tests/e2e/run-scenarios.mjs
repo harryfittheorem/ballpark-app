@@ -10,6 +10,7 @@
  *   npm run test:e2e -- --list
  */
 import { E2EHarness, writeReports } from './harness.mjs';
+import { assertSafeRegressionEnvironment } from '../regression/env-guard.mjs';
 import { authScenarios } from './suites/auth.mjs';
 import { homeScenarios } from './suites/home.mjs';
 import { crmScenarios } from './suites/crm.mjs';
@@ -66,6 +67,7 @@ async function main() {
     process.exit(1);
   }
 
+  assertSafeRegressionEnvironment(process.env, { baseUrl: opts.baseUrl });
   const harness = new E2EHarness({ baseUrl: opts.baseUrl });
   const startedAt = Date.now();
   const results = [];

@@ -1,0 +1,61 @@
+# Job name `regression-e2e` is the check to require in branch protection later.
+# This workflow does not change branch protection.
+# The current portal is the test environment. The job runs on every pull
+# request and nightly. It fails if a required secret is missing.
+
+name: Regression E2E
+
+on:
+  pull_request:
+  schedule:
+    - cron: '0 9 * * *'
+  workflow_dispatch:
+
+jobs:
+  regression-e2e:
+    name: regression-e2e
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      REGRESSION_BASE_URL: https://ih.fittcoaching.ai
+      REGRESSION_SUPABASE_URL: https://exjcwvvglthnxerzpukw.supabase.co
+      REGRESSION_SUPABASE_ANON_KEY: ${{ secrets.REGRESSION_SUPABASE_ANON_KEY }}
+      REGRESSION_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.REGRESSION_SUPABASE_SERVICE_ROLE_KEY }}
+      REGRESSION_OWNER_EMAIL: ${{ secrets.REGRESSION_OWNER_EMAIL }}
+      REGRESSION_FRONT_DESK_EMAIL: ${{ secrets.REGRESSION_FRONT_DESK_EMAIL }}
+      REGRESSION_MEMBER_EMAIL: ${{ secrets.REGRESSION_MEMBER_EMAIL }}
+      REGRESSION_COACH_EMAIL: ${{ secrets.REGRESSION_COACH_EMAIL }}
+      STRIPE_SECRET_KEY: ${{ secrets.REGRESSION_STRIPE_SECRET_KEY }}
+      STRIPE_PUBLISHABLE_KEY: ${{ secrets.REGRESSION_STRIPE_PUBLISHABLE_KEY }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install root dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Require test credentials
+        run: node tests/regression/preflight.mjs
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Run regression suite
+        run: npm run test:regression
+
+      - name: Upload Playwright report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: regression-playwright-report
+          if-no-files-found: ignore
+          path: |
+            generated-artifacts/regression/playwright-report
+            generated-artifacts/regression/test-results
+            generated-artifacts/regression/results.json

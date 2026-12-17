@@ -1,6 +1,6 @@
 # Ballpark Automated E2E Scenario Catalog
 
-This catalog is the single source of truth for end-to-end scenario testing of the Ballpark web portal.
+These 22 scenarios are folded into the regression catalog at `tests/regression/scenarios.yaml`, which is the source of truth for ids, priority, and automation status. This file stays the narrative for the harness in `tests/e2e/`.
 Every scenario below has an automated implementation under `tests/e2e/suites/` and can be executed by an agent or developer with one command:
 
 ```bash
