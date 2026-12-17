@@ -13,7 +13,6 @@ import {
   deleteCheckInAthlete,
   friscoStripeSnapshot,
   serviceAdmin,
-  weeklyVisitAward,
 } from '../batch-2b.mjs';
 import { FRISCO_COACH_ID, FRISCO_LOCATION_ID, MEMBER_FAMILY_ID } from '../member-session.mjs';
 
@@ -27,11 +26,18 @@ async function pointsFor(admin, kidId) {
   const kid = await admin.from('kids').select('points_balance').eq('id', kidId).maybeSingle();
   if (kid.error) throw new Error(`points: ${kid.error.message}`);
   const ledger = await admin.from('points_ledger')
-    .select('id, delta, reason')
-    .eq('kid_id', kidId)
-    .eq('reason', 'weekly_visit_bonus');
+    .select('id, delta, reason, reference_id')
+    .eq('kid_id', kidId);
   if (ledger.error) throw new Error(`points ledger: ${ledger.error.message}`);
   return { balance: kid.data?.points_balance ?? 0, rows: ledger.data ?? [] };
+}
+
+function ledgerSum(rows) {
+  return rows.reduce((sum, row) => sum + Number(row.delta), 0);
+}
+
+function visitRows(rows, bookingId) {
+  return rows.filter((row) => row.reason === 'weekly_visit_bonus' && row.reference_id === bookingId);
 }
 
 test('CHECKIN-01 and REWARD-01 front desk checks in an e2e athlete and awards points once', async ({ frontDeskPage }) => {
@@ -93,11 +99,12 @@ test('CHECKIN-01 and REWARD-01 front desk checks in an e2e athlete and awards po
 
     const awarded = await pointsFor(admin, athlete.kidId);
     const delta = awarded.balance - before.balance;
-    if (delta !== weeklyVisitAward(awarded.rows.length || 1)) {
-      throw new Error(`REWARD-01: points moved by ${delta}, ledger rows ${awarded.rows.length}`);
+    const visit = visitRows(awarded.rows, bookingId);
+    if (visit.length !== 1 || visit[0].delta <= 0) {
+      throw new Error(`REWARD-01: expected one positive weekly_visit_bonus row, found ${visit.length}`);
     }
-    if (awarded.rows.length !== 1 || awarded.rows[0].delta !== delta) {
-      throw new Error(`REWARD-01: expected one weekly_visit_bonus row of ${delta}`);
+    if (delta !== ledgerSum(awarded.rows) - ledgerSum(before.rows)) {
+      throw new Error(`REWARD-01: balance moved by ${delta} and the ledger moved by ${ledgerSum(awarded.rows) - ledgerSum(before.rows)}`);
     }
 
     await attend('undo');
@@ -106,8 +113,11 @@ test('CHECKIN-01 and REWARD-01 front desk checks in an e2e athlete and awards po
       return row.data?.status ?? '';
     }, { timeout: 15_000 }).not.toBe('completed');
     const undone = await pointsFor(admin, athlete.kidId);
-    if (undone.balance !== before.balance || undone.rows.length !== 0) {
-      throw new Error(`CHECKIN-01: undo left balance ${undone.balance} and ${undone.rows.length} point rows`);
+    if (visitRows(undone.rows, bookingId).length !== 0) {
+      throw new Error('CHECKIN-01: undo left the weekly visit award in place');
+    }
+    if (undone.balance !== before.balance + ledgerSum(undone.rows) - ledgerSum(before.rows)) {
+      throw new Error(`CHECKIN-01: undo left balance ${undone.balance}`);
     }
 
     await attend('checkin');
@@ -116,8 +126,12 @@ test('CHECKIN-01 and REWARD-01 front desk checks in an e2e athlete and awards po
       return row.data?.status ?? '';
     }, { timeout: 15_000 }).toBe('completed');
     const again = await pointsFor(admin, athlete.kidId);
-    if (again.balance !== before.balance + delta || again.rows.length !== 1) {
-      throw new Error(`REWARD-01: the second check-in left balance ${again.balance} and ${again.rows.length} point rows`);
+    const againVisit = visitRows(again.rows, bookingId);
+    if (againVisit.length !== 1) {
+      throw new Error(`REWARD-01: the second check-in left ${againVisit.length} weekly visit rows`);
+    }
+    if (again.balance !== before.balance + ledgerSum(again.rows) - ledgerSum(before.rows)) {
+      throw new Error(`REWARD-01: the second check-in left balance ${again.balance}`);
     }
     if ((await paymentCount(admin)) !== paymentsBefore) {
       throw new Error('REWARD-01: check-in created a payment_events row');

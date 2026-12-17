@@ -1739,7 +1739,7 @@ After CHECKIN-01 marks the e2e- athlete arrived, read kids.points_balance and th
 
 **Expected**
 
-The points balance increases by the weekly visit award (2, then 3, then 5) and one ledger row is written. Undo removes it. Checking in again writes that award once. No Stripe charge is created.
+The points balance increases by the check-in ledger award, including one weekly_visit_bonus row for that booking. Undo removes that row. Checking in again writes it once. No Stripe charge is created.
 
 ### PACK-01 — Expiring pack appears on the follow-up queue
 

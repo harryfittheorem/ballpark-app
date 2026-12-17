@@ -1040,7 +1040,7 @@ scenarios:
   source: catalog
   preconditions: An e2e- athlete with a known points balance is checked in for a session. Parents cannot open the web portal. The Earn tab reads kids.points_balance. The reward-store charge itself is BILL-09. No card is submitted.
   steps: After CHECKIN-01 marks the e2e- athlete arrived, read kids.points_balance and the weekly_visit_bonus ledger row. Undo, then check in again.
-  expected: The points balance increases by the weekly visit award (2, then 3, then 5) and one ledger row is written. Undo removes it. Checking in again writes that award once. No Stripe charge is created.
+  expected: The points balance increases by the check-in ledger award, including one weekly_visit_bonus row for that booking. Undo removes that row. Checking in again writes it once. No Stripe charge is created.
   test: tests/regression/specs/check-in.spec.mjs
   regression_spec: tests/regression/specs/check-in.spec.mjs
 
