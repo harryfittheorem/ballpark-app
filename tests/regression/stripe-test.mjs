@@ -38,6 +38,26 @@ function errorMessage(payload, response) {
   return payload?.error?.message ?? response.statusText;
 }
 
+/**
+ * Test-mode Stripe call. Refuses a live key and any object whose livemode is not false.
+ * @param {string} method
+ * @param {string} path
+ * @param {string} account
+ * @param {Record<string, string> | undefined} params
+ */
+export async function stripeTest(method, path, account, params) {
+  const { response, payload } = await stripeRequest(method, path, account, params);
+  if (!response.ok) {
+    const error = new Error(`Stripe ${method} ${path} failed: status=${response.status} ${errorMessage(payload, response)}`);
+    error.status = response.status;
+    throw error;
+  }
+  if (payload && Object.prototype.hasOwnProperty.call(payload, 'livemode')) {
+    assertTestMode(payload, `${method} ${path}`);
+  }
+  return payload;
+}
+
 export async function paymentIntentForInvoice(account, invoiceId) {
   const query = new URLSearchParams({ 'expand[]': 'payment_intent' });
   const { response, payload } = await stripeRequest('GET', `invoices/${invoiceId}?${query}`, account);
@@ -70,8 +90,54 @@ export async function refundTestPaymentIntent(account, paymentIntentId) {
   return refund.payload;
 }
 
+/**
+ * Refunds a succeeded test PaymentIntent. A charge that never succeeded, or
+ * that Stripe already refunded or charged back, is left as it is.
+ */
+export async function refundSucceededTestPayment(account, paymentIntentId) {
+  if (!account || !paymentIntentId) return null;
+  const read = await stripeRequest('GET', `payment_intents/${paymentIntentId}`, account);
+  if (read.response.status === 404) return null;
+  if (!read.response.ok) {
+    throw new Error(`could not read PaymentIntent ${paymentIntentId}: status=${read.response.status} ${errorMessage(read.payload, read.response)}`);
+  }
+  assertTestMode(read.payload, `PaymentIntent ${paymentIntentId}`);
+  if (read.payload.status !== 'succeeded') return null;
+  const refund = await stripeRequest('POST', 'refunds', account, { payment_intent: paymentIntentId });
+  if (!refund.response.ok) {
+    const message = errorMessage(refund.payload, refund.response);
+    if (/already been refunded|charged back/i.test(message)) return null;
+    throw new Error(`refund ${paymentIntentId} failed: status=${refund.response.status} ${message}`);
+  }
+  console.log(`refunded ${paymentIntentId} refund=${refund.payload?.id} status=${refund.payload?.status} livemode=false`);
+  return refund.payload;
+}
+
+export async function deleteTestCustomer(account, customerId) {
+  if (!account || !customerId) return;
+  const read = await stripeRequest('GET', `customers/${customerId}`, account);
+  if (read.response.status === 404) return;
+  if (!read.response.ok) {
+    throw new Error(`could not read customer ${customerId}: status=${read.response.status} ${errorMessage(read.payload, read.response)}`);
+  }
+  assertTestMode(read.payload, `customer ${customerId}`);
+  if (read.payload.deleted) return;
+  const removed = await stripeRequest('DELETE', `customers/${customerId}`, account);
+  if (!removed.response.ok) {
+    throw new Error(`delete customer ${customerId} failed: status=${removed.response.status} ${errorMessage(removed.payload, removed.response)}`);
+  }
+  if (removed.payload?.deleted !== true) {
+    throw new Error(`delete customer ${customerId} did not confirm deletion`);
+  }
+  console.log(`deleted customer ${customerId} livemode=false`);
+}
+
 export async function cancelTestSubscription(account, subscriptionId) {
   const read = await stripeRequest('GET', `subscriptions/${subscriptionId}`, account);
+  if (read.response.status === 404) {
+    console.log(`subscription ${subscriptionId} is already gone`);
+    return null;
+  }
   if (!read.response.ok) {
     throw new Error(`could not read subscription ${subscriptionId}: status=${read.response.status} ${errorMessage(read.payload, read.response)}`);
   }

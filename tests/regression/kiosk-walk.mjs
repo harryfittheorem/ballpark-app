@@ -60,10 +60,12 @@ export async function fillKioskCard(page, cardName) {
 }
 
 /**
- * Family, Frisco location, an EFT plan, the waiver, then the Payment step.
+ * Family, Frisco location, a plan, the waiver, then the Payment step.
+ * `plan` is `monthly` (EFT) or `pack` (one-time OTC). Charge later and split
+ * stay off, so a pack is paid in full today.
  * Returns once the card field is visible. Throws otherwise.
  */
-export async function walkKioskToPayment(page, { firstName, lastName, email, athlete }) {
+export async function walkKioskToPayment(page, { firstName, lastName, email, athlete, plan = 'monthly' }) {
   await page.goto('/owner/enroll');
   await expect(page).toHaveURL(/\/owner\/enroll/);
   await expect(card(page)).toBeVisible();
@@ -76,9 +78,24 @@ export async function walkKioskToPayment(page, { firstName, lastName, email, ath
   await kioskInput(page, 'Athlete', 'Jake').fill(athlete);
   await clickNamed(page, 'Next: Choose Plan');
   await expect(card(page).getByRole('heading', { name: 'Choose a Plan' })).toBeVisible();
-  const eft = card(page).getByText(/\/mo\s*·\s*EFT|Monthly EFT/i).first();
-  await expect(eft, 'no monthly EFT plan is on the kiosk').toBeVisible();
-  await eft.click();
+  if (plan === 'pack') {
+    const labels = card(page).getByText(/·\s*OTC/);
+    await expect(labels.first(), 'no one-time pack (OTC) plan is on the kiosk').toBeVisible();
+    const count = await labels.count();
+    let index = 0;
+    for (let i = 0; i < count; i += 1) {
+      const tileText = await labels.nth(i).locator('xpath=ancestor::div[2]').innerText();
+      if (/\d+\s*[- ]?(?:pack|session|lesson)/i.test(tileText)) {
+        index = i;
+        break;
+      }
+    }
+    await labels.nth(index).click();
+  } else {
+    const eft = card(page).getByText(/\/mo\s*·\s*EFT|Monthly EFT/i).first();
+    await expect(eft, 'no monthly EFT plan is on the kiosk').toBeVisible();
+    await eft.click();
+  }
   await clickNamed(page, 'Next: Agreement');
   await signWaiver(page);
   await clickNamed(page, /I Agree & Sign/);

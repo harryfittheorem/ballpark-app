@@ -5,7 +5,10 @@
  */
 import { createClient } from '@supabase/supabase-js';
 import WebSocket from 'ws';
-import { cancelTestSubscription } from './stripe-test.mjs';
+import { cancelTestSubscription, deleteTestCustomer } from './stripe-test.mjs';
+
+/** Shared booking fixture. Cleanup must never remove this parent. */
+const PROTECTED_PARENT_EMAIL = 'e2e-parent-plano@ballpark.test';
 
 export function kioskSection(page, label) {
   return page.locator('.gx-kiosk-card').last()
@@ -91,7 +94,7 @@ export async function billingContextForEmail(email, env = process.env) {
     account = location?.stripe_account_id ?? null;
   }
   const { data: memberships, error: membershipError } = await admin.from('memberships')
-    .select('id, status, stripe_subscription_id')
+    .select('id, status, plan_type, plan_name, amount_cents, sessions_total, sessions_remaining, stripe_subscription_id')
     .eq('family_id', family.id);
   if (membershipError) throw new Error(`billing lookup: ${membershipError.message}`);
   return {
@@ -127,23 +130,64 @@ async function cancelFamilySubscriptions(admin, family) {
 }
 
 export async function deleteEnrollmentByEmail(email, env = process.env) {
+  if (!email) return;
+  if (email === PROTECTED_PARENT_EMAIL) {
+    throw new Error('refusing to delete the shared e2e parent fixture');
+  }
+  if (!String(email).startsWith('e2e-')) {
+    throw new Error('refusing to delete an enrollment whose email does not start with e2e-');
+  }
   const admin = adminClient(env);
-  if (!admin || !email) return;
+  if (!admin) return;
   const { data: families, error } = await admin.from('families')
-    .select('id, primary_location_id')
+    .select('id, primary_location_id, stripe_connected_customer_id, parent_user_id')
     .eq('parent_email', email);
   if (error) throw new Error(`cleanup families: ${error.message}`);
   for (const family of families ?? []) {
-    await cancelFamilySubscriptions(admin, family);
-    const payment = await admin.from('payment_events').delete().eq('family_id', family.id);
-    if (payment.error) throw new Error(`cleanup payment_events: ${payment.error.message}`);
-    const charges = await admin.from('scheduled_charges').delete().eq('family_id', family.id);
-    if (charges.error) throw new Error(`cleanup scheduled_charges: ${charges.error.message}`);
-    const memberships = await admin.from('memberships').delete().eq('family_id', family.id);
-    if (memberships.error) throw new Error(`cleanup memberships: ${memberships.error.message}`);
-    const kids = await admin.from('kids').delete().eq('family_id', family.id);
-    if (kids.error) throw new Error(`cleanup kids: ${kids.error.message}`);
-    const removed = await admin.from('families').delete().eq('id', family.id);
-    if (removed.error) throw new Error(`cleanup family: ${removed.error.message}`);
+    const customerId = family.stripe_connected_customer_id;
+    let account = null;
+    if (family.primary_location_id) {
+      const { data: location, error: locationError } = await admin.from('locations')
+        .select('stripe_account_id')
+        .eq('id', family.primary_location_id)
+        .maybeSingle();
+      if (locationError) throw new Error(`cleanup location: ${locationError.message}`);
+      account = location?.stripe_account_id ?? null;
+    }
+    try {
+      await cancelFamilySubscriptions(admin, family);
+      const { data: events, error: eventReadError } = await admin.from('payment_events')
+        .select('id')
+        .eq('family_id', family.id);
+      if (eventReadError) throw new Error(`cleanup payment_events: ${eventReadError.message}`);
+      const eventIds = (events ?? []).map((row) => row.id);
+      if (eventIds.length) {
+        const adjustments = await admin.from('billing_adjustments').delete().in('payment_event_id', eventIds);
+        if (adjustments.error && !/cannot be deleted|audit|does not exist|schema cache|Could not find the table/i.test(adjustments.error.message)) {
+          throw new Error(`cleanup billing_adjustments: ${adjustments.error.message}`);
+        }
+      }
+      const payment = await admin.from('payment_events').delete().eq('family_id', family.id);
+      if (payment.error) throw new Error(`cleanup payment_events: ${payment.error.message}`);
+      const charges = await admin.from('scheduled_charges').delete().eq('family_id', family.id);
+      if (charges.error) throw new Error(`cleanup scheduled_charges: ${charges.error.message}`);
+      const memberships = await admin.from('memberships').delete().eq('family_id', family.id);
+      if (memberships.error) throw new Error(`cleanup memberships: ${memberships.error.message}`);
+      const kids = await admin.from('kids').delete().eq('family_id', family.id);
+      if (kids.error) throw new Error(`cleanup kids: ${kids.error.message}`);
+      const removed = await admin.from('families').delete().eq('id', family.id);
+      if (removed.error) throw new Error(`cleanup family: ${removed.error.message}`);
+      if (family.parent_user_id) {
+        const { error: userError } = await admin.auth.admin.deleteUser(family.parent_user_id);
+        if (userError && !/not found/i.test(userError.message)) {
+          throw new Error(`cleanup auth user: ${userError.message}`);
+        }
+      }
+    } finally {
+      if (customerId) {
+        if (!account) throw new Error(`cleanup: customer ${customerId} has no Stripe connected account`);
+        await deleteTestCustomer(account, customerId);
+      }
+    }
   }
 }
