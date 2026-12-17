@@ -22,10 +22,11 @@ function localHourLabel(iso: string): string {
 }
 
 const BOOKING_SELECT = `
-  id, location_id, scheduled_start, scheduled_end, cage_number, status,
-  session_types(name),
+  id, location_id, coach_id, actual_coach_id, scheduled_start, scheduled_end, cage_number, status, attended_at,
+  session_types(name, type_category),
   kids(id, first_name, last_name, date_of_birth, families(id, parent_first_name, parent_last_name, parent_phone, parent_email)),
   coaches!bookings_coach_id_fkey(first_name, last_name),
+  actual_coach:coaches!bookings_actual_coach_id_fkey(first_name, last_name),
   booking_series_occurrences(series_id, occurrence_number),
   camp_roster_entries(enrollment_id, camp_event_days(cage_number, camp_events(name)))
 `;
@@ -89,18 +90,22 @@ export async function fetchScheduleRange(
   type RawBooking = {
     id: string;
     location_id: string;
+    coach_id: string | null;
+    actual_coach_id: string | null;
     scheduled_start: string;
     scheduled_end: string | null;
     cage_number: string | null;
     status: string;
+    attended_at: string | null;
     crm_prospect_id?: string | null;
     lead_appointment_id?: string | null;
-    session_types: { name: string } | { name: string }[] | null;
+    session_types: { name: string; type_category?: string | null } | { name: string; type_category?: string | null }[] | null;
     kids: {
       id: string; first_name: string; last_name: string | null; date_of_birth: string | null;
       families: { id: string; parent_first_name: string; parent_last_name: string; parent_phone: string | null; parent_email: string | null } | { id: string; parent_first_name: string; parent_last_name: string; parent_phone: string | null; parent_email: string | null }[] | null;
     } | null;
     coaches: { first_name: string; last_name: string | null } | { first_name: string; last_name: string | null }[] | null;
+    actual_coach: { first_name: string; last_name: string | null } | { first_name: string; last_name: string | null }[] | null;
     booking_series_occurrences: { series_id: string; occurrence_number: number } | { series_id: string; occurrence_number: number }[] | null;
     camp_roster_entries: {
       enrollment_id: string;
@@ -139,6 +144,7 @@ export async function fetchScheduleRange(
     const kid = one(b.kids);
     const family = one(kid?.families);
     const coach = one(b.coaches);
+    const actualCoach = one(b.actual_coach);
     const st = one(b.session_types);
     const occurrence = one(b.booking_series_occurrences);
     const camp = one(b.camp_roster_entries);
@@ -186,7 +192,12 @@ export async function fetchScheduleRange(
       calendarId:     appointment?.calendarId ?? null,
       calendarName:   appointment?.calendarName ?? null,
       leadAppointmentId: b.lead_appointment_id ?? null,
+      coachId:        b.coach_id ?? null,
       coachName:      coach ? [coach.first_name, coach.last_name].filter(Boolean).join(' ') : '—',
+      actualCoachId:  b.actual_coach_id ?? null,
+      actualCoachName: actualCoach ? [actualCoach.first_name, actualCoach.last_name].filter(Boolean).join(' ') : null,
+      attendedAt:     b.attended_at ?? null,
+      sessionTypeCategory: st?.type_category ?? null,
       scheduledStart: b.scheduled_start,
       scheduledEnd:   b.scheduled_end ?? b.scheduled_start,
       cage:           cage ? `Cage ${cage}` : null,

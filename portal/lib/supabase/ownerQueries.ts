@@ -1617,7 +1617,12 @@ export type ScheduleBooking = {
   calendarId?: string | null;
   calendarName?: string | null;
   leadAppointmentId?: string | null;
+  coachId?: string | null;
   coachName: string;
+  actualCoachId?: string | null;
+  actualCoachName?: string | null;
+  attendedAt?: string | null;
+  sessionTypeCategory?: string | null;
   scheduledStart: string;
   scheduledEnd: string;
   cage: string | null;
@@ -2673,6 +2678,7 @@ export type TodayBooking = {
   sessionType: string;
   basePriceCents: number;
   status: string;
+  attendedAt?: string | null;
   scheduledStart: string;
   scheduledEnd: string;
   cage: string | null;
@@ -2709,7 +2715,7 @@ export async function getTodayAtAGlanceData(
   const next48hEnd = new Date(todayEnd.getTime() + 48 * 3_600_000);
 
   const BOOKING_SELECT = `
-    id, kid_id, scheduled_start, scheduled_end, cage_number, status, coach_id,
+    id, kid_id, scheduled_start, scheduled_end, cage_number, status, attended_at, coach_id,
     session_types(name, base_price_cents),
     kids(first_name, last_name),
     coaches(first_name, last_name)
@@ -2770,6 +2776,7 @@ export async function getTodayAtAGlanceData(
     scheduled_end: string | null;
     cage_number: string | number | null;
     status: string;
+    attended_at?: string | null;
     coach_id: string | null;
     session_types: unknown;
     kids: unknown;
@@ -2789,6 +2796,7 @@ export async function getTodayAtAGlanceData(
       sessionType:    st?.name ?? 'Private',
       basePriceCents: st?.base_price_cents ?? 0,
       status:         b.status,
+      attendedAt:     b.attended_at ?? null,
       scheduledStart: b.scheduled_start,
       scheduledEnd:   b.scheduled_end ?? b.scheduled_start,
       cage:           b.cage_number ? `Cage ${b.cage_number}` : null,

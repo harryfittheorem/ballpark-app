@@ -123,6 +123,7 @@ function Detail({ event, locationId, snapshot, onClose, onSaved, onSnapshot }: {
         leadAppointmentId: event.leadAppointmentId,
         bookingId: event.bookingId,
         status: next,
+        actualCoachId: event.coachId ?? undefined,
       });
       setStatus(next === 'completed' ? 'completed' : next);
       onSaved();

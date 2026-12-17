@@ -68,6 +68,15 @@
 .cal-results { display: grid; gap: 0; margin: 0 0 8px; border: 1px solid var(--ui-line); border-radius: 10px; overflow: hidden; }
 .cal-results button { padding: 8px 10px; border: 0; border-bottom: 1px solid var(--ui-line); background: transparent; text-align: left; color: var(--ui-text); cursor: pointer; }
 .cal-results button:hover { background: var(--ui-raised); }
+.cal-upcoming-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 14px; margin-bottom: 12px; }
+.cal-upcoming-search { display: inline-flex; align-items: center; gap: 6px; min-width: min(100%, 240px); flex: 0 1 280px; }
+.cal-upcoming-search .ui-input { flex: 1; min-width: 0; }
+.cal-row-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.cal-coach-select { min-width: 130px; max-width: 170px; padding-top: 5px; padding-bottom: 5px; font-size: 12px; }
+.cal-checkin-btn { background: rgba(16, 185, 129, 0.16); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.45); display: inline-flex; align-items: center; gap: 5px; font-weight: 600; }
+.cal-checkin-btn:hover:not(:disabled) { background: rgba(16, 185, 129, 0.28); }
+.cal-checked-badge { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; color: #34d399; background: rgba(16, 185, 129, 0.15); border: 1px solid rgba(16, 185, 129, 0.35); white-space: nowrap; }
+.cal-checkin-notice { margin: 0 0 10px; font-size: 13px; font-weight: 500; color: #34d399; }
 @media (max-width: 960px) {
   .cal-stage--open { grid-template-columns: 1fr; }
 }

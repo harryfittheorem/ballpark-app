@@ -116,6 +116,23 @@ export function CalendarHub({
   }, [view, span, cursor, locationId, list, revision, tenantId]);
 
   useEffect(() => {
+    if (view !== 'upcoming' || list !== 'today') return;
+    const triggerRefresh = () => {
+      if (document.visibilityState === 'visible') {
+        setRevision(value => value + 1);
+      }
+    };
+    const timer = window.setInterval(triggerRefresh, 30_000);
+    window.addEventListener('focus', triggerRefresh);
+    document.addEventListener('visibilitychange', triggerRefresh);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', triggerRefresh);
+      document.removeEventListener('visibilitychange', triggerRefresh);
+    };
+  }, [view, list]);
+
+  useEffect(() => {
     if (!locationId) { setSnapshot(null); return; }
     let cancelled = false;
     fetch(`/api/crm/calendars?${new URLSearchParams({ location_id: locationId })}`, { cache: 'no-store' }).then(async response => {

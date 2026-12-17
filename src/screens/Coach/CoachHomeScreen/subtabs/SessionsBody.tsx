@@ -16,7 +16,7 @@
  * portal check-ins appear within a few seconds.
  */
 
-import { CheckCircle, ChevronDown, ChevronUp, MapPin, RotateCcw, UserCircle, XCircle } from 'lucide-react-native';
+import { CheckCircle, ChevronDown, ChevronUp, MapPin, RotateCcw, Search, UserCircle, X, XCircle } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -142,16 +142,24 @@ type RosterRowProps = {
 function RosterRow({ booking: b, onAction }: RosterRowProps) {
   const navigation = useNavigation<CoachInboxStackScreenProps<'InboxHome'>['navigation']>();
   const [instructors, setInstructors] = useState<CheckInInstructor[]>([]);
-  const [actualCoachId, setActualCoachId] = useState('');
+  const [actualCoachId, setActualCoachId] = useState(b.actual_coach_id ?? b.coach_id ?? '');
   const [reason, setReason] = useState('');
   const [instructorError, setInstructorError] = useState('');
   const [correcting, setCorrecting] = useState(false);
   useEffect(() => {
     let active = true;
-    getCheckInInstructors(b.location_id).then(rows => { if (active) setInstructors(rows); })
+    getCheckInInstructors(b.location_id).then(rows => {
+      if (!active) return;
+      setInstructors(rows);
+      setActualCoachId(prev => {
+        if (prev && rows.some(r => r.id === prev)) return prev;
+        const preferred = b.actual_coach_id ?? b.coach_id ?? '';
+        return preferred && rows.some(r => r.id === preferred) ? preferred : '';
+      });
+    })
       .catch(error => { if (active) setInstructorError(error.message ?? 'Instructors unavailable.'); });
     return () => { active = false; };
-  }, [b.location_id]);
+  }, [b.location_id, b.actual_coach_id, b.coach_id]);
   const canUndo = isWithinUndoWindow(b);
   const isPending = !!b.pending || correcting;
   const isActionable = b.status === 'confirmed' || b.status === 'pending';
@@ -580,7 +588,7 @@ const toastStyles = StyleSheet.create({
 
 export default function SessionsBody() {
   const { appRole } = useAuth();
-  const { coach } = useCoach();
+  const { coach, loading: coachLoading } = useCoach();
   const {
     selectedLocationId,
     selectedLocation,
@@ -588,13 +596,22 @@ export default function SessionsBody() {
     locationNameById,
   } = useStaffLocation();
 
-  const isCoach = appRole === 'coach';
-  const coachId = isCoach ? (coach?.id ?? undefined) : undefined;
+  const coachPreset = (coach as { capabilities?: { preset?: string } | null } | null)?.capabilities?.preset;
+  const isStaffPresetCoach = appRole === 'coach' && coachPreset === 'staff';
+  const isInstructorCoach = appRole === 'coach' && !isStaffPresetCoach;
+  const waitForCoachRole = appRole === 'coach' && coachLoading;
+  const coachId = isInstructorCoach ? (coach?.id ?? undefined) : undefined;
   const [day, setDay] = useState(localDateValue);
   const [dateDraft, setDateDraft] = useState(localDateValue);
   const [dateError, setDateError] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
 
-  const { bookings, isPending, isError, error, refetch, mutate } = useStaffSessions(coachId, isCoach, day);
+  const { bookings, isPending, isError, error, refetch, mutate } = useStaffSessions(
+    coachId,
+    isInstructorCoach,
+    day,
+    waitForCoachRole,
+  );
 
   const [refreshing, setRefreshing] = useState(false);
   const [toast, setToast] = useState<ToastState>(null);
@@ -643,9 +660,16 @@ export default function SessionsBody() {
   }, [dateDraft]);
 
   const filteredBookings = useMemo(() => {
-    if (!selectedLocationId) return bookings;
-    return bookings.filter((b) => b.location_id === selectedLocationId);
-  }, [bookings, selectedLocationId]);
+    const byLocation = selectedLocationId
+      ? bookings.filter((b) => b.location_id === selectedLocationId)
+      : bookings;
+    const term = searchQuery.trim().toLowerCase();
+    if (!term) return byLocation;
+    return byLocation.filter((b) => {
+      const fullName = [b.kid_first_name, b.kid_last_name].filter(Boolean).join(' ').toLowerCase();
+      return fullName.includes(term);
+    });
+  }, [bookings, selectedLocationId, searchQuery]);
 
   const sessions = useMemo(
     () => groupIntoSessions(filteredBookings),
@@ -681,6 +705,29 @@ export default function SessionsBody() {
       </View>
       {!!dateError && <Text accessibilityRole="alert" style={bodyStyles.dateError}>{dateError}</Text>}
       <Text style={bodyStyles.selectedDate}>Showing {rosterDateLabel(day)}</Text>
+      <View style={bodyStyles.searchRow}>
+        <Search size={15} color={colors.textMuted} />
+        <TextInput
+          value={searchQuery}
+          onChangeText={setSearchQuery}
+          placeholder="Search athletes by name..."
+          placeholderTextColor={colors.textMuted}
+          style={bodyStyles.searchInput}
+          accessibilityLabel="Search athletes by name"
+          returnKeyType="search"
+          autoCorrect={false}
+        />
+        {searchQuery.length > 0 ? (
+          <Pressable
+            onPress={() => setSearchQuery('')}
+            accessibilityRole="button"
+            accessibilityLabel="Clear athlete search"
+            hitSlop={8}
+          >
+            <X size={16} color={colors.textLight} />
+          </Pressable>
+        ) : null}
+      </View>
     </View>
   );
 
@@ -708,6 +755,7 @@ export default function SessionsBody() {
   }
 
   if (sessions.length === 0) {
+    const trimmedSearch = searchQuery.trim();
     return (
       <ScrollView
         contentContainerStyle={bodyStyles.emptyContent}
@@ -718,10 +766,21 @@ export default function SessionsBody() {
       >
         {dateToolbar}
         <Text style={bodyStyles.emptyText}>
-          {selectedLocation
-            ? `No sessions scheduled at ${selectedLocation.name} for ${rosterDateLabel(day)}.`
-            : `No sessions scheduled for ${rosterDateLabel(day)}.`}
+          {trimmedSearch
+            ? `No athletes matching "${trimmedSearch}".`
+            : selectedLocation
+              ? `No sessions scheduled at ${selectedLocation.name} for ${rosterDateLabel(day)}.`
+              : `No sessions scheduled for ${rosterDateLabel(day)}.`}
         </Text>
+        {trimmedSearch ? (
+          <Pressable
+            style={[bodyStyles.retryBtn, { alignSelf: 'center', marginTop: spacing.lg }]}
+            onPress={() => setSearchQuery('')}
+            accessibilityRole="button"
+          >
+            <Text style={bodyStyles.retryText}>Clear search</Text>
+          </Pressable>
+        ) : null}
       </ScrollView>
     );
   }
@@ -819,4 +878,23 @@ const bodyStyles = StyleSheet.create({
   todayButtonText: { color: colors.gold, fontFamily: fontFamilies.interBold, fontSize: fontSizes.sm },
   selectedDate: { color: colors.textLight, fontFamily: fontFamilies.interRegular, fontSize: fontSizes.xs },
   dateError: { color: '#F87171', fontFamily: fontFamilies.interRegular, fontSize: fontSizes.xs },
+  searchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    backgroundColor: colors.darkest,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    paddingHorizontal: spacing.md,
+    marginTop: spacing.xs,
+  },
+  searchInput: {
+    flex: 1,
+    minWidth: 0,
+    color: colors.cream,
+    paddingVertical: spacing.md,
+    fontFamily: fontFamilies.interMedium,
+    fontSize: fontSizes.md,
+  },
 });
