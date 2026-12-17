@@ -1,6 +1,18 @@
-Billing safety activation is NOT approved.
+Refund and dispute recording is approved for a draft pull request only.
 
-Keep supabase/operations/billing-safety.sql outside automatic migrations.
-Do not push schemas, deploy functions, change secrets, register schedulers,
-remove this lock, or enable BILLING_SAFETY_ENABLED without separate approval.
-The linked database is shared. See docs/billing-release-evidence.md.
+Harry, 17 Dec 2026, 11:59 AM IST (12:29 AM CT), relayed by Alex:
+"Yes, as its own reviewed draft PR."
+
+That approval covers this draft: the billing_adjustments migration, routing
+charge.refunded and charge.dispute.created / updated / closed through the
+existing adjustment handler when BILLING_SAFETY_ENABLED is on, and the
+regression spec that checks those rows after deploy.
+
+It does not approve applying the migration, setting BILLING_SAFETY_ENABLED,
+deploying stripe-webhook, or editing the Stripe webhook endpoint. Those stay
+in the pull request's post-merge list until Harry says to run them.
+
+The rest of supabase/operations/billing-safety.sql (agreements, obligations,
+payment guards, and the legacy snapshot) stays outside automatic migrations.
+Do not push that file, change secrets, or register schedulers from this
+approval. The linked database is shared. See docs/billing-release-evidence.md.

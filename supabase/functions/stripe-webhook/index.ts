@@ -524,14 +524,44 @@ Deno.serve(async (req) => {
   const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
   const supabase = createClient(supabaseUrl, serviceKey);
 
-  if (Deno.env.get('BILLING_SAFETY_ENABLED') === 'true') {
+  // Refund and dispute recording is the only path Harry approved (17 Dec 2026).
+  // Other events keep today's handlers. With the flag off, these four events
+  // fall through and are acknowledged without a ledger write. A refund is
+  // never inserted into payment_events.
+  const adjustmentEvent = event.type === 'charge.refunded'
+    || event.type === 'charge.dispute.created'
+    || event.type === 'charge.dispute.updated'
+    || event.type === 'charge.dispute.closed';
+  const safetyOn = Deno.env.get('BILLING_SAFETY_ENABLED') === 'true';
+
+  if (adjustmentEvent && safetyOn) {
+    try {
+      const key = Deno.env.get('STRIPE_SECRET_KEY');
+      if (!key) throw new Error('Billing provider not configured');
+      const handled = await billingWebhook(supabase, provider(key), event);
+      if (!handled) {
+        return json({ error: { code: 'billing_reconciliation_required', message: 'Billing event was not safely reconciled' } }, 503);
+      }
+      return json({ ok: true });
+    } catch (error) {
+      console.error('[stripe-webhook] adjustment was not recorded:', error instanceof Error ? error.message : 'unknown');
+      // Retry delivery; never acknowledge an unpersisted adjustment.
+      return json({ error: { code: 'billing_reconciliation_required', message: 'Billing event was not safely reconciled' } }, 503);
+    }
+  }
+
+  if (!adjustmentEvent && safetyOn) {
     try {
       const key = Deno.env.get('STRIPE_SECRET_KEY');
       if (!key) throw new Error('Billing provider not configured');
       if (await billingWebhook(supabase, provider(key), event)) return json({ ok: true });
-    } catch {
-      // Retry delivery; never acknowledge an unpersisted adjustment/collection.
-      return json({ error: { code: 'billing_reconciliation_required', message: 'Billing event was not safely reconciled' } }, 503);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      // Kiosk receipts have no billing agreement yet. Keep today's cash-receipt
+      // handler for those. A real reconciliation failure still retries.
+      if (!/Unverified merchant ownership/.test(message)) {
+        return json({ error: { code: 'billing_reconciliation_required', message: 'Billing event was not safely reconciled' } }, 503);
+      }
     }
   }
 
@@ -985,6 +1015,7 @@ Deno.serve(async (req) => {
       customer: string;
       amount_paid: number;
       currency: string;
+      payment_intent?: string | { id?: string } | null;
       period_end?: number;
       lines?: { data?: Array<{ period?: { start?: number; end?: number } }> };
     };
@@ -1039,11 +1070,10 @@ Deno.serve(async (req) => {
       .eq('status', 'paid')
       .maybeSingle();
 
-    // If a paid row already exists, skip the INSERT but still run full recovery —
-    // the original delivery may have inserted the row then died before completing DB/Stripe updates.
-    // Safety-enabled reconciliation above is the sole cash-ledger writer.
-    // The legacy path must never create a second invoice-only receipt.
-    if (!existingPaid && Deno.env.get('BILLING_SAFETY_ENABLED') !== 'true') {
+    // If a paid row already exists, skip the INSERT but still run full recovery.
+    // This insert is the cash receipt only. Refunds and disputes go to
+    // billing_adjustments and must not be written here.
+    if (!existingPaid) {
       const { error: insertErr } = await supabase
         .from('payment_events')
         .insert({
@@ -1054,6 +1084,10 @@ Deno.serve(async (req) => {
           status: 'paid',
           payment_method: 'card',
           stripe_invoice_id: invoice.id,
+          stripe_payment_intent_id: typeof invoice.payment_intent === 'string'
+            ? invoice.payment_intent
+            : invoice.payment_intent?.id ?? null,
+          stripe_account_id: eventAccount,
           created_at: new Date().toISOString(),
         });
 
