@@ -55,6 +55,8 @@ BEGIN
   PERFORM pg_temp.ai_assert((SELECT capabilities->>'thinking_off' FROM crm_ai_models WHERE model_id = 'claude-sonnet-5-5') = 'between_tools', 'sonnet thinking-off mode');
   PERFORM pg_temp.ai_assert((SELECT capabilities->>'thinking_off' FROM crm_ai_models WHERE model_id = 'claude-haiku-5-5') = 'disabled', 'haiku thinking-off mode');
   PERFORM pg_temp.ai_assert((SELECT (prices->'base'->>'cache_read')::numeric FROM crm_ai_models WHERE model_id = 'claude-haiku-5-5') = 0.01, 'haiku cache read price');
+  PERFORM pg_temp.ai_assert((SELECT NOT active FROM crm_ai_models WHERE model_id = 'claude-sonnet-4-6'), 'sonnet 4.6 seeded inactive');
+  PERFORM pg_temp.ai_assert((SELECT (prices->'base'->>'input')::numeric FROM crm_ai_models WHERE model_id = 'claude-sonnet-4-6') = 3, 'sonnet 4.6 input price');
   PERFORM pg_temp.ai_expect_error($q$INSERT INTO crm_ai_models (model_id, display_name, capabilities, prices) VALUES ('gpt-4o', 'x', '{}', '{}')$q$, 'non-Claude model id');
 END;
 $$;

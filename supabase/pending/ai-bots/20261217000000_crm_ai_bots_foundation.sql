@@ -596,6 +596,33 @@ $catalog$[
       "verified_at": "2026-12-17",
       "source": "https://platform.claude.com/docs/en/about-claude/pricing"
     }
+  },
+  {
+    "model_id": "claude-sonnet-4-6",
+    "display_name": "Claude Sonnet 4.6",
+    "sort_order": 30,
+    "active": false,
+    "capabilities": {
+      "sampling": false,
+      "thinking_off": "disabled",
+      "thinking_off_efforts": ["low", "medium", "high", "max"],
+      "efforts": ["low", "medium", "high", "max"],
+      "default_effort": "high",
+      "forced_tool_choice": false,
+      "forced_tool_choice_skips_thinking": false,
+      "max_output_tokens": 128000,
+      "context_window": 1000000,
+      "min_cacheable_tokens": 1024,
+      "server_side_fallback": false
+    },
+    "prices": {
+      "currency": "USD",
+      "unit": "per_million_tokens",
+      "base": { "input": 3, "output": 15, "cache_write_5m": 3.75, "cache_write_1h": 6, "cache_read": 0.3 },
+      "long_context": null,
+      "verified_at": "2026-12-17",
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing"
+    }
   }
 ]$catalog$
 -- CATALOG_SEED_END

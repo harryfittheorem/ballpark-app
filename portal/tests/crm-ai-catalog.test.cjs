@@ -35,6 +35,22 @@ test('seed catalog parses: Haiku 5.5 and Sonnet 5.5 in display order', () => {
   assert.equal(haiku.prices.long_context.over_prompt_tokens, 100000);
 });
 
+test('Sonnet 4.6 is seeded inactive with its verified prices, ready to switch on as data', () => {
+  const row = seed.find((m) => m.model_id === 'claude-sonnet-4-6');
+  assert.ok(row);
+  assert.equal(row.active, false);
+  assert.throws(() => catalog.get('claude-sonnet-4-6'), /not active/);
+  assert.deepEqual(row.prices.base, { input: 3, output: 15, cache_write_5m: 3.75, cache_write_1h: 6, cache_read: 0.3 });
+  assert.equal(row.prices.long_context, null);
+  assert.deepEqual(row.capabilities.efforts, ['low', 'medium', 'high', 'max']);
+  assert.equal(row.capabilities.thinking_off, 'disabled');
+  // Switching it on is a data change: the same row, active, builds a valid request.
+  const on = ModelCatalog.fromRows(seed.map((m) => (m.model_id === 'claude-sonnet-4-6' ? { ...m, active: true } : m)));
+  const params = buildRequestParams(on.get('claude-sonnet-4-6'), request({ thinking: 'off', effort: 'max' }));
+  assert.deepEqual(params.thinking, { type: 'disabled' });
+  assert.throws(() => buildRequestParams(on.get('claude-sonnet-4-6'), request({ effort: 'xhigh' })), RequestConfigError);
+});
+
 test('the SQL seed block equals catalog-seed.json', () => {
   const sql = fs.readFileSync(SQL, 'utf8');
   const block = /-- CATALOG_SEED_BEGIN\s*\$catalog\$([\s\S]*?)\$catalog\$\s*-- CATALOG_SEED_END/.exec(sql);
