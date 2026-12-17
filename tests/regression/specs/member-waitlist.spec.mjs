@@ -10,7 +10,7 @@
 import { test } from '@playwright/test';
 import { joinAndLeaveWaitlist, memberClient, memberCredentialGap } from '../member-session.mjs';
 
-test('BOOK-02 member joins and leaves a Plano waitlist through the mobile RPCs', async () => {
+test('BOOK-02 member joins and leaves a Frisco waitlist through the mobile RPCs', async () => {
   const creds = memberCredentialGap();
   test.skip(!creds.ok, `BLOCKED BOOK-02: missing ${creds.missing.join(', ')}`);
   const client = await memberClient();

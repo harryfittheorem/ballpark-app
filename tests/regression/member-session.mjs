@@ -8,6 +8,9 @@
  * c874bfc9-4d29-4c3d-a8c0-a04a9f4cee7f, family
  * c6e89b61-bab2-41f5-b208-2418f9c28044, and an active e2e-Test Pack
  * membership fb0e2998-14ef-4758-a0e5-0fe69779e58f (50 credits).
+ * The home location is Frisco Academy unless REGRESSION_LOCATION_ID is set.
+ * That family is being moved there. Frisco's connected account can take
+ * sandbox charges. Plano Training Center cannot.
  */
 import { randomUUID } from 'node:crypto';
 import { signInRole } from './auth.mjs';
@@ -15,9 +18,14 @@ import { roleCredentialStatus } from './env-guard.mjs';
 
 export const MEMBER_KID_ID = 'c874bfc9-4d29-4c3d-a8c0-a04a9f4cee7f';
 export const MEMBER_FAMILY_ID = 'c6e89b61-bab2-41f5-b208-2418f9c28044';
-export const PLANO_LOCATION_ID = 'a1180001-0000-0000-0000-000000000001';
+/** Frisco Academy, from public.locations where name = 'Frisco Academy'. */
+export const FRISCO_LOCATION_ID = 'a1180001-0000-0000-0000-000000000002';
 export const MEMBER_MEMBERSHIP_ID = 'fb0e2998-14ef-4758-a0e5-0fe69779e58f';
-const FALLBACK_TENANT_ID = '00000000-0000-0000-0000-000000000001';
+
+export function regressionLocationId(env = process.env) {
+  const configured = typeof env.REGRESSION_LOCATION_ID === 'string' ? env.REGRESSION_LOCATION_ID.trim() : '';
+  return configured || FRISCO_LOCATION_ID;
+}
 
 export function memberCredentialGap(env = process.env) {
   const creds = roleCredentialStatus('member', env);
@@ -84,102 +92,166 @@ async function throwOn(error, label) {
   if (error) throw new Error(`${label}: ${error.message}`);
 }
 
-async function memberContext(client) {
-  const family = await client.from('families').select('id, tenant_id').eq('id', MEMBER_FAMILY_ID).maybeSingle();
-  await throwOn(family.error, 'families');
+/** A parent cancel inside the 24-hour window returns LATE_CANCEL and keeps the credit. */
+export const CANCEL_LEAD_MS = 25 * 60 * 60 * 1000;
+
+export function pickSessionType(rows, purpose, cageAllowed = false) {
+  if (purpose === 'waitlist') {
+    // join_waitlist rejects private lessons. Cage rental is a separate spec
+    // and is blocked where the location has no cages.
+    return rows.find((row) => row.type_category === 'group') ?? null;
+  }
+  const privateLesson = rows.find((row) => row.type_category === 'private' && /lesson/i.test(row.name))
+    ?? rows.find((row) => row.type_category === 'private');
+  if (privateLesson) return privateLesson;
+  if (cageAllowed) return rows.find((row) => row.type_category === 'cage') ?? null;
+  return null;
+}
+
+export function slotsFromAvailability({
+  availability,
+  bookings = [],
+  durationMinutes,
+  timezone,
+  now = new Date(),
+  leadMs = CANCEL_LEAD_MS,
+}) {
+  const earliest = now.getTime() + leadMs;
+  const coachIds = new Set(availability.map((row) => row.coach_id));
+  const byCoach = new Map();
+  for (const booking of bookings) {
+    if (!coachIds.has(booking.coach_id)) continue;
+    if (booking.status === 'cancelled' || booking.status === 'no_show') continue;
+    const list = byCoach.get(booking.coach_id) ?? [];
+    list.push(booking);
+    byCoach.set(booking.coach_id, list);
+  }
+  const seen = new Set();
+  const out = [];
+  for (let day = 0; day <= 8; day += 1) {
+    const ymd = localYmd(new Date(now.getTime() + day * 24 * 60 * 60 * 1000), timezone);
+    const dow = new Date(`${ymd}T12:00:00Z`).getUTCDay();
+    for (const row of availability) {
+      if (row.day_of_week !== dow) continue;
+      if (row.effective_from && ymd < row.effective_from) continue;
+      if (row.effective_until && ymd > row.effective_until) continue;
+      const startMin = minutes(row.start_time);
+      const endMin = minutes(row.end_time);
+      for (let cursor = startMin; cursor + durationMinutes <= endMin; cursor += durationMinutes) {
+        const start = zonedWallTimeToUtcISO(ymd, cursor, timezone);
+        const startMs = new Date(start).getTime();
+        if (startMs < earliest) continue;
+        const endMs = startMs + durationMinutes * 60 * 1000;
+        const conflict = (byCoach.get(row.coach_id) ?? []).some((booking) => (
+          new Date(booking.scheduled_start).getTime() < endMs
+          && new Date(booking.scheduled_end).getTime() > startMs
+        ));
+        if (conflict) continue;
+        const key = slotKey(row.coach_id, start);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push({
+          coachId: row.coach_id,
+          start,
+          end: new Date(endMs).toISOString(),
+          slotKey: key,
+        });
+      }
+    }
+  }
+  return out;
+}
+
+async function memberContext(client, purpose) {
+  const locationId = regressionLocationId();
   const location = await client
     .from('locations')
-    .select('id, name, timezone')
-    .eq('id', PLANO_LOCATION_ID)
+    .select('id, name, timezone, cage_rental_enabled')
+    .eq('id', locationId)
     .maybeSingle();
   await throwOn(location.error, 'locations');
   if (!location.data) {
-    return { blocked: `BLOCKED: Plano location ${PLANO_LOCATION_ID} is not visible to the member.` };
+    return { blocked: `BLOCKED: location ${locationId} is not visible to the member.` };
   }
+  const resources = await client
+    .from('scheduling_resources')
+    .select('id')
+    .eq('location_id', locationId)
+    .eq('is_active', true)
+    .limit(1);
+  const cageAllowed = location.data.cage_rental_enabled === true && !resources.error && (resources.data?.length ?? 0) > 0;
   const types = await client
     .from('session_types')
     .select('id, name, duration_minutes, type_category, capacity')
     .eq('is_active', true);
   await throwOn(types.error, 'session_types');
-  const rows = types.data ?? [];
-  const sessionType = rows.find((row) => /hitting lesson/i.test(row.name) && ['private', 'cage'].includes(row.type_category))
-    ?? rows.find((row) => ['private', 'cage'].includes(row.type_category))
-    ?? null;
+  const sessionType = pickSessionType(types.data ?? [], purpose, cageAllowed);
   if (!sessionType) {
-    return { blocked: 'BLOCKED: no active private or cage session type is visible to the member.' };
+    const need = purpose === 'waitlist' ? 'group' : 'private';
+    return { blocked: `BLOCKED: no active ${need} session type is visible to the member.` };
+  }
+  const coachLocs = await client.from('coach_locations').select('coach_id').eq('location_id', locationId);
+  await throwOn(coachLocs.error, 'coach_locations');
+  const coachIds = [...new Set((coachLocs.data ?? []).map((row) => row.coach_id))];
+  if (coachIds.length === 0) {
+    return { blocked: `BLOCKED: no coach is assigned to location ${locationId}.` };
   }
   const availability = await client
     .from('coach_availability')
     .select('coach_id, day_of_week, start_time, end_time, effective_from, effective_until, location_id')
-    .eq('location_id', PLANO_LOCATION_ID);
+    .eq('location_id', locationId)
+    .in('coach_id', coachIds);
   await throwOn(availability.error, 'coach_availability');
   return {
-    tenantId: family.data?.tenant_id ?? FALLBACK_TENANT_ID,
+    locationId,
+    cageAllowed,
     timezone: location.data.timezone || 'America/Chicago',
     sessionType,
     availability: availability.data ?? [],
   };
 }
 
+function assertBookingCancelled(bookingId, result) {
+  if (result.error) throw new Error(`cancel_booking ${bookingId}: ${result.error.message}`);
+  const body = result.data ?? {};
+  if (body.code) throw new Error(`cancel_booking ${bookingId}: ${body.code}`);
+  if (body.ok !== true) throw new Error(`cancel_booking ${bookingId} did not cancel`);
+}
+
 async function openSlot(client, context) {
   const duration = context.sessionType.duration_minutes ?? 30;
-  const windowStart = new Date();
-  const windowEnd = new Date(Date.now() + 8 * 24 * 60 * 60 * 1000);
-  const availability = await client.rpc('get_day_slot_availability', {
-    p_tenant_id: context.tenantId,
-    p_session_type_id: context.sessionType.id,
-    p_start: windowStart.toISOString(),
-    p_end: windowEnd.toISOString(),
+  const now = new Date();
+  const windowEnd = new Date(now.getTime() + 8 * 24 * 60 * 60 * 1000);
+  const existing = await client
+    .from('bookings')
+    .select('coach_id, scheduled_start, scheduled_end, status')
+    .gte('scheduled_start', now.toISOString())
+    .lt('scheduled_start', windowEnd.toISOString())
+    .not('status', 'in', '("cancelled","no_show")');
+  await throwOn(existing.error, 'bookings');
+  const [slot] = slotsFromAvailability({
+    availability: context.availability,
+    bookings: existing.data ?? [],
+    durationMinutes: duration,
+    timezone: context.timezone,
+    now,
   });
-  await throwOn(availability.error, 'get_day_slot_availability');
-  const taken = new Map();
-  for (const row of availability.data ?? []) {
-    taken.set(row.session_slot_key, row);
-  }
-  const now = Date.now();
-  for (let day = 1; day <= 7; day += 1) {
-    const date = new Date(now + day * 24 * 60 * 60 * 1000);
-    const ymd = localYmd(date, context.timezone);
-    const dow = new Date(`${ymd}T12:00:00Z`).getUTCDay();
-    for (const row of context.availability) {
-      if (row.day_of_week !== dow) continue;
-      if (row.effective_from && ymd < row.effective_from) continue;
-      if (row.effective_until && ymd > row.effective_until) continue;
-      const startMin = minutes(row.start_time);
-      const endMin = minutes(row.end_time);
-      for (let cursor = startMin; cursor + duration <= endMin; cursor += duration) {
-        const start = zonedWallTimeToUtcISO(ymd, cursor, context.timezone);
-        if (new Date(start).getTime() <= now + 60 * 60 * 1000) continue;
-        const key = slotKey(row.coach_id, start);
-        const counts = taken.get(key);
-        if (counts && Number(counts.confirmed_count) >= Number(counts.capacity)) continue;
-        if (counts && Number(counts.waitlist_count) >= Number(counts.waitlist_capacity ?? 2)) continue;
-        const end = new Date(new Date(start).getTime() + duration * 60 * 1000).toISOString();
-        return {
-          coachId: row.coach_id,
-          start,
-          end,
-          slotKey: key,
-          sessionTypeId: context.sessionType.id,
-        };
-      }
-    }
-  }
-  return null;
+  if (!slot) return null;
+  return { ...slot, sessionTypeId: context.sessionType.id };
 }
 
 export async function bookOneSession(client) {
-  const context = await memberContext(client);
+  const context = await memberContext(client, 'booking');
   if (context.blocked) return context;
   const slot = await openSlot(client, context);
   if (!slot) {
-    return { blocked: 'BLOCKED BOOK-01: no open Plano coach slot in the next 7 days.' };
+    return { blocked: `BLOCKED BOOK-01: no open coach slot at ${context.locationId} in the next 7 days.` };
   }
   let bookingId = null;
   try {
     const created = await client.rpc('create_customer_booking', {
       p_kid_id: MEMBER_KID_ID,
-      p_location_id: PLANO_LOCATION_ID,
+      p_location_id: context.locationId,
       p_session_type_id: slot.sessionTypeId,
       p_scheduled_start: slot.start,
       p_request_id: randomUUID(),
@@ -191,24 +263,21 @@ export async function bookOneSession(client) {
     return { bookingId, slotKey: slot.slotKey };
   } finally {
     if (bookingId) {
-      const cancelled = await client.rpc('cancel_booking', {
+      assertBookingCancelled(bookingId, await client.rpc('cancel_booking', {
         p_booking_id: bookingId,
         p_reason: 'e2e regression cleanup',
         p_override: false,
-      });
-      if (cancelled.error) {
-        throw new Error(`cancel_booking ${bookingId}: ${cancelled.error.message}`);
-      }
+      }));
     }
   }
 }
 
 export async function joinAndLeaveWaitlist(client) {
-  const context = await memberContext(client);
+  const context = await memberContext(client, 'waitlist');
   if (context.blocked) return context;
   const slot = await openSlot(client, context);
   if (!slot) {
-    return { blocked: 'BLOCKED BOOK-02: no open Plano coach slot in the next 7 days.' };
+    return { blocked: `BLOCKED BOOK-02: no open coach slot at ${context.locationId} in the next 7 days.` };
   }
   let entryId = null;
   try {
@@ -216,7 +285,7 @@ export async function joinAndLeaveWaitlist(client) {
       p_session_slot_key: slot.slotKey,
       p_coach_id: slot.coachId,
       p_session_type_id: slot.sessionTypeId,
-      p_location_id: PLANO_LOCATION_ID,
+      p_location_id: context.locationId,
       p_scheduled_start: slot.start,
       p_scheduled_end: slot.end,
     });

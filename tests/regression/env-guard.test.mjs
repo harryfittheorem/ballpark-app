@@ -11,6 +11,7 @@ import {
   roleCredentialStatus,
 } from './env-guard.mjs';
 import { assertAllowlistedTestCard, testCard } from './test-cards.mjs';
+import { FRISCO_LOCATION_ID, regressionLocationId } from './member-session.mjs';
 
 const CLEAN = {
   REGRESSION_BASE_URL: 'https://staging.clubhouse.test',
@@ -204,4 +205,10 @@ test('role credentials report the missing names and never require a live key', (
   });
   assert.equal(ready.ok, true);
   assert.equal(ready.email, 'front.desk@staging.test');
+});
+
+test('the member location defaults to Frisco Academy', () => {
+  assert.equal(FRISCO_LOCATION_ID, 'a1180001-0000-0000-0000-000000000002');
+  assert.equal(regressionLocationId({}), FRISCO_LOCATION_ID);
+  assert.equal(regressionLocationId({ REGRESSION_LOCATION_ID: '  a1180001-0000-0000-0000-000000000009  ' }), 'a1180001-0000-0000-0000-000000000009');
 });
