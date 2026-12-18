@@ -1,6 +1,6 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
-const {randomUUID}=require('node:crypto');
+const {createHmac,randomUUID}=require('node:crypto');
 const {load,fixture}=require('./fixtures/billing-runtime.cjs');
 const core=load('supabase/functions/_shared/billing-safety.ts');
 const reconciliation=load('supabase/functions/_shared/billing-reconciliation.ts');
@@ -74,6 +74,35 @@ test('reconciliation repairs missing cash ledger repeatedly without charging; re
   assert.equal(f.data.billing_provider_inputs[0].fee_cents,320);
   assert.equal(f.data.billing_provider_inputs[0].net_cents,9680);
 });
+test('charge.refunded records each partial refund once and leaves the paid receipt unchanged',async()=>{
+  const f=fixture();await core.collectOne(f.db,f.stripe,f.o);
+  f.objects.set('re_partial_a',{id:'re_partial_a',amount:4000,status:'succeeded',payment_intent:'pi_1',charge:'ch_fixture',metadata:{}});
+  f.objects.set('re_partial_b',{id:'re_partial_b',amount:2500,status:'pending',payment_intent:'pi_1',charge:'ch_fixture',metadata:{}});
+  const event={type:'charge.refunded',account:f.a.stripe_account_id,data:{object:{id:'ch_fixture'}}};
+  await reconciliation.billingWebhook(f.db,f.stripe,event);
+  await reconciliation.billingWebhook(f.db,f.stripe,event);
+  const refunds=f.data.billing_adjustments.filter(x=>x.kind==='refund'&&x.stripe_object_id.startsWith('re_partial_'));
+  assert.equal(refunds.length,2);
+  assert.deepEqual(refunds.map(x=>x.amount_cents).sort((a,b)=>a-b),[2500,4000]);
+  assert.equal(f.data.payment_events.length,1);
+  assert.equal(f.data.payment_events[0].status,'paid');
+  assert.equal(f.data.payment_events[0].amount_cents,10000);
+});
+test('dispute created and closed keep a single adjustment row',async()=>{
+  const f=fixture();await core.collectOne(f.db,f.stripe,f.o);
+  f.objects.set('dp_fixture',{id:'dp_fixture',amount:10000,status:'needs_response',payment_intent:'pi_1',charge:'ch_fixture',reason:'fraudulent'});
+  const base={account:f.a.stripe_account_id,data:{object:{id:'dp_fixture'}}};
+  await reconciliation.billingWebhook(f.db,f.stripe,{type:'charge.dispute.created',...base});
+  await reconciliation.billingWebhook(f.db,f.stripe,{type:'charge.dispute.created',...base});
+  f.objects.get('dp_fixture').status='lost';
+  await reconciliation.billingWebhook(f.db,f.stripe,{type:'charge.dispute.closed',...base});
+  const disputes=f.data.billing_adjustments.filter(x=>x.kind==='dispute');
+  assert.equal(disputes.length,1);
+  assert.equal(disputes[0].amount_cents,10000);
+  assert.equal(disputes[0].state,'lost');
+  assert.equal(disputes[0].stripe_object_id,'dp_fixture');
+  assert.equal(f.data.payment_events[0].status,'paid');
+});
 test('duplicate and out-of-order refund/dispute webhooks retrieve current provider state',async()=>{
   const f=fixture();await core.collectOne(f.db,f.stripe,f.o);
   f.objects.set('re_external',{id:'re_external',amount:2000,status:'succeeded',payment_intent:'pi_1',charge:'ch_fixture',metadata:{}});
@@ -134,8 +163,135 @@ test('actual signed renewal webhook repairs cash ledger, recovers membership and
   assert.equal(f.data.memberships[0].next_billing_at,new Date(2000000000*1000).toISOString());
   assert.equal((await handler(request())).status,200);
   assert.equal(f.data.payment_events.length,1);
+  assert.equal(f.data.payment_events[0].status,'paid');
+  assert.equal(f.data.payment_events[0].billing_agreement_id,f.a.id);
   const invalid=await handler(new Request('https://fixture.invalid/webhook',{method:'POST',body,headers:{'stripe-signature':'invalid'}}));
   assert.equal(invalid.status,401);
+});
+test('invoice and payment events record through today\'s handler when billing safety tables are absent',async()=>{
+  const f=fixture();
+  hideBillingSafetyTables(f.db);
+  const handler=webhookHandler(f.db,f.stripe);
+  const invoice={
+    type:'invoice.payment_succeeded',account:f.a.stripe_account_id,
+    data:{object:{id:'in_kiosk',subscription:'sub_fixture',customer:f.a.stripe_customer_id,
+      amount_paid:10000,currency:'usd',payment_intent:'pi_kiosk'}},
+  };
+  const paid=await handler(signedRequest(invoice));
+  assert.equal(paid.status,200);
+  assert.equal((await paid.json()).ok,true);
+  assert.equal(f.data.payment_events.length,1);
+  assert.equal(f.data.payment_events[0].status,'paid');
+  assert.equal(f.data.payment_events[0].stripe_invoice_id,'in_kiosk');
+  assert.equal(f.data.payment_events[0].amount_cents,10000);
+  assert.equal(f.data.payment_events[0].billing_agreement_id,undefined);
+  assert.equal(f.data.memberships[0].status,'active');
+  assert.equal(f.data.billing_adjustments.length,0);
+  const replay=await handler(signedRequest(invoice));
+  assert.equal(replay.status,200);
+  assert.equal(f.data.payment_events.length,1);
+
+  const orderId=randomUUID();
+  f.data.orders=[{id:orderId,status:'payment_pending',stripe_payment_intent_id:'pi_store',payment_method:'card',product_id:null}];
+  const store=await handler(signedRequest({
+    type:'payment_intent.succeeded',account:f.a.stripe_account_id,
+    data:{object:{id:'pi_store',amount:2500,amount_received:2500,currency:'usd',metadata:{}}},
+  }));
+  assert.equal(store.status,200);
+  assert.equal(f.data.orders[0].status,'ordered');
+  assert.equal(f.data.orders[0].amount_paid_cents,2500);
+  assert.equal(f.data.payment_events.length,1);
+});
+test('refund and dispute events still record adjustments when reconciliation tables are absent',async()=>{
+  const f=fixture();
+  await core.collectOne(f.db,f.stripe,f.o);
+  assert.equal(f.data.payment_events.length,1);
+  assert.equal(f.data.payment_events[0].status,'paid');
+  hideBillingSafetyTables(f.db);
+  f.objects.set('re_webhook',{id:'re_webhook',amount:4000,status:'succeeded',payment_intent:'pi_1',charge:'ch_fixture',metadata:{}});
+  f.objects.set('dp_webhook',{id:'dp_webhook',amount:10000,status:'needs_response',payment_intent:'pi_1',charge:'ch_fixture',reason:'fraudulent'});
+  const handler=webhookHandler(f.db,f.stripe);
+  const refund=await handler(signedRequest({type:'charge.refunded',account:f.a.stripe_account_id,data:{object:{id:'ch_fixture'}}}));
+  assert.equal(refund.status,200);
+  const refunds=f.data.billing_adjustments.filter(row=>row.kind==='refund');
+  assert.equal(refunds.length,1);
+  assert.equal(refunds[0].amount_cents,4000);
+  assert.equal(refunds[0].stripe_object_id,'re_webhook');
+  assert.equal(f.data.payment_events.length,1);
+  assert.equal(f.data.payment_events[0].status,'paid');
+  const dispute=await handler(signedRequest({type:'charge.dispute.created',account:f.a.stripe_account_id,data:{object:{id:'dp_webhook'}}}));
+  assert.equal(dispute.status,200);
+  const disputes=f.data.billing_adjustments.filter(row=>row.kind==='dispute');
+  assert.equal(disputes.length,1);
+  assert.equal(disputes[0].state,'needs_response');
+  assert.equal(disputes[0].amount_cents,10000);
+  assert.equal(f.data.payment_events.length,1);
+  assert.equal(f.data.payment_events[0].status,'paid');
+  assert.equal(f.data.payment_events[0].amount_cents,10000);
+});
+test('an invoice payload without payment_intent still links the refund and an early dispute',async()=>{
+  const f=fixture();
+  hideBillingSafetyTables(f.db);
+  f.objects.set('in_link',{id:'in_link',subscription:'sub_fixture',customer:f.a.stripe_customer_id,
+    status:'paid',payment_intent:'pi_link',amount_paid:14900,currency:'usd'});
+  f.objects.set('dp_link',{id:'dp_link',amount:14900,status:'needs_response',payment_intent:'pi_link',charge:'ch_fixture',reason:'fraudulent'});
+  const handler=webhookHandler(f.db,f.stripe);
+  const paid=await handler(signedRequest({
+    type:'invoice.payment_succeeded',account:f.a.stripe_account_id,
+    data:{object:{id:'in_link',subscription:'sub_fixture',customer:f.a.stripe_customer_id,amount_paid:14900,currency:'usd'}},
+  }));
+  assert.equal(paid.status,200);
+  assert.equal(f.data.payment_events.length,1);
+  assert.equal(f.data.payment_events[0].status,'paid');
+  assert.equal(f.data.payment_events[0].stripe_invoice_id,'in_link');
+  assert.equal(f.data.payment_events[0].stripe_payment_intent_id,'pi_link');
+  assert.equal(f.data.payment_events[0].stripe_account_id,f.a.stripe_account_id);
+  const dispute=f.data.billing_adjustments.find(row=>row.kind==='dispute');
+  assert.equal(dispute.stripe_object_id,'dp_link');
+  assert.equal(dispute.amount_cents,14900);
+  assert.equal(dispute.state,'needs_response');
+  assert.equal(dispute.payment_event_id,f.data.payment_events[0].id);
+  f.objects.set('re_link',{id:'re_link',amount:14900,status:'succeeded',payment_intent:'pi_link',charge:'ch_fixture',metadata:{}});
+  const refund=await handler(signedRequest({type:'charge.refunded',account:f.a.stripe_account_id,data:{object:{id:'ch_fixture'}}}));
+  assert.equal(refund.status,200);
+  const refundRow=f.data.billing_adjustments.find(row=>row.kind==='refund'&&row.stripe_object_id==='re_link');
+  assert.equal(refundRow.amount_cents,14900);
+  assert.equal(refundRow.payment_event_id,f.data.payment_events[0].id);
+  assert.equal(f.data.payment_events.length,1);
+  assert.equal(f.data.payment_events[0].status,'paid');
+  assert.equal(f.data.payment_events[0].amount_cents,14900);
+});
+test('a receipt saved without a payment intent still records the refund from the charge invoice',async()=>{
+  const f=fixture();
+  const paymentId=randomUUID();
+  f.data.payment_events.push({id:paymentId,tenant_id:f.a.tenant_id,stripe_account_id:f.a.stripe_account_id,
+    stripe_invoice_id:'in_gap',stripe_payment_intent_id:null,status:'paid',amount_cents:10000});
+  f.objects.set('ch_gap',{id:'ch_gap',invoice:'in_gap',payment_intent:'pi_gap',amount:10000});
+  f.objects.set('re_gap',{id:'re_gap',amount:10000,status:'succeeded',payment_intent:'pi_gap',charge:'ch_gap',metadata:{}});
+  const handled=await reconciliation.billingWebhook(f.db,f.stripe,{
+    type:'charge.refunded',account:f.a.stripe_account_id,data:{object:{id:'ch_gap'}},
+  });
+  assert.equal(handled,true);
+  const refund=f.data.billing_adjustments.find(row=>row.kind==='refund');
+  assert.equal(refund.stripe_object_id,'re_gap');
+  assert.equal(refund.payment_event_id,paymentId);
+  assert.equal(f.data.payment_events[0].stripe_payment_intent_id,'pi_gap');
+  assert.equal(f.data.payment_events[0].status,'paid');
+  assert.equal(f.data.payment_events[0].amount_cents,10000);
+});
+test('a real invoice reconciliation mismatch still retries and does not write a cash receipt',async()=>{
+  const f=fixture();
+  f.data.payment_events=[];
+  f.objects.set('in_mismatch',{id:'in_mismatch',subscription:'sub_fixture',customer:'cus_other',status:'paid',payment_intent:'pi_1',amount_paid:10000,currency:'usd'});
+  const handler=webhookHandler(f.db,f.stripe);
+  const response=await handler(signedRequest({
+    type:'invoice.payment_succeeded',account:f.a.stripe_account_id,
+    data:{object:{id:'in_mismatch',subscription:'sub_fixture',amount_paid:10000}},
+  }));
+  assert.equal(response.status,503);
+  assert.equal((await response.json()).error.code,'billing_reconciliation_required');
+  assert.equal(f.data.payment_events.length,0);
+  assert.equal(f.data.memberships[0].status,'payment_overdue');
 });
 test('actual cancellation handler uses bound merchant and rejects editable staff claims',async()=>{
   const f=fixture();
@@ -185,3 +341,45 @@ test('actual card setup uses original merchant despite primary-location drift an
   response=await handler(request());assert.equal(response.status,500);
   assert.equal(requests.filter(x=>x.url.endsWith('/setup_intents')).length,1);
 });
+
+function signedRequest(body) {
+  const raw=JSON.stringify(body);
+  const t=Math.floor(Date.now()/1000);
+  const signature=createHmac('sha256','whsec_fixture').update(`${t}.${raw}`).digest('hex');
+  return new Request('https://fixture.invalid/webhook',{method:'POST',body:raw,headers:{'stripe-signature':`t=${t},v1=${signature}`}});
+}
+
+function webhookHandler(db, stripe) {
+  let handler;
+  load('supabase/functions/stripe-webhook/index.ts',{
+    'npm:@supabase/supabase-js@2':{createClient:()=>db},
+    __serve:h=>{handler=h;},
+    __fetch:async(url,init={})=>{
+      const u=new URL(url);
+      return Response.json(await stripe(u.pathname.replace('/v1/','')+u.search,
+        init.headers?.['Stripe-Account'],init.body?Object.fromEntries(new URLSearchParams(init.body)):undefined,
+        init.headers?.['Idempotency-Key']));
+    },
+  });
+  return handler;
+}
+
+function hideBillingSafetyTables(db) {
+  const realFrom=db.from.bind(db);
+  db.from=(table)=>{
+    if(table==='billing_agreements'||table==='billing_reconciliation') return missingTableQuery(table);
+    return realFrom(table);
+  };
+}
+
+function missingTableQuery(table) {
+  const error={message:`Could not find the table 'public.${table}' in the schema cache`,code:'PGRST205'};
+  const query={
+    select(){return query;},eq(){return query;},in(){return query;},is(){return query;},
+    neq(){return query;},not(){return query;},order(){return query;},limit(){return query;},
+    single(){return query;},maybeSingle(){return query;},update(){return query;},
+    insert(){return query;},upsert(){return query;},
+    then(resolve,reject){return Promise.resolve({data:null,error}).then(resolve,reject);},
+  };
+  return query;
+}

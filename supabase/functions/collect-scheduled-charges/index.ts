@@ -36,6 +36,11 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { buildEmailSender, sendResendEmail as sendBrandedEmail } from '../_shared/email.ts';
 import { provider, runCollection } from '../_shared/billing-safety.ts';
+import {
+  isE2eScheduledChargeFamily,
+  liveStripeKeyRefusal,
+  selectionFromRequest,
+} from '../_shared/scheduled-charge-selection.ts';
 
 const STRIPE_VERSION = '2024-06-20';
 
@@ -184,21 +189,50 @@ function computeNextRetry(attemptNum: number, maxAttempts: number): { nextRetryA
   };
 }
 
+function bearerToken(header: string): string {
+  return /^Bearer\s+(\S+)\s*$/i.exec(header)?.[1] ?? '';
+}
+
+function jwtRole(token: string): string | null {
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+  try {
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4);
+    const payload = JSON.parse(atob(padded)) as { role?: unknown };
+    return typeof payload.role === 'string' ? payload.role : null;
+  } catch {
+    return null;
+  }
+}
+
+// pg_cron posts Bearer + Vault secret `service_role_key` (get_cron_secret).
+// That value matches SUPABASE_SERVICE_ROLE_KEY when they are the same key.
+// The regression secret is the legacy service_role JWT, which the gateway
+// accepts, but which is not equal to the new-format key in this env.
+// PostgREST verifies that JWT; role service_role is then trusted.
+async function isAuthorizedServiceCaller(token: string, serviceKey: string, supabaseUrl: string): Promise<boolean> {
+  if (!token) return false;
+  if (token === serviceKey) return true;
+  if (jwtRole(token) !== 'service_role') return false;
+  const probe = await fetch(`${supabaseUrl}/rest/v1/`, {
+    headers: { apikey: token, Authorization: `Bearer ${token}` },
+  });
+  return probe.ok;
+}
+
 Deno.serve(async (req) => {
   if (req.method !== 'POST') {
     return json({ error: 'POST only' }, 405);
   }
 
-  // ── Service-role Authorization gate ───────────────────────────────────────
-  // This function is intended to be called ONLY by pg_cron via the service
-  // role key. Reject any caller that doesn't present a matching Bearer token.
   const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
-  const authHeader = req.headers.get('Authorization') ?? '';
-  if (!authHeader || authHeader !== `Bearer ${serviceKey}`) {
+  const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
+  const token = bearerToken(req.headers.get('Authorization') ?? '');
+  if (!await isAuthorizedServiceCaller(token, serviceKey, supabaseUrl)) {
     return json({ error: 'Unauthorized' }, 401);
   }
 
-  const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
   const stripeKey = Deno.env.get('STRIPE_SECRET_KEY');
   const resendKey = Deno.env.get('RESEND_API_KEY');
 
@@ -209,7 +243,16 @@ Deno.serve(async (req) => {
 
   const supabase = createClient(supabaseUrl, serviceKey);
 
-  if (Deno.env.get('BILLING_SAFETY_ENABLED') === 'true') {
+  // `{}` and a missing body stay on the daily path below. scheduled_charge_id
+  // collects that one pending row, and only when the family is an e2e- record.
+  const selection = await selectionFromRequest(req);
+  if (selection.mode === 'invalid') {
+    return json({ error: 'scheduled_charge_id must be a uuid' }, 400);
+  }
+  if (selection.mode === 'one') {
+    const liveKey = liveStripeKeyRefusal(stripeKey);
+    if (liveKey) return json({ error: liveKey }, 403);
+  } else if (Deno.env.get('BILLING_SAFETY_ENABLED') === 'true') {
     try { return json({ ok: true, ...await runCollection(supabase, provider(stripeKey)) }); }
     catch { return json({ error: 'Billing claim failed; collection was not started' }, 503); }
   }
@@ -217,8 +260,8 @@ Deno.serve(async (req) => {
   const today = new Date().toISOString().slice(0, 10); // YYYY-MM-DD
   const twoDaysOut = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
 
-  // ── 1. Send 2-day reminders ────────────────────────────────────────────────
-  if (resendKey) {
+  // ── 1. Send 2-day reminders (daily run only) ──────────────────────────────
+  if (selection.mode === 'daily' && resendKey) {
     const { data: upcoming } = await supabase
       .from('scheduled_charges')
       .select(`
@@ -255,7 +298,15 @@ Deno.serve(async (req) => {
     }
   }
 
-  // ── 2. Atomically claim due charges (pending, retryable failed, stale processing) ──
+  // ── 2. Select one e2e charge OR atomically claim due charges ───────────────
+  type FamilyInfo = {
+    parent_email: string;
+    parent_first_name: string;
+    parent_last_name: string | null;
+    stripe_connected_customer_id: string | null;
+    primary_location_id: string | null;
+  };
+  type MembershipInfo = { plan_name: string };
   type ClaimedCharge = {
     id: string;
     tenant_id: string;
@@ -263,65 +314,104 @@ Deno.serve(async (req) => {
     membership_id: string;
     amount_cents: number;
     charge_date: string;
-    stripe_payment_intent_id: string | null;
-    attempt_count: number;
-    max_attempts: number;
-    claim_token: string;
+    stripe_payment_intent_id?: string | null;
+    attempt_count?: number;
+    max_attempts?: number;
+    claim_token?: string | null;
+    families?: FamilyInfo | null;
+    memberships?: MembershipInfo | null;
   };
 
-  const { data: claimedRows, error: claimErr } = await supabase.rpc('claim_due_scheduled_charges', {
-    p_today: today,
-    p_stale_minutes: 30,
-  });
+  let claimedCharges: ClaimedCharge[];
 
-  if (claimErr) {
-    console.error('[collect-scheduled-charges] claim error:', claimErr.message);
-    return json({ error: claimErr.message }, 500);
+  if (selection.mode === 'one') {
+    const { data: oneRows, error: fetchErr } = await supabase
+      .from('scheduled_charges')
+      .select(`
+        id, amount_cents, charge_date, membership_id, family_id, tenant_id,
+        stripe_payment_intent_id, attempt_count, max_attempts, claim_token,
+        families!inner(parent_email, parent_first_name, parent_last_name, stripe_connected_customer_id, primary_location_id),
+        memberships!inner(plan_name)
+      `)
+      .eq('status', 'pending')
+      .eq('id', selection.scheduledChargeId);
+
+    if (fetchErr) {
+      console.error('[collect-scheduled-charges] fetch error:', fetchErr.message);
+      return json({ error: fetchErr.message }, 500);
+    }
+
+    const only = (oneRows ?? [])[0] as unknown as ClaimedCharge | undefined;
+    if (!only) return json({ error: 'Scheduled charge not found' }, 404);
+    const family = only.families as unknown as {
+      parent_email: string | null;
+      parent_first_name: string | null;
+      parent_last_name: string | null;
+    };
+    if (!isE2eScheduledChargeFamily(family)) {
+      return json({ error: 'Refusing to collect a charge that is not an e2e- test record' }, 403);
+    }
+    claimedCharges = [only];
+  } else {
+    const { data: claimedRows, error: claimErr } = await supabase.rpc('claim_due_scheduled_charges', {
+      p_today: today,
+      p_stale_minutes: 30,
+    });
+
+    if (claimErr) {
+      console.error('[collect-scheduled-charges] claim error:', claimErr.message);
+      return json({ error: claimErr.message }, 500);
+    }
+
+    claimedCharges = (claimedRows ?? []) as ClaimedCharge[];
   }
 
-  const claimedCharges = (claimedRows ?? []) as ClaimedCharge[];
   const results = { collected: 0, failed: 0, skipped: 0 };
 
   for (const charge of claimedCharges) {
     const attemptNum = (charge.attempt_count ?? 0) + 1;
     const maxAttempts = charge.max_attempts ?? 4;
 
-    const [{ data: famRow }, { data: memRow }] = await Promise.all([
-      supabase
-        .from('families')
-        .select('parent_email, parent_first_name, parent_last_name, stripe_connected_customer_id, primary_location_id')
-        .eq('id', charge.family_id)
-        .single(),
-      supabase
-        .from('memberships')
-        .select('plan_name')
-        .eq('id', charge.membership_id)
-        .single(),
-    ]);
+    const updateScheduledCharge = async (patch: Record<string, unknown>) => {
+      let query = supabase
+        .from('scheduled_charges')
+        .update(patch)
+        .eq('id', charge.id);
+      if (charge.claim_token) {
+        query = query.eq('claim_token', charge.claim_token);
+      }
+      await query;
+    };
 
-    const fam = famRow as {
-      parent_email: string;
-      parent_first_name: string;
-      parent_last_name: string | null;
-      stripe_connected_customer_id: string | null;
-      primary_location_id: string | null;
-    } | null;
-    const mem = memRow as { plan_name: string } | null;
+    let fam = (charge.families ?? null) as FamilyInfo | null;
+    let mem = (charge.memberships ?? null) as MembershipInfo | null;
+    if (!fam || !mem) {
+      const [{ data: famRow }, { data: memRow }] = await Promise.all([
+        supabase
+          .from('families')
+          .select('parent_email, parent_first_name, parent_last_name, stripe_connected_customer_id, primary_location_id')
+          .eq('id', charge.family_id)
+          .single(),
+        supabase
+          .from('memberships')
+          .select('plan_name')
+          .eq('id', charge.membership_id)
+          .single(),
+      ]);
+      fam = famRow as FamilyInfo | null;
+      mem = memRow as MembershipInfo | null;
+    }
 
     if (!fam || !mem) {
-      await supabase
-        .from('scheduled_charges')
-        .update({
-          status: 'failed',
-          failure_reason: 'Associated family or membership not found',
-          attempt_count: attemptNum,
-          next_retry_at: null,
-          claim_token: null,
-          claimed_at: null,
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id', charge.id)
-        .eq('claim_token', charge.claim_token);
+      await updateScheduledCharge({
+        status: 'failed',
+        failure_reason: 'Associated family or membership not found',
+        attempt_count: attemptNum,
+        next_retry_at: null,
+        claim_token: null,
+        claimed_at: null,
+        updated_at: new Date().toISOString(),
+      });
       results.failed++;
       continue;
     }
@@ -332,20 +422,16 @@ Deno.serve(async (req) => {
     async function settlePaid(paymentIntentId: string) {
       const now = new Date().toISOString();
 
-      await supabase
-        .from('scheduled_charges')
-        .update({
-          status: 'paid',
-          stripe_payment_intent_id: paymentIntentId,
-          attempt_count: attemptNum,
-          failure_reason: null,
-          next_retry_at: null,
-          claim_token: null,
-          claimed_at: null,
-          updated_at: now,
-        })
-        .eq('id', charge.id)
-        .eq('claim_token', charge.claim_token);
+      await updateScheduledCharge({
+        status: 'paid',
+        stripe_payment_intent_id: paymentIntentId,
+        attempt_count: attemptNum,
+        failure_reason: null,
+        next_retry_at: null,
+        claim_token: null,
+        claimed_at: null,
+        updated_at: now,
+      });
 
       await supabase
         .from('memberships')
@@ -404,20 +490,16 @@ Deno.serve(async (req) => {
       const now2 = new Date().toISOString();
       const { nextRetryAt, retryDays } = computeNextRetry(attemptNum, maxAttempts);
 
-      await supabase
-        .from('scheduled_charges')
-        .update({
-          status: 'failed',
-          failure_reason: reason,
-          stripe_payment_intent_id: stripeIntentId ?? charge.stripe_payment_intent_id ?? null,
-          attempt_count: attemptNum,
-          next_retry_at: nextRetryAt,
-          claim_token: null,
-          claimed_at: null,
-          updated_at: now2,
-        })
-        .eq('id', charge.id)
-        .eq('claim_token', charge.claim_token);
+      await updateScheduledCharge({
+        status: 'failed',
+        failure_reason: reason,
+        stripe_payment_intent_id: stripeIntentId ?? charge.stripe_payment_intent_id ?? null,
+        attempt_count: attemptNum,
+        next_retry_at: nextRetryAt,
+        claim_token: null,
+        claimed_at: null,
+        updated_at: now2,
+      });
 
       await supabase
         .from('memberships')
@@ -567,11 +649,10 @@ Deno.serve(async (req) => {
       await settlePaid(piData.id);
     } else if (piData.status === 'processing' && piData.id) {
       // Persist the PaymentIntent ID so the next run reconciles it instead of re-charging.
-      await supabase
-        .from('scheduled_charges')
-        .update({ stripe_payment_intent_id: piData.id, updated_at: new Date().toISOString() })
-        .eq('id', charge.id)
-        .eq('claim_token', charge.claim_token);
+      await updateScheduledCharge({
+        stripe_payment_intent_id: piData.id,
+        updated_at: new Date().toISOString(),
+      });
       results.skipped++;
     } else {
       const failureReason =

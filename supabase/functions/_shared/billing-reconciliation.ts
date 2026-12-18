@@ -36,6 +36,33 @@ async function verifyLegacyAccountForTenant(db: any, tenantId: string, account: 
   return Boolean(loc);
 }
 
+async function paidReceipt(db: any, intent: string | undefined, account: string, invoiceId?: string | null) {
+  const matches = async (column: 'intent' | 'invoice', value: string | null) => {
+    let query = db.from('payment_events').select('*').eq('status', 'paid');
+    query = value === null ? query.is('stripe_account_id', null) : query.eq('stripe_account_id', value);
+    if (column === 'intent') query = query.eq('stripe_payment_intent_id', intent);
+    else query = query.eq('stripe_invoice_id', invoiceId);
+    return checked(query.maybeSingle());
+  };
+  // Support payments recorded before Billing Safety (where stripe_account_id is NULL)
+  // only after verifying the connected account belongs to the payment's tenant.
+  const verifiedLegacy = async (row: any) => (
+    row && !row.stripe_account_id && await verifyLegacyAccountForTenant(db, row.tenant_id, account)
+      ? row
+      : null
+  );
+  if (intent) {
+    const exact = await matches('intent', account);
+    if (exact) return exact;
+    const unstamped = await verifiedLegacy(await matches('intent', null));
+    if (unstamped) return unstamped;
+  }
+  if (!invoiceId) return null;
+  const byInvoice = await matches('invoice', account) ?? await verifiedLegacy(await matches('invoice', null));
+  if (byInvoice && intent && byInvoice.stripe_payment_intent_id && byInvoice.stripe_payment_intent_id !== intent) return null;
+  return byInvoice;
+}
+
 export async function recordAdjustment(db: any, stripe: Provider, account: string, kind: 'refund' | 'dispute', object: StripeObject) {
   // Always read current provider state: stale webhooks cannot revert a refund or dispute.
   const current = await stripe(`${kind === 'refund' ? 'refunds' : 'disputes'}/${object.id}`, account);
@@ -46,43 +73,24 @@ export async function recordAdjustment(db: any, stripe: Provider, account: strin
     chargeObj = await stripe(`charges/${chargeId}?expand[]=balance_transaction`, account);
     intent = typeof chargeObj.payment_intent === 'string' ? chargeObj.payment_intent : chargeObj.payment_intent?.id;
   }
-
-  let p = intent
-    ? await checked(db.from('payment_events').select('*')
-        .eq('stripe_payment_intent_id', intent).eq('stripe_account_id', account).eq('status', 'paid').maybeSingle())
-    : null;
-
-  // Support payments recorded before Billing Safety (where stripe_account_id is NULL)
-  // only after verifying the connected account belongs to the payment's tenant.
-  if (!p && intent) {
-    const legacy = await checked(db.from('payment_events').select('*')
-      .eq('stripe_payment_intent_id', intent).eq('status', 'paid').maybeSingle());
-    if (legacy && !legacy.stripe_account_id && await verifyLegacyAccountForTenant(db, legacy.tenant_id, account)) {
-      p = legacy;
-    }
-  }
-
-  // Fallback for legacy subscription invoice receipts that stored stripe_invoice_id
-  // without stripe_payment_intent_id.
+  let p = intent ? await paidReceipt(db, intent, account) : null;
+  // A receipt written from a newer invoice payload has the invoice id and no
+  // PaymentIntent. The charge still names both.
   if (!p && chargeId) {
     if (!chargeObj) {
       chargeObj = await stripe(`charges/${chargeId}?expand[]=balance_transaction`, account);
     }
     const invoiceId = typeof chargeObj.invoice === 'string' ? chargeObj.invoice : chargeObj.invoice?.id;
-    if (invoiceId) {
-      const invPayment = await checked(db.from('payment_events').select('*')
-        .eq('stripe_invoice_id', invoiceId).eq('status', 'paid').maybeSingle());
-      if (
-        invPayment &&
-        (invPayment.stripe_account_id === account ||
-          (!invPayment.stripe_account_id && await verifyLegacyAccountForTenant(db, invPayment.tenant_id, account)))
-      ) {
-        p = invPayment;
-      }
-    }
+    if (invoiceId) p = await paidReceipt(db, intent, account, invoiceId);
   }
-
   if (!p) throw new Error('Adjustment lacks a verified originating payment; reconcile collection first');
+  const identity: Record<string, string> = {};
+  if (!p.stripe_payment_intent_id && intent) identity.stripe_payment_intent_id = intent;
+  if (!p.stripe_account_id) identity.stripe_account_id = account;
+  if (Object.keys(identity).length) {
+    await checked(db.from('payment_events').update(identity).eq('id', p.id).eq('tenant_id', p.tenant_id));
+    Object.assign(p, identity);
+  }
   const existing = await checked(db.from('billing_adjustments').select('*')
     .eq('stripe_account_id', account).eq('kind', kind).eq('stripe_object_id', current.id).maybeSingle());
   const reservedId = kind === 'refund' ? current.metadata?.billing_adjustment_id : null;
@@ -116,6 +124,22 @@ export async function recordAdjustment(db: any, stripe: Provider, account: strin
       fee_cents: balance?.fee ?? null, net_cents: balance?.net ?? null,
       balance_transaction_id: balance?.id ?? null, observed_at: new Date().toISOString(),
     }, { onConflict: 'stripe_account_id,stripe_charge_id' }));
+  }
+}
+
+// A dispute on the test card can exist before invoice.payment_succeeded writes
+// the receipt. Recording from current provider state covers that delivery
+// without waiting for Stripe to retry the earlier 503.
+export async function recordKnownAdjustments(db: any, stripe: Provider, account: string, paymentIntentId: string) {
+  for (const kind of ['refund', 'dispute'] as const) {
+    let after = '';
+    do {
+      const page = await stripe(`${kind === 'refund' ? 'refunds' : 'disputes'}?payment_intent=${encodeURIComponent(paymentIntentId)}&limit=100${after ? `&starting_after=${encodeURIComponent(after)}` : ''}`, account);
+      for (const object of page.data ?? []) await recordAdjustment(db, stripe, account, kind, object);
+      if (!page.has_more) break;
+      if (!page.data?.length) throw new Error('Provider adjustment listing incomplete');
+      after = page.data[page.data.length - 1].id;
+    } while (true);
   }
 }
 
@@ -284,24 +308,45 @@ async function handleBillingWebhook(db: any, stripe: Provider, event: StripeObje
   return false;
 }
 
+// PostgREST returns this when billing-safety.sql has not been applied.
+// billing_adjustments is a separate migration and is not one of these tables.
+const MISSING_BILLING_SAFETY_TABLE = /Could not find the table 'public\.billing_(agreements|reconciliation)' in the schema cache/;
+
+export function missingBillingSafetyTable(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : '';
+  return MISSING_BILLING_SAFETY_TABLE.test(message);
+}
+
 export async function billingWebhook(db: any, stripe: Provider, event: StripeObject): Promise<boolean> {
   try {
     const handled = await handleBillingWebhook(db, stripe, event);
-    if (event.account) await checked(db.from('billing_reconciliation').update({
-      state: 'resolved', resolution: 'Original merchant object reconciled successfully on replay',
-      resolved_at: new Date().toISOString(),
-    }).eq('stripe_account_id', event.account).eq('object_id', String(event.data.object.id)).eq('issue', `webhook:${event.type}`));
+    if (event.account) {
+      try {
+        await checked(db.from('billing_reconciliation').update({
+          state: 'resolved', resolution: 'Original merchant object reconciled successfully on replay',
+          resolved_at: new Date().toISOString(),
+        }).eq('stripe_account_id', event.account).eq('object_id', String(event.data.object.id)).eq('issue', `webhook:${event.type}`));
+      } catch (error) {
+        // The adjustment or cash receipt is already durable. A database that
+        // has not adopted the reconciliation log must not turn that into a retry.
+        if (!missingBillingSafetyTable(error)) throw error;
+      }
+    }
     return handled;
   }
   catch (error) {
-    if (event.account) {
-      const binding = await checked(db.from('billing_agreements').select('tenant_id')
-        .eq('stripe_account_id', event.account).limit(1).maybeSingle());
-      if (binding) await checked(db.from('billing_reconciliation').upsert({
-        tenant_id: binding.tenant_id, stripe_account_id: event.account,
-        object_id: String(event.data.object.id), issue: `webhook:${event.type}`,
-        state: 'blocked', resolution: 'Verified webhook could not be reconciled; inspect original merchant object and replay after scoped repair',
-      }, { onConflict: 'stripe_account_id,object_id,issue' }));
+    if (event.account && !missingBillingSafetyTable(error)) {
+      try {
+        const binding = await checked(db.from('billing_agreements').select('tenant_id')
+          .eq('stripe_account_id', event.account).limit(1).maybeSingle());
+        if (binding) await checked(db.from('billing_reconciliation').upsert({
+          tenant_id: binding.tenant_id, stripe_account_id: event.account,
+          object_id: String(event.data.object.id), issue: `webhook:${event.type}`,
+          state: 'blocked', resolution: 'Verified webhook could not be reconciled; inspect original merchant object and replay after scoped repair',
+        }, { onConflict: 'stripe_account_id,object_id,issue' }));
+      } catch (logError) {
+        if (!missingBillingSafetyTable(logError)) throw logError;
+      }
     }
     throw error;
   }

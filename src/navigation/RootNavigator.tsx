@@ -16,13 +16,17 @@ import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { useAuth } from '@/hooks/useAuth';
 import { StaffLocationProvider } from '@/hooks/useStaffLocation';
 import { useWaiverGate } from '@/hooks/useWaiver';
+import { selectRootFlow } from '@/owner/logic';
+import { readQaSurface } from '@/owner/qa';
 import WaiverScreen from '@/screens/Auth/WaiverScreen';
-import { colors } from '@/theme';
+import { colors, fontFamilies } from '@/theme';
+import { ownerBright } from '@/theme/ownerBright';
 import type { MainTabParamList } from './types';
 
 import AuthNavigator from './AuthNavigator';
 import CoachTabNavigator from './CoachTabNavigator';
 import MainTabNavigator from './MainTabNavigator';
+import OwnerTabNavigator from './OwnerTabNavigator';
 
 // ── Deep-link routing ─────────────────────────────────────────────────────────
 // Maps inbound URLs (custom scheme + HTTPS universal links) to screens.
@@ -76,21 +80,27 @@ function Splash() {
 }
 
 function Inner() {
-  const { session, loading: authLoading, appRole } = useAuth();
+  const { session, loading: authLoading, rawAppRole } = useAuth();
 
   // Waiver gate — only applies to parents (coaches don't sign waivers).
   // useWaiverGate is a no-op when there's no session (queries are disabled).
   const { loading: waiverLoading, needsWaiver, activeWaiver } = useWaiverGate();
 
+  // QA preview is compile-time gated. It never replaces a production session.
+  const qa = readQaSurface();
+  if (qa === 'owner') return <OwnerTabNavigator preview />;
+  if (qa === 'member') return <AuthNavigator />;
+
   if (authLoading) return <Splash />;
   if (!session) return <AuthNavigator />;
 
-  // Coaches and admins don't have a family record — `useFamily` is only mounted
-  // under MainTabNavigator (parent surface), so staff never trigger that fetch.
-  if (appRole === 'coach' || appRole === 'admin') {
+  const flow = selectRootFlow(rawAppRole);
+  // Owners and location managers get the bright floor app. Coaches and HQ
+  // stay on the existing staff shell. Parents never enter either.
+  if (flow === 'owner' || flow === 'coach') {
     return (
       <StaffLocationProvider>
-        <CoachTabNavigator />
+        {flow === 'owner' ? <OwnerTabNavigator /> : <CoachTabNavigator />}
       </StaffLocationProvider>
     );
   }
@@ -112,11 +122,31 @@ function Inner() {
   );
 }
 
+const navFonts = {
+  regular: { fontFamily: fontFamilies.interRegular, fontWeight: '400' as const },
+  medium: { fontFamily: fontFamilies.interMedium, fontWeight: '500' as const },
+  bold: { fontFamily: fontFamilies.interBold, fontWeight: '700' as const },
+  heavy: { fontFamily: fontFamilies.interExtraBold, fontWeight: '800' as const },
+};
+
 export default function RootNavigator() {
+  const { session, loading, rawAppRole } = useAuth();
+  const ownerShell = readQaSurface() === 'owner' || (!loading && !!session && selectRootFlow(rawAppRole) === 'owner');
   return (
     <NavigationContainer
-      linking={linking}
-      theme={{
+      linking={ownerShell ? undefined : linking}
+      theme={ownerShell ? {
+        dark: false,
+        colors: {
+          primary: ownerBright.ink,
+          background: ownerBright.canvas,
+          card: ownerBright.card,
+          text: ownerBright.ink,
+          border: ownerBright.hairline,
+          notification: ownerBright.danger,
+        },
+        fonts: navFonts,
+      } : {
         dark: true,
         colors: {
           primary: colors.gold,
@@ -126,12 +156,7 @@ export default function RootNavigator() {
           border: colors.border,
           notification: colors.gold,
         },
-        fonts: {
-          regular: { fontFamily: 'Inter_400Regular', fontWeight: '400' },
-          medium: { fontFamily: 'Inter_500Medium', fontWeight: '500' },
-          bold: { fontFamily: 'Inter_700Bold', fontWeight: '700' },
-          heavy: { fontFamily: 'Inter_800ExtraBold', fontWeight: '800' },
-        },
+        fonts: navFonts,
       }}
     >
       <Inner />

@@ -153,3 +153,27 @@ export type MeStackScreenProps<T extends keyof MeStackParamList> = CompositeScre
   NativeStackScreenProps<MeStackParamList, T>,
   BottomTabScreenProps<MainTabParamList>
 >;
+
+export type OwnerTodayStackParamList = {
+  TodayHome: undefined;
+  Attendance: { sessionId: string; openMemberId?: string };
+  ManageSession: { sessionId: string };
+};
+
+export type OwnerPeopleStackParamList = {
+  PeopleHome: undefined;
+  MemberProfile: { memberId: string };
+};
+
+export type OwnerMoneyStackParamList = {
+  MoneyHome: undefined;
+  TakePayment: { memberId?: string } | undefined;
+  NewMember: undefined;
+};
+
+export type OwnerTabParamList = {
+  Today: NavigatorScreenParams<OwnerTodayStackParamList>;
+  Messages: { threadId?: string } | undefined;
+  People: NavigatorScreenParams<OwnerPeopleStackParamList>;
+  Money: NavigatorScreenParams<OwnerMoneyStackParamList>;
+};

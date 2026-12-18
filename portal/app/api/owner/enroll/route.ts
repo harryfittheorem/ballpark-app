@@ -11,7 +11,9 @@
  */
 import {readCatalog} from '@/lib/tenantOfferings';
 import { type NextRequest, NextResponse } from 'next/server';
+import { type Session } from '@supabase/supabase-js';
 import { enrollmentAuth, isMobileEnrollment } from '@/lib/enrollmentAuth';
+import { assessEnrollWaiver } from '@/lib/enrollWaiver';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { readAppRole, readTenantId } from '@/lib/auth';
 import {
@@ -52,8 +54,8 @@ function isMissingColumnError(error: { code?: string; message?: string } | null)
   return /Could not find the '.*' column|column .* does not exist/i.test(msg);
 }
 
-export async function POST(req: NextRequest) {
-  const { session } = await enrollmentAuth(req);
+export async function POST(req: NextRequest, _ctx?: unknown, deps?: { session?: Session | null }) {
+  const { session } = deps && 'session' in deps ? { session: deps.session ?? null } : await enrollmentAuth(req);
 
   if (!session) return err(401, 'Unauthorized');
 
@@ -84,6 +86,7 @@ export async function POST(req: NextRequest) {
     crm_contact_id?: string;
     waiver_id?: string;
     signature_image_data?: string;
+    waiver_delivery?: string;
     location_id?: string;
     request_id?: string;
   };
@@ -107,13 +110,34 @@ export async function POST(req: NextRequest) {
     return err(422, INDIVIDUAL_MEMBERSHIP_UNCONFIGURED_MESSAGE);
   }
 
+  const waiverDecision = assessEnrollWaiver({
+    signature_image_data,
+    waiver_delivery: body.waiver_delivery,
+  });
+  if (!waiverDecision.ok) {
+    return NextResponse.json({
+      ok: false,
+      enrolled: waiverDecision.enrolled,
+      waiver_signed: waiverDecision.waiverSigned,
+      error: waiverDecision.error,
+    }, { status: waiverDecision.status });
+  }
+  const signaturePng = signature_image_data;
+  if (!signaturePng || !signaturePng.startsWith('data:image/png;base64,')) {
+    return NextResponse.json({
+      ok: false,
+      enrolled: false,
+      waiver_signed: false,
+      error: 'A PNG signature is required (maximum 1 MB)',
+    }, { status: 422 });
+  }
+
   if (!parent_first_name) return err(422, 'parent_first_name required');
   if (!parent_last_name) return err(422, 'parent_last_name required');
   if (!parent_email) return err(422, 'parent_email required');
   if (!kid_first_name) return err(422, 'kid_first_name required');
   if (!plan_id && !offering_id) return err(422, 'plan_id or offering_id required');
   if (!waiver_id) return err(422, 'waiver_id required');
-  if (!signature_image_data) return err(422, 'signature_image_data required');
   if (![parent_first_name, parent_last_name, parent_email, kid_first_name].every(
     value => typeof value === 'string' && value.trim().length > 0 && value.length <= 254,
   )) return err(422, 'Invalid parent or athlete details');
@@ -127,11 +151,6 @@ export async function POST(req: NextRequest) {
   const resolvedAgeGroup = (typeof age_group === 'string' && age_group.trim())
     ? age_group.trim()
     : deriveAgeGroupFromBirthday(birthdayCheck.value);
-  if (typeof signature_image_data !== 'string' ||
-      signature_image_data.length > 1_500_000 ||
-      !signature_image_data.startsWith('data:image/png;base64,')) {
-    return err(422, 'A PNG signature is required (maximum 1 MB)');
-  }
 
   const serviceClient = createServiceClient();
   // Validate authoritative offering when offering_id is provided
@@ -572,7 +591,7 @@ export async function POST(req: NextRequest) {
     }
 
     // ── 8. Upload signature to Supabase Storage (required) ─────────────────
-    const parsed = dataUrlToBuffer(signature_image_data);
+    const parsed = dataUrlToBuffer(signaturePng);
     if (!parsed) {
       throw new Error('Invalid signature image data');
     }
