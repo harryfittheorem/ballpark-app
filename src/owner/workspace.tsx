@@ -309,6 +309,7 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
               startIso: session.startIso,
               endIso: session.endIso,
               coachId: session.coachId,
+              waitlistId: person.id,
             });
             if (result.status === 0) {
               try {

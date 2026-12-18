@@ -15,6 +15,7 @@ type PromoteBody = {
   startIso?: string;
   endIso?: string;
   coachId?: string | null;
+  waitlistId?: string;
 };
 
 type BookResult = { id: string };
@@ -22,6 +23,7 @@ type BookResult = { id: string };
 export type PromoteDeps = {
   category: (sessionTypeId: string, tenantId: string) => Promise<string | null>;
   book: (body: PromoteBody, token: string) => Promise<BookResult>;
+  promoteGroup?: (body: PromoteBody, token: string) => Promise<BookResult>;
 };
 
 /**
@@ -42,6 +44,18 @@ export async function POST(req: Request, _ctx?: unknown, lookup?: UserLookup, de
   const category = deps
     ? await deps.category(body.sessionTypeId!, auth.tenantId)
     : await readCategory(body.sessionTypeId!, auth.tenantId);
+  if (category === 'group') {
+    try {
+      const token = auth.session.access_token;
+      const booking = deps?.promoteGroup
+        ? await deps.promoteGroup(body, token)
+        : await promoteGroupWithCaller(body, token);
+      return NextResponse.json({ ok: true, booked: true, booking });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'The booking was not created.';
+      return NextResponse.json({ ok: false, booked: false, error: message }, { status: 409 });
+    }
+  }
   if (!staffBookingCategoryAllowed(category)) {
     return NextResponse.json({
       ok: false,
@@ -73,6 +87,23 @@ async function readCategory(sessionTypeId: string, tenantId: string): Promise<st
   const { data, error } = await service.from('session_types').select('type_category').eq('id', sessionTypeId).eq('tenant_id', tenantId).maybeSingle();
   if (error || !data) return null;
   return data.type_category as string;
+}
+
+async function promoteGroupWithCaller(body: PromoteBody, token: string): Promise<BookResult> {
+  if (!UUID_RE.test(body.waitlistId ?? '')) throw new Error('The waitlist entry is missing. Nobody was added.');
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const anon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  if (!url || !anon) throw new Error('The front desk booking connection is not set. Nobody was added.');
+  const { createClient } = await import('@supabase/supabase-js');
+  const client = createClient(url, anon, {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: { headers: { Authorization: `Bearer ${token}` } },
+  });
+  const { data, error } = await client.rpc('promote_group_waitlist', { p_waitlist_id: body.waitlistId });
+  if (error) throw new Error(error.message);
+  const row = data as { id?: string } | null;
+  if (!row?.id) throw new Error('The booking was not created. Nobody was added.');
+  return { id: row.id };
 }
 
 async function bookWithCaller(body: PromoteBody, token: string): Promise<BookResult> {

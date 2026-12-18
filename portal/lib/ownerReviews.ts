@@ -6,7 +6,13 @@ export const REVIEW_REPLY_BLOCKED =
   "Replies stay on the front desk until this gym signs in to its Google Business Profile. No reply was posted.";
 
 export const REVIEW_REQUEST_NOT_SENT =
-  "A review request was not sent. It can go out from an existing text or email conversation only when Twilio or Gmail is connected. Google reviews are not connected.";
+  "A review request was not sent. Google reviews are not connected.";
+
+export const REVIEW_LINK_MISSING =
+  "No Google review link is saved for this gym. Nothing was sent. Google reviews are not connected.";
+
+export const REVIEW_RECIPIENTS_MISSING =
+  "No intended recipients were named. Nothing was sent. Google reviews are not connected.";
 
 export function isReviewTestRecipient(value: string | undefined): boolean {
   const trimmed = (value ?? '').trim();

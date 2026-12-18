@@ -25,18 +25,15 @@ export async function deliverReviewRequestThroughCrm(
       auth: { persistSession: false, autoRefreshToken: false },
       global: { headers: { Authorization: `Bearer ${token}` } },
     });
-    let threadId = message.threadId;
-    if (!threadId) {
-      const found = await client.from('crm_threads').select('id, phone, data').eq('location_id', locationId);
-      if (found.error) return { status: 'not_accepted' };
-      const open = (found.data ?? []).find((row) => {
-        const hold = typeof row.data?.hold === 'string' ? row.data.hold : '';
-        const phone = String(row.phone ?? '');
-        return hold !== 'STOP' && isReviewTestRecipient(phone) && (!message.to || phone.endsWith(message.to.replace(/\D/g, '').slice(-4)));
-      });
-      if (!open) return { status: 'not_accepted' };
-      threadId = String(open.id);
-    }
+    const threadId = message.threadId;
+    if (!threadId) return { status: 'not_accepted' };
+    const found = await client.from('crm_threads').select('id, phone, data').eq('location_id', locationId).eq('id', threadId);
+    if (found.error || !found.data?.[0]) return { status: 'not_accepted' };
+    const row = found.data[0];
+    const hold = typeof row.data?.hold === 'string' ? row.data.hold : '';
+    const phone = String(row.phone ?? '');
+    if (hold === 'STOP' || !isReviewTestRecipient(phone)) return { status: 'refused' };
+    if (message.to && !phone.endsWith(message.to.replace(/\D/g, '').slice(-10))) return { status: 'refused' };
     const sent = await client.rpc('crm_execute', {
       p_location: locationId,
       p_command: {
@@ -49,7 +46,10 @@ export async function deliverReviewRequestThroughCrm(
       },
     });
     if (sent.error) return { status: 'not_accepted' };
-    return { status: 'accepted' };
+    const reported = sent.data && typeof sent.data === 'object' && ((sent.data as { status?: string }).status === 'accepted' || (sent.data as { status?: string }).status === 'queued')
+      ? (sent.data as { status: string }).status
+      : 'not_accepted';
+    return { status: reported };
   } catch {
     return { status: 'not_accepted' };
   }

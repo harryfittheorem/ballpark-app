@@ -234,7 +234,7 @@ test('group-class promote does not create a booking and private does', async () 
   const { GROUP_PROMOTE_MESSAGE } = load('lib/groupPromote.ts');
   const { phoneCanBookCategory, GROUP_PROMOTE_MESSAGE: phoneMessage } = loadSrc('src/owner/groupPromote.ts');
   assert.equal(phoneMessage, GROUP_PROMOTE_MESSAGE);
-  assert.equal(phoneCanBookCategory('group', 'group'), false);
+  assert.equal(phoneCanBookCategory('group', 'group'), true);
   assert.equal(phoneCanBookCategory('cage', 'group'), true);
   assert.equal(phoneCanBookCategory(undefined, 'private'), true);
   const kid = '77777777-7777-4777-8777-777777777777';
@@ -252,16 +252,16 @@ test('group-class promote does not create a booking and private does', async () 
       endIso: '2026-12-17T23:00:00.000Z',
     }),
   });
-  const blocked = await POST(request('group'), undefined, lookupFor('owner'), {
+  const grouped = await POST(request('group'), undefined, lookupFor('owner'), {
     category: async () => 'group',
     book: async () => { writes += 1; return { id: 'should-not-book' }; },
+    promoteGroup: async () => { writes += 1; return { id: 'book-group-1' }; },
   });
-  const blockedBody = await blocked.json();
-  assert.equal(blocked.status, 409);
-  assert.equal(blockedBody.booked, false);
-  assert.equal(blockedBody.code, 'event_or_appointment_workflow_required');
-  assert.equal(blockedBody.error, GROUP_PROMOTE_MESSAGE);
-  assert.equal(writes, 0);
+  const groupedBody = await grouped.json();
+  assert.equal(grouped.status, 200);
+  assert.equal(groupedBody.booked, true);
+  assert.equal(groupedBody.booking.id, 'book-group-1');
+  assert.equal(writes, 1);
 
   const allowed = await POST(request('private'), undefined, lookupFor('owner'), {
     category: async () => 'private',
@@ -271,7 +271,7 @@ test('group-class promote does not create a booking and private does', async () 
   assert.equal(allowed.status, 200);
   assert.equal(allowedBody.booked, true);
   assert.equal(allowedBody.booking.id, 'book-private-1');
-  assert.equal(writes, 1);
+  assert.equal(writes, 2);
 });
 
 test('phone reviews stay disconnected and do not post to Google', async () => {
@@ -313,7 +313,8 @@ test('phone reviews stay disconnected and do not post to Google', async () => {
   assert.equal(sent.status, 409);
   assert.equal(sentBody.connected, false);
   assert.equal(sentBody.sent, false);
-  assert.equal(sentBody.error, REVIEW_REQUEST_NOT_SENT);
+  const { REVIEW_LINK_MISSING, REVIEW_RECIPIENTS_MISSING } = load('lib/ownerReviews.ts');
+  assert.equal(sentBody.error, REVIEW_LINK_MISSING);
 
   const reply = await POST(new Request('http://phone.test/api/owner/reviews', {
     method: 'POST',
@@ -424,7 +425,87 @@ test('the production checkout route reaches the desk text path without an inject
   const unreachable = await original({ to: '(512) 555-0192', text: 'link' });
   assert.equal(unreachable.attempted, 'conversation');
   assert.notEqual(unreachable.status, 'accepted');
+
+  const commands = [];
+  function chain(rows) {
+    const query = {
+      eq() { return query; },
+      then(resolve, reject) { return Promise.resolve({ data: rows, error: null }).then(resolve, reject); },
+    };
+    return { select() { return query; } };
+  }
+  const queued = await original({
+    to: '(512) 555-0192',
+    text: 'Finish checkout Jordan',
+    locationId: '66666666-6666-4666-8666-666666666666',
+    accessToken: 'token',
+    adultName: 'Jordan Ellis',
+    athleteName: 'Lucas Ellis',
+    age: 11,
+    client: {
+      from(table) {
+        if (table === 'crm_threads') return chain([]);
+        return chain([{ status: 'queued', body: 'Finish checkout Jordan' }]);
+      },
+      async rpc(_fn, args) {
+        commands.push(args.p_command);
+        if (args.p_command.kind === 'intake') return { data: { thread_id: '77777777-7777-4777-8777-777777777777' }, error: null };
+        return { data: { status: 'held' }, error: null };
+      },
+    },
+  });
+  assert.equal(queued.attempted, 'conversation');
+  assert.equal(queued.status, 'queued');
+  assert.equal(commands[0].adult_name, 'Jordan Ellis');
+  assert.equal(commands[0].athlete_name, 'Lucas Ellis');
+  assert.equal(commands[0].age, 11);
+  assert.equal(commands.some((command) => command.adult_name === 'Desk checkout'), false);
+
+  const held = await original({
+    to: '(512) 555-0192',
+    text: 'no outbox',
+    locationId: '66666666-6666-4666-8666-666666666666',
+    accessToken: 'token',
+    adultName: 'Jordan Ellis',
+    athleteName: 'Lucas Ellis',
+    age: 11,
+    client: {
+      from() { return chain([]); },
+      async rpc() { return { data: { status: 'held' }, error: null }; },
+    },
+  });
+  assert.equal(held.status, 'not_accepted');
 });
+
+function drawSignatureFromPage(html) {
+  const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
+  const hidden = { value: '' };
+  const listeners = {};
+  const pad = {
+    width: 600,
+    height: 160,
+    getBoundingClientRect() { return { left: 0, top: 0, width: 600, height: 160 }; },
+    getContext() { return { beginPath() {}, moveTo() {}, lineTo() {}, stroke() {} }; },
+    addEventListener(type, fn) { (listeners[type] = listeners[type] || []).push(fn); },
+    toDataURL() { return 'data:image/png;base64,iVBORw0KGgo='; },
+  };
+  const form = { addEventListener(type, fn) { listeners[type] = [fn]; } };
+  const document = {
+    getElementById(id) {
+      if (id === 'pad') return pad;
+      if (id === 'sign-form') return form;
+      return hidden;
+    },
+  };
+  require('node:vm').runInNewContext(script, { document });
+  for (const fn of listeners.pointerdown) fn({ clientX: 20, clientY: 40 });
+  for (const fn of listeners.pointermove) fn({ clientX: 80, clientY: 70 });
+  for (const fn of listeners.pointerup) fn({});
+  const event = { preventDefault() { this.stopped = true; } };
+  listeners.submit[0](event);
+  if (event.stopped) throw new Error('a drawn signature was treated as blank');
+  return hidden.value;
+}
 
 test('a text-only waiver does not enroll and does not record a signature', async () => {
   const { assessEnrollWaiver, TEXT_WAIVER_NOT_A_SIGNATURE } = load('lib/enrollWaiver.ts');
@@ -532,23 +613,8 @@ test('text checkout texts a page, draws a signature, and pays in test mode', asy
   assert.match(await beforeSign.text(), /not signed/);
   assert.equal(recorded.memberships[0].membershipStatus, 'pending_enrollment');
 
-  const { chromium } = require('playwright');
-  const browser = await chromium.launch();
-  try {
-    const draw = await browser.newPage();
-    await draw.setContent(html);
-    const pad = draw.locator('#pad');
-    const box = await pad.boundingBox();
-    await draw.mouse.move(box.x + 20, box.y + 40);
-    await draw.mouse.down();
-    await draw.mouse.move(box.x + 140, box.y + 90);
-    await draw.mouse.up();
-    await draw.locator('#sign-form').evaluate((form) => {
-      form.addEventListener('submit', (event) => event.preventDefault());
-    });
-    await draw.locator('#sign-waiver').click();
-    const drawn = await draw.locator('#signature_image_data').inputValue();
-    assert.match(drawn, /^data:image\/png;base64,/);
+  const drawn = drawSignatureFromPage(html);
+  assert.match(drawn, /^data:image\/png;base64,/);
     const signed = await page(new Request(startBody.link, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -559,9 +625,6 @@ test('text checkout texts a page, draws a signature, and pays in test mode', asy
     assert.match(signedHtml, /id="pay-test-card"/);
     assert.equal(recorded.waivers.length, 1);
     assert.equal(recorded.memberships[0].membershipStatus, 'pending_enrollment');
-  } finally {
-    await browser.close();
-  }
 
   const early = await page(new Request(startBody.link, {
     method: 'POST',

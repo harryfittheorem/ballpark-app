@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 
 import { requireOwnerAdmin, type UserLookup } from '@/lib/mobileStaffAuth';
-import { deliverOwnerReviewRequest, disconnectedReviews, REVIEW_REPLY_BLOCKED, type ReviewDelivery } from '@/lib/ownerReviews';
+import { deliverOwnerReviewRequest, disconnectedReviews, REVIEW_LINK_MISSING, REVIEW_RECIPIENTS_MISSING, REVIEW_REPLY_BLOCKED, type ReviewDelivery } from '@/lib/ownerReviews';
 import { deliverReviewRequestThroughCrm } from '@/lib/ownerReviewDelivery';
 
 export const runtime = 'nodejs';
@@ -54,6 +54,7 @@ export async function POST(
     destination?: string;
     confirm?: boolean;
     threadId?: string;
+    threadIds?: string[];
     channel?: string;
   } | null;
   const locationId = body?.locationId ?? '';
@@ -73,18 +74,45 @@ export async function POST(
       error: REVIEW_REPLY_BLOCKED,
     }, { status: 409 });
   }
-  const request = await deliverOwnerReviewRequest(
-    body,
-    deliver ?? ((message) => deliverReviewRequestThroughCrm(req, locationId, message, auth.session.access_token)),
-  );
-  if (!request.sent) {
+  const reviewUrl = body.reviewUrl?.trim().startsWith('https://')
+    ? body.reviewUrl.trim()
+    : await readStoredReviewUrl(locationId, auth.tenantId);
+  if (!reviewUrl) {
     return NextResponse.json({
       ...disconnectedReviews(),
       ok: false,
       sent: false,
       queued: false,
-      error: request.error,
+      error: REVIEW_LINK_MISSING,
     }, { status: 409 });
+  }
+  const threadIds = (body.threadIds ?? (body.threadId ? [body.threadId] : [])).filter((id) => UUID_RE.test(id));
+  if (threadIds.length === 0) {
+    return NextResponse.json({
+      ...disconnectedReviews(),
+      ok: false,
+      sent: false,
+      queued: false,
+      error: REVIEW_RECIPIENTS_MISSING,
+    }, { status: 409 });
+  }
+  const sender = deliver ?? ((message: { to: string; text: string; channel: string; threadId: string }) => deliverReviewRequestThroughCrm(req, locationId, message, auth.session.access_token));
+  let deliveredTo: string | null = null;
+  for (const threadId of threadIds) {
+    const request = await deliverOwnerReviewRequest(
+      { ...body, reviewUrl, threadId, confirm: true },
+      sender,
+    );
+    if (!request.sent) {
+      return NextResponse.json({
+        ...disconnectedReviews(),
+        ok: false,
+        sent: false,
+        queued: false,
+        error: request.error,
+      }, { status: 409 });
+    }
+    deliveredTo = request.deliveredTo;
   }
   return NextResponse.json({
     ...disconnectedReviews(),
@@ -93,9 +121,25 @@ export async function POST(
     sent: true,
     queued: true,
     replied: false,
-    deliveredTo: request.deliveredTo,
+    deliveredTo,
     message: 'Review request queued. Google reviews are not connected, and nothing was posted to Google.',
   });
+}
+
+async function readStoredReviewUrl(locationId: string, tenantId: string): Promise<string | null> {
+  if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) return null;
+  const { createServiceClient } = await import('@/lib/supabase/serviceClient');
+  const { data, error } = await createServiceClient().rpc('crm_reviews_store', {
+    p_action: 'read',
+    p_location: locationId,
+    p_tenant: tenantId,
+    p_lease: null,
+    p_doc: null,
+  });
+  if (error || !data || typeof data !== 'object') return null;
+  const document = (data as { document?: { request_settings?: { review_url?: string } } }).document;
+  const url = document?.request_settings?.review_url?.trim() ?? '';
+  return url.startsWith('https://') ? url : null;
 }
 
 async function locationInTenant(db: ReviewsDb | undefined, locationId: string, tenantId: string): Promise<boolean> {

@@ -48,6 +48,7 @@ export interface CheckoutStartInput {
   parentFirst?: string;
   parentLast?: string;
   kidFirst?: string;
+  age?: number;
   planId?: string;
   waiverId?: string;
   locationId?: string;
@@ -71,7 +72,13 @@ export type CheckoutMailer = (message: {
 }) => Promise<{ ok: boolean; error?: string }>;
 
 /** Same acceptance statuses as the CRM text path. A phone number is never handed to email. */
-export type CheckoutText = (message: { to: string; text: string }) => Promise<{ status: string }>;
+export type CheckoutText = (message: {
+  to: string;
+  text: string;
+  adultName?: string;
+  athleteName?: string;
+  age?: number;
+}) => Promise<{ status: string }>;
 
 export type CheckoutCharge = (input: { cardNumber: string; amountCents: number }) => Promise<{ ok: boolean; testMode: boolean }>;
 
@@ -127,7 +134,13 @@ export async function startTextCheckout(input: {
   }
   const body = `Finish checkout and sign the waiver: ${record.link} The waiver is not signed yet and the membership is not active.`;
   if (textPhone) {
-    const sent = await input.text({ to: phone, text: body });
+    const sent = await input.text({
+      to: phone,
+      text: body,
+      adultName: input.body.parentFirst,
+      athleteName: input.body.kidFirst,
+      age: input.body.age,
+    });
     if (sent.status === 'accepted' || sent.status === 'queued') {
       return { ok: true, sent: true, channel: 'sms', record, message: TEXT_CHECKOUT_SENT };
     }
@@ -173,11 +186,40 @@ export function checkoutThreadDecision(threads: { id: string; hold: string | nul
  * with kind "intake", which is the desk path that opens a conversation.
  * STOP is not cleared. The text counts as sent only when that send accepts it.
  */
+/** Only an exact queued or accepted status counts. A sentence that mentions those words does not. */
+export function deliveryStatusFromExecute(data: unknown): 'accepted' | 'queued' | 'not_accepted' {
+  const rows = Array.isArray(data)
+    ? data
+    : data && typeof data === 'object' && Array.isArray((data as { outbox?: unknown }).outbox)
+      ? (data as { outbox: unknown[] }).outbox
+      : [data];
+  for (const row of rows) {
+    if (!row || typeof row !== 'object') continue;
+    const status = (row as { status?: unknown }).status;
+    if (status === 'accepted') return 'accepted';
+    if (status === 'queued') return 'queued';
+  }
+  return 'not_accepted';
+}
+
 export async function deliverCheckoutText(input: {
   to: string;
   text: string;
   locationId?: string;
   accessToken?: string;
+  adultName?: string;
+  athleteName?: string;
+  age?: number;
+  client?: {
+    from: (table: string) => {
+      select: (columns: string) => {
+        eq: (column: string, value: string) => {
+          eq: (column: string, value: string) => Promise<{ data: { id: string; data?: { hold?: string } }[] | null; error: { message: string } | null }>;
+        };
+      };
+    };
+    rpc: (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { message: string } | null }>;
+  };
 }): Promise<{ status: string; attempted: 'refused' | 'conversation' }> {
   if (!isTestRecipient(input.to)) return { status: 'refused', attempted: 'refused' };
   const phone = toE164(input.to);
@@ -185,12 +227,15 @@ export async function deliverCheckoutText(input: {
   try {
     const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const anon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-    if (!url || !anon) return { status: 'not_accepted', attempted: 'conversation' };
-    const { createClient } = await import('@supabase/supabase-js');
-    const client = createClient(url, anon, {
-      auth: { persistSession: false, autoRefreshToken: false },
-      global: { headers: { Authorization: `Bearer ${input.accessToken}` } },
-    });
+    let client = input.client;
+    if (!client) {
+      if (!url || !anon) return { status: 'not_accepted', attempted: 'conversation' };
+      const { createClient } = await import('@supabase/supabase-js');
+      client = createClient(url, anon, {
+        auth: { persistSession: false, autoRefreshToken: false },
+        global: { headers: { Authorization: `Bearer ${input.accessToken}` } },
+      }) as unknown as NonNullable<typeof input.client>;
+    }
     const found = await client.from('crm_threads').select('id, data').eq('location_id', input.locationId).eq('phone', phone);
     if (found.error) return { status: 'not_accepted', attempted: 'conversation' };
     const threads = (found.data ?? []).map((row) => ({
@@ -201,14 +246,17 @@ export async function deliverCheckoutText(input: {
     if (decision.action === 'refuse') return { status: 'refused', attempted: 'conversation' };
     let threadId = decision.threadId;
     if (!threadId) {
+      if (!input.adultName?.trim() || !input.athleteName?.trim() || !input.age || input.age < 1) {
+        return { status: 'not_accepted', attempted: 'conversation' };
+      }
       const opened = await client.rpc('crm_execute', {
         p_location: input.locationId,
         p_command: {
           kind: 'intake',
           key: crypto.randomUUID(),
-          adult_name: 'Desk checkout',
-          athlete_name: 'Athlete',
-          age: 10,
+          adult_name: input.adultName.trim(),
+          athlete_name: input.athleteName.trim(),
+          age: input.age,
           phone,
           source: 'owner-checkout',
           source_id: `checkout-${phone}`,
@@ -230,7 +278,10 @@ export async function deliverCheckoutText(input: {
       },
     });
     if (sent.error) return { status: 'not_accepted', attempted: 'conversation' };
-    return { status: 'accepted', attempted: 'conversation' };
+    const reported = deliveryStatusFromExecute(sent.data);
+    if (reported !== 'not_accepted') return { status: reported, attempted: 'conversation' };
+    const outbox = await client.from('crm_outbox').select('status, body').eq('thread_id', threadId).eq('body', input.text);
+    return { status: deliveryStatusFromExecute(outbox.data), attempted: 'conversation' };
   } catch {
     return { status: 'not_accepted', attempted: 'conversation' };
   }

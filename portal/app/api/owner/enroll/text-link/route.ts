@@ -43,6 +43,7 @@ export async function POST(req: Request, _ctx?: unknown, lookup?: UserLookup, de
     parent_first_name?: string;
     parent_last_name?: string;
     kid_first_name?: string;
+    kid_age?: number;
     plan_id?: string;
     waiver_id?: string;
     location_id?: string;
@@ -69,6 +70,7 @@ export async function POST(req: Request, _ctx?: unknown, lookup?: UserLookup, de
       parentFirst: body?.parent_first_name,
       parentLast: body?.parent_last_name,
       kidFirst: body?.kid_first_name,
+      age: body?.kid_age,
       planId: body?.plan_id,
       waiverId: body?.waiver_id,
       locationId: body?.location_id,
@@ -80,6 +82,9 @@ export async function POST(req: Request, _ctx?: unknown, lookup?: UserLookup, de
       text: message.text,
       locationId: body?.location_id,
       accessToken: auth.session.access_token,
+      adultName: body?.parent_first_name,
+      athleteName: body?.kid_first_name,
+      age: body?.kid_age,
     })),
     mailer: deps?.mailer ?? resendCheckoutMail,
   });
