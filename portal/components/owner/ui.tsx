@@ -122,6 +122,14 @@ const metricDescriptions: Record<string, string> = {
   'Initial Revenue': 'Net upfront revenue collected on first payment from new customers in this lead cohort, after refunds and disputes.',
   'Revenue / Customer (LTV)': 'Realized lifetime value to date: total net revenue collected divided by new paying customers in this cohort.',
   'Acquisition Cost (CAC)': 'Customer acquisition cost: total ad spend divided by new paying customers in this cohort.',
+  'Median Speed to Lead': 'Median time from lead capture to the first outbound phone call. Uses median so a single late call does not skew the number.',
+  'Called in < 5 Min': 'Share of evaluated leads that received their first outbound call within 5 minutes of capture.',
+  'First Human Touch': 'Median time from lead capture to the first outbound call or manual staff SMS, excluding automated workflow texts.',
+  'First Automated SMS': 'Median time from lead capture to the first automated workflow SMS, tracked separately from human outreach.',
+  'Leads Called': 'Percentage of leads in this cohort that received at least one outbound phone call.',
+  'Answer Rate': 'Percentage of outbound calls where the lead answered and connected.',
+  'Avg. Attempts (Unbooked)': 'Average number of outbound calls placed to leads that have not booked an appointment yet.',
+  'Avg. Call Duration': 'Average duration of connected outbound calls with leads in this cohort.',
 };
 
 export function KPICard({ label, value, unit, delta, deltaLabel, deltaInvert = false, icon: Icon, color = 'default', href, onClick, active = false }: KPICardProps) {
