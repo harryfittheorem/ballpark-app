@@ -8,6 +8,7 @@ import { PageHeader, OPageBody, OCard, OButton, Chip, FlashToast } from '@/compo
 import { ConfirmDialog } from '@/components/ui';
 import { Modal } from '@/components/ui/Modal';
 import { Button } from '@/components/ui/Button';
+import { RowActions } from '@/components/owner/RowActions';
 import { PlayerLink } from '@/components/owner/PlayerLink';
 import { getPaginationWindow } from '@/lib/transactionsTableUtils';
 import {
@@ -34,7 +35,6 @@ import {
   ArrowUpDown,
   ArrowUp,
   ArrowDown,
-  MoreHorizontal,
   CheckSquare,
   History,
   CalendarPlus,
@@ -175,19 +175,6 @@ export function PacksContent({ packs: initialPacks, sessionTypes, athletes, init
     const t = setTimeout(() => setToast(null), 5000);
     return () => clearTimeout(t);
   }, [toast]);
-
-  // Close row action menu on Escape or outside click
-  useEffect(() => {
-    if (!openMenuId) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpenMenuId(null); };
-    const onClick = () => setOpenMenuId(null);
-    window.addEventListener('keydown', onKey);
-    window.addEventListener('click', onClick);
-    return () => {
-      window.removeEventListener('keydown', onKey);
-      window.removeEventListener('click', onClick);
-    };
-  }, [openMenuId]);
 
   const enrichedPacks = useMemo(() => rawPacks.map((p) => enrichSessionPack(p)), [rawPacks]);
   const statusCounts = useMemo(() => countPacksByStatus(enrichedPacks), [enrichedPacks]);
@@ -1070,107 +1057,64 @@ export function PacksContent({ packs: initialPacks, sessionTypes, athletes, init
                         <td style={{ padding: '12px', whiteSpace: 'nowrap' }}>
                           <Chip color={statusMeta.chipColor} size="sm">{statusMeta.label}</Chip>
                         </td>
-                        <td style={{ padding: '12px', textAlign: 'right', position: 'relative' }}>
-                          <button
-                            type="button"
-                            aria-label={`Actions for ${p.kidName}'s ${p.planName}`}
-                            aria-haspopup="menu"
-                            aria-expanded={menuOpen}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setOpenMenuId((cur) => (cur === p.id ? null : p.id));
-                            }}
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              width: 32,
-                              height: 32,
-                              borderRadius: 7,
-                              border: `1px solid ${brand.border}`,
-                              background: brand.surface,
-                              color: brand.text,
-                              cursor: 'pointer',
-                            }}
+                        <td style={{ padding: '12px', textAlign: 'right' }}>
+                          <RowActions
+                            id={p.id} label={`Actions for ${p.kidName}'s ${p.planName}`}
+                            open={menuOpen} setOpenId={setOpenMenuId}
                           >
-                            <MoreHorizontal size={16} aria-hidden="true" />
-                          </button>
-
-                          {menuOpen && (
-                            <div
-                              role="menu"
-                              aria-label={`Pack actions for ${p.kidName}`}
-                              onClick={(e) => e.stopPropagation()}
-                              style={{
-                                position: 'absolute',
-                                right: 12,
-                                top: 'calc(100% - 4px)',
-                                zIndex: 30,
-                                minWidth: 210,
-                                padding: 6,
-                                borderRadius: 10,
-                                border: `1px solid ${brand.border}`,
-                                background: brand.surface,
-                                boxShadow: '0 14px 32px rgba(0,0,0,0.28)',
-                                display: 'grid',
-                                gap: 2,
-                                textAlign: 'left',
-                              }}
+                            <button
+                              type="button"
+                              role="menuitem"
+                              disabled={rowActionBusy || (!p.isUnlimitedPack && p.sessionsRemaining <= 0)}
+                              onClick={() => { setOpenMenuId(null); void handleLogSession(p); }}
+                              style={menuItemStyle}
                             >
-                              <button
-                                type="button"
-                                role="menuitem"
-                                disabled={rowActionBusy || (!p.isUnlimitedPack && p.sessionsRemaining <= 0)}
-                                onClick={() => { setOpenMenuId(null); void handleLogSession(p); }}
-                                style={menuItemStyle}
-                              >
-                                <CheckSquare size={14} aria-hidden="true" /> Log session
-                              </button>
-                              <button
-                                type="button"
-                                role="menuitem"
-                                onClick={() => { setOpenMenuId(null); void handleOpenUsageHistory(p); }}
-                                style={menuItemStyle}
-                              >
-                                <History size={14} aria-hidden="true" /> View usage history
-                              </button>
-                              <button
-                                type="button"
-                                role="menuitem"
-                                onClick={() => { setOpenMenuId(null); setExtendPack(p); setExtendDays('30'); setExtendCustomDate(''); }}
-                                style={menuItemStyle}
-                              >
-                                <CalendarPlus size={14} aria-hidden="true" /> Extend expiry
-                              </button>
-                              <button
-                                type="button"
-                                role="menuitem"
-                                onClick={() => { setOpenMenuId(null); setAddSessionsPack(p); setSessionsToAdd('4'); }}
-                                style={menuItemStyle}
-                              >
-                                <PlusCircle size={14} aria-hidden="true" /> Add sessions
-                              </button>
-                              <div style={{ height: 1, background: brand.border, margin: '4px 0' }} />
-                              <button
-                                type="button"
-                                role="menuitem"
-                                disabled={rowActionBusy}
-                                onClick={() => { setOpenMenuId(null); setPendingConfirm({ kind: 'reminder', pack: p }); }}
-                                style={menuItemStyle}
-                              >
-                                <Mail size={14} aria-hidden="true" /> Send renewal reminder
-                              </button>
-                              <button
-                                type="button"
-                                role="menuitem"
-                                disabled={rowActionBusy}
-                                onClick={() => { setOpenMenuId(null); setRefundReason(''); setPendingConfirm({ kind: 'refund', pack: p }); }}
-                                style={{ ...menuItemStyle, color: brand.danger }}
-                              >
-                                <RotateCcw size={14} aria-hidden="true" /> Refund
-                              </button>
-                            </div>
-                          )}
+                              <CheckSquare size={14} aria-hidden="true" /> Log session
+                            </button>
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => { setOpenMenuId(null); void handleOpenUsageHistory(p); }}
+                              style={menuItemStyle}
+                            >
+                              <History size={14} aria-hidden="true" /> View usage history
+                            </button>
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => { setOpenMenuId(null); setExtendPack(p); setExtendDays('30'); setExtendCustomDate(''); }}
+                              style={menuItemStyle}
+                            >
+                              <CalendarPlus size={14} aria-hidden="true" /> Extend expiry
+                            </button>
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => { setOpenMenuId(null); setAddSessionsPack(p); setSessionsToAdd('4'); }}
+                              style={menuItemStyle}
+                            >
+                              <PlusCircle size={14} aria-hidden="true" /> Add sessions
+                            </button>
+                            <div style={{ height: 1, background: brand.border, margin: '4px 0' }} />
+                            <button
+                              type="button"
+                              role="menuitem"
+                              disabled={rowActionBusy}
+                              onClick={() => { setOpenMenuId(null); setPendingConfirm({ kind: 'reminder', pack: p }); }}
+                              style={menuItemStyle}
+                            >
+                              <Mail size={14} aria-hidden="true" /> Send renewal reminder
+                            </button>
+                            <button
+                              type="button"
+                              role="menuitem"
+                              disabled={rowActionBusy}
+                              onClick={() => { setOpenMenuId(null); setRefundReason(''); setPendingConfirm({ kind: 'refund', pack: p }); }}
+                              style={{ ...menuItemStyle, color: brand.danger }}
+                            >
+                              <RotateCcw size={14} aria-hidden="true" /> Refund
+                            </button>
+                          </RowActions>
                         </td>
                       </tr>
                     );

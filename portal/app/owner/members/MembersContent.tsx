@@ -3,14 +3,15 @@
 import { useState, useEffect, useRef, useMemo, useTransition } from 'react';
 import { PauseSummary } from './PauseSummary';
 import { currentPause, hasPause, type PauseDetails } from '@/lib/owner/pauseDetails';
-import { createPortal } from 'react-dom';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { brand, fonts, withAlpha } from '@/lib/ownerBrandTokens';
 import { OButton, PageHeader, OPageBody, OCard, Chip, FlashToast, OOverlay } from '@/components/owner/ui';
 import { ConfirmDialog } from '@/components/ui';
 import { Modal } from '@/components/ui/Modal';
 import { Button } from '@/components/ui/Button';
+import { RowActions } from '@/components/owner/RowActions';
 import { PlayerLink } from '@/components/owner/PlayerLink';
+import { emptyInvite, invitePrograms } from '@/lib/memberInvite';
 import { exportCsv } from '@/lib/exportCsv';
 import { getPaginationWindow } from '@/lib/transactionsTableUtils';
 import type { OwnerMember } from '@/lib/supabase/ownerQueries';
@@ -50,7 +51,6 @@ import {
   ArrowUpDown,
   ArrowUp,
   ArrowDown,
-  MoreHorizontal,
   SlidersHorizontal,
   Eye,
   Pencil,
@@ -219,7 +219,6 @@ export function MembersContent({ members: initialMembers, pauses = {}, initialEr
 
   // Row action menu & modals
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
-  const [menuAnchor, setMenuAnchor] = useState<{ top?: number; bottom?: number; right: number } | null>(null);
   const [messageMember, setMessageMember] = useState<OwnerMember | null>(null);
   const [msgSubject, setMsgSubject] = useState('');
   const [msgBody, setMsgBody] = useState('');
@@ -233,10 +232,11 @@ export function MembersContent({ members: initialMembers, pauses = {}, initialEr
 
   // Add / invite member modal + duplicate warning
   const [showAddModal, setShowAddModal] = useState(false);
-  const [form, setForm] = useState({
-    parentName: '', parentEmail: '', parentPhone: '', kidName: '',
-    ageGroup: '12U', program: 'Unlimited Monthly', planType: 'eft',
-  });
+  const [form, setForm] = useState(emptyInvite);
+  const [sendingInvite, setSendingInvite] = useState(false);
+  const [inviteError, setInviteError] = useState<string | null>(null);
+  const inviteLock = useRef(false);
+  const inviteAttempt = useRef<{ body: string; key: string } | null>(null);
 
   // Pending enrollment recovery modal
   const [pendingActionMember, setPendingActionMember] = useState<OwnerMember | null>(null);
@@ -256,25 +256,6 @@ export function MembersContent({ members: initialMembers, pauses = {}, initialEr
     const t = setTimeout(() => setToast(null), 4500);
     return () => clearTimeout(t);
   }, [toast]);
-
-  // Close floating row actions on Escape, outside click, scroll, or resize
-  useEffect(() => {
-    if (!openMenuId) return;
-    const closeAll = () => { setOpenMenuId(null); setMenuAnchor(null); };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') closeAll();
-    };
-    window.addEventListener('keydown', onKey);
-    window.addEventListener('click', closeAll);
-    window.addEventListener('scroll', closeAll, true);
-    window.addEventListener('resize', closeAll);
-    return () => {
-      window.removeEventListener('keydown', onKey);
-      window.removeEventListener('click', closeAll);
-      window.removeEventListener('scroll', closeAll, true);
-      window.removeEventListener('resize', closeAll);
-    };
-  }, [openMenuId]);
 
   // The trigger and the checkboxes are one control. Never dismiss it on its opening click.
   useEffect(() => {
@@ -583,11 +564,43 @@ export function MembersContent({ members: initialMembers, pauses = {}, initialEr
     }
   };
 
-  const handleAddMember = (e: React.FormEvent) => {
-    e.preventDefault();
+  const closeInvite = () => {
+    if (inviteLock.current) return;
     setShowAddModal(false);
-    setToast(`Invitation sent to ${form.parentEmail} — ${formatMemberName(form.kidName)} will appear once they complete signup`);
-    setForm({ parentName: '', parentEmail: '', parentPhone: '', kidName: '', ageGroup: '12U', program: 'Unlimited Monthly', planType: 'eft' });
+    setInviteError(null);
+  };
+
+  const handleAddMember = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (inviteLock.current) return;
+    inviteLock.current = true;
+    setSendingInvite(true);
+    setInviteError(null);
+    try {
+      // Phone is for the local duplicate warning only.
+      const { parentName, parentEmail, kidName, program, planType } = form;
+      const body = JSON.stringify({ parentName, parentEmail, kidName, program, planType });
+      if (inviteAttempt.current?.body !== body) inviteAttempt.current = { body, key: crypto.randomUUID() };
+      const res = await fetch('/api/owner/members/invite', {
+        method: 'POST', body,
+        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': inviteAttempt.current.key },
+        signal: AbortSignal.timeout(30_000),
+      });
+      const data = await res.json();
+      if (!res.ok || data?.ok !== true || data.emailSent !== true || data.parentEmail !== parentEmail.trim().toLowerCase()) {
+        setInviteError(typeof data?.error === 'string' ? data.error : 'Could not confirm delivery. Please retry.');
+        return;
+      }
+      inviteAttempt.current = null;
+      setShowAddModal(false);
+      setToast(`Invitation sent to ${data.parentEmail}`);
+      setForm(emptyInvite);
+    } catch {
+      setInviteError('Could not confirm delivery. Check your connection and retry.');
+    } finally {
+      inviteLock.current = false;
+      setSendingInvite(false);
+    }
   };
 
   const statusChips: Array<{ id: MemberStatusFilter; label: string; count: number; alert?: boolean }> = [
@@ -1123,100 +1136,52 @@ export function MembersContent({ members: initialMembers, pauses = {}, initialEr
                           </td>
                         )}
                         <td style={{ padding: '12px', textAlign: 'right' }}>
-                          <button
-                            type="button"
-                            aria-label={`Actions for ${memberName}`}
-                            aria-haspopup="menu"
-                            aria-expanded={menuOpen}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              if (openMenuId === m.id) {
-                                setOpenMenuId(null);
-                                setMenuAnchor(null);
-                                return;
-                              }
-                              const rect = e.currentTarget.getBoundingClientRect();
-                              const estimatedMenuHeight = 256;
-                              const spaceBelow = window.innerHeight - rect.bottom;
-                              const openAbove = spaceBelow < estimatedMenuHeight && rect.top > spaceBelow;
-                              setMenuAnchor(
-                                openAbove
-                                  ? { bottom: window.innerHeight - rect.top + 6, right: Math.max(8, window.innerWidth - rect.right) }
-                                  : { top: rect.bottom + 6, right: Math.max(8, window.innerWidth - rect.right) },
-                              );
-                              setOpenMenuId(m.id);
-                            }}
-                            style={{
-                              display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-                              width: 32, height: 32, borderRadius: 7,
-                              border: `1px solid ${brand.border}`, background: brand.surface,
-                              color: brand.text, cursor: 'pointer',
-                            }}
+                          <RowActions
+                            id={m.id} label={`Actions for ${memberName}`}
+                            open={menuOpen} setOpenId={setOpenMenuId}
                           >
-                            <MoreHorizontal size={16} aria-hidden="true" />
-                          </button>
-
-                          {menuOpen && menuAnchor && typeof document !== 'undefined' && createPortal(
-                            <div
-                              role="menu"
-                              aria-label={`Actions for ${memberName}`}
-                              onClick={(e) => e.stopPropagation()}
-                              style={{
-                                position: 'fixed',
-                                top: menuAnchor.top,
-                                bottom: menuAnchor.bottom,
-                                right: menuAnchor.right,
-                                zIndex: 1000,
-                                minWidth: 190, padding: 6, borderRadius: 10,
-                                border: `1px solid ${brand.border}`, background: brand.surface,
-                                boxShadow: '0 14px 32px rgba(0,0,0,0.28)', display: 'grid', gap: 2, textAlign: 'left',
+                            <button type="button" role="menuitem" onClick={() => { setOpenMenuId(null); router.push(`/owner/members/${m.id}`); }} style={menuItemStyle}>
+                              <Eye size={14} aria-hidden="true" /> View
+                            </button>
+                            <button type="button" role="menuitem" onClick={() => { setOpenMenuId(null); router.push(`/owner/members/${m.id}?edit=1`); }} style={menuItemStyle}>
+                              <Pencil size={14} aria-hidden="true" /> Edit
+                            </button>
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => {
+                                setOpenMenuId(null);
+                                setMessageMember(m);
+                                setMsgSubject(`Checking in on ${memberName}`);
+                                setMsgBody('');
                               }}
+                              style={menuItemStyle}
                             >
-                              <button type="button" role="menuitem" onClick={() => { setOpenMenuId(null); setMenuAnchor(null); router.push(`/owner/members/${m.id}`); }} style={menuItemStyle}>
-                                <Eye size={14} aria-hidden="true" /> View
-                              </button>
-                              <button type="button" role="menuitem" onClick={() => { setOpenMenuId(null); setMenuAnchor(null); router.push(`/owner/members/${m.id}?edit=1`); }} style={menuItemStyle}>
-                                <Pencil size={14} aria-hidden="true" /> Edit
-                              </button>
-                              <button
-                                type="button"
-                                role="menuitem"
-                                onClick={() => {
-                                  setOpenMenuId(null);
-                                  setMenuAnchor(null);
-                                  setMessageMember(m);
-                                  setMsgSubject(`Checking in on ${memberName}`);
-                                  setMsgBody('');
-                                }}
-                                style={menuItemStyle}
-                              >
-                                <Mail size={14} aria-hidden="true" /> Message parent
-                              </button>
-                              <button type="button" role="menuitem" onClick={() => { setOpenMenuId(null); setMenuAnchor(null); router.push(`/owner/members/${m.id}#payment-method`); }} style={menuItemStyle}>
-                                <CreditCard size={14} aria-hidden="true" /> Update card
-                              </button>
-                              <div style={{ height: 1, background: brand.border, margin: '4px 0' }} />
-                              <button
-                                type="button"
-                                role="menuitem"
-                                disabled={derived === 'paused' || derived === 'cancelled'}
-                                onClick={() => { setOpenMenuId(null); setMenuAnchor(null); setPendingRowAction({ kind: 'pause', member: m }); }}
-                                style={menuItemStyle}
-                              >
-                                <PauseCircle size={14} aria-hidden="true" /> Pause
-                              </button>
-                              <button
-                                type="button"
-                                role="menuitem"
-                                disabled={derived === 'cancelled'}
-                                onClick={() => { setOpenMenuId(null); setMenuAnchor(null); setPendingRowAction({ kind: 'cancel', member: m }); }}
-                                style={{ ...menuItemStyle, color: brand.danger }}
-                              >
-                                <XCircle size={14} aria-hidden="true" /> Cancel
-                              </button>
-                            </div>,
-                            document.body,
-                          )}
+                              <Mail size={14} aria-hidden="true" /> Message parent
+                            </button>
+                            <button type="button" role="menuitem" onClick={() => { setOpenMenuId(null); router.push(`/owner/members/${m.id}#payment-method`); }} style={menuItemStyle}>
+                              <CreditCard size={14} aria-hidden="true" /> Update card
+                            </button>
+                            <div style={{ height: 1, background: brand.border, margin: '4px 0' }} />
+                            <button
+                              type="button"
+                              role="menuitem"
+                              disabled={derived === 'paused' || derived === 'cancelled'}
+                              onClick={() => { setOpenMenuId(null); setPendingRowAction({ kind: 'pause', member: m }); }}
+                              style={menuItemStyle}
+                            >
+                              <PauseCircle size={14} aria-hidden="true" /> Pause
+                            </button>
+                            <button
+                              type="button"
+                              role="menuitem"
+                              disabled={derived === 'cancelled'}
+                              onClick={() => { setOpenMenuId(null); setPendingRowAction({ kind: 'cancel', member: m }); }}
+                              style={{ ...menuItemStyle, color: brand.danger }}
+                            >
+                              <XCircle size={14} aria-hidden="true" /> Cancel
+                            </button>
+                          </RowActions>
                         </td>
                       </tr>
                     );
@@ -1351,19 +1316,20 @@ export function MembersContent({ members: initialMembers, pauses = {}, initialEr
       </Modal>
 
       {/* Add / Invite Member modal with duplicate warning */}
-      <OOverlay open={showAddModal} zIndex={200} onClick={() => setShowAddModal(false)}>
+      <OOverlay open={showAddModal} zIndex={200} onClick={closeInvite}>
         {showAddModal ? (
           <div
             onClick={(e) => e.stopPropagation()}
             style={{ width: 'min(500px, calc(100vw - 32px))', maxHeight: '90dvh', overflowY: 'auto', background: brand.surface, borderRadius: 12, border: `1px solid ${brand.border}`, boxShadow: '0 16px 48px rgba(0,0,0,0.2)' }}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '18px 24px', borderBottom: `1px solid ${brand.border}` }}>
-              <div style={{ fontSize: 16, fontWeight: 700, fontFamily: fonts.display }}>Invite / Enroll Member</div>
-              <button type="button" aria-label="Close" onClick={() => setShowAddModal(false)} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 4 }}>
+              <div style={{ fontSize: 16, fontWeight: 700, fontFamily: fonts.display }}>Invite Member</div>
+              <button type="button" aria-label="Close" disabled={sendingInvite} onClick={closeInvite} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 4 }}>
                 <X size={16} color={brand.textMuted} />
               </button>
             </div>
             <form onSubmit={handleAddMember} style={{ padding: 24 }}>
+              <fieldset disabled={sendingInvite} style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}>
               {possibleDuplicates.length > 0 && (
                 <div
                   role="alert"
@@ -1378,7 +1344,7 @@ export function MembersContent({ members: initialMembers, pauses = {}, initialEr
                   <div>
                     <strong>Possible duplicate detected:</strong>{' '}
                     {possibleDuplicates.slice(0, 3).map((d) => `${formatMemberName(d.name)} (${d.parentEmail || formatMemberName(d.parent)})`).join(', ')}.
-                    Verify before creating another record.
+                    Verify before sending an invitation.
                   </div>
                 </div>
               )}
@@ -1407,7 +1373,7 @@ export function MembersContent({ members: initialMembers, pauses = {}, initialEr
                 <div>
                   <label style={labelStyle}>Program</label>
                   <select style={{ ...inputStyle, appearance: 'auto' }} value={form.program} onChange={(e) => setForm((f) => ({ ...f, program: e.target.value }))}>
-                    {['Unlimited Monthly', 'Team Training', 'Cage Rental Monthly', '8-Pack Lessons', '4-Pack Lessons'].map((p) => <option key={p}>{p}</option>)}
+                    {invitePrograms.map((p) => <option key={p}>{p}</option>)}
                   </select>
                 </div>
                 <div>
@@ -1418,9 +1384,11 @@ export function MembersContent({ members: initialMembers, pauses = {}, initialEr
                   </select>
                 </div>
               </div>
+              </fieldset>
+              {inviteError && <div role="alert" style={{ color: brand.danger, marginBottom: 12 }}>{inviteError}</div>}
               <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
-                <OButton variant="secondary" onClick={() => setShowAddModal(false)}>Cancel</OButton>
-                <OButton variant="gold" type="submit" icon={Plus}>Send Invitation</OButton>
+                <OButton variant="secondary" disabled={sendingInvite} onClick={closeInvite}>Cancel</OButton>
+                <OButton variant="gold" type="submit" loading={sendingInvite} icon={Plus}>{sendingInvite ? 'Sending…' : 'Send Invitation'}</OButton>
               </div>
             </form>
           </div>
