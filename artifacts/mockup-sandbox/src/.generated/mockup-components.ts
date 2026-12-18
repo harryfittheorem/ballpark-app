@@ -3,9 +3,9 @@ type ModuleMap = Record<string, () => Promise<Record<string, unknown>>>;
 export const modules: ModuleMap = {
   "./components/mockups/application-navigation/Current.tsx": () => import("../components/mockups/application-navigation/Current.tsx"),
   "./components/mockups/application-navigation/Proposed.tsx": () => import("../components/mockups/application-navigation/Proposed.tsx"),
+  "./components/mockups/clubhouse-crm/CRMWorkbench.tsx": () => import("../components/mockups/clubhouse-crm/CRMWorkbench.tsx"),
   "./components/mockups/book-flow/CurrentFlow.tsx": () => import("../components/mockups/book-flow/CurrentFlow.tsx"),
   "./components/mockups/book-flow/ProposedFlow.tsx": () => import("../components/mockups/book-flow/ProposedFlow.tsx"),
-  "./components/mockups/clubhouse-crm/CRMWorkbench.tsx": () => import("../components/mockups/clubhouse-crm/CRMWorkbench.tsx"),
   "./components/mockups/crm-calendar-simplify/Current.tsx": () => import("../components/mockups/crm-calendar-simplify/Current.tsx"),
   "./components/mockups/crm-calendar-simplify/Proposed.tsx": () => import("../components/mockups/crm-calendar-simplify/Proposed.tsx"),
   "./components/mockups/crm-contact-smartlists/Current.tsx": () => import("../components/mockups/crm-contact-smartlists/Current.tsx"),
