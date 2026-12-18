@@ -1,5 +1,7 @@
 'use client';
 
+import { PauseSummary } from '../PauseSummary';
+import { currentPause, pauseHistory } from '@/lib/owner/pauseDetails';
 import { brand, fonts, withAlpha } from '@/lib/ownerBrandTokens';
 import { OButton, PageHeader, SectionHeader, OCard, Chip, MiniLineChart, OTable, OOverlay } from '@/components/owner/ui';
 import {
@@ -1993,13 +1995,17 @@ function PauseMembershipButton({ membershipId, onPaused }: { membershipId: strin
   const [startDate, setStartDate] = useState(() => toLocalIsoDate());
   const [pauseMonthsInput, setPauseMonthsInput] = useState('1');
   const [reason, setReason] = useState('');
+  const [explanation, setExplanation] = useState('');
+  const pauseReason = reason === 'other'
+    ? (explanation.trim() ? `Other: ${explanation.trim()}` : '')
+    : reason;
 
   const parsedMonths = /^\d+$/.test(pauseMonthsInput.trim()) ? Number(pauseMonthsInput.trim()) : NaN;
   const pauseCalc = calculatePauseSchedule(startDate, parsedMonths);
   const isScheduled = !!pauseCalc && pauseCalc.pauseStartDate > toLocalIsoDate();
 
   async function submit() {
-    if (!pauseCalc) return;
+    if (saving || !pauseCalc || !pauseReason) return;
     setSaving(true);
     setSaveErr(null);
     try {
@@ -2011,7 +2017,7 @@ function PauseMembershipButton({ membershipId, onPaused }: { membershipId: strin
           pauseStartDate: pauseCalc.pauseStartDate,
           pauseMonths: pauseCalc.pauseMonths,
           expectedResumeDate: pauseCalc.expectedResumeDate,
-          reason: reason || undefined,
+          reason: pauseReason,
         }),
       });
       const data = await res.json() as { ok?: boolean; error?: string };
@@ -2026,7 +2032,12 @@ function PauseMembershipButton({ membershipId, onPaused }: { membershipId: strin
 
   return (
     <>
-      <OButton variant="secondary" size="sm" onClick={() => setOpen(true)}>Pause Membership</OButton>
+      <OButton variant="secondary" size="sm" onClick={() => {
+        setReason('');
+        setExplanation('');
+        setSaveErr(null);
+        setOpen(true);
+      }}>Pause Membership</OButton>
       <OOverlay open={!!open} zIndex={600}
           onClick={e => { if (e.target === e.currentTarget) setOpen(false); }}
         >{open ? (<>
@@ -2083,10 +2094,13 @@ function PauseMembershipButton({ membershipId, onPaused }: { membershipId: strin
                 </div>
               )}
               <div>
-                <label htmlFor="pause-reason" style={{ display: 'block', fontSize: 12, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, marginBottom: 4 }}>REASON</label>
-                <select id="pause-reason" value={reason} onChange={e => setReason(e.target.value)}
+                <label htmlFor="pause-reason" style={modalLabelStyle}>Reason (required)</label>
+                <select id="pause-reason" required value={reason} onChange={e => {
+                  setReason(e.target.value);
+                  setExplanation('');
+                }}
                   style={{ width: '100%', padding: '8px 10px', background: brand.surfaceAlt, border: `1px solid ${brand.border}`, borderRadius: 8, color: brand.text, fontSize: 13 }}>
-                  <option value="">—</option>
+                  <option value="" disabled>Select a reason…</option>
                   <option value="travel">Travel / Out of town</option>
                   <option value="injury">Injury / Medical</option>
                   <option value="school">School / Exams</option>
@@ -2094,11 +2108,25 @@ function PauseMembershipButton({ membershipId, onPaused }: { membershipId: strin
                   <option value="other">Other</option>
                 </select>
               </div>
+              {reason === 'other' && (
+                <div>
+                  <label htmlFor="pause-explanation" style={modalLabelStyle}>Explanation (required)</label>
+                  <input id="pause-explanation" type="text" required value={explanation}
+                    onChange={e => setExplanation(e.target.value)}
+                    aria-describedby={!pauseReason ? 'pause-explanation-help' : undefined}
+                    style={{ ...modalInputStyle, background: brand.surfaceAlt }} />
+                  {!pauseReason && (
+                    <div id="pause-explanation-help" style={{ fontSize: 12, color: brand.textMuted, marginTop: 6 }}>
+                      Explain why the membership is being paused.
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
             {saveErr && <div style={{ fontSize: 12, color: brand.danger, marginBottom: 8 }}>{saveErr}</div>}
             <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
               <OButton variant="ghost" size="sm" onClick={() => setOpen(false)}>Cancel</OButton>
-              <OButton variant="secondary" size="sm" disabled={saving || !pauseCalc} onClick={() => void submit()}>
+              <OButton variant="secondary" size="sm" disabled={saving || !pauseCalc || !pauseReason} onClick={() => void submit()}>
                 {saving ? 'Saving…' : isScheduled ? 'Schedule Pause' : 'Pause Membership'}
               </OButton>
             </div>
@@ -2297,6 +2325,10 @@ export function MemberDetailContent({ member: initialMember, waiverStatus, waive
   }, [initialMember]);
 
   const demo = isDemo(m) ? m : null;
+  const pause = isDemo(m) ? null : currentPause(m, m.adminEvents, m.pauseHistoryUnavailable);
+  const pauseEvents = new Map((isDemo(m) ? [] : m.adminEvents)
+    .filter(event => event.eventType === 'pause')
+    .map(event => [event.id, { ...pauseHistory(event), by: event.createdBy }]));
   const mo = demo ? demo.memberForMonths : monthsAgo(m.joinedDate);
 
   const router = useRouter();
@@ -2607,6 +2639,7 @@ export function MemberDetailContent({ member: initialMember, waiverStatus, waive
                 ) : (
                   <>
                     {visibleTimeline.map((evt, i) => {
+                      const history = evt.id.startsWith('mem:admin:') ? pauseEvents.get(evt.id.slice('mem:admin:'.length)) : undefined;
                       const isLast = i === visibleTimeline.length - 1 && remainingCount === 0;
                       const cat = evt.category ?? evt.kind;
                       const isGood = ['completed', 'paid', 'dispute_won', 'enrolled', 'resumed', 'active'].includes(evt.status);
@@ -2652,7 +2685,7 @@ export function MemberDetailContent({ member: initialMember, waiverStatus, waive
                             </div>
                             <div style={{ minWidth: 0 }}>
                               <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
-                                <span style={{ fontWeight: 600, color: brand.text, fontSize: 13 }}>{evt.title}</span>
+                                <span style={{ fontWeight: 600, color: brand.text, fontSize: 13 }}>{history?.title ?? evt.title}</span>
                                 <span
                                   style={{
                                     fontSize: 12,
@@ -2667,7 +2700,7 @@ export function MemberDetailContent({ member: initialMember, waiverStatus, waive
                                   {badge.label}
                                 </span>
                               </div>
-                              <div style={{ fontSize: 12, color: brand.textMuted, marginTop: 2, overflowWrap: 'anywhere' }}>{evt.subtitle}</div>
+                              <div style={{ fontSize: 12, color: brand.textMuted, marginTop: 2, overflowWrap: 'anywhere' }}>{history ? `${history.detail} · By ${history.by}` : evt.subtitle}</div>
                             </div>
                           </div>
                           <div style={{ fontSize: 12, color: brand.textMuted, flexShrink: 0, marginLeft: 12 }}>
@@ -2719,28 +2752,34 @@ export function MemberDetailContent({ member: initialMember, waiverStatus, waive
           {!demo && <ReEvalSection member={m as MemberDetail} />}
 
           {/* Status History */}
+          {!isDemo(m) && m.pauseHistoryUnavailable && (
+            <div role="status" style={{ marginTop: 12, color: brand.warning }}>Some pause history is unavailable. Refresh to retry.</div>
+          )}
           {!demo && (m as MemberDetail).adminEvents.length > 0 && (
             <div style={{ marginTop: 20 }}>
               <SectionHeader title="Status History" subtitle="Admin actions and status changes" />
               <OCard style={{ padding: 0 }}>
-                {(m as MemberDetail).adminEvents.map((evt, i) => (
-                  <div key={evt.id} style={{
-                    padding: '11px 16px',
-                    borderBottom: i < (m as MemberDetail).adminEvents.length - 1 ? `1px solid ${brand.border}` : 'none',
-                    display: 'flex', alignItems: 'flex-start', gap: 10,
-                  }}>
-                    <div style={{ width: 7, height: 7, borderRadius: 4, background: brand.goldDeep, flexShrink: 0, marginTop: 5 }} />
-                    <div style={{ flex: 1 }}>
-                      <div style={{ fontSize: 12, fontWeight: 700, color: brand.text }}>
-                        {evt.eventType.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase())}
-                      </div>
-                      {evt.note && <div style={{ fontSize: 12, color: brand.textMuted, marginTop: 2 }}>{evt.note}</div>}
-                      <div style={{ fontSize: 12, color: brand.textMuted, marginTop: 3 }}>
-                        {new Date(evt.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })} · {evt.createdBy}
+                {(m as MemberDetail).adminEvents.map((evt, i) => {
+                  const history = pauseEvents.get(evt.id);
+                  return (
+                    <div key={evt.id} style={{
+                      padding: '11px 16px',
+                      borderBottom: i < (m as MemberDetail).adminEvents.length - 1 ? `1px solid ${brand.border}` : 'none',
+                      display: 'flex', alignItems: 'flex-start', gap: 10,
+                    }}>
+                      <div style={{ width: 7, height: 7, borderRadius: 4, background: brand.goldDeep, flexShrink: 0, marginTop: 5 }} />
+                      <div style={{ flex: 1 }}>
+                        <div style={{ fontSize: 12, fontWeight: 700, color: brand.text }}>
+                          {history?.title ?? evt.eventType.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase())}
+                        </div>
+                        {(history || evt.note) && <div style={{ fontSize: 12, color: brand.textMuted, marginTop: 2, overflowWrap: 'anywhere' }}>{history?.detail ?? evt.note}</div>}
+                        <div style={{ fontSize: 12, color: brand.textMuted, marginTop: 3 }}>
+                          {new Date(evt.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })} · {evt.createdBy}
+                        </div>
                       </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </OCard>
             </div>
           )}
@@ -2932,10 +2971,16 @@ export function MemberDetailContent({ member: initialMember, waiverStatus, waive
                     ? 'Pending Enrollment'
                     : rawMemberStatus}
                 </Chip>
+                {pause?.scheduled && <Chip color="warning">Pause scheduled</Chip>}
                 <Chip color={m.churnRisk === 'low' ? 'success' : m.churnRisk === 'medium' ? 'warning' : 'danger'}>
                   Risk: {m.churnRisk}
                 </Chip>
               </div>
+              {pause && (
+                <div style={{ paddingBottom: 10, marginBottom: 10, borderBottom: `1px solid ${brand.border}` }}>
+                  <PauseSummary pause={pause} />
+                </div>
+              )}
               <div style={{ fontSize: 12, color: brand.textMuted, lineHeight: 1.7 }}>
                 Engagement: <strong style={{ color: brand.text }}>{m.engagementScore}/100</strong>
                 <br />Last session: <strong style={{ color: brand.text }}>{m.lastSession}</strong>

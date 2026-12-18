@@ -34,7 +34,7 @@ export default async function PlayerPage({ params, searchParams }: {
   const pageSize = 50;
 
   const [detail, bookingOptions, lessonHistory, payments] = await Promise.all([
-    selected ? getMemberDetail(historyClient, tenantId, selected.id) : Promise.resolve(null),
+    selected ? getMemberDetail(historyClient, tenantId, selected.id, true) : Promise.resolve(null),
     getBookingFormOptions(historyClient, tenantId),
     getPlayerCoachingHistory(client, id, lessonsPage),
     player.memberships.length ? historyClient.from('payment_events')

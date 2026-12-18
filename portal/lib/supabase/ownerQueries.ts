@@ -1889,6 +1889,7 @@ export type MemberDetail = OwnerMember & {
   reviewLeft: boolean;
   referralAsked: boolean;
   referralGiven: boolean;
+  pauseHistoryUnavailable?: boolean;
   adminEvents: Array<{ id: string; eventType: string; note: string | null; createdBy: string; createdAt: string }>;
   exitInterviewRequested: boolean;
   waiverAuthorized: boolean;
@@ -1911,6 +1912,7 @@ export async function getMemberDetail(
   supabase: SupabaseClient,
   tenantId: string,
   membershipId: string,
+  includePauseHistory = false,
 ): Promise<MemberDetail | null> {
   if (!tenantId || !/^[0-9a-f-]{36}$/i.test(membershipId)) return null;
   const { data: mem, error: memErr } = await supabase
@@ -2036,7 +2038,7 @@ export async function getMemberDetail(
       .select('id, event_type, note, created_by, created_at')
       .eq('tenant_id', tenantId)
       .eq('membership_id', membershipId)
-      .order('created_at', { ascending: false })
+      .order('created_at', { ascending: false }).order('id')
       .limit(50),
     supabase
       .from('coaching_measurements')
@@ -2059,7 +2061,24 @@ export async function getMemberDetail(
   const reviewRow = reviewRes.data as { review_asked: boolean; review_left: boolean } | null;
   const referralRow = referralRes.data as { referral_asked: boolean; referral_given: boolean } | null;
   type AdminEventRow = { id: string; event_type: string; note: string | null; created_by: string; created_at: string };
-  const adminEvents = ((adminEventsRes.data ?? []) as AdminEventRow[]).map(e => ({
+  const adminRows = (adminEventsRes.data ?? []) as AdminEventRow[];
+  // Keep older pauses visible even after 50 unrelated admin actions. Only the
+  // owner profile requests extended history, never the assistant.
+  let pauseHistoryUnavailable = !!adminEventsRes.error;
+  if (includePauseHistory && adminRows.length === 50) {
+    const seen = new Set(adminRows.map(row => row.id));
+    for (let offset = 0; ; offset += 200) {
+      const { data, error } = await supabase.from('membership_admin_events')
+        .select('id, event_type, note, created_by, created_at')
+        .eq('tenant_id', tenantId).eq('membership_id', membershipId)
+        .in('event_type', ['pause', 'resume'])
+        .order('created_at', { ascending: false }).order('id').range(offset, offset + 199);
+      if (error) { pauseHistoryUnavailable = true; break; }
+      for (const row of data ?? []) if (!seen.has(row.id)) adminRows.push(row);
+      if (!data || data.length < 200) break;
+    }
+  }
+  const adminEvents = adminRows.map(e => ({
     id: e.id,
     eventType: e.event_type,
     note: e.note,
@@ -2178,6 +2197,7 @@ export async function getMemberDetail(
 
   // Build unified timeline: membership lifecycle + bookings + payments + linked CRM activity
   const timeline: TimelineEvent[] = buildMemberTimeline({
+    limit: includePauseHistory ? 0 : undefined,
     membership: {
       id: mem.id as string,
       planName: (mem.plan_name as string) ?? 'Membership',
@@ -2378,6 +2398,7 @@ export async function getMemberDetail(
     referralAsked:  referralRow?.referral_asked ?? false,
     referralGiven:  referralRow?.referral_given ?? false,
     adminEvents,
+    pauseHistoryUnavailable,
     exitInterviewRequested: (mem.exit_interview_requested as boolean | null) ?? false,
     waiverAuthorized: (mem.waiver_authorized as boolean | null) ?? false,
     birthday: kid.birthday ?? null,
