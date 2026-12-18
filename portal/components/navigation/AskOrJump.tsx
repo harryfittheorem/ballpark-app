@@ -4,12 +4,14 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowUpRight, CornerDownLeft, History, LayoutDashboard, LayoutGrid, MessageCircleQuestion, Search, Sparkles, X, Zap } from 'lucide-react';
 import { fuzzyScore, rankByQuery } from './commandSearch';
 import { playerHref } from '@/lib/playerLinks';
-import { AssistantThread, type AskAnswer, type AskTurnState } from './AssistantThread';
+import { AssistantThread } from './AssistantThread';
+
+import { useAssistantTasks, type PaletteMode } from './useAssistantTasks';
 
 export interface JumpDestination { label: string; href: string; section: string }
 export interface FeatureDestination extends JumpDestination { group?: string; staging?: boolean }
 type MemberHit = { label: string; href: string; section: string; detail: string; member: true };
-type PageHit = JumpDestination & { detail: string; member?: false; kind?: 'recent' | 'action' | 'page' | 'ask' };
+type PageHit = JumpDestination & { detail: string; member?: false; kind?: 'recent' | 'action' | 'page' | 'ask' | 'task' };
 type Hit = MemberHit | PageHit;
 type FamilyRecipient = { familyId: string; parentName: string; kids: { kidId: string; kidName: string }[] };
 
@@ -60,7 +62,7 @@ function starterQuestions(role: 'owner' | 'admin' | 'coach' | 'hq'): string[] {
   return ['Who missed sessions recently?', 'Which payments have failed recently?'];
 }
 
-export function AskOrJump({ open, onClose, role, destinations, quickActions = [], recentHrefs = [], features, paymentPausedCount, onNavigate }: {
+interface PaletteProps {
   open: boolean;
   onClose: () => void;
   role: 'owner' | 'admin' | 'coach' | 'hq';
@@ -73,13 +75,30 @@ export function AskOrJump({ open, onClose, role, destinations, quickActions = []
   features: FeatureDestination[];
   paymentPausedCount: number;
   onNavigate: (href: string) => void;
-}) {
+}
+
+export function AskOrJump(props: PaletteProps) {
+  // Never reuse another session's previously rendered history or member results.
+  const [epoch, setEpoch] = useState(0);
+  useEffect(() => {
+    const changed = (event: StorageEvent) => {
+      if (!event.key || event.key.includes('auth-token')) setEpoch(n => n + 1);
+    };
+    window.addEventListener('storage', changed);
+    return () => window.removeEventListener('storage', changed);
+  }, []);
+  return props.open ? <Palette key={`${props.role}:${epoch}`} {...props} /> : null;
+}
+
+function Palette({ open, onClose, role, destinations, quickActions = [], recentHrefs = [], features, paymentPausedCount, onNavigate }: PaletteProps) {
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
   const [guide, setGuide] = useState<number | null>(null);
-  const [mode, setMode] = useState<'jump' | 'features' | 'ask'>('jump');
+  const [mode, setMode] = useState<PaletteMode>('jump');
   const [assistant, setAssistant] = useState<{ enabled: boolean; suggestions: string[] } | null>(null);
-  const [turns, setTurns] = useState<AskTurnState[]>([]);
+  const tasks = useAssistantTasks(mode);
+  const { turns, notice, locked } = tasks.chat;
+  const [fromHistory, setFromHistory] = useState(false);
   const [families, setFamilies] = useState<FamilyRecipient[] | null>(null);
   const [memberState, setMemberState] = useState<'idle' | 'loading' | 'error'>('idle');
   const dialog = useRef<HTMLDivElement>(null);
@@ -88,7 +107,6 @@ export function AskOrJump({ open, onClose, role, destinations, quickActions = []
 
   useEffect(() => {
     if (!open) return;
-    setQuery(''); setActive(0); setGuide(null); setMode(turns.length ? 'ask' : 'jump');
     const frame = requestAnimationFrame(() => input.current?.focus());
     return () => cancelAnimationFrame(frame);
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -117,16 +135,21 @@ export function AskOrJump({ open, onClose, role, destinations, quickActions = []
   const results: Hit[] = useMemo(() => {
     const pages: PageHit[] = destinations.map(item => ({ ...item, detail: item.section }));
     const actions: PageHit[] = quickActions.map(item => ({ ...item, detail: `Quick action · ${item.section}`, kind: 'action' }));
+    const conversations: PageHit[] = tasks.list.tasks.map(task => ({
+      label: task.title, section: 'Tasks', kind: 'task', href: `#task:${task.id}`,
+      detail: new Date(task.activity).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }),
+    }));
+    if (mode === 'history') return conversations;
     if (!term) {
       const recent: PageHit[] = recentHrefs
         .map(href => pages.find(page => page.href === href))
         .filter((page): page is PageHit => !!page)
         .slice(0, 4)
         .map(page => ({ ...page, detail: `Recent · ${page.section}`, kind: 'recent' }));
-      if (recent.length || actions.length) return [...recent, ...actions.slice(0, 6)];
+      if (recent.length || actions.length) return [...conversations, ...recent, ...actions.slice(0, 6)];
       const starters = ['Dashboard', 'Today', 'Member Directory', 'Session Schedule', 'Inbox', 'My Sessions'];
       const picks = starters.map(label => pages.find(page => page.label === label)).filter((page): page is PageHit => !!page);
-      return (picks.length ? picks : pages).slice(0, 5);
+      return [...conversations, ...(picks.length ? picks : pages).slice(0, 5)];
     }
     const memberHits: MemberHit[] = [];
     for (const family of families ?? []) {
@@ -138,10 +161,10 @@ export function AskOrJump({ open, onClose, role, destinations, quickActions = []
     }
     const pageHits = rankByQuery([...pages, ...actions], term, page => ({ label: page.label, extra: `${page.section} ${page.href.replaceAll('-', ' ').replaceAll('/', ' ')}` }));
     const found = [...memberHits.slice(0, 6), ...pageHits.slice(0, 10)];
-    if (!assistant?.enabled) return found;
+    if (!assistant?.enabled || !tasks.list.scope) return found;
     const ask: PageHit = { label: `Ask: “${query.trim()}”`, href: ASK_HREF, section: 'Assistant', detail: 'Answers from your live data · authorized changes run immediately', kind: 'ask' };
     return QUESTION_LIKE.test(term) || !found.length ? [ask, ...found] : [...found, ask];
-  }, [destinations, quickActions, recentHrefs, families, term, query, assistant]);
+  }, [destinations, quickActions, recentHrefs, families, term, query, assistant, tasks.list, mode]);
 
   const featureHits = useMemo(() => features.filter(item =>
     fuzzyScore(term, `${item.label} ${item.section} ${item.group ?? ''} ${item.href.replaceAll('-', ' ')}`) > 0), [features, term]);
@@ -152,38 +175,28 @@ export function AskOrJump({ open, onClose, role, destinations, quickActions = []
   }, [featureHits]);
   const list: { href: string }[] = mode === 'features' ? featureHits : mode === 'ask' ? [] : results;
 
-  useEffect(() => { setActive(0); }, [term, mode]);
+  useEffect(() => { setActive(0); }, [term, mode, tasks.list]);
   useEffect(() => { if (open) document.getElementById(`gx-jump-${active}`)?.scrollIntoView({ block: 'nearest' }); }, [active, open]);
 
   if (!open) return null;
   const go = (href: string) => { onClose(); onNavigate(href); };
-  const switchMode = (next: 'jump' | 'features' | 'ask') => { setMode(next); setGuide(null); input.current?.focus(); };
-  const ask = (raw: string) => {
-    const question = raw.trim();
-    if (!question || turns.some(turn => turn.status === 'loading')) return;
-    const history = turns.filter(turn => turn.result).slice(-4).map(turn => ({
-      question: turn.question,
-      // Keep the questions the assistant asked, so the next answer can be matched to them.
-      answer: [
-        turn.result!.answer,
-        turn.result!.needs?.length ? `Asked for: ${turn.result!.needs.map(need => need.label).join('; ')}` : '',
-        turn.result!.actions?.length ? `Ran: ${turn.result!.actions.map(a => `${a.title} (${a.status}${a.error ? `: ${a.error}` : ''})`).join('; ')}` : '',
-      ].filter(Boolean).join('\n'),
-    }));
-    const index = turns.length;
-    setTurns(list => [...list.slice(-5), { question, status: 'loading' }]);
-    const at = Math.min(index, 5);
-    setQuery(''); setMode('ask'); setGuide(null); input.current?.focus();
-    const update = (next: AskTurnState) => setTurns(list => list.map((turn, i) => i === at && turn.question === question ? next : turn));
-    fetch('/api/assistant', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question, history }) })
-      .then(async response => {
-        const data = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(typeof data.error === 'string' ? data.error : 'The assistant could not answer right now.');
-        update({ question, status: 'done', result: data as AskAnswer });
-      })
-      .catch(error => update({ question, status: 'error', error: error instanceof Error ? error.message : 'The assistant could not answer right now.' }));
+  const switchMode = (next: PaletteMode) => {
+    if (next !== 'ask') tasks.clear();
+    setMode(next); setQuery(''); setGuide(null); input.current?.focus();
   };
-  const choose = (href: string) => { if (href === ASK_HREF) ask(query); else go(href); };
+  const ask = (raw: string) => {
+    if (assistant?.enabled && tasks.send(raw.trim())) {
+      if (mode !== 'ask') setFromHistory(false);
+      switchMode('ask');
+    }
+  };
+  const choose = (href: string) => {
+    if (href === ASK_HREF) ask(query);
+    else if (href.startsWith('#task:')) {
+      setFromHistory(mode === 'history');
+      switchMode('ask'); void tasks.load(href.slice(6));
+    } else go(href);
+  };
   const current = guide === null ? null : guides[guide];
 
   return (
@@ -197,7 +210,7 @@ export function AskOrJump({ open, onClose, role, destinations, quickActions = []
         onKeyDown={event => {
           if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onClose(); }
           if (event.key === 'Tab') {
-            const items = Array.from(dialog.current?.querySelectorAll<HTMLElement>('input, button:not(:disabled)') ?? []);
+            const items = Array.from(dialog.current?.querySelectorAll<HTMLElement>('input:not(:disabled), button:not(:disabled)') ?? []);
             const first = items[0], last = items[items.length - 1];
             if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
             else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
@@ -210,12 +223,14 @@ export function AskOrJump({ open, onClose, role, destinations, quickActions = []
           <input
             ref={input}
             value={query}
+            maxLength={1000}
+            readOnly={mode === 'history' || (mode === 'ask' && (!!locked || !assistant?.enabled))}
             role="combobox"
             aria-expanded="true"
             aria-controls="gx-jump-results"
             aria-activedescendant={list.length ? `gx-jump-${active}` : undefined}
-            aria-label={mode === 'features' ? 'Search features' : mode === 'ask' ? 'Ask a follow-up question' : role === 'owner' ? 'Search pages and members' : 'Search pages'}
-            placeholder={mode === 'features' ? 'Search features or sections' : mode === 'ask' ? 'Ask a follow-up…' : role === 'owner' ? 'Ask a question, find a member, jump to a page' : 'Ask a question or jump to a page'}
+            aria-label={mode === 'history' ? 'Task history' : mode === 'features' ? 'Search features' : mode === 'ask' ? 'Ask a follow-up question' : role === 'owner' ? 'Search pages and members' : 'Search pages'}
+            placeholder={mode === 'history' ? 'Task history' : mode === 'ask' && !assistant?.enabled ? 'Conversation · read only' : mode === 'features' ? 'Search features or sections' : mode === 'ask' ? 'Ask a follow-up…' : role === 'owner' ? 'Ask a question, find a member, jump to a page' : 'Ask a question or jump to a page'}
             onChange={event => { setQuery(event.target.value); setGuide(null); }}
             onKeyDown={event => {
               if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
@@ -232,14 +247,20 @@ export function AskOrJump({ open, onClose, role, destinations, quickActions = []
 
         <div className="gx-command-modes" role="group" aria-label="Ask or jump mode">
           {mode !== 'jump'
-            ? <button type="button" onClick={() => switchMode('jump')}><ArrowLeft size={12} aria-hidden="true" />{mode === 'ask' ? 'Back to search' : 'Back to Ask or jump'}</button>
-            : <button type="button" onClick={() => switchMode('features')}><LayoutGrid size={12} aria-hidden="true" />All features<small>{features.length}</small></button>}
-          {mode === 'jump' && turns.length > 0 && <button type="button" onClick={() => switchMode('ask')}><MessageCircleQuestion size={12} aria-hidden="true" />Conversation<small>{turns.length}</small></button>}
-          {mode === 'ask' && <button type="button" onClick={() => { setTurns([]); switchMode('jump'); }}><X size={12} aria-hidden="true" />New conversation</button>}
+            ? <button type="button" onClick={() => switchMode(mode === 'ask' && fromHistory ? 'history' : 'jump')}><ArrowLeft size={12} />{mode === 'ask' && fromHistory ? 'Back to tasks' : 'Back to search'}</button>
+            : <button type="button" onClick={() => switchMode('features')}><LayoutGrid size={12} />All features<small>{features.length}</small></button>}
+          {mode === 'history' && <>
+            <button type="button" disabled={!tasks.page} onClick={() => tasks.setPage(tasks.page - 1)}>Previous</button>
+            <button type="button" disabled={!tasks.list.more} onClick={() => tasks.setPage(tasks.page + 1)}>Next</button>
+          </>}
+          {(mode === 'ask' || mode === 'history') && <button type="button" onClick={() => switchMode('jump')}><X size={12} />New conversation</button>}
         </div>
 
         {mode === 'ask' ? (
-          <AssistantThread turns={turns} onNavigate={go} onReply={ask} />
+          <>
+            {notice && <p className="gx-command-note" role="status">{notice}</p>}
+            <AssistantThread turns={turns} onNavigate={go} onReply={ask} readOnly={!assistant?.enabled || locked} />
+          </>
         ) : mode === 'features' ? (
           <>
             <div className="gx-command-label">All features{term ? ` · ${featureHits.length} matching` : ` · ${features.length}`}</div>
@@ -277,12 +298,12 @@ export function AskOrJump({ open, onClose, role, destinations, quickActions = []
           </>
         ) : (
           <>
-          {!term && (
+          {!term && mode === 'jump' && (
             <div className="gx-command-chips" role="group" aria-label="Guided questions">
               {guides.map((item, index) => (
                 <button key={item.prompt} type="button" aria-pressed={guide === index} onClick={() => { setGuide(index); if (item.prompt === 'Find a member' && role === 'owner') input.current?.focus(); }}>{item.prompt}</button>
               ))}
-              {assistant?.enabled && (assistant.suggestions.length ? assistant.suggestions : starterQuestions(role)).map(question => (
+              {assistant?.enabled && tasks.list.scope && (assistant.suggestions.length ? assistant.suggestions : starterQuestions(role)).map(question => (
                 <button key={`ask:${question}`} type="button" className="gx-ask-chip" onClick={() => ask(question)}><Sparkles size={10} aria-hidden="true" />{question}</button>
               ))}
             </div>
@@ -303,26 +324,35 @@ export function AskOrJump({ open, onClose, role, destinations, quickActions = []
             </article>
           )}
 
-          <div className="gx-command-label">{term ? 'Matching results' : 'Jump to'}{role === 'owner' && term && memberState === 'loading' ? ' · loading members…' : ''}</div>
+          <div className="gx-command-label">{mode === 'history' ? `All tasks · Page ${tasks.page + 1}` : term ? 'Matching results' : 'Jump to'}{role === 'owner' && term && memberState === 'loading' ? ' · loading members…' : ''}</div>
           <div role="listbox" id="gx-jump-results" aria-label="Results" className="gx-command-results">
+            {!term && <>
+              {mode === 'jump' && <div className="gx-task-heading"><p className="gx-feature-heading">Recent tasks</p>
+                {!!tasks.list.tasks.length && <button type="button" onClick={() => { tasks.setPage(0); switchMode('history'); }}>See all</button>}
+              </div>}
+              {!tasks.list.tasks.length && <p className="gx-command-note" role="status">{tasks.list.notice ?? (tasks.list.scope ? 'No tasks yet. Ask a question to start.' : 'Loading tasks…')}
+                {tasks.list.notice && !tasks.list.scope && <button type="button" onClick={tasks.reload}> Try again</button>}
+              </p>}
+            </>}
             {results.map((result, index) => {
               const kind = result.member ? 'member' : result.kind ?? 'page';
               const previous = index > 0 ? (results[index - 1].member ? 'member' : (results[index - 1] as PageHit).kind ?? 'page') : null;
               const heading = !term && kind !== previous && (kind === 'recent' || kind === 'action') ? (kind === 'recent' ? 'Recent pages' : 'Quick actions') : null;
               return (
-              <div key={`${result.section}:${result.label}:${result.href}`} role="presentation">
+              <div key={`${kind}:${result.section}:${result.label}:${result.href}`} role="presentation">
               {heading && <p className="gx-feature-heading" role="presentation">{heading}</p>}
               <button
                 id={`gx-jump-${index}`}
                 type="button"
                 role="option"
                 aria-selected={index === active}
-                className={`gx-result ${index === active ? 'is-active' : ''}`}
+                className={`gx-result ${kind === 'task' ? 'gx-task-row' : ''} ${index === active ? 'is-active' : ''}`}
                 onMouseEnter={() => setActive(index)}
                 onClick={() => choose(result.href)}
               >
                 {result.member
                   ? <span className="gx-avatar" aria-hidden="true">{result.label.split(' ').map(part => part[0]).join('').slice(0, 2).toUpperCase()}</span>
+                  : kind === 'task' ? <MessageCircleQuestion size={16} aria-hidden="true" />
                   : kind === 'recent' ? <History size={16} aria-hidden="true" />
                   : kind === 'action' ? <Zap size={16} aria-hidden="true" />
                   : kind === 'ask' ? <Sparkles size={16} aria-hidden="true" />

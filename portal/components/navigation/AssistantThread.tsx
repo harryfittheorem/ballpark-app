@@ -1,6 +1,6 @@
 'use client';
 
-import { Fragment, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useId, useState, type ReactNode } from 'react';
 import { AlertTriangle, ArrowUpRight, Check, Clock, CornerDownLeft, ListChecks, Sparkles, ThumbsDown, ThumbsUp, X } from 'lucide-react';
 import { Spinner } from '@/components/ui/Loader';
 
@@ -75,6 +75,7 @@ const formatTime = (value: string) => {
 
 /** Lets the person answer the assistant's questions in one go; the answers become the next message. */
 function NeedsForm({ needs, active, onReply }: { needs: AskNeed[]; active: boolean; onReply: (text: string) => void }) {
+  const prefix = useId();
   const [values, setValues] = useState<Record<string, string>>({});
   const [sent, setSent] = useState(false);
   const set = (key: string, value: string) => setValues(current => ({ ...current, [key]: value }));
@@ -95,18 +96,18 @@ function NeedsForm({ needs, active, onReply }: { needs: AskNeed[]; active: boole
       <p className="gx-eyebrow"><ListChecks size={10} aria-hidden="true" /> {sent ? 'Answers sent' : active ? 'Fill in to continue' : 'Earlier questions'}</p>
       {needs.map(need => (
         <div key={need.key} className="gx-ai-need">
-          <label htmlFor={`need-${need.key}`}>{need.label}{need.optional && <small> optional</small>}</label>
+          <label htmlFor={`${prefix}-${need.key}`}>{need.label}{need.optional && <small> optional</small>}</label>
           {need.kind === 'choice' && need.options?.length ? (
             <div className="gx-ai-need-options" role="radiogroup" aria-label={need.label}>
               {need.options.map(option => (
                 <button key={option} type="button" role="radio" aria-checked={values[need.key] === option} disabled={locked}
                   className={values[need.key] === option ? 'is-selected' : undefined} onClick={() => set(need.key, option)}>{option}</button>
               ))}
-              <input id={`need-${need.key}`} type="text" disabled={locked} placeholder="Or type…" maxLength={200}
+              <input id={`${prefix}-${need.key}`} type="text" disabled={locked} placeholder="Or type…" maxLength={200}
                 value={need.options.includes(values[need.key] ?? '') ? '' : values[need.key] ?? ''} onChange={event => set(need.key, event.target.value)} />
             </div>
           ) : (
-            <input id={`need-${need.key}`} type={need.kind === 'date' ? 'date' : need.kind === 'time' ? 'time' : 'text'} disabled={locked} maxLength={300}
+            <input id={`${prefix}-${need.key}`} type={need.kind === 'date' ? 'date' : need.kind === 'time' ? 'time' : 'text'} disabled={locked} maxLength={300}
               value={values[need.key] ?? ''} onChange={event => set(need.key, event.target.value)} />
           )}
         </div>
@@ -138,10 +139,15 @@ function Feedback({ interactionId }: { interactionId: string }) {
   );
 }
 
-export function AssistantThread({ turns, onNavigate, onReply }: { turns: AskTurnState[]; onNavigate: (href: string) => void; onReply: (text: string) => void }) {
-  const busy = turns.some(turn => turn.status === 'loading');
+export function AssistantThread({ turns, onNavigate, onReply, readOnly }: { readOnly?: boolean; turns: AskTurnState[]; onNavigate: (href: string) => void; onReply: (text: string) => void }) {
+  const container = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const node = container.current;
+    if (node) node.scrollTop = node.scrollHeight;
+  }, [turns]);
+  const busy = readOnly || turns.some(turn => turn.status === 'loading');
   return (
-    <div className="gx-command-results gx-ai-thread" aria-live="polite">
+    <div ref={container} id="gx-jump-results" className="gx-command-results gx-ai-thread" aria-live="polite">
       {turns.map((turn, index) => (
         <article key={index} className="gx-answer gx-ai-turn">
           <p className="gx-ai-question">{turn.question}</p>

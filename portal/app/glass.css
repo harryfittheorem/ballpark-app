@@ -307,3 +307,14 @@
 .gx-ai-action.is-bad .gx-ai-action-status { color: var(--ui-danger-text); }
 .gx-ai-action-error { grid-column: 2; color: var(--gx-muted); overflow-wrap: anywhere; }
 .gx-ai-needs-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.gx-task-heading { display: flex; align-items: baseline; justify-content: space-between; padding-right: 12px; }
+.gx-task-heading button, .gx-command-note button { color: var(--gx-gold); font-size: var(--ui-text-helper); text-decoration: underline; }
+.gx-command-modes button:disabled { opacity: .5; }
+.gx-result strong { overflow-wrap: anywhere; }
+.gx-command-modes { flex-wrap: wrap; gap: 6px; }
+.gx-ai-turn { flex-shrink: 0; overflow-wrap: anywhere; }
+@media (min-width: 640px) {
+  .gx-task-row > span:not(.gx-avatar) { flex-direction: row; align-items: baseline; justify-content: space-between; gap: 12px; }
+  .gx-task-row small { white-space: nowrap; }
+  .gx-task-row strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+}
