@@ -227,6 +227,32 @@ export function createMorningAfternoonEveningRecipe(): {
   };
 }
 
+export function applyConditionRecipe(
+  baseline: WorkflowStep,
+  recipe: { label: string; branches: ConditionBranch[]; none_label: string },
+): WorkflowStep {
+  const previous = getConditionBranches(baseline);
+  const branches = recipe.branches.map((branch, index) => ({
+    ...branch,
+    target: (previous[index]?.target || "").trim(),
+  }));
+  const extras = previous
+    .slice(branches.length)
+    .map(branch => (branch.target || "").trim())
+    .filter(target => target && target !== "__end__");
+  if (branches.length > 0 && extras.length > 0 && !(branches[branches.length - 1].target || "").trim()) {
+    branches[branches.length - 1] = { ...branches[branches.length - 1], target: extras[0] };
+  }
+  return {
+    ...baseline,
+    label: baseline.label?.trim() ? baseline.label : recipe.label,
+    branches,
+    none_label: recipe.none_label || baseline.none_label,
+    none_target: baseline.none_target,
+    next: baseline.next,
+  };
+}
+
 export function createOutsideBusinessHoursRecipe(): {
   label: string;
   branches: ConditionBranch[];
@@ -337,6 +363,10 @@ export function getConditionBranches(step: WorkflowStep): ConditionBranch[] {
 }
 
 export function formatConditionRuleSummary(rule: ConditionRule): string {
+  if (rule.field === "reply_intent") {
+    const expected = (rule.equals || "positive").trim().toLowerCase() === "negative" ? "negative" : "positive";
+    return `If reply intent is ${expected}`;
+  }
   if (rule.field === "current_hour") {
     const startLabel = formatTime12h(rule.time);
     if (rule.operator === "between") {
@@ -401,6 +431,13 @@ export function validateConditionStep(step: WorkflowStep, allSteps: WorkflowStep
         return `Branch "${br.name}" has an empty segment.`;
       }
       for (const rule of seg.rules) {
+        if (rule.field === "reply_intent") {
+          const expected = (rule.equals || "").trim().toLowerCase();
+          if (expected !== "positive" && expected !== "negative") {
+            return `Choose positive or negative reply intent for "${br.name}".`;
+          }
+          continue;
+        }
         if (rule.field === "time_of_day" || rule.field === "current_hour") {
           if (rule.operator !== "on_or_after" && rule.operator !== "on_or_before" && rule.operator !== "between") {
             return `Unsupported time operator on branch "${br.name}".`;
@@ -436,7 +473,12 @@ export function evaluateConditionRule(
   rule: ConditionRule,
   contactTags: string[],
   nowLocalMinutes?: number,
+  replyIntent?: string | null,
 ): boolean {
+  if (rule.field === "reply_intent") {
+    const expected = (rule.equals || "positive").trim().toLowerCase();
+    return (replyIntent || "neutral").trim().toLowerCase() === expected;
+  }
   if (rule.field === "current_hour") {
     const startHour = parseTimeToHour(rule.time);
     if (startHour === null) return false;

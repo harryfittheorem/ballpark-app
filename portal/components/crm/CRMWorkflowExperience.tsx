@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, Bell, Briefcase, Check, CheckSquare, ChevronDown, ChevronRight, ChevronUp, Clock, FileText, Film, GitBranch, LogOut, Mail, MessageSquare, Paperclip, Plus, PlusCircle, Search, Tag, Trash2, Upload, User, Users, Workflow, X, XCircle } from "lucide-react";
+import { ArrowLeft, Bell, Briefcase, Check, CheckSquare, ChevronDown, ChevronRight, ChevronUp, Clock, FileText, Film, GitBranch, GripVertical, LogOut, Mail, MessageSquare, Paperclip, Plus, PlusCircle, Search, Tag, Trash2, Upload, User, Workflow, X, XCircle } from "lucide-react";
 import CRMWorkflowListView from "./CRMWorkflowListView";
 import type { CRMState } from "@/lib/crm/types";
 import type { CalendarAppointment, CalendarSnapshot, LeadCalendar } from "@/lib/crm/calendar-types";
@@ -24,6 +24,7 @@ import {
 import {
   collectBranchChain,
   CONDITION_OPERATOR_META,
+  applyConditionRecipe,
   createDefaultConditionBranch,
   createDefaultConditionRule,
   createDefaultConditionSegment,
@@ -67,6 +68,7 @@ import {
 } from "@/lib/crm/workflow-form-trigger";
 import {
   APPOINTMENT_ENROLL_TARGETS,
+  primaryAppointmentStatus,
   APPOINTMENT_EVENT_TYPES,
   APPOINTMENT_FILTER_LABELS,
   APPOINTMENT_STATUS_OPTIONS,
@@ -74,7 +76,6 @@ import {
   evaluateAppointmentTriggerMatch,
   formatAppointmentStatusLabel,
   formatAppointmentTriggerSummary,
-  getAppointmentEnrollTarget,
   getAppointmentTriggerFilterRows,
   validateAppointmentTriggerFilters,
   type AppointmentFilterKind,
@@ -109,6 +110,9 @@ import {
   normalizeAdvanceWindow,
   validateWaitStep,
 } from "@/lib/crm/wait-window";
+import { formatAppointmentWaitSummary } from "@/lib/crm/appointment-wait";
+import { splitReplyKeywords } from "@/lib/crm/reply-match";
+import { withCanvasPoint } from "@/lib/crm/workflow-layout";
 import {
   attachmentDisplayName,
   formatAttachmentSize,
@@ -525,7 +529,13 @@ function parseWorkflowTriggers(
 function formatWaitSummary(
   minutes: number | undefined,
   advanceWindow?: WorkflowTimeWindow | null,
+  step?: WorkflowStep,
 ): string {
+  if (step?.wait_mode === "appointment") {
+    const summary = formatAppointmentWaitSummary(step);
+    const windowSummary = formatAdvanceWindowSummary(advanceWindow);
+    return windowSummary ? `${summary} · Resume ${windowSummary}` : summary;
+  }
   const m = minutes ?? 30;
   let base: string;
   if (m >= 1440 && m % 1440 === 0) {
@@ -595,6 +605,7 @@ export default function CRMWorkflowExperience(p: Props) {
   const [testSmsResult, setTestSmsResult] = useState<{ ok: boolean; message: string } | null>(null);
   const smsFileInputRef = useRef<HTMLInputElement | null>(null);
   const canvasRef = useRef<HTMLDivElement | null>(null);
+  const smsWordingRef = useRef<HTMLTextAreaElement | null>(null);
   const editorSectionRef = useRef<HTMLElement | null>(null);
   const [editorViewportHeight, setEditorViewportHeight] = useState<number | null>(null);
   const [pendingScrollNodeId, setPendingScrollNodeId] = useState<string | null>(null);
@@ -670,8 +681,13 @@ export default function CRMWorkflowExperience(p: Props) {
     form_filters: FormSubmittedFilterRow[];
     replied_to_workflow_id: string;
     contains_phrases: string;
+    positive_keywords: string;
+    negative_keywords: string;
+    reply_intent: "any" | "positive" | "negative";
     contact_has_tags: string[];
   } | null>(null);
+  const stepsAtDrawerOpen = useRef<WorkflowStep[] | null>(null);
+  const conditionBaseline = useRef<WorkflowStep | null>(null);
   const [stageFilterFieldErrors, setStageFilterFieldErrors] = useState<Record<string, string>>({});
   const [apptFilterFieldErrors, setApptFilterFieldErrors] = useState<Record<string, string>>({});
   const [triggerPendingTag, setTriggerPendingTag] = useState("");
@@ -1038,6 +1054,49 @@ export default function CRMWorkflowExperience(p: Props) {
     return m;
   }
 
+  function insertSmsToken(token: string) {
+    setDraftStep(prev => {
+      if (!prev) return prev;
+      const current = prev.text || "";
+      const el = smsWordingRef.current;
+      const start = el ? el.selectionStart : current.length;
+      const end = el ? el.selectionEnd : current.length;
+      const next = `${current.slice(0, start)}${token}${current.slice(end)}`;
+      requestAnimationFrame(() => {
+        const node = smsWordingRef.current;
+        if (!node) return;
+        const caret = start + token.length;
+        node.focus();
+        node.setSelectionRange(caret, caret);
+      });
+      return { ...prev, text: next };
+    });
+  }
+
+  function beginStepDrag(stepId: string, event: React.PointerEvent<HTMLButtonElement>) {
+    event.preventDefault();
+    event.stopPropagation();
+    const step = p.steps.find(item => item.id === stepId);
+    const originX = step?.canvas_x ?? 0;
+    const originY = step?.canvas_y ?? 0;
+    const startX = event.clientX;
+    const startY = event.clientY;
+    const handle = event.currentTarget;
+    const move = (ev: PointerEvent) => {
+      const next = withCanvasPoint(step || { id: stepId, type: "wait" }, originX + ev.clientX - startX, originY + ev.clientY - startY);
+      p.onSteps(p.steps.map(item => item.id === stepId ? { ...item, canvas_x: next.canvas_x, canvas_y: next.canvas_y } : item));
+    };
+    const end = () => {
+      handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("pointerup", end);
+      handle.removeEventListener("pointercancel", end);
+    };
+    handle.setPointerCapture(event.pointerId);
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("pointerup", end);
+    handle.addEventListener("pointercancel", end);
+  }
+
   function setDraftWaitValue(step: WorkflowStep, displayVal: number, unit: "minutes" | "hours" | "days") {
     const mult = unit === "days" ? 1440 : unit === "hours" ? 60 : 1;
     const minMinutes = step.type === "wait" && step.advance_window?.enabled ? 0 : 1;
@@ -1088,6 +1147,13 @@ export default function CRMWorkflowExperience(p: Props) {
     setActionPickerTarget(target);
     setActionSearch("");
     setDrawerMode("actions");
+  };
+
+  const cancelStepDrawer = () => {
+    if (stepsAtDrawerOpen.current) p.onSteps(stepsAtDrawerOpen.current);
+    stepsAtDrawerOpen.current = null;
+    conditionBaseline.current = null;
+    closeDrawer();
   };
 
   const closeDrawer = () => {
@@ -1257,12 +1323,15 @@ export default function CRMWorkflowExperience(p: Props) {
       tag_action: t.filters?.tag_action === "added" || t.filters?.tag_action === "removed" ? t.filters.tag_action : "",
       stage_filters: getStageTriggerFilterRows(t),
       contact_filters: getContactTriggerFilterRows(t),
-      who_to_enroll: getAppointmentEnrollTarget(t),
+      who_to_enroll: "contact_only",
       appointment_filters: getAppointmentTriggerFilterRows(t),
       facebook_filters: getFacebookTriggerFilterRows(t, true),
       form_filters: getFormTriggerFilterRows(t, true),
       replied_to_workflow_id: t.filters?.replied_to_workflow_id || "",
       contains_phrases: (t.filters?.contains_phrases || []).join(", "),
+      positive_keywords: (t.filters?.positive_keywords || []).join(", "),
+      negative_keywords: (t.filters?.negative_keywords || []).join(", "),
+      reply_intent: t.filters?.reply_intent === "positive" || t.filters?.reply_intent === "negative" ? t.filters.reply_intent : "any",
       contact_has_tags: dedupeTagNames(t.filters?.contact_has_tags || [], tagOptions),
     });
     setStageFilterFieldErrors({});
@@ -1315,10 +1384,9 @@ export default function CRMWorkflowExperience(p: Props) {
 
   const saveTriggerDrawer = async (): Promise<WorkflowTrigger[] | null> => {
     if (!triggerDraft) return workflowTriggers;
-    const phrases = triggerDraft.contains_phrases
-      .split(",")
-      .map(s => s.trim())
-      .filter(Boolean);
+    const phrases = splitReplyKeywords(triggerDraft.contains_phrases);
+    const positiveKeywords = splitReplyKeywords(triggerDraft.positive_keywords);
+    const negativeKeywords = splitReplyKeywords(triggerDraft.negative_keywords);
     const pendingTags = triggerPendingTag
       .split(",")
       .map(s => normalizeTagName(s))
@@ -1408,6 +1476,15 @@ export default function CRMWorkflowExperience(p: Props) {
         ...(triggerDraft.type === "customer_replied" && phrases.length > 0
           ? { contains_phrases: phrases }
           : {}),
+        ...(triggerDraft.type === "customer_replied" && positiveKeywords.length > 0
+          ? { positive_keywords: positiveKeywords }
+          : {}),
+        ...(triggerDraft.type === "customer_replied" && negativeKeywords.length > 0
+          ? { negative_keywords: negativeKeywords }
+          : {}),
+        ...(triggerDraft.type === "customer_replied" && triggerDraft.reply_intent !== "any"
+          ? { reply_intent: triggerDraft.reply_intent }
+          : {}),
         ...(triggerDraft.type === "customer_replied" && hasTags.length > 0
           ? { contact_has_tags: hasTags }
           : {}),
@@ -1464,6 +1541,8 @@ export default function CRMWorkflowExperience(p: Props) {
         interaction_tags: normalizedStep.interaction_tags || { enabled: false, on_open: [], on_click: [] },
       };
     }
+    stepsAtDrawerOpen.current = p.steps.map(item => ({ ...item }));
+    conditionBaseline.current = normalizedStep.type === "branch" ? { ...normalizedStep, branches: normalizedStep.branches?.map(branch => ({ ...branch })) } : null;
     setDraftStep(normalizedStep);
     setDraftStepIsNew(isNew);
     setDraftInsertAfter(insertAfter);
@@ -1915,7 +1994,7 @@ export default function CRMWorkflowExperience(p: Props) {
   };
 
   const stepSummary = (step: WorkflowStep): string => {
-    if (step.type === "wait") return formatWaitSummary(step.minutes, step.advance_window);
+    if (step.type === "wait") return formatWaitSummary(step.minutes, step.advance_window, step);
     if (step.type === "tag") {
       const all = resolveStepTagNames(step, tagOptions);
       return all.length ? `Add tag: ${all.join(", ")}` : "No tag selected yet";
@@ -2357,9 +2436,22 @@ export default function CRMWorkflowExperience(p: Props) {
                             <div
                               key={bStep.id}
                               className={`cg-node-wrap${isStructuredConditionStep(bDisplay) ? " is-fork" : ""}`}
-                              style={isStructuredConditionStep(bDisplay) ? undefined : { width: "100%" }}
+                              style={{
+                                ...(isStructuredConditionStep(bDisplay) ? {} : { width: "100%" }),
+                                position: "relative",
+                                left: bStep.canvas_x || 0,
+                                top: bStep.canvas_y || 0,
+                              }}
                               data-wf-node={bStep.id}
                             >
+                              <button
+                                type="button"
+                                className="cg-node-drag"
+                                aria-label={`Drag ${bDisplay.label || bDisplay.type}`}
+                                onPointerDown={event => beginStepDrag(bStep.id, event)}
+                              >
+                                <GripVertical size={14} />
+                              </button>
                               <button
                                 type="button"
                                 className={`cg-node-card${bSelected ? " selected" : ""}${bErr ? " invalid" : ""}`}
@@ -2402,6 +2494,7 @@ export default function CRMWorkflowExperience(p: Props) {
                     return (
                       <div className="cg-cond-fork">
                         <div className="cg-line" style={{ height: 18 }} />
+                        <div className="cg-cond-scroll">
                         <div className="cg-cond-fork-row">
                           {condBranches.map((br) => (
                             <div key={br.id} className="cg-cond-branch-col">
@@ -2468,6 +2561,7 @@ export default function CRMWorkflowExperience(p: Props) {
                             )}
                           </div>
                         </div>
+                        </div>
                       </div>
                     );
                   };
@@ -2484,7 +2578,20 @@ export default function CRMWorkflowExperience(p: Props) {
                         const displayNum = hasNewDraft && !branchInsert && index > draftInsertAfter ? index + 2 : index + 1;
                         const isFork = isStructuredConditionStep(displayStep);
                         return (
-                          <div key={step.id} className={`cg-node-wrap${isFork ? " is-fork" : ""}`} data-wf-node={step.id}>
+                          <div
+                            key={step.id}
+                            className={`cg-node-wrap${isFork ? " is-fork" : ""}`}
+                            data-wf-node={step.id}
+                            style={{ position: "relative", left: step.canvas_x || 0, top: step.canvas_y || 0 }}
+                          >
+                            <button
+                              type="button"
+                              className="cg-node-drag"
+                              aria-label={`Drag ${displayStep.label || displayStep.type}`}
+                              onPointerDown={event => beginStepDrag(step.id, event)}
+                            >
+                              <GripVertical size={14} />
+                            </button>
                             <button
                               type="button"
                               className={`cg-node-card${isSelected ? " selected" : ""}${stepErr ? " invalid" : ""}`}
@@ -3357,7 +3464,7 @@ export default function CRMWorkflowExperience(p: Props) {
                             <div
                               role="radiogroup"
                               aria-label="Who should be enrolled into the workflow"
-                              style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 8 }}
+                              style={{ display: "grid", gridTemplateColumns: "minmax(0, 220px)", gap: 8 }}
                             >
                               {APPOINTMENT_ENROLL_TARGETS.map(opt => {
                                 const selected = triggerDraft.who_to_enroll === opt.value;
@@ -3384,7 +3491,7 @@ export default function CRMWorkflowExperience(p: Props) {
                                       textAlign: "center",
                                     }}
                                   >
-                                    {opt.value === "contact_only" ? <User size={16} /> : <Users size={16} />}
+                                    <User size={16} />
                                     <span>{opt.label}</span>
                                   </button>
                                 );
@@ -3496,42 +3603,30 @@ export default function CRMWorkflowExperience(p: Props) {
                                         <option value="is">Is</option>
                                         <option value="is_not">Is not</option>
                                       </select>
-                                      <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                                        {APPOINTMENT_STATUS_OPTIONS.map(opt => {
-                                          const checked = row.statuses.includes(opt.value);
-                                          return (
-                                            <label
-                                              key={opt.value}
-                                              style={{
-                                                display: "inline-flex",
-                                                alignItems: "center",
-                                                gap: 6,
-                                                padding: "5px 9px",
-                                                borderRadius: 6,
-                                                border: `1px solid ${checked ? "var(--ui-accent, #2563eb)" : "var(--cg-line)"}`,
-                                                background: checked
-                                                  ? "color-mix(in srgb, var(--ui-accent, #2563eb) 12%, var(--ui-surface-1))"
-                                                  : "var(--ui-surface-1)",
-                                                fontSize: 12,
-                                                cursor: p.readOnly || p.busy ? "not-allowed" : "pointer",
-                                              }}
-                                            >
-                                              <input
-                                                type="checkbox"
-                                                disabled={p.readOnly || p.busy}
-                                                checked={checked}
-                                                onChange={e => {
-                                                  const next: AppointmentStatusValue[] = e.target.checked
-                                                    ? [...row.statuses, opt.value]
-                                                    : row.statuses.filter(s => s !== opt.value);
-                                                  updateRow(row.id, { ...row, statuses: next });
-                                                }}
-                                              />
-                                              <span>{opt.label}</span>
-                                            </label>
-                                          );
-                                        })}
-                                      </div>
+                                      <select
+                                        aria-label="Appointment status"
+                                        disabled={p.readOnly || p.busy}
+                                        value={primaryAppointmentStatus(row.statuses)}
+                                        onChange={e => {
+                                          const next = e.target.value as AppointmentStatusValue;
+                                          if (!next) return;
+                                          updateRow(row.id, { ...row, statuses: [next] });
+                                        }}
+                                      >
+                                        {row.statuses.length > 1 && (
+                                          <option value="">
+                                            {`Saved: ${row.statuses.map(status => formatAppointmentStatusLabel(status)).join(", ")} — choose one`}
+                                          </option>
+                                        )}
+                                        {APPOINTMENT_STATUS_OPTIONS.map(opt => (
+                                          <option key={opt.value} value={opt.value}>{opt.label}</option>
+                                        ))}
+                                      </select>
+                                      {row.statuses.length > 1 && (
+                                        <small style={{ color: "var(--cg-muted)" }}>
+                                          This saved trigger still matches every listed status. Choose one status to replace that list.
+                                        </small>
+                                      )}
                                     </div>
                                   )}
 
@@ -3559,7 +3654,7 @@ export default function CRMWorkflowExperience(p: Props) {
                                           ))}
                                       </select>
                                       {row.calendar_ids.length > 0 ? (
-                                        <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                                        <div className="cg-choice-list" aria-label="Selected calendars">
                                           {row.calendar_ids.map(calId => {
                                             const found = locationCalendars.find(c => c.id === calId);
                                             const missing = !calendarsLoading && locationCalendars.length > 0 && !found;
@@ -3783,7 +3878,7 @@ export default function CRMWorkflowExperience(p: Props) {
 
                                   {row.kind === "stage" && (
                                     <div style={{ display: "grid", gap: 6 }}>
-                                      <div style={{ display: row.stage_ids.length > 0 ? "flex" : "none", flexWrap: "wrap", gap: 6 }}>
+                                      <div className="cg-choice-list" aria-label="Selected stages" style={{ display: row.stage_ids.length > 0 ? "flex" : "none" }}>
                                         {row.stage_ids.map(stId => {
                                           const st = pipelineStages.find(s => s.id === stId);
                                           const pl = st ? pipelines.find(plItem => plItem.id === st.pipeline_id) : undefined;
@@ -4006,7 +4101,24 @@ export default function CRMWorkflowExperience(p: Props) {
                           <small style={{ color: "var(--cg-muted)" }}>Only fires if the contact is currently enrolled in or replied to this workflow.</small>
                         </label>
                         <label>
-                          Contains phrases (comma-separated, case-insensitive)
+                          Reply intent
+                          <select
+                            aria-label="Reply intent"
+                            disabled={p.readOnly || p.busy}
+                            value={triggerDraft.reply_intent}
+                            onChange={e => setTriggerDraft({
+                              ...triggerDraft,
+                              reply_intent: e.target.value === "positive" || e.target.value === "negative" ? e.target.value : "any",
+                            })}
+                          >
+                            <option value="any">Any reply</option>
+                            <option value="positive">Positive intent</option>
+                            <option value="negative">Negative intent</option>
+                          </select>
+                          <small style={{ color: "var(--cg-muted)" }}>Positive and negative keywords can also branch later with a Reply intent condition.</small>
+                        </label>
+                        <label>
+                          Keywords (comma-separated)
                           <input
                             aria-label="Contains phrases"
                             placeholder="yes, start, interested"
@@ -4014,7 +4126,27 @@ export default function CRMWorkflowExperience(p: Props) {
                             value={triggerDraft.contains_phrases}
                             onChange={e => setTriggerDraft({ ...triggerDraft, contains_phrases: e.target.value })}
                           />
-                          <small style={{ color: "var(--cg-muted)" }}>Fires if the inbound SMS contains any listed phrase. Leave blank to match any reply.</small>
+                          <small style={{ color: "var(--cg-muted)" }}>Matches any keyword, ignoring case, punctuation, and small typos. Leave every keyword list blank to match any reply, including “yes”.</small>
+                        </label>
+                        <label>
+                          Positive keywords
+                          <input
+                            aria-label="Positive keywords"
+                            placeholder="yes, book me, I'm in"
+                            disabled={p.readOnly || p.busy}
+                            value={triggerDraft.positive_keywords}
+                            onChange={e => setTriggerDraft({ ...triggerDraft, positive_keywords: e.target.value })}
+                          />
+                        </label>
+                        <label>
+                          Negative keywords
+                          <input
+                            aria-label="Negative keywords"
+                            placeholder="no, not interested, stop"
+                            disabled={p.readOnly || p.busy}
+                            value={triggerDraft.negative_keywords}
+                            onChange={e => setTriggerDraft({ ...triggerDraft, negative_keywords: e.target.value })}
+                          />
                         </label>
                         <WorkflowTagPicker
                           label="Contact has tags (all required)"
@@ -4138,7 +4270,7 @@ export default function CRMWorkflowExperience(p: Props) {
                       </div>
                       <p>{kinds.find(k => k.type === draftStep.type)?.subtitle}</p>
                     </div>
-                    <button type="button" className="cg-button" aria-label="Close action editor" onClick={closeDrawer}>
+                    <button type="button" className="cg-button" aria-label="Close action editor" onClick={cancelStepDrawer}>
                       <X size={15} />
                     </button>
                   </div>
@@ -4164,7 +4296,102 @@ export default function CRMWorkflowExperience(p: Props) {
                       )}
                     </label>
 
-                    {["wait", "reply_or_timeout"].includes(draftStep.type) && (
+                    {draftStep.type === "wait" && (
+                      <label>
+                        Wait until
+                        <select
+                          aria-label="Wait mode"
+                          value={draftStep.wait_mode === "appointment" ? "appointment" : "duration"}
+                          disabled={p.readOnly || p.busy}
+                          onChange={e => {
+                            const appointment = e.target.value === "appointment";
+                            setDraftStep({
+                              ...draftStep,
+                              wait_mode: appointment ? "appointment" : "duration",
+                              appointment_offset: draftStep.appointment_offset ?? 1,
+                              appointment_offset_unit: draftStep.appointment_offset_unit || "hours",
+                              appointment_offset_when: draftStep.appointment_offset_when || "before",
+                              appointment_if_passed: draftStep.appointment_if_passed || "proceed",
+                              minutes: draftStep.minutes && draftStep.minutes > 0 ? draftStep.minutes : 60,
+                            });
+                            setDrawerError("");
+                          }}
+                        >
+                          <option value="duration">A fixed delay</option>
+                          <option value="appointment">Event / Appointment Time</option>
+                        </select>
+                      </label>
+                    )}
+
+                    {draftStep.type === "wait" && draftStep.wait_mode === "appointment" && (
+                      <div style={{ display: "grid", gap: 10 }}>
+                        <div className="cg-wait-row">
+                          <label style={{ flex: 1 }}>
+                            Offset
+                            <input
+                              aria-label="Appointment offset"
+                              type="number"
+                              min={0}
+                              value={draftStep.appointment_offset ?? 1}
+                              disabled={p.readOnly || p.busy}
+                              onChange={e => {
+                                const amount = Math.max(0, Math.round(Number(e.target.value)));
+                                setDraftStep({ ...draftStep, appointment_offset: Number.isFinite(amount) ? amount : 0 });
+                                setDrawerError("");
+                              }}
+                            />
+                          </label>
+                          <select
+                            aria-label="Appointment offset unit"
+                            value={draftStep.appointment_offset_unit || "hours"}
+                            disabled={p.readOnly || p.busy}
+                            onChange={e => setDraftStep({
+                              ...draftStep,
+                              appointment_offset_unit: e.target.value === "minutes" || e.target.value === "days" ? e.target.value : "hours",
+                            })}
+                          >
+                            <option value="minutes">Minutes</option>
+                            <option value="hours">Hours</option>
+                            <option value="days">Days</option>
+                          </select>
+                          <select
+                            aria-label="Before or after the appointment"
+                            value={draftStep.appointment_offset_when || "before"}
+                            disabled={p.readOnly || p.busy}
+                            onChange={e => setDraftStep({
+                              ...draftStep,
+                              appointment_offset_when: e.target.value === "after" ? "after" : "before",
+                            })}
+                          >
+                            <option value="before">Before appointment</option>
+                            <option value="after">After appointment</option>
+                          </select>
+                        </div>
+                        <label className="cg-wf-toggle-row" style={{ margin: 0 }}>
+                          <input
+                            type="checkbox"
+                            aria-label="Continue when the appointment time has passed"
+                            checked={(draftStep.appointment_if_passed || "proceed") === "proceed"}
+                            disabled={p.readOnly || p.busy}
+                            style={{ width: "auto", marginTop: 3 }}
+                            onChange={e => setDraftStep({
+                              ...draftStep,
+                              appointment_if_passed: e.target.checked ? "proceed" : "skip",
+                            })}
+                          />
+                          <div>
+                            <strong>If that time has already passed</strong>
+                            <p style={{ margin: "2px 0 0", fontSize: 12, color: "var(--cg-muted)" }}>
+                              {(draftStep.appointment_if_passed || "proceed") === "skip"
+                                ? "Skip the rest of this path when the appointment time is already in the past."
+                                : "Continue immediately when the appointment time is already in the past."}
+                            </p>
+                          </div>
+                        </label>
+                      </div>
+                    )}
+
+                    {["wait", "reply_or_timeout"].includes(draftStep.type) && draftStep.wait_mode !== "appointment" && (
                       <div className="cg-wait-row">
                         <label style={{ flex: 1 }}>
                           Wait duration
@@ -4795,6 +5022,7 @@ export default function CRMWorkflowExperience(p: Props) {
                       <label>
                         {draftStep.type === "task" ? "TASK INSTRUCTIONS" : "MESSAGE WORDING"}
                         <textarea
+                          ref={draftStep.type === "sms" ? smsWordingRef : undefined}
                           aria-label="Step wording"
                           placeholder={draftStep.type === "task" ? "Describe the task for staff…" : "Type the message to send…"}
                           value={draftStep.text ?? ""}
@@ -4820,6 +5048,7 @@ export default function CRMWorkflowExperience(p: Props) {
                               locationId={effectiveLocationId}
                               preview={Boolean(p.preview)}
                               text={draftStep.type === "email" ? (draftStep.body_html ?? draftStep.text ?? "") : (draftStep.text ?? "")}
+                              onInsertToken={draftStep.type === "sms" ? insertSmsToken : undefined}
                               onChange={nextText => {
                                 if (draftStep.type === "email") {
                                   setDraftStep({ ...draftStep, body_html: nextText, text: htmlToPlainText(nextText) });
@@ -5394,33 +5623,30 @@ export default function CRMWorkflowExperience(p: Props) {
                         );
                       };
                       return (
-                        <div style={{ display: "grid", gap: 14 }}>
+                        <div className="cg-condition-editor" style={{ display: "grid", gap: 14 }}>
                           <label>
                             SCENARIO RECIPE
                             <select
                               aria-label="Scenario recipe"
-                              value="build_your_own"
+                              value={draftStep.condition_recipe || "build_your_own"}
                               disabled={p.readOnly || p.busy}
                               onChange={e => {
-                                if (e.target.value === "outside_business_hours") {
-                                  const recipe = createOutsideBusinessHoursRecipe();
+                                const baseline = conditionBaseline.current && conditionBaseline.current.id === draftStep.id
+                                  ? conditionBaseline.current
+                                  : draftStep;
+                                const nextRecipe = e.target.value;
+                                if (nextRecipe === "outside_business_hours" || nextRecipe === "morning_afternoon_evening") {
+                                  const recipe = nextRecipe === "outside_business_hours"
+                                    ? createOutsideBusinessHoursRecipe()
+                                    : createMorningAfternoonEveningRecipe();
                                   setDraftStep({
-                                    ...draftStep,
-                                    label: draftStep.label?.trim() ? draftStep.label : recipe.label,
-                                    branches: recipe.branches,
-                                    none_label: recipe.none_label,
+                                    ...applyConditionRecipe(baseline, recipe),
+                                    condition_recipe: nextRecipe,
                                   });
-                                  setDrawerError("");
-                                } else if (e.target.value === "morning_afternoon_evening") {
-                                  const recipe = createMorningAfternoonEveningRecipe();
-                                  setDraftStep({
-                                    ...draftStep,
-                                    label: draftStep.label?.trim() ? draftStep.label : recipe.label,
-                                    branches: recipe.branches,
-                                    none_label: recipe.none_label,
-                                  });
-                                  setDrawerError("");
+                                } else {
+                                  setDraftStep({ ...baseline, condition_recipe: "build_your_own" });
                                 }
+                                setDrawerError("");
                               }}
                             >
                               <option value="build_your_own">Build your own</option>
@@ -5535,12 +5761,23 @@ export default function CRMWorkflowExperience(p: Props) {
                                                   ? "current_hour"
                                                   : raw === "time_of_day"
                                                     ? "time_of_day"
-                                                    : "tags";
+                                                    : raw === "reply_intent"
+                                                      ? "reply_intent"
+                                                      : "tags";
                                               const existingTimeOp: ConditionRuleOperator =
                                                 rule.operator === "on_or_before" || rule.operator === "between"
                                                   ? rule.operator
                                                   : "on_or_after";
-                                              if (nextField === "current_hour") {
+                                              if (nextField === "reply_intent") {
+                                                updateRule(br.id, seg.id, rule.id, {
+                                                  field: "reply_intent",
+                                                  equals: rule.equals === "negative" ? "negative" : "positive",
+                                                  operator: "includes",
+                                                  tags: undefined,
+                                                  time: undefined,
+                                                  end_time: undefined,
+                                                });
+                                              } else if (nextField === "current_hour") {
                                                 updateRule(br.id, seg.id, rule.id, {
                                                   field: "current_hour",
                                                   operator: existingTimeOp,
@@ -5570,6 +5807,7 @@ export default function CRMWorkflowExperience(p: Props) {
                                             <option value="tags">Tags</option>
                                             <option value="current_hour">Current hour</option>
                                             <option value="time_of_day">Time of the day</option>
+                                            <option value="reply_intent">Reply intent</option>
                                           </select>
 
                                           {rule.field === "current_hour" || rule.field === "time_of_day" ? (
@@ -5668,6 +5906,19 @@ export default function CRMWorkflowExperience(p: Props) {
                                                 </>
                                               );
                                             })()
+                                          ) : rule.field === "reply_intent" ? (
+                                            <select
+                                              aria-label="Reply intent"
+                                              value={rule.equals === "negative" ? "negative" : "positive"}
+                                              disabled={p.readOnly || p.busy}
+                                              onChange={e => updateRule(br.id, seg.id, rule.id, {
+                                                field: "reply_intent",
+                                                equals: e.target.value === "negative" ? "negative" : "positive",
+                                              })}
+                                            >
+                                              <option value="positive">Positive reply</option>
+                                              <option value="negative">Negative reply</option>
+                                            </select>
                                           ) : (
                                             <>
                                               <select
@@ -6614,7 +6865,7 @@ export default function CRMWorkflowExperience(p: Props) {
                       <Trash2 size={14} /> Delete
                     </button>
                     <div className="cg-actions">
-                      <button type="button" className="cg-button" onClick={closeDrawer}>Cancel</button>
+                      <button type="button" className="cg-button" onClick={cancelStepDrawer}>Cancel</button>
                       <button type="button" className="cg-button primary" disabled={p.busy || p.readOnly} onClick={() => void commitDraftStep()}>
                         Save action
                       </button>
