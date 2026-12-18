@@ -1,3 +1,4 @@
+import { createPreviewMoney } from './previewMoney';
 import type { OwnerState } from './types';
 
 /** Frozen Thursday afternoon so Who's Here undo and the live session stay stable in QA. */
@@ -17,6 +18,7 @@ export function createOwnerState(): OwnerState {
     coachFilterId: null,
     nowIso: PREVIEW_NOW,
     announcements: [],
+    money: createPreviewMoney(),
     members: [
       {
         id: 'maya',

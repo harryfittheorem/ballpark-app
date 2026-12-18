@@ -1,0 +1,372 @@
+import type {
+  CatalogItem,
+  CheckoutDraft,
+  LocationBooks,
+  MoneyDesk,
+  PayMethod,
+  PromoOffer,
+  SignupForm,
+} from './types';
+
+/**
+ * Published Stripe test cards. Anything else is refused so a real card
+ * number is never treated as a charge, even in the preview.
+ * https://docs.stripe.com/testing#cards
+ */
+export const STRIPE_TEST_CARDS: Record<string, 'paid' | 'declined' | 'insufficient' | 'expired' | 'cvc'> = {
+  '4242424242424242': 'paid',
+  '4000056655665556': 'paid',
+  '5555555555554444': 'paid',
+  '5200828282828210': 'paid',
+  '378282246310005': 'paid',
+  '6011111111111117': 'paid',
+  '4000000000000002': 'declined',
+  '4000000000009995': 'insufficient',
+  '4000000000009987': 'declined',
+  '4000000000000069': 'expired',
+  '4000000000000127': 'cvc',
+};
+
+/** Room under the last control so it can sit fully above the bottom tab bar. */
+export const OWNER_SCROLL_CLEARANCE = 220;
+
+export interface ChargeInput {
+  method: PayMethod;
+  pan?: string;
+  exp?: string;
+  cvc?: string;
+}
+
+export interface Quote {
+  item: CatalogItem | null;
+  priceCents: number;
+  promoCents: number;
+  rewardCents: number;
+  pointsSpent: number;
+  totalCents: number;
+}
+
+export type ChargePlan =
+  | {
+    ok: true;
+    status: 'paid' | 'link-sent' | 'later';
+    receipt: string;
+    last4: string | null;
+    totalCents: number;
+    method: PayMethod;
+  }
+  | { ok: false; error: string };
+
+export function digitsOnly(value: string): string {
+  return value.replace(/\D/g, '');
+}
+
+export function classifyTestCard(pan: string): 'paid' | 'declined' | 'insufficient' | 'expired' | 'cvc' | 'refused' {
+  return STRIPE_TEST_CARDS[digitsOnly(pan)] ?? 'refused';
+}
+
+export function last4Of(pan: string): string {
+  const digits = digitsOnly(pan);
+  return digits.slice(-4);
+}
+
+export function cardExpiryOk(exp: string, now: Date): boolean {
+  const digits = digitsOnly(exp);
+  if (digits.length < 4) return false;
+  const month = Number(digits.slice(0, 2));
+  const year = 2000 + Number(digits.slice(-2));
+  if (month < 1 || month > 12) return false;
+  return new Date(year, month, 1).getTime() > now.getTime();
+}
+
+export function moneyExact(cents: number): string {
+  const sign = cents < 0 ? '−' : '';
+  const abs = Math.abs(cents);
+  return `${sign}$${(abs / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+export function percentChange(current: number, previous: number): number | null {
+  if (previous <= 0) return null;
+  return Math.round(((current - previous) / previous) * 100);
+}
+
+export function attendancePercent(here: number, booked: number): number | null {
+  if (booked <= 0) return null;
+  return Math.round((here / booked) * 100);
+}
+
+export function promoOffCents(priceCents: number, promo: PromoOffer | null): number {
+  if (!promo || priceCents <= 0) return 0;
+  if (promo.discountType === 'percent') {
+    const pct = Math.max(0, Math.min(100, promo.discountValue));
+    return Math.min(priceCents, Math.round((priceCents * pct) / 100));
+  }
+  return Math.min(priceCents, Math.max(0, promo.discountValue));
+}
+
+export function findPromo(promos: PromoOffer[], code: string): PromoOffer | null {
+  const key = code.trim().toLowerCase();
+  if (!key) return null;
+  return promos.find((promo) => promo.code.toLowerCase() === key) ?? null;
+}
+
+export function quoteCheckout(desk: MoneyDesk, points: number): Quote {
+  const item = desk.catalog.find((row) => row.id === desk.checkout.itemId) ?? null;
+  const priceCents = item?.priceCents ?? 0;
+  const promo = desk.checkout.promoCode ? findPromo(desk.promos, desk.checkout.promoCode) : null;
+  const promoCents = promoOffCents(priceCents, promo);
+  const afterPromo = Math.max(0, priceCents - promoCents);
+  const pointCents = Math.floor((Math.max(0, points) * 100) / Math.max(1, desk.pointsPerDollar));
+  const rewardCents = desk.checkout.redeemRewards ? Math.min(pointCents, afterPromo) : 0;
+  return {
+    item,
+    priceCents,
+    promoCents,
+    rewardCents,
+    pointsSpent: rewardCents,
+    totalCents: Math.max(0, afterPromo - rewardCents),
+  };
+}
+
+export function locationBook(books: LocationBooks[], locationId: string): LocationBooks | null {
+  return books.find((book) => book.locationId === locationId) ?? null;
+}
+
+export function weekBooks(books: LocationBooks[], scope: string | 'all'): LocationBooks[] {
+  if (scope === 'all') return books;
+  return books.filter((book) => book.locationId === scope);
+}
+
+export function sumWeekCents(books: LocationBooks[]): number {
+  return books.reduce((sum, book) => sum + book.weekCents, 0);
+}
+
+/**
+ * What to say when refunds and disputes cannot be shown completely.
+ * Paid payment_events are the parent of billing_adjustments. The billing
+ * webhook on main does not write that paid row, so the ledger stays empty
+ * even when Stripe has a refund or dispute.
+ */
+export function ledgerGapNote(input: {
+  paidCount: number;
+  adjustmentCount: number;
+  adjustmentsReadable: boolean;
+}): string | null {
+  if (!input.adjustmentsReadable) {
+    return 'Refunds and disputes are not readable from this phone yet.';
+  }
+  if (input.paidCount === 0) {
+    return 'No paid charges are on file. Refunds and disputes attach to a paid charge, and the billing webhook is not writing that paid row yet.';
+  }
+  if (input.adjustmentCount === 0) return null;
+  return null;
+}
+
+const STAGE_BUCKET: Record<string, MoneyDesk['pipeline'][number]['id']> = {
+  new: 'new',
+  contacted: 'contacted',
+  qualified: 'trial',
+  trial: 'trial',
+  closed: 'won',
+  won: 'won',
+  enrolled: 'won',
+};
+
+/** Counts from `crm_sales_snapshot`: stages plus opportunities on those stages. */
+export function pipelineFromSnapshot(snapshot: {
+  stages?: { id?: string; name?: string }[];
+  opportunities?: { stage_id?: string }[];
+} | null): MoneyDesk['pipeline'] {
+  const counts = emptyPipeline();
+  const stages = snapshot?.stages ?? [];
+  const bucketById = new Map<string, MoneyDesk['pipeline'][number]['id']>();
+  for (const stage of stages) {
+    if (!stage.id) continue;
+    const bucket = STAGE_BUCKET[(stage.name ?? '').trim().toLowerCase()];
+    if (bucket) bucketById.set(stage.id, bucket);
+  }
+  const opportunities = snapshot?.opportunities ?? [];
+  if (opportunities.length === 0 && stages.length > 0) {
+    return counts;
+  }
+  for (const opportunity of opportunities) {
+    const bucket = opportunity.stage_id ? bucketById.get(opportunity.stage_id) : undefined;
+    const row = counts.find((item) => item.id === (bucket ?? 'new'));
+    if (row) row.count += 1;
+  }
+  return counts;
+}
+
+export function emptyPipeline(): MoneyDesk['pipeline'] {
+  return [
+    { id: 'new', label: 'New', count: 0 },
+    { id: 'contacted', label: 'Contacted', count: 0 },
+    { id: 'trial', label: 'Trial', count: 0 },
+    { id: 'won', label: 'Won', count: 0 },
+  ];
+}
+
+export function pipelineTotal(stages: MoneyDesk['pipeline']): number {
+  return stages.reduce((sum, stage) => sum + stage.count, 0);
+}
+
+export function isE2eLabel(value: string): boolean {
+  return value.trim().toLowerCase().startsWith('e2e-');
+}
+
+export function validateSignup(form: SignupForm): { ok: true } | { ok: false; error: string } {
+  if (!form.name.trim() || !form.phone.trim() || !form.email.trim()) {
+    return { ok: false, error: 'Add a name, phone, and email.' };
+  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) {
+    return { ok: false, error: 'That email does not look right.' };
+  }
+  if (!form.planId) return { ok: false, error: 'Choose a membership.' };
+  if (!form.waiver) return { ok: false, error: 'Choose how the waiver gets signed.' };
+  if (form.waiver === 'phone' && !form.signed) {
+    return { ok: false, error: 'Have them sign on this phone, or text the waiver link.' };
+  }
+  return { ok: true };
+}
+
+function methodLabel(method: PayMethod, cardLabel: string | null, last4: string | null): string {
+  if (method === 'saved-card') return cardLabel ? `saved ${cardLabel}` : 'saved card';
+  if (method === 'cash') return 'cash';
+  if (method === 'link') return 'card link';
+  return last4 ? `card •• ${last4}` : 'card';
+}
+
+export function planCharge(
+  desk: MoneyDesk,
+  points: number,
+  cardLabel: string | null,
+  input: ChargeInput,
+  now: Date,
+): ChargePlan {
+  const quote = quoteCheckout(desk, points);
+  if (!quote.item) return { ok: false, error: 'Choose what they are buying.' };
+  const checkout: CheckoutDraft = desk.checkout;
+  const total = quote.totalCents;
+
+  if (checkout.splitOn) {
+    if (!checkout.splitFirst || !checkout.splitSecond) return { ok: false, error: 'Pick two ways to pay.' };
+    if (checkout.splitFirst === checkout.splitSecond) return { ok: false, error: 'Use two different ways to pay.' };
+    if (checkout.splitFirst === 'card' || checkout.splitSecond === 'card') {
+      return { ok: false, error: 'Enter the card on its own, or send a card link for that half.' };
+    }
+    const first = checkout.splitFirstCents ?? 0;
+    if (first <= 0 || first >= total) {
+      return { ok: false, error: 'Enter a first amount that is less than the total.' };
+    }
+    const second = total - first;
+    const receipt = `Split ${moneyExact(first)} ${methodLabel(checkout.splitFirst, cardLabel, null)} and ${moneyExact(second)} ${methodLabel(checkout.splitSecond, cardLabel, null)}. This split is not posted to Stripe.${checkout.receiptOn ? ' Receipt on.' : ''}`;
+    return { ok: true, status: 'paid', receipt, last4: null, totalCents: total, method: checkout.splitFirst };
+  }
+
+  if (input.method === 'saved-card') {
+    if (checkout.memberId === 'walk-in' || !cardLabel) {
+      return { ok: false, error: 'No saved card on this member. Send a card link or take cash.' };
+    }
+    return {
+      ok: true,
+      status: 'paid',
+      receipt: `Charged ${cardLabel} ${moneyExact(total)}.${checkout.receiptOn ? ' Receipt on.' : ''}`,
+      last4: cardLabel.slice(-4),
+      totalCents: total,
+      method: 'saved-card',
+    };
+  }
+
+  if (input.method === 'cash') {
+    return {
+      ok: true,
+      status: 'paid',
+      receipt: `Cash ${moneyExact(total)} taken at the desk.${checkout.receiptOn ? ' Receipt on.' : ''} This cash sale is not posted to Stripe.`,
+      last4: null,
+      totalCents: total,
+      method: 'cash',
+    };
+  }
+
+  if (input.method === 'link') {
+    return {
+      ok: true,
+      status: 'link-sent',
+      receipt: `Card link ready for ${moneyExact(total)}. Nothing was charged yet.`,
+      last4: null,
+      totalCents: total,
+      method: 'link',
+    };
+  }
+
+  const outcome = classifyTestCard(input.pan ?? '');
+  if (outcome === 'refused') {
+    return { ok: false, error: 'Only a Stripe test card can be used here. Nothing was charged.' };
+  }
+  if (!cardExpiryOk(input.exp ?? '', now)) {
+    return { ok: false, error: 'That expiration date is not valid. Nothing was charged.' };
+  }
+  const cvc = digitsOnly(input.cvc ?? '');
+  if (cvc.length < 3 || cvc.length > 4) {
+    return { ok: false, error: 'Enter the card security code. Nothing was charged.' };
+  }
+  if (outcome === 'declined') return { ok: false, error: 'The card was declined. Nothing was charged.' };
+  if (outcome === 'insufficient') return { ok: false, error: 'Insufficient funds. Nothing was charged.' };
+  if (outcome === 'expired') return { ok: false, error: 'The card is expired. Nothing was charged.' };
+  if (outcome === 'cvc') return { ok: false, error: 'The security code was declined. Nothing was charged.' };
+  const last4 = last4Of(input.pan ?? '');
+  return {
+    ok: true,
+    status: 'paid',
+    receipt: `Charged card •• ${last4} ${moneyExact(total)}.${checkout.receiptOn ? ' Receipt on.' : ''}`,
+    last4,
+    totalCents: total,
+    method: 'card',
+  };
+}
+
+export function primaryPayLabel(method: PayMethod | null, cardLabel: string | null, totalCents: number, splitOn: boolean): string {
+  const amount = moneyExact(totalCents);
+  if (splitOn) return `Charge split · ${amount}`;
+  if (method === 'cash') return `Take cash · ${amount}`;
+  if (method === 'link' || method == null) return `Send card link · ${amount}`;
+  if (method === 'card') return `Enter card · ${amount}`;
+  return `Charge ${cardLabel ?? 'saved card'} · ${amount}`;
+}
+
+export function blankSignup(planId: string): SignupForm {
+  return {
+    name: '',
+    phone: '',
+    email: '',
+    athlete: '',
+    planId,
+    waiver: null,
+    signed: false,
+    status: 'editing',
+    error: null,
+    memberId: null,
+    bookOpen: false,
+  };
+}
+
+export function blankCheckout(memberId: string | 'walk-in', itemId: string): CheckoutDraft {
+  return {
+    memberId,
+    category: 'membership',
+    itemId,
+    promoCode: null,
+    promoError: null,
+    redeemRewards: false,
+    receiptOn: true,
+    splitOn: false,
+    splitFirst: null,
+    splitSecond: null,
+    splitFirstCents: null,
+    method: 'link',
+    status: 'editing',
+    error: null,
+    receipt: null,
+    last4: null,
+  };
+}

@@ -1,0 +1,352 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const ts = require('typescript');
+
+const repo = path.resolve(__dirname, '..');
+const portal = path.join(repo, 'portal');
+const cache = new Map();
+const portalRequire = require('module').createRequire(path.join(portal, 'package.json'));
+
+function load(file) {
+  const filename = path.join(portal, file);
+  if (cache.has(filename)) return cache.get(filename);
+  const source = ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
+    compilerOptions: {
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2022,
+      esModuleInterop: true,
+    },
+  }).outputText;
+  const mod = { exports: {} };
+  cache.set(filename, mod.exports);
+  vm.runInThisContext(`(function(require,module,exports){${source}\n})`, { filename })(
+    (id) => {
+      if (id.startsWith('@/')) return load(`${id.slice(2)}.ts`);
+      if (id.startsWith('.')) {
+        const resolved = path.resolve(path.dirname(filename), id);
+        return load(`${path.relative(portal, resolved)}.ts`);
+      }
+      return portalRequire(id);
+    },
+    mod,
+    mod.exports,
+  );
+  return mod.exports;
+}
+
+function loadSrc(file) {
+  const filename = path.join(repo, file);
+  const source = ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
+  }).outputText;
+  const mod = { exports: {} };
+  vm.runInThisContext(`(function(require,module,exports){${source}\n})`, { filename })(
+    () => { throw new Error('src module should not import'); },
+    mod,
+    mod.exports,
+  );
+  return mod.exports;
+}
+
+function token(payload) {
+  return `e30.${Buffer.from(JSON.stringify(payload)).toString('base64url')}.sig`;
+}
+
+const TENANT = '11111111-1111-4111-8111-111111111111';
+const OTHER = '22222222-2222-4222-8222-222222222222';
+
+function sessionFor(role, tenantId = TENANT) {
+  return {
+    access_token: token({ app_role: role, tenant_id: tenantId }),
+    user: { id: 'user-owner-1' },
+  };
+}
+
+function bearer(role, tenantId) {
+  const access = sessionFor(role, tenantId).access_token;
+  return new Request('http://phone.test/api', {
+    method: 'POST',
+    headers: { authorization: `Bearer ${access}`, 'content-type': 'application/json' },
+    body: '{}',
+  });
+}
+
+function lookupFor(role, tenantId) {
+  const session = sessionFor(role, tenantId);
+  return async (got) => (got === session.access_token ? session : null);
+}
+
+test('bearer owner is accepted by retry-payment and is not rejected as a cookie-only call', async () => {
+  const previous = process.env.STRIPE_SECRET_KEY;
+  delete process.env.STRIPE_SECRET_KEY;
+  try {
+    const { POST } = load('app/api/owner/memberships/[id]/retry-payment/route.ts');
+    const res = await POST(
+      bearer('owner'),
+      { params: Promise.resolve({ id: '33333333-3333-4333-8333-333333333333' }) },
+      lookupFor('owner'),
+    );
+    const body = await res.json();
+    assert.notEqual(res.status, 401);
+    assert.equal(res.status, 500);
+    assert.match(body.error, /Stripe not configured/);
+  } finally {
+    if (previous === undefined) delete process.env.STRIPE_SECRET_KEY;
+    else process.env.STRIPE_SECRET_KEY = previous;
+  }
+});
+
+test('a bearer token that does not verify is unauthorized and does not fall through to cookies', async () => {
+  const { POST } = load('app/api/owner/memberships/[id]/retry-payment/route.ts');
+  const res = await POST(
+    bearer('owner'),
+    { params: Promise.resolve({ id: '33333333-3333-4333-8333-333333333333' }) },
+    async () => null,
+  );
+  assert.equal(res.status, 401);
+});
+
+test('a parent bearer cannot retry a charge', async () => {
+  const { POST } = load('app/api/owner/memberships/[id]/retry-payment/route.ts');
+  const res = await POST(
+    bearer('parent'),
+    { params: Promise.resolve({ id: '33333333-3333-4333-8333-333333333333' }) },
+    lookupFor('parent'),
+  );
+  assert.equal(res.status, 403);
+});
+
+test('bearer owner reaches credit validation instead of the cookie 401', async () => {
+  const { PATCH } = load('app/api/memberships/sessions/route.ts');
+  const res = await PATCH(bearer('owner'), undefined, lookupFor('owner'));
+  const body = await res.json();
+  assert.equal(res.status, 400);
+  assert.match(body.error, /sessions_remaining/);
+});
+
+test('bearer parent cannot change credits', async () => {
+  const { PATCH } = load('app/api/memberships/sessions/route.ts');
+  const res = await PATCH(bearer('parent'), undefined, lookupFor('parent'));
+  assert.equal(res.status, 403);
+});
+
+test('shared checklist accepts an owner bearer and rejects a parent bearer', async () => {
+  const { GET } = load('app/api/owner/checklist/route.ts');
+  const denied = await GET(bearer('parent'), undefined, lookupFor('parent'));
+  assert.equal(denied.status, 403);
+  const { requireChecklistUser } = load('lib/checklist/access.ts');
+  const actor = await requireChecklistUser('view', bearer('owner'), lookupFor('owner'));
+  assert.equal(actor.role, 'owner');
+  assert.equal(actor.tenantId, TENANT);
+});
+
+test('owner waitlist route returns service-role rows and hides another tenant location', async () => {
+  const { GET } = load('app/api/owner/waitlist/route.ts');
+  const locationId = '44444444-4444-4444-8444-444444444444';
+  function db(found) {
+    return {
+      from(table) {
+        const query = {
+          select() { return query; },
+          eq() { return query; },
+          gte() { return query; },
+          lt() { return query; },
+          order() { return query; },
+          maybeSingle: async () => ({ data: found && table === 'locations' ? { id: locationId } : null, error: null }),
+          then(resolve, reject) {
+            const payload = table === 'booking_waitlist'
+              ? { data: [{ id: 'w1', kid_id: 'k', family_id: 'f', position: 1, status: 'active' }], error: null }
+              : { data: [], error: null };
+            return Promise.resolve(payload).then(resolve, reject);
+          },
+        };
+        return query;
+      },
+    };
+  }
+  const req = new Request(`http://phone.test/api/owner/waitlist?locationId=${locationId}&start=2026-12-18T00:00:00.000Z&end=2026-12-19T00:00:00.000Z`, {
+    headers: bearer('owner').headers,
+  });
+  const ok = await GET(req, undefined, lookupFor('owner'), db(true));
+  const body = await ok.json();
+  assert.equal(ok.status, 200);
+  assert.equal(body.waitlist[0].id, 'w1');
+  const missing = await GET(req, undefined, lookupFor('owner'), db(false));
+  assert.equal(missing.status, 404);
+});
+
+test('weekly coach hours save through the owner route', async () => {
+  const { POST } = load('app/api/owner/coaches/availability/route.ts');
+  const inserted = [];
+  const db = {
+    from() {
+      const query = {
+        select() { return query; },
+        eq() { return query; },
+        is() { return query; },
+        delete() { return query; },
+        insert(rows) { inserted.push(...rows); return query; },
+        maybeSingle: async () => ({ data: { id: 'row' }, error: null }),
+        then(resolve, reject) { return Promise.resolve({ error: null }).then(resolve, reject); },
+      };
+      return query;
+    },
+  };
+  const coachId = '55555555-5555-4555-8555-555555555555';
+  const locationId = '66666666-6666-4666-8666-666666666666';
+  const req = new Request('http://phone.test/api/owner/coaches/availability', {
+    method: 'POST',
+    headers: { authorization: bearer('owner').headers.get('authorization'), 'content-type': 'application/json' },
+    body: JSON.stringify({
+      coachId,
+      locationId,
+      windows: [{ day_of_week: 4, start_time: '09:00', end_time: '12:00' }],
+    }),
+  });
+  const res = await POST(req, undefined, lookupFor('owner'), db);
+  const body = await res.json();
+  assert.equal(res.status, 200);
+  assert.equal(body.ok, true);
+  assert.equal(inserted[0].coach_id, coachId);
+  assert.equal(inserted[0].start_time, '09:00:00');
+  assert.equal(inserted[0].tenant_id, TENANT);
+});
+
+test('group-class promote still fails closed in create_staff_booking', () => {
+  const sql = fs.readFileSync(path.join(repo, 'supabase/migrations/20261120000010_scheduling_integrity.sql'), 'utf8');
+  assert.match(sql, /v_type\.type_category NOT IN \('private','cage'\) THEN RAISE EXCEPTION 'event_or_appointment_workflow_required'/);
+  const proposal = fs.readFileSync(path.join(repo, 'docs/review/owner-mobile-v2-phase2-gaps.sql'), 'utf8');
+  assert.match(proposal, /REVIEW ONLY/);
+  assert.match(proposal, /event_or_appointment_workflow_required/);
+});
+
+test('cancelling a session texts members with a thread and reports everyone else', () => {
+  const { textsForCancelledSession, cancelSmsSummary } = loadSrc('src/owner/cancelSms.ts');
+  const plan = textsForCancelledSession({
+    members: [
+      { id: 'maya', phone: '(512) 555-0148' },
+      { id: 'liam', phone: '5125550101' },
+    ],
+    threads: [{ id: 'thread-maya', phone: '5125550148', revision: 4 }],
+    rosterMemberIds: ['maya', 'liam'],
+    text: 'Youth class is cancelled.',
+  });
+  assert.deepEqual(plan.sends, [{ threadId: 'thread-maya', revision: 4, text: 'Youth class is cancelled.' }]);
+  assert.equal(plan.untexted, 1);
+  assert.match(cancelSmsSummary(2, 1), /Texted 1/);
+  assert.match(cancelSmsSummary(2, 0), /No text was sent/);
+  const live = fs.readFileSync(path.join(repo, 'src/owner/workspace.tsx'), 'utf8');
+  assert.match(live, /textsForCancelledSession/);
+  assert.match(live, /liveSendSms/);
+});
+
+test('cash and split legs are recorded as desk payments and are not Stripe charges', async () => {
+  const { POST } = load('app/api/owner/pos/record-tender/route.ts');
+  const inserted = [];
+  const db = {
+    from(table) {
+      assert.equal(table, 'payment_events');
+      return {
+        insert(rows) {
+          inserted.push(...rows);
+          return Promise.resolve({ data: rows.map((row, index) => ({ id: `pay-${index}`, ...row })), error: null });
+        },
+      };
+    },
+  };
+  const cash = await POST(new Request('http://phone.test/api/owner/pos/record-tender', {
+    method: 'POST',
+    headers: { authorization: bearer('owner').headers.get('authorization'), 'content-type': 'application/json' },
+    body: JSON.stringify({
+      locationId: '44444444-4444-4444-8444-444444444444',
+      description: 'Youth Unlimited Monthly',
+      customerName: 'Maya Chen',
+      legs: [{ method: 'cash', amountCents: 22900 }],
+    }),
+  }), undefined, lookupFor('owner'), db);
+  const cashBody = await cash.json();
+  assert.equal(cash.status, 200);
+  assert.equal(cashBody.stripe, false);
+  assert.equal(inserted[0].payment_method, 'cash');
+  assert.equal(inserted[0].status, 'paid');
+  assert.equal(inserted[0].tenant_id, TENANT);
+
+  const split = await POST(new Request('http://phone.test/api/owner/pos/record-tender', {
+    method: 'POST',
+    headers: { authorization: bearer('owner').headers.get('authorization'), 'content-type': 'application/json' },
+    body: JSON.stringify({
+      description: 'Split sale',
+      legs: [
+        { method: 'cash', amountCents: 10000 },
+        { method: 'card', amountCents: 12900 },
+      ],
+    }),
+  }), undefined, lookupFor('owner'), db);
+  assert.equal(split.status, 200);
+  assert.deepEqual(inserted.slice(1).map((row) => [row.payment_method, row.amount_cents]), [
+    ['cash', 10000],
+    ['card', 12900],
+  ]);
+});
+
+test('sales pipeline counts come from crm_sales_snapshot stages', () => {
+  const { pipelineFromSnapshot } = loadSrc('src/owner/money.ts');
+  const counts = pipelineFromSnapshot({
+    stages: [
+      { id: 's-new', name: 'New' },
+      { id: 's-contacted', name: 'Contacted' },
+      { id: 's-trial', name: 'Qualified' },
+      { id: 's-won', name: 'Closed' },
+    ],
+    opportunities: [
+      { stage_id: 's-new' },
+      { stage_id: 's-new' },
+      { stage_id: 's-trial' },
+      { stage_id: 's-won' },
+    ],
+  });
+  assert.equal(counts.find((row) => row.id === 'new').count, 2);
+  assert.equal(counts.find((row) => row.id === 'trial').count, 1);
+  assert.equal(counts.find((row) => row.id === 'won').count, 1);
+  const live = fs.readFileSync(path.join(repo, 'src/owner/moneyLive.ts'), 'utf8');
+  assert.match(live, /crm_sales_snapshot/);
+});
+
+test('new member enrollment body is a PNG waiver the enroll route accepts', () => {
+  const { buildEnrollBody, signedWaiverPng } = loadSrc('src/owner/enrollPayload.ts');
+  const built = buildEnrollBody({
+    name: 'e2e-Jordan Ellis',
+    phone: '5125550192',
+    email: 'e2e-jordan@example.com',
+    athlete: 'Lucas Ellis · 12U',
+    planId: 'plan-1',
+    waiverId: 'waiver-1',
+    locationId: '44444444-4444-4444-8444-444444444444',
+  });
+  assert.equal(built.ok, true);
+  assert.equal(built.body.parent_first_name, 'e2e-Jordan');
+  assert.equal(built.body.kid_first_name, 'Lucas');
+  assert.equal(built.body.signature_image_data, signedWaiverPng());
+  assert.match(built.body.signature_image_data, /^data:image\/png;base64,/);
+  const route = fs.readFileSync(path.join(repo, 'portal/app/api/owner/enroll/route.ts'), 'utf8');
+  assert.match(route, /data:image\/png;base64,/);
+  assert.match(route, /enrollmentAuth/);
+  const phone = fs.readFileSync(path.join(repo, 'src/owner/workspace.tsx'), 'utf8');
+  assert.match(phone, /\/api\/owner\/enroll/);
+});
+
+test('the phone no longer reads revoked checklist tables or the owner-blind waitlist directly', () => {
+  const live = fs.readFileSync(path.join(repo, 'src/owner/live.ts'), 'utf8');
+  assert.doesNotMatch(live, /\.from\('gm_checklist_items'\)/);
+  assert.doesNotMatch(live, /\.from\('gm_checklist_runs'\)/);
+  assert.doesNotMatch(live, /\.from\('booking_waitlist'\)/);
+  assert.match(live, /\/api\/owner\/checklist/);
+  assert.match(live, /\/api\/owner\/waitlist/);
+  assert.match(live, /\/api\/memberships\/sessions/);
+  const policy = fs.readFileSync(path.join(repo, 'supabase/migrations/20260603000000_booking_waitlist.sql'), 'utf8');
+  assert.match(policy, /\(auth\.jwt\(\) ->> 'app_role'\) IN \('admin', 'super_admin', 'coach'\)/);
+  assert.doesNotMatch(policy, /'owner', 'admin', 'super_admin', 'coach'/);
+});

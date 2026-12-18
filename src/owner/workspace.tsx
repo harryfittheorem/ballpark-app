@@ -26,15 +26,20 @@ import {
   liveNoShow,
   livePause,
   liveRetry,
+  liveSaveCoachHours,
   liveSaveCredits,
   liveSendSms,
   liveToggleChecklist,
   liveUndo,
   loadLiveOwner,
 } from './live';
+import { cancelSmsSummary, textsForCancelledSession } from './cancelSms';
+import { buildEnrollBody } from './enrollPayload';
+import { isE2eLabel, planCharge, validateSignup, type ChargeInput } from './money';
+import { liveValidatePromo, portalPost, portalSend } from './moneyLive';
 import { holdFreshOnLoad, publishQaBridge } from './qa';
 import { ownerReducer, type OwnerAction } from './reducer';
-import type { MemberProfile, MessageThread, OwnerSession, OwnerState, TodaySnapshot } from './types';
+import type { CheckoutDraft, MemberProfile, MessageThread, OwnerSession, OwnerState, SignupForm, TodaySnapshot } from './types';
 
 export interface OwnerApi {
   preview: boolean;
@@ -63,6 +68,21 @@ export interface OwnerApi {
   sendMessage: (threadId: string, text: string) => void;
   retryMessage: (threadId: string, messageId: string) => void;
   announce: (title: string, body: string) => void;
+  patchCheckout: (patch: Partial<CheckoutDraft>) => void;
+  applyPromo: (code: string) => void;
+  chargeCheckout: (input: ChargeInput) => void;
+  retryFailedCharge: (id: string) => void;
+  sendFailedLink: (id: string) => void;
+  addTask: (title: string) => void;
+  completeTask: (id: string) => void;
+  sendReviewRequests: () => void;
+  replyReviews: () => void;
+  saveDraft: () => void;
+  resumeDraft: (id: string) => void;
+  patchSignup: (patch: Partial<SignupForm>) => void;
+  submitSignup: (input: ChargeInput | { method: 'later' }) => void;
+  closeBookPrompt: () => void;
+  saveCoachHours: (coachId: string, start: string, end: string) => void;
   session: (sessionId: string) => OwnerSession | null;
   member: (memberId: string) => MemberProfile | null;
   thread: (threadId: string) => MessageThread | null;
@@ -75,6 +95,31 @@ function nowLabel(): string {
   return new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' }).format(new Date());
 }
 
+function memberIdFor(name: string): string {
+  return isE2eLabel(name) ? `e2e-${uuidv4()}` : `member-${uuidv4()}`;
+}
+
+async function enrollNewMember(current: OwnerState): Promise<{ ok: true } | { ok: false; error: string }> {
+  const form = current.money.signup;
+  if (form.waiver !== 'phone' || !form.signed) {
+    return { ok: false, error: 'Have them sign on this phone before the membership is created. A text link cannot sign the waiver from here.' };
+  }
+  const plan = current.money.catalog.find((item) => item.id === form.planId);
+  const built = buildEnrollBody({
+    name: form.name,
+    phone: form.phone,
+    email: form.email,
+    athlete: form.athlete,
+    planId: plan?.planId ?? form.planId,
+    waiverId: current.money.waiverId ?? '',
+    locationId: current.locationId,
+  });
+  if (!built.ok) return built;
+  const result = await portalSend('POST', '/api/owner/enroll', built.body);
+  if (!result.ok) return { ok: false, error: result.message };
+  return { ok: true };
+}
+
 export function OwnerWorkspace({ preview, children }: { preview: boolean; children: ReactNode }) {
   const auth = useAuth();
   const [state, setState] = useState<OwnerState>(() => createOwnerState());
@@ -82,6 +127,7 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
   const [hydration, setHydration] = useState<'none' | 'cache' | 'fresh'>(preview ? 'none' : 'none');
   const [notice, setNotice] = useState<string | null>(null);
   const failNext = useRef(false);
+  const failCharge = useRef(false);
   const releaseFresh = useRef<(() => void) | null>(null);
   const stateRef = useRef(state);
   stateRef.current = state;
@@ -108,6 +154,12 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
     publishQaBridge({
       failNextSend: () => {
         failNext.current = true;
+      },
+      failNextCharge: () => {
+        failCharge.current = true;
+      },
+      purgeE2e: () => {
+        dispatch({ type: 'purge-e2e' });
       },
       releaseFresh: () => {
         releaseFresh.current?.();
@@ -204,8 +256,8 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
       toggleChecklist: (id) => {
         const item = today?.checklist.find((row) => row.id === id);
         dispatch({ type: 'toggle-checklist', id });
-        if (!preview && item?.serverId) {
-          void liveToggleChecklist(item.serverId, !item.done).catch((error) => setNotice(errorMessage(error)));
+        if (!preview && item?.serverId && today) {
+          void liveToggleChecklist(item.serverId, !item.done, today.locationId).catch((error) => setNotice(errorMessage(error)));
         }
       },
       checkIn: (bookingId) => {
@@ -277,6 +329,19 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
         const ids = session?.roster.filter((person) => person.status !== 'cancelled').map((person) => person.bookingId) ?? [];
         void run({ type: 'cancel-session', sessionId, refund }, async () => {
           for (const id of ids) await liveCancelSpot(id, refund);
+          const text = refund
+            ? `${session?.title ?? 'Session'} is cancelled. Your session credit is back.`
+            : `${session?.title ?? 'Session'} is cancelled.`;
+          const plan = textsForCancelledSession({
+            members: state.members,
+            threads: state.threads,
+            rosterMemberIds: session?.roster.filter((person) => person.status !== 'cancelled').map((person) => person.memberId) ?? [],
+            text,
+          });
+          if (today) {
+            for (const send of plan.sends) await liveSendSms(today.locationId, send.threadId, send.revision, send.text);
+          }
+          setNotice(cancelSmsSummary(plan.sends.length + plan.untexted, plan.sends.length));
         });
       },
       retryPayment: (attentionId, membershipId) => {
@@ -358,6 +423,292 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
             dispatch({ type: 'fail-message', threadId, messageId });
             setNotice(errorMessage(error));
           });
+      },
+      patchCheckout: (patch) => dispatch({ type: 'checkout-patch', patch }),
+      applyPromo: (code) => {
+        const trimmed = code.trim();
+        if (preview || !trimmed) {
+          dispatch({ type: 'apply-promo', code: trimmed });
+          return;
+        }
+        const item = state.money.catalog.find((row) => row.id === state.money.checkout.itemId);
+        void liveValidatePromo(trimmed, item?.name ?? null).then((result) => {
+          if (!result.ok) {
+            dispatch({ type: 'checkout-patch', patch: { promoError: result.error } });
+            return;
+          }
+          dispatch({ type: 'remember-promo', promo: result.promo });
+        });
+      },
+      chargeCheckout: (input) => {
+        const current = stateRef.current;
+        if (!preview && input.method === 'card') {
+          dispatch({ type: 'fail-charge', message: 'Card numbers stay off this phone. Send a card link instead. Nothing was charged.' });
+          return;
+        }
+        const member = current.money.checkout.memberId === 'walk-in'
+          ? null
+          : current.members.find((row) => row.id === current.money.checkout.memberId) ?? null;
+        const planned = planCharge(
+          current.money,
+          member?.points ?? 0,
+          member?.cardLabel ?? null,
+          input,
+          current.nowIso ? new Date(current.nowIso) : new Date(),
+        );
+        if (!planned.ok) {
+          dispatch({ type: 'fail-charge', message: planned.error });
+          return;
+        }
+        const shouldFail = failCharge.current;
+        failCharge.current = false;
+        if (preview) {
+          dispatch(shouldFail
+            ? { type: 'fail-charge', message: 'The card was declined. Nothing was charged.' }
+            : { type: 'complete-charge', status: planned.status, receipt: planned.receipt, last4: planned.last4, totalCents: planned.totalCents });
+          return;
+        }
+        void (async () => {
+          if (planned.method === 'saved-card') {
+            const item = current.money.catalog.find((row) => row.id === current.money.checkout.itemId);
+            const result = await portalPost('/api/owner/pos/create-intent', {
+              location_id: current.locationId,
+              customer_type: member ? 'family' : 'walk_in',
+              family_id: member?.id ?? null,
+              payment_mode: 'saved_card',
+              promo_code: current.money.checkout.promoCode,
+              idempotency_key: uuidv4(),
+              items: item?.productId
+                ? [{ item_type: 'catalog', product_id: item.productId, quantity: 1 }]
+                : [{ item_type: 'custom', name: item?.name ?? 'Sale', unit_price_cents: planned.totalCents, quantity: 1, category: 'misc' }],
+            });
+            if (!result.ok) {
+              dispatch({ type: 'fail-charge', message: result.message });
+              return;
+            }
+            dispatch({ type: 'complete-charge', status: 'paid', receipt: `${result.message} Recurring membership billing is not started from this phone.`, last4: planned.last4, totalCents: planned.totalCents });
+            return;
+          }
+          if (planned.method === 'cash' || current.money.checkout.splitOn) {
+            const quoteTotal = planned.totalCents;
+            const first = current.money.checkout.splitFirstCents ?? 0;
+            const legs = current.money.checkout.splitOn
+              ? [
+                { method: current.money.checkout.splitFirst === 'saved-card' ? 'card' : current.money.checkout.splitFirst === 'link' ? 'link' : 'cash', amountCents: first },
+                { method: current.money.checkout.splitSecond === 'saved-card' ? 'card' : current.money.checkout.splitSecond === 'link' ? 'link' : 'cash', amountCents: quoteTotal - first },
+              ]
+              : [{ method: 'cash' as const, amountCents: quoteTotal }];
+            const result = await portalSend('POST', '/api/owner/pos/record-tender', {
+              locationId: current.locationId,
+              familyId: member?.id ?? null,
+              description: current.money.catalog.find((row) => row.id === current.money.checkout.itemId)?.name ?? 'Desk sale',
+              customerName: member?.name ?? 'Walk-in',
+              legs,
+            });
+            if (!result.ok) {
+              dispatch({ type: 'fail-charge', message: result.message });
+              return;
+            }
+            dispatch({
+              type: 'complete-charge',
+              status: 'paid',
+              receipt: `${planned.receipt} Recorded on the desk ledger. Cash is not a Stripe charge.`,
+              last4: planned.last4,
+              totalCents: planned.totalCents,
+            });
+            return;
+          }
+          if (planned.method === 'link') {
+            if (!member?.membershipId) {
+              dispatch({ type: 'fail-charge', message: 'There is no membership to attach a card link to. Nothing was charged.' });
+              return;
+            }
+            const result = await portalPost('/api/owner/enroll/resend-link', { membership_id: member.membershipId });
+            if (!result.ok) {
+              dispatch({ type: 'fail-charge', message: result.message });
+              return;
+            }
+            dispatch({ type: 'complete-charge', status: 'link-sent', receipt: 'Card link sent. Nothing was charged yet.', last4: null, totalCents: planned.totalCents });
+            return;
+          }
+          dispatch({ type: 'complete-charge', status: planned.status, receipt: planned.receipt, last4: planned.last4, totalCents: planned.totalCents });
+        })();
+      },
+      retryFailedCharge: (id) => {
+        const charge = state.money.books.flatMap((book) => book.failed).find((row) => row.id === id);
+        const shouldFail = failCharge.current;
+        failCharge.current = false;
+        if (preview) {
+          dispatch(shouldFail
+            ? { type: 'retry-failed', id, outcome: 'failed', error: 'The card was declined. Nothing was charged.' }
+            : { type: 'retry-failed', id, outcome: 'retried', error: null });
+          return;
+        }
+        void (async () => {
+          if (!charge?.membershipId) {
+            dispatch({ type: 'retry-failed', id, outcome: 'failed', error: 'This charge has no membership to retry. Nothing was charged.' });
+            return;
+          }
+          const message = await liveRetry(charge.membershipId);
+          dispatch(message === 'Card retry sent.'
+            ? { type: 'retry-failed', id, outcome: 'retried', error: null }
+            : { type: 'retry-failed', id, outcome: 'failed', error: message });
+        })();
+      },
+      sendFailedLink: (id) => {
+        const charge = state.money.books.flatMap((book) => book.failed).find((row) => row.id === id);
+        if (preview) {
+          dispatch({ type: 'send-failed-link', id });
+          setNotice(charge ? `Card link ready for ${charge.name}. Nothing was charged.` : 'Card link ready. Nothing was charged.');
+          return;
+        }
+        void (async () => {
+          if (!charge?.membershipId) {
+            setNotice('There is no membership to send a card link for. Nothing was charged.');
+            return;
+          }
+          const result = await portalPost('/api/owner/enroll/resend-link', { membership_id: charge.membershipId });
+          if (!result.ok) {
+            setNotice(result.message);
+            return;
+          }
+          dispatch({ type: 'send-failed-link', id });
+          setNotice(`Card link sent to ${charge.name}. Nothing was charged yet.`);
+        })();
+      },
+      addTask: (title) => {
+        const trimmed = title.trim();
+        if (!trimmed) return;
+        dispatch({
+          type: 'add-task',
+          task: {
+            id: isE2eLabel(trimmed) ? `e2e-task-${uuidv4()}` : `task-${uuidv4()}`,
+            title: trimmed,
+            detail: 'Added just now',
+            action: 'text',
+            done: false,
+          },
+        });
+      },
+      completeTask: (id) => dispatch({ type: 'complete-task', id }),
+      sendReviewRequests: () => {
+        if (!state.money.reviews.connected && !preview) {
+          setNotice('Google reviews are not connected on this phone.');
+          return;
+        }
+        dispatch({ type: 'send-review-requests' });
+        setNotice(preview ? 'Review requests ready for 3 happy sessions.' : 'Google review requests are not sent from this phone yet.');
+      },
+      replyReviews: () => {
+        if (!state.money.reviews.connected && !preview) {
+          setNotice('Google reviews are not connected on this phone.');
+          return;
+        }
+        dispatch({ type: 'reply-reviews' });
+        setNotice(preview ? 'Replies saved on this phone.' : 'Google replies are not posted from this phone yet.');
+      },
+      saveDraft: () => dispatch({ type: 'save-draft' }),
+      resumeDraft: (id) => dispatch({ type: 'resume-draft', id }),
+      patchSignup: (patch) => dispatch({ type: 'signup-patch', patch }),
+      submitSignup: async (input) => {
+        const current = stateRef.current;
+        const valid = validateSignup(current.money.signup);
+        if (!valid.ok) {
+          dispatch({ type: 'signup-patch', patch: { status: 'failed', error: valid.error } });
+          return;
+        }
+        const desk = {
+          ...current.money,
+          checkout: {
+            ...current.money.checkout,
+            memberId: 'walk-in' as const,
+            itemId: current.money.signup.planId,
+            category: 'membership' as const,
+            method: input.method === 'later' ? null : input.method,
+            promoCode: null,
+            redeemRewards: false,
+            splitOn: input.method === 'later' ? false : current.money.checkout.splitOn,
+          },
+        };
+        if (input.method === 'later') {
+          if (!preview) {
+            const enrolled = await enrollNewMember(current);
+            if (!enrolled.ok) {
+              dispatch({ type: 'signup-patch', patch: { status: 'failed', error: enrolled.error } });
+              return;
+            }
+          }
+          dispatch({
+            type: 'complete-charge',
+            status: 'later',
+            receipt: 'Charge later. Nothing was taken today.',
+            last4: null,
+            totalCents: 0,
+          });
+          dispatch({ type: 'create-member', memberId: memberIdFor(current.money.signup.name) });
+          return;
+        }
+        if (!preview && desk.checkout.splitOn) {
+          const total = planCharge(desk, 0, null, { method: 'cash' }, current.nowIso ? new Date(current.nowIso) : new Date());
+          const amount = total.ok ? total.totalCents : 0;
+          const first = current.money.checkout.splitFirstCents ?? 0;
+          const recorded = await portalSend('POST', '/api/owner/pos/record-tender', {
+            locationId: current.locationId,
+            familyId: null,
+            description: current.money.signup.name || 'New member',
+            customerName: current.money.signup.name,
+            legs: [
+              { method: 'cash', amountCents: first },
+              { method: 'link', amountCents: Math.max(0, amount - first) },
+            ],
+          });
+          if (!recorded.ok) {
+            dispatch({ type: 'signup-patch', patch: { status: 'failed', error: recorded.message } });
+            return;
+          }
+        }
+        if (!preview && input.method === 'card') {
+          dispatch({ type: 'signup-patch', patch: { status: 'failed', error: 'Card numbers stay off this phone. Text the waiver and card link instead.' } });
+          return;
+        }
+        const planned = planCharge(desk, 0, null, input, current.nowIso ? new Date(current.nowIso) : new Date());
+        if (!planned.ok) {
+          dispatch({ type: 'fail-charge', message: planned.error });
+          dispatch({ type: 'signup-patch', patch: { status: 'failed', error: planned.error } });
+          return;
+        }
+        const shouldFail = failCharge.current;
+        failCharge.current = false;
+        if (shouldFail && preview) {
+          const message = 'The card was declined. Nothing was charged.';
+          dispatch({ type: 'fail-charge', message });
+          dispatch({ type: 'signup-patch', patch: { status: 'failed', error: message } });
+          return;
+        }
+        if (!preview) {
+          const enrolled = await enrollNewMember(current);
+          if (!enrolled.ok) {
+            dispatch({ type: 'fail-charge', message: enrolled.error });
+            dispatch({ type: 'signup-patch', patch: { status: 'failed', error: enrolled.error } });
+            return;
+          }
+        }
+        dispatch({ type: 'complete-charge', status: planned.status, receipt: planned.receipt, last4: planned.last4, totalCents: planned.totalCents });
+        dispatch({ type: 'create-member', memberId: memberIdFor(current.money.signup.name) });
+      },
+      closeBookPrompt: () => dispatch({ type: 'close-book-prompt' }),
+      saveCoachHours: (coachId: string, start: string, end: string) => {
+        const locationId = state.locationId;
+        if (preview) {
+          setNotice('Weekly hours were not written. This preview has no front desk connection.');
+          return;
+        }
+        const day = new Date().getDay();
+        void liveSaveCoachHours({
+          coachId,
+          locationId,
+          windows: [{ day_of_week: day, start_time: start, end_time: end }],
+        }).then(() => setNotice('Weekly hours saved.')).catch((error) => setNotice(errorMessage(error)));
       },
       announce: (title, body) => {
         const id = uuidv4();

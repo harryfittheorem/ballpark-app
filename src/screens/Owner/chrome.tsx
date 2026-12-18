@@ -12,8 +12,15 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { OWNER_SCROLL_CLEARANCE } from '@/owner/money';
 import { ownerBright, ownerHit } from '@/theme/ownerBright';
 import { fontFamilies } from '@/theme';
+
+/** Extra room so the last card can scroll fully clear of the bottom tab bar. */
+export function useScrollClearance(): number {
+  const insets = useSafeAreaInsets();
+  return OWNER_SCROLL_CLEARANCE + insets.bottom;
+}
 
 export function useOwnerFrame() {
   const { width } = useWindowDimensions();
@@ -48,11 +55,13 @@ export function TopBar({
   locationName,
   onSearch,
   searchLabel = 'Search members',
+  trailing,
 }: {
   onLocation: () => void;
   locationName: string;
-  onSearch: () => void;
+  onSearch?: () => void;
   searchLabel?: string;
+  trailing?: ReactNode;
 }) {
   return (
     <View style={styles.topBar}>
@@ -67,15 +76,17 @@ export function TopBar({
         <Text style={styles.locationText} numberOfLines={1}>{locationName}</Text>
         <Text style={styles.chevron}>▾</Text>
       </Pressable>
-      <Pressable
-        testID="today-search"
-        accessibilityRole="button"
-        accessibilityLabel={searchLabel}
-        onPress={onSearch}
-        style={styles.iconButton}
-      >
-        <Search color={ownerBright.ink} size={18} strokeWidth={2.2} />
-      </Pressable>
+      {trailing ?? (
+        <Pressable
+          testID="today-search"
+          accessibilityRole="button"
+          accessibilityLabel={searchLabel}
+          onPress={onSearch}
+          style={styles.iconButton}
+        >
+          <Search color={ownerBright.ink} size={18} strokeWidth={2.2} />
+        </Pressable>
+      )}
     </View>
   );
 }

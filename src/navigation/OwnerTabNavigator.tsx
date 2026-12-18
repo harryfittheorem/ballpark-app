@@ -13,16 +13,19 @@ import ManageSessionScreen from '@/screens/Owner/ManageSessionScreen';
 import MemberProfileScreen from '@/screens/Owner/MemberProfileScreen';
 import MessagesScreen from '@/screens/Owner/MessagesScreen';
 import MoneyScreen from '@/screens/Owner/MoneyScreen';
+import NewMemberScreen from '@/screens/Owner/NewMemberScreen';
+import TakePaymentScreen from '@/screens/Owner/TakePaymentScreen';
 import PeopleScreen from '@/screens/Owner/PeopleScreen';
 import TodayScreen from '@/screens/Owner/TodayScreen';
 import { fontFamilies } from '@/theme';
 import { ownerBright } from '@/theme/ownerBright';
 
-import type { OwnerPeopleStackParamList, OwnerTabParamList, OwnerTodayStackParamList } from './types';
+import type { OwnerMoneyStackParamList, OwnerPeopleStackParamList, OwnerTabParamList, OwnerTodayStackParamList } from './types';
 
 const Tab = createBottomTabNavigator<OwnerTabParamList>();
 const TodayStack = createNativeStackNavigator<OwnerTodayStackParamList>();
 const PeopleStack = createNativeStackNavigator<OwnerPeopleStackParamList>();
+const MoneyStack = createNativeStackNavigator<OwnerMoneyStackParamList>();
 
 function TodayNavigator() {
   const shot = readOwnerShot();
@@ -54,12 +57,29 @@ function PeopleNavigator() {
   );
 }
 
+function MoneyNavigator() {
+  const shot = readOwnerShot();
+  const initial = shot === 'take-payment' || shot === 'split-pay'
+    ? 'TakePayment'
+    : shot === 'new-member' || shot === 'waiver'
+      ? 'NewMember'
+      : 'MoneyHome';
+  return (
+    <MoneyStack.Navigator initialRouteName={initial} screenOptions={{ headerShown: false }}>
+      <MoneyStack.Screen name="MoneyHome" component={MoneyScreen} />
+      <MoneyStack.Screen name="TakePayment" component={TakePaymentScreen} />
+      <MoneyStack.Screen name="NewMember" component={NewMemberScreen} />
+    </MoneyStack.Navigator>
+  );
+}
+
 function OwnerTabs() {
   const owner = useOwner();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const shot = readOwnerShot();
-  const initial = shot === 'messages' ? 'Messages' : shot === 'profile' || shot === 'people' ? 'People' : shot === 'money' ? 'Money' : 'Today';
+  const moneyShot = shot === 'money' || shot === 'weekly' || shot === 'take-payment' || shot === 'split-pay' || shot === 'new-member' || shot === 'waiver';
+  const initial = shot === 'messages' ? 'Messages' : shot === 'profile' || shot === 'people' ? 'People' : moneyShot ? 'Money' : 'Today';
   const unread = unrepliedThreads(owner.state).length;
   const phone = width < 700;
   // Phone screenshots have no home-indicator inset, so keep a little extra
@@ -124,7 +144,7 @@ function OwnerTabs() {
         />
         <Tab.Screen
           name="Money"
-          component={MoneyScreen}
+          component={MoneyNavigator}
           options={{
             tabBarButtonTestID: 'tab-money',
             tabBarIcon: ({ color, size }) => <Wallet color={color} size={size} />,

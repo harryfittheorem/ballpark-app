@@ -177,6 +177,155 @@ export interface AnnouncementDraft {
   atLabel: string;
 }
 
+export type CatalogCategory = 'membership' | 'pack' | 'retail';
+
+/** Day-one ways to take money. Tap to Pay is intentionally absent. */
+export type PayMethod = 'saved-card' | 'cash' | 'link' | 'card';
+
+export interface CatalogItem {
+  id: string;
+  category: CatalogCategory;
+  name: string;
+  detail: string;
+  priceCents: number;
+  /** Set when the row came from membership_plans. */
+  planId?: string;
+  /** Set when the row came from products. */
+  productId?: string;
+}
+
+export interface PromoOffer {
+  code: string;
+  discountType: 'percent' | 'fixed';
+  /** Percent 1–100, or fixed amount in cents. */
+  discountValue: number;
+}
+
+export interface FailedCharge {
+  id: string;
+  memberId: string | null;
+  membershipId: string | null;
+  name: string;
+  detail: string;
+  amountCents: number;
+  state: 'open' | 'retried' | 'link-sent' | 'failed';
+  error: string | null;
+}
+
+export interface LedgerRow {
+  id: string;
+  kind: 'dispute' | 'refund';
+  title: string;
+  detail: string;
+  amountCents: number;
+  actionLabel: string | null;
+}
+
+export interface LocationBooks {
+  locationId: string;
+  todayCents: number;
+  comparePercent: number | null;
+  compareLabel: string | null;
+  paidCount: number;
+  failed: FailedCharge[];
+  disputes: LedgerRow[];
+  refunds: LedgerRow[];
+  weekCents: number;
+  attendancePercent: number | null;
+  newMembers: number;
+}
+
+export interface PipelineStage {
+  id: 'new' | 'contacted' | 'trial' | 'won';
+  label: string;
+  count: number;
+}
+
+export interface DeskTask {
+  id: string;
+  title: string;
+  detail: string;
+  action: 'text' | 'sell';
+  done: boolean;
+  threadId?: string;
+  memberId?: string;
+}
+
+export interface ReviewDesk {
+  average: number | null;
+  readyCount: number;
+  unrepliedCount: number;
+  /** False when Google is not connected. Buttons stay visible and explain why. */
+  connected: boolean;
+  requestsSent: boolean;
+  replied: boolean;
+}
+
+export interface CheckoutDraft {
+  memberId: string | 'walk-in';
+  category: CatalogCategory;
+  itemId: string;
+  promoCode: string | null;
+  promoError: string | null;
+  redeemRewards: boolean;
+  receiptOn: boolean;
+  splitOn: boolean;
+  splitFirst: PayMethod | null;
+  splitSecond: PayMethod | null;
+  splitFirstCents: number | null;
+  method: PayMethod | null;
+  status: 'editing' | 'paid' | 'failed' | 'link-sent' | 'later';
+  error: string | null;
+  receipt: string | null;
+  last4: string | null;
+}
+
+export interface SignupDraft {
+  id: string;
+  name: string;
+  phone: string;
+  email: string;
+  athlete: string;
+  planId: string;
+  waiver: 'phone' | 'text' | null;
+  signed: boolean;
+}
+
+export interface SignupForm {
+  name: string;
+  phone: string;
+  email: string;
+  athlete: string;
+  planId: string;
+  waiver: 'phone' | 'text' | null;
+  signed: boolean;
+  status: 'editing' | 'created' | 'failed';
+  error: string | null;
+  memberId: string | null;
+  bookOpen: boolean;
+}
+
+export interface MoneyDesk {
+  /** Honest limit of what this phone could read. Null when the rows on screen are complete. */
+  gapNote: string | null;
+  source: 'preview' | 'live';
+  weekLabel: string;
+  /** Reward points that equal one dollar. 100 means one point is one cent. */
+  pointsPerDollar: number;
+  books: LocationBooks[];
+  catalog: CatalogItem[];
+  promos: PromoOffer[];
+  pipeline: PipelineStage[];
+  pipelineNote: string | null;
+  tasks: DeskTask[];
+  reviews: ReviewDesk;
+  checkout: CheckoutDraft;
+  drafts: SignupDraft[];
+  signup: SignupForm;
+  /** Active waiver version, when the phone could read one. */
+  waiverId: string | null;
+}
+
 export interface OwnerState {
   locations: OwnerLocation[];
   locationId: string;
@@ -185,6 +334,7 @@ export interface OwnerState {
   members: MemberProfile[];
   threads: MessageThread[];
   announcements: AnnouncementDraft[];
+  money: MoneyDesk;
   /** Preview clock. Live mode uses the device clock and stores null. */
   nowIso: string | null;
 }
