@@ -1,4 +1,5 @@
 import type { AssistantContext } from './context';
+import { bookingReceipt } from './bookingReceipt';
 import { isAllowedHref } from './catalogue';
 import { approvedKnowledge, logInteraction } from './knowledge';
 import { agentCallReply, callAgentTool, describeAgentTools, type DelegatedContext } from '@/lib/agent/tools';
@@ -7,7 +8,14 @@ import { runDelegated, type DelegatedCookieStore } from '@/lib/agent/delegatedSe
 import { LOCATION_TIME_ZONE, dayIn } from '@/lib/agent/toolKit';
 
 export interface AskTurn { question: string; answer: string }
+export interface AskTurn { question: string; answer: string }
+export interface AskTurn { question: string; answer: string }
 /** A detail the assistant needs before it can finish a task; the UI renders it as a form field. */
+export interface AskNeed { key: string; label: string; kind: 'text' | 'choice' | 'date' | 'time'; options?: string[]; optional?: boolean }
+export interface AskNeed { key: string; label: string; kind: 'text' | 'choice' | 'date' | 'time'; options?: string[]; optional?: boolean }
+export interface AskNeed { key: string; label: string; kind: 'text' | 'choice' | 'date' | 'time'; options?: string[]; optional?: boolean }
+export interface AskNeed { key: string; label: string; kind: 'text' | 'choice' | 'date' | 'time'; options?: string[]; optional?: boolean }
+export interface AskNeed { key: string; label: string; kind: 'text' | 'choice' | 'date' | 'time'; options?: string[]; optional?: boolean }
 export interface AskNeed { key: string; label: string; kind: 'text' | 'choice' | 'date' | 'time'; options?: string[]; optional?: boolean }
 /** Ledger status of a change the assistant ran (same values external agents see). */
 export type ActionStatus = 'succeeded' | 'failed' | 'blocked' | 'queued' | 'needs_reconciliation' | 'cancelled' | 'running' | 'refused';
@@ -247,6 +255,8 @@ async function runAsk(d: DelegatedContext, question: string, history: AskTurn[],
 
   const used: string[] = deps.recording?.tools ?? [];
   const actions: ExecutedAction[] = [];
+  const receipts = new Map<string, string>();
+  let unverifiedBooking = false;
   type Final = { answer?: string; links?: { label: string; href: string }[]; confident?: boolean; needs?: unknown };
   let final = null as Final | null;
   let lastText = '';
@@ -286,21 +296,37 @@ async function runAsk(d: DelegatedContext, question: string, history: AskTurn[],
           actions.push(action);
           await deps.recording?.onProgress(actions);
         }
+        if (action?.tool === 'create_booking' && action.status === 'succeeded' && !result.isError) {
+          // A display lookup failure must never cause a second booking attempt.
+          const receipt = await bookingReceipt(ctx, result.data).catch(() => null);
+          if (receipt) receipts.set(receipt.href, receipt.text);
+          else unverifiedBooking = true;
+        }
         results.push({ type: 'tool_result', tool_use_id: call.id, is_error: result.isError, content: result.text.slice(0, RESULT_CHARS) });
       }
       if (!final) messages.push({ role: 'user', content: results });
     }
     if (!final && cutOff) final = cutOff;
   } catch (error) {
-    if (!deps.recording) await logInteraction(ctx, { question, answer: null, tools: used, outcome: 'error' });
-    throw error;
+    if (!receipts.size) {
+      if (!deps.recording) await logInteraction(ctx, { question, answer: null, tools: used, outcome: 'error' });
+      throw error;
+    }
   }
 
-  const answer = (final?.answer ?? lastText).trim() || (actions.length ? 'I ran the steps listed below.' : 'I could not find an answer to that. Try rephrasing, or open the most relevant page.');
-  const links = (Array.isArray(final?.links) ? final!.links : [])
+  const bookingActions = actions.filter(action => action.tool === 'create_booking');
+  const bookingSummary = [...receipts.values(), ...bookingActions.filter(action => action.status !== 'succeeded')
+    .map(action => `Booking not confirmed (${action.status}): ${action.error || 'Check the action status before retrying.'}`)];
+  if (unverifiedBooking) {
+    bookingSummary.push('The booking operation succeeded but its details could not be verified. Check Calendar before retrying.');
+  }
+  const answer = bookingSummary.join('\n') || (final?.answer ?? lastText).trim() || (actions.length ? 'I ran the steps listed below.' : 'I could not find an answer to that. Try rephrasing, or open the most relevant page.');
+  const links = bookingActions.length
+    ? [...receipts.keys()].map((href, index) => ({ href, label: receipts.size > 1 ? `View booking ${index + 1}` : 'View booking' }))
+    : (Array.isArray(final?.links) ? final!.links : [])
     .filter(link => link && typeof link.href === 'string' && typeof link.label === 'string')
     // Only pages this person can already open (their own navigation, or an owner's player profiles).
-    .filter(link => isAllowedHref(ctx, link.href))
+    .filter(link => isAllowedHref(ctx, link.href) && !new URL(link.href, 'https://portal.invalid').searchParams.has('booking'))
     .slice(0, 4)
     .map(link => ({ label: link.label.slice(0, 60), href: link.href }));
   const needs = cleanNeeds(final?.needs);

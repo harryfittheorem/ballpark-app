@@ -1,5 +1,6 @@
 'use server';
 
+import { bookingDayRange } from '@/lib/calendar/bookingDay';
 import { schedulingActor, requireSchedulingLocation } from '@/lib/scheduling';
 import type { ScheduleBooking } from '@/lib/supabase/ownerQueries';
 import { ageFromDateOfBirth, leadContact, memberContact } from '@/lib/calendar/contact';
@@ -358,4 +359,21 @@ export async function searchSchedulingAthletes(
     name: [k.first_name, k.last_name].filter(Boolean).join(' '),
     membership: memberships.get(k.id),
   }));
+}
+
+/** The URL identifies a destination, not a grant. Never switch locations on a GET. */
+export async function fetchBookedDay(locationId: string, day: string, bookingId: string) {
+  const { client, tenantId } = await requireSchedulingLocation(locationId);
+  const { listPortalLocations, readPortalLocation } = await import('@/lib/portalLocations');
+  const location = (await listPortalLocations()).find(item => item.id === locationId);
+  if (!location) throw new Error('Location not authorized.');
+  if (await readPortalLocation() !== locationId) return { kind: 'switch', location } as const;
+  const { data, error } = await client.from('locations').select('timezone').eq('tenant_id', tenantId).eq('id', locationId).maybeSingle();
+  if (error || !data) throw new Error('Location not available.');
+  const zone = data.timezone || 'America/Chicago';
+  const range = bookingDayRange(day, zone);
+  const { bookings } = await fetchScheduleRange(range.start, range.end, locationId);
+  const target = bookings.find(row => row.id === bookingId && row.locationId === locationId && !row.isLead);
+  if (!target) return { kind: 'missing' } as const;
+  return { kind: 'ready', location, zone, bookings, target } as const;
 }

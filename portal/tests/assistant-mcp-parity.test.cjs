@@ -409,3 +409,32 @@ test('both surfaces execute a tag change immediately and preserve deferred cance
   }
   assert.equal(calls.length,4);
 });
+
+for (const [role, date, time, savedStart, savedEnd] of [
+  ['owner', '2026-12-21', '15:22', '2026-12-21T21:22:00.000Z', '2026-12-21T21:52:00.000Z'],
+  ['admin', '2026-12-31', '23:45', '2027-01-01T05:45:00.000Z', '2027-01-01T06:15:00.000Z'],
+]) test(`Ask ${role} confirms and links only the saved Central day ${date}`, async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-10T12:00Z') });
+  Object.assign(db.tables.locations[0], { name: 'Plano Training Center', timezone: 'America/Chicago' });
+  db.tables.kids = [{ id: FAMILY, first_name: 'MCP', last_name: 'Test', 'families.tenant_id': TENANT, families: { primary_location_id: LOCATION } }];
+  db.tables.session_types = [{ id: MEMBERSHIP, name: 'Lesson', type_category: 'private', duration_minutes: 30, tenant_id: TENANT, is_active: true }];
+  db.tables.scheduling_location_rules = [{ tenant_id: TENANT, location_id: LOCATION, capacity_source: 'manual', lesson_capacity: 1, approved_at: date }];
+  const userClient = { ...db.client, rpc: async () => ({ data: true }) };
+  const booking = { id: UNCONNECTED, tenant_id: TENANT, location_id: LOCATION, status: 'confirmed', scheduled_start: savedStart, scheduled_end: savedEnd };
+  respond(() => ({ status: 200, body: { ok: true, booking } }));
+  const args = { kidId: FAMILY, sessionTypeId: MEMBERSHIP, date, time };
+  const { result } = await askWithCall(role, 'create_booking', args, { userClient });
+  assert.equal(calls.length, 1, JSON.stringify(result.actions));
+  assert.equal(calls[0].body.scheduled_start, savedStart);
+  assert.equal(calls[0].body.scheduled_end, savedEnd);
+  assert.match(result.answer, /Confirmed: Dec .*2026.*CST.*Plano Training Center/);
+  if (role === 'owner') assert.match(result.answer, /3:22 PM CST – 3:52 PM CST/);
+  assert.deepEqual(result.links, [{ label: 'View booking', href: `/${role}/calendar?view=calendar&span=day&date=${date}&location=${LOCATION}&booking=${UNCONNECTED}` }]);
+  const replay = await askWithCall(role, 'create_booking', args, { userClient });
+  assert.deepEqual(replay.result.links, result.links);
+  assert.equal(calls.length, 1);
+  const denied = await askWithCall(role, 'create_booking', args, { userClient: { ...userClient, rpc: async () => ({ data: false }) } });
+  assert.deepEqual(denied.result.links, []);
+  assert.doesNotMatch(denied.result.answer, /Confirmed:/);
+  assert.equal(calls.length, 1);
+});

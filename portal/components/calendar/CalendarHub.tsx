@@ -16,6 +16,7 @@ import type { CalendarSnapshot, LeadCalendar } from '@/lib/crm/calendar-types';
 import CRMLeadCalendars from '@/components/crm/CRMLeadCalendars';
 import CRMCalendarConnections from '@/components/crm/CRMCalendarConnections';
 import { AppointmentPanel, type BookableCalendar } from './AppointmentPanel';
+import { BookedDay } from './BookedDay';
 import { CalendarGrid } from './CalendarGrid';
 import { UpcomingPanel } from './UpcomingPanel';
 import './calendar-grid.css';
@@ -50,6 +51,7 @@ export function CalendarHub({
   const navigate = usePortalNavigate();
   const params = new URLSearchParams(search.startsWith('?') ? search.slice(1) : search);
   const view = VIEWS.some(item => item.id === params.get('view')) ? params.get('view')! : 'calendar';
+  const focusId = view === 'calendar' ? params.get('booking') : null;
   const list = LISTS.includes(params.get('list') as UpcomingList) ? params.get('list') as UpcomingList : 'today';
   const spanParam = params.get('span');
   const span: CalendarSpan = spanParam === 'day' || spanParam === 'month' ? spanParam : 'week';
@@ -92,6 +94,10 @@ export function CalendarHub({
 
   function update(patch: Record<string, string | null>) {
     const next = new URLSearchParams(window.location.search);
+    if (focusId) {
+      for (const key of ['booking', 'location', 'staff', 'cals', 'status']) next.delete(key);
+      setSheet(null);
+    }
     for (const [key, value] of Object.entries(patch)) {
       if (value) next.set(key, value);
       else next.delete(key);
@@ -102,7 +108,7 @@ export function CalendarHub({
   }
 
   useEffect(() => {
-    if (view === 'calendars' || view === 'connections') return;
+    if (focusId || view === 'calendars' || view === 'connections') return;
     let cancelled = false;
     const range = view === 'upcoming' ? upcomingWindow(list) : visibleRange(span, cursor);
     setLoading(true);
@@ -113,7 +119,7 @@ export function CalendarHub({
       if (!cancelled) setScheduleError(cause instanceof Error ? cause.message : 'Appointments could not be loaded.');
     }).finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [view, span, cursor, locationId, list, revision, tenantId]);
+  }, [view, span, cursor, locationId, list, revision, tenantId, focusId]);
 
   useEffect(() => {
     if (view !== 'upcoming' || list !== 'today') return;
@@ -173,7 +179,7 @@ export function CalendarHub({
         eyebrow="Front Desk"
         title="Calendar"
         description="Appointments across your calendars and staff"
-        actions={view === 'calendar' ? (
+        actions={view === 'calendar' && !focusId ? (
           <>
             <button type="button" className="ui-btn ui-btn--primary ui-btn--sm" onClick={() => setSheet({ mode: 'create', start: new Date() })}>+ New appointment</button>
             {memberBookingPath ? <a className="ui-btn ui-btn--secondary ui-btn--sm" href={memberBookingPath}>Member booking page</a> : null}
@@ -185,7 +191,7 @@ export function CalendarHub({
           <button key={item.id} type="button" role="tab" aria-selected={view === item.id} className="ui-btn ui-btn--secondary ui-btn--sm" onClick={() => update({ view: item.id })}>{item.label}</button>
         ))}
       </div>
-      {view !== 'calendars' && (
+      {!focusId && view !== 'calendars' && (
         <div className="cal-hub-filters">
           <CalendarMultiSelect
             options={bookable}
@@ -208,9 +214,11 @@ export function CalendarHub({
           )}
         </div>
       )}
-      {scheduleError && <p role="alert">{scheduleError}</p>}
+      {!focusId && scheduleError && <p role="alert">{scheduleError}</p>}
 
-      {view === 'calendar' && (
+      {focusId && <BookedDay key={`${tenantId}:${locationId}:${search}`} location={params.get('location') || ''}
+        day={dateKey} booking={focusId} onExit={() => update({ view: 'calendar' })} />}
+      {!focusId && view === 'calendar' && (
         <div className={sheet ? 'cal-stage cal-stage--open' : 'cal-stage'}>
           <CalendarGrid
             events={events}

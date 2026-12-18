@@ -99,10 +99,12 @@ test('legacy calendar redirects keep query strings and do not widen coach or cam
 });
 
 test('navigation per role keeps the coach menu off the owner calendar and parks the old links behind the kill switch', () => {
+  assert.equal(legacyCalendarTarget('/admin/schedule', 'date=2026-12-31&booking=abc&location=plano', 'admin'),
+    '/admin/calendar?date=2026-12-31&booking=abc&location=plano&view=calendar');
   const owner = portalDestinations('owner');
   const admin = portalDestinations('admin');
   const parked = portalDestinations('admin', { hub: false });
-  assert.deepEqual(owner.filter(item => item.section === 'Front Desk' && !item.secondary).map(item => item.label), ['Today', 'Conversations', 'Calendar', 'Contacts', 'Google reviews', 'Pipeline']);
+  assert.deepEqual(owner.filter(item => item.section === 'Front Desk' && !item.secondary).map(item => item.label), ['Today', 'Conversations', 'Calendar', 'Quick Sale (POS)', 'Contacts', 'Lead Capture', 'Google reviews', 'Pipeline']);
   assert.ok(admin.every(item => !item.href.startsWith('/owner')));
   assert.equal(admin.find(item => item.label === 'Calendar' && !item.secondary).href, '/admin/calendar');
   assert.equal(parked.find(item => item.label === 'Session Schedule').href, '/admin/schedule');
