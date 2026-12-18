@@ -49,6 +49,8 @@ type Props = {
   onWaitlistJoined?: (position: number) => void;
   /** Called after a BAF booking error so the parent can scroll the error into view */
   onBafError?: () => void;
+  onAddAthlete?: () => void;
+  onUpdatePaymentMethod?: () => void;
 };
 
 /** Extract a human-readable message from any thrown value */
@@ -125,12 +127,13 @@ export default function SummarySection({
   onBooked,
   onWaitlistJoined,
   onBafError,
+  onAddAthlete,
+  onUpdatePaymentMethod,
 }: Props) {
-  const { family, kid: defaultKid, kids } = useSelectedKid();
+  const { family, kid: defaultKid, kids, loading: familyLoading } = useSelectedKid();
   const location = useActiveLocation();
   const coaches = useCoaches();
   const createBooking = useCreateBooking();
-  const { data: membership, weeklyRemaining, weeklyTotal } = useActiveMembership();
   const joinWaitlist = useJoinWaitlist();
 
   const qc = useQueryClient();
@@ -164,6 +167,8 @@ export default function SummarySection({
     return defaultKid;
   }, [overrideKidId, kids, defaultKid]);
 
+  const { data: membership, weeklyRemaining, weeklyTotal } = useActiveMembership(activeKid?.id);
+
   const multipleKids = kids.length > 1;
 
   const tz = location.data?.timezone ?? null;
@@ -172,22 +177,30 @@ export default function SummarySection({
     [coaches.data, selectedCoachId],
   );
 
-  const ready =
+  const hasSlotSelection =
     !locked &&
     !!sessionType &&
     !!date &&
     !!slot &&
-    !!coach &&
+    !!coach;
+
+  const ready =
+    hasSlotSelection &&
     !!family &&
     !!activeKid &&
     !!location.data;
 
-  const dateLabel = ready ? formatDateLabel(date as string, tz) : null;
-  const timeLabel = ready ? formatTimeLabel((slot as Slot).start, tz) : null;
+  const dateLabel = hasSlotSelection ? formatDateLabel(date as string, tz) : null;
+  const timeLabel = hasSlotSelection ? formatTimeLabel((slot as Slot).start, tz) : null;
 
-  const { data: eligibility } = useBookingEligibility(activeKid?.id, slot?.start ?? null);
+  const { data: eligibility, isPending: eligibilityPending } = useBookingEligibility(
+    activeKid?.id,
+    slot?.start ?? null,
+  );
 
   // ── Membership-aware credit & eligibility state ───────────────────────────
+  const noAthlete = !familyLoading && !activeKid;
+  const noLocation = !location.isPending && !location.data;
   const isBlocked = eligibility ? !eligibility.eligible : false;
   const blockMessage =
     eligibility && !eligibility.eligible
@@ -233,7 +246,25 @@ export default function SummarySection({
     (otcRemaining !== null && otcRemaining === 0) ||
     (isEftLimited && effectiveWeeklyRemaining !== null && effectiveWeeklyRemaining === 0);
 
-  const cannotBook = isBlocked || outOfCredits;
+  const cannotBook = noAthlete || noLocation || isBlocked || outOfCredits;
+
+  const inlineBlockMessage = noAthlete
+    ? 'Add an athlete profile and activate a membership to book sessions or join waitlists.'
+    : noLocation
+      ? 'No facility location is linked to your account. Contact the front desk to complete setup.'
+      : blockMessage
+        ? blockMessage
+        : outOfCredits
+          ? isEftLimited
+            ? "You've used all your credits for this week. Come back Monday!"
+            : "You've used all your session credits. Contact the front desk to add more."
+          : null;
+
+  const inlineBlockAction = noAthlete && onAddAthlete
+    ? { label: 'Add Athlete', onPress: onAddAthlete }
+    : eligibility?.reason === 'membership_payment_overdue' && onUpdatePaymentMethod
+      ? { label: 'Update Payment Method', onPress: onUpdatePaymentMethod }
+      : null;
 
   // Price label for solo booking
   const priceLabel = useMemo((): string | null => {
@@ -394,7 +425,7 @@ export default function SummarySection({
   };
 
   const handleJoinWaitlist = () => {
-    if (!ready || joinWaitlist.isPending || waitlistIsFull) return;
+    if (!ready || joinWaitlist.isPending || waitlistIsFull || cannotBook || !activeKid) return;
     setErrorVisible(false);
     setWaitlistErrorMessage(null);
 
@@ -408,6 +439,7 @@ export default function SummarySection({
         location_id: location.data!.id,
         scheduled_start: (slot as Slot).start,
         scheduled_end: (slot as Slot).end,
+        kid_id: activeKid.id,
       },
       {
         onSuccess: (entry) => {
@@ -415,7 +447,13 @@ export default function SummarySection({
           onWaitlistJoined?.(entry.position);
         },
         onError: (err) => {
-          if (isWaitlistFullError(err)) {
+          const friendly = formatBookingErrorMessage(err, {
+            isEftLimited,
+            expiresAt: packExpiresAt,
+          });
+          if (friendly) {
+            setWaitlistErrorMessage(friendly);
+          } else if (isWaitlistFullError(err)) {
             setWaitlistErrorMessage(
               `This time slot's waitlist is full (${waitlistCapacity}/${waitlistCapacity}).`,
             );
@@ -505,7 +543,7 @@ export default function SummarySection({
         locked={locked}
         lockedHint={locked ? lockedHint : undefined}
       >
-        {ready ? (
+        {hasSlotSelection ? (
           <View style={styles.lines}>
             <SummaryLine label="Session" value={sessionType!.name} />
             <SummaryLine label="Date" value={dateLabel as string} />
@@ -658,6 +696,18 @@ export default function SummarySection({
               </View>
             ) : null}
           </View>
+        ) : inlineBlockMessage ? (
+          <View style={styles.errorBlock} accessibilityRole="alert">
+            <Text style={styles.errorText}>{inlineBlockMessage}</Text>
+            {inlineBlockAction ? (
+              <Button
+                label={inlineBlockAction.label}
+                variant="tertiary"
+                tone="gold"
+                onPress={inlineBlockAction.onPress}
+              />
+            ) : null}
+          </View>
         ) : (
           <View style={styles.placeholder}>
             <Text style={styles.placeholderText}>
@@ -680,6 +730,20 @@ export default function SummarySection({
           <View style={styles.confirmWrap}>
             {slotIsFull ? (
               <>
+                {hasSlotSelection && inlineBlockMessage ? (
+                  <View style={styles.errorBlock} accessibilityRole="alert">
+                    <Text style={styles.errorText}>{inlineBlockMessage}</Text>
+                    {inlineBlockAction ? (
+                      <Button
+                        label={inlineBlockAction.label}
+                        variant="tertiary"
+                        tone="gold"
+                        onPress={inlineBlockAction.onPress}
+                      />
+                    ) : null}
+                  </View>
+                ) : null}
+
                 <Button
                   label={
                     waitlistIsFull
@@ -691,7 +755,13 @@ export default function SummarySection({
                   onPress={handleJoinWaitlist}
                   variant="primary"
                   loading={joinWaitlist.isPending}
-                  disabled={!ready || joinWaitlist.isPending || waitlistIsFull}
+                  disabled={
+                    !ready ||
+                    joinWaitlist.isPending ||
+                    waitlistIsFull ||
+                    cannotBook ||
+                    (!!activeKid && eligibilityPending)
+                  }
                 />
                 {waitlistIsFull ? (
                   <View style={styles.errorBlock}>
@@ -719,17 +789,17 @@ export default function SummarySection({
               </>
             ) : (
               <>
-                {blockMessage && ready ? (
+                {hasSlotSelection && inlineBlockMessage ? (
                   <View style={styles.errorBlock} accessibilityRole="alert">
-                    <Text style={styles.errorText}>{blockMessage}</Text>
-                  </View>
-                ) : outOfCredits && ready ? (
-                  <View style={styles.errorBlock} accessibilityRole="alert">
-                    <Text style={styles.errorText}>
-                      {isEftLimited
-                        ? 'You\'ve used all your credits for this week. Come back Monday!'
-                        : 'You\'ve used all your session credits. Contact the front desk to add more.'}
-                    </Text>
+                    <Text style={styles.errorText}>{inlineBlockMessage}</Text>
+                    {inlineBlockAction ? (
+                      <Button
+                        label={inlineBlockAction.label}
+                        variant="tertiary"
+                        tone="gold"
+                        onPress={inlineBlockAction.onPress}
+                      />
+                    ) : null}
                   </View>
                 ) : null}
 
@@ -742,7 +812,13 @@ export default function SummarySection({
                   onPress={() => { void handleConfirm(); }}
                   variant="primary"
                   loading={createBooking.isPending || bafPending}
-                  disabled={!ready || createBooking.isPending || bafPending || cannotBook}
+                  disabled={
+                    !ready ||
+                    createBooking.isPending ||
+                    bafPending ||
+                    cannotBook ||
+                    (!!activeKid && eligibilityPending)
+                  }
                 />
 
                 {bookingErrorMessage ? (

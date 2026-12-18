@@ -29,7 +29,7 @@ function load(file, mocks = {}) {
       const target = id.startsWith('@/')
         ? path.join(root, id.slice(2))
         : path.resolve(path.dirname(filename), id);
-      const found = [target, `${target}.ts`, `${target}.tsx`].find(
+      const found = [target, `${target}.ts`, `${target}.tsx`, path.join(target, "index.ts")].find(
         f => fs.existsSync(f) && fs.statSync(f).isFile(),
       );
       if (found) return load(path.relative(root, found), mocks);
@@ -404,4 +404,77 @@ test('BillingContent omits Annual Projection (4-column KPI grid) and opens Auto-
     await act(async () => { failedPaymentsBtn.click(); });
     assert.equal(pushedUrls.at(-1), '/owner/failed-payments');
   });
+});
+
+const pauseMocks = {
+  'next/navigation': { useRouter: () => ({}), useSearchParams: () => new URLSearchParams() },
+  'next/link': link,
+  '../../schedule/NewBookingForm': { NewBookingForm: () => null },
+};
+const paused = makeMember({ status: 'paused', pauseStart: '2026-12-18', pauseEnd: '2027-01-18',
+  measurements: [], measurementCount: 0, recentPayments: [], amountCents: 25000, subscriptionStatus: 'paused', bookingCount: 0 });
+const pauseEvent = { id: 'pause1', eventType: 'pause', createdBy: 'Owner', createdAt: '2026-12-18T12:00:00Z',
+  note: 'Paused for 1 month (31 days) from 2026-12-18 to 2027-01-18 (reason: Other: Winter break (school))' };
+
+test('pause details only match the current window, including a scheduled pause that has started', () => {
+  const { currentPause } = load('lib/owner/pauseDetails.ts');
+  const scheduled = { ...paused, status: 'at-risk' };
+  const event = { ...pauseEvent, note: 'Pause scheduled for 1 month (31 days) from 2026-12-18 to 2027-01-18 (reason: injury)' };
+  assert.equal(currentPause(scheduled, [event]).reason, 'Injury / Medical');
+  assert.equal(currentPause(scheduled, [event]).scheduled, true);
+  assert.equal(currentPause(paused, [event]).scheduled, false);
+  assert.equal(currentPause(paused, [event]).reason, 'Injury / Medical');
+  assert.equal(currentPause(makeMember({}), [event]), null);
+  for (const events of [[], [{ eventType: 'resume' }, event], [{ ...event, note: event.note.replace('12-18', '12-17') }]]) {
+    assert.equal(currentPause(paused, events).reason, 'Reason not recorded');
+    assert.equal(currentPause(paused, events).by, null);
+  }
+});
+
+test('pause directory shows only the short reason until the status is expanded', async () => {
+  const { MembersContent } = load('app/owner/members/MembersContent.tsx', pauseMocks);
+  const { directoryPauses } = load('lib/owner/directoryPauses.ts');
+  const db = {
+    from(table) { assert.equal(table, 'membership_admin_events'); return this; },
+    select() { return this; }, order() { return this; },
+    eq(k, v) { assert.equal(k, 'tenant_id'); assert.equal(v, tenantId); return this; },
+    in(k, ids) { if (k === 'membership_id') assert.deepEqual(ids, [memA]); return this; },
+    range() { return { data: [{ membership_id: memA, event_type: 'pause', note: pauseEvent.note, created_by: 'Owner' }] }; },
+  };
+  const members = [paused, makeMember({ id: memB, kidId: kidB })];
+  const pauses = await directoryPauses(db, tenantId, members);
+  await withDom(async ({ container, clientRoot }) => {
+    await act(async () => clientRoot.render(React.createElement(MembersContent, { members, pauses })));
+    const details = container.querySelector('details');
+    assert.equal(details.open, false);
+    const summary = details.querySelector('summary');
+    assert.match(summary.textContent, /PausedOther/);
+    assert.doesNotMatch(summary.textContent, /Winter/);
+    await act(async () => summary.click());
+    assert.equal(details.open, true);
+    assert.match(details.textContent, /Other — Winter break \(school\)/);
+    assert.match(details.textContent, /January 18, 2027/);
+    assert.match(details.textContent, /Paused by: Owner/);
+  });
+});
+
+test('pause profile shows the reason and preserves both history views after resume', () => {
+  const { MemberDetailContent } = load('app/owner/members/[id]/MemberDetailContent.tsx', pauseMocks);
+  const { buildMemberTimeline } = load('lib/owner/member-timeline.ts');
+  const adminEvents = [pauseEvent];
+  const timeline = buildMemberTimeline({ membership: { id: memA, planName: 'Monthly' }, adminEvents });
+  const render = changes => renderToStaticMarkup(React.createElement(MemberDetailContent, {
+    member: { ...paused, adminEvents, timeline, ...changes },
+  }));
+  const active = render({ status: 'active', subscriptionStatus: 'active', pauseStart: null, pauseEnd: null });
+  assert.doesNotMatch(active, /Pause reason:/);
+  assert.equal(active.split('Other — Winter break (school)').length - 1, 2);
+  const scheduled = render({ status: 'active', subscriptionStatus: 'active', adminEvents: [{ ...pauseEvent,
+    note: pauseEvent.note.replace('Paused for', 'Pause scheduled for').replace('Other: Winter break (school)', 'travel') }] });
+  assert.match(scheduled, /Scheduled by: Owner/);
+  assert.match(scheduled, /Travel \/ Out of town/);
+  const profile = render({});
+  assert.match(profile, /Pause reason:/);
+  assert.match(profile, /Paused by: Owner/);
+  assert.equal(profile.split('Other — Winter break (school)').length - 1, 3);
 });

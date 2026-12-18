@@ -307,3 +307,90 @@ test('a scheduled pause with a subscription does not touch Stripe until the dail
   assert.equal(r.stripeCalls.length, 0);
   assert.equal(membership().status, 'active');
 });
+
+// Exercise the member-detail button in isolation, passing its actual request to
+// the pause handler with the same in-memory database and billing stub as above.
+for (const scheduled of [false, true]) {
+  const action = scheduled ? 'Schedule Pause' : 'Pause Membership';
+  test(`${action} requires a fresh reason and records it in the admin note`, async t => {
+    const { JSDOM } = require('jsdom');
+    const dom = new JSDOM('<main></main>');
+    global.window = dom.window;
+    const needsNavigator = !global.navigator;
+    if (needsNavigator) global.navigator = dom.window.navigator;
+    global.document = dom.window.document;
+    global.IS_REACT_ACT_ENVIRONMENT = true;
+    const React = require('react');
+    const { act } = React;
+    const view = require('react-dom/client').createRoot(document.querySelector('main'));
+    t.after(() => {
+      act(() => view.unmount());
+      dom.window.close();
+      delete global.window;
+      if (needsNavigator) delete global.navigator;
+      delete global.document;
+      delete global.IS_REACT_ACT_ENVIRONMENT;
+    });
+
+    const src = fs.readFileSync(path.join(root, 'app/owner/members/[id]/MemberDetailContent.tsx'), 'utf8');
+    const component = src.slice(src.indexOf('function PauseMembershipButton('), src.indexOf('function ReEvalSection('));
+    const js = ts.transpileModule(component, { compilerOptions: { jsx: ts.JsxEmit.React, target: ts.ScriptTarget.ES2022 } }).outputText;
+    const scope = {
+      React, useState: React.useState, brand: {}, fonts: {}, modalLabelStyle: {}, modalInputStyle: {},
+      ...require('../lib/owner/membershipLifecycle.ts'), toLocalIsoDate: () => TODAY,
+      OButton: 'button', OOverlay: ({ children }) => children,
+      fetch: async (url, init) => {
+        assert.equal(url, '/api/owner/memberships/pause');
+        const result = await pauseDirect(JSON.parse(init.body));
+        assert.equal(result.stripeCalls.length, 0);
+        return { json: async () => result.body };
+      },
+    };
+    const Button = new Function(...Object.keys(scope), `${js}\nreturn PauseMembershipButton;`)(...Object.values(scope));
+    let saved = false;
+    act(() => view.render(React.createElement(Button, { membershipId: MEMBERSHIP, onPaused: () => { saved = true; } })));
+    const field = id => document.getElementById(`pause-${id}`);
+    const buttons = () => Array.from(document.querySelectorAll('button'));
+    const submit = () => buttons().at(-1);
+    function change(id, value) {
+      const input = field(id);
+      // Use the native setter so React sees the change as user input.
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value').set.call(input, value);
+      act(() => input.dispatchEvent(new window.Event('change', { bubbles: true })));
+    }
+    act(() => buttons()[0].click());
+    if (scheduled) change('start-date', TOMORROW);
+    assert.equal(submit().textContent, action);
+    assert.equal(field('reason').required, true);
+    assert.equal(field('reason').value, '');
+    assert.equal(submit().disabled, true);
+    change('reason', 'other');
+    assert.equal(field('explanation').required, true);
+    assert.equal(submit().disabled, true);
+    change('explanation', '   ');
+    assert.equal(submit().disabled, true);
+    change('explanation', 'Old explanation');
+    assert.equal(submit().disabled, false);
+    change('reason', 'travel');
+    assert.equal(field('explanation'), null);
+    change('reason', 'other');
+    assert.equal(field('explanation').value, '');
+    change('explanation', 'Discard me');
+    act(() => buttons().find(b => b.textContent === 'Cancel').click());
+    act(() => buttons()[0].click());
+    assert.equal(field('reason').value, '');
+    assert.equal(submit().disabled, true);
+    change('reason', 'other');
+    assert.equal(field('explanation').value, '');
+    change('explanation', '  Practice conflict  ');
+    if (!scheduled) change('reason', 'travel');
+    assert.equal(submit().disabled, false);
+    await act(async () => submit().click());
+    assert.equal(saved, true, document.body.textContent);
+    assert.equal(field('reason'), null);
+    assert.equal(membership().status, scheduled ? 'active' : 'paused');
+    assert.equal(db.tables.membership_admin_events.length, 1);
+    const expected = scheduled ? 'Other: Practice conflict' : 'travel';
+    assert.ok(db.tables.membership_admin_events[0].note.endsWith(`(reason: ${expected})`));
+  });
+}

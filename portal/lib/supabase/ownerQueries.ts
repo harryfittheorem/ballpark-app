@@ -17,6 +17,12 @@ import {
 } from '@/lib/retention/dropOff';
 export type { CancellationDropOffBucket, CancellationDropOffData };
 import {
+  getPaymentAdjustments,
+  type PaymentAdjustmentItem,
+  type PeriodAdjustmentTotals,
+} from '@/lib/billing/adjustments';
+export type { PaymentAdjustmentItem, PeriodAdjustmentTotals };
+import {
   buildMemberTimeline,
   type BookingStatus,
   type PaymentStatus,
@@ -358,10 +364,9 @@ export async function getOwnerKPIs(supabase: SupabaseClient, tenantId: string, s
 
   const atRiskSignalsPromise = loadAtRiskSignals(supabase, tenantId);
   const [membershipsRes, failedRes, eventsRes, bookingsTodayRes, newSignupsRes, churnedMtdRes, atRiskEligibleRes] = await Promise.all([
-    supabase
-      .from('memberships')
-      .select('id, status, amount_cents, kid_id, billing_anchor_day, plan_type')
-      .eq('tenant_id', tenantId),
+    pagedRows<{id:string; status:string; amount_cents:number; kid_id:string; billing_anchor_day:number|null; plan_type:string}>((from,to) => supabase
+      .from('memberships').select('id, status, amount_cents, kid_id, billing_anchor_day, plan_type')
+      .eq('tenant_id', tenantId).order('id').range(from,to)),
     supabase
       .from('payment_events')
       .select('id, amount_cents, membership_id')
@@ -406,11 +411,11 @@ export async function getOwnerKPIs(supabase: SupabaseClient, tenantId: string, s
   if (strict && ([membershipsRes, failedRes, eventsRes, bookingsTodayRes, newSignupsRes, churnedMtdRes, atRiskEligibleRes].some(result => result.error) || atRiskSignals.error)) {
     throw new Error('Dashboard figures are unavailable. Please retry.');
   }
-  const memberships = membershipsRes.data ?? [];
+  const memberships = membershipsRes.rows;
   const active = memberships.filter(m => m.status === 'active');
   // Recurring only, matching getMembershipPackages: one-time (OTC) plans carry no MRR.
   const mrr = active.filter(m => m.plan_type !== 'otc').reduce((s, m) => s + (m.amount_cents ?? 0), 0) / 100;
-  const activeMembers = new Set(active.map(m => m.kid_id)).size;
+  const activeMembers = countActiveAthletes(active);
   const totalMembers = new Set(memberships.map(m => m.kid_id)).size;
 
   const retentionData = await getRetentionDataset(supabase, { kind: 'owner', tenantId });
@@ -1191,10 +1196,19 @@ export type RecentTransaction = {
   parentEmail?: string | null;
   stripePaymentIntentId?: string | null;
   status: 'paid' | 'failed' | 'refunded' | 'waived';
+  refundedAmount?: number;
+  disputeState?: string | null;
+  disputedAmount?: number;
 };
 
 export type BillingData = {
   kpis: OwnerKPIs;
+  mtdAdjustments: {
+    collected: number;
+    refunded: number;
+    disputed: number;
+    net: number;
+  };
   packages: MembershipPackage[];
   recentTransactions: RecentTransaction[];
   /** Paid attempts across `countsScope` (all-time history, not the last 30 days). */
@@ -1225,6 +1239,7 @@ export async function getBillingData(supabase: SupabaseClient, tenantId: string)
     .select(`
       id, amount_cents, payment_method, status, created_at, stripe_payment_intent_id,
       revenue_category, description, customer_name, pos_order_id,
+      pos_orders(tenant_id, receipt_email, customer_email, card_brand, card_last4, pos_order_items(category)),
       memberships(id, kid_id, tenant_id, plan_name, kids(first_name, last_name, families!inner(tenant_id, card_brand, card_last4, parent_email)))
     `)
     .eq('tenant_id', tenantId)
@@ -1250,6 +1265,14 @@ export async function getBillingData(supabase: SupabaseClient, tenantId: string)
   const { data: events, error: eventsError } = eventsRes;
   if (eventsError) throw new Error('Unable to load billing history. Please retry.');
 
+  const now = new Date();
+  const monthStartIso = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
+  const eventIds = (events ?? []).map(e => (e as { id: string }).id);
+  const [txAdjustments, mtdAdjRes] = await Promise.all([
+    getPaymentAdjustments(supabase, tenantId, { paymentEventIds: eventIds }),
+    getPaymentAdjustments(supabase, tenantId, { startIso: monthStartIso }),
+  ]);
+
   const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 
   const recentTransactions: RecentTransaction[] = (events ?? []).map(e => {
@@ -1264,6 +1287,7 @@ export async function getBillingData(supabase: SupabaseClient, tenantId: string)
       description?: string | null;
       customer_name?: string | null;
       pos_order_id?: string | null;
+      pos_orders?: { tenant_id:string; receipt_email:string|null; customer_email:string|null; card_brand:string|null; card_last4:string|null; pos_order_items:{category:string}[] } | null;
       memberships: {
         id: string;
         kid_id: string;
@@ -1286,36 +1310,53 @@ export async function getBillingData(supabase: SupabaseClient, tenantId: string)
     const kidsObj = Array.isArray(mem?.kids) ? (mem.kids.length === 1 ? mem.kids[0] : null) : mem?.kids ?? null;
     const famObj = Array.isArray(kidsObj?.families) ? (kidsObj.families[0] ?? null) : kidsObj?.families ?? null;
     const d = new Date(row.created_at);
+    const pos = row.pos_orders?.tenant_id === tenantId ? row.pos_orders : null;
+    const category = pos?.pos_order_items?.length && pos.pos_order_items.every(i => i.category === 'other') ? 'other' : row.revenue_category;
     const isNonMembership = Boolean(row.pos_order_id) || (row.revenue_category != null && row.revenue_category !== 'membership');
     const memberName = kidsObj
       ? [kidsObj.first_name, kidsObj.last_name].filter(Boolean).join(' ')
       : row.customer_name?.trim() || (isNonMembership ? 'Walk-in Customer' : '—');
     const packageLabel = mem?.plan_name ?? row.description?.trim() ?? (isNonMembership ? 'Retail Sale' : '—');
+    const adj = txAdjustments.byPaymentId.get(row.id);
     return {
       id: row.id,
       membershipId: mem?.tenant_id === tenantId ? mem.id : null,
       kidId: kidsObj && mem?.tenant_id === tenantId ? mem.kid_id : null,
       posOrderId: row.pos_order_id ?? null,
-      revenueCategory: row.revenue_category ?? 'membership',
+      revenueCategory: category ?? 'membership',
       date: `${months[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`,
       createdAt: row.created_at,
       member: memberName,
       package: packageLabel,
       amount: row.amount_cents / 100,
       method: (row.payment_method ?? 'Unavailable').toUpperCase(),
-      cardBrand: famObj?.card_brand ?? null,
-      cardLast4: famObj?.card_last4 ?? null,
-      parentEmail: famObj?.parent_email ?? null,
+      cardBrand: pos?.card_brand ?? famObj?.card_brand ?? null,
+      cardLast4: pos?.card_last4 ?? famObj?.card_last4 ?? null,
+      parentEmail: pos?.customer_email ?? pos?.receipt_email ?? famObj?.parent_email ?? null,
       stripePaymentIntentId: row.stripe_payment_intent_id ?? null,
       status: row.status as 'paid' | 'failed' | 'refunded' | 'waived',
+      refundedAmount: adj?.refundedDollars ?? 0,
+      disputeState: adj?.disputeState ?? null,
+      disputedAmount: adj?.disputedDollars ?? 0,
     };
   });
 
   const paidCount = (events ?? []).filter(e => e.status === 'paid').length;
   const failedCount = (events ?? []).filter(e => e.status === 'failed').length;
 
+  const collectedMtd = kpis.collectedMtd;
+  const refundedMtd = mtdAdjRes.totals.refundedDollars;
+  const disputedMtd = mtdAdjRes.totals.disputedDollars;
+  const netMtd = Math.round((collectedMtd - refundedMtd - disputedMtd) * 100) / 100;
+
   return {
     kpis,
+    mtdAdjustments: {
+      collected: collectedMtd,
+      refunded: refundedMtd,
+      disputed: disputedMtd,
+      net: netMtd,
+    },
     packages,
     recentTransactions,
     paidCount,
@@ -1465,8 +1506,17 @@ export type HittraxLeaderboardEntry = {
   maxDistance: number | null;
 };
 
+export type PointsRule = {
+  id: string;
+  ruleKey: string | null;
+  action: string;
+  points: number;
+  active: boolean;
+};
+
 export type PointsRewardsData = {
   products: PointsProduct[];
+  rules: PointsRule[];
   totalPointsIssued: number;
   topEarners: Array<{ name: string; kidId: string | null; points: number }>;
   hittraxLeaderboard: HittraxLeaderboardEntry[];
@@ -1558,7 +1608,29 @@ export async function getPointsRewardsData(supabase: SupabaseClient, tenantId: s
       maxDistance: maxDist || null,
     }));
 
+  const { data: rulesRows } = await supabase
+    .from('points_rules')
+    .select('id, rule_key, action, points, is_active')
+    .eq('tenant_id', tenantId)
+    .order('sort_order', { ascending: true })
+    .order('created_at', { ascending: true });
+
+  const rules: PointsRule[] = ((rulesRows ?? []) as Array<{
+    id: string;
+    rule_key: string | null;
+    action: string;
+    points: number;
+    is_active: boolean;
+  }>).map((r) => ({
+    id: r.id,
+    ruleKey: r.rule_key,
+    action: r.action,
+    points: r.points,
+    active: r.is_active,
+  }));
+
   return {
+    rules,
     products: (products ?? []).map(p => {
       const row = p as unknown as {
         id: string;
@@ -1603,6 +1675,7 @@ export { getRetentionDataset } from '@/lib/retention/queries';
 // ─── Schedule ───────────────────────────────────────────────────────────────
 
 export type ScheduleBooking = {
+  locationName?: string;
   locationId?: string;
   seriesId?: string;
   occurrenceNumber?: number;
@@ -1695,19 +1768,33 @@ export async function getOwnerScheduleData(
 
 // ─── Member Detail ───────────────────────────────────────────────────────────
 
+export type RecentPaymentAdjustment = {
+  id: string;
+  kind: 'refund' | 'dispute';
+  amount: number;
+  state: string;
+  reason: string;
+  date: string;
+  createdAt: string;
+};
+
 export type RecentPaymentEvent = {
   id: string;
   date: string;
   amount: number;
   status: 'paid' | 'failed' | 'refunded';
   method: string;
+  refundedAmount?: number;
+  disputeState?: string | null;
+  disputedAmount?: number;
+  adjustments?: RecentPaymentAdjustment[];
 };
 
 export type ScheduledChargeRow = {
   id: string;
   amount_cents: number;
   charge_date: string;
-  status: 'pending' | 'paid' | 'failed' | 'cancelled';
+  status: 'pending' | 'processing' | 'paid' | 'failed' | 'cancelled';
   failure_reason: string | null;
 };
 
@@ -1805,6 +1892,7 @@ export type MemberDetail = OwnerMember & {
   reviewLeft: boolean;
   referralAsked: boolean;
   referralGiven: boolean;
+  pauseHistoryUnavailable?: boolean;
   adminEvents: Array<{ id: string; eventType: string; note: string | null; createdBy: string; createdAt: string }>;
   exitInterviewRequested: boolean;
   waiverAuthorized: boolean;
@@ -1827,6 +1915,7 @@ export async function getMemberDetail(
   supabase: SupabaseClient,
   tenantId: string,
   membershipId: string,
+  includePauseHistory = false,
 ): Promise<MemberDetail | null> {
   if (!tenantId || !/^[0-9a-f-]{36}$/i.test(membershipId)) return null;
   const { data: mem, error: memErr } = await supabase
@@ -1952,7 +2041,7 @@ export async function getMemberDetail(
       .select('id, event_type, note, created_by, created_at')
       .eq('tenant_id', tenantId)
       .eq('membership_id', membershipId)
-      .order('created_at', { ascending: false })
+      .order('created_at', { ascending: false }).order('id')
       .limit(50),
     supabase
       .from('coaching_measurements')
@@ -1975,7 +2064,24 @@ export async function getMemberDetail(
   const reviewRow = reviewRes.data as { review_asked: boolean; review_left: boolean } | null;
   const referralRow = referralRes.data as { referral_asked: boolean; referral_given: boolean } | null;
   type AdminEventRow = { id: string; event_type: string; note: string | null; created_by: string; created_at: string };
-  const adminEvents = ((adminEventsRes.data ?? []) as AdminEventRow[]).map(e => ({
+  const adminRows = (adminEventsRes.data ?? []) as AdminEventRow[];
+  // Keep older pauses visible even after 50 unrelated admin actions. Only the
+  // owner profile requests extended history, never the assistant.
+  let pauseHistoryUnavailable = !!adminEventsRes.error;
+  if (includePauseHistory && adminRows.length === 50) {
+    const seen = new Set(adminRows.map(row => row.id));
+    for (let offset = 0; ; offset += 200) {
+      const { data, error } = await supabase.from('membership_admin_events')
+        .select('id, event_type, note, created_by, created_at')
+        .eq('tenant_id', tenantId).eq('membership_id', membershipId)
+        .in('event_type', ['pause', 'resume'])
+        .order('created_at', { ascending: false }).order('id').range(offset, offset + 199);
+      if (error) { pauseHistoryUnavailable = true; break; }
+      for (const row of data ?? []) if (!seen.has(row.id)) adminRows.push(row);
+      if (!data || data.length < 200) break;
+    }
+  }
+  const adminEvents = adminRows.map(e => ({
     id: e.id,
     eventType: e.event_type,
     note: e.note,
@@ -2086,8 +2192,15 @@ export async function getMemberDetail(
     }
   }
 
+  // Load refund & chargeback adjustments for this member's payments via the shared query layer
+  const memberPaymentIds = (paymentsRes.data ?? []).map(e => e.id as string);
+  const memberAdjustments = await getPaymentAdjustments(supabase, tenantId, {
+    paymentEventIds: memberPaymentIds,
+  });
+
   // Build unified timeline: membership lifecycle + bookings + payments + linked CRM activity
   const timeline: TimelineEvent[] = buildMemberTimeline({
+    limit: includePauseHistory ? 0 : undefined,
     membership: {
       id: mem.id as string,
       planName: (mem.plan_name as string) ?? 'Membership',
@@ -2111,13 +2224,25 @@ export async function getMemberDetail(
         coachName: coach ? [coach.first_name, coach.last_name].filter(Boolean).join(' ') : null,
       };
     }),
-    payments: (paymentsRes.data ?? []).map(e => ({
-      id: e.id as string,
-      amountCents: e.amount_cents as number,
-      paymentMethod: (e.payment_method as string | null) ?? null,
-      status: e.status as string,
-      createdAt: e.created_at as string,
-    })),
+    payments: (paymentsRes.data ?? []).map(e => {
+      const adjSummary = memberAdjustments.byPaymentId.get(e.id as string);
+      return {
+        id: e.id as string,
+        amountCents: e.amount_cents as number,
+        paymentMethod: (e.payment_method as string | null) ?? null,
+        status: e.status as string,
+        createdAt: e.created_at as string,
+        adjustments: (adjSummary?.items ?? []).map(item => ({
+          id: item.id,
+          kind: item.kind,
+          amountCents: item.amountCents,
+          state: item.state,
+          reason: item.reason,
+          createdAt: item.createdAt,
+          updatedAt: item.updatedAt,
+        })),
+      };
+    }),
     crmThreads: crmThreads.map(t => ({
       id: t.id,
       stage: t.data?.stage ?? null,
@@ -2128,12 +2253,25 @@ export async function getMemberDetail(
   });
 
   const recentPayments: RecentPaymentEvent[] = (paymentsRes.data ?? []).slice(0, 3).map(e => {
+    const adjSummary = memberAdjustments.byPaymentId.get(e.id as string);
     return {
       id: e.id,
       date: dateLabel(e.created_at),
       amount: e.amount_cents / 100,
       status: e.status as 'paid' | 'failed' | 'refunded',
       method: (e.payment_method ?? 'eft').toUpperCase(),
+      refundedAmount: adjSummary?.refundedDollars ?? 0,
+      disputeState: adjSummary?.disputeState ?? null,
+      disputedAmount: adjSummary?.disputedDollars ?? 0,
+      adjustments: (adjSummary?.items ?? []).map(item => ({
+        id: item.id,
+        kind: item.kind,
+        amount: item.amount,
+        state: item.state,
+        reason: item.reason,
+        date: dateLabel(item.updatedAt || item.createdAt),
+        createdAt: item.createdAt,
+      })),
     };
   });
 
@@ -2263,6 +2401,7 @@ export async function getMemberDetail(
     referralAsked:  referralRow?.referral_asked ?? false,
     referralGiven:  referralRow?.referral_given ?? false,
     adminEvents,
+    pauseHistoryUnavailable,
     exitInterviewRequested: (mem.exit_interview_requested as boolean | null) ?? false,
     waiverAuthorized: (mem.waiver_authorized as boolean | null) ?? false,
     birthday: kid.birthday ?? null,
@@ -2329,11 +2468,15 @@ export type LTVData = {
   ltvSource: 'actual' | 'formula';
 };
 
+export function countActiveAthletes(active: { kid_id: string | null }[]) {
+  return new Set(active.map(row => row.kid_id).filter(Boolean)).size;
+}
+
 export async function getLTVData(supabase: SupabaseClient, tenantId: string): Promise<LTVData> {
   const [activeRes, cancelledRes, paymentsRes] = await Promise.all([
-    pagedRows<{ amount_cents: number }>((from, to) => supabase
+    pagedRows<{ amount_cents: number; kid_id: string | null }>((from, to) => supabase
       .from('memberships')
-      .select('amount_cents')
+      .select('amount_cents, kid_id')
       .eq('tenant_id', tenantId)
       .eq('status', 'active')
       .order('id')
@@ -2365,7 +2508,7 @@ export async function getLTVData(supabase: SupabaseClient, tenantId: string): Pr
   const cancelledRows = cancelledRes.rows;
   const paymentRows = paymentsRes.rows;
 
-  const activeMemberCount = activeRows.length;
+  const activeMemberCount = countActiveAthletes(activeRows);
   const avgMrrCents = activeMemberCount > 0
     ? Math.round(activeRows.reduce((s, r) => s + (r.amount_cents ?? 0), 0) / activeMemberCount)
     : 0;
@@ -2490,6 +2633,9 @@ export type RevenueTransaction = {
   parentEmail?: string | null;
   stripePaymentIntentId?: string | null;
   status: 'paid' | 'failed' | 'refunded' | 'waived';
+  refundedAmount?: number;
+  disputeState?: string | null;
+  disputedAmount?: number;
 };
 
 export async function getRevenueTransactions(
@@ -2503,6 +2649,7 @@ export async function getRevenueTransactions(
     .select(`
       id, amount_cents, payment_method, status, created_at, stripe_payment_intent_id,
       revenue_category, description, customer_name, pos_order_id,
+      pos_orders(tenant_id, receipt_email, customer_email, card_brand, card_last4, pos_order_items(category)),
       memberships(id, kid_id, tenant_id, plan_name, plan_type, kids(first_name, last_name, families!inner(tenant_id, card_brand, card_last4, parent_email)))
     `)
     .eq('tenant_id', tenantId)
@@ -2533,6 +2680,11 @@ export async function getRevenueTransactions(
     throw new Error('Unable to load transaction history. Please retry.');
   }
 
+  const revIds = (data ?? []).map(e => (e as { id: string }).id);
+  const revAdjustments = await getPaymentAdjustments(supabase, tenantId, {
+    paymentEventIds: revIds,
+  });
+
   return (data ?? []).map(e => {
     const row = e as unknown as {
       id: string;
@@ -2545,6 +2697,7 @@ export async function getRevenueTransactions(
       description?: string | null;
       customer_name?: string | null;
       pos_order_id?: string | null;
+      pos_orders?: { tenant_id:string; receipt_email:string|null; customer_email:string|null; card_brand:string|null; card_last4:string|null; pos_order_items:{category:string}[] } | null;
       memberships: {
         id: string;
         kid_id: string;
@@ -2566,6 +2719,8 @@ export async function getRevenueTransactions(
     const d = new Date(row.created_at);
     const kid = Array.isArray(mem?.kids) ? (mem.kids.length === 1 ? mem.kids[0] : null) : mem?.kids;
     const fam = Array.isArray(kid?.families) ? (kid.families[0] ?? null) : kid?.families ?? null;
+    const pos = row.pos_orders?.tenant_id === tenantId ? row.pos_orders : null;
+    const category = pos?.pos_order_items?.length && pos.pos_order_items.every(i => i.category === 'other') ? 'other' : row.revenue_category;
     const isNonMembership = Boolean(row.pos_order_id) || (row.revenue_category != null && row.revenue_category !== 'membership');
     const memberName = kid
       ? [kid.first_name, kid.last_name].filter(Boolean).join(' ')
@@ -2574,8 +2729,9 @@ export async function getRevenueTransactions(
     const planType = mem?.plan_type
       ? mem.plan_type.toUpperCase()
       : isNonMembership
-        ? (row.revenue_category ?? 'retail').toUpperCase().replace('_', '-')
+        ? (category ?? 'retail').toUpperCase().replace('_', '-')
         : '—';
+    const adj = revAdjustments.byPaymentId.get(row.id);
     return {
       id:            row.id,
       membershipId: mem?.tenant_id === tenantId ? mem.id : null,
@@ -2587,11 +2743,14 @@ export async function getRevenueTransactions(
       planType,
       amountDollars: row.amount_cents / 100,
       paymentMethod: (row.payment_method ?? 'eft').toUpperCase(),
-      cardBrand:     fam?.card_brand ?? null,
-      cardLast4:     fam?.card_last4 ?? null,
-      parentEmail:   fam?.parent_email ?? null,
+      cardBrand: pos?.card_brand ?? fam?.card_brand ?? null,
+      cardLast4: pos?.card_last4 ?? fam?.card_last4 ?? null,
+      parentEmail: pos?.customer_email ?? pos?.receipt_email ?? fam?.parent_email ?? null,
       stripePaymentIntentId: row.stripe_payment_intent_id ?? null,
       status:        row.status as 'paid' | 'failed' | 'refunded' | 'waived',
+      refundedAmount: adj?.refundedDollars ?? 0,
+      disputeState: adj?.disputeState ?? null,
+      disputedAmount: adj?.disputedDollars ?? 0,
     };
   });
 }

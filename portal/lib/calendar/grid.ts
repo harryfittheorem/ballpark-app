@@ -9,6 +9,8 @@ export type CalendarSpan = 'day' | 'week' | 'month';
 export type UpcomingList = 'today' | 'next7' | 'needs-outcome' | 'cancelled';
 
 export interface GridEvent {
+  locationId?: string;
+  locationName?: string;
   id: string;
   title: string;
   calendarId: string;
@@ -37,6 +39,8 @@ export interface StaffChoice {
 }
 
 interface BookingSource {
+  locationId?: string;
+  locationName?: string;
   id: string;
   kidName: string;
   attending?: string | null;
@@ -234,6 +238,8 @@ export function bookingToEvent(booking: BookingSource): GridEvent {
   const lead = !!(booking.isLead || booking.leadAppointmentId);
   const staff = booking.coachName && booking.coachName !== '—' ? booking.coachName : '';
   return {
+    locationId: booking.locationId,
+    locationName: booking.locationName,
     id: booking.leadAppointmentId || booking.id,
     title: booking.kidName || 'Contact',
     calendarId: booking.calendarId || (lead ? 'leads' : MEMBER_CALENDAR_ID),

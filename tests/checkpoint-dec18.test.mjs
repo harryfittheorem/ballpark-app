@@ -18,6 +18,7 @@ import {
 import { createPreviewMoney } from '../src/owner/previewMoney.ts';
 import { memberSearchMatches } from '../portal/lib/memberSearch.ts';
 import { familyStepReady, validateFamilyStep } from '../portal/lib/enrollmentSteps.ts';
+import { validateAthleteBirthday, validateAthleteSport } from '../portal/lib/athleteProfile.ts';
 import { agreementKindForPlan, fillAgreement } from '../portal/lib/agreementDocument.ts';
 
 const NOW = new Date('2026-12-17T22:02:00.000Z');
@@ -169,4 +170,10 @@ test('phone signup uses the same family step rules as web enrollment', () => {
   assert.equal(errors.parentLastName, 'Required');
   assert.equal(errors.parentEmail, 'Invalid email');
   assert.equal(errors.kidFirstName, 'Required');
+  const birthday = validateAthleteBirthday('2999-01-01');
+  const sport = validateAthleteSport('hockey');
+  assert.equal(birthday.ok, false);
+  if (!birthday.ok) assert.equal(birthday.error, 'Birthday cannot be in the future.');
+  assert.equal(sport.ok, false);
+  if (!sport.ok) assert.equal(sport.error, 'Please select a valid sport.');
 });

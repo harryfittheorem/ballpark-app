@@ -4,9 +4,13 @@
  * items so the parent can present it at the front desk.
  */
 
+import { useNavigation } from '@react-navigation/native';
+import { ChevronLeft } from 'lucide-react-native';
+import { useLayoutEffect, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
+  Pressable,
   RefreshControl,
   StyleSheet,
   Text,
@@ -18,9 +22,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import type { OrderWithProduct } from '@/api/earn';
 import { useOrders } from '@/hooks/useOrders';
+import type { MeStackScreenProps } from '@/navigation/types';
 import { colors, fontFamilies, fontSizes, radius, spacing, tracking } from '@/theme';
 import { errorMessage } from '@/utils/error';
-import { useState } from 'react';
 
 const STATUS_LABEL: Record<string, string> = {
   ordered: 'Ordered',
@@ -109,7 +113,43 @@ function OrderRow({ order }: { order: OrderWithProduct }) {
 }
 
 export default function OrdersListScreen() {
+  const navigation = useNavigation<MeStackScreenProps<'Orders'>['navigation']>();
   const { data, isPending, isError, error, refetch, isRefetching } = useOrders();
+
+  useLayoutEffect(() => {
+    navigation.setOptions({
+      headerBackVisible: false,
+      headerLeft: () => (
+        <Pressable
+          onPress={() => {
+            if (navigation.canGoBack()) {
+              navigation.goBack();
+            } else {
+              navigation.navigate('MeHome');
+            }
+          }}
+          hitSlop={10}
+          accessibilityRole="button"
+          accessibilityLabel="Back"
+          style={({ pressed }) => [
+            { flexDirection: 'row', alignItems: 'center', gap: 2, paddingRight: 8 },
+            pressed && { opacity: 0.7 },
+          ]}
+        >
+          <ChevronLeft size={22} color={colors.gold} />
+          <Text
+            style={{
+              color: colors.gold,
+              fontFamily: fontFamilies.interSemiBold,
+              fontSize: fontSizes.md,
+            }}
+          >
+            Back
+          </Text>
+        </Pressable>
+      ),
+    });
+  }, [navigation]);
 
   if (isPending) {
     return (

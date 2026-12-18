@@ -7,6 +7,8 @@ import { KPICard, OButton, PageHeader, SectionHeader, OPageBody, OCard, OTable, 
 import type { TableColumn } from '@/components/owner/ui';
 import { DollarSign, CheckCircle2, Activity, AlertCircle, Download, FileText, ShoppingBag, X, ChevronRight } from 'lucide-react';
 import type { BillingData, RecentTransaction, MembershipPackage } from '@/lib/supabase/ownerQueries';
+import type { TransactionStatusFilter } from '@/lib/transactionsTableUtils';
+import { formatCurrency } from '@/lib/transactionsTableUtils';
 import { exportCsv } from '@/lib/exportCsv';
 import { PlayerLink } from '@/components/owner/PlayerLink';
 import { BillingSafetyPanel } from './BillingSafetyPanel';
@@ -94,9 +96,9 @@ export function BillingContent({ data }: Props) {
     const r = searchParams.get('range');
     return r === 'today' || r === 'mtd' ? r : 'all';
   });
-  const [txStatus, setTxStatus] = useState<'all' | 'paid' | 'failed'>(() => {
+  const [txStatus, setTxStatus] = useState<TransactionStatusFilter>(() => {
     const s = searchParams.get('status');
-    return s === 'paid' || s === 'failed' ? s : 'all';
+    return s === 'paid' || s === 'failed' || s === 'refunded' || s === 'disputed' || s === 'refunded_or_disputed' || s === 'waived' ? s : 'all';
   });
   const [txMethod, setTxMethod] = useState<'all' | 'EFT'>(() => {
     return searchParams.get('method')?.toUpperCase() === 'EFT' ? 'EFT' : 'all';
@@ -107,7 +109,7 @@ export function BillingContent({ data }: Props) {
     const s = searchParams.get('status');
     const m = searchParams.get('method');
     if (r === 'today' || r === 'mtd') setTxRange(r);
-    if (s === 'paid' || s === 'failed') setTxStatus(s);
+    if (s === 'paid' || s === 'failed' || s === 'refunded' || s === 'disputed' || s === 'refunded_or_disputed' || s === 'waived') setTxStatus(s);
     if (m?.toUpperCase() === 'EFT') setTxMethod('EFT');
   }, [searchParams]);
 
@@ -157,6 +159,12 @@ export function BillingContent({ data }: Props) {
   const paidCount = data.paidCount;
   const failedCount = data.failedCount;
   const kpis = data.kpis;
+  const mtdAdj = data.mtdAdjustments ?? {
+    collected: kpis.collectedMtd,
+    refunded: 0,
+    disputed: 0,
+    net: kpis.collectedMtd,
+  };
 
   const totalAttempted = paidCount + failedCount;
   const successRate    = totalAttempted > 0 ? Math.round((paidCount / totalAttempted) * 100) : 100;
@@ -185,7 +193,7 @@ export function BillingContent({ data }: Props) {
   const handleGenerateStatement = () => {
     const rows = [
       { label: 'MRR',             value: `$${kpis.mrr.toLocaleString()}` },
-      { label: 'Net MTD', value: `$${kpis.collectedMtd.toLocaleString()}` },
+      { label: 'Net MTD',         value: formatCurrency(mtdAdj.net) },
       { label: 'Past Due',        value: `$${kpis.pastDue.toLocaleString()}` },
       { label: 'Active Members',  value: String(kpis.activeMembers) },
       { label: 'Success Rate',    value: totalAttempted > 0 ? `${successRate}%` : 'Unavailable — no payment attempts recorded' },
@@ -219,7 +227,7 @@ export function BillingContent({ data }: Props) {
           <KPICard label="MRR"                  value={`$${kpis.mrr.toLocaleString()}`}             icon={DollarSign}   color="gold"    href="/owner/revenue-reports" />
           <KPICard
             label="Net MTD"
-            value={`$${kpis.collectedMtd.toLocaleString()}`}
+            value={formatCurrency(mtdAdj.net)}
             icon={CheckCircle2}
             color="success"
             active={txRange === 'mtd' && txStatus === 'paid'}

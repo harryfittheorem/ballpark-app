@@ -1,3 +1,4 @@
+import * as inputs from './inputSchemas';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { AssistantContext } from '@/lib/assistant/context';
 import { ToolInputError, type JsonSchema } from '@/lib/assistant/toolKit';
@@ -28,9 +29,6 @@ const FOLLOWUP_CATEGORIES = ['failed_payments', 'at_risk', 'missing_in_action', 
 const coachesOnly = (ctx: AssistantContext) => ctx.role === 'coach';
 const hqOnly = (ctx: AssistantContext) => ctx.role === 'hq';
 const ownersOrHq = (ctx: AssistantContext) => ctx.role === 'owner' || ctx.role === 'hq';
-// The waiver actions (app/admin/waivers) refuse every role except admin, so
-// offering them to owners only produced "Forbidden".
-const waiverAdmins = (ctx: AssistantContext) => ctx.role === 'admin';
 const staffOrHq = (ctx: AssistantContext) => ctx.role === 'owner' || ctx.role === 'admin' || ctx.role === 'hq';
 
 const ID = (description: string) => ({ type: 'string', description });
@@ -120,10 +118,10 @@ const PAYMENTS: AgentTool[] = [
   }),
   routeTool({
     name: 'pos_checkout_saved_card', title: 'Ring up a POS sale on the family’s saved card', group: 'payments', allowed: ownerOrAdmin,
-    description: 'Sell products or packs (catalog items from pos_context, or custom lines) to a family and charge the card they already saved. Prices, tax, promo and stock are computed by the POS itself; the owner’s payment limit is checked against the real total. Success means Stripe confirmed the charge and the receipt was sent. Refused, naming the location, when the sale’s location is not connected to Stripe. If the family has no saved card the sale is refused: use enrollment_send_link / the family’s own payment link instead. Never repeat a sale with a new key; check with pos_confirm_sale.',
+    description: 'Sell products or packs (catalog items from pos_context, or custom lines) to a family and charge the card they already saved. Prices, tax, promo and stock are computed by the POS itself; the owner’s payment limit is checked against the real total. Success means paid. Report receipt_sent and receipt_error separately; never recharge for an email failure. Refused, naming the location, when the sale’s location is not connected to Stripe. If the family has no saved card the sale is refused: use enrollment_send_link / the family’s own payment link instead. Never repeat a sale with a new key; check with pos_confirm_sale.',
     properties: {
       family_id: ID('Family id from pos_context or list_families.'), location_id: ID('Location id from pos_context.'),
-      items: { type: 'array', items: { type: 'object', properties: { item_type: { type: 'string', enum: ['catalog', 'custom'] }, product_id: { type: 'string' }, name: { type: 'string' }, unit_price_cents: { type: 'number' }, quantity: { type: 'number' }, category: { type: 'string' } }, required: ['item_type', 'quantity'] } },
+      items: { type: 'array', items: { type: 'object', properties: { item_type: { type: 'string', enum: ['catalog', 'custom'] }, product_id: { type: 'string' }, name: { type: 'string' }, unit_price_cents: { type: 'number' }, quantity: { type: 'number' }, category: { type: 'string', enum: [...inputs.productCategories, 'other'] } }, required: ['item_type', 'quantity'] } },
       promo_code: { type: 'string' },
     },
     required: ['family_id', 'location_id', 'items'],
@@ -202,11 +200,11 @@ const PAYMENTS: AgentTool[] = [
   }),
   routeTool({
     name: 'membership_cancel', title: 'Cancel a membership subscription', group: 'payments', allowed: ownerOrAdmin,
-    description: 'Cancel a membership’s Stripe subscription at period end, on a date, or immediately, following the location’s notice policy.',
+    description: 'Cancel a membership’s Stripe subscription at period end, on a date, or immediately, following the location’s notice policy. OTC packs require immediate: true.',
     properties: { membership_id: ID('Membership id.'), cancel_date: { type: 'string', description: 'Optional YYYY-MM-DD.' }, immediate: { type: 'boolean' } }, required: ['membership_id'],
     spec: a => {
       const id = reqId(a, 'membership_id');
-      return { command: 'payments.cancel_subscription', summary: [`Cancel membership ${id}${a.immediate === true ? ' immediately' : ''}`], method: 'POST', path: '/api/stripe/subscription/cancel', body: () => ({ membership_id: id, ...(optStr(a, 'cancel_date', 10) ? { cancel_date: isoDay(a.cancel_date, '') } : {}), ...(a.immediate === true ? { immediate: true } : {}) }), targetKey: `membership:${id}` };
+      return { command: 'payments.cancel_subscription', summary: [`Cancel membership ${id}${a.immediate === true ? ' immediately' : ''}`], method: 'POST', path: '/api/stripe/subscription/cancel', body: () => ({ membership_id: id, ...(optStr(a, 'cancel_date', 10) ? { cancel_date: isoDay(a.cancel_date, '') } : {}), immediate: a.immediate === true }), targetKey: `membership:${id}` };
     },
   }),
   routeTool({
@@ -234,7 +232,7 @@ const PAYMENTS: AgentTool[] = [
 // ── Enrollment ───────────────────────────────────────────────────────────────
 const ENROLLMENT: AgentTool[] = [
   readTool({ name: 'list_families', title: 'Families and kids', allowed: ownerOrAdmin, description: 'Families (parent names) with their kids, for picking ids. Covers every location of this business (all locations).', run: async d => asObject('families', await lookup(d, 'GET', '/api/owner/families')) }),
-  readTool({ name: 'list_membership_plans', title: 'Membership plans', allowed: ownerOrAdmin, description: 'Active membership plans with prices, for enrollment. Covers every location of this business (all locations).', run: async d => asObject('plans', await lookup(d, 'GET', '/api/owner/membership-plans')) }),
+  readTool({ name: 'list_membership_plans', title: 'Membership plans', allowed: ownerOrAdmin, description: 'Active membership plans with prices, for enrollment. Covers every location of this business (all locations).', run: async d => ({ ...asObject('plans', await lookup(d, 'GET', '/api/owner/membership-plans')), scope: 'All active membership_plans in this business, all locations. No EFT/OTC filter. Billing packages group existing memberships, not the enrollment catalog.' }) }),
   {
     name: 'enrollment_create', title: 'Enroll a new family', kind: 'write', group: 'memberships', allowed: ownerOrAdmin,
     description: 'Create a family, athlete and pending membership with the signed waiver, then email the parent their secure enrollment link. The parent enters their own card on that link; the membership becomes active only after card setup AND the first payment succeed, so the result is "queued: awaiting family card", never "paid". Ask the parent for: first/last name, email, phone, athlete first name, plan, and their own waiver signature (PNG data URL they drew). Never invent a signature.',
@@ -286,16 +284,15 @@ const ENROLLMENT: AgentTool[] = [
 ];
 
 // ── Catalogue ────────────────────────────────────────────────────────────────
-const PRODUCT_FIELDS = { type: 'object', description: 'name, sku, category, description, dollar_price_cents, points_cost, inventory_count, image_url, is_active, is_purchasable, is_redeemable.' };
 const PLAN_FIELDS = { type: 'object', description: 'Plan form fields: name, plan_type, amount_dollars, sessions_per_week, description, sort_order, is_active (update also needs id).' };
 
 const CATALOG: AgentTool[] = [
   readTool({ name: 'products_list', title: 'Products and packs', allowed: ownerOrAdmin, description: 'Store products and packs. purchasable/active filter.', properties: { purchasable: { type: 'boolean' }, active: { type: 'boolean' } }, run: (d, a) => lookup(d, 'GET', `/api/owner/products${queryFrom(a, ['purchasable', 'active'])}`) }),
-  routeTool({ name: 'product_create', title: 'Create a product', group: 'catalog', allowed: ownerOrAdmin, description: 'Add a store product or pack.', properties: { fields: PRODUCT_FIELDS }, required: ['fields'], spec: a => ({ command: 'catalog.product_create', summary: [`Create product ${String(objArg(a, 'fields').name ?? '')}`], method: 'POST', path: '/api/owner/products', body: () => objArg(a, 'fields') }) }),
-  routeTool({ name: 'product_update', title: 'Edit a product', group: 'catalog', allowed: ownerOrAdmin, description: 'Change a product’s price, stock, visibility or details (only the fields given).', properties: { product_id: ID('Product id.'), fields: PRODUCT_FIELDS }, required: ['product_id', 'fields'], spec: a => ({ command: 'catalog.product_update', summary: [`Edit product ${String(a.product_id)}`], method: 'PATCH', path: `/api/owner/products/${reqId(a, 'product_id')}`, body: () => objArg(a, 'fields'), targetKey: `product:${String(a.product_id)}` }) }),
+  routeTool({ name: 'product_create', title: 'Create a product', group: 'catalog', allowed: ownerOrAdmin, description: 'Add a store product or pack.', properties: { fields: inputs.newProduct }, required: ['fields'], spec: a => ({ command: 'catalog.product_create', summary: [`Create product ${String(objArg(a, 'fields').name ?? '')}`], method: 'POST', path: '/api/owner/products', body: () => objArg(a, 'fields') }) }),
+  routeTool({ name: 'product_update', title: 'Edit a product', group: 'catalog', allowed: ownerOrAdmin, description: 'Change a product’s price, stock, visibility or details (only the fields given).', properties: { product_id: ID('Product id.'), fields: inputs.product }, required: ['product_id', 'fields'], spec: a => ({ command: 'catalog.product_update', summary: [`Edit product ${String(a.product_id)}`], method: 'PATCH', path: `/api/owner/products/${reqId(a, 'product_id')}`, body: () => objArg(a, 'fields'), targetKey: `product:${String(a.product_id)}` }) }),
   readTool({ name: 'promo_codes_list', title: 'Promo codes', allowed: ownerOrAdmin, description: 'Promo codes with discount, limits, expiry and usage.', run: d => lookup(d, 'GET', '/api/admin/promo-codes') }),
-  routeTool({ name: 'promo_code_create', title: 'Create a promo code', group: 'catalog', allowed: ownerOrAdmin, description: 'Create a promo code: code, discount_type (percent|fixed), discount_value, optional max_redemptions, expires_at, applicable_plan_names.', properties: { fields: OBJ('code, discount_type, discount_value, max_redemptions, expires_at, applicable_plan_names') }, required: ['fields'], spec: a => ({ command: 'catalog.promo_create', summary: [`Create promo code ${String(objArg(a, 'fields').code ?? '')}`], method: 'POST', path: '/api/admin/promo-codes', body: () => objArg(a, 'fields') }) }),
-  routeTool({ name: 'promo_code_update', title: 'Edit or deactivate a promo code', group: 'catalog', allowed: ownerOrAdmin, description: 'Change a promo code’s fields, including is_active to switch it off/on.', properties: { promo_code_id: ID('Promo code id.'), fields: OBJ('Fields to change, e.g. { "is_active": false }.') }, required: ['promo_code_id', 'fields'], spec: a => ({ command: 'catalog.promo_update', summary: [`Edit promo code ${String(a.promo_code_id)}`], method: 'PATCH', path: `/api/admin/promo-codes/${reqId(a, 'promo_code_id')}`, body: () => objArg(a, 'fields'), targetKey: `promo:${String(a.promo_code_id)}` }) }),
+  routeTool({ name: 'promo_code_create', title: 'Create a promo code', group: 'catalog', allowed: ownerOrAdmin, description: 'Create a promo code: code, discount_type (percent|fixed), discount_value, optional max_redemptions, expires_at, applicable_plan_names.', properties: { fields: inputs.promo }, required: ['fields'], spec: a => ({ command: 'catalog.promo_create', summary: [`Create promo code ${String(objArg(a, 'fields').code ?? '')}`], method: 'POST', path: '/api/admin/promo-codes', body: () => objArg(a, 'fields') }) }),
+  routeTool({ name: 'promo_code_update', title: 'Edit or deactivate a promo code', group: 'catalog', allowed: ownerOrAdmin, description: 'Set is_active to switch a promo code off or on.', properties: { promo_code_id: ID('Promo code id.'), fields: inputs.togglePromo }, required: ['promo_code_id', 'fields'], spec: a => ({ command: 'catalog.promo_update', summary: [`Edit promo code ${String(a.promo_code_id)}`], method: 'PATCH', path: `/api/admin/promo-codes/${reqId(a, 'promo_code_id')}`, body: () => objArg(a, 'fields'), targetKey: `promo:${String(a.promo_code_id)}` }) }),
   {
     name: 'membership_plan_change', title: 'Create, edit or switch a membership plan', kind: 'write', group: 'catalog', allowed: ownerOrAdmin,
     description: 'Membership plan catalogue: action create, update (needs fields.id) or set_active (fields.id, fields.is_active "true"/"false"). Existing members keep their current price.',
@@ -412,8 +409,20 @@ const OPERATIONS: AgentTool[] = [
       return write(d, a, { command: `memberships.assignment_${action}`, group: 'memberships', summary: [`Homework ${action} ${String(fields.assignment_id ?? fields.title ?? '')}`], action: { name: `assignments.${action}`, input: () => fields }, targetKey: typeof fields.assignment_id === 'string' ? `assignment:${fields.assignment_id}` : null });
     },
   },
-  actionTool({ name: 'waiver_reminder', title: 'Remind a family to sign the waiver', group: 'messaging', allowed: waiverAdmins, description: 'Email a family a reminder to sign the current waiver.', properties: { family_id: ID('Family id.') }, required: ['family_id'], action: 'waivers.send_reminder', input: a => ({ familyId: reqId(a, 'family_id') }), summary: a => `Waiver reminder to family ${String(a.family_id)}` }),
-  actionTool({ name: 'waiver_publish_version', title: 'Publish a new waiver version', group: 'admin', allowed: waiverAdmins, description: 'Publish new waiver text (fields: title, body_text, effective_date). Families sign the new version on their next visit.', properties: { fields: OBJ('title, body_text, effective_date') }, required: ['fields'], action: 'waivers.publish_version', input: a => objArg(a, 'fields'), summary: () => 'Publish new waiver version' }),
+  readTool({ name: 'waivers_list', title: 'Current enrollment waiver', allowed: ownerOrAdmin,
+    description: 'Active waiver for enrollment_create. Title is the document heading or a version label when untitled.',
+    run: async d => {
+      deny(d, 'read');
+      if (!d.ctx.tenantId) throw new ToolInputError('A business account is required.');
+      const { data, error } = await createServiceClient().from('waivers').select('id, version, body_text')
+        .eq('tenant_id', d.ctx.tenantId).eq('is_active', true).maybeSingle();
+      if (error) throw new ToolInputError('Could not load the current waiver.');
+      const heading = data?.body_text?.trim().split('\n')[0].replace(/^#+\s*/, '').trim();
+      return { current: data ? { waiver_id: data.id, version: data.version,
+        title: heading && heading.length <= 120 ? heading : `Waiver v${data.version}` } : null };
+    } }),
+  actionTool({ name: 'waiver_reminder', title: 'Remind a family to sign the waiver', group: 'messaging', allowed: ownerOrAdmin, description: 'Email a family a reminder to sign the current waiver.', properties: { family_id: ID('Family id.') }, required: ['family_id'], action: 'waivers.send_reminder', input: a => ({ familyId: reqId(a, 'family_id') }), summary: a => `Waiver reminder to family ${String(a.family_id)}` }),
+  actionTool({ name: 'waiver_publish_version', title: 'Publish a new waiver version', group: 'admin', allowed: ownerOrAdmin, description: 'Publish new waiver text (fields: body_text, effective_date). Families sign the new version on their next visit.', properties: { fields: {type:'object',properties:{body_text:ID('Waiver text including title on the first line.'),effective_date:ID('YYYY-MM-DD')},required:['body_text']} }, required: ['fields'], action: 'waivers.publish_version', input: a => objArg(a, 'fields'), summary: () => 'Publish new waiver version' }),
   actionTool({ name: 'reward_fulfill', title: 'Fulfil a rewards redemption', group: 'memberships', allowed: locationStaff, description: 'Mark a points-store redemption code as handed over.', properties: { code: { type: 'string' } }, required: ['code'], action: 'rewards.fulfill', input: a => ({ code: reqStr(a, 'code', 40) }), actionFor: ctx => ctx.role === 'coach' ? 'rewards.fulfill_coach' : 'rewards.fulfill', summary: a => `Fulfil redemption ${String(a.code)}`, target: a => `redemption:${String(a.code)}` }),
   routeTool({ name: 'policy_settings_update', title: 'Change cancellation and notice policy', group: 'admin', allowed: owners, description: 'Booking cancellation window/fee and membership cancellation notice days.', properties: { booking_cancel_window_hours: { type: 'number' }, booking_cancel_fee_cents: { type: 'number' }, membership_cancel_notice_days: { type: 'number' } }, spec: a => ({ command: 'admin.policy', summary: ['Update cancellation policy'], method: 'POST', path: '/api/settings/policy', body: () => ({ booking_cancel_window_hours: a.booking_cancel_window_hours, booking_cancel_fee_cents: a.booking_cancel_fee_cents, membership_cancel_notice_days: a.membership_cancel_notice_days }) }) }),
   {
@@ -468,29 +477,53 @@ const CRM: AgentTool[] = [
   }),
   routeTool({
     name: 'crm_command', title: 'Change contacts, custom data, pipelines, calendars or forms', group: 'crm', allowed: locationStaff,
-    description: `Run a CRM command in one area: ${COMMAND_AREAS.join(', ')}. command = { kind, ...values } exactly as the CRM screen sends it (e.g. contacts: create_contact, update_contact, add_tag, remove_tag, merge, delete; pipelines: save_pipeline, move_opportunity; calendars: save_calendar, book, reschedule, cancel_booking; forms: save_form, set_status, duplicate_form, delete_form). The command key is the operation id, so retries never apply twice. DND/STOP and duplicate rules stay in force.`,
-    properties: { area: { type: 'string', enum: [...COMMAND_AREAS] }, location_id: ID('CRM location id.'), command: OBJ('{ kind, ...values }') }, required: ['area', 'location_id', 'command'],
+    description: `Choose area and command.kind: ${JSON.stringify(inputs.commands)}. Use crm_area for ids. Tag commands use contact_id and tag_id or tag_name.`,
+    properties: { area: { type: 'string', enum: [...COMMAND_AREAS] }, location_id: ID('CRM location id.'), command: inputs.commandSchema }, required: ['area', 'location_id', 'command'],
     spec: a => {
       const area = reqStr(a, 'area', 40);
       if (!(COMMAND_AREAS as readonly string[]).includes(area)) throw new ToolInputError('Unknown CRM area.');
       const command = objArg(a, 'command');
       const kind = typeof command.kind === 'string' ? command.kind : '';
-      if (!/^[a-z_]{2,60}$/.test(kind)) throw new ToolInputError('command.kind is required.');
+      if (!inputs.commands[area].includes(kind)) throw new ToolInputError('Choose a supported command.kind for this area.');
       const location = crmLocation(a);
+      if (area === 'contacts' && (kind === 'add_tag' || kind === 'remove_tag')) {
+        const contact_id = reqStr(command, 'contact_id', 120);
+        const id = optId(command, 'tag_id'), name = optStr(command, 'tag_name', 80);
+        if (!!id === !!name) throw new ToolInputError('Choose tag_id or tag_name.');
+        const path = `/api/crm/contacts?location_id=${location}`;
+        return { command: `crm.contacts.${kind}`, targetKey:`crm-contacts:${contact_id}`, summary:[`${kind} for ${contact_id}`],
+          steps:{ replaySafe:true, routes:[['POST','/api/crm/contacts'], ...(name ? [['GET','/api/crm/contacts'] as ['GET',string]] : [])],
+            run:async (key,call) => {
+              let tag_id = id;
+              if (name) {
+                const result = await call('GET',path,null);
+                if (result.status >= 300) return result;
+                const tags = (result.body as {data:{tags?:{name:string;id:string}[]}}).data.tags ?? [];
+                const matches = tags.filter(t=>t.name.trim().toLowerCase()===name.toLowerCase());
+                if (matches.length !== 1) return {status:422,body:{notPerformed:true,error:'Tag missing or ambiguous at this location. Use tag_id.'}};
+                tag_id = matches[0].id;
+              }
+              const operation = kind === 'add_tag' ? 'add' : 'remove';
+              const result = await call('POST', path, {location_id:location,command:{kind:'tag_update', key, tag_id, operation,
+                targets:[{contact_id, athlete_id:command.athlete_id}]}});
+              return result.status >= 300 ? result : {status:200,body:{ok:true, contact_id, tag_id, operation}};
+            } },
+        };
+      }
       const target = ['contact_id', 'id', 'opportunity_id', 'form_id', 'calendar_id'].map(k => command[k]).find((v): v is string => typeof v === 'string');
-      return { command: `crm.${area}.${kind}`, summary: [`CRM ${area}: ${kind}`], method: 'POST', path: `/api/crm/${area}?location_id=${location}`, body: operationId => ({ location_id: location, command: { ...command, key: operationId } }), targetKey: target ? `crm-${area}:${target}` : null };
+      return { command: `crm.${area}.${kind}`, summary: [`CRM ${area}: ${kind}`], method: 'POST', path: `/api/crm/${area}?location_id=${location}`, body: operationId => ({ location_id: location, command: { ...command, ...((kind === 'contact_create' || kind === 'list_save') && !command.id ? { id: operationId } : {}), key: operationId } }), targetKey: target ? `crm-${area}:${target}` : null };
     },
   }),
   routeTool({
     name: 'crm_action', title: 'Reviews, review requests, workflow folders and connections', group: 'crm', allowed: locationStaff,
-    description: `Run an action in one CRM area: ${ACTION_AREAS.join(', ')}. fields = { action, ...values } as the CRM screen sends it (reviews/requests: save_settings, send_request; workflow-folders: create, rename, clear, delete, assign; calendar-connections: connect_calendly_token, toggle_google_meet, update_settings, sync_now, disconnect; meta-lead-ads: connect_oauth (returns a link), connect_system_user, form mapping; gmail: connect (Google consent opens in the owner’s browser), disconnect, revoke; reviews: reply drafts etc.). OAuth “connect” steps return a link the owner must open in a browser. Review requests respect DND/STOP.`,
-    properties: { area: { type: 'string', enum: [...ACTION_AREAS] }, location_id: ID('CRM location id.'), fields: OBJ('{ action, ...values }') }, required: ['area', 'location_id', 'fields'],
+    description: `Choose area and fields.action: ${JSON.stringify(inputs.actions)}. Use crm_area for ids and current revision. Provider authorization and public reply rules still apply.`,
+    properties: { area: { type: 'string', enum: [...ACTION_AREAS] }, location_id: ID('CRM location id.'), fields: inputs.actionSchema }, required: ['area', 'location_id', 'fields'],
     spec: a => {
       const area = reqStr(a, 'area', 40);
       if (!(ACTION_AREAS as readonly string[]).includes(area)) throw new ToolInputError('Unknown CRM area.');
       const fields = objArg(a, 'fields');
       const action = typeof fields.action === 'string' ? fields.action : '';
-      if (!/^[a-z_]{2,60}$/.test(action)) throw new ToolInputError('fields.action is required.');
+      if (!inputs.actions[area].includes(action)) throw new ToolInputError('Choose a supported fields.action for this area.');
       const location = crmLocation(a);
       return { command: `crm.${area}.${action}`, summary: [`CRM ${area}: ${action}`], method: 'POST', path: `/api/crm/${area}?location_id=${location}`, body: operationId => ({ ...fields, location_id: location, key: operationId, action_key: operationId }) };
     },
@@ -504,13 +537,14 @@ const CRM: AgentTool[] = [
   routeTool({
     name: 'crm_messaging_setup', title: 'Configure CRM email/SMS sending', group: 'messaging', allowed: locationStaff,
     description: 'Messaging channel setup for a location (channel email or sms): fields = { action, ...values } as the Messaging settings screen sends it. Real provider activation still requires the facility’s own accounts.',
-    properties: { location_id: ID('CRM location id.'), channel: { type: 'string', enum: ['email', 'sms'] }, fields: OBJ('{ action, ...values }') }, required: ['location_id', 'channel', 'fields'],
+    properties: { location_id: ID('CRM location id.'), channel: { type: 'string', enum: ['email', 'sms'] }, fields: inputs.messaging }, required: ['location_id', 'channel', 'fields'],
     spec: a => {
       const location = crmLocation(a);
       const channel = a.channel === 'sms' ? 'sms' : a.channel === 'email' ? 'email' : null;
       if (!channel) throw new ToolInputError('channel must be email or sms.');
       const fields = objArg(a, 'fields');
-      return { command: `crm.messaging.${String(fields.action ?? 'update')}`, summary: [`Messaging ${channel}: ${String(fields.action ?? '')}`], method: 'POST', path: `/api/crm/messaging?location_id=${location}&channel=${channel}`, body: operationId => ({ ...fields, location_id: location, key: operationId }), targetKey: `crm-channel:${location}:${channel}` };
+      if (!inputs.messagingActions.includes(String(fields.action))) throw new ToolInputError('Choose a supported messaging setup action.');
+      return { command: `crm.messaging.${String(fields.action ?? 'update')}`, summary: [`Messaging ${channel}: ${String(fields.action ?? '')}`], method: 'POST', path: `/api/crm/messaging?location_id=${location}&channel=${channel}`, body: operationId => ({ ...fields, location_id: location, key: fields.action === 'reconcile' ? reqId(fields,'attempt_id') : operationId }), targetKey: `crm-channel:${location}:${channel}` };
     },
   }),
   routeTool({
@@ -526,19 +560,23 @@ const CRM: AgentTool[] = [
   routeTool({
     name: 'crm_test_send', title: 'Send a workflow test email or SMS', group: 'messaging', allowed: locationStaff,
     description: 'Send a test of a workflow email or SMS to a staff address/number (fields as the workflow editor sends them: to, subject, body…).',
-    properties: { location_id: ID('CRM location id.'), channel: { type: 'string', enum: ['email', 'sms'] }, fields: OBJ('Test-send values.') }, required: ['location_id', 'channel', 'fields'],
+    properties: { location_id: ID('CRM location id.'), channel: { type: 'string', enum: ['email', 'sms'] }, fields: inputs.testSend }, required: ['location_id', 'channel', 'fields'],
     spec: a => {
       const location = crmLocation(a);
       const path = a.channel === 'sms' ? '/api/crm/workflows/test-sms' : a.channel === 'email' ? '/api/crm/workflows/test-email' : null;
       if (!path) throw new ToolInputError('channel must be email or sms.');
-      return { command: `crm.test_${String(a.channel)}`, summary: [`Test ${String(a.channel)}`], method: 'POST', path: `${path}?location_id=${location}`, body: () => objArg(a, 'fields') };
+      return { command: `crm.test_${String(a.channel)}`, summary: [`Test ${String(a.channel)}`], method: 'POST', path: `${path}?location_id=${location}`, body: () => inputs.testPayload(a.channel, objArg(a, 'fields')) };
     },
   }),
   routeTool({
     name: 'crm_lead_booking', title: 'Book a lead into an assessment slot', group: 'crm', allowed: locationStaff,
     description: 'Book a prospect into a public calendar slot exactly as the self-booking link does (fields as the booking page sends: calendar slug, slot, contact details).',
-    properties: { fields: OBJ('Booking values.') }, required: ['fields'],
-    spec: a => ({ command: 'crm.lead_booking', summary: ['Book lead appointment'], method: 'POST', path: '/api/crm/lead-booking', body: operationId => ({ ...objArg(a, 'fields'), key: operationId }) }),
+    properties: { fields: inputs.leadBooking }, required: ['fields'],
+    spec: a => {
+      const fields = objArg(a, 'fields');
+      if (fields.kind !== undefined && fields.kind !== 'book') throw new ToolInputError('Only new lead bookings are supported.');
+      return { command: 'crm.lead_booking', summary: ['Book lead appointment'], method: 'POST', path: '/api/crm/lead-booking', body: operationId => ({ ...fields, kind:'book', key: operationId }) };
+    },
   }),
 ];
 

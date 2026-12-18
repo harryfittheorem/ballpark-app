@@ -85,13 +85,26 @@ export default function HomeScreen() {
   });
   const unratedLessons = coachingRecords?.lessons.filter((l) => !l.rating) ?? [];
 
-  const nextReward = useMemo(() => {
-    if (!products || !kid) return null;
+  const { nextReward, claimableCount } = useMemo(() => {
+    if (!products || !kid) return { nextReward: null, claimableCount: 0 };
     const balance = kid.points_balance ?? 0;
-    const affordable = products
-      .filter((p) => p.points_cost != null && p.points_cost > balance)
+    const redeemable = products.filter(
+      (p) =>
+        p.is_redeemable &&
+        p.points_cost != null &&
+        (p.inventory_count === null || p.inventory_count > 0),
+    );
+    const claimable = redeemable.filter((p) => (p.points_cost ?? 0) <= balance);
+    const upcoming = redeemable
+      .filter((p) => (p.points_cost ?? 0) > balance)
       .sort((a, b) => (a.points_cost ?? 0) - (b.points_cost ?? 0));
-    return affordable[0] ?? null;
+    const highest = [...redeemable].sort(
+      (a, b) => (b.points_cost ?? 0) - (a.points_cost ?? 0),
+    );
+    return {
+      nextReward: upcoming[0] ?? highest[0] ?? null,
+      claimableCount: claimable.length,
+    };
   }, [products, kid]);
 
   const rank = useMemo(() => {
@@ -173,7 +186,11 @@ export default function HomeScreen() {
       >
         {kid ? (
           <>
-            {membership?.payment_failed_at && !paymentAlertDismissed ? (
+            {membership &&
+            membership.status !== 'cancelled' &&
+            membership.status !== 'pending_enrollment' &&
+            (membership.status === 'payment_overdue' || !!membership.payment_failed_at) &&
+            !paymentAlertDismissed ? (
               <View style={styles.section}>
                 <FailedPaymentCard
                   onPress={() =>
@@ -202,6 +219,7 @@ export default function HomeScreen() {
                 pointsBalance={kid.points_balance}
                 nextRewardName={nextReward?.name ?? null}
                 nextRewardCost={nextReward?.points_cost ?? null}
+                claimableCount={claimableCount}
                 onPress={() => navigation.navigate('Earn', { screen: 'EarnHome' })}
               />
             </View>

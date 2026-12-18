@@ -9,6 +9,7 @@ import {
   formatShortTxId,
   formatTransactionDateTime,
   getPaginationWindow,
+  getTransactionBadges,
   sortTransactions,
   toTitleCase,
   type NormalizedTransaction,
@@ -126,14 +127,48 @@ test('sortTransactions sorts by date (newest first), member, amount (waived=$0),
   assert.equal(byStatusAsc[0].status, 'failed');
 });
 
-test('computeTransactionSummary computes total collected (paid only) and counts by status', () => {
+test('computeTransactionSummary computes Collected, Refunded, Disputed, and Net figures separately', () => {
   const summary = computeTransactionSummary(SAMPLE);
   assert.equal(summary.totalCount, 4);
   assert.equal(summary.totalCollected, 280);
+  assert.equal(summary.totalRefunded, 280);
+  assert.equal(summary.totalDisputed, 0);
+  assert.equal(summary.totalNet, 0);
   assert.equal(summary.paidCount, 1);
   assert.equal(summary.failedCount, 1);
   assert.equal(summary.refundedCount, 1);
+  assert.equal(summary.disputedCount, 0);
   assert.equal(summary.waivedCount, 1);
+
+  const adjusted: NormalizedTransaction[] = [
+    { ...SAMPLE[0], id: 'p-full-ref', amount: 200, status: 'paid', refundedAmount: 200 },
+    { ...SAMPLE[0], id: 'p-part-ref', amount: 300, status: 'paid', refundedAmount: 75.5 },
+    { ...SAMPLE[0], id: 'p-disp-open', amount: 150, status: 'paid', disputeState: 'needs_response', disputedAmount: 150 },
+    { ...SAMPLE[0], id: 'p-disp-won', amount: 100, status: 'paid', disputeState: 'won', disputedAmount: 0 },
+    { ...SAMPLE[0], id: 'p-disp-lost', amount: 120, status: 'paid', disputeState: 'lost', disputedAmount: 120 },
+    { ...SAMPLE[0], id: 'p-clean', amount: 400, status: 'paid' },
+  ];
+
+  const adjSummary = computeTransactionSummary(adjusted);
+  assert.equal(adjSummary.totalCollected, 1270);
+  assert.equal(adjSummary.totalRefunded, 275.5);
+  assert.equal(adjSummary.totalDisputed, 270);
+  assert.equal(adjSummary.totalNet, 724.5);
+  assert.equal(adjSummary.refundedCount, 2);
+  assert.equal(adjSummary.disputedCount, 3);
+
+  // Badges for each adjustment state
+  assert.deepEqual(getTransactionBadges(adjusted[0]), [{ label: 'Refunded', color: 'warning' }]);
+  assert.deepEqual(getTransactionBadges(adjusted[1]), [{ label: 'Partially refunded $75.50', color: 'warning' }]);
+  assert.deepEqual(getTransactionBadges(adjusted[2]), [{ label: 'Disputed – needs response', color: 'danger' }]);
+  assert.deepEqual(getTransactionBadges(adjusted[3]), [{ label: 'Dispute won', color: 'success' }]);
+  assert.deepEqual(getTransactionBadges(adjusted[4]), [{ label: 'Dispute lost', color: 'danger' }]);
+  assert.deepEqual(getTransactionBadges(adjusted[5]), [{ label: 'Paid', color: 'success' }]);
+
+  // Filters isolate refunded, disputed, and refunded_or_disputed payments
+  assert.equal(filterTransactions(adjusted, { ...ALL_FILTERS, status: 'refunded' }).length, 2);
+  assert.equal(filterTransactions(adjusted, { ...ALL_FILTERS, status: 'disputed' }).length, 3);
+  assert.equal(filterTransactions(adjusted, { ...ALL_FILTERS, status: 'refunded_or_disputed' }).length, 5);
 });
 
 test('getPaginationWindow returns compact ellipsis pagination for large page counts', () => {

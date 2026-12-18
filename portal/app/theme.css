@@ -55,7 +55,9 @@
   --ui-text-h1: 1.875rem;        /* 30px — page headings (28–32px) */
   --ui-text-h2: 1.375rem;        /* 22px — section headings (22–24px) */
   --ui-text-h3: 1.125rem;        /* 18px — subsection headings (18–20px) */
-  --ui-text-body: 1rem;          /* 16px — body copy */
+  --ui-text-body: 1rem;          /* 16px — body copy & section titles */
+  --ui-text-card-title: 0.9375rem; /* 15px — primary titles inside cards */
+  --ui-text-body-sm: 0.875rem;   /* 14px — compact card body copy */
   --ui-text-label: 0.875rem;     /* 14px — form labels (14–16px) */
   --ui-text-btn: 0.875rem;       /* 14px — standard buttons (14–16px) */
   --ui-text-btn-sm: 0.8125rem;   /* 13px — compact buttons */

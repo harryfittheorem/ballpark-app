@@ -104,8 +104,21 @@ export default function MembershipDetailsScreen() {
   }
 
   const isPaused = membership.status === 'paused';
-  const isPaymentFailed = !!membership.payment_failed_at;
-  const statusLabel = isPaused ? 'Paused' : isPaymentFailed ? 'Payment Failed' : 'Active';
+  const isCancelled = membership.status === 'cancelled';
+  const isPending = membership.status === 'pending_enrollment';
+  const isPaymentFailed =
+    !isCancelled && (membership.status === 'payment_overdue' || !!membership.payment_failed_at);
+  const statusLabel = isCancelled
+    ? 'Cancelled'
+    : isPaymentFailed
+      ? 'Payment Overdue'
+      : isPaused
+        ? 'Paused'
+        : isPending
+          ? 'Pending Enrollment'
+          : 'Active';
+  const statusTone: 'success' | 'gold' | 'danger' =
+    isCancelled || isPaymentFailed ? 'danger' : isPaused || isPending ? 'gold' : 'success';
   const planTypeLabel = membership.plan_type === 'eft' ? 'Monthly EFT' : 'Session Pack';
   const amountLabel =
     membership.plan_type === 'eft'
@@ -162,7 +175,7 @@ export default function MembershipDetailsScreen() {
           <DetailRow label="Plan" value={membership.plan_name} />
           <DetailRow label="Type" value={planTypeLabel} />
           <DetailRow label="Amount" value={amountLabel} />
-          {membership.plan_type === 'eft' && (
+          {membership.plan_type === 'eft' && !isCancelled && !isPending && (
             <DetailRow
               label="Next billing"
               value={
@@ -175,7 +188,7 @@ export default function MembershipDetailsScreen() {
           <DetailRow
             label="Status"
             value={statusLabel}
-            valueTone={isPaymentFailed ? 'danger' : isPaused ? 'gold' : 'success'}
+            valueTone={statusTone}
             last
           />
         </View>
@@ -195,6 +208,22 @@ export default function MembershipDetailsScreen() {
           <View style={styles.pauseNotice}>
             <Text style={styles.pauseNoticeText}>
               Your membership is paused until {formatDate(membership.pause_end)}. Billing resumes automatically on that date.
+            </Text>
+          </View>
+        ) : null}
+
+        {isCancelled ? (
+          <View style={styles.pauseNotice}>
+            <Text style={styles.pauseNoticeText}>
+              Your membership has been cancelled and cannot be used to book sessions. Contact the front desk to reinstate your membership.
+            </Text>
+          </View>
+        ) : null}
+
+        {isPending ? (
+          <View style={styles.pauseNotice}>
+            <Text style={styles.pauseNoticeText}>
+              Your membership enrollment is pending payment. Complete enrollment or contact the front desk to activate booking access.
             </Text>
           </View>
         ) : null}
@@ -220,7 +249,7 @@ export default function MembershipDetailsScreen() {
           </Text>
         </View>
 
-        {hasUpgradePlans ? (
+        {hasUpgradePlans && membership.status === 'active' ? (
           <TouchableOpacity
             style={styles.upgradeButton}
             onPress={() => navigation.navigate('UpgradeMembership')}

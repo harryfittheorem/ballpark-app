@@ -102,7 +102,7 @@ async function handlePost(req: NextRequest, hold: IdempotencyHold) {
   if (!billingSafetyEnabled()) {
     if (idemKey) releaseIdempotencyKey(idemKey);
     return NextResponse.json(
-      { error: 'Live Stripe refunds are awaiting Billing Safety activation. No charge was refunded.', notPerformed: true },
+      { error: 'Stripe refunds are awaiting Billing Safety activation. No charge was refunded.', notPerformed: true },
       { status: 503 },
     );
   }

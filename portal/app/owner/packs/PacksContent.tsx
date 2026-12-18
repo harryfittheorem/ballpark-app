@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useState, useRef, useMemo, useEffect, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { brand, fonts } from '@/lib/ownerBrandTokens';
@@ -7,6 +8,7 @@ import { PageHeader, OPageBody, OCard, OButton, Chip, FlashToast } from '@/compo
 import { ConfirmDialog } from '@/components/ui';
 import { Modal } from '@/components/ui/Modal';
 import { Button } from '@/components/ui/Button';
+import { RowActions } from '@/components/owner/RowActions';
 import { PlayerLink } from '@/components/owner/PlayerLink';
 import { getPaginationWindow } from '@/lib/transactionsTableUtils';
 import {
@@ -33,7 +35,6 @@ import {
   ArrowUpDown,
   ArrowUp,
   ArrowDown,
-  MoreHorizontal,
   CheckSquare,
   History,
   CalendarPlus,
@@ -55,15 +56,45 @@ type UsageHistoryItem = {
   notes: string | null;
 };
 
+export type PackAthleteOption = {
+  kidId: string;
+  familyId: string;
+  athleteName: string;
+  parentName: string;
+  parentEmail: string;
+  parentPhone: string | null;
+};
+
 type Props = {
   packs: SessionPackRow[];
   sessionTypes: SessionType[];
+  athletes: PackAthleteOption[];
   tenantId: string;
   initialError?: string | null;
 };
 
-type AssignForm = { athleteName: string; email: string; phone: string; sessionTypeId: string; sessions: string; priceDollars: string; notes: string };
-const EMPTY_FORM: AssignForm = { athleteName: '', email: '', phone: '', sessionTypeId: '', sessions: '8', priceDollars: '', notes: '' };
+type AssignForm = {
+  kidId: string;
+  familyId: string;
+  athleteName: string;
+  email: string;
+  phone: string;
+  sessionTypeId: string;
+  sessions: string;
+  priceDollars: string;
+  notes: string;
+};
+const EMPTY_FORM: AssignForm = {
+  kidId: '',
+  familyId: '',
+  athleteName: '',
+  email: '',
+  phone: '',
+  sessionTypeId: '',
+  sessions: '8',
+  priceDollars: '',
+  notes: '',
+};
 
 const controlStyle: React.CSSProperties = {
   padding: '7px 10px',
@@ -85,7 +116,7 @@ const FILTER_CHIPS: Array<{ id: PackFilterStatus; label: string }> = [
   { id: 'expired', label: 'Expired' },
 ];
 
-export function PacksContent({ packs: initialPacks, sessionTypes, initialError = null }: Props) {
+export function PacksContent({ packs: initialPacks, sessionTypes, athletes, initialError = null }: Props) {
   const router = useRouter();
   const [isRefreshing, startRefreshTransition] = useTransition();
 
@@ -98,6 +129,10 @@ export function PacksContent({ packs: initialPacks, sessionTypes, initialError =
   // Assign pack form
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState<AssignForm>(EMPTY_FORM);
+  const [athleteQuery, setAthleteQuery] = useState('');
+  const [athleteDropdownOpen, setAthleteDropdownOpen] = useState(false);
+  const [athleteError, setAthleteError] = useState('');
+  const athleteComboRef = useRef<HTMLDivElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -140,19 +175,6 @@ export function PacksContent({ packs: initialPacks, sessionTypes, initialError =
     const t = setTimeout(() => setToast(null), 5000);
     return () => clearTimeout(t);
   }, [toast]);
-
-  // Close row action menu on Escape or outside click
-  useEffect(() => {
-    if (!openMenuId) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpenMenuId(null); };
-    const onClick = () => setOpenMenuId(null);
-    window.addEventListener('keydown', onKey);
-    window.addEventListener('click', onClick);
-    return () => {
-      window.removeEventListener('keydown', onKey);
-      window.removeEventListener('click', onClick);
-    };
-  }, [openMenuId]);
 
   const enrichedPacks = useMemo(() => rawPacks.map((p) => enrichSessionPack(p)), [rawPacks]);
   const statusCounts = useMemo(() => countPacksByStatus(enrichedPacks), [enrichedPacks]);
@@ -211,23 +233,95 @@ export function PacksContent({ packs: initialPacks, sessionTypes, initialError =
     color: brand.text, background: brand.surface, fontFamily: fonts.body, outline: 'none', boxSizing: 'border-box',
   };
 
+  // Close athlete dropdown on outside click or Escape
+  useEffect(() => {
+    if (!athleteDropdownOpen) return;
+    const onMouseDown = (e: MouseEvent) => {
+      if (athleteComboRef.current && !athleteComboRef.current.contains(e.target as Node)) {
+        setAthleteDropdownOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setAthleteDropdownOpen(false);
+    };
+    document.addEventListener('mousedown', onMouseDown);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onMouseDown);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [athleteDropdownOpen]);
+
+  const filteredAthletes = useMemo(() => {
+    const q = athleteQuery.trim().toLowerCase();
+    if (!q) return athletes.slice(0, 50);
+    return athletes
+      .filter((a) =>
+        a.athleteName.toLowerCase().includes(q)
+        || a.parentName.toLowerCase().includes(q)
+        || a.parentEmail.toLowerCase().includes(q),
+      )
+      .slice(0, 50);
+  }, [athletes, athleteQuery]);
+
+  const selectAthlete = (a: PackAthleteOption) => {
+    setForm((prev) => ({
+      ...prev,
+      kidId: a.kidId,
+      familyId: a.familyId,
+      athleteName: a.athleteName,
+      email: a.parentEmail,
+      phone: a.parentPhone ?? '',
+    }));
+    setAthleteQuery(a.athleteName);
+    setAthleteDropdownOpen(false);
+    setAthleteError('');
+    setError('');
+  };
+
+  const clearSelectedAthlete = () => {
+    setForm((prev) => ({
+      ...prev,
+      kidId: '',
+      familyId: '',
+      athleteName: '',
+      email: '',
+      phone: '',
+    }));
+    setAthleteQuery('');
+    setAthleteError('');
+  };
+
+  const resetAssignForm = () => {
+    setForm(EMPTY_FORM);
+    setAthleteQuery('');
+    setAthleteDropdownOpen(false);
+    setAthleteError('');
+    setError('');
+  };
+
   const selectedType = sessionTypes.find((t) => t.id === form.sessionTypeId);
 
   const handleAssign = (e: React.FormEvent) => {
     e.preventDefault();
     if (busy || assignLockRef.current) return;
+    if (!form.kidId) {
+      setAthleteError('Select an existing athlete from the list.');
+      return;
+    }
     if (!form.sessionTypeId) { setError('Select a session type.'); return; }
+    setAthleteError('');
     setError('');
     setConfirmOpen(true);
   };
 
   const executeAssign = async () => {
     if (busy || assignLockRef.current) return;
+    if (!form.kidId) { setAthleteError('Select an existing athlete from the list.'); setConfirmOpen(false); return; }
     if (!form.sessionTypeId) { setError('Select a session type.'); setConfirmOpen(false); return; }
     const payload = {
-      athleteName: form.athleteName.trim(),
-      email: form.email.trim(),
-      phone: form.phone.trim() || null,
+      kidId: form.kidId,
+      familyId: form.familyId,
       sessionTypeId: form.sessionTypeId,
       sessions: parseInt(form.sessions, 10),
       priceCents: Math.round(parseFloat(form.priceDollars || '0') * 100),
@@ -249,7 +343,7 @@ export function PacksContent({ packs: initialPacks, sessionTypes, initialError =
       if (!res.ok || !data.ok) throw new Error(data.error ?? 'Failed to assign pack');
       setConfirmOpen(false);
       setToast('Pack assigned successfully.');
-      setForm(EMPTY_FORM);
+      resetAssignForm();
       assignIdemRef.current = null;
       setShowForm(false);
       router.refresh();
@@ -522,22 +616,131 @@ export function PacksContent({ packs: initialPacks, sessionTypes, initialError =
             {error && <p style={{ color: brand.danger, fontSize: 13, marginBottom: 12 }}>{error}</p>}
             <form onSubmit={handleAssign}>
               <div className="gx-form-grid" style={{ gap: 16 }}>
-                <div>
+                <div ref={athleteComboRef} style={{ position: 'relative' }}>
                   <label style={{ fontSize: 12, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, textTransform: 'uppercase' }}>
                     Athlete Name
-                    <input required style={inputStyle} placeholder="First Last" {...field('athleteName')} />
+                    <div style={{ position: 'relative' }}>
+                      <input
+                        type="text"
+                        role="combobox"
+                        aria-expanded={athleteDropdownOpen}
+                        aria-autocomplete="list"
+                        aria-controls="pack-athlete-listbox"
+                        aria-invalid={!!athleteError}
+                        style={{
+                          ...inputStyle,
+                          paddingRight: form.kidId ? 32 : 12,
+                          borderColor: athleteError ? brand.danger : form.kidId ? brand.goldDeep : brand.border,
+                        }}
+                        placeholder="Search athlete, parent, or email…"
+                        value={athleteQuery}
+                        onFocus={() => setAthleteDropdownOpen(true)}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setAthleteQuery(val);
+                          setAthleteDropdownOpen(true);
+                          setAthleteError('');
+                          if (form.kidId) {
+                            setForm((prev) => ({ ...prev, kidId: '', familyId: '', athleteName: '', email: '', phone: '' }));
+                          }
+                        }}
+                      />
+                      {form.kidId && (
+                        <button
+                          type="button"
+                          aria-label="Clear selected athlete"
+                          onClick={clearSelectedAthlete}
+                          style={{
+                            position: 'absolute', right: 8, top: '50%', transform: 'translateY(-50%)',
+                            background: 'none', border: 'none', color: brand.textMuted, cursor: 'pointer',
+                            fontSize: 16, lineHeight: 1, padding: 4,
+                          }}
+                        >
+                          ×
+                        </button>
+                      )}
+                    </div>
                   </label>
+                  {athleteError && (
+                    <div role="alert" style={{ fontSize: 12, color: brand.danger, marginTop: 4 }}>{athleteError}</div>
+                  )}
+                  {athleteDropdownOpen && (
+                    <div
+                      id="pack-athlete-listbox"
+                      role="listbox"
+                      aria-label="Existing athletes"
+                      style={{
+                        position: 'absolute', top: 'calc(100% + 4px)', left: 0, right: 0, zIndex: 40,
+                        maxHeight: 240, overflowY: 'auto', borderRadius: 8,
+                        background: brand.surface, border: `1px solid ${brand.border}`,
+                        boxShadow: '0 12px 28px rgba(0,0,0,0.22)',
+                      }}
+                    >
+                      {filteredAthletes.length === 0 ? (
+                        <div style={{ padding: '12px 14px', fontSize: 13, color: brand.textMuted }}>
+                          <div>No matching athletes found.</div>
+                          <Link
+                            href="/owner/enroll"
+                            style={{ display: 'inline-block', marginTop: 6, color: brand.goldDeep, fontWeight: 700, textDecoration: 'underline' }}
+                          >
+                            Enroll new member →
+                          </Link>
+                        </div>
+                      ) : (
+                        filteredAthletes.map((a) => {
+                          const selected = form.kidId === a.kidId;
+                          return (
+                            <button
+                              key={a.kidId}
+                              type="button"
+                              role="option"
+                              aria-selected={selected}
+                              onClick={() => selectAthlete(a)}
+                              style={{
+                                display: 'block', width: '100%', textAlign: 'left',
+                                padding: '10px 12px', border: 'none',
+                                borderBottom: `1px solid ${brand.border}`,
+                                background: selected ? brand.surfaceAlt : 'transparent',
+                                cursor: 'pointer', fontFamily: fonts.body,
+                              }}
+                            >
+                              <div style={{ fontSize: 13, fontWeight: 700, color: brand.text }}>
+                                {a.athleteName}
+                              </div>
+                              <div style={{ fontSize: 12, color: brand.textMuted, marginTop: 2 }}>
+                                {a.parentName ? `${a.parentName} · ` : ''}{a.parentEmail}
+                              </div>
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
+                  )}
                 </div>
                 <div>
                   <label style={{ fontSize: 12, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, textTransform: 'uppercase' }}>
                     Parent Email
-                    <input required type="email" style={inputStyle} placeholder="parent@email.com" {...field('email')} />
+                    <input
+                      readOnly
+                      tabIndex={-1}
+                      type="email"
+                      style={{ ...inputStyle, background: brand.surfaceAlt, color: form.email ? brand.text : brand.textMuted }}
+                      placeholder="Auto-filled after selecting athlete"
+                      value={form.email}
+                    />
                   </label>
                 </div>
                 <div>
                   <label style={{ fontSize: 12, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, textTransform: 'uppercase' }}>
                     Parent Phone
-                    <input type="tel" style={inputStyle} placeholder="Optional" {...field('phone')} />
+                    <input
+                      readOnly
+                      tabIndex={-1}
+                      type="tel"
+                      style={{ ...inputStyle, background: brand.surfaceAlt, color: form.phone ? brand.text : brand.textMuted }}
+                      placeholder="Auto-filled after selecting athlete"
+                      value={form.phone}
+                    />
                   </label>
                 </div>
                 <div>
@@ -579,7 +782,7 @@ export function PacksContent({ packs: initialPacks, sessionTypes, initialError =
                 </label>
               </div>
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 16 }}>
-                <OButton variant="secondary" type="button" onClick={() => { setShowForm(false); setForm(EMPTY_FORM); setError(''); }}>Cancel</OButton>
+                <OButton variant="secondary" type="button" onClick={() => { setShowForm(false); resetAssignForm(); }}>Cancel</OButton>
                 <OButton variant="gold" type="submit" disabled={busy}>{busy ? 'Assigning…' : 'Assign Pack'}</OButton>
               </div>
             </form>
@@ -854,107 +1057,64 @@ export function PacksContent({ packs: initialPacks, sessionTypes, initialError =
                         <td style={{ padding: '12px', whiteSpace: 'nowrap' }}>
                           <Chip color={statusMeta.chipColor} size="sm">{statusMeta.label}</Chip>
                         </td>
-                        <td style={{ padding: '12px', textAlign: 'right', position: 'relative' }}>
-                          <button
-                            type="button"
-                            aria-label={`Actions for ${p.kidName}'s ${p.planName}`}
-                            aria-haspopup="menu"
-                            aria-expanded={menuOpen}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setOpenMenuId((cur) => (cur === p.id ? null : p.id));
-                            }}
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              width: 32,
-                              height: 32,
-                              borderRadius: 7,
-                              border: `1px solid ${brand.border}`,
-                              background: brand.surface,
-                              color: brand.text,
-                              cursor: 'pointer',
-                            }}
+                        <td style={{ padding: '12px', textAlign: 'right' }}>
+                          <RowActions
+                            id={p.id} label={`Actions for ${p.kidName}'s ${p.planName}`}
+                            open={menuOpen} setOpenId={setOpenMenuId}
                           >
-                            <MoreHorizontal size={16} aria-hidden="true" />
-                          </button>
-
-                          {menuOpen && (
-                            <div
-                              role="menu"
-                              aria-label={`Pack actions for ${p.kidName}`}
-                              onClick={(e) => e.stopPropagation()}
-                              style={{
-                                position: 'absolute',
-                                right: 12,
-                                top: 'calc(100% - 4px)',
-                                zIndex: 30,
-                                minWidth: 210,
-                                padding: 6,
-                                borderRadius: 10,
-                                border: `1px solid ${brand.border}`,
-                                background: brand.surface,
-                                boxShadow: '0 14px 32px rgba(0,0,0,0.28)',
-                                display: 'grid',
-                                gap: 2,
-                                textAlign: 'left',
-                              }}
+                            <button
+                              type="button"
+                              role="menuitem"
+                              disabled={rowActionBusy || (!p.isUnlimitedPack && p.sessionsRemaining <= 0)}
+                              onClick={() => { setOpenMenuId(null); void handleLogSession(p); }}
+                              style={menuItemStyle}
                             >
-                              <button
-                                type="button"
-                                role="menuitem"
-                                disabled={rowActionBusy || (!p.isUnlimitedPack && p.sessionsRemaining <= 0)}
-                                onClick={() => { setOpenMenuId(null); void handleLogSession(p); }}
-                                style={menuItemStyle}
-                              >
-                                <CheckSquare size={14} aria-hidden="true" /> Log session
-                              </button>
-                              <button
-                                type="button"
-                                role="menuitem"
-                                onClick={() => { setOpenMenuId(null); void handleOpenUsageHistory(p); }}
-                                style={menuItemStyle}
-                              >
-                                <History size={14} aria-hidden="true" /> View usage history
-                              </button>
-                              <button
-                                type="button"
-                                role="menuitem"
-                                onClick={() => { setOpenMenuId(null); setExtendPack(p); setExtendDays('30'); setExtendCustomDate(''); }}
-                                style={menuItemStyle}
-                              >
-                                <CalendarPlus size={14} aria-hidden="true" /> Extend expiry
-                              </button>
-                              <button
-                                type="button"
-                                role="menuitem"
-                                onClick={() => { setOpenMenuId(null); setAddSessionsPack(p); setSessionsToAdd('4'); }}
-                                style={menuItemStyle}
-                              >
-                                <PlusCircle size={14} aria-hidden="true" /> Add sessions
-                              </button>
-                              <div style={{ height: 1, background: brand.border, margin: '4px 0' }} />
-                              <button
-                                type="button"
-                                role="menuitem"
-                                disabled={rowActionBusy}
-                                onClick={() => { setOpenMenuId(null); setPendingConfirm({ kind: 'reminder', pack: p }); }}
-                                style={menuItemStyle}
-                              >
-                                <Mail size={14} aria-hidden="true" /> Send renewal reminder
-                              </button>
-                              <button
-                                type="button"
-                                role="menuitem"
-                                disabled={rowActionBusy}
-                                onClick={() => { setOpenMenuId(null); setRefundReason(''); setPendingConfirm({ kind: 'refund', pack: p }); }}
-                                style={{ ...menuItemStyle, color: brand.danger }}
-                              >
-                                <RotateCcw size={14} aria-hidden="true" /> Refund
-                              </button>
-                            </div>
-                          )}
+                              <CheckSquare size={14} aria-hidden="true" /> Log session
+                            </button>
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => { setOpenMenuId(null); void handleOpenUsageHistory(p); }}
+                              style={menuItemStyle}
+                            >
+                              <History size={14} aria-hidden="true" /> View usage history
+                            </button>
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => { setOpenMenuId(null); setExtendPack(p); setExtendDays('30'); setExtendCustomDate(''); }}
+                              style={menuItemStyle}
+                            >
+                              <CalendarPlus size={14} aria-hidden="true" /> Extend expiry
+                            </button>
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => { setOpenMenuId(null); setAddSessionsPack(p); setSessionsToAdd('4'); }}
+                              style={menuItemStyle}
+                            >
+                              <PlusCircle size={14} aria-hidden="true" /> Add sessions
+                            </button>
+                            <div style={{ height: 1, background: brand.border, margin: '4px 0' }} />
+                            <button
+                              type="button"
+                              role="menuitem"
+                              disabled={rowActionBusy}
+                              onClick={() => { setOpenMenuId(null); setPendingConfirm({ kind: 'reminder', pack: p }); }}
+                              style={menuItemStyle}
+                            >
+                              <Mail size={14} aria-hidden="true" /> Send renewal reminder
+                            </button>
+                            <button
+                              type="button"
+                              role="menuitem"
+                              disabled={rowActionBusy}
+                              onClick={() => { setOpenMenuId(null); setRefundReason(''); setPendingConfirm({ kind: 'refund', pack: p }); }}
+                              style={{ ...menuItemStyle, color: brand.danger }}
+                            >
+                              <RotateCcw size={14} aria-hidden="true" /> Refund
+                            </button>
+                          </RowActions>
                         </td>
                       </tr>
                     );

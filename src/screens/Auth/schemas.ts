@@ -45,8 +45,23 @@ export const signInSchema = z.object({
 export type SignInFormValues = z.input<typeof signInSchema>;
 export type SignInFormOutput = z.output<typeof signInSchema>;
 
-export const SPORT_TYPES = ['Baseball', 'Fastpitch Softball', 'Slowpitch Softball'] as const;
+export const SPORT_TYPES = ['baseball', 'softball', 'both'] as const;
 export type SportType = (typeof SPORT_TYPES)[number];
+
+export const SPORT_TYPE_LABELS: Record<SportType, string> = {
+  baseball: 'Baseball',
+  softball: 'Softball',
+  both: 'Both (Baseball & Softball)',
+};
+
+export function normalizeSportType(raw: string | null | undefined): SportType | null {
+  if (!raw) return null;
+  const lower = raw.trim().toLowerCase();
+  if (lower === 'baseball') return 'baseball';
+  if (lower === 'softball' || lower.includes('softball')) return 'softball';
+  if (lower === 'both') return 'both';
+  return null;
+}
 
 export const addKidSchema = z.object({
   firstName: trimmed.pipe(z.string().min(1, 'First name is required')),

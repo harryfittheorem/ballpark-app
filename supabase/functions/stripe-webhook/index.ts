@@ -45,7 +45,7 @@
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { buildEmailSender, sendResendEmail as sendBrandedEmail } from '../_shared/email.ts';
-import { billingWebhook, missingBillingSafetyTable, recordKnownAdjustments } from '../_shared/billing-reconciliation.ts';
+import { billingWebhook, handleAdjustmentWebhook, isAdjustmentWebhookEvent, missingBillingSafetyTable, recordKnownAdjustments } from '../_shared/billing-reconciliation.ts';
 import { provider } from '../_shared/billing-safety.ts';
 
 const REPLAY_TOLERANCE_SECONDS = 300;
@@ -610,6 +610,18 @@ Deno.serve(async (req) => {
       if (!/Unverified merchant ownership/.test(message) && !missingBillingSafetyTable(error)) {
         return json({ error: { code: 'billing_reconciliation_required', message: 'Billing event was not safely reconciled' } }, 503);
       }
+    }
+  } else if (isAdjustmentWebhookEvent(event.type)) {
+    // Always record Stripe refunds and chargebacks even while the rest of Billing Safety is off.
+    try {
+      const key = Deno.env.get('STRIPE_SECRET_KEY');
+      if (!key) throw new Error('Billing provider not configured');
+      await handleAdjustmentWebhook(supabase, provider(key), event);
+      return json({ ok: true });
+    } catch (err) {
+      console.error(`[stripe-webhook] adjustment recording failed (${event.type}):`, err instanceof Error ? err.message : err);
+      // Retry delivery; never acknowledge an unpersisted adjustment.
+      return json({ error: { code: 'billing_reconciliation_required', message: 'Billing adjustment was not safely reconciled' } }, 503);
     }
   }
 
@@ -1220,11 +1232,16 @@ Deno.serve(async (req) => {
       recoveryUpdate.paused_at = null;
     }
 
-    await supabase
+    const { error: recoveryUpdateErr } = await supabase
       .from('memberships')
       .update(recoveryUpdate)
       .eq('id', mem.id)
       .in('status', wasPaymentPaused ? ['active','payment_overdue','paused'] : ['active','payment_overdue']);
+
+    if (recoveryUpdateErr) {
+      console.error('[stripe-webhook] invoice.payment_succeeded membership update error:', recoveryUpdateErr.message);
+      return json({ error: { code: 'db_error', message: recoveryUpdateErr.message } }, 500);
+    }
 
     // ── One-time billing date revert (Task #553) ────────────────────────────
     // If a staff member made a one-time billing date shift (change_type='one_time'),
@@ -1479,11 +1496,16 @@ Deno.serve(async (req) => {
         membershipUpdate.payment_pause_scheduled_at = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
       }
 
-      await supabase
+      const { error: failUpdateErr } = await supabase
         .from('memberships')
         .update(membershipUpdate)
         .eq('id', mem.id)
         .in('status', ['active', 'payment_overdue']);
+
+      if (failUpdateErr) {
+        console.error('[stripe-webhook] invoice.payment_failed membership update error:', failUpdateErr.message);
+        return json({ error: { code: 'db_error', message: failUpdateErr.message } }, 500);
+      }
 
       // Fan-out: push + email — best-effort via Promise.allSettled, never fail the webhook
       const failLocationId = (mem.families as unknown as { primary_location_id?: string } | undefined)?.primary_location_id;

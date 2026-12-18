@@ -72,6 +72,8 @@ export function useClaimWaitlistSpot() {
       void queryClient.invalidateQueries({ queryKey: [WAITLIST_QUERY_KEY] });
       void queryClient.invalidateQueries({ queryKey: ['family_bookings'] });
       void queryClient.invalidateQueries({ queryKey: ['slot_availability'] });
+      void queryClient.invalidateQueries({ queryKey: ['active_membership'] });
+      void queryClient.invalidateQueries({ queryKey: ['booking_eligibility'] });
     },
   });
 }

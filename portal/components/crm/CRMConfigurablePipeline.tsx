@@ -3,6 +3,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { ArrowDown, ArrowUp, LayoutGrid, List, Plus, Search, Settings2 } from "lucide-react";
 import type { PipelineSnapshot, SalesOpportunity, SalesStage } from "@/lib/crm/pipeline-types";
+import {
+  computePipelineMetrics,
+  getReferenceDate,
+  matchesDateRange,
+  matchesTimeframe,
+  type ActivityTimeframe,
+  type DateFilterField,
+} from "@/lib/crm/pipeline-metrics";
 import CRMExperienceDialog from "./CRMExperienceDialog";
 import CRMCustomFields from "./CRMCustomFields";
 import "./CRMConfigurablePipeline.css";
@@ -61,7 +69,8 @@ export default function CRMConfigurablePipeline({ locationId, preview, locationN
   const [sourceFilter, setSourceFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [sort, setSort] = useState("name");
-  const [dateField, setDateField] = useState("expected_close");
+  const [timeframe, setTimeframe] = useState<ActivityTimeframe>("all");
+  const [dateField, setDateField] = useState<DateFilterField>("expected_close");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [dragId, setDragId] = useState("");
@@ -139,21 +148,26 @@ export default function CRMConfigurablePipeline({ locationId, preview, locationN
   const owners = useMemo(() => snapshot?.owners ?? [], [snapshot]);
   const contactFor = (id: string) => contacts.find(contact => contact.id === id);
   const active = useMemo(() => snapshot?.opportunities.filter(item => item.pipeline_id === pipelineId) ?? [], [pipelineId, snapshot]);
-  const visible = useMemo(() => active.filter(item => {
+  const referenceDate = useMemo(() => getReferenceDate(snapshot?.generated_at), [snapshot?.generated_at]);
+  const timeframeMode = dateField === "created_at" ? "created" : "activity";
+  const scopedWithoutTimeframe = useMemo(() => active.filter(item => {
     const contact = contacts.find(c => c.id === item.contact_id);
     const owner = owners.find(o => o.id === item.owner_id)?.name ?? "Unassigned";
-    const dateVal = dateField === "due_at" ? item.due_at : item.expected_close;
-    const dateKey = dateVal ? new Date(dateVal).toISOString().slice(0, 10) : "";
-    const afterFrom = !dateFrom || (dateKey && dateKey >= dateFrom);
-    const beforeTo = !dateTo || (dateKey && dateKey <= dateTo);
     return (!ownerFilter || owner === ownerFilter) && (!sourceFilter || item.source === sourceFilter) &&
-      (!statusFilter || item.status === statusFilter) && afterFrom && beforeTo &&
+      (!statusFilter || item.status === statusFilter) && matchesDateRange(item, dateField, dateFrom, dateTo) &&
       `${item.name} ${contact?.name ?? ""} ${contact?.phone ?? ""} ${item.source} ${item.next_action} ${owner}`.toLowerCase().includes(query.trim().toLowerCase());
-  }).sort((a, b) => {
+  }), [active, contacts, dateField, dateFrom, dateTo, owners, ownerFilter, query, sourceFilter, statusFilter]);
+  const visible = useMemo(() => scopedWithoutTimeframe.filter(item =>
+    matchesTimeframe(item, timeframe, referenceDate, timeframeMode)
+  ).sort((a, b) => {
     if (sort === "due") return (a.due_at ? Date.parse(a.due_at) : Infinity) - (b.due_at ? Date.parse(b.due_at) : Infinity);
     if (sort === "value") return a.currency.localeCompare(b.currency) || Number(b.value ?? 0) - Number(a.value ?? 0);
     return a.name.localeCompare(b.name);
-  }), [active, contacts, dateField, dateFrom, dateTo, owners, ownerFilter, query, sort, sourceFilter, statusFilter]);
+  }), [referenceDate, scopedWithoutTimeframe, sort, timeframe, timeframeMode]);
+  const metrics = useMemo(
+    () => computePipelineMetrics(scopedWithoutTimeframe, visible, timeframe, referenceDate),
+    [referenceDate, scopedWithoutTimeframe, timeframe, visible]
+  );
   const sources = [...new Set(active.map(item => item.source).filter(Boolean))].sort();
   const totalByCurrency = useMemo(() => visible.reduce<Record<string, number>>((totals, item) => {
     if (item.value !== null && Number.isFinite(Number(item.value))) totals[item.currency] = (totals[item.currency] ?? 0) + Number(item.value);
@@ -286,31 +300,109 @@ export default function CRMConfigurablePipeline({ locationId, preview, locationN
         <div className="cg-toggle"><button aria-label="Board view" aria-pressed={view === "board"} className={view === "board" ? "active" : ""} onClick={() => setView("board")}><LayoutGrid size={16}/></button><button aria-label="List view" aria-pressed={view === "list"} className={view === "list" ? "active" : ""} onClick={() => setView("list")}><List size={16}/></button></div>
       </div>
       <div className="cp-date-filter">
-        <select aria-label="Date field to filter" value={dateField} onChange={e => setDateField(e.target.value)}>
-          <option value="expected_close">Expected close date</option>
-          <option value="due_at">Next action due</option>
-        </select>
-        <label>From<input type="date" aria-label="Date from" value={dateFrom} onChange={e => setDateFrom(e.target.value)}/></label>
-        <label>To<input type="date" aria-label="Date to" value={dateTo} onChange={e => setDateTo(e.target.value)}/></label>
-        {(dateFrom || dateTo) && <button className="cg-button" onClick={() => { setDateFrom(""); setDateTo(""); }}>Clear dates</button>}
+        <div className="cp-timeframe-pills" role="group" aria-label="Activity timeframe">
+          {([
+            { value: "all", label: "All time" },
+            { value: "today", label: "Today" },
+            { value: "week", label: "This week" },
+            { value: "month", label: "This month" },
+          ] as const).map(opt => (
+            <button
+              key={opt.value}
+              type="button"
+              aria-pressed={timeframe === opt.value}
+              className={`cp-pill ${timeframe === opt.value ? "active" : ""}`}
+              onClick={() => setTimeframe(opt.value)}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+        <div className="cp-date-controls">
+          <select aria-label="Date field to filter" value={dateField} onChange={e => setDateField(e.target.value as DateFilterField)}>
+            <option value="created_at">Created (new leads)</option>
+            <option value="updated_at">Last activity</option>
+            <option value="expected_close">Expected close date</option>
+            <option value="due_at">Next action due</option>
+          </select>
+          <label>From<input type="date" aria-label="Date from" value={dateFrom} onChange={e => setDateFrom(e.target.value)}/></label>
+          <label>To<input type="date" aria-label="Date to" value={dateTo} onChange={e => setDateTo(e.target.value)}/></label>
+          {(dateFrom || dateTo) && <button type="button" className="cg-button" onClick={() => { setDateFrom(""); setDateTo(""); }}>Clear dates</button>}
+        </div>
       </div>
-      <div className="cp-totals" aria-label="Estimated opportunity values">{Object.entries(totalByCurrency).length ? Object.entries(totalByCurrency).map(([currency, total]) => <span key={currency}><small>{currency} estimated pipeline</small><strong>{money(total, currency)}</strong></span>) : <span><small>Estimated pipeline</small><strong>Not set</strong></span>}<em>Estimates only · not revenue collected</em></div>
+      <div className="cp-summary-grid" aria-label="Pipeline summary metrics">
+        <section className="cp-summary-card" aria-label="Leads summary">
+          <small className="cp-summary-label">Leads</small>
+          <div className="cp-summary-main">
+            <strong>{metrics.leads.total}</strong>
+            <span>{metrics.leads.newInPeriod} {metrics.leads.periodLabel}</span>
+          </div>
+        </section>
+        <section className="cp-summary-card" aria-label="Status breakdown">
+          <small className="cp-summary-label">Status</small>
+          <div className="cp-status-chips">
+            {(["Open", "Won", "Lost", "Abandoned"] as const).map(st => (
+              <button
+                key={st}
+                type="button"
+                aria-pressed={statusFilter === st}
+                className={`cp-stat-chip cp-stat-chip--${st.toLowerCase()} ${statusFilter === st ? "active" : ""}`}
+                onClick={() => setStatusFilter(current => current === st ? "" : st)}
+              >
+                <span>{st}</span>
+                <strong>{metrics.status[st]}</strong>
+              </button>
+            ))}
+          </div>
+        </section>
+        <section className="cp-summary-card" aria-label="Pipeline activity">
+          <small className="cp-summary-label">Pipeline activity</small>
+          <div className="cp-activity-chips">
+            {([
+              { key: "today", label: "Today", count: metrics.activity.today },
+              { key: "week", label: "This week", count: metrics.activity.week },
+              { key: "month", label: "This month", count: metrics.activity.month },
+            ] as const).map(item => (
+              <button
+                key={item.key}
+                type="button"
+                aria-pressed={timeframe === item.key}
+                className={`cp-activity-chip ${timeframe === item.key ? "active" : ""}`}
+                onClick={() => setTimeframe(current => current === item.key ? "all" : item.key)}
+              >
+                <span>{item.label}</span>
+                <strong>{item.count}</strong>
+              </button>
+            ))}
+          </div>
+        </section>
+        <section className="cp-summary-card cp-totals" aria-label="Estimated opportunity values">
+          <div className="cp-totals-values">
+            {Object.entries(totalByCurrency).length ? Object.entries(totalByCurrency).map(([currency, total]) => (
+              <span key={currency}><small>{currency} estimated pipeline</small><strong>{money(total, currency)}</strong></span>
+            )) : <span><small>Estimated pipeline</small><strong>Not set</strong></span>}
+          </div>
+          <em>Estimates only · not revenue collected</em>
+        </section>
+      </div>
       {view === "board" ? <div className="cg-board cp-board">{stages.map(stage => {
         const rows = visible.filter(item => item.stage_id === stage.id);
-        return <section className={`cg-stage ${dragId ? "drop-ready" : ""}`} key={stage.id} aria-label={`${stage.name} stage`}
+        return <section className={`cg-stage cp-stage ${dragId ? "drop-ready" : ""}`} key={stage.id} aria-label={`${stage.name} stage`}
           onDragOver={e => { if (dragId && !saving && !loading) e.preventDefault(); }} onDrop={e => { e.preventDefault(); const item = visible.find(row => row.id === e.dataTransfer.getData("text/opportunity")); if (item) move(item, stage.id); setDragId(""); }}>
-          <header><div><h2>{stage.name}</h2><span>{rows.length} {rows.length === 1 ? "opportunity" : "opportunities"}</span></div><button className="cp-add-stage" aria-label={`Add opportunity in ${stage.name}`} disabled={saving || loading} onClick={() => startNew(stage.id)}><Plus size={15}/></button></header>
-          {rows.map(item => <article key={item.id} className={`cg-opportunity cp-card ${selectedOpportunityId === item.id ? "is-selected" : ""}`} draggable={!saving && !loading}
-            onDragStart={e => { setDragId(item.id); e.dataTransfer.setData("text/opportunity", item.id); e.dataTransfer.effectAllowed = "move"; }} onDragEnd={() => setDragId("")}>
-            <button className="cg-person" disabled={saving || loading} onClick={() => editOpportunity(item)}>{item.name}</button>
-            <p>{contactFor(item.contact_id)?.name ?? "Contact not recorded"}{item.kid_id ? ` · ${contactFor(item.contact_id)?.athletes.find(a => a.id === item.kid_id)?.name ?? "Athlete"}` : ""}</p>
-            <div className="cp-card-meta"><span>{item.status}</span><span>{item.source || "Source not set"}</span></div>
-            {item.value !== null && <strong className="cp-estimate">{money(Number(item.value), item.currency)} <small>estimate</small></strong>}
-            <div className="cg-next">{item.next_action || "No next action set"}</div>
-            {item.due_at && <time dateTime={item.due_at}>{new Date(item.due_at).toLocaleString()}</time>}
-            <footer><span>{owners.find(o => o.id === item.owner_id)?.name ?? "Unassigned"}</span><button className="cg-button cp-thread" onClick={() => openThread(item)}>Conversation</button><select aria-label={`Move ${item.name} to stage`} disabled={saving || loading} value={item.stage_id} onChange={e => move(item, e.target.value)}>{stages.map(option => <option key={option.id} value={option.id}>{option.name}</option>)}</select></footer>
-          </article>)}
-          {!rows.length && <p className="cg-empty">{visible.length ? "Drop an opportunity here or add one." : "No opportunities match these filters."}</p>}
+          <header className="cp-stage-head"><div><h2>{stage.name}</h2><span>{rows.length} {rows.length === 1 ? "opportunity" : "opportunities"}</span></div><button className="cp-add-stage" aria-label={`Add opportunity in ${stage.name}`} disabled={saving || loading} onClick={() => startNew(stage.id)}><Plus size={15}/></button></header>
+          <div className="cp-stage-list" role="region" aria-label={`${stage.name} opportunities`}>
+            {rows.map(item => <article key={item.id} className={`cg-opportunity cp-card ${selectedOpportunityId === item.id ? "is-selected" : ""}`} draggable={!saving && !loading}
+              onDragStart={e => { setDragId(item.id); e.dataTransfer.setData("text/opportunity", item.id); e.dataTransfer.effectAllowed = "move"; }} onDragEnd={() => setDragId("")}>
+              <button className="cg-person" disabled={saving || loading} onClick={() => editOpportunity(item)}>{item.name}</button>
+              <p>{contactFor(item.contact_id)?.name ?? "Contact not recorded"}{item.kid_id ? ` · ${contactFor(item.contact_id)?.athletes.find(a => a.id === item.kid_id)?.name ?? "Athlete"}` : ""}</p>
+              <div className="cp-card-meta"><span>{item.status}</span><span>{item.source || "Source not set"}</span></div>
+              {item.value !== null && <strong className="cp-estimate">{money(Number(item.value), item.currency)} <small>estimate</small></strong>}
+              <div className="cg-next">{item.next_action || "No next action set"}</div>
+              {item.due_at && <time dateTime={item.due_at}>{new Date(item.due_at).toLocaleString()}</time>}
+              <footer><span>{owners.find(o => o.id === item.owner_id)?.name ?? "Unassigned"}</span><button className="cg-button cp-thread" onClick={() => openThread(item)}>Conversation</button><select aria-label={`Move ${item.name} to stage`} disabled={saving || loading} value={item.stage_id} onChange={e => move(item, e.target.value)}>{stages.map(option => <option key={option.id} value={option.id}>{option.name}</option>)}</select></footer>
+            </article>)}
+            {!rows.length && <p className="cg-empty">{visible.length ? "Drop an opportunity here or add one." : "No opportunities match these filters."}</p>}
+          </div>
         </section>;
       })}</div> : <div className="cg-table-wrap"><table className="cg-table cp-table"><thead><tr><th>Opportunity</th><th>Contact</th><th>Stage</th><th>Status</th><th>Owner</th><th>Estimate</th><th>Next action</th><th>Conversation</th></tr></thead><tbody>{visible.map(item => <tr key={item.id}>
         <td><button className="cg-person" disabled={saving || loading} onClick={() => editOpportunity(item)}>{item.name}</button></td><td>{contactFor(item.contact_id)?.name ?? "Not recorded"}</td>

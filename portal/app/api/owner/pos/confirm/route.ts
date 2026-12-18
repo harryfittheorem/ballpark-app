@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { requireStaffPosAuth } from '@/lib/pos/staffAuth';
-import { finalizePaidPosOrder, type PosOrderItemRecord, type PosOrderRecord } from '@/lib/pos/finalizeOrder';
+import { paidOrderResult, finalizePaidPosOrder, type PosOrderItemRecord, type PosOrderRecord } from '@/lib/pos/finalizeOrder';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -63,9 +63,8 @@ export async function POST(req: NextRequest) {
       already_recorded: true,
       order_id: order.id,
       payment_intent_id: order.stripe_payment_intent_id,
-      card_brand: order.card_brand,
-      card_last4: order.card_last4,
-      receipt_sent: Boolean(order.receipt_sent_at),
+      status: 'succeeded',
+      ...await paidOrderResult(supabase, auth.tenantId, order.id),
       total_cents: order.total_cents,
     });
   }
@@ -80,7 +79,7 @@ export async function POST(req: NextRequest) {
 
   // Authoritatively verify PaymentIntent status on Stripe
   const piRes = await fetch(
-    `https://api.stripe.com/v1/payment_intents/${encodeURIComponent(piId)}?expand[]=latest_charge`,
+    `https://api.stripe.com/v1/payment_intents/${encodeURIComponent(piId)}?expand[]=latest_charge&expand[]=payment_method`,
     {
       method: 'GET',
       headers: {
@@ -93,7 +92,9 @@ export async function POST(req: NextRequest) {
   const piData = (await piRes.json()) as {
     id?: string;
     status?: string;
+    metadata?: { pos_order_id?: string; tenant_id?: string };
     amount?: number;
+    payment_method?: { card?: { brand?: string; last4?: string } };
     latest_charge?: { payment_method_details?: { card?: { brand?: string; last4?: string } } };
     error?: { message?: string };
   };
@@ -112,7 +113,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  if (typeof piData.amount === 'number' && piData.amount !== order.total_cents) {
+  if (piData.metadata?.pos_order_id !== order.id || piData.metadata?.tenant_id !== auth.tenantId || piData.amount !== order.total_cents) {
     return NextResponse.json(
       { error: 'Payment amount mismatch with order total' },
       { status: 422 },
@@ -125,8 +126,8 @@ export async function POST(req: NextRequest) {
     .eq('pos_order_id', order.id)
     .eq('tenant_id', auth.tenantId);
 
-  const cardBrand = piData.latest_charge?.payment_method_details?.card?.brand ?? null;
-  const cardLast4 = piData.latest_charge?.payment_method_details?.card?.last4 ?? null;
+  const cardBrand = piData.latest_charge?.payment_method_details?.card?.brand ?? piData.payment_method?.card?.brand ?? null;
+  const cardLast4 = piData.latest_charge?.payment_method_details?.card?.last4 ?? piData.payment_method?.card?.last4 ?? null;
 
   try {
     const finalized = await finalizePaidPosOrder({
@@ -140,11 +141,14 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({
       ok: true,
+      status: 'succeeded',
       already_recorded: finalized.alreadyRecorded,
       order_id: order.id,
       payment_intent_id: piData.id,
       card_brand: cardBrand,
       card_last4: cardLast4,
+      transaction_id: finalized.paymentEventId,
+      receipt_sent_at: finalized.receiptSentAt,
       receipt_sent: finalized.receiptSent,
       receipt_error: finalized.receiptError ?? null,
       inventory_warnings: finalized.inventoryWarnings,

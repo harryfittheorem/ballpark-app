@@ -1,3 +1,8 @@
+import {
+  buildHierarchyIndex,
+  resolveAttributionAgainstHierarchy,
+  type HierarchyAdRow,
+} from "./attribution";
 import type { CustomDefinition } from "./custom-data";
 import { normalizeAndValidateLeadIntake, normalizePhoneE164 } from "./forms-intake";
 import {
@@ -11,40 +16,12 @@ import {
 } from "./forms-types";
 import type {
   MetaFieldMapping,
-  MetaFormMappingSummary,
   MetaFormQuestion,
   MetaGraphLeadDetail,
   MetaLeadSamplePayload,
 } from "./meta-lead-ads-types";
 
-export function computeMetaFormMappingStatus(
-  questions: MetaFormQuestion[] = [],
-  mappings: MetaFieldMapping[] = []
-): MetaFormMappingSummary {
-  const totalQuestions = Math.max(questions.length, mappings.length);
-  const mappedCount = mappings.filter((m) => m.target_kind !== "ignore").length;
-  const reviewCount = mappings.filter((m) => m.confidence === "review").length;
-  const hasContactIdentifier = mappings.some(
-    (m) =>
-      m.target_kind === "standard" &&
-      (m.target_key === "phone" || m.target_key === "email" || m.target_key === "adult_name")
-  );
-
-  let status: MetaFormMappingSummary["status"] = "mapped";
-  if (mappedCount === 0 || !hasContactIdentifier) {
-    status = "unmapped";
-  } else if (reviewCount > 0) {
-    status = "needs_review";
-  }
-
-  return {
-    status,
-    total_questions: totalQuestions,
-    mapped_count: mappedCount,
-    review_count: reviewCount,
-    has_contact_identifier: hasContactIdentifier,
-  };
-}
+export { computeMetaFormMappingStatus } from "./meta-form-status";
 
 function normToken(value: string): string {
   return value
@@ -283,14 +260,30 @@ export function buildMetaLeadIntake(params: {
   customDefinitions: CustomDefinition[];
   routing: Partial<LeadFormRouting>;
   pageId: string;
+  pageName?: string | null;
   metaFormId: string;
   formName: string;
+  webhookAdgroupId?: string | null;
+  savedHierarchyRows?: HierarchyAdRow[] | null;
+  isTest?: boolean;
 }): {
   intake: NormalizedLeadIntake;
   sample: MetaLeadSamplePayload;
   warnings: string[];
 } {
-  const { lead, mappings, customDefinitions, routing, pageId, metaFormId, formName } = params;
+  const {
+    lead,
+    mappings,
+    customDefinitions,
+    routing,
+    pageId,
+    pageName,
+    metaFormId,
+    formName,
+    webhookAdgroupId,
+    savedHierarchyRows,
+    isTest,
+  } = params;
   const warnings: string[] = [];
   const rawFields: Record<string, string> = {};
 
@@ -398,22 +391,41 @@ export function buildMetaLeadIntake(params: {
       })),
   ];
 
-  const attribution: LeadAttribution = {
+  const rawAttribution: LeadAttribution = {
     utm_source: lead.platform || "facebook",
-    utm_medium: "lead_ad",
+    utm_medium: lead.is_organic ? "organic" : "lead_ad",
     utm_campaign: lead.campaign_name || lead.campaign_id || formName,
     utm_content: lead.ad_name || lead.ad_id,
+    submitted_at: lead.created_time || undefined,
+    capture_surface: "meta_instant_form",
+    form_name: formName || undefined,
     fb_page_id: pageId,
+    fb_page_name: pageName || undefined,
     fb_form_id: metaFormId,
+    fb_form_name: formName || undefined,
     fb_leadgen_id: lead.id,
     fb_ad_id: lead.ad_id,
     fb_adset_id: lead.adset_id,
     fb_campaign_id: lead.campaign_id,
+    fb_webhook_adgroup_id: webhookAdgroupId || undefined,
     fb_platform: lead.platform || "facebook",
-    fb_campaign: lead.campaign_name || lead.campaign_id,
-    fb_adset: lead.adset_name || lead.adset_id,
-    fb_ad: lead.ad_name || lead.ad_id,
+    fb_is_organic: typeof lead.is_organic === "boolean" ? lead.is_organic : undefined,
+    fb_campaign: lead.campaign_name || undefined,
+    fb_adset: lead.adset_name || undefined,
+    fb_ad: lead.ad_name || undefined,
+    ...(isTest ? { is_test: true } : {}),
   };
+
+  // Resolve missing labels and parent IDs unambiguously from the location's saved ad hierarchy
+  // without making live Meta API calls or guessing adgroup_id as adset_id.
+  const hierarchyIndex =
+    Array.isArray(savedHierarchyRows) && savedHierarchyRows.length > 0
+      ? buildHierarchyIndex(savedHierarchyRows)
+      : null;
+  const resolvedAttr = hierarchyIndex
+    ? resolveAttributionAgainstHierarchy(rawAttribution, hierarchyIndex, "facebook_lead_ad")
+    : null;
+  const attribution: LeadAttribution = resolvedAttr ? resolvedAttr.attribution : rawAttribution;
 
   const intake = normalizeAndValidateLeadIntake({
     source_kind: "facebook_lead_ad",
@@ -438,8 +450,14 @@ export function buildMetaLeadIntake(params: {
     _meta: {
       leadgen_id: lead.id,
       page_id: pageId,
+      page_name: pageName || null,
       form_id: metaFormId,
+      form_name: formName || null,
       created_time: lead.created_time || null,
+      platform: lead.platform || "facebook",
+      is_organic: typeof lead.is_organic === "boolean" ? lead.is_organic : null,
+      webhook_adgroup_id: webhookAdgroupId || null,
+      is_test: Boolean(isTest),
     },
   };
 
