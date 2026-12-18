@@ -1,0 +1,327 @@
+import { ChevronLeft, Search } from 'lucide-react-native';
+import type { ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import {
+  Modal,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { ownerBright, ownerHit } from '@/theme/ownerBright';
+import { fontFamilies } from '@/theme';
+
+export function useOwnerFrame() {
+  const { width } = useWindowDimensions();
+  const wide = width >= 700;
+  return {
+    wide,
+    page: {
+      width: '100%' as const,
+      maxWidth: wide ? 760 : undefined,
+      alignSelf: 'center' as const,
+    },
+  };
+}
+
+export function OwnerPage({
+  testID,
+  children,
+}: {
+  testID: string;
+  children: ReactNode;
+}) {
+  const insets = useSafeAreaInsets();
+  return (
+    <View testID={testID} style={[styles.page, { paddingTop: insets.top }]}>
+      {children}
+    </View>
+  );
+}
+
+export function TopBar({
+  onLocation,
+  locationName,
+  onSearch,
+  searchLabel = 'Search members',
+}: {
+  onLocation: () => void;
+  locationName: string;
+  onSearch: () => void;
+  searchLabel?: string;
+}) {
+  return (
+    <View style={styles.topBar}>
+      <Pressable
+        testID="location-switcher"
+        accessibilityRole="button"
+        accessibilityLabel={`Location ${locationName}`}
+        onPress={onLocation}
+        style={styles.locationPill}
+      >
+        <View style={styles.dot} />
+        <Text style={styles.locationText} numberOfLines={1}>{locationName}</Text>
+        <Text style={styles.chevron}>▾</Text>
+      </Pressable>
+      <Pressable
+        testID="today-search"
+        accessibilityRole="button"
+        accessibilityLabel={searchLabel}
+        onPress={onSearch}
+        style={styles.iconButton}
+      >
+        <Search color={ownerBright.ink} size={18} strokeWidth={2.2} />
+      </Pressable>
+    </View>
+  );
+}
+
+export function BackHeader({
+  backLabel,
+  title,
+  onBack,
+  right,
+}: {
+  backLabel: string;
+  title: string;
+  onBack: () => void;
+  right?: ReactNode;
+}) {
+  return (
+    <View style={styles.backHeader}>
+      <Pressable testID="header-back" accessibilityRole="button" accessibilityLabel={backLabel} onPress={onBack} style={styles.backHit}>
+        <ChevronLeft color={ownerBright.ink} size={22} strokeWidth={2.2} />
+        <Text style={styles.backText}>{backLabel}</Text>
+      </Pressable>
+      <Text style={styles.backTitle}>{title}</Text>
+      <View style={styles.backRight}>{right}</View>
+    </View>
+  );
+}
+
+export function Card({ children, testID }: { children: ReactNode; testID?: string }) {
+  return <View testID={testID} style={styles.card}>{children}</View>;
+}
+
+export function Pill({
+  label,
+  tone,
+  onPress,
+  testID,
+  disabled,
+}: {
+  label: string;
+  tone: 'ink' | 'danger' | 'quiet' | 'gold' | 'success';
+  onPress?: () => void;
+  testID?: string;
+  disabled?: boolean;
+}) {
+  const toneStyle = {
+    ink: styles.pillInk,
+    danger: styles.pillDanger,
+    quiet: styles.pillQuiet,
+    gold: styles.pillGold,
+    success: styles.pillSuccess,
+  }[tone];
+  const textStyle = {
+    ink: styles.pillTextInk,
+    danger: styles.pillTextDanger,
+    quiet: styles.pillTextQuiet,
+    gold: styles.pillTextGold,
+    success: styles.pillTextSuccess,
+  }[tone];
+  return (
+    <Pressable
+      testID={testID}
+      accessibilityRole="button"
+      disabled={disabled}
+      onPress={onPress}
+      style={[styles.pill, toneStyle, disabled && styles.disabled]}
+    >
+      <Text style={[styles.pillText, textStyle]}>{label}</Text>
+    </Pressable>
+  );
+}
+
+export function Avatar({ initials, gold = false }: { initials: string; gold?: boolean }) {
+  return (
+    <View style={[styles.avatar, gold && styles.avatarGold]}>
+      <Text style={[styles.avatarText, gold && styles.avatarTextGold]}>{initials}</Text>
+    </View>
+  );
+}
+
+export function Sheet({
+  visible,
+  title,
+  onClose,
+  children,
+  testID,
+}: {
+  visible: boolean;
+  title: string;
+  onClose: () => void;
+  children: ReactNode;
+  testID: string;
+}) {
+  const frame = useOwnerFrame();
+  if (!visible) return null;
+  const layer = (
+    <Pressable style={styles.backdrop} onPress={onClose}>
+      <Pressable testID={testID} style={[styles.sheet, frame.page]} onPress={() => undefined}>
+        <View style={styles.handle} />
+        <Text style={styles.sheetTitle}>{title}</Text>
+        {children}
+      </Pressable>
+    </Pressable>
+  );
+  if (Platform.OS === 'web' && typeof document !== 'undefined') {
+    return createPortal(layer, document.body);
+  }
+  return (
+    <Modal visible transparent animationType="slide" onRequestClose={onClose}>
+      {layer}
+    </Modal>
+  );
+}
+
+export function Notice({ text, onDismiss }: { text: string | null; onDismiss: () => void }) {
+  if (!text) return null;
+  return (
+    <Pressable testID="owner-notice" onPress={onDismiss} style={styles.notice}>
+      <Text style={styles.noticeText}>{text}</Text>
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  page: { flex: 1, backgroundColor: ownerBright.canvas },
+  topBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingTop: 6,
+    paddingBottom: 8,
+  },
+  locationPill: {
+    minHeight: ownerHit.min,
+    maxWidth: '78%',
+    paddingHorizontal: 14,
+    borderRadius: 999,
+    backgroundColor: ownerBright.card,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    shadowColor: ownerBright.ink,
+    shadowOpacity: 0.06,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 2,
+  },
+  dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: ownerBright.success },
+  locationText: { fontFamily: fontFamilies.interSemiBold, fontSize: 15, color: ownerBright.ink },
+  chevron: { color: ownerBright.muted, fontSize: 12 },
+  iconButton: {
+    width: ownerHit.min,
+    height: ownerHit.min,
+    borderRadius: 22,
+    backgroundColor: ownerBright.card,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: ownerBright.ink,
+    shadowOpacity: 0.06,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 2,
+  },
+  backHeader: {
+    minHeight: 52,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 8,
+  },
+  backHit: { minHeight: ownerHit.min, minWidth: 88, flexDirection: 'row', alignItems: 'center' },
+  backText: { fontFamily: fontFamilies.interMedium, fontSize: 16, color: ownerBright.ink },
+  backTitle: { flex: 1, textAlign: 'center', fontFamily: fontFamilies.interBold, fontSize: 17, color: ownerBright.ink },
+  backRight: { minWidth: 88, alignItems: 'flex-end' },
+  card: {
+    backgroundColor: ownerBright.card,
+    borderRadius: 22,
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    shadowColor: ownerBright.ink,
+    shadowOpacity: 0.05,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 2,
+  },
+  pill: {
+    minHeight: ownerHit.min,
+    paddingHorizontal: 16,
+    borderRadius: 999,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pillText: { fontFamily: fontFamilies.interSemiBold, fontSize: 14 },
+  pillInk: { backgroundColor: ownerBright.ink },
+  pillTextInk: { color: ownerBright.onInk },
+  pillDanger: { backgroundColor: ownerBright.dangerBg },
+  pillTextDanger: { color: ownerBright.danger },
+  pillQuiet: { backgroundColor: ownerBright.quiet },
+  pillTextQuiet: { color: ownerBright.ink },
+  pillGold: { backgroundColor: ownerBright.champagne },
+  pillTextGold: { color: ownerBright.warning },
+  pillSuccess: { backgroundColor: ownerBright.successBg },
+  pillTextSuccess: { color: ownerBright.success },
+  disabled: { opacity: 0.45 },
+  avatar: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: ownerBright.quiet,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarGold: { backgroundColor: ownerBright.champagne },
+  avatarText: { fontFamily: fontFamilies.interBold, color: ownerBright.secondary, fontSize: 14 },
+  avatarTextGold: { color: ownerBright.gold },
+  backdrop: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: 'rgba(20,19,18,0.28)',
+    justifyContent: 'flex-end',
+  },
+  sheet: {
+    backgroundColor: ownerBright.card,
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    paddingHorizontal: 18,
+    paddingBottom: 28,
+    paddingTop: 8,
+  },
+  handle: {
+    alignSelf: 'center',
+    width: 42,
+    height: 5,
+    borderRadius: 3,
+    backgroundColor: ownerBright.hairline,
+    marginBottom: 12,
+  },
+  sheetTitle: { fontFamily: fontFamilies.interBold, fontSize: 20, color: ownerBright.ink, marginBottom: 12 },
+  notice: {
+    marginHorizontal: 16,
+    marginBottom: 8,
+    backgroundColor: ownerBright.champagne,
+    borderRadius: 14,
+    padding: 12,
+  },
+  noticeText: { fontFamily: fontFamilies.interMedium, color: ownerBright.ink, fontSize: 13, lineHeight: 18 },
+});

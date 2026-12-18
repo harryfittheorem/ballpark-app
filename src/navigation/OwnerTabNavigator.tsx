@@ -1,0 +1,124 @@
+import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
+import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import { Calendar, MessageCircle, Users, Wallet } from 'lucide-react-native';
+import { StatusBar } from 'expo-status-bar';
+
+import { unrepliedThreads } from '@/owner/logic';
+import { readOwnerShot } from '@/owner/qa';
+import { OwnerWorkspace, useOwner } from '@/owner/workspace';
+import AttendanceScreen from '@/screens/Owner/AttendanceScreen';
+import ManageSessionScreen from '@/screens/Owner/ManageSessionScreen';
+import MemberProfileScreen from '@/screens/Owner/MemberProfileScreen';
+import MessagesScreen from '@/screens/Owner/MessagesScreen';
+import MoneyScreen from '@/screens/Owner/MoneyScreen';
+import PeopleScreen from '@/screens/Owner/PeopleScreen';
+import TodayScreen from '@/screens/Owner/TodayScreen';
+import { fontFamilies } from '@/theme';
+import { ownerBright } from '@/theme/ownerBright';
+
+import type { OwnerPeopleStackParamList, OwnerTabParamList, OwnerTodayStackParamList } from './types';
+
+const Tab = createBottomTabNavigator<OwnerTabParamList>();
+const TodayStack = createNativeStackNavigator<OwnerTodayStackParamList>();
+const PeopleStack = createNativeStackNavigator<OwnerPeopleStackParamList>();
+
+function TodayNavigator() {
+  const shot = readOwnerShot();
+  const initial = shot === 'attendance' || shot === 'attendance-sheet'
+    ? 'Attendance'
+    : shot === 'manage'
+      ? 'ManageSession'
+      : 'TodayHome';
+  return (
+    <TodayStack.Navigator initialRouteName={initial} screenOptions={{ headerShown: false }}>
+      <TodayStack.Screen name="TodayHome" component={TodayScreen} />
+      <TodayStack.Screen
+        name="Attendance"
+        component={AttendanceScreen}
+        initialParams={{ sessionId: 'youth-4pm', openMemberId: shot === 'attendance-sheet' ? 'maya' : undefined }}
+      />
+      <TodayStack.Screen name="ManageSession" component={ManageSessionScreen} initialParams={{ sessionId: 'adult-6pm' }} />
+    </TodayStack.Navigator>
+  );
+}
+
+function PeopleNavigator() {
+  const shot = readOwnerShot();
+  return (
+    <PeopleStack.Navigator initialRouteName={shot === 'profile' ? 'MemberProfile' : 'PeopleHome'} screenOptions={{ headerShown: false }}>
+      <PeopleStack.Screen name="PeopleHome" component={PeopleScreen} />
+      <PeopleStack.Screen name="MemberProfile" component={MemberProfileScreen} initialParams={{ memberId: 'maya' }} />
+    </PeopleStack.Navigator>
+  );
+}
+
+function OwnerTabs() {
+  const owner = useOwner();
+  const shot = readOwnerShot();
+  const initial = shot === 'messages' ? 'Messages' : shot === 'profile' || shot === 'people' ? 'People' : shot === 'money' ? 'Money' : 'Today';
+  const unread = unrepliedThreads(owner.state).length;
+  return (
+    <>
+      <StatusBar style="dark" />
+      <Tab.Navigator
+        initialRouteName={initial}
+        screenOptions={{
+          headerShown: false,
+          tabBarActiveTintColor: ownerBright.ink,
+          tabBarInactiveTintColor: ownerBright.muted,
+          tabBarStyle: {
+            backgroundColor: ownerBright.card,
+            borderTopColor: ownerBright.hairline,
+            height: 64,
+            paddingTop: 6,
+            paddingBottom: 8,
+          },
+          tabBarLabelStyle: { fontFamily: fontFamilies.interMedium, fontSize: 11 },
+        }}
+      >
+        <Tab.Screen
+          name="Today"
+          component={TodayNavigator}
+          options={{
+            tabBarButtonTestID: 'tab-today',
+            tabBarIcon: ({ color, size }) => <Calendar color={color} size={size} />,
+          }}
+        />
+        <Tab.Screen
+          name="Messages"
+          component={MessagesScreen}
+          options={{
+            tabBarButtonTestID: 'tab-messages',
+            tabBarBadge: unread > 0 ? unread : undefined,
+            tabBarBadgeStyle: { backgroundColor: ownerBright.danger, color: ownerBright.onInk },
+            tabBarIcon: ({ color, size }) => <MessageCircle color={color} size={size} />,
+          }}
+        />
+        <Tab.Screen
+          name="People"
+          component={PeopleNavigator}
+          options={{
+            tabBarButtonTestID: 'tab-people',
+            tabBarIcon: ({ color, size }) => <Users color={color} size={size} />,
+          }}
+        />
+        <Tab.Screen
+          name="Money"
+          component={MoneyScreen}
+          options={{
+            tabBarButtonTestID: 'tab-money',
+            tabBarIcon: ({ color, size }) => <Wallet color={color} size={size} />,
+          }}
+        />
+      </Tab.Navigator>
+    </>
+  );
+}
+
+export default function OwnerTabNavigator({ preview = false }: { preview?: boolean }) {
+  return (
+    <OwnerWorkspace preview={preview}>
+      <OwnerTabs />
+    </OwnerWorkspace>
+  );
+}
