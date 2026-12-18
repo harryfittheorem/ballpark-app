@@ -82,6 +82,16 @@ export type CheckoutText = (message: {
 
 export type CheckoutCharge = (input: { cardNumber: string; amountCents: number }) => Promise<{ ok: boolean; testMode: boolean }>;
 
+/** Prefer the configured public portal. Localhost is not a link a member can open. */
+export function publicCheckoutOrigin(requestUrl: string): string | null {
+  const configured = process.env.NEXT_PUBLIC_PORTAL_URL?.trim().replace(/\/$/, '') ?? '';
+  if (/^https:\/\/[^/\s]+/i.test(configured)) return configured;
+  const requestOrigin = new URL(requestUrl).origin;
+  const host = new URL(requestOrigin).hostname;
+  if (host === 'localhost' || host === '127.0.0.1' || host === '::1') return null;
+  return requestOrigin;
+}
+
 export function isTestRecipient(value: string | undefined): boolean {
   const trimmed = (value ?? '').trim();
   if (/@(example\.com|ballpark\.test)$/i.test(trimmed)) return true;

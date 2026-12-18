@@ -4,6 +4,7 @@ import { requireOwnerAdmin, type UserLookup } from '@/lib/mobileStaffAuth';
 import * as textCheckout from '@/lib/textCheckout';
 import {
   resendCheckoutMail,
+  publicCheckoutOrigin,
   startTextCheckout,
   supabaseCheckoutStore,
   type CheckoutMailer,
@@ -49,7 +50,17 @@ export async function POST(req: Request, _ctx?: unknown, lookup?: UserLookup, de
     location_id?: string;
   } | null;
 
-  const origin = new URL(req.url).origin;
+  const origin = publicCheckoutOrigin(req.url);
+  if (!origin) {
+    return NextResponse.json({
+      ok: false,
+      sent: false,
+      enrolled: false,
+      waiver_signed: false,
+      membership_status: null,
+      error: 'The public portal address is not set. Nothing was texted.',
+    }, { status: 503 });
+  }
   const store = deps?.store ?? (await defaultStore(origin));
   if (!store) {
     return NextResponse.json({

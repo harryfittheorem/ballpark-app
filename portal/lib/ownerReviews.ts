@@ -9,7 +9,7 @@ export const REVIEW_REQUEST_NOT_SENT =
   "A review request was not sent. Google reviews are not connected.";
 
 export const REVIEW_LINK_MISSING =
-  "No Google review link is saved for this gym. Nothing was sent. Google reviews are not connected.";
+  "The Google review link isn't set up for this gym. Nothing was sent.";
 
 export const REVIEW_RECIPIENTS_MISSING =
   "No intended recipients were named. Nothing was sent. Google reviews are not connected.";
