@@ -45,7 +45,7 @@
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { buildEmailSender, sendResendEmail as sendBrandedEmail } from '../_shared/email.ts';
-import { billingWebhook } from '../_shared/billing-reconciliation.ts';
+import { billingWebhook, missingBillingSafetyTable } from '../_shared/billing-reconciliation.ts';
 import { provider } from '../_shared/billing-safety.ts';
 
 const REPLAY_TOLERANCE_SECONDS = 300;
@@ -528,6 +528,13 @@ Deno.serve(async (req) => {
   // Other events keep today's handlers. With the flag off, these four events
   // fall through and are acknowledged without a ledger write. A refund is
   // never inserted into payment_events.
+  //
+  // Invoice and payment events still call billingWebhook when the flag is on
+  // so an adopted agreement can refresh provider state before today's handler.
+  // That call returns false for a renewal, and today's handler writes the paid
+  // payment_events row (or keeps the one reconciliation already recorded).
+  // A missing billing_agreements / billing_reconciliation table is not a
+  // failed reconciliation: those tables live only in billing-safety.sql.
   const adjustmentEvent = event.type === 'charge.refunded'
     || event.type === 'charge.dispute.created'
     || event.type === 'charge.dispute.updated'
@@ -557,9 +564,11 @@ Deno.serve(async (req) => {
       if (await billingWebhook(supabase, provider(key), event)) return json({ ok: true });
     } catch (error) {
       const message = error instanceof Error ? error.message : '';
-      // Kiosk receipts have no billing agreement yet. Keep today's cash-receipt
-      // handler for those. A real reconciliation failure still retries.
-      if (!/Unverified merchant ownership/.test(message)) {
+      // Kiosk receipts have no billing agreement yet. A database that has not
+      // adopted billing_agreements / billing_reconciliation cannot reconcile
+      // either. Keep today's cash-receipt handler for both. A real
+      // reconciliation failure still retries and does not write a receipt.
+      if (!/Unverified merchant ownership/.test(message) && !missingBillingSafetyTable(error)) {
         return json({ error: { code: 'billing_reconciliation_required', message: 'Billing event was not safely reconciled' } }, 503);
       }
     }

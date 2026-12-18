@@ -223,24 +223,45 @@ async function handleBillingWebhook(db: any, stripe: Provider, event: StripeObje
   return false;
 }
 
+// PostgREST returns this when billing-safety.sql has not been applied.
+// billing_adjustments is a separate migration and is not one of these tables.
+const MISSING_BILLING_SAFETY_TABLE = /Could not find the table 'public\.billing_(agreements|reconciliation)' in the schema cache/;
+
+export function missingBillingSafetyTable(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : '';
+  return MISSING_BILLING_SAFETY_TABLE.test(message);
+}
+
 export async function billingWebhook(db: any, stripe: Provider, event: StripeObject): Promise<boolean> {
   try {
     const handled = await handleBillingWebhook(db, stripe, event);
-    if (event.account) await checked(db.from('billing_reconciliation').update({
-      state: 'resolved', resolution: 'Original merchant object reconciled successfully on replay',
-      resolved_at: new Date().toISOString(),
-    }).eq('stripe_account_id', event.account).eq('object_id', String(event.data.object.id)).eq('issue', `webhook:${event.type}`));
+    if (event.account) {
+      try {
+        await checked(db.from('billing_reconciliation').update({
+          state: 'resolved', resolution: 'Original merchant object reconciled successfully on replay',
+          resolved_at: new Date().toISOString(),
+        }).eq('stripe_account_id', event.account).eq('object_id', String(event.data.object.id)).eq('issue', `webhook:${event.type}`));
+      } catch (error) {
+        // The adjustment or cash receipt is already durable. A database that
+        // has not adopted the reconciliation log must not turn that into a retry.
+        if (!missingBillingSafetyTable(error)) throw error;
+      }
+    }
     return handled;
   }
   catch (error) {
-    if (event.account) {
-      const binding = await checked(db.from('billing_agreements').select('tenant_id')
-        .eq('stripe_account_id', event.account).limit(1).maybeSingle());
-      if (binding) await checked(db.from('billing_reconciliation').upsert({
-        tenant_id: binding.tenant_id, stripe_account_id: event.account,
-        object_id: String(event.data.object.id), issue: `webhook:${event.type}`,
-        state: 'blocked', resolution: 'Verified webhook could not be reconciled; inspect original merchant object and replay after scoped repair',
-      }, { onConflict: 'stripe_account_id,object_id,issue' }));
+    if (event.account && !missingBillingSafetyTable(error)) {
+      try {
+        const binding = await checked(db.from('billing_agreements').select('tenant_id')
+          .eq('stripe_account_id', event.account).limit(1).maybeSingle());
+        if (binding) await checked(db.from('billing_reconciliation').upsert({
+          tenant_id: binding.tenant_id, stripe_account_id: event.account,
+          object_id: String(event.data.object.id), issue: `webhook:${event.type}`,
+          state: 'blocked', resolution: 'Verified webhook could not be reconciled; inspect original merchant object and replay after scoped repair',
+        }, { onConflict: 'stripe_account_id,object_id,issue' }));
+      } catch (logError) {
+        if (!missingBillingSafetyTable(logError)) throw logError;
+      }
     }
     throw error;
   }
