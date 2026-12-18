@@ -82,14 +82,19 @@ export type CheckoutText = (message: {
 
 export type CheckoutCharge = (input: { cardNumber: string; amountCents: number }) => Promise<{ ok: boolean; testMode: boolean }>;
 
-/** Prefer the configured public portal. Localhost is not a link a member can open. */
-export function publicCheckoutOrigin(requestUrl: string): string | null {
+export const DEPLOYED_PORTAL_ORIGIN = 'https://ih.fittcoaching.ai';
+
+/** Checkout links use the deployed portal. Localhost and phone.test are not member links. */
+export function publicCheckoutOrigin(requestUrl: string): string {
   const configured = process.env.NEXT_PUBLIC_PORTAL_URL?.trim().replace(/\/$/, '') ?? '';
-  if (/^https:\/\/[^/\s]+/i.test(configured)) return configured;
-  const requestOrigin = new URL(requestUrl).origin;
-  const host = new URL(requestOrigin).hostname;
-  if (host === 'localhost' || host === '127.0.0.1' || host === '::1') return null;
-  return requestOrigin;
+  if (/^https:\/\/[^/\s]+/i.test(configured)) {
+    const host = new URL(configured).hostname;
+    if (host !== 'localhost' && host !== '127.0.0.1' && host !== '::1' && host !== 'phone.test') {
+      return configured;
+    }
+  }
+  void requestUrl;
+  return DEPLOYED_PORTAL_ORIGIN;
 }
 
 export function isTestRecipient(value: string | undefined): boolean {
@@ -365,6 +370,7 @@ export async function chargeStripeTestCard(input: { cardNumber: string; amountCe
     currency: 'usd',
     payment_method: 'pm_card_visa',
     confirm: 'true',
+    'automatic_payment_methods[enabled]': 'true',
     'automatic_payment_methods[allow_redirects]': 'never',
   });
   const response = await fetch('https://api.stripe.com/v1/payment_intents', {
@@ -615,7 +621,7 @@ export function recordingCheckoutStore(input: {
         waiverSigned: false,
         signatureSaved: false,
         membershipStatus: 'pending_enrollment',
-        link: `${input.origin.replace(/\/$/, '')}/checkout/${token}`,
+        link: `${(start.origin || input.origin).replace(/\/$/, '')}/checkout/${token}`,
       };
       if (start.planId !== input.plan.id) throw new Error('Plan not found. Nothing was enrolled.');
       if (record.link.includes(membershipId)) throw new Error('checkout link exposed the membership id');

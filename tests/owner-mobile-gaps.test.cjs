@@ -637,6 +637,56 @@ test('a text-only waiver does not enroll and does not record a signature', async
   assert.equal(body.error, TEXT_WAIVER_NOT_A_SIGNATURE);
 });
 
+test('stripe test checkout enables automatic payment methods and accepts only a non-live success', async () => {
+  const { chargeStripeTestCard } = load('lib/textCheckout.ts');
+  const previous = process.env.STRIPE_SECRET_KEY;
+  const calls = [];
+  const original = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url: String(url), body: String(init.body) });
+    return { ok: true, json: async () => ({ status: 'succeeded', livemode: false }) };
+  };
+  try {
+    process.env.STRIPE_SECRET_KEY = 'sk_live_refused';
+    const liveKey = await chargeStripeTestCard({ cardNumber: '4242424242424242', amountCents: 100 });
+    assert.equal(liveKey.ok, false);
+    assert.equal(liveKey.testMode, false);
+    assert.equal(calls.length, 0);
+
+    process.env.STRIPE_SECRET_KEY = 'sk_test_regression';
+    const otherCard = await chargeStripeTestCard({ cardNumber: '4000000000000002', amountCents: 100 });
+    assert.equal(otherCard.ok, false);
+    assert.equal(otherCard.testMode, true);
+    assert.equal(calls.length, 0);
+
+    const paid = await chargeStripeTestCard({ cardNumber: '4242 4242 4242 4242', amountCents: 14900 });
+    assert.equal(paid.ok, true);
+    assert.equal(paid.testMode, true);
+    const params = new URLSearchParams(calls[0].body);
+    assert.equal(calls[0].url, 'https://api.stripe.com/v1/payment_intents');
+    assert.equal(params.get('automatic_payment_methods[enabled]'), 'true');
+    assert.equal(params.get('automatic_payment_methods[allow_redirects]'), 'never');
+    assert.equal(params.get('payment_method'), 'pm_card_visa');
+    assert.equal(params.get('confirm'), 'true');
+    assert.equal(params.get('amount'), '14900');
+    assert.equal(params.get('currency'), 'usd');
+
+    globalThis.fetch = async () => ({ ok: true, json: async () => ({ status: 'succeeded', livemode: true }) });
+    const liveMode = await chargeStripeTestCard({ cardNumber: '4242424242424242', amountCents: 100 });
+    assert.equal(liveMode.ok, false);
+    assert.equal(liveMode.testMode, true);
+
+    globalThis.fetch = async () => ({ ok: false, json: async () => ({ error: { type: 'invalid_request_error' } }) });
+    const rejected = await chargeStripeTestCard({ cardNumber: '4242424242424242', amountCents: 100 });
+    assert.equal(rejected.ok, false);
+    assert.equal(rejected.testMode, true);
+  } finally {
+    globalThis.fetch = original;
+    if (previous === undefined) delete process.env.STRIPE_SECRET_KEY;
+    else process.env.STRIPE_SECRET_KEY = previous;
+  }
+});
+
 test('text checkout texts a page, draws a signature, and pays in test mode', async () => {
   const { recordingCheckoutStore, TEXT_CHECKOUT_SENT, TEXT_CHECKOUT_NOT_DELIVERED } = load('lib/textCheckout.ts');
   const { TEXT_CHECKOUT_NOT_DELIVERED: phoneCopy } = loadSrc('src/owner/textWaiver.ts');
@@ -682,6 +732,9 @@ test('text checkout texts a page, draws a signature, and pays in test mode', asy
   assert.equal(texts[0].to, '(512) 555-0192');
   assert.equal(emails.length, 0);
   assert.match(texts[0].text, /\/checkout\//);
+  assert.equal(new URL(startBody.link).origin, 'https://ih.fittcoaching.ai');
+  assert.equal(texts[0].text.includes('phone.test'), false);
+  assert.equal(texts[0].text.includes('localhost'), false);
   const token = startBody.link.split('/checkout/')[1];
   assert.notEqual(token, recorded.memberships[0].membershipId);
   assert.equal(texts[0].text.includes(recorded.memberships[0].membershipId), false);
