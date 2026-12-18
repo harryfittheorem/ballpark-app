@@ -9,6 +9,7 @@
  *
  * Returns: { ok: true, family_id, kid_id, membership_id, reused_family?, reused_kid?, reused_pending? }
  */
+import {readCatalog} from '@/lib/tenantOfferings';
 import { type NextRequest, NextResponse } from 'next/server';
 import { enrollmentAuth, isMobileEnrollment } from '@/lib/enrollmentAuth';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
@@ -19,7 +20,6 @@ import {
   validateAthleteSport,
 } from '@/lib/athleteProfile';
 import {
-  getOfferingById,
   INDIVIDUAL_MEMBERSHIP_UNCONFIGURED_MESSAGE,
   isOfferingType,
   type EnrollmentOffering,
@@ -76,6 +76,7 @@ export async function POST(req: NextRequest) {
     plan_id?: string;
     offering_type?: string;
     offering_id?: string;
+    catalog_revision?: string;
     camp_session_id?: string;
     reuse_existing_customer?: boolean;
     existing_family_id?: string;
@@ -102,7 +103,7 @@ export async function POST(req: NextRequest) {
 
   const isMobile = isMobileEnrollment(req);
 
-  if (offering_type === 'individual_membership') {
+  if (offering_type === 'individual_membership' && !offering_id) {
     return err(422, INDIVIDUAL_MEMBERSHIP_UNCONFIGURED_MESSAGE);
   }
 
@@ -132,10 +133,16 @@ export async function POST(req: NextRequest) {
     return err(422, 'A PNG signature is required (maximum 1 MB)');
   }
 
+  const serviceClient = createServiceClient();
   // Validate authoritative offering when offering_id is provided
   let catalogOffering: EnrollmentOffering | null = null;
   if (offering_id) {
-    catalogOffering = getOfferingById(offering_id);
+    const result = await readCatalog(serviceClient, tenantId).catch(()=>null);
+    if (!result) return err(503, 'Could not verify enrollment pricing. Try again.');
+    const {plans, revision}=result.catalog;
+    catalogOffering=plans.find(plan=>plan.active && plan.id===offering_id)??null;
+    if (!catalogOffering && offering_type==='individual_membership' && !plans.some(p=>p.active&&p.offeringType==='individual_membership')) return err(422,INDIVIDUAL_MEMBERSHIP_UNCONFIGURED_MESSAGE);
+    if ((body.catalog_revision ?? 'defaults-v1') !== revision) return err(409,'The offering list changed. Return to Select Offering and review the latest terms before signing.');
     if (!catalogOffering) {
       return err(422, 'Invalid or unconfigured offering_id');
     }
@@ -146,7 +153,6 @@ export async function POST(req: NextRequest) {
 
   const allowReuse = !isMobile && Boolean(offering_id || reuse_existing_customer);
 
-  const serviceClient = createServiceClient();
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY!;
   let reservedUserId: string | null = null;
@@ -518,7 +524,12 @@ export async function POST(req: NextRequest) {
           .eq('status', 'active')
           .limit(1)
           .maybeSingle();
-        if (activeDup?.id) {
+        // An edited name must not bypass the active membership guard.
+        const { data: sameOffering, error: sameError } = await serviceClient.from('memberships')
+          .select('id').eq('tenant_id', tenantId).eq('family_id', familyId).eq('kid_id', kidId)
+          .eq('offering_id', catalogOffering.id).eq('status','active').limit(1).maybeSingle();
+        if (sameError && !isMissingColumnError(sameError)) return err(503,'Could not verify active memberships.');
+        if (activeDup?.id || sameOffering?.id) {
           return err(
             409,
             `This athlete already has an active ${resolvedPlanName} membership.`,
@@ -527,18 +538,27 @@ export async function POST(req: NextRequest) {
       }
 
       // Reuse an identical pending_enrollment if the staff member retried / went back
-      const { data: pendingDup } = await serviceClient
+      const pendingQuery = (columns: string) => serviceClient
         .from('memberships')
-        .select('id')
+        .select(columns)
         .eq('tenant_id', tenantId)
         .eq('family_id', familyId)
         .eq('kid_id', kidId)
         .eq('plan_name', resolvedPlanName)
         .eq('amount_cents', resolvedAmountCents)
+        .eq('plan_type', resolvedPlanType)
         .eq('status', 'pending_enrollment')
         .limit(1)
         .maybeSingle();
+      let pendingResult = await pendingQuery('id,offering_id,sessions_total');
+      if (isMissingColumnError(pendingResult.error)) pendingResult = await pendingQuery('id,sessions_total');
+      if (pendingResult.error) return err(503, 'Could not check for a pending enrollment.');
+      const pendingDup = pendingResult.data as {id: string; offering_id?: string; sessions_total?: number} | null;
       if (pendingDup?.id) {
+        if ((pendingDup.offering_id && pendingDup.offering_id !== catalogOffering.id) ||
+            (pendingDup.sessions_total ?? null) !== resolvedLessonCount) {
+          return err(409, 'A pending enrollment has different terms. Review it before starting a new enrollment.');
+        }
         return NextResponse.json({
           ok: true,
           family_id: familyId,

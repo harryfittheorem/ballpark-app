@@ -10,6 +10,7 @@ import {
   CheckCircle,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
   User,
   ClipboardList,
   FileText,
@@ -34,15 +35,10 @@ import {
   validateAthleteSport,
 } from '@/lib/athleteProfile';
 import {
-  ENROLLMENT_CATALOG,
-  INDIVIDUAL_MEMBERSHIP_UNCONFIGURED_MESSAGE,
   OFFERING_TYPES,
   formatOfferingPrice,
   getBillingTypeLabel,
-  getCageRentalOffering,
-  getOfferingById,
   getOfferingTypeMeta,
-  getOfferingsByType,
   type CageRentalDuration,
   type CageRentalType,
   type CampSessionOption,
@@ -263,95 +259,45 @@ function OfferingCard({
   const isFree = offering.billingType === 'free';
   const priceText = formatOfferingPrice(offering);
 
+  const hasDetails = Boolean(offering.description || offering.benefits.length);
+  const count = offering.lessonsPerMonth ?? offering.lessonCount;
+  const showCount = count && !new RegExp(`\\b${count}\\s+lessons?\\b`, 'i').test(offering.name);
+
   return (
-    <div
-      role="radio"
-      tabIndex={0}
-      aria-checked={selected}
-      onClick={onSelect}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          onSelect();
-        }
-      }}
-      style={{
-        padding: '16px 18px',
-        borderRadius: 10,
-        cursor: 'pointer',
-        border: `2px solid ${selected ? brand.gold : brand.border}`,
-        background: selected ? `${withAlpha(brand.gold, '14')}` : brand.darker,
-        transition: 'border-color 0.15s, background-color 0.15s',
-        display: 'flex',
-        flexDirection: 'column',
-        justifyContent: 'space-between',
-        gap: 8,
-      }}
-    >
-      <div>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8, marginBottom: 6 }}>
-          <div style={{ fontFamily: fonts.display, fontSize: 15, fontWeight: 700, color: selected ? brand.gold : brand.text }}>
-            {offering.name}
-          </div>
-          <div
-            aria-hidden="true"
-            style={{
-              width: 18,
-              height: 18,
-              borderRadius: 9,
-              border: `2px solid ${selected ? brand.gold : brand.border}`,
-              background: selected ? brand.gold : 'transparent',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              flexShrink: 0,
-              marginTop: 2,
-            }}
-          >
-            {selected && <Check size={11} color={brand.dark} strokeWidth={3} />}
-          </div>
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap', marginBottom: 6 }}>
-          <span style={{ fontFamily: fonts.display, fontSize: 22, fontWeight: 700, color: selected ? brand.gold : brand.text }}>
-            {priceText}
+    <div className="gx-offer" style={{
+      border: `2px solid ${selected ? brand.gold : brand.border}`,
+      background: selected ? withAlpha(brand.gold, '14') : brand.darker,
+    }}>
+      <label className="gx-offer-choice">
+        <input type="radio" role="radio" name="enrollment-offering" value={offering.id}
+          checked={selected} aria-checked={selected} onChange={onSelect} className="sr-only" />
+        <span className="gx-offer-heading" style={{ fontFamily: fonts.display, color: selected ? brand.gold : brand.text }}>
+          {offering.name}
+          <span aria-hidden="true" className="gx-offer-mark" style={{
+            border: `2px solid ${selected ? brand.gold : brand.border}`,
+            background: selected ? brand.gold : 'transparent',
+          }}>{selected && <Check size={12} color={brand.dark} strokeWidth={3} />}</span>
+        </span>
+        <span className="gx-offer-price">
+          <strong style={{ fontFamily: fonts.display, color: selected ? brand.gold : brand.text }}>{priceText}</strong>
+          <span style={{color: isFree ? brand.success : isRecurring ? brand.gold : brand.textLight}}>
+            {isFree ? 'No payment required' : isRecurring ? 'Recurring monthly' : 'One-time'}
           </span>
-          <span
-            style={{
-              fontSize: 11,
-              fontWeight: 700,
-              letterSpacing: 0.4,
-              textTransform: 'uppercase',
-              padding: '2px 7px',
-              borderRadius: 999,
-              background: isFree
-                ? brand.successBg
-                : isRecurring
-                ? withAlpha(brand.gold, '1f')
-                : brand.surface,
-              color: isFree
-                ? brand.success
-                : isRecurring
-                ? brand.gold
-                : brand.textMuted,
-              border: `1px solid ${isFree ? brand.success : isRecurring ? brand.goldDeep : brand.border}`,
-            }}
-          >
-            {isFree ? 'No Payment Required' : isRecurring ? 'Recurring Monthly' : 'One-Time'}
-          </span>
-        </div>
-
-        <div style={{ fontSize: 12, color: brand.textMuted, lineHeight: 1.5 }}>
-          {offering.description}
-        </div>
-      </div>
-
-      {offering.benefits.length > 0 && (
-        <ul style={{ margin: '6px 0 0', paddingLeft: 16, fontSize: 12, color: brand.textLight, lineHeight: 1.5 }}>
-          {offering.benefits.map((b) => (
-            <li key={b}>{b}</li>
-          ))}
-        </ul>
+        </span>
+        {showCount && <span>{offering.lessonsPerMonth ? 'Monthly lessons' : 'Lesson credits'}: {count}</span>}
+      </label>
+      {hasDetails && (
+        <details>
+          <summary>
+            <span className="gx-more">More details</span><span className="gx-less">Hide details</span>
+            <span className="sr-only"> for {offering.name}</span>
+            <ChevronDown size={15} aria-hidden="true" />
+          </summary>
+          <div className="gx-offer-info">
+            {offering.description && <p>{offering.description}</p>}
+            {offering.benefits.length > 0 && <ul>{offering.benefits.map((benefit,i) => <li key={i}>{benefit}</li>)}</ul>}
+          </div>
+        </details>
       )}
     </div>
   );
@@ -386,18 +332,17 @@ function OfferingStep({
 
   const selectedOffering = useMemo(() => {
     if (!form.offeringId) return null;
-    return offerings.find((o) => o.id === form.offeringId) ?? getOfferingById(form.offeringId);
+    return offerings.find((o) => o.id === form.offeringId) ?? null;
   }, [form.offeringId, offerings]);
 
   const typeOfferings = useMemo(() => {
     if (!form.offeringType) return [];
     const fromApi = offerings.filter((o) => o.offeringType === form.offeringType);
-    return fromApi.length > 0 ? fromApi : getOfferingsByType(form.offeringType);
+    return fromApi;
   }, [form.offeringType, offerings]);
 
   const canContinue = Boolean(
     form.offeringType &&
-      form.offeringType !== 'individual_membership' &&
       selectedOffering &&
       selectedOffering.offeringType === form.offeringType,
   );
@@ -438,8 +383,7 @@ function OfferingStep({
         )}
       </div>
 
-      {/* Individual Membership — unconfigured message */}
-      {form.offeringType === 'individual_membership' && (
+      {selectedTypeMeta && !typeOfferings.length && (
         <div
           role="status"
           style={{
@@ -456,12 +400,11 @@ function OfferingStep({
           }}
         >
           <AlertCircle size={18} color={brand.gold} style={{ flexShrink: 0, marginTop: 1 }} aria-hidden="true" />
-          <div>{selectedTypeMeta?.emptyMessage ?? INDIVIDUAL_MEMBERSHIP_UNCONFIGURED_MESSAGE}</div>
+          <div>{selectedTypeMeta.emptyMessage ?? 'No active offerings for this category.'}</div>
         </div>
       )}
 
-      {/* Membership — 7 recurring monthly plans */}
-      {form.offeringType === 'membership' && (
+      {(form.offeringType === 'membership'||form.offeringType==='individual_membership') && typeOfferings.length>0 && (
         <div style={{ marginBottom: 24 }}>
           <div style={{ ...labelStyle, marginBottom: 10 }}>Membership Plan *</div>
           <div
@@ -482,7 +425,7 @@ function OfferingStep({
       )}
 
       {/* Cage Rental — Rental Type + Duration dropdowns with dynamic price */}
-      {form.offeringType === 'cage_rental' && (
+      {form.offeringType === 'cage_rental' && typeOfferings.length>0 && (
         <div style={{ marginBottom: 24 }}>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 12 }}>
             <div style={fieldWrap}>
@@ -493,11 +436,11 @@ function OfferingStep({
                 id="cage-rental-type"
                 style={{ ...inputStyle, appearance: 'auto' }}
                 value={form.cageRentalType}
-                onChange={(e) => onCageChange(e.target.value as CageRentalType | '', form.cageDuration)}
+                onChange={(e) => onCageChange(e.target.value as CageRentalType | '', '')}
               >
                 <option value="">Select rental type…</option>
-                <option value="individual">Individual</option>
-                <option value="team">Team</option>
+                {typeOfferings.some(p=>p.rentalType==='individual')&&<option value="individual">Individual</option>}
+                {typeOfferings.some(p=>p.rentalType==='team')&&<option value="team">Team</option>}
               </select>
             </div>
             <div style={fieldWrap}>
@@ -516,8 +459,7 @@ function OfferingStep({
                 }
               >
                 <option value="">Select duration…</option>
-                <option value="30">30 Minutes</option>
-                <option value="60">60 Minutes</option>
+                {typeOfferings.filter(p=>p.rentalType===form.cageRentalType).map(p=><option key={p.id} value={p.durationMinutes}>{p.durationMinutes} Minutes</option>)}
               </select>
             </div>
           </div>
@@ -543,6 +485,7 @@ function OfferingStep({
                 </div>
                 <div style={{ fontSize: 12, color: brand.textMuted, marginTop: 2 }}>
                   One-time payment · No recurring billing
+                  {selectedOffering.description && <div>{selectedOffering.description}</div>}
                 </div>
               </div>
               <div style={{ fontFamily: fonts.display, fontSize: 24, fontWeight: 700, color: brand.gold }}>
@@ -554,7 +497,7 @@ function OfferingStep({
       )}
 
       {/* Camps & Clinics — 3 one-time options + optional existing camp session */}
-      {form.offeringType === 'camps_clinics' && (
+      {form.offeringType === 'camps_clinics' && typeOfferings.length>0 && (
         <div style={{ marginBottom: 24 }}>
           <div style={{ ...labelStyle, marginBottom: 10 }}>Camp / Clinic Option *</div>
           <div
@@ -597,7 +540,7 @@ function OfferingStep({
       )}
 
       {/* Package — 9 one-time lesson packages */}
-      {form.offeringType === 'package' && (
+      {form.offeringType === 'package' && typeOfferings.length>0 && (
         <div style={{ marginBottom: 24 }}>
           <div style={{ ...labelStyle, marginBottom: 10 }}>Lesson Package *</div>
           <div
@@ -1209,6 +1152,12 @@ function ReviewStep({
             {selectedOffering ? formatOfferingPrice(selectedOffering) : '—'}
           </strong>
         </div>
+        {selectedOffering && (selectedOffering.lessonsPerMonth || selectedOffering.lessonCount) && (
+          <div style={rowStyle}>
+            <span style={{color:brand.textMuted}}>{selectedOffering.lessonsPerMonth ? 'Monthly lessons' : 'Lesson credits'}</span>
+            <strong>{selectedOffering.lessonsPerMonth ?? selectedOffering.lessonCount}</strong>
+          </div>
+        )}
         <div style={{ ...rowStyle, borderBottom: selectedOffering?.benefits.length ? `1px solid ${brand.border}` : 'none' }}>
           <span style={{ color: brand.textMuted }}>Billing Type</span>
           <strong style={{ color: brand.text, textAlign: 'right' }}>
@@ -1220,8 +1169,8 @@ function ReviewStep({
           <div style={{ paddingTop: 12 }}>
             <div style={{ fontSize: 12, color: brand.textMuted, marginBottom: 6 }}>Included Benefits</div>
             <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13, color: brand.textLight, lineHeight: 1.6 }}>
-              {selectedOffering.benefits.map((b) => (
-                <li key={b}>{b}</li>
+              {selectedOffering.benefits.map((b,i) => (
+                <li key={i}>{b}</li>
               ))}
             </ul>
           </div>
@@ -2145,7 +2094,10 @@ export function EnrollContent({
     };
   });
   const [offeringTypes, setOfferingTypes] = useState<readonly OfferingTypeMeta[]>(OFFERING_TYPES);
-  const [offerings, setOfferings] = useState<readonly EnrollmentOffering[]>(ENROLLMENT_CATALOG);
+  const [offerings, setOfferings] = useState<readonly EnrollmentOffering[]>([]);
+  const [revision,setRevision]=useState('');
+  const [catalogError,setCatalogError]=useState(false);
+  const [retryCatalog,setRetryCatalog]=useState(0);
   const [campSessions, setCampSessions] = useState<CampSessionOption[]>([]);
   const [existingFamily, setExistingFamily] = useState<ExistingFamilySummary | null>(null);
   const [customerMode, setCustomerMode] = useState<CustomerEntryMode>('existing');
@@ -2296,33 +2248,31 @@ export function EnrollContent({
     }
   }, [locations]);
 
-  // Fetch authoritative catalog + tenant camp sessions from API
-  useEffect(() => {
-    fetch('/api/owner/enroll/catalog')
-      .then((r) => r.json())
-      .then((data: {
-        offeringTypes?: OfferingTypeMeta[];
-        offerings?: EnrollmentOffering[];
-        campSessions?: CampSessionOption[];
-      }) => {
-        if (Array.isArray(data.offeringTypes) && data.offeringTypes.length > 0) {
-          setOfferingTypes(data.offeringTypes);
-        }
-        if (Array.isArray(data.offerings) && data.offerings.length > 0) {
-          setOfferings(data.offerings);
-        }
-        if (Array.isArray(data.campSessions)) {
-          setCampSessions(data.campSessions);
-        }
-      })
-      .catch(() => {
-        // Authoritative client fallback already loaded from ENROLLMENT_CATALOG
-      });
-  }, []);
+  // Never substitute built-in plans for an empty catalog or a failed tenant read.
+  useEffect(()=>{
+    if(step!==1)return;
+    const controller=new AbortController();
+    setRevision('');setCatalogError(false);setOfferings([]);
+    fetch('/api/owner/enroll/catalog',{cache:'no-store',signal:controller.signal})
+      .then(async response=>{
+        if(!response.ok)throw new Error('Catalog unavailable');
+        const data=await response.json();
+        if(!data.revision||!Array.isArray(data.offerings)||!Array.isArray(data.offeringTypes))throw new Error('Invalid catalog');
+        if(controller.signal.aborted)return;
+        setOfferingTypes(data.offeringTypes);setOfferings(data.offerings);setCampSessions(data.campSessions??[]);
+        setRevision(data.revision);
+        setForm(prev=>{
+          const selected=data.offerings.find((p:EnrollmentOffering)=>p.id===prev.offeringId);
+          if(!selected||selected.offeringType!==prev.offeringType|| (prev.offeringType==='cage_rental'&&(selected.rentalType!==prev.cageRentalType||selected.durationMinutes!==prev.cageDuration)))return {...prev,offeringId:'',cageRentalType:'',cageDuration:''};
+          return prev;
+        });
+      }).catch(()=>{if(!controller.signal.aborted)setCatalogError(true)});
+    return ()=>controller.abort();
+  },[step,retryCatalog]);
 
   const selectedOffering = useMemo(() => {
     if (!form.offeringId) return null;
-    return offerings.find((o) => o.id === form.offeringId) ?? getOfferingById(form.offeringId);
+    return offerings.find((o) => o.id === form.offeringId) ?? null;
   }, [form.offeringId, offerings]);
 
   const selectedLocation = useMemo(
@@ -2336,6 +2286,7 @@ export function EnrollContent({
   );
 
   const paymentSummary: PaymentSummaryItem | null = useMemo(() => {
+    if (initialResume && enrollmentIds?.membershipId===initialResume.enrollmentIds.membershipId) return initialResume.summary;
     if (selectedOffering) {
       const offeringTypeLabel = getOfferingTypeMeta(selectedOffering.offeringType).label;
       const displayName = selectedCampSession
@@ -2349,9 +2300,9 @@ export function EnrollContent({
         offeringTypeLabel,
       };
     }
-    if (initialResume?.summary) return initialResume.summary;
+
     return null;
-  }, [selectedOffering, selectedCampSession, initialResume]);
+  }, [selectedOffering, selectedCampSession, initialResume,enrollmentIds]);
 
   // Dependent-field reset whenever Offering Type changes
   const handleOfferingTypeChange = (nextType: OfferingType | '') => {
@@ -2374,7 +2325,7 @@ export function EnrollContent({
   };
 
   const handleCageChange = (rentalType: CageRentalType | '', duration: CageRentalDuration | '') => {
-    const matched = getCageRentalOffering(rentalType, duration);
+    const matched = offerings.find(p=>p.offeringType==='cage_rental' && p.rentalType===rentalType && p.durationMinutes===duration);
     setForm((prev) => ({
       ...prev,
       cageRentalType: rentalType,
@@ -2415,6 +2366,7 @@ export function EnrollContent({
             age_group: form.ageGroup || undefined,
             offering_type: selectedOffering.offeringType,
             offering_id: selectedOffering.id,
+            catalog_revision: revision,
             camp_session_id: form.campSessionId || undefined,
             reuse_existing_customer: customerMode === 'existing',
             existing_family_id: form.existingFamilyId || undefined,
@@ -2450,7 +2402,7 @@ export function EnrollContent({
       }
       setSubmitting(false);
     },
-    [customerMode, form, selectedOffering, waiver],
+    [customerMode, form, selectedOffering, waiver,revision],
   );
 
   const handlePaymentSuccess = (deferred?: ScheduledEnrollmentNotice) => {
@@ -2606,7 +2558,8 @@ export function EnrollContent({
               </div>
             )}
 
-            {step === 1 && (
+            {step===1&&!revision&&(catalogError?<div role="alert">Could not load enrollment plans. <button className="gx-btn gx-btn--secondary gx-btn--md" onClick={()=>setRetryCatalog(n=>n+1)}>Retry</button></div>:<p role="status">Loading enrollment plans…</p>)}
+            {step === 1 && revision && (
               <OfferingStep
                 form={form}
                 offeringTypes={offeringTypes}

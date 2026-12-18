@@ -206,6 +206,7 @@ export function MembersContent({ members: initialMembers, initialError = null }:
     mrr: true,
   });
   const [colMenuOpen, setColMenuOpen] = useState(false);
+  const columnsRef = useRef<HTMLDivElement>(null);
 
   // Row selection & bulk actions
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -253,10 +254,10 @@ export function MembersContent({ members: initialMembers, initialError = null }:
     return () => clearTimeout(t);
   }, [toast]);
 
-  // Close menus on Escape, outside click, scroll, or resize
+  // Close floating row actions on Escape, outside click, scroll, or resize
   useEffect(() => {
-    if (!openMenuId && !colMenuOpen) return;
-    const closeAll = () => { setOpenMenuId(null); setMenuAnchor(null); setColMenuOpen(false); };
+    if (!openMenuId) return;
+    const closeAll = () => { setOpenMenuId(null); setMenuAnchor(null); };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') closeAll();
     };
@@ -270,7 +271,28 @@ export function MembersContent({ members: initialMembers, initialError = null }:
       window.removeEventListener('scroll', closeAll, true);
       window.removeEventListener('resize', closeAll);
     };
-  }, [openMenuId, colMenuOpen]);
+  }, [openMenuId]);
+
+  // The trigger and the checkboxes are one control. Never dismiss it on its opening click.
+  useEffect(() => {
+    if (!colMenuOpen) return;
+    const closeOutside = (event: Event) => {
+      if (!columnsRef.current?.contains(event.target as Node)) setColMenuOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      setColMenuOpen(false);
+      columnsRef.current?.querySelector('button')?.focus();
+    };
+    document.addEventListener('click', closeOutside, true);
+    document.addEventListener('focusin', closeOutside);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('click', closeOutside, true);
+      document.removeEventListener('focusin', closeOutside);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [colMenuOpen]);
 
   // Single source of truth for header subtitle & filter chip counts
   const counts = useMemo(() => computeMemberDirectoryCounts(source), [source]);
@@ -746,26 +768,29 @@ export function MembersContent({ members: initialMembers, initialError = null }:
           </div>
 
           {/* Column show/hide menu */}
-          <div style={{ position: 'relative' }}>
-            <OButton
-              variant="secondary"
-              size="sm"
-              icon={SlidersHorizontal}
+          <div ref={columnsRef} style={{ position: 'relative', marginLeft: 'auto' }}>
+            <button
+              type="button"
+              className="gx-btn gx-btn--secondary gx-btn--sm"
+              aria-expanded={colMenuOpen}
+              aria-controls={colMenuOpen ? 'member-columns' : undefined}
               onClick={() => setColMenuOpen((v) => !v)}
             >
-              Columns
-            </OButton>
+              <SlidersHorizontal size={13} aria-hidden="true" /> Columns
+            </button>
             {colMenuOpen && (
               <div
-                role="menu"
+                id="member-columns"
+                role="group"
                 aria-label="Toggle table columns"
-                onClick={(e) => e.stopPropagation()}
                 style={{
                   position: 'absolute',
                   right: 0,
                   top: 'calc(100% + 6px)',
                   zIndex: 30,
                   minWidth: 200,
+                  maxHeight: '60dvh',
+                  overflowY: 'auto',
                   padding: 10,
                   borderRadius: 10,
                   border: `1px solid ${brand.border}`,

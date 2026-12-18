@@ -165,6 +165,7 @@ class Query {
     } else if (this.mode === 'update') {
       rows.forEach((r) => Object.assign(r, this.value));
     }
+    if (this.table === 'tenant_settings' && this.mode !== 'read') rows.forEach(r => r.updated_at = randomUUID());
     if (this.max) rows = rows.slice(0, this.max);
     const hydrated = rows.map((r) => hydrateRelations(r, this.table, this.selection));
     return { data: this.one ? (hydrated[0] ?? null) : hydrated, error: null };
@@ -190,6 +191,10 @@ function loadPortalTs(relPath) {
   const mod = { exports: {} };
   modules[full] = mod.exports;
   const req = (spec) => {
+    if (spec === 'next/cache') return { revalidatePath: () => {} };
+    if (spec === '@/lib/supabase/requestAuth') return {
+      getRequestAuth: async () => ({ user: cookieSession?.user, session: cookieSession }),
+    };
     if (spec === 'next/server') return { NextRequest, NextResponse };
     if (spec === '@/lib/supabase/serviceClient') return { createServiceClient: () => serviceClient };
     if (spec === '@/lib/supabase/server') {
@@ -1169,4 +1174,99 @@ test('Regression: Existing member one-time purchase reuses Stripe customer and p
 
 test.after(() => {
   global.fetch = origFetch;
+});
+
+// Settings → Membership Plans uses the same tenant catalog as both enrollment endpoints.
+async function manage(action, revision, fields = {}) {
+  const { saveOffering } = loadPortalTs('app/admin/memberships/plans/offeringActions.ts');
+  const form = new FormData();
+  for (const [key, value] of Object.entries({action,revision,...fields})) form.set(key, String(value));
+  return saveOffering(form);
+}
+async function visibleCatalog() {
+  const { GET } = loadPortalTs('app/api/owner/enroll/catalog/route.ts');
+  const res = await GET(new NextRequest('https://portal.test/api/owner/enroll/catalog'));
+  assert.equal(res.status, 200);
+  return res.json();
+}
+function submitOffering(id,revision,type='membership') {
+  const { POST } = loadPortalTs('app/api/owner/enroll/route.ts');
+  return POST(postJson('https://portal.test/api/owner/enroll', {
+    parent_first_name:'Test',parent_last_name:'Family',parent_email:'enroll@example.test',kid_first_name:'Sample',
+    waiver_id:waiverId,signature_image_data:PNG_SIG,location_id:locationId,
+    offering_id:id,offering_type:type,catalog_revision:revision,amount_cents:1,
+  }));
+}
+
+test('owner edits defaults, admin hides, shows and deletes; existing enrollments and other tenants are preserved',async()=>{
+  const initial=await visibleCatalog();
+  assert.equal(initial.offerings.length,23);
+  const id='membership_2_lessons';
+  const fields={id,offeringType:'membership',name:'Starter',price:'217.99',lessons:2,description:'Two lessons',benefits:'One\nTwo',sortOrder:1};
+  const {catalog}=await manage('edit',initial.revision,fields);
+  assert.equal(catalog.plans.length,23);
+  const updated=await visibleCatalog();
+  assert.equal(updated.offerings[0].amountCents,21799);
+  assert.deepEqual(updated.offerings[0].benefits,['One','Two']);
+  assert.match((await manage('delete',initial.revision,{id})).error,/Reload/);
+  assert.equal((await submitOffering(id,initial.revision)).status,409);
+  assert.equal(db.families.length,0);
+  assert.equal((await submitOffering(id,updated.revision)).status,200);
+  assert.equal(db.memberships[0].amount_cents,21799);
+  assert.equal(db.memberships[0].plan_name,'Starter');
+  cookieSession=makeSession(token('admin'));
+  const hidden=await manage('hide',updated.revision,{id});
+  assert.ok(!(await visibleCatalog()).offerings.some(p=>p.id===id));
+  assert.equal((await submitOffering(id,hidden.catalog.revision)).status,422);
+  const shown=await manage('show',hidden.catalog.revision,{id});
+  assert.ok((await visibleCatalog()).offerings.some(p=>p.id===id));
+  const deleted=await manage('delete',shown.catalog.revision,{id});
+  assert.equal((await visibleCatalog()).offerings.length,22);
+  assert.equal((await submitOffering(id,deleted.catalog.revision)).status,422);
+  assert.equal(db.memberships[0].amount_cents,21799);
+  assert.equal(db.memberships[0].status,'pending_enrollment');
+  cookieSession=makeSession(token('owner',otherTenant));
+  assert.deepEqual((await visibleCatalog()).offerings,initial.offerings);
+});
+
+test('new individual memberships become selectable and use server-side recurring terms',async()=>{
+  const {revision}=await visibleCatalog();
+  const {catalog}=await manage('create',revision,{name:'Custom monthly',offeringType:'individual_membership',price:123,lessons:3});
+  const list=await visibleCatalog();
+  const item=list.offerings.find(p=>p.offeringType==='individual_membership');
+  assert.equal(list.offeringTypes.find(t=>t.id===item.offeringType).configured,true);
+  assert.equal(item.lessonsPerMonth,3);
+  assert.equal((await submitOffering(item.id,catalog.revision,item.offeringType)).status,200);
+  assert.equal(db.memberships[0].plan_type,'eft');
+  assert.equal(db.memberships[0].amount_cents,12300);
+});
+
+test('managed packages assign the selected credits; bad prices and ambiguous rental slots cannot save',async()=>{
+  const {revision}=await visibleCatalog();
+  const fields={name:'Custom pack',offeringType:'package',price:'72.50',lessons:3};
+  for(const invalid of [{price:'-1'},{price:'1.009'},{lessons:0},{lessons:1.2},{price:0,offeringType:'membership'},
+    {offeringType:'cage_rental',rentalType:'team',duration:30}]){
+    assert.ok((await manage('create',revision,{...fields,...invalid})).error);
+  }
+  const {catalog}=await manage('create',revision,fields);
+  const pack=catalog.plans.find(p=>p.name===fields.name);
+  assert.equal((await submitOffering(pack.id,catalog.revision,'package')).status,200);
+  assert.equal(db.memberships[0].sessions_remaining,3);
+  assert.equal(db.memberships[0].amount_cents,7250);
+});
+
+test('unauthorized accounts cannot modify plans and an empty or invalid saved catalog never reverts to defaults',async()=>{
+  const {revision}=await visibleCatalog();
+  for(const role of ['coach','parent','super_admin']){
+    cookieSession=makeSession(token(role));
+    assert.ok((await manage('delete',revision,{id:'membership_2_lessons'})).error);
+  }
+  assert.equal(db.tenant_settings.length,0);
+  cookieSession=makeSession();
+  await manage('delete',revision,{id:'membership_2_lessons'});
+  db.tenant_settings[0].value=JSON.stringify({revision:'empty',plans:[]});
+  assert.deepEqual((await visibleCatalog()).offerings,[]);
+  db.tenant_settings[0].value='invalid';
+  assert.equal((await submitOffering('membership_2_lessons',revision)).status,503);
+  assert.equal(db.memberships.length,0);
 });

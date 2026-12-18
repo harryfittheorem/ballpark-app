@@ -6,6 +6,8 @@
  * are immediately reflected in what parents see on the Upgrade Plan screen.
  */
 
+import OfferingManager from './OfferingManager';
+import {readCatalog} from '@/lib/tenantOfferings';
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { readAppRole, readTenantId } from "@/lib/auth";
@@ -43,7 +45,7 @@ function fmtPlanType(row: PlanRow): string {
 export default async function MembershipPlansPage({
   searchParams,
 }: {
-  searchParams?: Promise<{ ok?: string; error?: string }>;
+  searchParams?: Promise<{ ok?: string; error?: string; view?:string }>;
 }) {
   const sp = (await searchParams) ?? {};
   const supabase = await createClient();
@@ -56,6 +58,14 @@ export default async function MembershipPlansPage({
   }
   const tenantId = readTenantId(session);
   if (!tenantId) redirect("/logout?reason=no-tenant");
+
+  if(sp.view!=='upgrades'&&!sp.ok&&!sp.error){
+    const result=await readCatalog(supabase,tenantId).catch(()=>null);
+    return <StaffPage>
+      <StaffPageHeader eyebrow="Settings · Member enrollment" title="Membership Plans" description="Manage the offerings shown in Enroll New Member. Parent upgrade plans are managed separately." actions={<LinkButton variant="secondary" href="/admin/memberships/plans?view=upgrades">Parent upgrade plans</LinkButton>}/>
+      {result?<OfferingManager initial={result.catalog}/>:<Notice tone="danger">Could not load enrollment plans. Reload to try again.</Notice>}
+    </StaffPage>;
+  }
 
   const { data, error } = await (supabase as unknown as import("@supabase/supabase-js").SupabaseClient)
     .from("membership_plans")
@@ -71,9 +81,9 @@ export default async function MembershipPlansPage({
   return (
     <StaffPage>
       <StaffPageHeader
-        back={{ href: "/admin", label: "Back to admin" }}
+        back={{ href: "/admin/memberships/plans", label: "Member enrollment plans" }}
         eyebrow="Memberships"
-        title="Membership Plans"
+        title="Parent upgrade plans"
         description="Manage the plan tiers shown to parents on the Upgrade Plan screen. Active plans are visible to members; inactive plans are hidden."
       />
 

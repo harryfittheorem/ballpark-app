@@ -8,12 +8,13 @@
  * Legacy GET /api/owner/membership-plans and GET /api/mobile/enroll remain
  * unchanged for backwards compatibility.
  */
+import {readCatalog} from '@/lib/tenantOfferings';
 import { type NextRequest, NextResponse } from 'next/server';
 import { enrollmentAuth } from '@/lib/enrollmentAuth';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { readAppRole, readTenantId } from '@/lib/auth';
 import {
-  ENROLLMENT_CATALOG,
+
   OFFERING_TYPES,
   type CampSessionOption,
 } from '@/lib/enrollmentCatalog';
@@ -42,6 +43,11 @@ export async function GET(req: NextRequest) {
 
   const tenantId = readTenantId(session);
   if (!tenantId) return NextResponse.json({ error: 'No tenant in session' }, { status: 401 });
+
+  const result=await readCatalog(createServiceClient(),tenantId).catch(()=>null);
+  if(!result)return NextResponse.json({error:'Enrollment plans are unavailable.'},{status:503});
+  const offerings=result.catalog.plans.filter(plan=>plan.active);
+  const offeringTypes=OFFERING_TYPES.map(type=>({...type,configured:offerings.some(plan=>plan.offeringType===type.id)}));
 
   let campSessions: CampSessionOption[] = [];
   try {
@@ -78,8 +84,7 @@ export async function GET(req: NextRequest) {
 
   return NextResponse.json(
     {
-      offeringTypes: OFFERING_TYPES,
-      offerings: ENROLLMENT_CATALOG,
+      offeringTypes, offerings, revision:result.catalog.revision,
       campSessions,
     },
     { headers: { 'Cache-Control': 'no-store' } },

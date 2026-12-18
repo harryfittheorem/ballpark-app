@@ -1,13 +1,5 @@
-/**
- * Authoritative multi-offering catalog for the web portal "Enroll New Member" kiosk.
- *
- * All five offering types, their stable IDs, exact prices, billing types,
- * lesson counts, and benefits live here as the single source of truth shared
- * by both the kiosk UI and the server-side enrollment / payment routes.
- *
- * Legacy `membership_plans` rows remain untouched for historical records and
- * mobile staff enrollment compatibility.
- */
+/** Initial web offerings for tenants that have not yet saved their catalog.
+ * Live availability and pricing come from tenantOfferings on the server. */
 
 export type OfferingType =
   | 'membership'
