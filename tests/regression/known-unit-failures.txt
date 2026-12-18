@@ -13,12 +13,9 @@ portal/tests/crm-contact-workspace-ui.test.cjs	An activity refresh cannot silent
 portal/tests/crm-contact-workspace-ui.test.cjs	Inline profile and activity modes render focused sections without duplicate headers
 portal/tests/crm-contacts.test.cjs	advanced date filters save with existing filters and manager sharing
 portal/tests/crm-contacts.test.cjs	contact calls require the exact linked conversation when multiple athletes have opportunities
-portal/tests/crm-contacts.test.cjs	corporate context never fetches private contacts
-portal/tests/crm-contacts.test.cjs	individual and bulk tags call only non-sending Contacts actions
 portal/tests/crm-contacts.test.cjs	live Contacts retains original filters and persists explicit Smart List edits without staging requests
 portal/tests/crm-contacts.test.cjs	mixed households retain athlete status, paid tabs overlap, unlinked identity is never lead-only
 portal/tests/crm-contacts.test.cjs	saved lists persist through remount, restore plan/search, support rename and delete without contacting a provider
-portal/tests/crm-contacts.test.cjs	shared contact save retains edits on failure and uses the recipient-aware contract
 portal/tests/crm-ghl-integration.test.cjs	Lost transitions open the real audited editor without silently saving a made-up loss reason
 portal/tests/crm-ghl-integration.test.cjs	approved pipeline uses live suite requests without changing stages on mount
 portal/tests/crm-ghl-integration.test.cjs	approved workflow editor uses live requests but creates only the explicitly saved draft

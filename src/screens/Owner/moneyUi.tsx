@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { ownerBright, ownerHit } from '@/theme/ownerBright';
 import { fontFamilies } from '@/theme';
@@ -82,11 +82,13 @@ export function QuietButton({
   label,
   onPress,
   disabled,
+  style,
 }: {
   testID: string;
   label: string;
   onPress: () => void;
   disabled?: boolean;
+  style?: StyleProp<ViewStyle>;
 }) {
   return (
     <Pressable
@@ -94,9 +96,9 @@ export function QuietButton({
       accessibilityRole="button"
       disabled={disabled}
       onPress={onPress}
-      style={[styles.quiet, disabled && styles.disabled]}
+      style={[styles.quiet, style, disabled && styles.disabled]}
     >
-      <Text style={styles.quietText}>{label}</Text>
+      <Text numberOfLines={1} style={styles.quietText}>{label}</Text>
     </Pressable>
   );
 }

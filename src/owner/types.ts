@@ -77,6 +77,8 @@ export interface OwnerSession {
   coachName: string;
   place: string;
   kind: 'group' | 'private';
+  /** Live session_types.type_category when the phone could read it. */
+  bookingCategory?: string;
   phase: SessionPhase;
   capacity: number;
   sessionTypeId: string;
@@ -299,7 +301,7 @@ export interface SignupForm {
   planId: string;
   waiver: 'phone' | 'text' | null;
   signed: boolean;
-  status: 'editing' | 'created' | 'failed';
+  status: 'editing' | 'created' | 'failed' | 'link-sent';
   error: string | null;
   memberId: string | null;
   bookOpen: boolean;

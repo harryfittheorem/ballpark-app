@@ -27,8 +27,11 @@ export const STRIPE_TEST_CARDS: Record<string, 'paid' | 'declined' | 'insufficie
   '4000000000000127': 'cvc',
 };
 
-/** Room under the last control so it can sit fully above the bottom tab bar. */
-export const OWNER_SCROLL_CLEARANCE = 220;
+/**
+ * Room under the last control so it can sit fully above the ask bar and the
+ * bottom tab bar. The ask bar adds about 68px on top of the tab inset.
+ */
+export const OWNER_SCROLL_CLEARANCE = 300;
 
 export interface ChargeInput {
   method: PayMethod;

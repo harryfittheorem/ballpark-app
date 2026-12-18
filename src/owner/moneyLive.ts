@@ -321,14 +321,7 @@ export async function buildLiveMoney(input: {
     pipeline,
     pipelineNote,
     tasks,
-    reviews: {
-      average: null,
-      readyCount: 0,
-      unrepliedCount: 0,
-      connected: false,
-      requestsSent: false,
-      replied: false,
-    },
+    reviews: await readPhoneReviews(input.activeLocationId || input.locations[0]?.id),
     checkout: {
       ...blankCheckout(firstMember?.id ?? 'walk-in', firstItem?.id ?? ''),
       category: firstItem?.category ?? 'membership',
@@ -372,6 +365,27 @@ export async function liveValidatePromo(code: string, planName: string | null): 
   return {
     ok: true,
     promo: { code: body.code, discountType: body.discount_type, discountValue: body.discount_value },
+  };
+}
+
+async function readPhoneReviews(locationId: string | undefined): Promise<MoneyDesk['reviews']> {
+  const empty = {
+    average: null,
+    readyCount: 0,
+    unrepliedCount: 0,
+    connected: false,
+    requestsSent: false,
+    replied: false,
+  };
+  if (!locationId) return empty;
+  const status = await portalSend('GET', `/api/owner/reviews?locationId=${locationId}`);
+  return {
+    average: null,
+    readyCount: typeof status.json?.readyCount === 'number' ? status.json.readyCount : 0,
+    unrepliedCount: 0,
+    connected: false,
+    requestsSent: false,
+    replied: false,
   };
 }
 

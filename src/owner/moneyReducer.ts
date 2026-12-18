@@ -181,7 +181,7 @@ export function reduceMoney(state: OwnerState, action: MoneyAction): OwnerState 
         name: form.name.trim(),
         initials: initials(form.name),
         status: 'active',
-        waiverSigned: form.waiver === 'text' || form.signed,
+        waiverSigned: form.waiver === 'phone' && form.signed,
         parentName: form.name.trim(),
         phone: form.phone.trim(),
         email: form.email.trim(),

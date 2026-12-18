@@ -105,6 +105,7 @@ export interface RosterSourceRow {
   sessionTypeId: string;
   capacity: number;
   kind: 'group' | 'private';
+  bookingCategory?: string;
   packName: string;
   credits: number | null;
   membershipId: string | null;
@@ -136,6 +137,7 @@ export function groupRoster(rows: RosterSourceRow[]): OwnerSession[] {
         coachName: row.coachName,
         place: row.place,
         kind: row.kind,
+        bookingCategory: row.bookingCategory,
         phase: sessionPhase(row.start, row.end, row.nowMs, open),
         capacity: row.capacity,
         sessionTypeId: row.sessionTypeId,

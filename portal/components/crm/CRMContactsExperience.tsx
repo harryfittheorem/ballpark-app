@@ -85,6 +85,7 @@ export default function CRMContactsExperience(props: Props) {
   const [bulkTag, setBulkTag] = useState("");
   const [bulkComposerChannel, setBulkComposerChannel] = useState<BulkChannel | null>(null);
   const loadPipelines = useCallback(async () => {
+    if (props.privateAccess) return;
     try {
       const res = await fetch(
         `/api/crm/pipelines?location_id=${encodeURIComponent(props.locationId)}${props.preview ? "&preview=1" : ""}`,
@@ -93,12 +94,12 @@ export default function CRMContactsExperience(props: Props) {
       const parsed = await readJsonResponse<{ data?: PipelineSnapshot }>(res, "Pipelines unavailable");
       if (parsed.ok && parsed.data?.data) setPipelineSnapshot(parsed.data.data);
     } catch { /* Non-fatal: pipeline cards fall back to contact opportunities */ }
-  }, [props.locationId, props.preview]);
+  }, [props.locationId, props.preview, props.privateAccess]);
 
   useEffect(() => {
-    if (props.active === false) return;
+    if (props.active === false || props.privateAccess) return;
     void loadPipelines();
-  }, [props.active, selectedId, loadPipelines]);
+  }, [props.active, props.privateAccess, selectedId, loadPipelines]);
 
   const [bulkActionsOpen, setBulkActionsOpen] = useState(false);
   const [bulkActionsBatchId, setBulkActionsBatchId] = useState("");

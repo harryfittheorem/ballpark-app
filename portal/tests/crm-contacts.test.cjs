@@ -117,15 +117,15 @@ beforeEach(() => {
         version: 1, activity: { items: [], next_cursor: null } });
       if (options.method === "POST") {
         const c = JSON.parse(options.body).command; writes.push(c);
-        if (fail) return { ok: false, status: 503, json: async () => ({ error: "Contact service unavailable; draft kept" }) };
+        if (fail) return jsonResponse({ error: "Contact service unavailable; draft kept" }, false, 503);
         assert.equal(c.kind, "profile_save");
         Object.assign(row, c.data, { version: row.version + 1 });
       }
-      return { ok: true, status: 200, json: async () => ({ workspace: workspace() }) };
+      return jsonResponse({ workspace: workspace() });
     }
     if (options.method === "POST") {
       const body = JSON.parse(options.body); assert.equal(body.location_id, "test-location"); const c = body.command; writes.push(c);
-      if (fail) return { ok: false, json: async () => ({ error: "Contact changed; refresh before saving" }) };
+      if (fail) return jsonResponse({ error: "Contact changed; refresh before saving" }, false, 503);
       if (c.kind === "list_save") {
         const old = data.lists.find(l => l.id === c.id);
         data.lists = [...data.lists.filter(l => l.id !== c.id), { ...c, version: (old?.version || 0) + 1 }];
@@ -140,9 +140,19 @@ beforeEach(() => {
       } else if (c.kind === "filter_preview") data.matching_ids = model.filterContacts(data.contacts, c.filters, now).map(c => c.id);
       else assert.fail("Unexpected command " + c.kind);
     }
-    return { ok: true, json: async () => ({ data: structuredClone(data) }) };
+    return jsonResponse({ data: structuredClone(data) });
   };
 });
+function jsonResponse(body, ok = true, status = ok ? 200 : 503) {
+  const raw = JSON.stringify(body);
+  return {
+    ok,
+    status,
+    headers: { get: () => "application/json" },
+    text: async () => raw,
+    json: async () => JSON.parse(raw),
+  };
+}
 const text = n => typeof n === "string" || typeof n === "number" ? String(n) : (n?.children || []).map(text).join("");
 const button = (r, label) => { const b = r.root.findAllByType("button").find(b => text(b).trim() === label); assert.ok(b, `Missing ${label}`); return b; };
 async function perform(fn) { await act(async () => { await fn(); await new Promise(resolve => setTimeout(resolve, 0)); }); }

@@ -151,6 +151,7 @@ export async function loadLiveOwner(input: LiveLoadInput): Promise<{ state: Owne
       sessionTypeId: detail?.session_type_id ?? '',
       capacity: type?.capacity ?? 0,
       kind: type?.type_category === 'private' ? 'private' : 'group',
+      bookingCategory: type?.type_category,
       packName: membership?.plan_name ?? (row.membership_status === 'active' ? 'Membership' : 'Session'),
       credits: membership?.sessions_remaining ?? null,
       membershipId: membership?.id ?? null,
@@ -599,6 +600,18 @@ export async function liveMoveBooking(bookingId: string, startIso: string, endIs
 export async function liveAssignCoach(bookingIds: string[], coachId: string): Promise<void> {
   const { error } = await supabase.from('bookings').update({ coach_id: coachId }).in('id', bookingIds);
   if (error) throw error;
+}
+
+export async function livePromoteGroup(waitlistId: string): Promise<string | null> {
+  // The generated database types do not list this function yet. The call is the
+  // signed-in owner's promote_group_waitlist RPC.
+  const rpc = supabase.rpc as unknown as (
+    fn: 'promote_group_waitlist',
+    args: { p_waitlist_id: string },
+  ) => Promise<{ data: { id?: string } | null; error: { message: string } | null }>;
+  const { data, error } = await rpc('promote_group_waitlist', { p_waitlist_id: waitlistId });
+  if (error) throw error;
+  return typeof data?.id === 'string' ? data.id : null;
 }
 
 export async function liveBook(input: {
