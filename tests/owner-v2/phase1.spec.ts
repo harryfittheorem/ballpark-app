@@ -92,7 +92,9 @@ test.describe('today', () => {
     await expect(page.getByTestId('session-youth-4pm')).toBeVisible();
 
     await expect(page.getByTestId('checklist-sheet')).toBeVisible();
-    await expect(page.getByTestId('checklist-item-c2')).toContainText('Failed card');
+    await expect(page.getByTestId('checklist-item-c2')).toContainText('Call Jordan Ellis');
+    await expect(page.getByTestId('checklist-item-c2')).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByText('Failed card')).toHaveCount(0);
     await page.getByTestId('checklist-item-c4').click();
     await expect(page.getByText('4 of 5 done').first()).toBeVisible();
 

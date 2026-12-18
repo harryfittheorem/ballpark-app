@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  checklistItemKind,
   filterThreads,
   membershipStateLabel,
+  readAgentChecklist,
   todayArrivals,
   unrepliedSections,
 } from '../src/owner/logic.ts';
@@ -18,6 +18,7 @@ import {
 import { createPreviewMoney } from '../src/owner/previewMoney.ts';
 import { memberSearchMatches } from '../portal/lib/memberSearch.ts';
 import { familyStepReady, validateFamilyStep } from '../portal/lib/enrollmentSteps.ts';
+import { agreementKindForPlan, fillAgreement } from '../portal/lib/agreementDocument.ts';
 
 const NOW = new Date('2026-12-17T22:02:00.000Z');
 
@@ -92,8 +93,12 @@ test('today arrivals list people and calendars, and the checklist flags a failed
   assert.equal(arrivals.length, 1);
   assert.equal(arrivals[0].name, 'Maya Chen');
   assert.equal(arrivals[0].calendarName, 'Youth Strength');
-  assert.equal(checklistItemKind({ label: 'Retry failed cards' }), 'failed-card');
-  assert.equal(checklistItemKind({ label: 'Call Jordan' }), 'task');
+  const reminders = readAgentChecklist([
+    { items: [{ id: 'call-jordan', title: 'Call Jordan Ellis', completed: false }, { id: 'cages', title: 'Open the cages', completed: true }] },
+  ]);
+  assert.deepEqual(reminders.map((item) => item.label), ['Call Jordan Ellis', 'Open the cages']);
+  assert.equal(reminders[0].done, false);
+  assert.equal(reminders.some((item) => /failed card/i.test(item.label)), false);
 });
 
 test('unreplied messages keep three full sections', () => {
@@ -136,6 +141,22 @@ test('member directory search matches a last name and an email', () => {
   assert.equal(memberSearchMatches(person, 'Martinez'), true);
   assert.equal(memberSearchMatches(person, 'carlos@example.com'), true);
   assert.equal(memberSearchMatches(person, 'nobody@example.com'), false);
+});
+
+test('agreements use one membership document unless the plan is cage rental or Burn Team Special', () => {
+  assert.equal(agreementKindForPlan('Unlimited Monthly'), 'membership');
+  assert.equal(agreementKindForPlan('Cage Rental Monthly'), 'cage-rental');
+  assert.equal(agreementKindForPlan('Burn Team Special'), 'burn-team-special');
+  const filled = fillAgreement({
+    parentName: 'Kim Nguyen',
+    athleteName: 'Riley Nguyen',
+    planName: 'Unlimited Monthly',
+    priceLabel: '$280/mo',
+    locationName: 'Frisco Academy',
+  });
+  assert.match(filled.body, /Kim Nguyen/);
+  assert.match(filled.body, /Unlimited Monthly/);
+  assert.match(filled.body, /\$280\/mo/);
 });
 
 test('phone signup uses the same family step rules as web enrollment', () => {

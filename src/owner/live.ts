@@ -10,7 +10,7 @@ import { uuidv4 } from '@/utils/uuid';
 import { errorMessage } from '@/utils/error';
 
 import { greetingForHour, hourInZone, initials, money } from './format';
-import { groupRoster, type RosterSourceRow } from './logic';
+import { groupRoster, readAgentChecklist, type RosterSourceRow } from './logic';
 import { applyLiveAttendance, buildLiveMoney, portalSend } from './moneyLive';
 import type { AnnouncementDraft, AttentionItem, ChecklistItem, MemberProfile, MessageThread, OwnerState, TodaySnapshot } from './types';
 
@@ -363,17 +363,7 @@ async function loadChecklist(
         ? 'The shared GM checklist is not granted to this phone. It is read through the front desk, and the portal link is not set.'
         : result.message);
     }
-    const sections = result.json?.sections;
-    if (!Array.isArray(sections)) return [] as ChecklistItem[];
-    const items: ChecklistItem[] = [];
-    for (const section of sections) {
-      const rows = (section as { items?: { id?: string; title?: string; completed?: boolean }[] }).items ?? [];
-      for (const item of rows) {
-        if (!item.id || !item.title) continue;
-        items.push({ id: item.id, serverId: item.id, label: item.title, done: !!item.completed });
-      }
-    }
-    return items;
+    return readAgentChecklist(result.json?.sections) as ChecklistItem[];
   }, [] as ChecklistItem[]);
   if (shared.length) return { items: shared, shared: true };
   // The GM checklist is whatever the agent saved. Failed payments are not a substitute list.

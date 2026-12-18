@@ -6,7 +6,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import type { OwnerTabParamList, OwnerTodayStackParamList } from '@/navigation/types';
 import { formatClock } from '@/owner/format';
-import { checklistItemKind, needsOutcomeSessions, todayArrivals, visibleSchedule } from '@/owner/logic';
+import { needsOutcomeSessions, todayArrivals, visibleSchedule } from '@/owner/logic';
 import { useOwner } from '@/owner/workspace';
 import { ownerBright, ownerHit } from '@/theme/ownerBright';
 import { fontFamilies } from '@/theme';
@@ -60,28 +60,22 @@ export default function TodayScreen() {
                   ? 'Everything the agent saved for today, including calls and reminders.'
                   : 'Ask the agent to remind you of today’s calls and tasks. Failed payments are not added here on their own.'}
               </Text>
-              {(today?.checklist ?? []).map((item) => {
-                const failedCard = checklistItemKind(item) === 'failed-card';
-                return (
-                  <Pressable
-                    key={item.id}
-                    testID={`checklist-item-${item.id}`}
-                    accessibilityRole="checkbox"
-                    accessibilityState={{ checked: item.done }}
-                    accessibilityLabel={failedCard ? `Failed card: ${item.label}` : item.label}
-                    style={styles.checkRow}
-                    onPress={() => owner.toggleChecklist(item.id)}
-                  >
-                    <View style={[styles.box, failedCard && styles.boxFailed, item.done && (failedCard ? styles.boxFailedOn : styles.boxOn)]}>
-                      {item.done ? <Text style={styles.boxMark}>✓</Text> : null}
-                    </View>
-                    <View style={styles.rowCopy}>
-                      {failedCard ? <Text style={styles.failedTag}>Failed card</Text> : null}
-                      <Text style={[styles.rowTitle, item.done && styles.doneText]}>{item.label}</Text>
-                    </View>
-                  </Pressable>
-                );
-              })}
+              {(today?.checklist ?? []).map((item) => (
+                <Pressable
+                  key={item.id}
+                  testID={`checklist-item-${item.id}`}
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: item.done }}
+                  accessibilityLabel={item.done ? `${item.label}, done` : item.label}
+                  style={styles.checkRow}
+                  onPress={() => owner.toggleChecklist(item.id)}
+                >
+                  <View style={[styles.box, item.done && styles.boxOn]}>
+                    <Text style={styles.boxMark}>{item.done ? '✓' : ''}</Text>
+                  </View>
+                  <Text style={styles.rowTitle}>{item.label}</Text>
+                </Pressable>
+              ))}
               {!total ? <Text style={styles.empty}>No reminders yet.</Text> : null}
             </View>
           ) : null}

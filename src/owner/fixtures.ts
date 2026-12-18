@@ -286,7 +286,7 @@ export function createOwnerState(): OwnerState {
         savedAt: PREVIEW_NOW,
         checklist: [
           { id: 'c1', label: 'Confirm tomorrow’s privates', done: true },
-          { id: 'c2', label: 'Retry failed cards', done: true },
+          { id: 'c2', label: 'Call Jordan Ellis', done: true },
           { id: 'c3', label: 'Close ended sessions', done: true },
           { id: 'c4', label: 'Promote the open waitlist spot', done: false },
           { id: 'c5', label: 'Send Saturday eval follow-ups', done: false },

@@ -1,24 +1,25 @@
 # GM and coaches checkpoint — 18 Dec 2026
 
-Testing checklist from the Daily Checkpoint. Chromium preview checks ran through the owner QA app. A phone, the web billing page, and a real Stripe test PaymentIntent were not run.
+Harry tests this draft himself. The phone build he can open is the Expo preview channel, not a store build.
 
 | Item | Expected result | Status |
 | --- | --- | --- |
-| 1. Today order | GM checklist is the first block. Who’s coming is under it. Needs attention is gone. | Pass in the Chromium preview. Phone not verified. |
-| 2. GM checklist | Items are a visible list. A failed-card item has a Failed card checkbox. The list is the agent’s reminders, not a copy of failed payments. | Pass for the preview list and the failed-card flag. A live agent-written list was not verified. |
-| 3. Who’s coming | Each person shows the calendar they are on, with Check in, No-show, and Cancel. No coaches filter. | Pass in the Chromium preview for the list and the three actions’ buttons. A live check-in write was not verified. |
-| 4. Messages | Search, Recent / Unread / Starred, A–Z, call, and Google reviews sit on Messages. Unreplied shows Priorities, Callbacks, and Unreplied with the full four preview threads. | Pass in the Chromium preview for search, the three sections, call intent, and reviews. Lead Connector screenshot was not attached, so the layout is not a pixel match. |
-| 5. People | Members and leads, Add, and the three membership states (cancellation expiring pack, unlimited that does not renew, paused cancellation). | Pass in the Chromium preview and the unit test. |
-| 6. Mobile sign-up | Family step uses the same required first name, last name, email, and athlete checks as the web kiosk. The phone still posts through the existing enroll payload. | Pass for the shared family rules. Full kiosk payment on a phone not verified. |
-| 7. POS and card | POS is the Money tab label. A sale with no customer is refused. No saved card opens card entry. Split pay stays off until turned on. Stripe test cards 4242…, 4000…0002, 4000…9995, and a non-test number are classified and exercised in the preview. Walk-in is a button. Change opens a sheet with Close. | Pass in the Chromium preview and unit tests. No live Stripe key and no test-mode PaymentIntent were used. |
-| 8. Billing | Payment safety adjustments title is gone. Net MTD filters transactions on the billing page. Auto-Pay Rate, the lower MRR summary, and Disputed MTD are not on the page. Auto split is a row on auto-collect. Staff cancel, reactivate, and refund stay on the billing page. Member search matches a last name and an email. | Partial. Search and page structure are in code and unit-tested. The billing page was not opened in a browser. |
-| Driller sign-in | Assign drill and Review drills stay on the coach home and are linked from Today. HitTrax connect is on the member Me tab again. | Partial. Buttons are on Today. Opening a drill on a phone was not verified. |
-| QR code scanning | Scan QR on Today opens the existing redemption scanner. The member kiosk scanner is registered again. | Partial. The route is present. A camera scan was not verified. |
+| 1. Today order | GM checklist first, then who is coming. No Needs attention. | Pass in the Chromium owner preview. Phone not verified until Harry opens the preview channel. |
+| 2. GM checklist | Plain checkboxes, no Failed card label. A reminder such as “Call Jordan Ellis” shows when the agent saved it. | Pass. Unit test `readAgentChecklist` includes that call. The preview checklist shows “Call Jordan Ellis” checked, with no Failed card label. A live agent session was not run. |
+| 3. Who’s coming | Name, calendar, Check in, No-show, Cancel. No coaches filter. | Pass in the Chromium preview. A live check-in write was not verified. |
+| 4. Messages | One Recent chip, plus Unread, Starred, and Sort A–Z. Google reviews are on this screen. | Pass in code. The earlier screenshot had two Recent chips; Sort A–Z replaced the duplicate. A new screenshot is in the pair images. |
+| 5. People | Members and leads, Add, and the three membership states. | Pass in the Chromium preview. |
+| 6. Mobile sign-up | Same family, plan, agreement, and payment steps as the web kiosk. | Partial. The phone uses the same required first name, last name, email, and athlete rules as `portal/lib/enrollmentSteps.ts`, and the same four step names. The web kiosk’s Stripe Payment Element is not embedded in the phone. |
+| 7. POS and card | The POS tab is the front-desk quick sale: products, current sale, existing family or walk-in, charge saved card or enter card. No location switcher and no location name. No today’s revenue on that view. | Pass for the layout in the owner preview. Take Payment’s back link says POS. Send card link and walk-in are on the quick sale. A Stripe test-mode PaymentIntent was not created. |
+| 8. Billing | Web billing page: Net MTD, refunds, auto split, staff cancel/reactivate, one dynamic agreement plus cage rental and Burn Team Special. | Partial. The agreement filler is unit-tested. The billing page was not opened in a signed-in browser because `/owner/billing` redirects to login. |
+| Drills | Assign drill and Review drills stay on Today and on the coach home. | Present. Not opened on a phone. |
+| QR | Scan QR on Today, and the member kiosk scanner on Me. | Present. The camera was not used. |
 
-## Not verified
+## CI on a41a61eb
 
-- Expo Go on a phone
-- Lead Connector screenshot match
-- A Stripe test-mode PaymentIntent (card numbers were classified locally only)
-- Web billing page in a browser
-- Driller assignment and QR scan with the camera
+- `verify` was still running when this note was written. See the PR for the finished result.
+- `regression-e2e` failed: BILL-12 and BILL-27/28 could not find a location select containing “Frisco Academy” on the live kiosk. The walk now selects Frisco only when the “Enroll Under” picker is on the page. A single-location login no longer stops the test before the rest of the kiosk.
+
+## Manual test
+
+Sign in as `qa.owner@infinitehitting.test` on the preview channel. The password is not written here.

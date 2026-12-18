@@ -134,6 +134,20 @@ export function checklistItemKind(item: { label: string; kind?: 'task' | 'failed
   return /failed card|card failed/i.test(item.label) ? 'failed-card' : 'task';
 }
 
+/** Every row the agent saved, including a reminder to call someone. Failed payments are not invented here. */
+export function readAgentChecklist(sections: unknown): { id: string; serverId: string; label: string; done: boolean }[] {
+  if (!Array.isArray(sections)) return [];
+  const items: { id: string; serverId: string; label: string; done: boolean }[] = [];
+  for (const section of sections) {
+    const rows = (section as { items?: { id?: string; title?: string; completed?: boolean }[] })?.items ?? [];
+    for (const item of rows) {
+      if (!item?.id || !item.title) continue;
+      items.push({ id: item.id, serverId: item.id, label: item.title, done: !!item.completed });
+    }
+  }
+  return items;
+}
+
 export interface ArrivalRow {
   bookingId: string;
   memberId: string;

@@ -74,6 +74,15 @@ test.describe('money snapshot', () => {
   test('today revenue, failed charges, links, and weekly switch', async ({ page }) => {
     await page.goto(`${OWNER}&shot=money`);
     await expect(page.getByTestId('money-screen')).toBeVisible();
+    await expect(page.getByTestId('pos-title')).toHaveText('Front-Desk Quick Sale (POS)');
+    await expect(page.getByTestId('location-switcher')).toHaveCount(0);
+    await page.getByTestId('pos-product-gloves').click();
+    await expect(page.getByTestId('pos-cart')).toContainText('Batting gloves');
+    await page.getByTestId('pos-charge').click();
+    await expect(page.getByTestId('pos-error')).toContainText('Select a customer');
+    await page.getByTestId('pos-walk-in').click();
+    await expect(page.getByTestId('pos-walk-in')).toBeVisible();
+    await page.getByTestId('pos-reports').click();
     await expect(page.getByTestId('money-revenue')).toHaveText('$2,480');
     await expect(page.getByTestId('money-compare')).toContainText('18%');
     await expect(page.getByTestId('money-paid-count')).toHaveText('11 paid');
@@ -82,13 +91,6 @@ test.describe('money snapshot', () => {
     await expect(page.getByTestId('failed-charge-fail-carlos')).toContainText('Carlos Mendez');
     await expect(page.getByTestId('ledger-dispute-owen')).toContainText('Owen Vance');
     await expect(page.getByTestId('ledger-refund-hannah')).toContainText('Hannah Park');
-
-    await page.getByTestId('location-switcher').click();
-    await page.getByTestId('location-option-loc-north').click();
-    await expect(page.getByTestId('money-revenue')).toHaveText('$860');
-    await expect(page.getByTestId('failed-charge-fail-carlos')).toHaveCount(0);
-    await page.getByTestId('location-switcher').click();
-    await page.getByTestId('location-option-loc-south').click();
 
     await page.evaluate(() => {
       (window as unknown as { __ownerQa?: { failNextCharge: () => void } }).__ownerQa?.failNextCharge();
@@ -102,9 +104,9 @@ test.describe('money snapshot', () => {
     await page.getByTestId('review-dispute-owen').click();
 
     await page.getByTestId('money-view-week').click();
-    await expect(page.getByTestId('week-revenue')).toHaveText('$26,160');
+    await expect(page.getByTestId('week-revenue')).toHaveText('$14,820');
     await expect(page.getByTestId('week-location-loc-south')).toContainText('$14,820');
-    await expect(page.getByTestId('week-location-loc-north')).toContainText('$11,340');
+    await expect(page.getByTestId('week-location-loc-north')).toHaveCount(0);
     await expect(page.getByTestId('week-location-loc-south')).toContainText('91% attend');
     await expect(page.getByTestId('pipeline-new')).toContainText('9');
     await expect(page.getByTestId('pipeline-won')).toContainText('4');
@@ -112,14 +114,13 @@ test.describe('money snapshot', () => {
     await expect(page.getByTestId('pipeline-sheet')).toBeVisible();
     await page.mouse.click(20, 20);
 
-    await page.getByTestId('location-switcher').click();
-    await page.getByTestId('location-option-loc-south').click();
-    await expect(page.getByTestId('week-location-loc-north')).toHaveCount(0);
+    await expect(page.getByTestId('week-location-loc-south')).toBeVisible();
     await expect(page.getByTestId('week-revenue')).toHaveText('$14,820');
 
     await page.getByTestId('task-action-task-jordan').click();
     await expect(page.getByTestId('messages-screen')).toBeVisible();
     await page.getByTestId('tab-money').click();
+    await page.getByTestId('pos-reports').click();
     await page.getByTestId('money-view-week').click();
     await page.getByTestId('task-action-task-maya').click();
     await expect(page.getByTestId('take-payment-screen')).toBeVisible();

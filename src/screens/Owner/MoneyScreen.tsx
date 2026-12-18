@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import type { OwnerMoneyStackParamList, OwnerTabParamList } from '@/navigation/types';
+import type { CatalogCategory } from '@/owner/types';
 import { money } from '@/owner/format';
 import { locationBook, pipelineTotal, sumWeekCents, weekBooks } from '@/owner/money';
 import { readOwnerShot } from '@/owner/qa';
@@ -11,7 +12,7 @@ import { useOwner } from '@/owner/workspace';
 import { ownerBright, ownerHit } from '@/theme/ownerBright';
 import { fontFamilies } from '@/theme';
 
-import { Card, Notice, OwnerPage, Pill, Sheet, TopBar, useOwnerFrame, useScrollClearance } from './chrome';
+import { Card, Notice, OwnerPage, Pill, Sheet, useOwnerFrame, useScrollClearance } from './chrome';
 import { PrimaryButton, QuietButton, SectionHead, Segmented } from './moneyUi';
 
 type MoneyView = 'today' | 'week';
@@ -23,9 +24,15 @@ export default function MoneyScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<OwnerMoneyStackParamList, 'MoneyHome'>>();
   const shot = readOwnerShot();
   const [view, setView] = useState<MoneyView>(shot === 'weekly' ? 'week' : 'today');
-  const [scope, setScope] = useState<string | 'all'>(shot === 'weekly' ? 'all' : owner.state.locationId);
-  const [locationsOpen, setLocationsOpen] = useState(false);
+  const scope = owner.state.locationId;
+  const [reportsOpen, setReportsOpen] = useState(shot === 'weekly');
   const [boardOpen, setBoardOpen] = useState(false);
+  const [posQuery, setPosQuery] = useState('');
+  const [posCategory, setPosCategory] = useState<'all' | CatalogCategory>('all');
+  const [cart, setCart] = useState<{ id: string; qty: number }[]>([]);
+  const [customerId, setCustomerId] = useState<string | 'walk-in' | ''>('');
+  const [familyQuery, setFamilyQuery] = useState('');
+  const [posError, setPosError] = useState('');
   const [taskOpen, setTaskOpen] = useState(false);
   const [taskTitle, setTaskTitle] = useState('');
   const desk = owner.state.money;
@@ -35,10 +42,32 @@ export default function MoneyScreen() {
   const weekCompare = scope === 'all' && desk.source === 'preview'
     ? 12
     : (weeks.find((book) => book.comparePercent != null)?.comparePercent ?? null);
-  const scopeName = scope === 'all'
-    ? `All Locations (${owner.state.locations.length})`
-    : owner.state.locations.find((location) => location.id === scope)?.name ?? 'Location';
-  const locationName = view === 'week' ? scopeName : (owner.today?.locationName ?? 'Location');
+  const products = desk.catalog.filter((item) => {
+    if (posCategory !== 'all' && item.category !== posCategory) return false;
+    const needle = posQuery.trim().toLowerCase();
+    if (!needle) return true;
+    return `${item.name} ${item.detail}`.toLowerCase().includes(needle);
+  });
+  const cartRows = cart.map((line) => {
+    const item = desk.catalog.find((row) => row.id === line.id);
+    return item ? { ...line, item } : null;
+  }).filter((row): row is { id: string; qty: number; item: (typeof desk.catalog)[number] } => row !== null);
+  const cartCents = cartRows.reduce((sum, line) => sum + line.item.priceCents * line.qty, 0);
+  const families = owner.state.members.filter((member) => member.locationId === owner.state.locationId);
+  const customer = customerId === 'walk-in' || !customerId ? null : families.find((member) => member.id === customerId) ?? null;
+  const visibleFamilies = families.filter((member) => {
+    const needle = familyQuery.trim().toLowerCase();
+    if (!needle) return true;
+    return `${member.name} ${member.parentName} ${member.email ?? ''}`.toLowerCase().includes(needle);
+  });
+  const addProduct = (id: string) => {
+    setCart((rows) => {
+      const found = rows.find((row) => row.id === id);
+      if (found) return rows.map((row) => row.id === id ? { ...row, qty: row.qty + 1 } : row);
+      return [...rows, { id, qty: 1 }];
+    });
+    setPosError('');
+  };
   const failed = todayBook?.failed ?? [];
   const openFailed = failed.filter((charge) => charge.state === 'open' || charge.state === 'failed');
   const ledger = [...(todayBook?.disputes ?? []), ...(todayBook?.refunds ?? [])];
@@ -47,31 +76,122 @@ export default function MoneyScreen() {
     <OwnerPage testID="money-screen">
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
         <View style={frame.page}>
-          <Text style={styles.posTitle}>Quick sale</Text>
-          <Text style={styles.posHelp}>Same counter as the web POS. Pick a customer, then charge the card on file. One location per login.</Text>
-          <TopBar
-            locationName={locationName}
-            onLocation={() => setLocationsOpen(true)}
-            trailing={(
-              <Pressable
-                testID="money-take-payment"
-                accessibilityRole="button"
-                accessibilityLabel="Take Payment"
-                onPress={() => navigation.navigate('TakePayment')}
-                style={styles.take}
-              >
-                <Text style={styles.takeText}>+ Take Payment</Text>
-              </Pressable>
-            )}
-          />
+          {!reportsOpen ? (
+            <>
+              <Text testID="pos-title" style={styles.posTitle}>Front-Desk Quick Sale (POS)</Text>
+              <Text style={styles.posHelp}>Ring up retail merchandise, drop-ins, and non-membership sales.</Text>
+              <TextInput
+                testID="pos-search"
+                value={posQuery}
+                onChangeText={setPosQuery}
+                placeholder="Search items by name or SKU"
+                placeholderTextColor={ownerBright.muted}
+                style={styles.input}
+              />
+              <View style={styles.catRow}>
+                {([
+                  ['all', 'All'],
+                  ['membership', 'Memberships'],
+                  ['pack', 'Packs'],
+                  ['retail', 'Gear'],
+                ] as const).map(([id, label]) => (
+                  <Pressable key={id} testID={`pos-cat-${id}`} onPress={() => setPosCategory(id)} style={[styles.cat, posCategory === id && styles.catOn]}>
+                    <Text style={[styles.catText, posCategory === id && styles.catTextOn]}>{label}</Text>
+                  </Pressable>
+                ))}
+              </View>
+              <View testID="pos-products" style={styles.productGrid}>
+                {products.map((item) => (
+                  <Pressable key={item.id} testID={`pos-product-${item.id}`} accessibilityRole="button" onPress={() => addProduct(item.id)} style={styles.product}>
+                    <Text style={styles.name}>{item.name}</Text>
+                    <Text style={styles.sub}>{item.detail}</Text>
+                    <Text style={styles.locAmount}>{money(item.priceCents)}</Text>
+                  </Pressable>
+                ))}
+              </View>
+              <Text style={styles.sectionTitle}>Current Sale</Text>
+              <Card testID="pos-cart">
+                {cartRows.length === 0 ? <Text style={styles.empty}>Tap a product to start a sale.</Text> : null}
+                {cartRows.map((line) => (
+                  <View key={line.id} style={styles.failedTop}>
+                    <View style={styles.flex}>
+                      <Text style={styles.name}>{line.item.name}</Text>
+                      <Text style={styles.sub}>{money(line.item.priceCents)} each · {line.qty}</Text>
+                    </View>
+                    <Pressable testID={`pos-qty-${line.id}`} accessibilityRole="button" onPress={() => setCart((rows) => rows.flatMap((row) => row.id === line.id ? (row.qty > 1 ? [{ ...row, qty: row.qty - 1 }] : []) : [row]))}>
+                      <Text style={styles.openBoardText}>{line.qty}</Text>
+                    </Pressable>
+                  </View>
+                ))}
+                <Text testID="pos-total" style={styles.hero}>{money(cartCents)}</Text>
+              </Card>
+              <Text style={styles.sectionTitle}>Customer</Text>
+              <View style={styles.catRow}>
+                <Pressable testID="pos-family" accessibilityRole="button" onPress={() => { setCustomerId(''); setPosError(''); }} style={[styles.cat, customerId !== 'walk-in' && styles.catOn]}>
+                  <Text style={styles.catText}>Existing Family</Text>
+                </Pressable>
+                <Pressable testID="pos-walk-in" accessibilityRole="button" onPress={() => { setCustomerId('walk-in'); setPosError(''); }} style={[styles.cat, customerId === 'walk-in' && styles.catOn]}>
+                  <Text style={styles.catText}>Walk-in Customer</Text>
+                </Pressable>
+              </View>
+              {customerId !== 'walk-in' ? (
+                <>
+                  <TextInput testID="pos-family-search" value={familyQuery} onChangeText={setFamilyQuery} placeholder="Search family or athlete name" placeholderTextColor={ownerBright.muted} style={styles.input} />
+                  {visibleFamilies.map((member) => (
+                    <Pressable key={member.id} testID={`pos-member-${member.id}`} accessibilityRole="button" onPress={() => { setCustomerId(member.id); setPosError(''); }} style={styles.sheetRow}>
+                      <Text style={styles.name}>{member.name}{customerId === member.id ? ' · selected' : ''}</Text>
+                      <Text style={styles.sub}>{member.cardLabel ?? 'No saved card'}</Text>
+                    </Pressable>
+                  ))}
+                </>
+              ) : <Text style={styles.posHelp}>Walk-in has no saved card. Enter the card or send a link.</Text>}
+              {posError ? <Text testID="pos-error" style={styles.error}>{posError}</Text> : null}
+              <View style={styles.payRow}>
+                <PrimaryButton
+                  testID="pos-charge"
+                  label={customer?.cardLabel ? `Charge Saved Card · ${money(cartCents)}` : `Enter Card · ${money(cartCents)}`}
+                  onPress={() => {
+                    if (!cartRows.length) { setPosError('Add a product before selling. Nothing was charged.'); return; }
+                    if (!customerId) { setPosError('Select a customer before selling. Nothing was charged.'); return; }
+                    const first = cartRows[0];
+                    owner.patchCheckout({
+                      memberId: customerId,
+                      itemId: first.item.id,
+                      category: first.item.category,
+                      method: customer?.cardLabel ? 'saved-card' : 'card',
+                      splitOn: false,
+                    });
+                    if (customer?.cardLabel) {
+                      owner.chargeCheckout({ method: 'saved-card' });
+                      return;
+                    }
+                    navigation.navigate('TakePayment', { memberId: customerId === 'walk-in' ? undefined : customerId });
+                  }}
+                />
+                <QuietButton
+                  testID="pos-send-link"
+                  label="Send card link"
+                  onPress={() => {
+                    if (!customerId || customerId === 'walk-in') { setPosError('Choose a family before sending a card link. Nothing was charged.'); return; }
+                    const first = cartRows[0];
+                    if (!first) { setPosError('Add a product before sending a link. Nothing was charged.'); return; }
+                    owner.patchCheckout({ memberId: customerId, itemId: first.item.id, category: first.item.category, method: 'link', splitOn: false });
+                    owner.chargeCheckout({ method: 'link' });
+                    setPosError('');
+                  }}
+                />
+              </View>
+            </>
+          ) : null}
+          <Pressable testID="pos-reports" accessibilityRole="button" onPress={() => setReportsOpen((open) => !open)} style={styles.reportLink}>
+            <Text style={styles.openBoardText}>{reportsOpen ? 'Back to Quick Sale' : 'Reporting comes later'}</Text>
+          </Pressable>
           <Notice text={owner.notice} onDismiss={owner.clearNotice} />
+          {reportsOpen ? (
+            <>
           <Segmented
             value={view}
-            onChange={(id) => {
-              const next = id === 'week' ? 'week' : 'today';
-              setView(next);
-              if (next === 'week') setScope('all');
-            }}
+            onChange={(id) => setView(id === 'week' ? 'week' : 'today')}
             options={[
               { id: 'today', label: 'Today', testID: 'money-view-today' },
               { id: 'week', label: 'Weekly Report', testID: 'money-view-week' },
@@ -241,30 +361,12 @@ export default function MoneyScreen() {
             </>
           )}
           <View testID="money-scroll-clearance" style={{ height: clearance }} />
+            </>
+          ) : (
+            <View testID="money-scroll-clearance" style={{ height: clearance }} />
+          )}
         </View>
       </ScrollView>
-
-      <Sheet testID="money-locations" visible={locationsOpen} title="Location" onClose={() => setLocationsOpen(false)}>
-        {view === 'week' ? (
-          <Pressable testID="location-option-all" style={styles.sheetRow} onPress={() => { setScope('all'); setLocationsOpen(false); }}>
-            <Text style={styles.name}>All Locations ({owner.state.locations.length})</Text>
-          </Pressable>
-        ) : null}
-        {owner.state.locations.map((location) => (
-          <Pressable
-            key={location.id}
-            testID={`location-option-${location.id}`}
-            style={styles.sheetRow}
-            onPress={() => {
-              if (view === 'week') setScope(location.id);
-              else owner.setLocation(location.id);
-              setLocationsOpen(false);
-            }}
-          >
-            <Text style={styles.name}>{location.name}</Text>
-          </Pressable>
-        ))}
-      </Sheet>
 
       <Sheet testID="pipeline-sheet" visible={boardOpen} title="Sales pipeline" onClose={() => setBoardOpen(false)}>
         {desk.pipeline.map((stage) => (
@@ -301,6 +403,15 @@ const styles = StyleSheet.create({
   scroll: { paddingBottom: 8 },
   posTitle: { paddingHorizontal: 20, fontFamily: fontFamilies.interBold, fontSize: 28, color: ownerBright.ink },
   posHelp: { paddingHorizontal: 20, marginBottom: 8, fontFamily: fontFamilies.interRegular, fontSize: 14, color: ownerBright.secondary },
+  catRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 16, marginBottom: 8 },
+  cat: { minHeight: 36, paddingHorizontal: 12, borderRadius: 999, backgroundColor: ownerBright.card, alignItems: 'center', justifyContent: 'center' },
+  catOn: { backgroundColor: ownerBright.ink },
+  catText: { fontFamily: fontFamilies.interSemiBold, color: ownerBright.ink, fontSize: 13 },
+  catTextOn: { color: ownerBright.onInk },
+  productGrid: { paddingHorizontal: 16, gap: 8 },
+  product: { backgroundColor: ownerBright.card, borderRadius: 16, padding: 12 },
+  payRow: { paddingHorizontal: 16, gap: 8, marginTop: 8 },
+  reportLink: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 20 },
   take: {
     minHeight: ownerHit.min,
     paddingHorizontal: 16,

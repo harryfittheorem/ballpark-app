@@ -10,6 +10,7 @@ import type { BillingData, RecentTransaction, MembershipPackage } from '@/lib/su
 import { exportCsv } from '@/lib/exportCsv';
 import { PlayerLink } from '@/components/owner/PlayerLink';
 import { BillingSafetyPanel } from './BillingSafetyPanel';
+import { fillAgreement } from '@/lib/agreementDocument';
 import { TransactionsTable } from '@/components/owner/TransactionsTable';
 
 type Props = { data: BillingData };
@@ -334,6 +335,13 @@ export function BillingContent({ data }: Props) {
               <div className="gx-card-body">
                 <p>Staff cancel a membership. The member does not. After a cancellation, staff can reactivate from the member record. Refunds stay on this page, in the refunds section above the transactions.</p>
                 <p>Agreements: one dynamic agreement for most memberships, filled from the membership. Cage rental and Burn Team Special keep their own documents. The signed agreement downloads as the signature file. Other downloads on this page stay CSV.</p>
+                <p data-testid="agreement-preview">{fillAgreement({
+                  parentName: 'Parent',
+                  athleteName: 'Athlete',
+                  planName: packages[0]?.name ?? 'Membership',
+                  priceLabel: packages[0] ? `$${packages[0].price}` : 'the plan price',
+                  locationName: 'This location',
+                }).body}</p>
                 <OButton variant="secondary" onClick={() => router.push('/owner/members')}>Open a member to cancel or reactivate</OButton>
               </div>
             </OCard>

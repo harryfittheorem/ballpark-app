@@ -135,7 +135,7 @@ export default function MessagesScreen() {
               </Pressable>
             ))}
             <Pressable testID="sort-name" onPress={() => setSort((value) => (value === 'name' ? 'recent' : 'name'))} style={[styles.mode, sort === 'name' && styles.modeOn]}>
-              <Text style={[styles.modeText, sort === 'name' && styles.modeTextOn]}>A–Z</Text>
+              <Text style={[styles.modeText, sort === 'name' && styles.modeTextOn]}>Sort A–Z</Text>
             </Pressable>
           </View>
           <View style={styles.switcher}>

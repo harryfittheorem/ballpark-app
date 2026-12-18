@@ -86,7 +86,7 @@ export default function TakePaymentScreen() {
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
         <View style={frame.page}>
           <BackHeader
-            backLabel="Money"
+            backLabel="POS"
             title="Take Payment"
             onBack={() => (navigation.canGoBack() ? navigation.goBack() : navigation.navigate('MoneyHome'))}
           />

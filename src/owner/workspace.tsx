@@ -156,7 +156,9 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
   stateRef.current = state;
 
   const dispatch = useCallback((action: OwnerAction) => {
-    setState((current) => ownerReducer(current, action));
+    const next = ownerReducer(stateRef.current, action);
+    stateRef.current = next;
+    setState(next);
   }, []);
 
   const run = useCallback(async (optimistic: OwnerAction, task?: () => Promise<void>, revert?: OwnerAction) => {
