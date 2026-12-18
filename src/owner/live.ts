@@ -602,6 +602,18 @@ export async function liveAssignCoach(bookingIds: string[], coachId: string): Pr
   if (error) throw error;
 }
 
+export async function livePromoteGroup(waitlistId: string): Promise<string | null> {
+  // The generated database types do not list this function yet. The call is the
+  // signed-in owner's promote_group_waitlist RPC.
+  const rpc = supabase.rpc as unknown as (
+    fn: 'promote_group_waitlist',
+    args: { p_waitlist_id: string },
+  ) => Promise<{ data: { id?: string } | null; error: { message: string } | null }>;
+  const { data, error } = await rpc('promote_group_waitlist', { p_waitlist_id: waitlistId });
+  if (error) throw error;
+  return typeof data?.id === 'string' ? data.id : null;
+}
+
 export async function liveBook(input: {
   kidId: string;
   locationId: string;

@@ -386,6 +386,101 @@ test('phone reviews stay disconnected and do not post to Google', async () => {
   assert.equal(bad.status, 401);
 });
 
+test('a review request with no named thread goes to checked-in test recipients only', async () => {
+  const { POST } = load('app/api/owner/reviews/route.ts');
+  const { happyReviewRecipients } = load('lib/ownerReviews.ts');
+  const location = '44444444-4444-4444-8444-444444444444';
+  const db = {
+    from() {
+      return { select() { return { eq() { return { eq() { return { maybeSingle: async () => ({ data: { id: location }, error: null }) }; } }; } }; } };
+    },
+  };
+  const visits = [
+    { threadId: '55555555-5555-4555-8555-555555555551', phone: '5125550101', hold: null, attended: true },
+    { threadId: '55555555-5555-4555-8555-555555555552', phone: '5125550102', hold: 'STOP', attended: true },
+    { threadId: '55555555-5555-4555-8555-555555555553', phone: '5124440103', hold: null, attended: true },
+    { threadId: '55555555-5555-4555-8555-555555555554', phone: '5125550104', hold: null, attended: false },
+  ];
+  assert.equal(happyReviewRecipients(visits).length, 1);
+  const sentTo = [];
+  const sent = await POST(new Request('http://phone.test/api/owner/reviews', {
+    method: 'POST',
+    headers: { authorization: bearer('owner').headers.get('authorization'), 'content-type': 'application/json' },
+    body: JSON.stringify({ locationId: location, action: 'send', confirm: true }),
+  }), undefined, lookupFor('owner'), db, async (message) => {
+    sentTo.push(message);
+    return { status: message.threadId.endsWith('1') ? 'queued' : 'held' };
+  }, visits, 'https://g.page/r/ballpark-test/review');
+  const body = await sent.json();
+  assert.equal(sent.status, 200);
+  assert.equal(body.sent, true);
+  assert.equal(body.connected, false);
+  assert.equal(body.replied, false);
+  assert.equal(sentTo.length, 1);
+  assert.equal(sentTo[0].threadId, '55555555-5555-4555-8555-555555555551');
+  assert.equal(sentTo[0].to, '5125550101');
+
+  const held = await POST(new Request('http://phone.test/api/owner/reviews', {
+    method: 'POST',
+    headers: { authorization: bearer('owner').headers.get('authorization'), 'content-type': 'application/json' },
+    body: JSON.stringify({ locationId: location, action: 'send', confirm: true }),
+  }), undefined, lookupFor('owner'), db, async () => ({ status: 'held' }), visits, 'https://g.page/r/ballpark-test/review');
+  const heldBody = await held.json();
+  assert.equal(held.status, 409);
+  assert.equal(heldBody.sent, false);
+});
+
+test('checkout uses the typed age and a sent link is success without a signature', async () => {
+  const { athleteNameAndAge, textCheckoutOutcome, CHECKOUT_AGE_MISSING } = loadSrc('src/owner/checkoutPeople.ts');
+  const parsed = athleteNameAndAge('Lucas Ellis · 11');
+  assert.equal(parsed.name, 'Lucas Ellis');
+  assert.equal(parsed.age, 11);
+  assert.equal(athleteNameAndAge('Lucas Ellis').age, null);
+  const success = textCheckoutOutcome({
+    status: 200,
+    message: 'ignored',
+    json: { sent: true, message: 'Checkout and waiver link texted. The waiver is not signed yet.' },
+  });
+  assert.equal(success.ok, true);
+  assert.equal(success.linkSent, true);
+  assert.match(success.message, /not signed yet/);
+  const failed = textCheckoutOutcome({ status: 502, message: 'The checkout link was not texted. Nothing was enrolled.', json: { sent: false } });
+  assert.equal(failed.ok, false);
+  assert.match(CHECKOUT_AGE_MISSING, /Nothing was texted/);
+
+  const { happyReviewThreadIds } = loadSrc('src/owner/reviewRecipients.ts');
+  const ids = happyReviewThreadIds({
+    roster: [{ memberId: 'liam', status: 'here' }, { memberId: 'maya', status: 'expected' }],
+    members: [
+      { id: 'liam', kidId: 'kid-liam', phone: '5125550148' },
+      { id: 'maya', kidId: 'kid-maya', phone: '5125550101' },
+    ],
+    threads: [{ id: '66666666-6666-4666-8666-666666666666', phone: '5125550148', kidId: 'kid-liam' }],
+  });
+  assert.deepEqual(ids, ['66666666-6666-4666-8666-666666666666']);
+
+  const { finishPhonePromote } = loadSrc('src/owner/promoteFallback.ts');
+  let privateCalls = 0;
+  const missed = await finishPhonePromote({
+    category: 'group',
+    portalStatus: 0,
+    portalBooked: false,
+    bookPrivate: async () => { privateCalls += 1; },
+    promoteGroup: async () => null,
+  });
+  assert.equal(missed, 'not-booked');
+  assert.equal(privateCalls, 0);
+  const booked = await finishPhonePromote({
+    category: 'group',
+    portalStatus: 0,
+    portalBooked: false,
+    bookPrivate: async () => { privateCalls += 1; },
+    promoteGroup: async () => 'booking-1',
+  });
+  assert.equal(booked, 'booked');
+  assert.equal(privateCalls, 0);
+});
+
 test('the production checkout route reaches the desk text path without an injected sender', async () => {
   const checkout = load('lib/textCheckout.ts');
   assert.equal(checkout.checkoutThreadDecision([]).action, 'start');

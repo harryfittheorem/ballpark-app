@@ -301,7 +301,7 @@ export interface SignupForm {
   planId: string;
   waiver: 'phone' | 'text' | null;
   signed: boolean;
-  status: 'editing' | 'created' | 'failed';
+  status: 'editing' | 'created' | 'failed' | 'link-sent';
   error: string | null;
   memberId: string | null;
   bookOpen: boolean;

@@ -20,6 +20,7 @@ import {
   liveAnnounce,
   liveAssignCoach,
   liveBook,
+  livePromoteGroup,
   liveCancelSpot,
   liveCheckIn,
   liveMoveBooking,
@@ -36,8 +37,10 @@ import {
 import { cancelSmsSummary, textsForCancelledSession } from './cancelSms';
 import { buildEnrollBody } from './enrollPayload';
 import { GROUP_PROMOTE_MESSAGE, phoneCanBookCategory } from './groupPromote';
+import { athleteNameAndAge, CHECKOUT_AGE_MISSING, parentNames, textCheckoutOutcome } from './checkoutPeople';
+import { finishPhonePromote } from './promoteFallback';
 import { REVIEWS_NOT_CONNECTED } from './reviewsCopy';
-import { TEXT_CHECKOUT_NOT_DELIVERED } from './textWaiver';
+import { happyReviewThreadIds } from './reviewRecipients';
 import { isE2eLabel, planCharge, validateSignup, type ChargeInput } from './money';
 import { liveValidatePromo, portalPost, portalSend } from './moneyLive';
 import { holdFreshOnLoad, publishQaBridge } from './qa';
@@ -102,25 +105,26 @@ function memberIdFor(name: string): string {
   return isE2eLabel(name) ? `e2e-${uuidv4()}` : `member-${uuidv4()}`;
 }
 
-async function enrollNewMember(current: OwnerState): Promise<{ ok: true } | { ok: false; error: string }> {
+async function enrollNewMember(current: OwnerState): Promise<{ ok: true; linkSent?: boolean; message?: string } | { ok: false; error: string }> {
   const form = current.money.signup;
   if (form.waiver !== 'phone' || !form.signed) {
-    const parts = form.name.trim().split(/\s+/).filter(Boolean);
-    const athlete = form.athlete.split('·')[0]?.trim().split(/\s+/).filter(Boolean) ?? [];
+    const parent = parentNames(form.name);
+    const athlete = athleteNameAndAge(form.athlete);
+    if (!parent.first || !athlete.name || !athlete.age) {
+      return { ok: false, error: CHECKOUT_AGE_MISSING };
+    }
     const sent = await portalSend('POST', '/api/owner/enroll/text-link', {
       parent_email: form.email,
       parent_phone: form.phone,
-      parent_first_name: parts[0] ?? '',
-      parent_last_name: parts.slice(1).join(' '),
-      kid_first_name: athlete[0] || parts[0] || '',
+      parent_first_name: parent.first,
+      parent_last_name: parent.last,
+      kid_first_name: athlete.name.split(/\s+/)[0] ?? '',
+      kid_age: athlete.age,
       plan_id: current.money.catalog.find((item) => item.id === form.planId)?.planId ?? form.planId,
       waiver_id: current.money.waiverId ?? '',
       location_id: current.locationId,
     });
-    if (sent.json?.sent === true && typeof sent.json.message === 'string') {
-      return { ok: false, error: sent.json.message };
-    }
-    return { ok: false, error: sent.status === 0 ? TEXT_CHECKOUT_NOT_DELIVERED : sent.message };
+    return textCheckoutOutcome(sent);
   }
   const plan = current.money.catalog.find((item) => item.id === form.planId);
   const built = buildEnrollBody({
@@ -311,24 +315,27 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
               coachId: session.coachId,
               waitlistId: person.id,
             });
-            if (result.status === 0) {
-              try {
-                await liveBook({
+            try {
+              const outcome = await finishPhonePromote({
+                category: session.bookingCategory,
+                portalStatus: result.status,
+                portalBooked: result.ok && result.json?.booked === true,
+                bookPrivate: () => liveBook({
                   kidId: person.kidId,
                   locationId: session.locationId,
                   sessionTypeId: session.sessionTypeId,
                   startIso: session.startIso,
                   endIso: session.endIso,
                   coachId: session.coachId,
-                });
+                }),
+                promoteGroup: () => livePromoteGroup(person.id),
+              });
+              if (outcome === 'booked') {
                 dispatch({ type: 'promote', waitlistId });
-              } catch (error) {
-                setNotice(errorMessage(error));
+                return;
               }
-              return;
-            }
-            if (result.ok && result.json?.booked === true) {
-              dispatch({ type: 'promote', waitlistId });
+            } catch (error) {
+              setNotice(errorMessage(error));
               return;
             }
             setNotice(result.message || GROUP_PROMOTE_MESSAGE);
@@ -647,7 +654,23 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
           setNotice('Review requests ready for 3 happy sessions.');
           return;
         }
-        void portalSend('POST', '/api/owner/reviews', { locationId: state.locationId, action: 'send', confirm: true }).then((result) => {
+        const today = currentToday(state);
+        const threadIds = happyReviewThreadIds({
+          roster: today?.sessions.flatMap((session) => session.roster) ?? [],
+          members: state.members,
+          threads: state.threads,
+        });
+        void portalSend('POST', '/api/owner/reviews', {
+          locationId: state.locationId,
+          action: 'send',
+          confirm: true,
+          threadIds,
+        }).then((result) => {
+          if (result.json?.sent === true) {
+            dispatch({ type: 'send-review-requests' });
+            setNotice(typeof result.json.message === 'string' ? result.json.message : result.message);
+            return;
+          }
           setNotice(result.status === 0 ? REVIEWS_NOT_CONNECTED : result.message);
         });
       },
@@ -689,6 +712,11 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
             const enrolled = await enrollNewMember(current);
             if (!enrolled.ok) {
               dispatch({ type: 'signup-patch', patch: { status: 'failed', error: enrolled.error } });
+              return;
+            }
+            if (enrolled.linkSent) {
+              dispatch({ type: 'signup-patch', patch: { status: 'link-sent', error: null, signed: false } });
+              setNotice(enrolled.message ?? '');
               return;
             }
           }
@@ -744,6 +772,11 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
           if (!enrolled.ok) {
             dispatch({ type: 'fail-charge', message: enrolled.error });
             dispatch({ type: 'signup-patch', patch: { status: 'failed', error: enrolled.error } });
+            return;
+          }
+          if (enrolled.linkSent) {
+            dispatch({ type: 'signup-patch', patch: { status: 'link-sent', error: null, signed: false } });
+            setNotice(enrolled.message ?? '');
             return;
           }
         }

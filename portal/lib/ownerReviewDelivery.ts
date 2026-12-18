@@ -1,5 +1,6 @@
 import type { ReviewDelivery } from '@/lib/ownerReviews';
 import { isReviewTestRecipient } from '@/lib/ownerReviews';
+import { deliveryStatusFromExecute } from '@/lib/textCheckout';
 
 /**
  * Production send for the phone. It uses the same explicit CRM text or email
@@ -46,10 +47,11 @@ export async function deliverReviewRequestThroughCrm(
       },
     });
     if (sent.error) return { status: 'not_accepted' };
-    const reported = sent.data && typeof sent.data === 'object' && ((sent.data as { status?: string }).status === 'accepted' || (sent.data as { status?: string }).status === 'queued')
-      ? (sent.data as { status: string }).status
-      : 'not_accepted';
-    return { status: reported };
+    const reported = deliveryStatusFromExecute(sent.data);
+    if (reported !== 'not_accepted') return { status: reported };
+    const outbox = await client.from('crm_outbox').select('status').eq('thread_id', threadId).eq('body', message.text);
+    if (outbox.error) return { status: 'not_accepted' };
+    return { status: deliveryStatusFromExecute(outbox.data) };
   } catch {
     return { status: 'not_accepted' };
   }

@@ -55,7 +55,7 @@ export async function deliverOwnerReviewRequest(
     threadId,
     text: `Would you leave us a Google review? ${url}`,
   });
-  const queued = result.status === 'queued' || result.status === 'accepted' || result.status === 'sent';
+  const queued = result.status === 'queued' || result.status === 'accepted';
   if (!queued) return { sent: false, queued: false, deliveredTo: null, error: REVIEW_REQUEST_NOT_SENT };
   return { sent: true, queued: true, deliveredTo: destination, error: null };
 }
@@ -69,6 +69,26 @@ export interface OwnerReviewsStatus {
   sent: false;
   replied: false;
   message: string;
+}
+
+export interface HappyVisitRow {
+  threadId: string;
+  phone: string;
+  hold: string | null;
+  attended: boolean;
+}
+
+/** Checked-in visits whose phone is a test number and who are not on STOP. */
+export function happyReviewRecipients(rows: HappyVisitRow[]): { threadId: string; phone: string }[] {
+  const seen = new Set<string>();
+  const recipients: { threadId: string; phone: string }[] = [];
+  for (const row of rows) {
+    if (!row.attended || !row.threadId || seen.has(row.threadId)) continue;
+    if (row.hold === 'STOP' || !isReviewTestRecipient(row.phone)) continue;
+    seen.add(row.threadId);
+    recipients.push({ threadId: row.threadId, phone: row.phone });
+  }
+  return recipients;
 }
 
 export function disconnectedReviews(): OwnerReviewsStatus {

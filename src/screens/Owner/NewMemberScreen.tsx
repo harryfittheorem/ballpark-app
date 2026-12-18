@@ -152,6 +152,7 @@ export default function NewMemberScreen() {
               onPress={() => submit(desk.checkout.splitOn ? 'cash' : 'link')}
             />
             {form.error ? <Text testID="signup-error" style={styles.error}>{form.error}</Text> : null}
+            {form.status === 'link-sent' ? <Text testID="signup-link-sent" style={styles.good}>Checkout link sent. They sign on their phone. The waiver is not signed yet.</Text> : null}
             {form.status === 'created' ? <Text testID="signup-created" style={styles.good}>Profile created. Membership is active on this phone.</Text> : null}
             {desk.checkout.receipt && form.status === 'created' ? <Text testID="signup-receipt" style={styles.good}>{desk.checkout.receipt}</Text> : null}
             {form.status === 'failed' ? <QuietButton testID="signup-retry" label="Retry" onPress={() => submit('link')} /> : null}
@@ -163,7 +164,7 @@ export default function NewMemberScreen() {
               <QuietButton testID="signup-cash" label="Cash" onPress={() => submit('cash')} />
               <QuietButton testID="signup-card" label="Enter Card / Link" onPress={() => setCardOpen(true)} />
             </View>
-            <Text testID="signup-foot" style={styles.foot}>Creates the profile, activates the membership, and prompts to book the first session.</Text>
+            <Text testID="signup-foot" style={styles.foot}>{form.waiver === 'text' ? 'Texts a checkout link. The waiver stays unsigned until they sign it.' : 'Creates the profile, activates the membership, and prompts to book the first session.'}</Text>
           </View>
           <View testID="signup-scroll-clearance" style={{ height: clearance }} />
         </View>

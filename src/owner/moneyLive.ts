@@ -379,12 +379,11 @@ async function readPhoneReviews(locationId: string | undefined): Promise<MoneyDe
   };
   if (!locationId) return empty;
   const status = await portalSend('GET', `/api/owner/reviews?locationId=${locationId}`);
-  if (status.json?.connected !== true) return empty;
   return {
-    average: typeof status.json.average === 'number' ? status.json.average : null,
-    readyCount: typeof status.json.readyCount === 'number' ? status.json.readyCount : 0,
-    unrepliedCount: typeof status.json.unrepliedCount === 'number' ? status.json.unrepliedCount : 0,
-    connected: true,
+    average: null,
+    readyCount: typeof status.json?.readyCount === 'number' ? status.json.readyCount : 0,
+    unrepliedCount: 0,
+    connected: false,
     requestsSent: false,
     replied: false,
   };
