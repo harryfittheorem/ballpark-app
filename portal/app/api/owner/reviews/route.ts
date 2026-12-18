@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 
 import { requireOwnerAdmin, type UserLookup } from '@/lib/mobileStaffAuth';
-import { disconnectedReviews, REVIEWS_NOT_CONNECTED } from '@/lib/ownerReviews';
+import { assessReviewRequest, disconnectedReviews, REVIEW_REPLY_BLOCKED } from '@/lib/ownerReviews';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -40,7 +40,13 @@ export async function GET(req: Request, _ctx?: unknown, lookup?: UserLookup, db?
 export async function POST(req: Request, _ctx?: unknown, lookup?: UserLookup, db?: ReviewsDb) {
   const auth = await requireOwnerAdmin(req, lookup);
   if (!auth.ok) return NextResponse.json({ error: auth.error, connected: false, sent: false, replied: false }, { status: auth.status });
-  const body = await req.json().catch(() => null) as { locationId?: string; action?: string } | null;
+  const body = await req.json().catch(() => null) as {
+    locationId?: string;
+    action?: string;
+    reviewUrl?: string;
+    destination?: string;
+    confirm?: boolean;
+  } | null;
   const locationId = body?.locationId ?? '';
   if (!UUID_RE.test(locationId)) {
     return NextResponse.json({ error: 'locationId is required.', connected: false, sent: false }, { status: 400 });
@@ -50,11 +56,32 @@ export async function POST(req: Request, _ctx?: unknown, lookup?: UserLookup, db
   if (body?.action !== 'send' && body?.action !== 'reply') {
     return NextResponse.json({ error: 'Choose send or reply.', connected: false, sent: false }, { status: 400 });
   }
+  if (body.action === 'reply') {
+    return NextResponse.json({
+      ...disconnectedReviews(),
+      ok: false,
+      replied: false,
+      error: REVIEW_REPLY_BLOCKED,
+    }, { status: 409 });
+  }
+  const request = assessReviewRequest(body);
+  if (!request.sent) {
+    return NextResponse.json({
+      ...disconnectedReviews(),
+      ok: false,
+      sent: false,
+      error: request.error,
+    }, { status: 409 });
+  }
   return NextResponse.json({
     ...disconnectedReviews(),
-    ok: false,
-    error: REVIEWS_NOT_CONNECTED,
-  }, { status: 409 });
+    ok: true,
+    connected: false,
+    sent: true,
+    replied: false,
+    deliveredTo: request.deliveredTo,
+    message: 'Review request queued for a test recipient. Google reviews are not connected, and nothing was posted to Google.',
+  });
 }
 
 async function locationInTenant(db: ReviewsDb | undefined, locationId: string, tenantId: string): Promise<boolean> {

@@ -26,8 +26,9 @@ export type PromoteDeps = {
 
 /**
  * Promote from the phone. Group classes are refused before any booking
- * write. Private lessons and cage rentals use create_staff_booking as the
- * signed-in owner. This route does not insert bookings with the service role.
+ * write because guard_camp_booking rejects an owner insert. Private lessons
+ * and cage rentals use create_staff_booking as the signed-in owner. This
+ * route does not insert bookings with the service role.
  */
 export async function POST(req: Request, _ctx?: unknown, lookup?: UserLookup, deps?: PromoteDeps) {
   const auth = await requireOwnerAdmin(req, lookup);

@@ -369,7 +369,7 @@ function reviewPromote(
   return confirm(
     quote,
     'Promote',
-    `Move ${member.name} off the waitlist into ${hit.session.title} at ${clock} (${booked} of ${hit.session.capacity} filled). A group class can still be rejected by the desk, and this phone undoes the spot if that happens. Nobody is texted.`,
+    `Move ${member.name} off the waitlist into ${hit.session.title} at ${clock} (${booked} of ${hit.session.capacity} filled). A session credit is used if they have a pack. Their waitlist spot is closed when the booking is created. Nobody is texted.`,
     'Confirm Promote',
     { type: 'promote', waitlistId: hit.person.id },
   );

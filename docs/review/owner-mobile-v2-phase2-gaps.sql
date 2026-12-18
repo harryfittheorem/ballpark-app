@@ -4,16 +4,19 @@
 -- It is the database change Phase 2 could not apply from application code.
 
 -- Gap 3. create_staff_booking rejects every session type that is not
--- private or cage, so Promote on a group class returns
--- event_or_appointment_workflow_required. create_customer_booking and
--- create_staff_walkin use the same guard. There is no other staff path
--- that inserts a group-class booking. The phone refuses the promote and
--- does not write a booking. This statement is the only change that would
--- let the existing function accept type_category 'group'. 'class' is not
--- a category in this schema. Do not apply this file.
+-- private or cage. The statement below is the corrected replacement that
+-- passed a disposable local Postgres check: group is allowed, an ended
+-- class is rejected, a private or cage booking still cannot start in the
+-- past, a session credit is still deducted, and the matching waitlist row
+-- is marked claimed. Capacity stays on enforce_booking_reservation.
 --
--- Everything except the category list matches
--- supabase/migrations/20261120000010_scheduling_integrity.sql.
+-- It was applied once to project exjcwvvglthnxerzpukw and then restored.
+-- public.guard_camp_booking() raises camp_or_clinic_event_workflow_required
+-- on every group insert unless auth.jwt()->>'role' is service_role and
+-- app.camp_fulfillment is on. An owner token cannot pass that trigger, so
+-- this function change alone does not promote a group class. The previous
+-- definition is docs/review/create_staff_booking.previous.sql. Do not apply
+-- this file. It is REVIEW ONLY and is not a migration.
 
 CREATE OR REPLACE FUNCTION public.create_staff_booking(
   p_kid_id uuid, p_location_id uuid, p_session_type_id uuid,
@@ -42,8 +45,10 @@ BEGIN
   END IF;
   SELECT * INTO v_type FROM public.session_types WHERE id=p_session_type_id AND tenant_id=v_tenant AND is_active;
   IF NOT FOUND OR v_type.type_category NOT IN ('private','cage','group') THEN RAISE EXCEPTION 'event_or_appointment_workflow_required'; END IF;
-  IF p_scheduled_start IS NULL OR NOT isfinite(p_scheduled_start) OR p_scheduled_start<now() OR
-    p_scheduled_end IS DISTINCT FROM p_scheduled_start + make_interval(mins=>v_type.duration_minutes)
+  IF p_scheduled_start IS NULL OR NOT isfinite(p_scheduled_start) OR
+    p_scheduled_end IS DISTINCT FROM p_scheduled_start + make_interval(mins=>v_type.duration_minutes) OR
+    p_scheduled_end <= now() OR
+    (v_type.type_category <> 'group' AND p_scheduled_start < now())
   THEN RAISE EXCEPTION 'invalid_booking_dates_or_duration'; END IF;
   IF NOT EXISTS (SELECT 1 FROM public.kids k JOIN public.families f ON f.id=k.family_id
     WHERE k.id=p_kid_id AND f.tenant_id=v_tenant AND f.primary_location_id=p_location_id)
@@ -52,6 +57,13 @@ BEGIN
   VALUES(v_tenant,p_location_id,p_kid_id,p_coach_id,p_session_type_id,p_scheduled_start,p_scheduled_end,p_cage_number,p_notes,'confirmed')
   RETURNING * INTO v_booking;
   PERFORM public.deduct_session_credit(v_booking.id);
+  UPDATE public.booking_waitlist
+  SET status = 'claimed', claimed_booking_id = v_booking.id
+  WHERE tenant_id = v_tenant
+    AND kid_id = p_kid_id
+    AND session_type_id = p_session_type_id
+    AND scheduled_start = p_scheduled_start
+    AND status IN ('waiting','notified');
   INSERT INTO public.booking_creation_requests VALUES(v_tenant,auth.uid(),p_request_id,v_payload,v_booking.id);
   RETURN to_jsonb(v_booking);
 END;

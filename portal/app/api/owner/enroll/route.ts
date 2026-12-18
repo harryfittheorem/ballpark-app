@@ -93,6 +93,15 @@ export async function POST(req: NextRequest, _ctx?: unknown, deps?: { session?: 
       error: waiverDecision.error,
     }, { status: waiverDecision.status });
   }
+  const signaturePng = signature_image_data;
+  if (!signaturePng) {
+    return NextResponse.json({
+      ok: false,
+      enrolled: false,
+      waiver_signed: false,
+      error: 'A PNG signature is required (maximum 1 MB)',
+    }, { status: 422 });
+  }
 
   if (!parent_first_name) return err(422, 'parent_first_name required');
   if (!parent_last_name) return err(422, 'parent_last_name required');
@@ -331,7 +340,7 @@ export async function POST(req: NextRequest, _ctx?: unknown, deps?: { session?: 
     const kidId = newKid.id;
 
     // ── 7. Upload signature to Supabase Storage (required) ───────────────
-    const parsed = dataUrlToBuffer(signature_image_data);
+    const parsed = dataUrlToBuffer(signaturePng);
     if (!parsed) {
       throw new Error('Invalid signature image data');
     }

@@ -222,6 +222,9 @@ test('group-class promote still fails closed in create_staff_booking', () => {
   assert.match(proposal, /REVIEW ONLY/);
   assert.match(proposal, /event_or_appointment_workflow_required/);
   assert.match(proposal, /NOT IN \('private','cage','group'\)/);
+  assert.match(proposal, /status = 'claimed'/);
+  assert.match(proposal, /deduct_session_credit/);
+  assert.match(proposal, /type_category <> 'group' AND p_scheduled_start < now\(\)/);
   assert.doesNotMatch(sql, /'private','cage','group'/);
 });
 
@@ -299,6 +302,7 @@ test('phone reviews stay disconnected and do not post to Google', async () => {
   assert.equal(JSON.stringify(listedBody).includes('CRM_REVIEWS'), false);
   assert.equal(JSON.stringify(listedBody).toLowerCase().includes('oauth'), false);
 
+  const { REVIEW_REQUEST_NOT_SENT, REVIEW_REPLY_BLOCKED } = load('lib/ownerReviews.ts');
   const sent = await POST(new Request('http://phone.test/api/owner/reviews', {
     method: 'POST',
     headers,
@@ -308,8 +312,38 @@ test('phone reviews stay disconnected and do not post to Google', async () => {
   assert.equal(sent.status, 409);
   assert.equal(sentBody.connected, false);
   assert.equal(sentBody.sent, false);
-  assert.equal(sentBody.error, REVIEWS_NOT_CONNECTED);
-  assert.equal(reads, 2);
+  assert.equal(sentBody.error, REVIEW_REQUEST_NOT_SENT);
+
+  const reply = await POST(new Request('http://phone.test/api/owner/reviews', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ locationId: location, action: 'reply' }),
+  }), undefined, lookupFor('owner'), db);
+  const replyBody = await reply.json();
+  assert.equal(reply.status, 409);
+  assert.equal(replyBody.connected, false);
+  assert.equal(replyBody.replied, false);
+  assert.equal(replyBody.error, REVIEW_REPLY_BLOCKED);
+
+  const queued = await POST(new Request('http://phone.test/api/owner/reviews', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      locationId: location,
+      action: 'send',
+      reviewUrl: 'https://g.page/r/ballpark-test/review',
+      destination: 'jordan@example.com',
+      confirm: true,
+    }),
+  }), undefined, lookupFor('owner'), db);
+  const queuedBody = await queued.json();
+  assert.equal(queued.status, 200);
+  assert.equal(queuedBody.connected, false);
+  assert.equal(queuedBody.sent, true);
+  assert.equal(queuedBody.replied, false);
+  assert.equal(queuedBody.deliveredTo, 'jordan@example.com');
+  assert.equal(JSON.stringify(queuedBody).toLowerCase().includes('posted to google'), true);
+  assert.equal(reads, 4);
 
   const parent = await GET(new Request(`http://phone.test/api/owner/reviews?locationId=${location}`, {
     headers: { authorization: bearer('parent').headers.get('authorization') },
@@ -354,6 +388,77 @@ test('a text-only waiver does not enroll and does not record a signature', async
   assert.equal(body.waiver_signed, false);
   assert.equal(body.ok, false);
   assert.equal(body.error, TEXT_WAIVER_NOT_A_SIGNATURE);
+});
+
+test('text checkout sends a link and stays unsigned until the signature arrives', async () => {
+  const { resetTextCheckouts, textCheckoutOutbox, TEXT_CHECKOUT_SENT, TEXT_CHECKOUT_NOT_DELIVERED } = load('lib/textCheckout.ts');
+  const { TEXT_CHECKOUT_NOT_DELIVERED: phoneCopy } = loadSrc('src/owner/textWaiver.ts');
+  assert.equal(phoneCopy, TEXT_CHECKOUT_NOT_DELIVERED);
+  resetTextCheckouts();
+  const { POST } = load('app/api/owner/enroll/text-link/route.ts');
+  const headers = { authorization: bearer('owner').headers.get('authorization'), 'content-type': 'application/json' };
+  const started = await POST(new Request('http://phone.test/api/owner/enroll/text-link', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      action: 'start',
+      parent_email: 'jordan@example.com',
+      parent_phone: '(512) 555-0192',
+    }),
+  }), undefined, lookupFor('owner'));
+  const startBody = await started.json();
+  assert.equal(started.status, 200);
+  assert.equal(startBody.sent, true);
+  assert.equal(startBody.enrolled, false);
+  assert.equal(startBody.waiver_signed, false);
+  assert.equal(startBody.membership_status, 'pending_enrollment');
+  assert.equal(startBody.message, TEXT_CHECKOUT_SENT);
+  assert.equal(textCheckoutOutbox().length, 1);
+  assert.match(textCheckoutOutbox()[0].body, /checkout\//);
+  assert.equal(textCheckoutOutbox()[0].to, 'jordan@example.com');
+
+  const unsigned = await POST(new Request('http://phone.test/api/owner/enroll/text-link', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ action: 'complete', id: startBody.id }),
+  }), undefined, lookupFor('owner'));
+  const unsignedBody = await unsigned.json();
+  assert.equal(unsigned.status, 200);
+  assert.equal(unsignedBody.waiver_signed, false);
+  assert.equal(unsignedBody.membership_status, 'pending_enrollment');
+  assert.equal(unsignedBody.enrolled, false);
+
+  const real = await POST(new Request('http://phone.test/api/owner/enroll/text-link', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      action: 'start',
+      parent_email: 'parent@gmail.com',
+      parent_phone: '5124441234',
+    }),
+  }), undefined, lookupFor('owner'));
+  const realBody = await real.json();
+  assert.equal(real.status, 200);
+  assert.equal(realBody.sent, false);
+  assert.equal(realBody.waiver_signed, false);
+  assert.equal(realBody.membership_status, 'pending_enrollment');
+  assert.equal(realBody.message, TEXT_CHECKOUT_NOT_DELIVERED);
+  assert.equal(textCheckoutOutbox().length, 1);
+
+  const signed = await POST(new Request('http://phone.test/api/owner/enroll/text-link', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      action: 'complete',
+      id: startBody.id,
+      signature_image_data: 'data:image/png;base64,iVBORw0KGgo=',
+    }),
+  }), undefined, lookupFor('owner'));
+  const signedBody = await signed.json();
+  assert.equal(signed.status, 200);
+  assert.equal(signedBody.waiver_signed, true);
+  assert.equal(signedBody.membership_status, 'active');
+  assert.equal(signedBody.enrolled, true);
 });
 
 test('cancelling a session texts members with a thread and reports everyone else', () => {

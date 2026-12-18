@@ -37,7 +37,7 @@ import { cancelSmsSummary, textsForCancelledSession } from './cancelSms';
 import { buildEnrollBody } from './enrollPayload';
 import { GROUP_PROMOTE_MESSAGE, phoneCanBookCategory } from './groupPromote';
 import { REVIEWS_NOT_CONNECTED } from './reviewsCopy';
-import { TEXT_WAIVER_NOT_A_SIGNATURE } from './textWaiver';
+import { TEXT_CHECKOUT_NOT_DELIVERED } from './textWaiver';
 import { isE2eLabel, planCharge, validateSignup, type ChargeInput } from './money';
 import { liveValidatePromo, portalPost, portalSend } from './moneyLive';
 import { holdFreshOnLoad, publishQaBridge } from './qa';
@@ -105,8 +105,12 @@ function memberIdFor(name: string): string {
 async function enrollNewMember(current: OwnerState): Promise<{ ok: true } | { ok: false; error: string }> {
   const form = current.money.signup;
   if (form.waiver !== 'phone' || !form.signed) {
-    const sent = await portalSend('POST', '/api/owner/enroll', { waiver_delivery: 'text' });
-    return { ok: false, error: sent.status === 0 ? TEXT_WAIVER_NOT_A_SIGNATURE : sent.message };
+    const sent = await portalSend('POST', '/api/owner/enroll/text-link', {
+      action: 'start',
+      parent_email: form.email,
+      parent_phone: form.phone,
+    });
+    return { ok: false, error: sent.status === 0 ? TEXT_CHECKOUT_NOT_DELIVERED : sent.message };
   }
   const plan = current.money.catalog.find((item) => item.id === form.planId);
   const built = buildEnrollBody({
