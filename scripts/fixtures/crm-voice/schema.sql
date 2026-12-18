@@ -198,8 +198,10 @@ BEGIN
    FROM crm_voice_calls v WHERE v.id=(item->>'id')::uuid),'{}'::jsonb))
    FROM jsonb_array_elements(base->'calls') item),'[]'::jsonb));
  RETURN base||jsonb_build_object('methods',(base->'methods')||jsonb_build_object('browser',
-  jsonb_build_object('ready',ready AND COALESCE((base->'methods'->'phone'->>'ready')::boolean,false),
-   'reason',CASE WHEN NOT ready THEN why ELSE base->'methods'->'phone'->>'reason' END)),
+  jsonb_build_object('ready',ready AND COALESCE((base->'eligibility'->>'ready')::boolean,(base->'methods'->'phone'->>'ready')::boolean,false),
+   'reason',CASE WHEN NOT ready THEN why
+    WHEN COALESCE((base->'eligibility'->>'ready')::boolean,(base->'methods'->'phone'->>'ready')::boolean,false) THEN NULL
+    ELSE COALESCE(base->'eligibility'->>'reason',base->'methods'->'phone'->>'reason') END)),
   'agent',caps->'listen','voice',jsonb_build_object('capabilities',caps,
    'setup',jsonb_build_object('configured',cfg.location_id IS NOT NULL,'enabled',COALESCE(cfg.enabled,false),
     'state',COALESCE(cfg.state,'disabled'),'manager',crm_suite_manager(p_location),'policy_version',COALESCE(cfg.policy_version,'staff-supervised-v1'),

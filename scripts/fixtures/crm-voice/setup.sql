@@ -5,7 +5,7 @@ DECLARE cfg crm_voice_config%ROWTYPE;
 BEGIN
  PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',p_actor,'role','authenticated','app_role',p_role,'tenant_id',p_tenant)::text,true);
  IF NOT COALESCE(crm_can_access(p_tenant,p_location),false) OR NOT crm_suite_manager(p_location)
-  OR NOT crm_pilot_operator_allowed(p_actor,p_tenant,p_location) THEN RAISE EXCEPTION 'Location manager not authorized'; END IF;
+  THEN RAISE EXCEPTION 'Location manager not authorized'; END IF;
  PERFORM pg_advisory_xact_lock(hashtextextended('crm-voice-setup:'||p_location::text,0));
  SELECT * INTO cfg FROM crm_voice_config WHERE location_id=p_location FOR UPDATE;
  IF p_action='begin' THEN
@@ -23,6 +23,9 @@ BEGIN
     encrypted_credentials=COALESCE(p_data->>'encrypted_credentials',encrypted_credentials),
     media_origin=COALESCE(p_data->>'media_origin',media_origin),enabled=p_data->>'state'='ready',updated_at=now()
    WHERE location_id=p_location RETURNING * INTO cfg;
+   IF p_data->>'account_sid' IS NOT NULL THEN
+    PERFORM public.crm_sync_location_twilio(p_location,p_tenant,p_data->>'account_sid',NULLIF(p_data->>'sender',''),NULLIF(p_data->>'webhook_url',''));
+   END IF;
   ELSIF p_action='verify_origin' THEN
    IF cfg.state<>'ready' OR COALESCE(p_data->>'media_origin','')!~'^https://[^/]+$'
     OR (cfg.media_origin IS NOT NULL AND cfg.media_origin IS DISTINCT FROM p_data->>'media_origin')
