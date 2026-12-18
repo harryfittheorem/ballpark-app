@@ -1673,6 +1673,7 @@ export { getRetentionDataset } from '@/lib/retention/queries';
 // ─── Schedule ───────────────────────────────────────────────────────────────
 
 export type ScheduleBooking = {
+  locationName?: string;
   locationId?: string;
   seriesId?: string;
   occurrenceNumber?: number;

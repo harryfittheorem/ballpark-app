@@ -80,7 +80,7 @@ export async function POST(request: Request) {
       return saved.status ? taskError(saved.status) : json(saved);
     }
     if (thread || scope !== temporaryScope(ctx)) return taskError(503);
-    // Until the isolated schema is approved, keep the existing temporary chat.
+    // Keep temporary chat only for portals without the history migration.
     const previous: AskTurn[] = Array.isArray(body.history)
       ? body.history.filter((turn): turn is AskTurn => !!turn && typeof turn.question === 'string' && typeof turn.answer === 'string').slice(-24)
       : [];

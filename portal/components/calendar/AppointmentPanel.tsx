@@ -143,6 +143,7 @@ function Detail({ event, locationId, snapshot, onClose, onSaved, onSnapshot }: {
       {event.attending && <p className="ui-helper">{event.attending}</p>}
       <dl className="st-facts">
         <div><dt>Contact</dt><dd>{event.title}</dd></div>
+        {event.locationName && <div><dt>Location</dt><dd>{event.locationName}</dd></div>}
         <div><dt>Calendar</dt><dd>{event.calendarName}</dd></div>
         <div><dt>Staff</dt><dd>{displayStaff(event.staff)}</dd></div>
         <div><dt>Time</dt><dd>{when}</dd></div>

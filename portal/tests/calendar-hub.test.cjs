@@ -199,6 +199,21 @@ test('the Calendar Settings tab renders inside the CRM wrapper without a second 
   assert.match(schedule, /All staff/);
   assert.match(schedule, /All calendars/);
   assert.doesNotMatch(schedule, /Sports academy|Cage|Unassigned|Camps & clinics|By Coach|By Cage|Evaluation|Schedule grid|aria-label="Location"/);
+  const month = (scope, roleBase = '/owner') => renderToStaticMarkup(React.createElement(
+    load('components/calendar/CalendarHub.tsx', mocks(`view=calendar&date=2026-12-18&span=month${scope}`)).CalendarHub,
+    { ...props, roleBase, initialBookings: [
+      { id: 'one', locationId: 'other', locationName: 'Plano', kidName: 'Member one', scheduledStart: '2026-12-19T22:41:00Z', status: 'confirmed' },
+      { id: 'two', locationId: 'other', locationName: 'Plano', kidName: 'Member two', scheduledStart: '2026-12-21T21:22:00Z', status: 'confirmed' },
+      { id: 'three', locationId: 'other', kidName: 'Other lead', scheduledStart: '2026-12-21T22:22:00Z', isLead: true },
+    ] },
+  ));
+  const all = month('');
+  assert.match(all, /All authorized locations/);
+  assert.match(all, /Member one · Plano/);
+  assert.match(all, /Member two · Plano/);
+  assert.doesNotMatch(all, /Other lead/);
+  assert.doesNotMatch(month('&members=current'), /Member one|Member two/);
+  assert.doesNotMatch(month('&members=all', '/admin'), /Member one|Member two/);
   const upcomingSource = fs.readFileSync(path.join(root, 'components/calendar/UpcomingPanel.tsx'), 'utf8');
   const hubSource = fs.readFileSync(path.join(root, 'components/calendar/CalendarHub.tsx'), 'utf8');
   assert.doesNotMatch(hubSource, /ScheduleContent/);

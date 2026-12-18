@@ -53,6 +53,7 @@ export function CalendarHub({
   const view = VIEWS.some(item => item.id === params.get('view')) ? params.get('view')! : 'calendar';
   const focusId = view === 'calendar' ? params.get('booking') : null;
   const list = LISTS.includes(params.get('list') as UpcomingList) ? params.get('list') as UpcomingList : 'today';
+  const allMembers = view === 'calendar' && roleBase === '/owner' && params.get('members') !== 'current';
   const spanParam = params.get('span');
   const span: CalendarSpan = spanParam === 'day' || spanParam === 'month' ? spanParam : 'week';
   const dateKey = params.get('date') || formatDay(new Date());
@@ -84,7 +85,7 @@ export function CalendarHub({
     let stored: URLSearchParams | null = null;
     try { stored = new URLSearchParams(window.localStorage.getItem(MEMORY) || ''); } catch { stored = null; }
     if (!hadView) {
-      for (const key of ['staff', 'cals', 'span', 'date']) {
+      for (const key of ['staff', 'cals', 'span', 'date', 'members']) {
         if (!current.get(key) && stored?.get(key)) current.set(key, stored.get(key)!);
       }
       current.set('view', stored?.get('view') || 'calendar');
@@ -108,18 +109,24 @@ export function CalendarHub({
   }
 
   useEffect(() => {
+    const refresh = () => setRevision(value => value + 1);
+    window.addEventListener('assistant:booking-changed', refresh);
+    return () => window.removeEventListener('assistant:booking-changed', refresh);
+  }, []);
+
+  useEffect(() => {
     if (focusId || view === 'calendars' || view === 'connections') return;
     let cancelled = false;
     const range = view === 'upcoming' ? upcomingWindow(list) : visibleRange(span, cursor);
     setLoading(true);
     setScheduleError('');
-    fetchScheduleRange(range.start.toISOString(), range.end.toISOString(), locationId || undefined).then(result => {
+    fetchScheduleRange(range.start.toISOString(), range.end.toISOString(), allMembers ? undefined : locationId || undefined).then(result => {
       if (!cancelled) setBookings(result.bookings);
-    }).catch(cause => {
-      if (!cancelled) setScheduleError(cause instanceof Error ? cause.message : 'Appointments could not be loaded.');
+    }).catch(() => {
+      if (!cancelled) setScheduleError('Appointments could not be loaded.');
     }).finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [view, span, cursor, locationId, list, revision, tenantId, focusId]);
+  }, [view, span, cursor, locationId, list, revision, tenantId, focusId, allMembers]);
 
   useEffect(() => {
     if (view !== 'upcoming' || list !== 'today') return;
@@ -161,7 +168,9 @@ export function CalendarHub({
   const calendarKey = selectedIds.join(',');
   const events = useMemo(() => {
     const [start, end] = rangeKey.split(':').map(Number);
-    const rows = bookings.map(bookingToEvent);
+    // CRM calendars and their management actions belong to the sidebar site.
+    const rows = bookings.filter(b => !locationId || b.locationId === locationId ||
+      (allMembers && !b.isLead && !b.leadAppointmentId)).map(bookingToEvent);
     const known = new Set(rows.map(row => row.leadAppointmentId).filter(Boolean));
     for (const appointment of snapshot?.appointments ?? []) {
       if (known.has(appointment.id)) continue;
@@ -170,7 +179,7 @@ export function CalendarHub({
       rows.push(appointmentToEvent(appointment, roleBase));
     }
     return rows.filter(event => eventMatches(event, calendarKey ? calendarKey.split(',') : [], staffName));
-  }, [bookings, snapshot?.appointments, rangeKey, roleBase, calendarKey, staffName]);
+  }, [bookings, snapshot?.appointments, rangeKey, roleBase, calendarKey, staffName, locationId, allMembers]);
   const legend = bookable.filter(item => selectedIds.length === 0 || selectedIds.includes(item.id));
 
   return (
@@ -202,6 +211,15 @@ export function CalendarHub({
             <option value="all">All staff</option>
             {staff.map(person => <option key={person.id} value={person.name}>{person.name}</option>)}
           </HubSelect>
+          {view === 'calendar' && roleBase === '/owner' && locationId && (
+            <HubSelect label="Member sessions" value={allMembers ? 'all' : 'current'} onChange={value => {
+              setSheet(null);
+              update({ members: value, staff: null });
+            }}>
+              <option value="all">All authorized locations</option>
+              <option value="current">Current location only</option>
+            </HubSelect>
+          )}
           {view === 'upcoming' && (
             <HubSelect label="Status" value={params.get('status') || 'all'} onChange={value => update({ status: value === 'all' ? null : value })}>
               <option value="all">All statuses</option>
@@ -214,7 +232,7 @@ export function CalendarHub({
           )}
         </div>
       )}
-      {!focusId && scheduleError && <p role="alert">{scheduleError}</p>}
+      {!focusId && scheduleError && <p role="alert">{scheduleError} <button type="button" className="ui-btn ui-btn--secondary ui-btn--sm" onClick={() => setRevision(value => value + 1)}>Retry</button></p>}
 
       {focusId && <BookedDay key={`${tenantId}:${locationId}:${search}`} location={params.get('location') || ''}
         day={dateKey} booking={focusId} onExit={() => update({ view: 'calendar' })} />}
@@ -235,7 +253,7 @@ export function CalendarHub({
           {sheet && (
             <AppointmentPanel
               mode={sheet.mode}
-              locationId={locationId}
+              locationId={sheet.mode === 'detail' ? sheet.event.locationId ?? locationId : locationId}
               event={sheet.mode === 'detail' ? sheet.event : null}
               start={sheet.mode === 'create' ? sheet.start : null}
               calendars={bookable}

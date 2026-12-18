@@ -36,7 +36,7 @@ function isolated(t) {
     create table staff_locations(user_id uuid,location_id uuid); create table coach_locations(coach_id uuid,location_id uuid);
     ${migration('20261204000002_fix_super_admin_tenant_id_in_jwt.sql')}
     ${migration('20261204000003_assistant_learning.sql')}
-    ${fs.readFileSync(path.join(__dirname,'rehearsal/assistant-threads.sql'),'utf8')}`);
+    ${migration('20261229010000_assistant_threads.sql')}`);
   return sql;
 }
 const quote = v => v === null ? 'null' : `'${String(v).replaceAll("'","''")}'`;
@@ -146,6 +146,8 @@ test('keyboard palette: paging, reload, long conversation, late response, separa
   const root=createRoot(document.querySelector('#root'));
   t.after(async()=>{await act(()=>root.unmount());dom.window.close();});
   const tasks=Array.from({length:23},(_,i)=>({id:`id${i}`,title:`Task #${i}`,activity:'2026-12-19T13:00:00Z'}));
+  let refreshes=0;
+  window.addEventListener('assistant:booking-changed',()=>refreshes++);
   const scope='demo', posts=[];
   const turn=(question)=>({question,status:'done',result:{answer:'ok',links:[],actions:[],needs:[],confident:true}});
   const detail=thread=>({thread,scope,turns:Array.from({length:9},(_,i)=>turn(`${thread} turn ${i}`))});
@@ -154,7 +156,7 @@ test('keyboard palette: paging, reload, long conversation, late response, separa
     const params=new URL(url,window.location.href).searchParams;
     if(opts.method==='POST') {
       posts.push(JSON.parse(opts.body));
-      return new Promise(resolve=>{reply=()=>resolve(Response.json({thread:'id0',scope,turns:[turn('LATE RESPONSE')]}));});
+      return new Promise(resolve=>{reply=()=>resolve(Response.json({thread:'id0',scope,turns:[{...turn('LATE RESPONSE'),result:{...turn('ok').result,actions:[{tool:'create_booking',status:'succeeded',title:'Book'}]}}]}));});
     }
     if(!params.has('history')) return Response.json({enabled:true,suggestions:[]});
     if(params.has('thread')) return Response.json(detail(params.get('thread')));
@@ -184,7 +186,8 @@ test('keyboard palette: paging, reload, long conversation, late response, separa
   await submit();assert.equal(posts.length,1);assert.equal(posts[0].thread,'id0');assert.equal(posts[0].version,9);
   assert.match(text(),/Working on your request/);
   await click('Back to search');await click('Task #1');
-  await act(async()=>reply());assert.match(text(),/id1 turn 8/);assert.doesNotMatch(text(),/LATE RESPONSE/);
+  assert.equal(refreshes,0);
+  await act(async()=>reply());assert.equal(refreshes,1);assert.match(text(),/id1 turn 8/);assert.doesNotMatch(text(),/LATE RESPONSE/);
   await click('New conversation');await submit();assert.equal(posts.length,2);assert.equal(posts[1].thread,undefined);
   assert.equal(posts[1].version,0);assert.notEqual(posts[0].request,posts[1].request);
   await act(async()=>reply());

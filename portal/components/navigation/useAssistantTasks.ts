@@ -98,6 +98,11 @@ export function useAssistantTasks(mode: PaletteMode) {
       request: crypto.randomUUID(), question, thread: chat.thread, scope: list.scope, version: previous.length, history,
     }) }).then(async res => {
       const data = await res.json();
+      const result = temporary ? data : data.turns?.at(-1)?.result;
+      if (res.ok && result?.actions?.some((action: { tool: string; status: string }) =>
+        action.status === 'succeeded' && action.tool.includes('booking'))) {
+        window.dispatchEvent(new window.Event('assistant:booking-changed'));
+      }
       if (ticket !== generation.current) return;
       if (!res.ok) {
         if (res.status === 401 || res.status === 403 || res.status === 404) setList({ tasks: [] });

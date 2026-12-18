@@ -1,4 +1,4 @@
--- Isolated rehearsal only. Not in the automatic Supabase migration path.
+-- Personal Ask or jump history. Existing interactions remain independent tasks.
 -- Keep the existing interaction id, rating and review lifecycle intact.
 alter table public.assistant_interactions
   add column thread_id uuid,

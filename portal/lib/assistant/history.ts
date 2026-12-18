@@ -18,7 +18,7 @@ export async function history(ctx: AssistantContext, args: Record<string, unknow
   const { data, error } = await createServiceClient().rpc('assistant_history', {
     p_user: ctx.userId, p_tenant: ctx.tenantId, p_role: ctx.role, p_coach: ctx.coachId, p_staff: ctx.isStaff, p_args: args,
   });
-  // Only a missing rehearsal function permits the pre-migration chat path.
+  // Only a missing history function permits the pre-migration chat path.
   if (error?.code === 'PGRST202') return null;
   if (error || !data) throw new Error('Task history is unavailable.');
   const { rows, ...page } = data as Page;
