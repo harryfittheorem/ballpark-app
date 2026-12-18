@@ -23,7 +23,7 @@ export type WorkflowEmailInteractionTags = {
   on_click?: string[];
 };
 
-export type ConditionRuleField = 'tags' | 'time_of_day' | 'current_hour';
+export type ConditionRuleField = 'tags' | 'time_of_day' | 'current_hour' | 'reply_intent';
 export type ConditionRuleOperator = 'includes' | 'does_not_include' | 'on_or_after' | 'on_or_before' | 'between';
 export type ConditionRule = {
   id: string;
@@ -32,6 +32,8 @@ export type ConditionRule = {
   tags?: string[];
   time?: string;
   end_time?: string;
+  /** Reply intent compared when field is reply_intent: positive or negative. */
+  equals?: string;
 };
 export type ConditionSegment = {
   id: string;
@@ -76,6 +78,15 @@ export type WorkflowStep = {
   attachments?: WorkflowSmsAttachment[];
   minutes?: number;
   advance_window?: WorkflowTimeWindow | null;
+  wait_mode?: 'duration' | 'appointment';
+  appointment_offset?: number;
+  appointment_offset_unit?: 'minutes' | 'hours' | 'days';
+  appointment_offset_when?: 'before' | 'after';
+  appointment_if_passed?: 'proceed' | 'skip';
+  /** Persisted free-canvas offset so step cards can be dragged apart. */
+  canvas_x?: number;
+  canvas_y?: number;
+  condition_recipe?: 'build_your_own' | 'morning_afternoon_evening' | 'outside_business_hours';
   field?: 'stage' | 'consent' | 'verified' | 'hold' | 'contact_tag' | 'opportunity_found' | 'opportunity_status';
   operator?: 'includes_any' | 'excludes_all' | 'includes' | 'does_not_include';
   tags?: string[];
@@ -162,6 +173,9 @@ export type WorkflowTrigger = {
     form_filters?: FormSubmittedFilterRow[];
     replied_to_workflow_id?: string;
     contains_phrases?: string[];
+    positive_keywords?: string[];
+    negative_keywords?: string[];
+    reply_intent?: 'any' | 'positive' | 'negative';
     contact_has_tags?: string[];
   };
 };

@@ -4,12 +4,21 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { type CustomDataProps, useCustomCatalog } from "./CRMCustomDataShared";
 
 type ExactOption = { id: string; label: string };
-type Props = CustomDataProps & { text: string; onChange: (text: string) => void; contactOptions?: ExactOption[]; opportunityOptions?: ExactOption[]; threadId?: string };
-export default function CRMCustomMerge({ locationId, preview, text, onChange, contactOptions = [], opportunityOptions = [], threadId }: Props) {
+type Props = CustomDataProps & {
+  text: string;
+  onChange: (text: string) => void;
+  contactOptions?: ExactOption[];
+  opportunityOptions?: ExactOption[];
+  threadId?: string;
+  /** When set, Insert writes into the caller's editor instead of this preview box. */
+  onInsertToken?: (token: string) => void;
+};
+export default function CRMCustomMerge({ locationId, preview, text, onChange, contactOptions = [], opportunityOptions = [], threadId, onInsertToken }: Props) {
   const { catalog, loading, error, reload, post } = useCustomCatalog({ locationId, preview });
   const [contactId, setContactId] = useState("");
   const [opportunityId, setOpportunityId] = useState("");
   const [selected, setSelected] = useState("");
+  const [fallback, setFallback] = useState("");
   const [result, setResult] = useState<{text:string;errors:string[];revision:number}|null>(null);
   const [previewBusy, setPreviewBusy] = useState(false);
   const [previewError, setPreviewError] = useState<{message:string;revision:number}|null>(null);
@@ -38,9 +47,15 @@ export default function CRMCustomMerge({ locationId, preview, text, onChange, co
   }, [contactOptions, opportunityOptions, contactId, opportunityId]);
   function insertToken() {
     const definition=definitions.find(item=>item.id===selected);
-    if(!definition||!input.current)return;
-    const token=`{{custom.${definition.id}}}`;
-    const start=input.current.selectionStart,end=input.current.selectionEnd;
+    if(!definition)return;
+    const fallbackText=fallback.trim().replace(/[{}]/g, "");
+    const token=fallbackText ? `{{custom.${definition.id}|${fallbackText}}}` : `{{custom.${definition.id}}}`;
+    if(onInsertToken){
+      onInsertToken(token);
+      return;
+    }
+    if(!input.current)return;
+    const start=input.current.selectionStart ?? text.length,end=input.current.selectionEnd ?? text.length;
     const next=`${text.slice(0,start)}${token}${text.slice(end)}`;
     onChange(next);
     requestAnimationFrame(()=>{input.current?.focus();input.current?.setSelectionRange(start+token.length,start+token.length);});
@@ -66,7 +81,8 @@ export default function CRMCustomMerge({ locationId, preview, text, onChange, co
       <label className="cd-field">Exact opportunity context<select className="cd-select" value={opportunityId} onChange={e=>setOpportunityId(e.target.value)}><option value="">No opportunity selected</option>{opportunityOptions.map(option=><option key={option.id} value={option.id}>{option.label} · {option.id}</option>)}</select></label>
     </div>
     <div className="cd-merge-tools"><select className="cd-select" aria-label="Select custom field" value={selected} onChange={e=>setSelected(e.target.value)} disabled={loading||!definitions.length}><option value="">{loading?"Loading fields…":"Choose field to insert"}</option>{definitions.map(def=><option key={def.id} value={def.id}>{def.label} · {def.scope}</option>)}</select><button type="button" className="cd-button" disabled={!selected} onClick={insertToken}>Insert at cursor</button></div>
-    <p className="cd-help">Reference format: {"{{custom.UUID}}"} · Location fields can preview without a contact or opportunity selection.</p>
+    <label className="cd-field" style={{marginTop:8}}>Fallback when this contact has no value<input className="cd-input" aria-label="Custom field fallback" value={fallback} maxLength={120} placeholder="Leave blank to omit the value" onChange={e=>setFallback(e.target.value)}/></label>
+    <p className="cd-help">Reference format: {"{{custom.UUID}}"} or {"{{custom.UUID|fallback}}"}. An empty contact value uses the fallback, or nothing if you leave it blank. The message still sends.</p>
     <textarea ref={input} className="cd-textarea" aria-label="Template wording with custom data" value={text} onChange={e=>{onChange(e.target.value);setResult(null);}} rows={5} style={{marginTop:10}}/>
     <div className="cd-row-actions" style={{marginTop:9}}><button type="button" className="cd-button primary" disabled={previewBusy||!text.trim()} onClick={()=>void runPreview()}>{previewBusy?"Resolving…":"Preview wording"}</button><span className="cd-help">{contactId||opportunityId?"Uses only the exact selected records.":"Location tokens can resolve now; contact or opportunity tokens require explicit context."}</span></div>
     {visibleError&&<div className="cd-alert" role="alert">{visibleError}</div>}
