@@ -132,13 +132,21 @@ function fixture() {
     }
     if(path.startsWith('refunds?'))return{data:[...objects.values()].filter(x=>x.id.startsWith('re_')),has_more:false};
     if(path.startsWith('refunds/')||path.startsWith('disputes/'))return structuredClone(objects.get(path.split(/[/?]/)[1]));
-    if(path.startsWith('charges/'))return{id:'ch_fixture',payment_intent:'pi_1',amount:10000,amount_refunded:
-      [...objects.values()].filter(x=>x.id.startsWith('re_')).reduce((n,x)=>n+x.amount,0),currency:'usd',disputed:false,
-      balance_transaction:{id:'txn_fixture',fee:320,net:9680}};
+    if(path.startsWith('charges/')){
+      const stored=objects.get(path.split(/[/?]/)[1]);
+      return{id:stored?.id??'ch_fixture',payment_intent:stored?.payment_intent??'pi_1',invoice:stored?.invoice??null,
+        amount:stored?.amount??10000,amount_refunded:
+        [...objects.values()].filter(x=>x.id.startsWith('re_')).reduce((n,x)=>n+x.amount,0),currency:'usd',disputed:false,
+        balance_transaction:{id:'txn_fixture',fee:320,net:9680}};
+    }
     if(path.startsWith('invoices/'))return structuredClone(objects.get(path.split(/[/?]/)[1]));
     if(path.startsWith('subscriptions/'))return{id:'sub_fixture',customer:a.stripe_customer_id,latest_invoice:'in_current'};
     if(path.startsWith('payment_intents?'))return{data:[...objects.values()].filter(x=>x.id.startsWith('pi_')),has_more:false};
-    if(path.startsWith('invoices?')||path.startsWith('disputes?'))return{data:[],has_more:false};
+    if(path.startsWith('disputes?')){
+      const intent=new URL('https://fixture.invalid/'+path).searchParams.get('payment_intent');
+      return{data:[...objects.values()].filter(x=>x.id.startsWith('dp_')&&(!intent||x.payment_intent===intent)),has_more:false};
+    }
+    if(path.startsWith('invoices?'))return{data:[],has_more:false};
     throw Error(`Unmocked provider ${path}`);
   };
   return{a,o,data,db,stripe,calls,objects,keys};

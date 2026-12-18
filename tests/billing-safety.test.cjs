@@ -229,6 +229,56 @@ test('refund and dispute events still record adjustments when reconciliation tab
   assert.equal(f.data.payment_events[0].status,'paid');
   assert.equal(f.data.payment_events[0].amount_cents,10000);
 });
+test('an invoice payload without payment_intent still links the refund and an early dispute',async()=>{
+  const f=fixture();
+  hideBillingSafetyTables(f.db);
+  f.objects.set('in_link',{id:'in_link',subscription:'sub_fixture',customer:f.a.stripe_customer_id,
+    status:'paid',payment_intent:'pi_link',amount_paid:14900,currency:'usd'});
+  f.objects.set('dp_link',{id:'dp_link',amount:14900,status:'needs_response',payment_intent:'pi_link',charge:'ch_fixture',reason:'fraudulent'});
+  const handler=webhookHandler(f.db,f.stripe);
+  const paid=await handler(signedRequest({
+    type:'invoice.payment_succeeded',account:f.a.stripe_account_id,
+    data:{object:{id:'in_link',subscription:'sub_fixture',customer:f.a.stripe_customer_id,amount_paid:14900,currency:'usd'}},
+  }));
+  assert.equal(paid.status,200);
+  assert.equal(f.data.payment_events.length,1);
+  assert.equal(f.data.payment_events[0].status,'paid');
+  assert.equal(f.data.payment_events[0].stripe_invoice_id,'in_link');
+  assert.equal(f.data.payment_events[0].stripe_payment_intent_id,'pi_link');
+  assert.equal(f.data.payment_events[0].stripe_account_id,f.a.stripe_account_id);
+  const dispute=f.data.billing_adjustments.find(row=>row.kind==='dispute');
+  assert.equal(dispute.stripe_object_id,'dp_link');
+  assert.equal(dispute.amount_cents,14900);
+  assert.equal(dispute.state,'needs_response');
+  assert.equal(dispute.payment_event_id,f.data.payment_events[0].id);
+  f.objects.set('re_link',{id:'re_link',amount:14900,status:'succeeded',payment_intent:'pi_link',charge:'ch_fixture',metadata:{}});
+  const refund=await handler(signedRequest({type:'charge.refunded',account:f.a.stripe_account_id,data:{object:{id:'ch_fixture'}}}));
+  assert.equal(refund.status,200);
+  const refundRow=f.data.billing_adjustments.find(row=>row.kind==='refund'&&row.stripe_object_id==='re_link');
+  assert.equal(refundRow.amount_cents,14900);
+  assert.equal(refundRow.payment_event_id,f.data.payment_events[0].id);
+  assert.equal(f.data.payment_events.length,1);
+  assert.equal(f.data.payment_events[0].status,'paid');
+  assert.equal(f.data.payment_events[0].amount_cents,14900);
+});
+test('a receipt saved without a payment intent still records the refund from the charge invoice',async()=>{
+  const f=fixture();
+  const paymentId=randomUUID();
+  f.data.payment_events.push({id:paymentId,tenant_id:f.a.tenant_id,stripe_account_id:f.a.stripe_account_id,
+    stripe_invoice_id:'in_gap',stripe_payment_intent_id:null,status:'paid',amount_cents:10000});
+  f.objects.set('ch_gap',{id:'ch_gap',invoice:'in_gap',payment_intent:'pi_gap',amount:10000});
+  f.objects.set('re_gap',{id:'re_gap',amount:10000,status:'succeeded',payment_intent:'pi_gap',charge:'ch_gap',metadata:{}});
+  const handled=await reconciliation.billingWebhook(f.db,f.stripe,{
+    type:'charge.refunded',account:f.a.stripe_account_id,data:{object:{id:'ch_gap'}},
+  });
+  assert.equal(handled,true);
+  const refund=f.data.billing_adjustments.find(row=>row.kind==='refund');
+  assert.equal(refund.stripe_object_id,'re_gap');
+  assert.equal(refund.payment_event_id,paymentId);
+  assert.equal(f.data.payment_events[0].stripe_payment_intent_id,'pi_gap');
+  assert.equal(f.data.payment_events[0].status,'paid');
+  assert.equal(f.data.payment_events[0].amount_cents,10000);
+});
 test('a real invoice reconciliation mismatch still retries and does not write a cash receipt',async()=>{
   const f=fixture();
   f.data.payment_events=[];
