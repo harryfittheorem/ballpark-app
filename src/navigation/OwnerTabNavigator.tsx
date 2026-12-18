@@ -86,7 +86,7 @@ function OwnerTabs() {
               style={{
                 color,
                 fontFamily: fontFamilies.interMedium,
-                fontSize: 11,
+                fontSize: 12,
                 lineHeight: 16,
                 paddingBottom: 2,
               }}
