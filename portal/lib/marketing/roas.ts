@@ -176,33 +176,97 @@ export interface EstimatedMarketingRoi {
   contribution_margin_pct: number;
   break_even_roas: number;
   estimated_roi: number | null;
+  agency_fee_minor: number;
+  total_marketing_cost_minor: number | null;
+}
+
+export interface BlendedMarketingSummary {
+  agency_fee_minor: number;
+  total_marketing_cost_minor: number | null;
+  blended_roas: number | null;
+  fully_loaded_cac_minor: number | null;
+}
+
+/** Prorates a monthly agency/management retainer across a date window using a 30-day billing month. */
+export function prorateMonthlyFeeMinor(
+  monthlyFeeMinor: number | null | undefined,
+  windowDays: number
+): number {
+  if (monthlyFeeMinor === null || monthlyFeeMinor === undefined || !Number.isFinite(monthlyFeeMinor) || monthlyFeeMinor <= 0) {
+    return 0;
+  }
+  if (!Number.isFinite(windowDays) || windowDays <= 0) return 0;
+  return Math.round((monthlyFeeMinor * windowDays) / 30);
+}
+
+/** Computes total marketing cost, blended ROAS, and fully-loaded CAC when an agency fee is included. */
+export function computeBlendedMarketingSummary(params: {
+  netMinor: number | null;
+  spendMinor: number | null;
+  newCustomers: number;
+  agencyFeeMinor?: number | null;
+}): BlendedMarketingSummary {
+  const feeMinor =
+    params.agencyFeeMinor !== null &&
+    params.agencyFeeMinor !== undefined &&
+    Number.isFinite(params.agencyFeeMinor) &&
+    params.agencyFeeMinor > 0
+      ? params.agencyFeeMinor
+      : 0;
+  const totalCost = params.spendMinor !== null ? params.spendMinor + feeMinor : null;
+  const blendedRoas =
+    params.netMinor !== null && totalCost !== null && totalCost > 0
+      ? params.netMinor / totalCost
+      : null;
+  const fullyLoadedCac =
+    totalCost !== null && params.newCustomers > 0
+      ? totalCost / params.newCustomers
+      : null;
+  return {
+    agency_fee_minor: feeMinor,
+    total_marketing_cost_minor: totalCost,
+    blended_roas: blendedRoas,
+    fully_loaded_cac_minor: fullyLoadedCac,
+  };
 }
 
 /**
  * Pure optional estimated marketing ROI formula:
- *   estimated_roi = (net_revenue * contribution_margin - spend) / spend
- *   break_even_roas = 1 / contribution_margin
+ *   total_cost = spend + agency_fee
+ *   estimated_roi = (net_revenue * contribution_margin - total_cost) / total_cost
+ *   break_even_roas = total_cost / (spend * contribution_margin)  [or 1 / contribution_margin when agency_fee = 0]
  * Returns null when no valid contribution margin is entered (never shows a profit estimate without a margin).
  */
 export function computeEstimatedMarketingRoi(
   netMinor: number | null,
   spendMinor: number | null,
-  contributionMarginPct: number | null | undefined
+  contributionMarginPct: number | null | undefined,
+  agencyFeeMinor?: number | null
 ): EstimatedMarketingRoi | null {
   if (contributionMarginPct === null || contributionMarginPct === undefined || !Number.isFinite(contributionMarginPct)) {
     return null;
   }
   if (contributionMarginPct <= 0 || contributionMarginPct > 100) return null;
   const margin = contributionMarginPct / 100;
-  const breakEvenRoas = 1 / margin;
+  const feeMinor =
+    agencyFeeMinor !== null && agencyFeeMinor !== undefined && Number.isFinite(agencyFeeMinor) && agencyFeeMinor > 0
+      ? agencyFeeMinor
+      : 0;
+  const totalCost = spendMinor !== null ? spendMinor + feeMinor : null;
+  const breakEvenRoas =
+    feeMinor > 0 && spendMinor !== null && spendMinor > 0 && totalCost !== null
+      ? totalCost / (spendMinor * margin)
+      : 1 / margin;
   const estimatedRoi =
-    netMinor !== null && spendMinor !== null && spendMinor > 0
-      ? (netMinor * margin - spendMinor) / spendMinor
+    netMinor !== null && totalCost !== null && totalCost > 0
+      ? (netMinor * margin - totalCost) / totalCost
       : null;
   return {
     contribution_margin_pct: contributionMarginPct,
     break_even_roas: breakEvenRoas,
     estimated_roi: estimatedRoi,
+    agency_fee_minor: feeMinor,
+    total_marketing_cost_minor: totalCost,
   };
 }
 

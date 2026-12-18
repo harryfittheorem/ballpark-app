@@ -37,7 +37,9 @@ const { buildMetaLeadIntake } = require('../lib/crm/meta-lead-ads-mapping.ts');
 const { buildContactAttributionView } = require('../lib/crm/contact-attribution.ts');
 const {
   calculateMembershipRoas,
+  computeBlendedMarketingSummary,
   computeEstimatedMarketingRoi,
+  prorateMonthlyFeeMinor,
 } = require('../lib/marketing/roas.ts');
 const { parseAdsManagerView, UTM_TEMPLATE } = require('../lib/marketing/adQuality.ts');
 
@@ -442,6 +444,29 @@ test('mixed currencies withhold ROAS/CAC and optional contribution margin comput
   assert.equal(Number(roi.break_even_roas.toFixed(4)), Number((1 / 0.6).toFixed(4)));
   // (100000 * 0.6 - 50000) / 50000 = 10000 / 50000 = 0.2 (+20%)
   assert.equal(Number(roi.estimated_roi.toFixed(4)), 0.2);
+
+  // Prorated monthly agency fee (15 days of 30d = 50% of $2,000 = $1,000 = 100,000 cents)
+  assert.equal(prorateMonthlyFeeMinor(200_000, 15), 100_000);
+  assert.equal(prorateMonthlyFeeMinor(null, 15), 0);
+  assert.equal(prorateMonthlyFeeMinor(200_000, 0), 0);
+
+  const blended = computeBlendedMarketingSummary({
+    netMinor: 300_000,
+    spendMinor: 100_000,
+    newCustomers: 4,
+    agencyFeeMinor: 50_000,
+  });
+  assert.equal(blended.total_marketing_cost_minor, 150_000);
+  assert.equal(blended.blended_roas, 2);
+  assert.equal(blended.fully_loaded_cac_minor, 37_500);
+
+  const roiWithAgency = computeEstimatedMarketingRoi(300_000, 100_000, 60, 50_000);
+  assert.ok(roiWithAgency);
+  assert.equal(roiWithAgency.total_marketing_cost_minor, 150_000);
+  // (300000 * 0.6 - 150000) / 150000 = 30000 / 150000 = 0.2 (+20%)
+  assert.equal(Number(roiWithAgency.estimated_roi.toFixed(4)), 0.2);
+  // Break-even ad ROAS needed to cover spend + agency fee: 150000 / (100000 * 0.6) = 2.5x
+  assert.equal(Number(roiWithAgency.break_even_roas.toFixed(4)), 2.5);
 });
 
 test('Returns route and contact attribution never call Meta Graph API directly', () => {

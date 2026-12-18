@@ -4,9 +4,19 @@ import { useMemo, useState } from 'react';
 import { brand, fonts } from '@/lib/ownerBrandTokens';
 import { Chip, KPICard, OCard, SectionHeader } from '@/components/owner/ui';
 import { GlassInlineLoading } from '@/components/glass/GlassLoader';
-import { formatCount, formatIsoDate, formatMinor, formatPercent, formatSyncedAt } from '@/lib/marketing/metrics';
 import {
+  formatCount,
+  formatIsoDate,
+  formatMinor,
+  formatPercent,
+  formatSyncedAt,
+  inclusiveDayCount,
+  minorExponent,
+} from '@/lib/marketing/metrics';
+import {
+  computeBlendedMarketingSummary,
   computeEstimatedMarketingRoi,
+  prorateMonthlyFeeMinor,
   type CohortMaturity,
   type RoasAdRow,
   type RoasAdSetRow,
@@ -83,6 +93,7 @@ export function ReturnsPanel({
 }) {
   const [drill, setDrill] = useState<ReturnsDrill>({ level: 'campaign' });
   const [marginInput, setMarginInput] = useState<string>('');
+  const [agencyFeeInput, setAgencyFeeInput] = useState<string>('');
   const [auditFilter, setAuditFilter] = useState<'all' | 'credited_family' | 'credited_lead_unconverted' | 'excluded_lead' | 'unassigned_sale'>('all');
 
   const marginPct = useMemo(() => {
@@ -92,6 +103,14 @@ export function ReturnsPanel({
     if (!Number.isFinite(parsed) || parsed <= 0 || parsed > 100) return null;
     return parsed;
   }, [marginInput]);
+
+  const monthlyAgencyFeeMajor = useMemo(() => {
+    const trimmed = agencyFeeInput.trim();
+    if (!trimmed) return null;
+    const parsed = Number(trimmed);
+    if (!Number.isFinite(parsed) || parsed <= 0) return null;
+    return parsed;
+  }, [agencyFeeInput]);
 
   if (loading && !data) {
     return <GlassInlineLoading label="Calculating ROAS…" />;
@@ -121,7 +140,23 @@ export function ReturnsPanel({
 
   const currency = data.currency || data.payment_currency || 'USD';
   const totals = data.totals;
-  const totalRoi = computeEstimatedMarketingRoi(totals.cumulative_net_minor, totals.spend_minor, marginPct);
+  const windowDays = Math.max(1, inclusiveDayCount(data.window.from, data.window.to));
+  const currencyExp = minorExponent(currency) ?? 2;
+  const monthlyAgencyFeeMinor =
+    monthlyAgencyFeeMajor !== null ? Math.round(monthlyAgencyFeeMajor * 10 ** currencyExp) : null;
+  const proratedAgencyFeeMinor = prorateMonthlyFeeMinor(monthlyAgencyFeeMinor, windowDays);
+  const blended = computeBlendedMarketingSummary({
+    netMinor: totals.cumulative_net_minor,
+    spendMinor: totals.spend_minor,
+    newCustomers: totals.new_paying_families,
+    agencyFeeMinor: proratedAgencyFeeMinor,
+  });
+  const totalRoi = computeEstimatedMarketingRoi(
+    totals.cumulative_net_minor,
+    totals.spend_minor,
+    marginPct,
+    proratedAgencyFeeMinor
+  );
   const cplMinor = totals.spend_minor !== null && totals.crm_leads > 0 ? totals.spend_minor / totals.crm_leads : null;
   const noPayingCustomers = totals.new_paying_families === 0;
 
@@ -253,31 +288,46 @@ export function ReturnsPanel({
         </div>
       </OCard>
 
-      {/* Optional contribution margin before advertising */}
+      {/* Optional agency fees & contribution margin before advertising */}
       <OCard>
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', justifyContent: 'space-between', gap: 16 }}>
           <div style={{ flex: '1 1 280px' }}>
             <SectionHeader
-              title="Optional estimated marketing ROI"
-              subtitle="Enter your contribution margin before advertising to estimate marketing ROI and break-even ROAS. Leave blank to hide profit estimates."
+              title="Optional agency fees & marketing ROI"
+              subtitle="Add your monthly agency retainer (prorated to this date range) and/or contribution margin to see fully-loaded CAC, blended ROAS, and estimated ROI. Leave blank to hide."
             />
           </div>
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: brand.textMuted, fontWeight: 700 }}>
-            Contribution margin before ads (%)
-            <input
-              type="number"
-              min={1}
-              max={100}
-              step={1}
-              placeholder="e.g. 65"
-              aria-label="Contribution margin before ads (%)"
-              value={marginInput}
-              onChange={(e) => setMarginInput(e.target.value)}
-              style={{ ...controlStyle, width: 140 }}
-            />
-          </label>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: brand.textMuted, fontWeight: 700 }}>
+              Monthly agency fee ({currency})
+              <input
+                type="number"
+                min={0}
+                step={50}
+                placeholder="e.g. 2000"
+                aria-label={`Monthly agency fee (${currency})`}
+                value={agencyFeeInput}
+                onChange={(e) => setAgencyFeeInput(e.target.value)}
+                style={{ ...controlStyle, width: 150 }}
+              />
+            </label>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: brand.textMuted, fontWeight: 700 }}>
+              Contribution margin before ads (%)
+              <input
+                type="number"
+                min={1}
+                max={100}
+                step={1}
+                placeholder="e.g. 65"
+                aria-label="Contribution margin before ads (%)"
+                value={marginInput}
+                onChange={(e) => setMarginInput(e.target.value)}
+                style={{ ...controlStyle, width: 140 }}
+              />
+            </label>
+          </div>
         </div>
-        {totalRoi && (
+        {(proratedAgencyFeeMinor > 0 || totalRoi) && (
           <div
             style={{
               marginTop: 12,
@@ -291,24 +341,69 @@ export function ReturnsPanel({
               alignItems: 'center',
             }}
           >
-            <div>
-              <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.5, color: brand.textMuted }}>
-                Estimated marketing ROI ({totalRoi.contribution_margin_pct}% margin)
-              </div>
-              <div style={{ fontSize: 22, fontWeight: 700, fontFamily: fonts.display, color: brand.gold }}>
-                {formatSignedPercent(totalRoi.estimated_roi)}
-              </div>
-            </div>
-            <div>
-              <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.5, color: brand.textMuted }}>
-                Break-even ROAS
-              </div>
-              <div style={{ fontSize: 22, fontWeight: 700, fontFamily: fonts.display, color: brand.text }}>
-                {formatRoas(totalRoi.break_even_roas)}
-              </div>
-            </div>
+            {proratedAgencyFeeMinor > 0 && (
+              <>
+                <div>
+                  <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.5, color: brand.textMuted }}>
+                    Total marketing cost
+                  </div>
+                  <div style={{ fontSize: 22, fontWeight: 700, fontFamily: fonts.display, color: brand.text }}>
+                    {formatCurrencyOrDash(blended.total_marketing_cost_minor, currency)}
+                  </div>
+                  <div style={{ fontSize: 11, color: brand.textMuted }}>
+                    Ad spend + {formatCurrencyOrDash(proratedAgencyFeeMinor, currency)} agency ({windowDays}d of 30d)
+                  </div>
+                </div>
+                <div>
+                  <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.5, color: brand.textMuted }}>
+                    Blended ROAS
+                  </div>
+                  <div style={{ fontSize: 22, fontWeight: 700, fontFamily: fonts.display, color: brand.gold }}>
+                    {formatRoas(blended.blended_roas)}
+                  </div>
+                  <div style={{ fontSize: 11, color: brand.textMuted }}>
+                    Net revenue ÷ total cost
+                  </div>
+                </div>
+                <div>
+                  <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.5, color: brand.textMuted }}>
+                    Fully-loaded CAC
+                  </div>
+                  <div style={{ fontSize: 22, fontWeight: 700, fontFamily: fonts.display, color: brand.text }}>
+                    {formatCurrencyOrDash(blended.fully_loaded_cac_minor, currency)}
+                  </div>
+                  <div style={{ fontSize: 11, color: brand.textMuted }}>
+                    {noPayingCustomers ? 'No paying customers yet' : 'Total cost ÷ new customers'}
+                  </div>
+                </div>
+              </>
+            )}
+            {totalRoi && (
+              <>
+                <div>
+                  <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.5, color: brand.textMuted }}>
+                    Estimated marketing ROI ({totalRoi.contribution_margin_pct}% margin)
+                  </div>
+                  <div style={{ fontSize: 22, fontWeight: 700, fontFamily: fonts.display, color: brand.gold }}>
+                    {formatSignedPercent(totalRoi.estimated_roi)}
+                  </div>
+                </div>
+                <div>
+                  <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.5, color: brand.textMuted }}>
+                    Break-even ROAS
+                  </div>
+                  <div style={{ fontSize: 22, fontWeight: 700, fontFamily: fonts.display, color: brand.text }}>
+                    {formatRoas(totalRoi.break_even_roas)}
+                  </div>
+                </div>
+              </>
+            )}
             <div style={{ fontSize: 12, color: brand.textMuted, flex: '1 1 240px', lineHeight: 1.45 }}>
-              Formula: (Net revenue × {totalRoi.contribution_margin_pct}% − Ad spend) / Ad spend. Estimate only — excludes fixed overhead and is not full accounting ROI.
+              {totalRoi
+                ? proratedAgencyFeeMinor > 0
+                  ? `Formula: (Net revenue × ${totalRoi.contribution_margin_pct}% − Total marketing cost) / Total marketing cost. Headline ROAS above remains pure media spend.`
+                  : `Formula: (Net revenue × ${totalRoi.contribution_margin_pct}% − Ad spend) / Ad spend. Estimate only — excludes fixed overhead and is not full accounting ROI.`
+                : 'Agency fee is prorated across this date window on a 30-day month. Headline ROAS above remains pure media spend.'}
             </div>
           </div>
         )}
