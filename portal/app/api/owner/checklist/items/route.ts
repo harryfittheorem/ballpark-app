@@ -2,13 +2,14 @@ import { NextResponse } from 'next/server';
 import { assertUuid, requireChecklistUser, resolveLocation } from '@/lib/checklist/access';
 import { setChecklistItem } from '@/lib/checklist/complete';
 import { checklistError } from '@/lib/checklist/http';
+import type { UserLookup } from '@/lib/mobileStaffAuth';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-export async function POST(request: Request) {
+export async function POST(request: Request, _ctx?: unknown, lookup?: UserLookup) {
   try {
-    const actor = await requireChecklistUser('check');
+    const actor = await requireChecklistUser('check', request, lookup);
     const body = await request.json().catch(() => null) as { itemId?: unknown; completed?: unknown; locationId?: unknown; via?: unknown } | null;
     if (!body || typeof body.itemId !== 'string' || typeof body.completed !== 'boolean') {
       return NextResponse.json({ error: 'itemId and completed are required.' }, { status: 400 });

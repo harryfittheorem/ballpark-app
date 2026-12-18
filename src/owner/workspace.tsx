@@ -1,0 +1,814 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
+
+import { useAuth } from '@/hooks/useAuth';
+import { errorMessage } from '@/utils/error';
+import { uuidv4 } from '@/utils/uuid';
+
+import { readTodayCache, writeTodayCache } from './cache';
+import { createOwnerState } from './fixtures';
+import { currentToday, findMember, findSession } from './logic';
+import {
+  liveAnnounce,
+  liveAssignCoach,
+  liveBook,
+  livePromoteGroup,
+  liveCancelSpot,
+  liveCheckIn,
+  liveMoveBooking,
+  liveNoShow,
+  livePause,
+  liveRetry,
+  liveSaveCoachHours,
+  liveSaveCredits,
+  liveSendSms,
+  liveToggleChecklist,
+  liveUndo,
+  loadLiveOwner,
+} from './live';
+import { cancelSmsSummary, textsForCancelledSession } from './cancelSms';
+import { buildEnrollBody } from './enrollPayload';
+import { GROUP_PROMOTE_MESSAGE, phoneCanBookCategory } from './groupPromote';
+import { athleteNameAndAge, CHECKOUT_AGE_MISSING, parentNames, textCheckoutOutcome } from './checkoutPeople';
+import { finishPhonePromote, phoneGroupPromoteBody } from './promoteFallback';
+import { REVIEWS_NOT_CONNECTED } from './reviewsCopy';
+import { happyReviewThreadIds } from './reviewRecipients';
+import { isE2eLabel, planCharge, validateSignup, type ChargeInput } from './money';
+import { liveValidatePromo, portalPost, portalSend } from './moneyLive';
+import { holdFreshOnLoad, publishQaBridge } from './qa';
+import { ownerReducer, type OwnerAction } from './reducer';
+import type { CheckoutDraft, MemberProfile, MessageThread, OwnerSession, OwnerState, SignupForm, TodaySnapshot } from './types';
+
+export interface OwnerApi {
+  preview: boolean;
+  loading: boolean;
+  hydration: 'none' | 'cache' | 'fresh';
+  notice: string | null;
+  state: OwnerState;
+  today: TodaySnapshot | null;
+  clearNotice: () => void;
+  setLocation: (locationId: string) => void;
+  setCoachFilter: (coachId: string | null) => void;
+  toggleChecklist: (id: string) => void;
+  checkIn: (bookingId: string) => void;
+  undoCheckIn: (bookingId: string) => void;
+  promote: (waitlistId: string) => void;
+  saveCredits: (memberId: string, credits: number | null) => void;
+  markNoShow: (bookingId: string) => void;
+  markOpenNoShows: () => void;
+  cancelSpot: (bookingId: string, refund: boolean) => void;
+  moveBooking: (bookingId: string, toSessionId: string) => void;
+  assignCoach: (sessionId: string, coachId: string) => void;
+  cancelSession: (sessionId: string, refund: boolean) => void;
+  retryPayment: (attentionId: string, membershipId?: string) => void;
+  pauseMember: (memberId: string) => void;
+  bookMember: (sessionId: string, memberId: string) => void;
+  sendMessage: (threadId: string, text: string) => void;
+  retryMessage: (threadId: string, messageId: string) => void;
+  announce: (title: string, body: string) => void;
+  patchCheckout: (patch: Partial<CheckoutDraft>) => void;
+  applyPromo: (code: string) => void;
+  chargeCheckout: (input: ChargeInput) => void;
+  retryFailedCharge: (id: string) => void;
+  sendFailedLink: (id: string) => void;
+  addTask: (title: string) => void;
+  completeTask: (id: string) => void;
+  sendReviewRequests: () => void;
+  replyReviews: () => void;
+  saveDraft: () => void;
+  resumeDraft: (id: string) => void;
+  patchSignup: (patch: Partial<SignupForm>) => void;
+  submitSignup: (input: ChargeInput | { method: 'later' }) => void;
+  closeBookPrompt: () => void;
+  saveCoachHours: (coachId: string, start: string, end: string) => void;
+  session: (sessionId: string) => OwnerSession | null;
+  member: (memberId: string) => MemberProfile | null;
+  thread: (threadId: string) => MessageThread | null;
+  nowMs: () => number;
+}
+
+const OwnerContext = createContext<OwnerApi | null>(null);
+
+function nowLabel(): string {
+  return new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' }).format(new Date());
+}
+
+function memberIdFor(name: string): string {
+  return isE2eLabel(name) ? `e2e-${uuidv4()}` : `member-${uuidv4()}`;
+}
+
+async function enrollNewMember(current: OwnerState): Promise<{ ok: true; linkSent?: boolean; message?: string } | { ok: false; error: string }> {
+  const form = current.money.signup;
+  if (form.waiver !== 'phone' || !form.signed) {
+    const parent = parentNames(form.name);
+    const athlete = athleteNameAndAge(form.athlete);
+    if (!parent.first || !athlete.name || !athlete.age) {
+      return { ok: false, error: CHECKOUT_AGE_MISSING };
+    }
+    const sent = await portalSend('POST', '/api/owner/enroll/text-link', {
+      parent_email: form.email,
+      parent_phone: form.phone,
+      parent_first_name: parent.first,
+      parent_last_name: parent.last,
+      kid_first_name: athlete.name.split(/\s+/)[0] ?? '',
+      kid_age: athlete.age,
+      plan_id: current.money.catalog.find((item) => item.id === form.planId)?.planId ?? form.planId,
+      waiver_id: current.money.waiverId ?? '',
+      location_id: current.locationId,
+    });
+    return textCheckoutOutcome(sent);
+  }
+  const plan = current.money.catalog.find((item) => item.id === form.planId);
+  const built = buildEnrollBody({
+    name: form.name,
+    phone: form.phone,
+    email: form.email,
+    athlete: form.athlete,
+    planId: plan?.planId ?? form.planId,
+    waiverId: current.money.waiverId ?? '',
+    locationId: current.locationId,
+  });
+  if (!built.ok) return built;
+  const result = await portalSend('POST', '/api/owner/enroll', built.body);
+  if (!result.ok) return { ok: false, error: result.message };
+  return { ok: true };
+}
+
+export function OwnerWorkspace({ preview, children }: { preview: boolean; children: ReactNode }) {
+  const auth = useAuth();
+  const [state, setState] = useState<OwnerState>(() => createOwnerState());
+  const [loading, setLoading] = useState(!preview);
+  const [hydration, setHydration] = useState<'none' | 'cache' | 'fresh'>(preview ? 'none' : 'none');
+  const [notice, setNotice] = useState<string | null>(null);
+  const failNext = useRef(false);
+  const failCharge = useRef(false);
+  const releaseFresh = useRef<(() => void) | null>(null);
+  const stateRef = useRef(state);
+  stateRef.current = state;
+
+  const dispatch = useCallback((action: OwnerAction) => {
+    setState((current) => ownerReducer(current, action));
+  }, []);
+
+  const run = useCallback(async (optimistic: OwnerAction, task?: () => Promise<void>, revert?: OwnerAction) => {
+    dispatch(optimistic);
+    if (preview || !task) return;
+    try {
+      await task();
+    } catch (error) {
+      if (revert) dispatch(revert);
+      setNotice(errorMessage(error));
+    }
+  }, [dispatch, preview]);
+
+  useEffect(() => {
+    if (!preview) return;
+    let cancelled = false;
+    const locationId = createOwnerState().locationId;
+    publishQaBridge({
+      failNextSend: () => {
+        failNext.current = true;
+      },
+      failNextCharge: () => {
+        failCharge.current = true;
+      },
+      purgeE2e: () => {
+        dispatch({ type: 'purge-e2e' });
+      },
+      releaseFresh: () => {
+        releaseFresh.current?.();
+        releaseFresh.current = null;
+      },
+    });
+    void (async () => {
+      const cached = await readTodayCache(locationId);
+      if (cancelled) return;
+      if (cached) {
+        dispatch({ type: 'hydrate-today', today: cached });
+        setHydration('cache');
+      }
+      if (holdFreshOnLoad()) {
+        await new Promise<void>((resolve) => {
+          releaseFresh.current = resolve;
+        });
+      }
+      if (cancelled) return;
+      const fresh = createOwnerState();
+      dispatch({ type: 'replace', state: fresh });
+      setHydration('fresh');
+      const today = fresh.todayByLocation[fresh.locationId];
+      if (today) await writeTodayCache(today);
+    })();
+    return () => {
+      cancelled = true;
+      publishQaBridge(null);
+    };
+  }, [dispatch, preview]);
+
+  useEffect(() => {
+    const user = auth.user;
+    if (preview || !user) return;
+    let cancelled = false;
+    setLoading(true);
+    void (async () => {
+      const locationId = stateRef.current.locationId;
+      const cached = await readTodayCache(locationId);
+      if (!cancelled && cached && cached.locationId === locationId) {
+        dispatch({ type: 'hydrate-today', today: cached });
+        setHydration('cache');
+        setLoading(false);
+      }
+      try {
+        const loaded = await loadLiveOwner({
+          rawAppRole: auth.rawAppRole,
+          userId: user.id,
+          locationId: stateRef.current.locations.some((location) => location.id === locationId) ? locationId : null,
+        });
+        if (cancelled) return;
+        dispatch({ type: 'replace', state: loaded.state });
+        setHydration('fresh');
+        setNotice(loaded.notices[0] ?? null);
+        const today = loaded.state.todayByLocation[loaded.state.locationId];
+        if (today) await writeTodayCache(today);
+      } catch (error) {
+        if (!cancelled) setNotice(errorMessage(error));
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [auth.rawAppRole, auth.user, dispatch, preview]);
+
+  const api = useMemo<OwnerApi>(() => {
+    const today = currentToday(state);
+    return {
+      preview,
+      loading,
+      hydration,
+      notice,
+      state,
+      today,
+      clearNotice: () => setNotice(null),
+      setLocation: (locationId) => {
+        dispatch({ type: 'set-location', locationId });
+        if (preview || !auth.user) return;
+        void loadLiveOwner({
+          rawAppRole: auth.rawAppRole,
+          userId: auth.user.id,
+          locationId,
+        }).then((loaded) => {
+          dispatch({ type: 'replace', state: loaded.state });
+          setHydration('fresh');
+          setNotice(loaded.notices[0] ?? null);
+          const next = loaded.state.todayByLocation[loaded.state.locationId];
+          if (next) void writeTodayCache(next);
+        }).catch((error) => setNotice(errorMessage(error)));
+      },
+      setCoachFilter: (coachId) => dispatch({ type: 'set-coach-filter', coachId }),
+      toggleChecklist: (id) => {
+        const item = today?.checklist.find((row) => row.id === id);
+        dispatch({ type: 'toggle-checklist', id });
+        if (!preview && item?.serverId && today) {
+          void liveToggleChecklist(item.serverId, !item.done, today.locationId).catch((error) => setNotice(errorMessage(error)));
+        }
+      },
+      checkIn: (bookingId) => {
+        const at = state.nowIso ?? new Date().toISOString();
+        void run(
+          { type: 'check-in', bookingId, at },
+          () => liveCheckIn(bookingId),
+          { type: 'undo-check-in', bookingId, force: true, nowMs: Date.now() },
+        );
+      },
+      undoCheckIn: (bookingId) => {
+        void run(
+          { type: 'undo-check-in', bookingId, nowMs: state.nowIso ? new Date(state.nowIso).getTime() : Date.now() },
+          () => liveUndo(bookingId),
+          { type: 'check-in', bookingId, at: new Date().toISOString() },
+        );
+      },
+      promote: (waitlistId) => {
+        const session = today?.sessions.find((item) => item.waitlist.some((person) => person.id === waitlistId));
+        const person = session?.waitlist.find((item) => item.id === waitlistId);
+        if (!preview && session && !phoneCanBookCategory(session.bookingCategory, session.kind)) {
+          setNotice(GROUP_PROMOTE_MESSAGE);
+          return;
+        }
+        if (!preview && person && session) {
+          void (async () => {
+            const result = await portalSend('POST', '/api/owner/promote', phoneGroupPromoteBody(session, person));
+            try {
+              const outcome = await finishPhonePromote({
+                category: session.bookingCategory,
+                portalStatus: result.status,
+                portalBooked: result.ok && result.json?.booked === true,
+                bookPrivate: () => liveBook({
+                  kidId: person.kidId,
+                  locationId: session.locationId,
+                  sessionTypeId: session.sessionTypeId,
+                  startIso: session.startIso,
+                  endIso: session.endIso,
+                  coachId: session.coachId,
+                }),
+                promoteGroup: () => livePromoteGroup(person.id),
+              });
+              if (outcome === 'booked') {
+                dispatch({ type: 'promote', waitlistId });
+                return;
+              }
+            } catch (error) {
+              setNotice(errorMessage(error));
+              return;
+            }
+            setNotice(result.message || GROUP_PROMOTE_MESSAGE);
+          })();
+          return;
+        }
+        void run({ type: 'promote', waitlistId });
+      },
+      saveCredits: (memberId, credits) => {
+        const member = findMember(state, memberId);
+        void run(
+          { type: 'save-credits', memberId, credits },
+          member?.membershipId && credits != null ? () => liveSaveCredits(member.membershipId!, credits) : undefined,
+        );
+      },
+      markNoShow: (bookingId) => {
+        void run({ type: 'mark-no-show', bookingId }, () => liveNoShow(bookingId));
+      },
+      markOpenNoShows: () => {
+        const ids = today?.sessions
+          .filter((session) => session.phase === 'needs-outcome')
+          .flatMap((session) => session.roster.filter((person) => person.status === 'expected').map((person) => person.bookingId))
+          ?? [];
+        void run({ type: 'mark-open-no-shows' }, async () => {
+          for (const id of ids) await liveNoShow(id);
+        });
+      },
+      cancelSpot: (bookingId, refund) => {
+        void run({ type: 'cancel-spot', bookingId, refund }, () => liveCancelSpot(bookingId, refund));
+      },
+      moveBooking: (bookingId, toSessionId) => {
+        const target = findSession(state, toSessionId);
+        void run(
+          { type: 'move-booking', bookingId, toSessionId },
+          target ? () => liveMoveBooking(bookingId, target.startIso, target.endIso, target.coachId) : undefined,
+        );
+      },
+      assignCoach: (sessionId, coachId) => {
+        const session = findSession(state, sessionId);
+        const ids = session?.roster.filter((person) => person.status !== 'cancelled').map((person) => person.bookingId) ?? [];
+        void run(
+          { type: 'assign-coach', sessionId, coachId },
+          () => liveAssignCoach(ids, coachId),
+        );
+      },
+      cancelSession: (sessionId, refund) => {
+        const session = findSession(state, sessionId);
+        const ids = session?.roster.filter((person) => person.status !== 'cancelled').map((person) => person.bookingId) ?? [];
+        void run({ type: 'cancel-session', sessionId, refund }, async () => {
+          for (const id of ids) await liveCancelSpot(id, refund);
+          const text = refund
+            ? `${session?.title ?? 'Session'} is cancelled. Your session credit is back.`
+            : `${session?.title ?? 'Session'} is cancelled.`;
+          const plan = textsForCancelledSession({
+            members: state.members,
+            threads: state.threads,
+            rosterMemberIds: session?.roster.filter((person) => person.status !== 'cancelled').map((person) => person.memberId) ?? [],
+            text,
+          });
+          if (today) {
+            for (const send of plan.sends) await liveSendSms(today.locationId, send.threadId, send.revision, send.text);
+          }
+          setNotice(cancelSmsSummary(plan.sends.length + plan.untexted, plan.sends.length));
+        });
+      },
+      retryPayment: (attentionId, membershipId) => {
+        void run({ type: 'retry-payment', attentionId }, async () => {
+          if (!membershipId) {
+            setNotice('This charge has no membership to retry.');
+            return;
+          }
+          const message = await liveRetry(membershipId);
+          setNotice(message);
+        });
+      },
+      pauseMember: (memberId) => {
+        const member = findMember(state, memberId);
+        void run(
+          { type: 'pause-member', memberId },
+          member?.membershipId ? () => livePause(member.membershipId!) : undefined,
+        );
+      },
+      bookMember: (sessionId, memberId) => {
+        const session = findSession(state, sessionId);
+        const member = findMember(state, memberId);
+        const bookingId = `book-${uuidv4()}`;
+        void run(
+          { type: 'book-member', sessionId, memberId, bookingId },
+          session && member ? () => liveBook({
+            kidId: member.kidId,
+            locationId: session.locationId,
+            sessionTypeId: session.sessionTypeId,
+            startIso: session.startIso,
+            endIso: session.endIso,
+            coachId: session.coachId,
+          }) : undefined,
+        );
+      },
+      sendMessage: (threadId, text) => {
+        const thread = state.threads.find((item) => item.id === threadId);
+        const messageId = uuidv4();
+        const trimmed = text.trim();
+        if (!trimmed || !thread) return;
+        dispatch({ type: 'send-message', threadId, messageId, text: trimmed, atLabel: nowLabel() });
+        const shouldFail = failNext.current;
+        failNext.current = false;
+        if (preview) {
+          if (shouldFail) {
+            dispatch({ type: 'fail-message', threadId, messageId });
+            setNotice('Couldn’t send. Check the connection and retry.');
+          } else {
+            dispatch({ type: 'settle-message', threadId, messageId });
+          }
+          return;
+        }
+        void (async () => {
+          try {
+            if (today) await liveSendSms(today.locationId, threadId, thread.revision, trimmed);
+            dispatch({ type: 'settle-message', threadId, messageId });
+          } catch (error) {
+            dispatch({ type: 'fail-message', threadId, messageId });
+            setNotice(errorMessage(error));
+          }
+        })();
+      },
+      retryMessage: (threadId, messageId) => {
+        const thread = state.threads.find((item) => item.id === threadId);
+        const message = thread?.messages.find((item) => item.id === messageId);
+        if (!thread || !message) return;
+        dispatch({ type: 'retry-message', threadId, messageId });
+        if (preview) {
+          dispatch({ type: 'settle-message', threadId, messageId });
+          setNotice(null);
+          return;
+        }
+        void liveSendSms(today?.locationId ?? '', threadId, thread.revision, message.text)
+          .then(() => {
+            dispatch({ type: 'settle-message', threadId, messageId });
+            setNotice(null);
+          })
+          .catch((error) => {
+            dispatch({ type: 'fail-message', threadId, messageId });
+            setNotice(errorMessage(error));
+          });
+      },
+      patchCheckout: (patch) => dispatch({ type: 'checkout-patch', patch }),
+      applyPromo: (code) => {
+        const trimmed = code.trim();
+        if (preview || !trimmed) {
+          dispatch({ type: 'apply-promo', code: trimmed });
+          return;
+        }
+        const item = state.money.catalog.find((row) => row.id === state.money.checkout.itemId);
+        void liveValidatePromo(trimmed, item?.name ?? null).then((result) => {
+          if (!result.ok) {
+            dispatch({ type: 'checkout-patch', patch: { promoError: result.error } });
+            return;
+          }
+          dispatch({ type: 'remember-promo', promo: result.promo });
+        });
+      },
+      chargeCheckout: (input) => {
+        const current = stateRef.current;
+        if (!preview && input.method === 'card') {
+          dispatch({ type: 'fail-charge', message: 'Card numbers stay off this phone. Send a card link instead. Nothing was charged.' });
+          return;
+        }
+        const member = current.money.checkout.memberId === 'walk-in'
+          ? null
+          : current.members.find((row) => row.id === current.money.checkout.memberId) ?? null;
+        const planned = planCharge(
+          current.money,
+          member?.points ?? 0,
+          member?.cardLabel ?? null,
+          input,
+          current.nowIso ? new Date(current.nowIso) : new Date(),
+        );
+        if (!planned.ok) {
+          dispatch({ type: 'fail-charge', message: planned.error });
+          return;
+        }
+        const shouldFail = failCharge.current;
+        failCharge.current = false;
+        if (preview) {
+          dispatch(shouldFail
+            ? { type: 'fail-charge', message: 'The card was declined. Nothing was charged.' }
+            : { type: 'complete-charge', status: planned.status, receipt: planned.receipt, last4: planned.last4, totalCents: planned.totalCents });
+          return;
+        }
+        void (async () => {
+          if (planned.method === 'saved-card') {
+            const item = current.money.catalog.find((row) => row.id === current.money.checkout.itemId);
+            const result = await portalPost('/api/owner/pos/create-intent', {
+              location_id: current.locationId,
+              customer_type: member ? 'family' : 'walk_in',
+              family_id: member?.id ?? null,
+              payment_mode: 'saved_card',
+              promo_code: current.money.checkout.promoCode,
+              idempotency_key: uuidv4(),
+              items: item?.productId
+                ? [{ item_type: 'catalog', product_id: item.productId, quantity: 1 }]
+                : [{ item_type: 'custom', name: item?.name ?? 'Sale', unit_price_cents: planned.totalCents, quantity: 1, category: 'misc' }],
+            });
+            if (!result.ok) {
+              dispatch({ type: 'fail-charge', message: result.message });
+              return;
+            }
+            dispatch({ type: 'complete-charge', status: 'paid', receipt: `${result.message} Recurring membership billing is not started from this phone.`, last4: planned.last4, totalCents: planned.totalCents });
+            return;
+          }
+          if (planned.method === 'cash' || current.money.checkout.splitOn) {
+            const quoteTotal = planned.totalCents;
+            const first = current.money.checkout.splitFirstCents ?? 0;
+            const legs = current.money.checkout.splitOn
+              ? [
+                { method: current.money.checkout.splitFirst === 'saved-card' ? 'card' : current.money.checkout.splitFirst === 'link' ? 'link' : 'cash', amountCents: first },
+                { method: current.money.checkout.splitSecond === 'saved-card' ? 'card' : current.money.checkout.splitSecond === 'link' ? 'link' : 'cash', amountCents: quoteTotal - first },
+              ]
+              : [{ method: 'cash' as const, amountCents: quoteTotal }];
+            const result = await portalSend('POST', '/api/owner/pos/record-tender', {
+              locationId: current.locationId,
+              familyId: member?.id ?? null,
+              description: current.money.catalog.find((row) => row.id === current.money.checkout.itemId)?.name ?? 'Desk sale',
+              customerName: member?.name ?? 'Walk-in',
+              legs,
+            });
+            if (!result.ok) {
+              dispatch({ type: 'fail-charge', message: result.message });
+              return;
+            }
+            dispatch({
+              type: 'complete-charge',
+              status: 'paid',
+              receipt: `${planned.receipt} Recorded on the desk ledger. Cash is not a Stripe charge.`,
+              last4: planned.last4,
+              totalCents: planned.totalCents,
+            });
+            return;
+          }
+          if (planned.method === 'link') {
+            if (!member?.membershipId) {
+              dispatch({ type: 'fail-charge', message: 'There is no membership to attach a card link to. Nothing was charged.' });
+              return;
+            }
+            const result = await portalPost('/api/owner/enroll/resend-link', { membership_id: member.membershipId });
+            if (!result.ok) {
+              dispatch({ type: 'fail-charge', message: result.message });
+              return;
+            }
+            dispatch({ type: 'complete-charge', status: 'link-sent', receipt: 'Card link sent. Nothing was charged yet.', last4: null, totalCents: planned.totalCents });
+            return;
+          }
+          dispatch({ type: 'complete-charge', status: planned.status, receipt: planned.receipt, last4: planned.last4, totalCents: planned.totalCents });
+        })();
+      },
+      retryFailedCharge: (id) => {
+        const charge = state.money.books.flatMap((book) => book.failed).find((row) => row.id === id);
+        const shouldFail = failCharge.current;
+        failCharge.current = false;
+        if (preview) {
+          dispatch(shouldFail
+            ? { type: 'retry-failed', id, outcome: 'failed', error: 'The card was declined. Nothing was charged.' }
+            : { type: 'retry-failed', id, outcome: 'retried', error: null });
+          return;
+        }
+        void (async () => {
+          if (!charge?.membershipId) {
+            dispatch({ type: 'retry-failed', id, outcome: 'failed', error: 'This charge has no membership to retry. Nothing was charged.' });
+            return;
+          }
+          const message = await liveRetry(charge.membershipId);
+          dispatch(message === 'Card retry sent.'
+            ? { type: 'retry-failed', id, outcome: 'retried', error: null }
+            : { type: 'retry-failed', id, outcome: 'failed', error: message });
+        })();
+      },
+      sendFailedLink: (id) => {
+        const charge = state.money.books.flatMap((book) => book.failed).find((row) => row.id === id);
+        if (preview) {
+          dispatch({ type: 'send-failed-link', id });
+          setNotice(charge ? `Card link ready for ${charge.name}. Nothing was charged.` : 'Card link ready. Nothing was charged.');
+          return;
+        }
+        void (async () => {
+          if (!charge?.membershipId) {
+            setNotice('There is no membership to send a card link for. Nothing was charged.');
+            return;
+          }
+          const result = await portalPost('/api/owner/enroll/resend-link', { membership_id: charge.membershipId });
+          if (!result.ok) {
+            setNotice(result.message);
+            return;
+          }
+          dispatch({ type: 'send-failed-link', id });
+          setNotice(`Card link sent to ${charge.name}. Nothing was charged yet.`);
+        })();
+      },
+      addTask: (title) => {
+        const trimmed = title.trim();
+        if (!trimmed) return;
+        dispatch({
+          type: 'add-task',
+          task: {
+            id: isE2eLabel(trimmed) ? `e2e-task-${uuidv4()}` : `task-${uuidv4()}`,
+            title: trimmed,
+            detail: 'Added just now',
+            action: 'text',
+            done: false,
+          },
+        });
+      },
+      completeTask: (id) => dispatch({ type: 'complete-task', id }),
+      sendReviewRequests: () => {
+        if (preview) {
+          dispatch({ type: 'send-review-requests' });
+          setNotice('Review requests ready for 3 happy sessions.');
+          return;
+        }
+        const today = currentToday(state);
+        const threadIds = happyReviewThreadIds({
+          roster: today?.sessions.flatMap((session) => session.roster) ?? [],
+          members: state.members,
+          threads: state.threads,
+        });
+        void portalSend('POST', '/api/owner/reviews', {
+          locationId: state.locationId,
+          action: 'send',
+          confirm: true,
+          threadIds,
+        }).then((result) => {
+          if (result.json?.sent === true) {
+            dispatch({ type: 'send-review-requests' });
+            setNotice(typeof result.json.message === 'string' ? result.json.message : result.message);
+            return;
+          }
+          setNotice(result.status === 0 ? REVIEWS_NOT_CONNECTED : result.message);
+        });
+      },
+      replyReviews: () => {
+        if (preview) {
+          dispatch({ type: 'reply-reviews' });
+          setNotice('Replies saved on this phone.');
+          return;
+        }
+        void portalSend('POST', '/api/owner/reviews', { locationId: state.locationId, action: 'reply' }).then((result) => {
+          setNotice(result.status === 0 ? REVIEWS_NOT_CONNECTED : result.message);
+        });
+      },
+      saveDraft: () => dispatch({ type: 'save-draft' }),
+      resumeDraft: (id) => dispatch({ type: 'resume-draft', id }),
+      patchSignup: (patch) => dispatch({ type: 'signup-patch', patch }),
+      submitSignup: async (input) => {
+        const current = stateRef.current;
+        const valid = validateSignup(current.money.signup);
+        if (!valid.ok) {
+          dispatch({ type: 'signup-patch', patch: { status: 'failed', error: valid.error } });
+          return;
+        }
+        const desk = {
+          ...current.money,
+          checkout: {
+            ...current.money.checkout,
+            memberId: 'walk-in' as const,
+            itemId: current.money.signup.planId,
+            category: 'membership' as const,
+            method: input.method === 'later' ? null : input.method,
+            promoCode: null,
+            redeemRewards: false,
+            splitOn: input.method === 'later' ? false : current.money.checkout.splitOn,
+          },
+        };
+        if (input.method === 'later') {
+          if (!preview) {
+            const enrolled = await enrollNewMember(current);
+            if (!enrolled.ok) {
+              dispatch({ type: 'signup-patch', patch: { status: 'failed', error: enrolled.error } });
+              return;
+            }
+            if (enrolled.linkSent) {
+              dispatch({ type: 'signup-patch', patch: { status: 'link-sent', error: null, signed: false } });
+              setNotice(enrolled.message ?? '');
+              return;
+            }
+          }
+          dispatch({
+            type: 'complete-charge',
+            status: 'later',
+            receipt: 'Charge later. Nothing was taken today.',
+            last4: null,
+            totalCents: 0,
+          });
+          dispatch({ type: 'create-member', memberId: memberIdFor(current.money.signup.name) });
+          return;
+        }
+        if (!preview && desk.checkout.splitOn) {
+          const total = planCharge(desk, 0, null, { method: 'cash' }, current.nowIso ? new Date(current.nowIso) : new Date());
+          const amount = total.ok ? total.totalCents : 0;
+          const first = current.money.checkout.splitFirstCents ?? 0;
+          const recorded = await portalSend('POST', '/api/owner/pos/record-tender', {
+            locationId: current.locationId,
+            familyId: null,
+            description: current.money.signup.name || 'New member',
+            customerName: current.money.signup.name,
+            legs: [
+              { method: 'cash', amountCents: first },
+              { method: 'link', amountCents: Math.max(0, amount - first) },
+            ],
+          });
+          if (!recorded.ok) {
+            dispatch({ type: 'signup-patch', patch: { status: 'failed', error: recorded.message } });
+            return;
+          }
+        }
+        if (!preview && input.method === 'card') {
+          dispatch({ type: 'signup-patch', patch: { status: 'failed', error: 'Card numbers stay off this phone. Text the waiver and card link instead.' } });
+          return;
+        }
+        const planned = planCharge(desk, 0, null, input, current.nowIso ? new Date(current.nowIso) : new Date());
+        if (!planned.ok) {
+          dispatch({ type: 'fail-charge', message: planned.error });
+          dispatch({ type: 'signup-patch', patch: { status: 'failed', error: planned.error } });
+          return;
+        }
+        const shouldFail = failCharge.current;
+        failCharge.current = false;
+        if (shouldFail && preview) {
+          const message = 'The card was declined. Nothing was charged.';
+          dispatch({ type: 'fail-charge', message });
+          dispatch({ type: 'signup-patch', patch: { status: 'failed', error: message } });
+          return;
+        }
+        if (!preview) {
+          const enrolled = await enrollNewMember(current);
+          if (!enrolled.ok) {
+            dispatch({ type: 'fail-charge', message: enrolled.error });
+            dispatch({ type: 'signup-patch', patch: { status: 'failed', error: enrolled.error } });
+            return;
+          }
+          if (enrolled.linkSent) {
+            dispatch({ type: 'signup-patch', patch: { status: 'link-sent', error: null, signed: false } });
+            setNotice(enrolled.message ?? '');
+            return;
+          }
+        }
+        dispatch({ type: 'complete-charge', status: planned.status, receipt: planned.receipt, last4: planned.last4, totalCents: planned.totalCents });
+        dispatch({ type: 'create-member', memberId: memberIdFor(current.money.signup.name) });
+      },
+      closeBookPrompt: () => dispatch({ type: 'close-book-prompt' }),
+      saveCoachHours: (coachId: string, start: string, end: string) => {
+        const locationId = state.locationId;
+        if (preview) {
+          setNotice('Weekly hours were not written. This preview has no front desk connection.');
+          return;
+        }
+        const day = new Date().getDay();
+        void liveSaveCoachHours({
+          coachId,
+          locationId,
+          windows: [{ day_of_week: day, start_time: start, end_time: end }],
+        }).then(() => setNotice('Weekly hours saved.')).catch((error) => setNotice(errorMessage(error)));
+      },
+      announce: (title, body) => {
+        const id = uuidv4();
+        dispatch({ type: 'announce', id, title, body, atLabel: nowLabel() });
+        if (preview || !auth.user || !auth.tenantId || !today) return;
+        void liveAnnounce(today.locationId, auth.user.id, auth.tenantId, title, body).catch((error) => {
+          setNotice(errorMessage(error));
+        });
+      },
+      session: (sessionId) => findSession(state, sessionId),
+      member: (memberId) => findMember(state, memberId),
+      thread: (threadId) => state.threads.find((item) => item.id === threadId) ?? null,
+      nowMs: () => (state.nowIso ? new Date(state.nowIso).getTime() : Date.now()),
+    };
+  }, [auth.rawAppRole, auth.tenantId, auth.user, dispatch, hydration, loading, notice, preview, run, state]);
+
+  return <OwnerContext.Provider value={api}>{children}</OwnerContext.Provider>;
+}
+
+export function useOwner(): OwnerApi {
+  const value = useContext(OwnerContext);
+  if (!value) throw new Error('useOwner must be used inside OwnerWorkspace');
+  return value;
+}

@@ -12,6 +12,7 @@ import path from 'node:path';
 import { chromium } from 'playwright';
 import { createClient } from '@supabase/supabase-js';
 import WebSocket from 'ws';
+import { assertSafeRegressionEnvironment } from '../regression/env-guard.mjs';
 
 const CHROMIUM_SYSTEM_PATH = '/repl/tools/bin/chromium';
 const REPORT_DIR = path.resolve(process.cwd(), 'generated-artifacts/e2e-reports');
@@ -33,8 +34,10 @@ export function createSupabaseAdmin() {
   });
 }
 
-function buildSupabaseCookies(session, baseUrl) {
-  const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL;
+export function buildSupabaseCookies(session, baseUrl, supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL) {
+  if (!supabaseUrl) {
+    throw new Error('A Supabase URL is required to build auth cookies.');
+  }
   const ref = new URL(supabaseUrl).hostname.split('.')[0];
   const baseName = `sb-${ref}-auth-token`;
   const encoded = `base64-${Buffer.from(JSON.stringify(session)).toString('base64url')}`;
@@ -65,6 +68,7 @@ export class E2EHarness {
   constructor({ baseUrl = 'http://127.0.0.1:5000', timeoutMs = 25000 } = {}) {
     this.baseUrl = baseUrl.replace(/\/$/, '');
     this.timeoutMs = timeoutMs;
+    assertSafeRegressionEnvironment(process.env, { baseUrl: this.baseUrl });
     this.browser = null;
     this.admin = createSupabaseAdmin();
     this.sessions = new Map();

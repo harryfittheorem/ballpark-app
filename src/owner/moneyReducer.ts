@@ -1,0 +1,230 @@
+import { initials } from './format';
+import { findPromo, isE2eLabel } from './money';
+import type {
+  CheckoutDraft,
+  DeskTask,
+  MemberProfile,
+  MoneyDesk,
+  OwnerState,
+  PromoOffer,
+  SignupForm,
+} from './types';
+
+export type MoneyAction =
+  | { type: 'checkout-patch'; patch: Partial<CheckoutDraft> }
+  | { type: 'apply-promo'; code: string }
+  | { type: 'remember-promo'; promo: PromoOffer }
+  | { type: 'fail-charge'; message: string }
+  | { type: 'complete-charge'; status: 'paid' | 'link-sent' | 'later'; receipt: string; last4: string | null; totalCents: number }
+  | { type: 'retry-failed'; id: string; outcome: 'retried' | 'failed'; error: string | null }
+  | { type: 'send-failed-link'; id: string }
+  | { type: 'add-task'; task: DeskTask }
+  | { type: 'complete-task'; id: string }
+  | { type: 'send-review-requests' }
+  | { type: 'reply-reviews' }
+  | { type: 'save-draft' }
+  | { type: 'resume-draft'; id: string }
+  | { type: 'signup-patch'; patch: Partial<SignupForm> }
+  | { type: 'create-member'; memberId: string }
+  | { type: 'close-book-prompt' }
+  | { type: 'purge-e2e' };
+
+function clone<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T;
+}
+
+function withMoney(state: OwnerState, update: (money: MoneyDesk) => void): OwnerState {
+  const next = clone(state);
+  update(next.money);
+  return next;
+}
+
+export function reduceMoney(state: OwnerState, action: MoneyAction): OwnerState {
+  switch (action.type) {
+    case 'checkout-patch': {
+      const merged = { ...state.money.checkout, ...action.patch, error: action.patch.error ?? null };
+      if (action.patch.method || action.patch.splitOn != null || action.patch.itemId) {
+        merged.status = 'editing';
+        merged.receipt = null;
+      }
+      if (JSON.stringify(merged) === JSON.stringify(state.money.checkout)) return state;
+      return withMoney(state, (money) => {
+        money.checkout = merged;
+      });
+    }
+    case 'remember-promo':
+      return withMoney(state, (money) => {
+        money.promos = [
+          action.promo,
+          ...money.promos.filter((promo) => promo.code.toLowerCase() !== action.promo.code.toLowerCase()),
+        ];
+        money.checkout.promoCode = action.promo.code;
+        money.checkout.promoError = null;
+      });
+    case 'apply-promo': {
+      const promo = findPromo(state.money.promos, action.code);
+      return withMoney(state, (money) => {
+        if (!action.code.trim()) {
+          money.checkout.promoCode = null;
+          money.checkout.promoError = null;
+          return;
+        }
+        if (!promo) {
+          money.checkout.promoError = 'That promo code is not valid.';
+          return;
+        }
+        money.checkout.promoCode = promo.code;
+        money.checkout.promoError = null;
+      });
+    }
+    case 'fail-charge':
+      return withMoney(state, (money) => {
+        money.checkout.status = 'failed';
+        money.checkout.error = action.message;
+        money.checkout.receipt = null;
+      });
+    case 'complete-charge':
+      return withMoney(state, (money) => {
+        money.checkout.status = action.status;
+        money.checkout.error = null;
+        money.checkout.receipt = action.receipt;
+        money.checkout.last4 = action.last4;
+        if (action.status === 'paid') {
+          const book = money.books.find((row) => row.locationId === state.locationId);
+          if (book) {
+            book.todayCents += action.totalCents;
+            book.paidCount += 1;
+          }
+        }
+      });
+    case 'retry-failed':
+      return withMoney(state, (money) => {
+        for (const book of money.books) {
+          const charge = book.failed.find((row) => row.id === action.id);
+          if (!charge) continue;
+          charge.state = action.outcome;
+          charge.error = action.error;
+        }
+      });
+    case 'send-failed-link':
+      return withMoney(state, (money) => {
+        for (const book of money.books) {
+          const charge = book.failed.find((row) => row.id === action.id);
+          if (charge) charge.state = 'link-sent';
+        }
+      });
+    case 'add-task':
+      return withMoney(state, (money) => {
+        money.tasks = [action.task, ...money.tasks];
+      });
+    case 'complete-task':
+      return withMoney(state, (money) => {
+        const task = money.tasks.find((row) => row.id === action.id);
+        if (task) task.done = true;
+      });
+    case 'send-review-requests':
+      return withMoney(state, (money) => {
+        money.reviews.requestsSent = true;
+      });
+    case 'reply-reviews':
+      return withMoney(state, (money) => {
+        money.reviews.replied = true;
+        money.reviews.unrepliedCount = 0;
+      });
+    case 'save-draft':
+      return withMoney(state, (money) => {
+        const form = money.signup;
+        if (!form.name.trim()) return;
+        const draft = {
+          id: isE2eLabel(form.name) ? `e2e-draft-${form.name.trim().toLowerCase()}` : `draft-${form.name.trim().toLowerCase().replace(/\s+/g, '-')}`,
+          name: form.name.trim(),
+          phone: form.phone.trim(),
+          email: form.email.trim(),
+          athlete: form.athlete.trim(),
+          planId: form.planId,
+          waiver: form.waiver,
+          signed: form.signed,
+        };
+        money.drafts = [draft, ...money.drafts.filter((row) => row.id !== draft.id)];
+      });
+    case 'resume-draft':
+      return withMoney(state, (money) => {
+        const draft = money.drafts.find((row) => row.id === action.id);
+        if (!draft) return;
+        money.signup = {
+          ...money.signup,
+          name: draft.name,
+          phone: draft.phone,
+          email: draft.email,
+          athlete: draft.athlete,
+          planId: draft.planId,
+          waiver: draft.waiver,
+          signed: draft.signed,
+          status: 'editing',
+          error: null,
+          memberId: null,
+          bookOpen: false,
+        };
+        if (draft.planId) money.checkout.itemId = draft.planId;
+      });
+    case 'signup-patch':
+      return withMoney(state, (money) => {
+        money.signup = { ...money.signup, ...action.patch };
+      });
+    case 'create-member': {
+      const next = clone(state);
+      const form = next.money.signup;
+      const plan = next.money.catalog.find((item) => item.id === form.planId);
+      const member: MemberProfile = {
+        id: action.memberId,
+        kidId: `kid-${action.memberId}`,
+        name: form.name.trim(),
+        initials: initials(form.name),
+        status: 'active',
+        waiverSigned: form.waiver === 'phone' && form.signed,
+        parentName: form.name.trim(),
+        phone: form.phone.trim(),
+        email: form.email.trim(),
+        points: 0,
+        packName: plan?.name ?? 'Membership',
+        credits: null,
+        autoRenews: true,
+        membershipId: `mem-${action.memberId}`,
+        atRisk: false,
+        cancelling: false,
+        expiringPack: false,
+        lowCredits: false,
+        locationId: next.locationId,
+        cardLabel: next.money.checkout.last4 ? `Visa •• ${next.money.checkout.last4}` : null,
+        lifetimeCents: 0,
+        visits: [],
+        purchases: [],
+      };
+      next.members = [member, ...next.members.filter((row) => row.id !== member.id)];
+      const book = next.money.books.find((row) => row.locationId === next.locationId);
+      if (book) book.newMembers += 1;
+      next.money.signup.status = 'created';
+      next.money.signup.error = null;
+      next.money.signup.memberId = member.id;
+      next.money.signup.bookOpen = true;
+      return next;
+    }
+    case 'close-book-prompt':
+      return withMoney(state, (money) => {
+        money.signup.bookOpen = false;
+      });
+    case 'purge-e2e': {
+      const next = clone(state);
+      next.members = next.members.filter((member) => !isE2eLabel(member.name) && !isE2eLabel(member.id));
+      next.money.drafts = next.money.drafts.filter((draft) => !isE2eLabel(draft.name) && !isE2eLabel(draft.id));
+      next.money.tasks = next.money.tasks.filter((task) => !isE2eLabel(task.title) && !isE2eLabel(task.id));
+      if (next.money.signup.memberId && isE2eLabel(next.money.signup.memberId)) {
+        next.money.signup.memberId = null;
+        next.money.signup.bookOpen = false;
+      }
+      return next;
+    }
+    default:
+      return state;
+  }
+}

@@ -45,7 +45,7 @@
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { buildEmailSender, sendResendEmail as sendBrandedEmail } from '../_shared/email.ts';
-import { billingWebhook } from '../_shared/billing-reconciliation.ts';
+import { billingWebhook, missingBillingSafetyTable, recordKnownAdjustments } from '../_shared/billing-reconciliation.ts';
 import { provider } from '../_shared/billing-safety.ts';
 
 const REPLAY_TOLERANCE_SECONDS = 300;
@@ -125,6 +125,45 @@ function extractInvoiceSubscriptionId(invoice: {
     invoice.parent?.subscription_details?.subscription ??
     null
   );
+}
+
+type InvoicePaymentIntentSource = {
+  payment_intent?: string | { id?: string } | null;
+  payments?: {
+    data?: Array<{ payment?: { payment_intent?: string | { id?: string } | null } | null } | null> | null;
+  } | null;
+};
+
+// Same API-version drift as the subscription id. Current connected-account
+// events omit top-level invoice.payment_intent. A 2024-06-20 retrieve still
+// returns it, which is what the refund and dispute lookup needs.
+function extractInvoicePaymentIntentId(invoice: InvoicePaymentIntentSource): string | null {
+  const direct = invoice.payment_intent;
+  if (typeof direct === 'string' && direct) return direct;
+  if (direct && typeof direct === 'object' && direct.id) return direct.id;
+  for (const item of invoice.payments?.data ?? []) {
+    const intent = item?.payment?.payment_intent;
+    if (typeof intent === 'string' && intent) return intent;
+    if (intent && typeof intent === 'object' && intent.id) return intent.id;
+  }
+  return null;
+}
+
+async function resolveInvoicePaymentIntent(
+  invoice: InvoicePaymentIntentSource & { id: string },
+  account: string | null,
+): Promise<string | null> {
+  const fromPayload = extractInvoicePaymentIntentId(invoice);
+  if (fromPayload || !account) return fromPayload;
+  const key = Deno.env.get('STRIPE_SECRET_KEY');
+  if (!key) return null;
+  try {
+    const current = await provider(key)(`invoices/${invoice.id}`, account);
+    return extractInvoicePaymentIntentId(current);
+  } catch (error) {
+    console.error('[stripe-webhook] invoice payment intent lookup failed:', error instanceof Error ? error.message : 'unknown');
+    return null;
+  }
 }
 
 // ─── Onboarding status mapping ───────────────────────────────────────────────
@@ -524,14 +563,53 @@ Deno.serve(async (req) => {
   const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
   const supabase = createClient(supabaseUrl, serviceKey);
 
-  if (Deno.env.get('BILLING_SAFETY_ENABLED') === 'true') {
+  // Refund and dispute recording is the only path Harry approved (17 Dec 2026).
+  // Other events keep today's handlers. With the flag off, these four events
+  // fall through and are acknowledged without a ledger write. A refund is
+  // never inserted into payment_events.
+  //
+  // Invoice and payment events still call billingWebhook when the flag is on
+  // so an adopted agreement can refresh provider state before today's handler.
+  // That call returns false for a renewal, and today's handler writes the paid
+  // payment_events row (or keeps the one reconciliation already recorded).
+  // A missing billing_agreements / billing_reconciliation table is not a
+  // failed reconciliation: those tables live only in billing-safety.sql.
+  const adjustmentEvent = event.type === 'charge.refunded'
+    || event.type === 'charge.dispute.created'
+    || event.type === 'charge.dispute.updated'
+    || event.type === 'charge.dispute.closed';
+  const safetyOn = Deno.env.get('BILLING_SAFETY_ENABLED') === 'true';
+
+  if (adjustmentEvent && safetyOn) {
+    try {
+      const key = Deno.env.get('STRIPE_SECRET_KEY');
+      if (!key) throw new Error('Billing provider not configured');
+      const handled = await billingWebhook(supabase, provider(key), event);
+      if (!handled) {
+        return json({ error: { code: 'billing_reconciliation_required', message: 'Billing event was not safely reconciled' } }, 503);
+      }
+      return json({ ok: true });
+    } catch (error) {
+      console.error('[stripe-webhook] adjustment was not recorded:', error instanceof Error ? error.message : 'unknown');
+      // Retry delivery; never acknowledge an unpersisted adjustment.
+      return json({ error: { code: 'billing_reconciliation_required', message: 'Billing event was not safely reconciled' } }, 503);
+    }
+  }
+
+  if (!adjustmentEvent && safetyOn) {
     try {
       const key = Deno.env.get('STRIPE_SECRET_KEY');
       if (!key) throw new Error('Billing provider not configured');
       if (await billingWebhook(supabase, provider(key), event)) return json({ ok: true });
-    } catch {
-      // Retry delivery; never acknowledge an unpersisted adjustment/collection.
-      return json({ error: { code: 'billing_reconciliation_required', message: 'Billing event was not safely reconciled' } }, 503);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      // Kiosk receipts have no billing agreement yet. A database that has not
+      // adopted billing_agreements / billing_reconciliation cannot reconcile
+      // either. Keep today's cash-receipt handler for both. A real
+      // reconciliation failure still retries and does not write a receipt.
+      if (!/Unverified merchant ownership/.test(message) && !missingBillingSafetyTable(error)) {
+        return json({ error: { code: 'billing_reconciliation_required', message: 'Billing event was not safely reconciled' } }, 503);
+      }
     }
   }
 
@@ -985,6 +1063,8 @@ Deno.serve(async (req) => {
       customer: string;
       amount_paid: number;
       currency: string;
+      payment_intent?: string | { id?: string } | null;
+      payments?: InvoicePaymentIntentSource['payments'];
       period_end?: number;
       lines?: { data?: Array<{ period?: { start?: number; end?: number } }> };
     };
@@ -1029,21 +1109,24 @@ Deno.serve(async (req) => {
       }
     }
 
+    // Newer invoice payloads omit payment_intent. Refunds and disputes find
+    // this receipt by that id, so read the current invoice when the field is absent.
+    const paymentIntentId = await resolveInvoicePaymentIntent(invoice, eventAccount);
+
     // Idempotency: check for an existing PAID row for this invoice.
     // We specifically check status='paid' to allow a prior failed row
     // to coexist (payment retry scenario).
     const { data: existingPaid } = await supabase
       .from('payment_events')
-      .select('id')
+      .select('id, stripe_payment_intent_id, stripe_account_id')
       .eq('stripe_invoice_id', invoice.id)
       .eq('status', 'paid')
       .maybeSingle();
 
-    // If a paid row already exists, skip the INSERT but still run full recovery —
-    // the original delivery may have inserted the row then died before completing DB/Stripe updates.
-    // Safety-enabled reconciliation above is the sole cash-ledger writer.
-    // The legacy path must never create a second invoice-only receipt.
-    if (!existingPaid && Deno.env.get('BILLING_SAFETY_ENABLED') !== 'true') {
+    // If a paid row already exists, skip the INSERT but still run full recovery.
+    // This insert is the cash receipt only. Refunds and disputes go to
+    // billing_adjustments and must not be written here.
+    if (!existingPaid) {
       const { error: insertErr } = await supabase
         .from('payment_events')
         .insert({
@@ -1054,6 +1137,8 @@ Deno.serve(async (req) => {
           status: 'paid',
           payment_method: 'card',
           stripe_invoice_id: invoice.id,
+          stripe_payment_intent_id: paymentIntentId,
+          stripe_account_id: eventAccount,
           created_at: new Date().toISOString(),
         });
 
@@ -1062,6 +1147,12 @@ Deno.serve(async (req) => {
         return json({ error: { code: 'db_error', message: insertErr.message } }, 500);
       }
     } else {
+      const identity: Record<string, string> = {};
+      if (paymentIntentId && !existingPaid.stripe_payment_intent_id) identity.stripe_payment_intent_id = paymentIntentId;
+      if (eventAccount && !existingPaid.stripe_account_id) identity.stripe_account_id = eventAccount;
+      if (Object.keys(identity).length) {
+        await supabase.from('payment_events').update(identity).eq('id', existingPaid.id);
+      }
       console.log(`[stripe-webhook] invoice.payment_succeeded: paid row already exists invoice=${invoice.id} — running full recovery`);
     }
 
@@ -1265,6 +1356,15 @@ Deno.serve(async (req) => {
     }
 
     console.log(`[stripe-webhook] invoice.payment_succeeded → membership=${mem.id} invoice=${invoice.id} amount=${invoice.amount_paid} was_paused=${wasPaymentPaused} prev_failures=${previousFailureCount}`);
+    if (safetyOn && eventAccount && paymentIntentId) {
+      try {
+        const key = Deno.env.get('STRIPE_SECRET_KEY');
+        if (key) await recordKnownAdjustments(supabase, provider(key), eventAccount, paymentIntentId);
+      } catch (error) {
+        console.error('[stripe-webhook] adjustment catch-up was not recorded:', error instanceof Error ? error.message : 'unknown');
+        return json({ error: { code: 'billing_reconciliation_required', message: 'Billing event was not safely reconciled' } }, 503);
+      }
+    }
     return json({ ok: true });
   }
 

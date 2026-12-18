@@ -12,6 +12,7 @@ import { AuthProvider } from '@/hooks/useAuth';
 import { queryClient } from '@/lib/queryClient';
 import RootNavigator from '@/navigation/RootNavigator';
 import { colors, useAppFonts } from '@/theme';
+import { ownerBright } from '@/theme/ownerBright';
 import { updateLastActive } from '@/api/activity';
 
 // Suppress a spurious forwardRef warning emitted by @stripe/stripe-react-native
@@ -28,6 +29,7 @@ if (__DEV__) {
 }
 
 const STRIPE_PUBLISHABLE_KEY = process.env.EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY ?? '';
+const ownerQaFrame = process.env.EXPO_PUBLIC_OWNER_V2_QA === '1';
 
 export default function App() {
   const [fontsLoaded, fontError] = useAppFonts();
@@ -68,8 +70,8 @@ export default function App() {
 
   if (Platform.OS === 'web') {
     return (
-      <View style={styles.webShell}>
-        <View style={styles.phoneFrame}>
+      <View style={ownerQaFrame ? styles.qaShell : styles.webShell}>
+        <View style={ownerQaFrame ? styles.qaFrame : styles.phoneFrame}>
           {inner}
         </View>
       </View>
@@ -99,5 +101,15 @@ const styles = StyleSheet.create({
     height: '100%',
     overflow: 'hidden',
     backgroundColor: colors.darkest,
+  },
+  qaShell: {
+    flex: 1,
+    backgroundColor: ownerBright.canvas,
+  },
+  qaFrame: {
+    flex: 1,
+    width: '100%',
+    height: '100%',
+    backgroundColor: ownerBright.canvas,
   },
 });

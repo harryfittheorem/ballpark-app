@@ -149,7 +149,7 @@ Foundation, Home dashboard, Booking system (private/group/cage with coaches, upc
 
 ## Cross-tenant RLS audit
 
-Run `node scripts/audit-tenant-isolation.mjs 'AuditFixtures2026!'` (exit 0 = PASS). One-time setup per env: `node scripts/provision-audit-fixtures.mjs 'AuditFixtures2026!'` then `node scripts/seed-audit-rows.mjs`. Full results, methodology, migration SQL, defence-in-depth notes: **`docs/TENANT_ISOLATION_AUDIT.md`**.
+Run `node scripts/audit-tenant-isolation.mjs` (exit 0 = PASS) with `AUDIT_FIXTURE_PARENT_T1_PASSWORD`, `AUDIT_FIXTURE_COACH_T1_PASSWORD`, `AUDIT_FIXTURE_PARENT_T2_PASSWORD`, and `AUDIT_FIXTURE_COACH_T2_PASSWORD` set from GitHub secrets. One-time setup per env: `node scripts/provision-audit-fixtures.mjs "$AUDIT_FIXTURE_PARENT_T1_PASSWORD"` then `node scripts/seed-audit-rows.mjs`. Full results, methodology, migration SQL, defence-in-depth notes: **`docs/TENANT_ISOLATION_AUDIT.md`**.
 
 ## v0.5 Deferred (intentional, still relevant)
 
@@ -4557,12 +4557,12 @@ All seed scripts require `EXPO_PUBLIC_SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_K
 ## Cross-tenant RLS audit
 
 ```bash
-node scripts/audit-tenant-isolation.mjs 'AuditFixtures2026!'
+node scripts/audit-tenant-isolation.mjs 
 ```
 
 One-time setup per environment:
 ```bash
-node scripts/provision-audit-fixtures.mjs 'AuditFixtures2026!'
+node scripts/provision-audit-fixtures.mjs 
 node scripts/seed-audit-rows.mjs
 ```
 
@@ -4872,7 +4872,7 @@ Both scripts are idempotent — re-running is a no-op.
 | T2 parent | `audit.parent.t2@ballpark.test` | Test Tenant Two (`…0002`) | parent | Family + 1 kid auto-created (folded-in #85) |
 | T2 coach | `audit.coach.t2@ballpark.test` | Test Tenant Two (`…0002`) | coach | |
 
-Fixture password (dev-only, deterministic for re-runs): **`AuditFixtures2026!`**
+Fixture password (dev-only, deterministic for re-runs): **`AUDIT_FIXTURE_PARENT_T1_PASSWORD, AUDIT_FIXTURE_COACH_T1_PASSWORD, AUDIT_FIXTURE_PARENT_T2_PASSWORD, AUDIT_FIXTURE_COACH_T2_PASSWORD`**
 
 These are dedicated `*.ballpark.test` accounts — *not* the human-owned test accounts (`harjinderharry@gmail.com`, `h@g.com`, `coach.mike@infinitehitting.com`). Coupling the audit to human accounts was rejected because (a) their passwords are unknown / rotating and (b) probe writes would surface in real human UI sessions.
 
@@ -5051,13 +5051,13 @@ The new tenant pin is a true no-op for legitimate parents because their JWT `ten
 
 ```bash
 # 1. (one-time per environment) provision the four fixtures
-node scripts/provision-audit-fixtures.mjs 'AuditFixtures2026!'
+node scripts/provision-audit-fixtures.mjs 
 
 # 2. (one-time per environment) seed the per-tenant sentinel rows
 node scripts/seed-audit-rows.mjs
 
 # 3. run the audit
-node scripts/audit-tenant-isolation.mjs 'AuditFixtures2026!'
+node scripts/audit-tenant-isolation.mjs 
 #    exit code 0 = PASS, non-zero = leak count
 ```
 
@@ -5111,7 +5111,7 @@ SELECT id, slug, name FROM public.tenants ORDER BY slug;
 | `harjinderharry@gmail.com` | T1 | parent | dev |
 | `h@g.com` | T1 | parent | dev |
 
-**Audit fixtures** (deterministic, dev-only password `AuditFixtures2026!`, used by tenant-isolation scripts):
+**Audit fixtures** (deterministic, dev-only password `AUDIT_FIXTURE_PARENT_T1_PASSWORD, AUDIT_FIXTURE_COACH_T1_PASSWORD, AUDIT_FIXTURE_PARENT_T2_PASSWORD, AUDIT_FIXTURE_COACH_T2_PASSWORD`, used by tenant-isolation scripts):
 
 | Email | Tenant | Role |
 |---|---|---|
@@ -5123,7 +5123,7 @@ SELECT id, slug, name FROM public.tenants ORDER BY slug;
 If the fixtures don't exist yet in this environment:
 
 ```bash
-node scripts/provision-audit-fixtures.mjs 'AuditFixtures2026!'
+node scripts/provision-audit-fixtures.mjs 
 node scripts/seed-audit-rows.mjs
 ```
 
@@ -5512,7 +5512,7 @@ psql "$DATABASE_URL" -f supabase/migrations/20260508000100_v06_test_tenant_two_f
 2. Seed at least one `locations` and one `session_types` row for that tenant.
 3. Provision audit fixtures using the same script pattern as T1/T2. The current `scripts/provision-audit-fixtures.mjs` only knows about T1 + T2 — extend the `fixtures` array (`scripts/provision-audit-fixtures.mjs:52`) to add T3 entries, then re-run:
    ```bash
-   node scripts/provision-audit-fixtures.mjs 'AuditFixtures2026!'
+   node scripts/provision-audit-fixtures.mjs 
    node scripts/seed-audit-rows.mjs
    ```
 
@@ -5520,7 +5520,7 @@ psql "$DATABASE_URL" -f supabase/migrations/20260508000100_v06_test_tenant_two_f
 
 1. Edit `.env`: `EXPO_PUBLIC_TENANT_SLUG=test-tenant-two`.
 2. Restart Metro.
-3. Sign in as `audit.parent.t2@ballpark.test` / `AuditFixtures2026!`.
+3. Sign in as `audit.parent.t2@ballpark.test` / `AUDIT_FIXTURE_PARENT_T1_PASSWORD, AUDIT_FIXTURE_COACH_T1_PASSWORD, AUDIT_FIXTURE_PARENT_T2_PASSWORD, AUDIT_FIXTURE_COACH_T2_PASSWORD`.
 4. Walk every tab. Confirm:
    - Home shows the T2 kid (AuditKid TenantTwo), not the T1 kid.
    - Book tab shows only T2 coaches and T2 session types.
@@ -5537,7 +5537,7 @@ These reproduce the spirit of `scripts/audit-tenant-isolation.mjs` against a sin
 TOKEN=$(curl -s -X POST "$EXPO_PUBLIC_SUPABASE_URL/auth/v1/token?grant_type=password" \
   -H "apikey: $EXPO_PUBLIC_SUPABASE_ANON_KEY" \
   -H 'Content-Type: application/json' \
-  -d '{"email":"audit.parent.t1@ballpark.test","password":"AuditFixtures2026!"}' \
+  -d '{"email":"audit.parent.t1@ballpark.test","password":"AUDIT_FIXTURE_PARENT_T1_PASSWORD, AUDIT_FIXTURE_COACH_T1_PASSWORD, AUDIT_FIXTURE_PARENT_T2_PASSWORD, AUDIT_FIXTURE_COACH_T2_PASSWORD"}' \
   | jq -r .access_token)
 
 T2_KID_ID=$(psql "$DATABASE_URL" -At -c \
@@ -5590,7 +5590,7 @@ curl -s -X POST "$BASE/kids" \
 ### Full audit one-liner
 
 ```bash
-node scripts/audit-tenant-isolation.mjs 'AuditFixtures2026!'
+node scripts/audit-tenant-isolation.mjs 
 echo "exit=$?"   # 0 = PASS (170/170 probes), non-zero = leak count
 ```
 
@@ -5609,7 +5609,7 @@ Tick every box within 24h of cutting a pilot build.
 - [ ] **v0.5 Points + rewards** — booking completion auto-credits +10; redemption issues an 8-char code visible in Me → Orders.
 - [ ] **v0.6 Drill assignments** — full lifecycle (pending → submitted → reviewed) works; ledger entry matches `point_reward`.
 - [ ] **Push** — `device_tokens` row present after launch; push delivered on new coach video (TestFlight only).
-- [ ] **Tenant isolation** — `node scripts/audit-tenant-isolation.mjs 'AuditFixtures2026!'` exits 0 (170/170 PASS, 0 skipped).
+- [ ] **Tenant isolation** — `node scripts/audit-tenant-isolation.mjs` exits 0 (170/170 PASS, 0 skipped). The script reads AUDIT_FIXTURE_PARENT_T1_PASSWORD, AUDIT_FIXTURE_COACH_T1_PASSWORD, AUDIT_FIXTURE_PARENT_T2_PASSWORD, and AUDIT_FIXTURE_COACH_T2_PASSWORD.
 
 **Database integrity:**
 
