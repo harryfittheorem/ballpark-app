@@ -186,6 +186,19 @@ export function checkoutThreadDecision(threads: { id: string; hold: string | nul
  * with kind "intake", which is the desk path that opens a conversation.
  * STOP is not cleared. The text counts as sent only when that send accepts it.
  */
+function threadIdFromIntake(data: unknown): string | undefined {
+  if (!data || typeof data !== 'object') return undefined;
+  const direct = (data as { thread_id?: unknown }).thread_id;
+  if (typeof direct === 'string' && direct) return direct;
+  const records = (data as { records?: { data?: { thread_id?: unknown } }[] }).records;
+  if (!Array.isArray(records)) return undefined;
+  for (const row of records) {
+    const id = row?.data?.thread_id;
+    if (typeof id === 'string' && id) return id;
+  }
+  return undefined;
+}
+
 /** Only an exact queued or accepted status counts. A sentence that mentions those words does not. */
 export function deliveryStatusFromExecute(data: unknown): 'accepted' | 'queued' | 'not_accepted' {
   const rows = Array.isArray(data)
@@ -249,7 +262,7 @@ export async function deliverCheckoutText(input: {
       if (!input.adultName?.trim() || !input.athleteName?.trim() || !input.age || input.age < 1) {
         return { status: 'not_accepted', attempted: 'conversation' };
       }
-      const opened = await client.rpc('crm_execute', {
+      const opened = await client.rpc('crm_suite_execute', {
         p_location: input.locationId,
         p_command: {
           kind: 'intake',
@@ -263,17 +276,22 @@ export async function deliverCheckoutText(input: {
         },
       });
       if (opened.error) return { status: 'not_accepted', attempted: 'conversation' };
-      const created = opened.data as { thread_id?: string } | null;
-      threadId = created?.thread_id;
+      threadId = threadIdFromIntake(opened.data);
+      if (!threadId) {
+        const again = await client.from('crm_threads').select('id, data').eq('location_id', input.locationId).eq('phone', phone);
+        threadId = again.data?.[0] ? String(again.data[0].id) : undefined;
+      }
       if (!threadId) return { status: 'not_accepted', attempted: 'conversation' };
     }
+    const current = await client.from('crm_threads').select('id, data').eq('location_id', input.locationId).eq('phone', phone);
+    const revision = Number((current.data?.[0]?.data as { revision?: number } | undefined)?.revision ?? 0);
     const sent = await client.rpc('crm_execute', {
       p_location: input.locationId,
       p_command: {
         kind: 'send',
         key: crypto.randomUUID(),
         thread_id: threadId,
-        revision: 0,
+        revision: Number.isFinite(revision) ? revision : 0,
         text: input.text,
       },
     });
