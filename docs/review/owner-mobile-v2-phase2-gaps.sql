@@ -13,10 +13,16 @@
 -- It was applied once to project exjcwvvglthnxerzpukw and then restored.
 -- public.guard_camp_booking() raises camp_or_clinic_event_workflow_required
 -- on every group insert unless auth.jwt()->>'role' is service_role and
--- app.camp_fulfillment is on. An owner token cannot pass that trigger, so
--- this function change alone does not promote a group class. The previous
--- definition is docs/review/create_staff_booking.previous.sql. Do not apply
--- this file. It is REVIEW ONLY and is not a migration.
+-- app.camp_fulfillment is on. An owner token cannot pass that trigger.
+-- fulfill_confirmed_camp_purchase is the only writer that turns that flag
+-- on, and it is not a waitlist promote: it requires service_role, a
+-- confirmed camp purchase, a ready camp with every day still in the future,
+-- and it books every camp day. It does not deduct a session credit and it
+-- does not update booking_waitlist. The phone cannot use that path.
+-- claimed is the promoted waitlist status (claim_waitlist_spot). The live
+-- function is again the saved definition in
+-- docs/review/create_staff_booking.previous.sql. Do not apply this file.
+-- It is REVIEW ONLY and is not a migration.
 
 CREATE OR REPLACE FUNCTION public.create_staff_booking(
   p_kid_id uuid, p_location_id uuid, p_session_type_id uuid,

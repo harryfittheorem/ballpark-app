@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 
 import { requireOwnerAdmin, type UserLookup } from '@/lib/mobileStaffAuth';
-import { assessReviewRequest, disconnectedReviews, REVIEW_REPLY_BLOCKED } from '@/lib/ownerReviews';
+import { deliverOwnerReviewRequest, disconnectedReviews, REVIEW_REPLY_BLOCKED, type ReviewDelivery } from '@/lib/ownerReviews';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -37,7 +37,13 @@ export async function GET(req: Request, _ctx?: unknown, lookup?: UserLookup, db?
   return NextResponse.json(disconnectedReviews());
 }
 
-export async function POST(req: Request, _ctx?: unknown, lookup?: UserLookup, db?: ReviewsDb) {
+export async function POST(
+  req: Request,
+  _ctx?: unknown,
+  lookup?: UserLookup,
+  db?: ReviewsDb,
+  deliver?: (message: { to: string; text: string; channel: string; threadId: string }) => Promise<ReviewDelivery>,
+) {
   const auth = await requireOwnerAdmin(req, lookup);
   if (!auth.ok) return NextResponse.json({ error: auth.error, connected: false, sent: false, replied: false }, { status: auth.status });
   const body = await req.json().catch(() => null) as {
@@ -46,6 +52,8 @@ export async function POST(req: Request, _ctx?: unknown, lookup?: UserLookup, db
     reviewUrl?: string;
     destination?: string;
     confirm?: boolean;
+    threadId?: string;
+    channel?: string;
   } | null;
   const locationId = body?.locationId ?? '';
   if (!UUID_RE.test(locationId)) {
@@ -64,12 +72,13 @@ export async function POST(req: Request, _ctx?: unknown, lookup?: UserLookup, db
       error: REVIEW_REPLY_BLOCKED,
     }, { status: 409 });
   }
-  const request = assessReviewRequest(body);
+  const request = await deliverOwnerReviewRequest(body, deliver);
   if (!request.sent) {
     return NextResponse.json({
       ...disconnectedReviews(),
       ok: false,
       sent: false,
+      queued: false,
       error: request.error,
     }, { status: 409 });
   }
@@ -78,9 +87,10 @@ export async function POST(req: Request, _ctx?: unknown, lookup?: UserLookup, db
     ok: true,
     connected: false,
     sent: true,
+    queued: true,
     replied: false,
     deliveredTo: request.deliveredTo,
-    message: 'Review request queued for a test recipient. Google reviews are not connected, and nothing was posted to Google.',
+    message: 'Review request queued. Google reviews are not connected, and nothing was posted to Google.',
   });
 }
 

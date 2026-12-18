@@ -4,4 +4,4 @@ export const TEXT_WAIVER_NOT_A_SIGNATURE =
 
 /** Matches portal/lib/textCheckout.ts. The link is not a signature. */
 export const TEXT_CHECKOUT_NOT_DELIVERED =
-  'The checkout link was not texted. This phone only sends it to a test number or a test email. The waiver is not signed and the membership is not active.';
+  'The checkout link was not emailed. Nothing was enrolled.';

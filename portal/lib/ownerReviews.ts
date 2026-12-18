@@ -6,7 +6,7 @@ export const REVIEW_REPLY_BLOCKED =
   "Replies stay on the front desk until this gym signs in to its Google Business Profile. No reply was posted.";
 
 export const REVIEW_REQUEST_NOT_SENT =
-  "A review request needs a Google review link and a test text or email. Nothing was sent. Google reviews are not connected.";
+  "A review request was not sent. It can go out from an existing text or email conversation only when Twilio or Gmail is connected. Google reviews are not connected.";
 
 export function isReviewTestRecipient(value: string | undefined): boolean {
   const trimmed = (value ?? '').trim();
@@ -15,24 +15,40 @@ export function isReviewTestRecipient(value: string | undefined): boolean {
   return digits.length >= 10 && digits.includes('555');
 }
 
-export interface ReviewRequestDecision {
-  sent: boolean;
-  error: string | null;
-  deliveredTo: string | null;
+export interface ReviewDelivery {
+  status: string;
 }
 
-/** Queues a review-request text or email. It does not post to Google. */
-export function assessReviewRequest(body: {
-  reviewUrl?: string;
-  destination?: string;
-  confirm?: boolean;
-}): ReviewRequestDecision {
+/**
+ * Reuses the desk review-request rule: a request counts as sent only after
+ * the messaging channel accepts it. This does not post a Google reply.
+ */
+export async function deliverOwnerReviewRequest(
+  body: {
+    reviewUrl?: string;
+    destination?: string;
+    confirm?: boolean;
+    threadId?: string;
+    channel?: string;
+  },
+  deliver?: (message: { to: string; text: string; channel: string; threadId: string }) => Promise<ReviewDelivery>,
+): Promise<{ sent: boolean; queued: boolean; deliveredTo: string | null; error: string | null }> {
   const url = (body.reviewUrl ?? '').trim();
   const destination = (body.destination ?? '').trim();
-  if (body.confirm !== true || !url.startsWith('https://') || !isReviewTestRecipient(destination)) {
-    return { sent: false, error: REVIEW_REQUEST_NOT_SENT, deliveredTo: null };
+  const threadId = (body.threadId ?? '').trim();
+  const channel = body.channel === 'sms' || body.channel === 'email' ? body.channel : '';
+  if (body.confirm !== true || !url.startsWith('https://') || !isReviewTestRecipient(destination) || !threadId || !channel || !deliver) {
+    return { sent: false, queued: false, deliveredTo: null, error: REVIEW_REQUEST_NOT_SENT };
   }
-  return { sent: true, error: null, deliveredTo: destination };
+  const result = await deliver({
+    to: destination,
+    channel,
+    threadId,
+    text: `Would you leave us a Google review? ${url}`,
+  });
+  const queued = result.status === 'queued' || result.status === 'accepted' || result.status === 'sent';
+  if (!queued) return { sent: false, queued: false, deliveredTo: null, error: REVIEW_REQUEST_NOT_SENT };
+  return { sent: true, queued: true, deliveredTo: destination, error: null };
 }
 
 export interface OwnerReviewsStatus {

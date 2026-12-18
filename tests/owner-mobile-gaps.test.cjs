@@ -152,13 +152,14 @@ test('owner waitlist route returns service-role rows and hides another tenant lo
         const query = {
           select() { return query; },
           eq() { return query; },
+          in() { return query; },
           gte() { return query; },
           lt() { return query; },
           order() { return query; },
           maybeSingle: async () => ({ data: found && table === 'locations' ? { id: locationId } : null, error: null }),
           then(resolve, reject) {
             const payload = table === 'booking_waitlist'
-              ? { data: [{ id: 'w1', kid_id: 'k', family_id: 'f', position: 1, status: 'active' }], error: null }
+              ? { data: [{ id: 'w1', kid_id: 'k', family_id: 'f', position: 1, status: 'waiting' }], error: null }
               : { data: [], error: null };
             return Promise.resolve(payload).then(resolve, reject);
           },
@@ -325,6 +326,27 @@ test('phone reviews stay disconnected and do not post to Google', async () => {
   assert.equal(replyBody.replied, false);
   assert.equal(replyBody.error, REVIEW_REPLY_BLOCKED);
 
+  const notQueued = await POST(new Request('http://phone.test/api/owner/reviews', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      locationId: location,
+      action: 'send',
+      reviewUrl: 'https://g.page/r/ballpark-test/review',
+      destination: 'jordan@example.com',
+      confirm: true,
+      threadId: '55555555-5555-4555-8555-555555555555',
+      channel: 'email',
+    }),
+  }), undefined, lookupFor('owner'), db);
+  const notQueuedBody = await notQueued.json();
+  assert.equal(notQueued.status, 409);
+  assert.equal(notQueuedBody.connected, false);
+  assert.equal(notQueuedBody.sent, false);
+  assert.equal(notQueuedBody.queued, false);
+  assert.equal(JSON.stringify(notQueuedBody).includes('queued for'), false);
+
+  let deliveries = 0;
   const queued = await POST(new Request('http://phone.test/api/owner/reviews', {
     method: 'POST',
     headers,
@@ -334,16 +356,24 @@ test('phone reviews stay disconnected and do not post to Google', async () => {
       reviewUrl: 'https://g.page/r/ballpark-test/review',
       destination: 'jordan@example.com',
       confirm: true,
+      threadId: '55555555-5555-4555-8555-555555555555',
+      channel: 'email',
     }),
-  }), undefined, lookupFor('owner'), db);
+  }), undefined, lookupFor('owner'), db, async (message) => {
+    deliveries += 1;
+    assert.match(message.text, /https:\/\/g\.page\/r\/ballpark-test\/review/);
+    return { status: 'queued' };
+  });
   const queuedBody = await queued.json();
   assert.equal(queued.status, 200);
   assert.equal(queuedBody.connected, false);
   assert.equal(queuedBody.sent, true);
+  assert.equal(queuedBody.queued, true);
   assert.equal(queuedBody.replied, false);
   assert.equal(queuedBody.deliveredTo, 'jordan@example.com');
+  assert.equal(deliveries, 1);
   assert.equal(JSON.stringify(queuedBody).toLowerCase().includes('posted to google'), true);
-  assert.equal(reads, 4);
+  assert.equal(reads, 5);
 
   const parent = await GET(new Request(`http://phone.test/api/owner/reviews?locationId=${location}`, {
     headers: { authorization: bearer('parent').headers.get('authorization') },
@@ -390,22 +420,39 @@ test('a text-only waiver does not enroll and does not record a signature', async
   assert.equal(body.error, TEXT_WAIVER_NOT_A_SIGNATURE);
 });
 
-test('text checkout sends a link and stays unsigned until the signature arrives', async () => {
-  const { resetTextCheckouts, textCheckoutOutbox, TEXT_CHECKOUT_SENT, TEXT_CHECKOUT_NOT_DELIVERED } = load('lib/textCheckout.ts');
+test('text checkout emails a real page and stays unsigned until that page is signed', async () => {
+  const { recordingCheckoutStore, TEXT_CHECKOUT_SENT, TEXT_CHECKOUT_NOT_DELIVERED } = load('lib/textCheckout.ts');
   const { TEXT_CHECKOUT_NOT_DELIVERED: phoneCopy } = loadSrc('src/owner/textWaiver.ts');
   assert.equal(phoneCopy, TEXT_CHECKOUT_NOT_DELIVERED);
-  resetTextCheckouts();
+  const recorded = recordingCheckoutStore({
+    origin: 'http://phone.test',
+    plan: { id: '99999999-9999-4999-8999-999999999999', name: 'Hitters', plan_type: 'otc', amount_cents: 10000 },
+    waiver: { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', body_text: 'Facility waiver text' },
+  });
+  const sentMail = [];
   const { POST } = load('app/api/owner/enroll/text-link/route.ts');
+  const { GET, POST: signPage } = load('app/checkout/[id]/route.ts');
   const headers = { authorization: bearer('owner').headers.get('authorization'), 'content-type': 'application/json' };
+  const deps = {
+    store: recorded.store,
+    mailer: async (message) => {
+      sentMail.push(message);
+      return { ok: true };
+    },
+  };
   const started = await POST(new Request('http://phone.test/api/owner/enroll/text-link', {
     method: 'POST',
     headers,
     body: JSON.stringify({
-      action: 'start',
       parent_email: 'jordan@example.com',
       parent_phone: '(512) 555-0192',
+      parent_first_name: 'Jordan',
+      parent_last_name: 'Ellis',
+      kid_first_name: 'Lucas',
+      plan_id: '99999999-9999-4999-8999-999999999999',
+      waiver_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
     }),
-  }), undefined, lookupFor('owner'));
+  }), undefined, lookupFor('owner'), deps);
   const startBody = await started.json();
   assert.equal(started.status, 200);
   assert.equal(startBody.sent, true);
@@ -413,52 +460,80 @@ test('text checkout sends a link and stays unsigned until the signature arrives'
   assert.equal(startBody.waiver_signed, false);
   assert.equal(startBody.membership_status, 'pending_enrollment');
   assert.equal(startBody.message, TEXT_CHECKOUT_SENT);
-  assert.equal(textCheckoutOutbox().length, 1);
-  assert.match(textCheckoutOutbox()[0].body, /checkout\//);
-  assert.equal(textCheckoutOutbox()[0].to, 'jordan@example.com');
+  assert.equal(sentMail.length, 1);
+  assert.equal(sentMail[0].to, 'jordan@example.com');
+  assert.match(sentMail[0].text, /\/checkout\//);
+  assert.equal(recorded.waivers.length, 0);
+  assert.equal(recorded.memberships[0].membershipStatus, 'pending_enrollment');
 
-  const unsigned = await POST(new Request('http://phone.test/api/owner/enroll/text-link', {
+  const opened = await GET(new Request(startBody.link), { params: Promise.resolve({ id: startBody.id }) }, { store: recorded.store });
+  const html = await opened.text();
+  assert.equal(opened.status, 200);
+  assert.match(html, /data-waiver-state="unsigned"/);
+  assert.match(html, /Facility waiver text/);
+  assert.match(html, /not active/);
+  assert.equal(recorded.waivers.length, 0);
+
+  const unsigned = await signPage(new Request(startBody.link, { method: 'POST' }), { params: Promise.resolve({ id: startBody.id }) }, { store: recorded.store });
+  assert.match(await unsigned.text(), /data-waiver-state="unsigned"/);
+  assert.equal(recorded.waivers.length, 0);
+
+  const signed = await signPage(new Request(startBody.link, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ signature_image_data: 'data:image/png;base64,iVBORw0KGgo=' }),
+  }), { params: Promise.resolve({ id: startBody.id }) }, { store: recorded.store });
+  const signedHtml = await signed.text();
+  assert.equal(signed.status, 200);
+  assert.match(signedHtml, /data-waiver-state="signed"/);
+  assert.match(signedHtml, /not active until payment/);
+  assert.equal(recorded.waivers.length, 1);
+  assert.equal(recorded.memberships[0].membershipStatus, 'pending_enrollment');
+  assert.equal(recorded.memberships[0].waiverSigned, true);
+
+  const failedMail = recordingCheckoutStore({
+    origin: 'http://phone.test',
+    plan: { id: '99999999-9999-4999-8999-999999999999', name: 'Hitters', plan_type: 'otc', amount_cents: 10000 },
+    waiver: { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', body_text: 'Facility waiver text' },
+  });
+  const undelivered = await POST(new Request('http://phone.test/api/owner/enroll/text-link', {
     method: 'POST',
     headers,
-    body: JSON.stringify({ action: 'complete', id: startBody.id }),
-  }), undefined, lookupFor('owner'));
-  const unsignedBody = await unsigned.json();
-  assert.equal(unsigned.status, 200);
-  assert.equal(unsignedBody.waiver_signed, false);
-  assert.equal(unsignedBody.membership_status, 'pending_enrollment');
-  assert.equal(unsignedBody.enrolled, false);
+    body: JSON.stringify({
+      parent_email: 'jordan@example.com',
+      parent_first_name: 'Jordan',
+      kid_first_name: 'Lucas',
+      plan_id: '99999999-9999-4999-8999-999999999999',
+      waiver_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    }),
+  }), undefined, lookupFor('owner'), {
+    store: failedMail.store,
+    mailer: async () => ({ ok: false, error: 'mailbox refused' }),
+  });
+  const undeliveredBody = await undelivered.json();
+  assert.equal(undelivered.status, 502);
+  assert.equal(undeliveredBody.sent, false);
+  assert.equal(undeliveredBody.message, undefined);
+  assert.equal(undeliveredBody.error, TEXT_CHECKOUT_NOT_DELIVERED);
+  assert.equal(failedMail.memberships.length, 0);
 
   const real = await POST(new Request('http://phone.test/api/owner/enroll/text-link', {
     method: 'POST',
     headers,
     body: JSON.stringify({
-      action: 'start',
       parent_email: 'parent@gmail.com',
       parent_phone: '5124441234',
+      parent_first_name: 'Pat',
+      kid_first_name: 'Sam',
+      plan_id: '99999999-9999-4999-8999-999999999999',
+      waiver_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
     }),
-  }), undefined, lookupFor('owner'));
+  }), undefined, lookupFor('owner'), deps);
   const realBody = await real.json();
-  assert.equal(real.status, 200);
+  assert.equal(real.status, 422);
   assert.equal(realBody.sent, false);
-  assert.equal(realBody.waiver_signed, false);
-  assert.equal(realBody.membership_status, 'pending_enrollment');
-  assert.equal(realBody.message, TEXT_CHECKOUT_NOT_DELIVERED);
-  assert.equal(textCheckoutOutbox().length, 1);
-
-  const signed = await POST(new Request('http://phone.test/api/owner/enroll/text-link', {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({
-      action: 'complete',
-      id: startBody.id,
-      signature_image_data: 'data:image/png;base64,iVBORw0KGgo=',
-    }),
-  }), undefined, lookupFor('owner'));
-  const signedBody = await signed.json();
-  assert.equal(signed.status, 200);
-  assert.equal(signedBody.waiver_signed, true);
-  assert.equal(signedBody.membership_status, 'active');
-  assert.equal(signedBody.enrolled, true);
+  assert.equal(realBody.error, TEXT_CHECKOUT_NOT_DELIVERED);
+  assert.equal(recorded.memberships.length, 1);
 });
 
 test('cancelling a session texts members with a thread and reports everyone else', () => {

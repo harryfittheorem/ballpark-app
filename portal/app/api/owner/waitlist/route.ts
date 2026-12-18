@@ -18,6 +18,7 @@ type WaitlistQuery = {
   eq: (column: string, value: string) => WaitlistQuery;
   gte: (column: string, value: string) => WaitlistQuery;
   lt: (column: string, value: string) => WaitlistQuery;
+  in: (column: string, values: string[]) => WaitlistQuery;
   order: (column: string, options: { ascending: boolean }) => WaitlistQuery;
   maybeSingle: () => Promise<{ data: { id: string } | null; error: { message: string } | null }>;
   then: (resolve: (value: { data: unknown[] | null; error: { message: string } | null }) => void) => void;
@@ -27,7 +28,9 @@ type WaitlistQuery = {
  * GET /api/owner/waitlist?locationId=&start=&end=
  * Owners are not on the booking_waitlist select policy. This route reads
  * with the service role after checking the caller is an owner or admin of
- * the location's tenant. It does not change the policy.
+ * the location's tenant. Open rows are waiting or notified. claimed is the
+ * promoted status written by claim_waitlist_spot, so those rows stay off
+ * this list. It does not change the policy.
  */
 export async function GET(req: Request, _ctx?: unknown, lookup?: UserLookup, db?: WaitlistDb) {
   const auth = await requireOwnerAdmin(req, lookup);
@@ -49,7 +52,7 @@ export async function GET(req: Request, _ctx?: unknown, lookup?: UserLookup, db?
     .select('id, kid_id, family_id, position, scheduled_start, scheduled_end, session_type_id, coach_id, location_id, status, created_at')
     .eq('tenant_id', auth.tenantId)
     .eq('location_id', locationId)
-    .eq('status', 'active');
+    .in('status', ['waiting', 'notified']);
   if (start) query = query.gte('scheduled_start', start);
   if (end) query = query.lt('scheduled_start', end);
   const rows = await query.order('position', { ascending: true });

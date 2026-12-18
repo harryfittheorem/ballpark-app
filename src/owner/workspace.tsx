@@ -105,11 +105,21 @@ function memberIdFor(name: string): string {
 async function enrollNewMember(current: OwnerState): Promise<{ ok: true } | { ok: false; error: string }> {
   const form = current.money.signup;
   if (form.waiver !== 'phone' || !form.signed) {
+    const parts = form.name.trim().split(/\s+/).filter(Boolean);
+    const athlete = form.athlete.split('·')[0]?.trim().split(/\s+/).filter(Boolean) ?? [];
     const sent = await portalSend('POST', '/api/owner/enroll/text-link', {
-      action: 'start',
       parent_email: form.email,
       parent_phone: form.phone,
+      parent_first_name: parts[0] ?? '',
+      parent_last_name: parts.slice(1).join(' '),
+      kid_first_name: athlete[0] || parts[0] || '',
+      plan_id: current.money.catalog.find((item) => item.id === form.planId)?.planId ?? form.planId,
+      waiver_id: current.money.waiverId ?? '',
+      location_id: current.locationId,
     });
+    if (sent.json?.sent === true && typeof sent.json.message === 'string') {
+      return { ok: false, error: sent.json.message };
+    }
     return { ok: false, error: sent.status === 0 ? TEXT_CHECKOUT_NOT_DELIVERED : sent.message };
   }
   const plan = current.money.catalog.find((item) => item.id === form.planId);
