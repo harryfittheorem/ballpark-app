@@ -2,10 +2,12 @@ import { expect, test, type Page } from '@playwright/test';
 
 import { reviewAsk } from '../../src/owner/ask';
 import { createOwnerState } from '../../src/owner/fixtures';
-import { tapToPayStatus } from '../../src/owner/tapToPay';
+import { TAP_TO_PAY_SHEET_BODY, tapToPayStatus } from '../../src/owner/tapToPay';
 import { VOICE_UNAVAILABLE, voiceInputAvailable } from '../../src/owner/voiceInput';
 
 const OWNER = '/?qa=owner';
+const SHOTS = '/cursor/stores/bc-ea92060b-d534-55d4-8dc5-d71be64f64db/artifacts/phase3-qa';
+const DEVELOPER_WORDS = ['stripe-terminal', 'EAS', 'entitlement', 'App Store', 'simulated', '@stripe'];
 
 async function fresh(page: Page, shot = 'today') {
   await page.goto(`${OWNER}&shot=${shot}`);
@@ -69,9 +71,8 @@ test.describe('unit', () => {
 
     const tap = tapToPayStatus();
     expect(tap.available).toBe(false);
-    expect(tap.missing.join(' ')).toContain('stripe-terminal-react-native');
-    expect(tap.missing.join(' ')).toContain('entitlement');
-    expect(tap.missing.join(' ')).toContain('not simulated');
+    expect(TAP_TO_PAY_SHEET_BODY).toBe("Tap to Pay isn't available on this device. Nothing was charged. You can charge the saved card, take cash, or use Enter Card / Link.");
+    for (const word of DEVELOPER_WORDS) expect(TAP_TO_PAY_SHEET_BODY).not.toContain(word);
     expect(VOICE_UNAVAILABLE).toContain('Nothing was changed');
     expect(voiceInputAvailable()).toBe(false);
   });
@@ -193,10 +194,11 @@ test.describe('tap to pay', () => {
     await expect(page.getByTestId('charge-receipt')).toHaveCount(0);
     await page.getByTestId('tap-to-pay').click();
     await expect(page.getByTestId('tap-to-pay-sheet')).toBeVisible();
-    await expect(page.getByTestId('tap-to-pay-honest')).toContainText('Nothing was charged');
-    await expect(page.getByTestId('tap-to-pay-reason-0')).toContainText('stripe-terminal-react-native');
-    await expect(page.getByTestId('tap-to-pay-reason-1')).toContainText('entitlement');
-    await expect(page.getByTestId('tap-to-pay-reason-2')).toContainText('not simulated');
+    await expect(page.getByTestId('tap-to-pay-sheet')).toContainText("Tap to Pay isn't available");
+    await expect(page.getByTestId('tap-to-pay-honest')).toHaveText(TAP_TO_PAY_SHEET_BODY);
+    const sheetText = await page.getByTestId('tap-to-pay-sheet').innerText();
+    for (const word of DEVELOPER_WORDS) expect(sheetText).not.toContain(word);
+    await expect(page.getByTestId('tap-to-pay-close')).toHaveText('Close');
     await page.getByTestId('tap-to-pay-close').click();
     await expect(page.getByTestId('charge-receipt')).toHaveCount(0);
     await expect(page.getByTestId('checkout-member')).toContainText('Maya Chen');
@@ -221,7 +223,7 @@ test.describe('tap to pay', () => {
     if (box) expect(box.height).toBeLessThanOrEqual(22);
     await expect(page.getByTestId('signup-created')).toHaveCount(0);
     await page.getByTestId('tap-to-pay').click();
-    await expect(page.getByTestId('tap-to-pay-honest')).toContainText('Nothing was charged');
+    await expect(page.getByTestId('tap-to-pay-honest')).toHaveText(TAP_TO_PAY_SHEET_BODY);
     await page.getByTestId('tap-to-pay-close').click();
     await expect(page.getByTestId('signup-created')).toHaveCount(0);
     await expect(page.getByTestId('signup-error')).toHaveCount(0);
@@ -238,43 +240,43 @@ test.describe('screenshots', () => {
     test(`${label} ask bar and confirmation`, async ({ page }) => {
       await page.setViewportSize({ width, height });
       await fresh(page);
-      await page.screenshot({ path: `/opt/cursor/artifacts/phase3-qa/${label}-01-ask-bar.png`, fullPage: false });
+      await page.screenshot({ path: `${SHOTS}/${label}-01-ask-bar.png`, fullPage: false });
       await page.getByTestId('session-attendance-youth-4pm').scrollIntoViewIfNeeded();
-      await page.screenshot({ path: `/opt/cursor/artifacts/phase3-qa/${label}-01-today-session.png`, fullPage: false });
+      await page.screenshot({ path: `${SHOTS}/${label}-01-today-session.png`, fullPage: false });
       await page.getByTestId('today-scroll-clearance').scrollIntoViewIfNeeded();
-      await page.screenshot({ path: `/opt/cursor/artifacts/phase3-qa/${label}-01-today-bottom.png`, fullPage: false });
+      await page.screenshot({ path: `${SHOTS}/${label}-01-today-bottom.png`, fullPage: false });
       await page.getByTestId('ask-input').fill('Swap Marcus for Elena at 6 PM');
       await page.getByTestId('ask-go').click();
       await expect(page.getByTestId('ask-confirm')).toBeVisible();
-      await page.screenshot({ path: `/opt/cursor/artifacts/phase3-qa/${label}-03-confirm-swap.png`, fullPage: false });
+      await page.screenshot({ path: `${SHOTS}/${label}-03-confirm-swap.png`, fullPage: false });
       await page.getByTestId('ask-cancel').click();
       await page.getByTestId('ask-input').fill('Add Maya to 6 PM Adult Conditioning');
       await page.getByTestId('ask-go').click();
       await expect(page.getByTestId('ask-error')).toBeVisible();
-      await page.screenshot({ path: `/opt/cursor/artifacts/phase3-qa/${label}-03-ask-error.png`, fullPage: false });
+      await page.screenshot({ path: `${SHOTS}/${label}-03-ask-error.png`, fullPage: false });
       await page.getByTestId('ask-dismiss').click();
       await page.getByTestId('ask-mic').click();
       await expect(page.getByTestId('ask-error')).toBeVisible();
-      await page.screenshot({ path: `/opt/cursor/artifacts/phase3-qa/${label}-03-voice-unavailable.png`, fullPage: false });
+      await page.screenshot({ path: `${SHOTS}/${label}-03-voice-unavailable.png`, fullPage: false });
     });
 
     test(`${label} tap to pay and payment labels`, async ({ page }) => {
       await page.setViewportSize({ width, height });
       await fresh(page, 'take-payment');
-      await page.screenshot({ path: `/opt/cursor/artifacts/phase3-qa/${label}-07-take-payment.png`, fullPage: false });
+      await page.screenshot({ path: `${SHOTS}/${label}-07-take-payment.png`, fullPage: false });
       await page.getByTestId('method-link').scrollIntoViewIfNeeded();
-      await page.screenshot({ path: `/opt/cursor/artifacts/phase3-qa/${label}-07-take-payment-bottom.png`, fullPage: false });
+      await page.screenshot({ path: `${SHOTS}/${label}-07-take-payment-bottom.png`, fullPage: false });
       await page.getByTestId('tap-to-pay').scrollIntoViewIfNeeded();
       await page.getByTestId('tap-to-pay').click();
-      await expect(page.getByTestId('tap-to-pay-reason-2')).toBeVisible();
-      await page.screenshot({ path: `/opt/cursor/artifacts/phase3-qa/${label}-07-tap-to-pay.png`, fullPage: false });
+      await expect(page.getByTestId('tap-to-pay-honest')).toHaveText(TAP_TO_PAY_SHEET_BODY);
+      await page.screenshot({ path: `${SHOTS}/${label}-07-tap-to-pay.png`, fullPage: false });
       await page.getByTestId('tap-to-pay-close').click();
 
       await page.goto(`${OWNER}&shot=new-member`);
       await expect(page.getByTestId('signup-name')).toHaveValue('Jordan Ellis');
-      await page.screenshot({ path: `/opt/cursor/artifacts/phase3-qa/${label}-09-new-member.png`, fullPage: false });
+      await page.screenshot({ path: `${SHOTS}/${label}-09-new-member.png`, fullPage: false });
       await page.getByTestId('signup-foot').scrollIntoViewIfNeeded();
-      await page.screenshot({ path: `/opt/cursor/artifacts/phase3-qa/${label}-09-new-member-bottom.png`, fullPage: false });
+      await page.screenshot({ path: `${SHOTS}/${label}-09-new-member-bottom.png`, fullPage: false });
     });
   }
 });

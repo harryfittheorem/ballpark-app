@@ -1,21 +1,17 @@
 /**
- * Tap to Pay on iPhone / Android needs Stripe Terminal in a native binary
- * plus Apple's entitlement. This app does not have that setup, so a tap
- * must never be reported as paid.
+ * Tap to Pay on iPhone needs a native Terminal SDK, an EAS iOS or Android
+ * binary, Apple's Tap to Pay entitlement, and a connected reader. None of
+ * that is in this build, so a tap must never be reported as paid.
+ * Those limits stay in this comment. The desk only sees TAP_TO_PAY_SHEET_BODY.
  */
 export interface TapToPayStatus {
   available: boolean;
-  /** What is missing. Empty only when a real reader can take a tap. */
-  missing: string[];
 }
 
+/** Plain copy for the person at the desk. Do not put build or package notes here. */
+export const TAP_TO_PAY_SHEET_BODY =
+  "Tap to Pay isn't available on this device. Nothing was charged. You can charge the saved card, take cash, or use Enter Card / Link.";
+
 export function tapToPayStatus(): TapToPayStatus {
-  return {
-    available: false,
-    missing: [
-      'Stripe Terminal is not in this app. @stripe/stripe-terminal-react-native is not installed, and @stripe/stripe-react-native cannot take a tap.',
-      'This is not an EAS iOS or Android binary, and Apple’s Tap to Pay on iPhone entitlement is not approved. Nothing is submitted to the App Store.',
-      'No Terminal location or reader is connected. A test-mode tap is not simulated, so the sale cannot be marked paid.',
-    ],
-  };
+  return { available: false };
 }

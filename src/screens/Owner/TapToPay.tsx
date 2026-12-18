@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, Text } from 'react-native';
 
 import { moneyExact } from '@/owner/money';
-import { tapToPayStatus } from '@/owner/tapToPay';
+import { TAP_TO_PAY_SHEET_BODY } from '@/owner/tapToPay';
 import { ownerBright } from '@/theme/ownerBright';
 import { fontFamilies } from '@/theme';
 
@@ -10,12 +10,11 @@ import { Sheet } from './chrome';
 import { QuietButton } from './moneyUi';
 
 /**
- * Shows the Tap to Pay control without ever marking a sale paid.
- * The native Terminal SDK and Apple entitlement are not available here.
+ * Shows Tap to Pay without ever marking a sale paid.
+ * The native reader setup is not in this build, so the button only explains that.
  */
 export function TapToPayControl({ totalCents }: { totalCents: number }) {
   const [open, setOpen] = useState(false);
-  const status = tapToPayStatus();
   return (
     <>
       <Pressable
@@ -28,11 +27,8 @@ export function TapToPayControl({ totalCents }: { totalCents: number }) {
         <Text style={styles.title}>Tap Card on iPhone · {moneyExact(totalCents)}</Text>
         <Text testID="tap-to-pay-state" style={styles.state}>Unavailable on this phone</Text>
       </Pressable>
-      <Sheet testID="tap-to-pay-sheet" visible={open} title="Tap to Pay isn’t available" onClose={() => setOpen(false)}>
-        <Text testID="tap-to-pay-honest" style={styles.honest}>Nothing was charged. A tap payment was not simulated.</Text>
-        {status.missing.map((reason, index) => (
-          <Text key={reason} testID={`tap-to-pay-reason-${index}`} style={styles.reason}>{reason}</Text>
-        ))}
+      <Sheet testID="tap-to-pay-sheet" visible={open} title="Tap to Pay isn't available" onClose={() => setOpen(false)}>
+        <Text testID="tap-to-pay-honest" style={styles.honest}>{TAP_TO_PAY_SHEET_BODY}</Text>
         <QuietButton testID="tap-to-pay-close" label="Close" onPress={() => setOpen(false)} />
       </Sheet>
     </>
@@ -67,17 +63,10 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   honest: {
-    fontFamily: fontFamilies.interSemiBold,
-    fontSize: 15,
-    lineHeight: 22,
-    color: ownerBright.ink,
-    marginBottom: 8,
-  },
-  reason: {
     fontFamily: fontFamilies.interRegular,
-    fontSize: 14,
-    lineHeight: 20,
-    color: ownerBright.secondary,
-    marginBottom: 8,
+    fontSize: 16,
+    lineHeight: 24,
+    color: ownerBright.ink,
+    marginBottom: 16,
   },
 });
