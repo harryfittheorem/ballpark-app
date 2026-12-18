@@ -203,6 +203,12 @@ test('Lead Conversion funnel, speed-to-lead, calling, source, staff, and loss re
   assert.equal(report.by_staff.length, 2);
   assert.equal(report.by_staff[0].name, 'Coach Mike');
   assert.equal(report.by_staff[0].calls_made, 3);
+  assert.equal(report.by_staff[0].connected_calls, 2);
+  // Coach Mike connected durations: 180s and 120s -> avg 150s
+  assert.equal(report.by_staff[0].avg_connected_duration_seconds, 150);
+  // Sarah Front Desk connected duration: 240s
+  assert.equal(report.by_staff[1].name, 'Sarah Front Desk');
+  assert.equal(report.by_staff[1].avg_connected_duration_seconds, 240);
 
   assert.equal(report.loss_reasons.length, 1);
   assert.equal(report.loss_reasons[0].reason, 'Price too high');

@@ -124,6 +124,7 @@ export interface StaffBreakdownRow {
   calls_made: number;
   connected_calls: number;
   connect_rate: number | null;
+  avg_connected_duration_seconds: number | null;
   median_speed_seconds: number | null;
   under_5m_rate: number | null;
   booked: number;
@@ -492,6 +493,7 @@ export function calculateLeadConversion(
       threads: Set<string>;
       calls: number;
       connected: number;
+      connectedDurations: number[];
       speeds: number[];
       under5m: number;
       bookedThreads: Set<string>;
@@ -508,6 +510,7 @@ export function calculateLeadConversion(
         threads: new Set<string>(),
         calls: 0,
         connected: 0,
+        connectedDurations: [],
         speeds: [],
         under5m: 0,
         bookedThreads: new Set<string>(),
@@ -561,17 +564,20 @@ export function calculateLeadConversion(
     for (const call of threadCalls) {
       totalCalls += 1;
       const connected = isCallConnected(call);
+      const dur = connected ? callDurationSeconds(call) : null;
       if (connected) {
         connectedCalls += 1;
         leadConnectedCalls += 1;
-        const dur = callDurationSeconds(call);
         if (dur !== null) connectedDurations.push(dur);
       }
       if (call.actor_id) {
         const st = ensureStaff(call.actor_id);
         st.threads.add(thread.id);
         st.calls += 1;
-        if (connected) st.connected += 1;
+        if (connected) {
+          st.connected += 1;
+          if (dur !== null) st.connectedDurations.push(dur);
+        }
       }
     }
 
@@ -807,6 +813,7 @@ export function calculateLeadConversion(
         calls_made: s.calls,
         connected_calls: s.connected,
         connect_rate: ratio(s.connected, s.calls),
+        avg_connected_duration_seconds: average(s.connectedDurations),
         median_speed_seconds: median(s.speeds),
         under_5m_rate: ratio(s.under5m, s.speeds.length),
         booked,

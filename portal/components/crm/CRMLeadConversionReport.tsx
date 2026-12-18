@@ -146,7 +146,6 @@ export function CRMLeadConversionReport({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [drill, setDrill] = useState<DrillSelection | null>(null);
-  const [breakdownTab, setBreakdownTab] = useState<'source' | 'staff'>('source');
 
   const buildUrl = useCallback(
     (extra = '') => {
@@ -722,101 +721,22 @@ export function CRMLeadConversionReport({
             deltaLabel={`Avg. calls to book: ${fmtNum(calling.avg_calls_to_book, 1)}`}
           />
         </div>
-      </div>
 
-      {/* Section 4: Breakdown by Source & Staff */}
-      <OCard>
-        <SectionHeader
-          title={breakdownTab === 'source' ? 'Conversion by Lead Source' : 'Conversion by Staff Member'}
-          subtitle={
-            breakdownTab === 'source'
-              ? 'Compare lead quality vs. follow-up speed across every acquisition channel.'
-              : 'Compare outbound calling activity, response speed, and close rates across staff.'
-          }
-          action={
-            <div style={{ display: 'flex', gap: 6 }}>
-              <button
-                type="button"
-                onClick={() => setBreakdownTab('source')}
-                style={{
-                  ...controlStyle,
-                  cursor: 'pointer',
-                  fontSize: 12,
-                  fontWeight: breakdownTab === 'source' ? 700 : 500,
-                  background: breakdownTab === 'source' ? brand.goldDeep : brand.surfaceAlt,
-                  color: breakdownTab === 'source' ? brand.dark : brand.text,
-                }}
-              >
-                By Source ({report.by_source.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setBreakdownTab('staff')}
-                style={{
-                  ...controlStyle,
-                  cursor: 'pointer',
-                  fontSize: 12,
-                  fontWeight: breakdownTab === 'staff' ? 700 : 500,
-                  background: breakdownTab === 'staff' ? brand.goldDeep : brand.surfaceAlt,
-                  color: breakdownTab === 'staff' ? brand.dark : brand.text,
-                }}
-              >
-                By Staff ({report.by_staff.length})
-              </button>
-            </div>
-          }
-        />
-
-        {breakdownTab === 'source' ? (
+        <OCard style={{ marginTop: 12 }}>
+          <SectionHeader
+            title="Calling Performance by Rep"
+            subtitle="See who is calling leads, who connects most often, and whose calls convert into bookings and new customers."
+          />
           <div className="gx-table-wrap" style={{ overflowX: 'auto' }}>
             <table className="gx-table" style={{ width: '100%', fontSize: 13 }}>
               <thead>
                 <tr style={{ background: brand.surfaceAlt, color: brand.textMuted, fontFamily: fonts.display }}>
-                  <th>Source</th>
+                  <th>Rep</th>
                   <th>Leads</th>
-                  <th>Called %</th>
-                  <th>&lt; 5m %</th>
-                  <th>Booked</th>
-                  <th>Book %</th>
-                  <th>Show %</th>
-                  <th>Close %</th>
-                  <th>New Customers</th>
-                </tr>
-              </thead>
-              <tbody>
-                {report.by_source.length === 0 ? (
-                  <tr>
-                    <td colSpan={9} style={{ color: brand.textMuted }}>No leads in this date range.</td>
-                  </tr>
-                ) : (
-                  report.by_source.map((row) => (
-                    <tr key={row.source} style={{ borderTop: `1px solid ${brand.border}` }}>
-                      <td style={{ fontWeight: 700 }}>{row.source}</td>
-                      <td>{row.leads}</td>
-                      <td>{fmtPct(row.called_rate)}</td>
-                      <td>{fmtPct(row.under_5m_rate)}</td>
-                      <td>{row.booked}</td>
-                      <td>{fmtPct(row.booking_rate)}</td>
-                      <td>{fmtPct(row.show_rate)}</td>
-                      <td>{fmtPct(row.close_rate)}</td>
-                      <td style={{ fontWeight: 700, color: brand.gold }}>
-                        {row.converted} ({fmtPct(row.overall_rate)})
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <div className="gx-table-wrap" style={{ overflowX: 'auto' }}>
-            <table className="gx-table" style={{ width: '100%', fontSize: 13 }}>
-              <thead>
-                <tr style={{ background: brand.surfaceAlt, color: brand.textMuted, fontFamily: fonts.display }}>
-                  <th>Staff Member</th>
-                  <th>Leads Handled</th>
                   <th>Calls Made</th>
+                  <th>Connected</th>
                   <th>Answer Rate</th>
+                  <th>Avg. Duration</th>
                   <th>Median Speed</th>
                   <th>&lt; 5m %</th>
                   <th>Booked</th>
@@ -826,7 +746,9 @@ export function CRMLeadConversionReport({
               <tbody>
                 {report.by_staff.length === 0 ? (
                   <tr>
-                    <td colSpan={8} style={{ color: brand.textMuted }}>No staff calling or owner activity recorded in this date range.</td>
+                    <td colSpan={10} style={{ color: brand.textMuted }}>
+                      No rep calling or lead ownership activity recorded in this date range.
+                    </td>
                   </tr>
                 ) : (
                   report.by_staff.map((row) => (
@@ -834,7 +756,9 @@ export function CRMLeadConversionReport({
                       <td style={{ fontWeight: 700 }}>{row.name}</td>
                       <td>{row.leads_handled}</td>
                       <td>{row.calls_made}</td>
+                      <td>{row.connected_calls}</td>
                       <td>{fmtPct(row.connect_rate)}</td>
+                      <td>{fmtDuration(row.avg_connected_duration_seconds)}</td>
                       <td>{fmtDuration(row.median_speed_seconds)}</td>
                       <td>{fmtPct(row.under_5m_rate)}</td>
                       <td>{row.booked} ({fmtPct(row.booking_rate)})</td>
@@ -845,7 +769,56 @@ export function CRMLeadConversionReport({
               </tbody>
             </table>
           </div>
-        )}
+        </OCard>
+      </div>
+
+      {/* Section 4: Breakdown by Lead Source */}
+      <OCard>
+        <SectionHeader
+          title="Conversion by Lead Source"
+          subtitle="Compare lead quality vs. follow-up speed across every acquisition channel."
+        />
+
+        <div className="gx-table-wrap" style={{ overflowX: 'auto' }}>
+          <table className="gx-table" style={{ width: '100%', fontSize: 13 }}>
+            <thead>
+              <tr style={{ background: brand.surfaceAlt, color: brand.textMuted, fontFamily: fonts.display }}>
+                <th>Source</th>
+                <th>Leads</th>
+                <th>Called %</th>
+                <th>&lt; 5m %</th>
+                <th>Booked</th>
+                <th>Book %</th>
+                <th>Show %</th>
+                <th>Close %</th>
+                <th>New Customers</th>
+              </tr>
+            </thead>
+            <tbody>
+              {report.by_source.length === 0 ? (
+                <tr>
+                  <td colSpan={9} style={{ color: brand.textMuted }}>No leads in this date range.</td>
+                </tr>
+              ) : (
+                report.by_source.map((row) => (
+                  <tr key={row.source} style={{ borderTop: `1px solid ${brand.border}` }}>
+                    <td style={{ fontWeight: 700 }}>{row.source}</td>
+                    <td>{row.leads}</td>
+                    <td>{fmtPct(row.called_rate)}</td>
+                    <td>{fmtPct(row.under_5m_rate)}</td>
+                    <td>{row.booked}</td>
+                    <td>{fmtPct(row.booking_rate)}</td>
+                    <td>{fmtPct(row.show_rate)}</td>
+                    <td>{fmtPct(row.close_rate)}</td>
+                    <td style={{ fontWeight: 700, color: brand.gold }}>
+                      {row.converted} ({fmtPct(row.overall_rate)})
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
       </OCard>
 
       {/* Top Lost Reasons */}

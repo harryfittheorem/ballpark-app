@@ -206,9 +206,13 @@ export async function GET(request: Request) {
         memberships = Array.from(deduped.values());
       }
 
-      // Resolve display names for staff who placed calls
+      // Resolve display names for staff who placed calls or own leads (coaches + owners/admins)
+      const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
       const actorIds = Array.from(
-        new Set(calls.map((c) => c.actor_id).filter((v): v is string => Boolean(v)))
+        new Set([
+          ...calls.map((c) => c.actor_id).filter((v): v is string => Boolean(v && uuidRe.test(v))),
+          ...opportunities.map((o) => o.owner).filter((v): v is string => Boolean(v && uuidRe.test(v))),
+        ])
       );
       if (actorIds.length > 0) {
         const { data: coaches } = await service
@@ -222,6 +226,25 @@ export async function GET(request: Request) {
             if (full) staffNames[String(c.user_id)] = full;
           }
         }
+        const unresolved = actorIds.filter((id) => !staffNames[id]).slice(0, 25);
+        await Promise.all(
+          unresolved.map(async (id) => {
+            try {
+              const { data: authRes } = await service.auth.admin.getUserById(id);
+              const u = authRes?.user;
+              if (!u) return;
+              const meta = (u.user_metadata ?? {}) as Record<string, unknown>;
+              const full =
+                (typeof meta.full_name === 'string' && meta.full_name.trim()) ||
+                (typeof meta.name === 'string' && meta.name.trim()) ||
+                `${typeof meta.first_name === 'string' ? meta.first_name : ''} ${typeof meta.last_name === 'string' ? meta.last_name : ''}`.trim() ||
+                (u.email ? u.email.split('@')[0] : '');
+              if (full) staffNames[id] = full;
+            } catch {
+              /* ignore lookup failure */
+            }
+          })
+        );
       }
     }
 
