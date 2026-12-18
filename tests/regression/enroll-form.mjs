@@ -135,10 +135,31 @@ export async function deleteEnrollmentByEmail(email, env = process.env) {
   if (error) throw new Error(`cleanup families: ${error.message}`);
   for (const family of families ?? []) {
     await cancelFamilySubscriptions(admin, family);
-    const payment = await admin.from('payment_events').delete().eq('family_id', family.id);
-    if (payment.error) throw new Error(`cleanup payment_events: ${payment.error.message}`);
     const charges = await admin.from('scheduled_charges').delete().eq('family_id', family.id);
     if (charges.error) throw new Error(`cleanup scheduled_charges: ${charges.error.message}`);
+    // billing_adjustments cannot be deleted, and they reference the paid receipt.
+    // Leave that receipt, its membership, and the family when an adjustment exists.
+    const { data: payments, error: paymentReadError } = await admin.from('payment_events')
+      .select('id')
+      .eq('family_id', family.id);
+    if (paymentReadError) throw new Error(`cleanup payment_events: ${paymentReadError.message}`);
+    const paymentIds = (payments ?? []).map((row) => row.id);
+    let keptForAdjustments = false;
+    if (paymentIds.length) {
+      const adjustments = await admin.from('billing_adjustments').select('id').in('payment_event_id', paymentIds);
+      const missingTable = adjustments.error
+        && /schema cache|Could not find the table|does not exist/i.test(adjustments.error.message);
+      if (adjustments.error && !missingTable) {
+        throw new Error(`cleanup billing_adjustments: ${adjustments.error.message}`);
+      }
+      keptForAdjustments = !missingTable && (adjustments.data ?? []).length > 0;
+    }
+    if (keptForAdjustments) {
+      console.log(`cleanup left family ${family.id} because billing_adjustments retain its paid receipt`);
+      continue;
+    }
+    const payment = await admin.from('payment_events').delete().eq('family_id', family.id);
+    if (payment.error) throw new Error(`cleanup payment_events: ${payment.error.message}`);
     const memberships = await admin.from('memberships').delete().eq('family_id', family.id);
     if (memberships.error) throw new Error(`cleanup memberships: ${memberships.error.message}`);
     const kids = await admin.from('kids').delete().eq('family_id', family.id);
