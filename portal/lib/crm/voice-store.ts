@@ -91,7 +91,7 @@ export type VoiceBinding = {
   config: {
     enabled: boolean; state: string; application_sid: string; key_sid: string; encrypted_credentials: string;
     speech_approved: boolean; recording_approved: boolean; real_context_approved: boolean;
-    policy_version: string; disclosure: string; retention_days: number;
+    policy_version: string; disclosure: string; retention_days: number; media_origin?: string | null;
   };
   attempt: { id: string; phase: string } | null;
   callback_url: string;
