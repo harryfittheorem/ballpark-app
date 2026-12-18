@@ -14,6 +14,7 @@ import { fontFamilies } from '@/theme';
 
 import { Avatar, BackHeader, Card, OwnerPage, Sheet, useOwnerFrame, useScrollClearance } from './chrome';
 import { Field, PrimaryButton, QuietButton, Segmented, SwitchToggle } from './moneyUi';
+import { TapToPayControl } from './TapToPay';
 
 const CATEGORIES: { id: CatalogCategory; label: string }[] = [
   { id: 'membership', label: 'Memberships' },
@@ -186,6 +187,7 @@ export default function TakePaymentScreen() {
           </Card>
 
           <View style={styles.payBlock}>
+            <TapToPayControl totalCents={quote.totalCents} />
             <PrimaryButton
               testID="pay-primary"
               label={primaryPayLabel(checkout.method, member?.cardLabel ?? null, quote.totalCents, checkout.splitOn)}
@@ -203,9 +205,9 @@ export default function TakePaymentScreen() {
               <QuietButton testID="charge-retry" label="Retry" onPress={() => charge(checkout.method ?? 'saved-card', checkout.method === 'card' ? { pan, exp, cvc } : undefined)} />
             ) : null}
             <View style={styles.methods}>
-              <View style={styles.methodSlot}><QuietButton testID="method-saved" label={member?.cardLabel ?? 'Saved card'} disabled={!member?.cardLabel} onPress={() => owner.patchCheckout({ method: 'saved-card', splitOn: false })} /></View>
-              <View style={styles.methodSlot}><QuietButton testID="method-cash" label="Cash" onPress={() => owner.patchCheckout({ method: 'cash', splitOn: false })} /></View>
-              <View style={styles.methodSlot}><QuietButton testID="method-link" label="Enter Card / Link" onPress={() => { owner.patchCheckout({ method: 'link', splitOn: false }); setCardOpen(true); }} /></View>
+              <QuietButton testID="method-saved" style={styles.methodWide} label={member?.cardLabel ?? 'Saved card'} disabled={!member?.cardLabel} onPress={() => owner.patchCheckout({ method: 'saved-card', splitOn: false })} />
+              <QuietButton testID="method-cash" style={styles.methodShort} label="Cash" onPress={() => owner.patchCheckout({ method: 'cash', splitOn: false })} />
+              <QuietButton testID="method-link" style={styles.methodWide} label="Enter Card / Link" onPress={() => { owner.patchCheckout({ method: 'link', splitOn: false }); setCardOpen(true); }} />
             </View>
           </View>
           <View testID="pay-scroll-clearance" style={{ height: clearance }} />
@@ -338,8 +340,9 @@ const styles = StyleSheet.create({
   total: { fontFamily: fontFamilies.interBold, fontSize: 28, color: ownerBright.ink, letterSpacing: -0.6 },
   splitRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 8 },
   payBlock: { paddingHorizontal: 16, gap: 10, marginTop: 8 },
-  methods: { flexDirection: 'row', gap: 8 },
-  methodSlot: { flex: 1 },
+  methods: { flexDirection: 'row', alignItems: 'stretch', gap: 8 },
+  methodWide: { flexGrow: 1, flexShrink: 1, paddingHorizontal: 8 },
+  methodShort: { flexGrow: 0, flexShrink: 0, paddingHorizontal: 14 },
   person: { minHeight: ownerHit.row, justifyContent: 'center' },
   input: {
     minHeight: ownerHit.row,

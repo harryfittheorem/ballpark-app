@@ -1,13 +1,14 @@
-import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
+import { BottomTabBar, createBottomTabNavigator, type BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { Calendar, MessageCircle, Users, Wallet } from 'lucide-react-native';
 import { StatusBar } from 'expo-status-bar';
-import { Text, useWindowDimensions } from 'react-native';
+import { Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { unrepliedThreads } from '@/owner/logic';
 import { readOwnerShot } from '@/owner/qa';
 import { OwnerWorkspace, useOwner } from '@/owner/workspace';
+import { AskBar } from '@/screens/Owner/AskBar';
 import AttendanceScreen from '@/screens/Owner/AttendanceScreen';
 import ManageSessionScreen from '@/screens/Owner/ManageSessionScreen';
 import MemberProfileScreen from '@/screens/Owner/MemberProfileScreen';
@@ -73,6 +74,15 @@ function MoneyNavigator() {
   );
 }
 
+function OwnerTabBar(props: BottomTabBarProps) {
+  return (
+    <View style={{ backgroundColor: ownerBright.canvas }}>
+      <AskBar />
+      <BottomTabBar {...props} />
+    </View>
+  );
+}
+
 function OwnerTabs() {
   const owner = useOwner();
   const insets = useSafeAreaInsets();
@@ -90,6 +100,7 @@ function OwnerTabs() {
       <StatusBar style="dark" />
       <Tab.Navigator
         initialRouteName={initial}
+        tabBar={(props) => <OwnerTabBar {...props} />}
         screenOptions={{
           headerShown: false,
           tabBarActiveTintColor: ownerBright.ink,

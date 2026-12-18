@@ -14,6 +14,7 @@ import { fontFamilies } from '@/theme';
 
 import { BackHeader, Card, OwnerPage, Sheet, useOwnerFrame, useScrollClearance } from './chrome';
 import { PrimaryButton, QuietButton } from './moneyUi';
+import { TapToPayControl } from './TapToPay';
 
 const SAMPLE_STROKE = 'M8 28 C 18 8, 28 40, 40 18 S 62 8, 78 24';
 
@@ -144,6 +145,7 @@ export default function NewMemberScreen() {
           </Pressable>
 
           <View style={styles.pay}>
+            <TapToPayControl totalCents={plan?.priceCents ?? quote.totalCents} />
             <PrimaryButton
               testID="signup-pay"
               label={primaryPayLabel('link', null, plan?.priceCents ?? quote.totalCents, desk.checkout.splitOn)}
@@ -245,7 +247,7 @@ export default function NewMemberScreen() {
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
     <View style={styles.detailRow}>
-      <Text style={styles.detailLabel}>{label}</Text>
+      <Text numberOfLines={1} style={styles.detailLabel}>{label}</Text>
       {children}
     </View>
   );
@@ -263,8 +265,8 @@ const styles = StyleSheet.create({
   resume: { minHeight: ownerHit.min, justifyContent: 'center', backgroundColor: ownerBright.champagne, borderRadius: 999, paddingHorizontal: 12 },
   resumeText: { fontFamily: fontFamilies.interBold, fontSize: 13, color: ownerBright.warning },
   detailRow: { minHeight: 56, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, borderTopWidth: 1, borderTopColor: ownerBright.hairline },
-  detailLabel: { fontFamily: fontFamilies.interMedium, color: ownerBright.secondary },
-  input: { flex: 1, minHeight: ownerHit.min, textAlign: 'right', fontFamily: fontFamilies.interSemiBold, fontSize: 15, color: ownerBright.ink },
+  detailLabel: { flexShrink: 0, fontFamily: fontFamilies.interMedium, fontSize: 14, lineHeight: 18, color: ownerBright.secondary },
+  input: { flex: 1, minWidth: 0, minHeight: ownerHit.min, textAlign: 'right', fontFamily: fontFamilies.interSemiBold, fontSize: 15, color: ownerBright.ink },
   plan: { marginHorizontal: 16, marginTop: 12, backgroundColor: ownerBright.champagne, borderRadius: 18, paddingHorizontal: 12, paddingVertical: 12, flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 72 },
   planCopy: { flex: 1, minWidth: 0 },
   planMeta: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 0 },

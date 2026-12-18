@@ -11,7 +11,7 @@ import { useOwner } from '@/owner/workspace';
 import { ownerBright, ownerHit } from '@/theme/ownerBright';
 import { fontFamilies } from '@/theme';
 
-import { Card, Notice, OwnerPage, Pill, Sheet, TopBar, useOwnerFrame } from './chrome';
+import { Card, Notice, OwnerPage, Pill, Sheet, TopBar, useOwnerFrame, useScrollClearance } from './chrome';
 
 export default function TodayScreen() {
   const owner = useOwner();
@@ -40,6 +40,7 @@ export default function TodayScreen() {
   const total = today?.checklist.length ?? 0;
   const retry = today?.attention.find((item) => item.id === retryId) ?? null;
   const outcomes = needsOutcomeSessions(today?.sessions ?? []);
+  const clearance = useScrollClearance();
 
   return (
     <OwnerPage testID="today-screen">
@@ -156,6 +157,7 @@ export default function TodayScreen() {
               </View>
             );
           })}
+          <View testID="today-scroll-clearance" style={{ height: clearance }} />
         </View>
       </ScrollView>
 
