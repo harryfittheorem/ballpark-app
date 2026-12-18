@@ -24,8 +24,9 @@ export async function dispatchVoiceClaim(isolated:boolean,claim:PilotClaim,enabl
   if(!b)return null;
   if(b.call.simulated)return {status:"accepted",provider_sid:`SIM-VOICE-${claim.id}`,reason:"Isolated conference intent; no actual human answer or media"};
   if(!enabled||b.call.ended_at||b.call.deleted_at)return {status:"blocked",reason:"Existing approved facility transport is not available; no new call was placed"};
+  const openCalling=b.config.enabled && b.config.state==="ready" && b.config.media_origin?.startsWith("https://") && claim.recipient===b.call.recipient;
   if(b.call.account_sid!==claim.account_sid || b.call.sender!==claim.sender || b.call.recipient!==claim.recipient ||
-    !claim.approved_numbers.includes(claim.recipient) || !claim.approval)
+    (!openCalling && (!claim.approved_numbers?.includes(claim.recipient) || !claim.approval)))
     return {status:"blocked",reason:"Voice call did not match the approved dispatch binding"};
   if(b.call.method==="browser") {
     if(!b.call.staff_sid || !b.call.staff_joined)return {status:"unknown",reason:"Browser leg was not verified; no customer redial"};

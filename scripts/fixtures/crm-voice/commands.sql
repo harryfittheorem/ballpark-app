@@ -15,19 +15,24 @@ BEGIN
   IF c.thread_id<>p_thread OR c.initial_options IS DISTINCT FROM p_options THEN RAISE EXCEPTION 'Call action key does not match the reviewed request'; END IF;
   RETURN crm_voice_snapshot(p_location,p_thread);
  END IF;
+ -- Phone bridges need a callback number. Browser calling does not.
+ IF method='phone' AND NOT COALESCE((crm_contact_call_status(p_location,p_thread)#>>'{methods,phone,ready}')::boolean,false) THEN
+  RAISE EXCEPTION '%',COALESCE(crm_contact_call_status(p_location,p_thread)#>>'{methods,phone,reason}','My phone is not ready');
+ END IF;
  -- Same durable outbox and authoritative ordinary calling rules, not another dial queue.
  base:=crm_contact_call_start(p_location,p_thread,p_key,p_revision);
  SELECT * INTO o FROM crm_outbox WHERE location_id=p_location AND logical_key=p_key;
  SELECT * INTO l FROM crm_locations WHERE location_id=p_location;
  SELECT * INTO p FROM crm_pilot_config WHERE location_id=p_location;
- IF mode<>'off' OR COALESCE((p_options->>'request_recording')::boolean,false) OR COALESCE((p_options->>'request_transcript')::boolean,false) THEN
+ IF mode<>'off' OR COALESCE((p_options->>'request_transcript')::boolean,false) THEN
   IF NOT EXISTS(SELECT 1 FROM crm_threads t WHERE t.id=p_thread AND t.location_id=p_location
    AND t.data->>'contact_kind'='staff_test' AND COALESCE((t.data->>'contact_reviewed')::boolean,false)
    AND t.phone=ANY(p.approved_numbers) AND p.operator_id=auth.uid()) THEN RAISE EXCEPTION 'Staff audio test identity not authorized'; END IF;
  END IF;
  INSERT INTO crm_voice_calls(id,tenant_id,location_id,thread_id,actor_id,method,requested_mode,initial_options,
   account_sid,sender,staff_handset,recipient,simulated,delete_after,media_origin,notice)
- SELECT o.id,l.tenant_id,p_location,p_thread,auth.uid(),method,mode,p_options,l.account_sid,l.sender,p.staff_handset,t.phone,
+ SELECT o.id,l.tenant_id,p_location,p_thread,auth.uid(),method,mode,p_options,l.account_sid,l.sender,
+  COALESCE(NULLIF(p.staff_handset,''), public.crm_staff_callback_phone(l.tenant_id)),t.phone,
   l.connection='simulated',now()+make_interval(days=>cfg.retention_days),cfg.media_origin,
   CASE WHEN mode<>'off' OR COALESCE((p_options->>'request_recording')::boolean,false)
    THEN 'Ordinary call first. Assistance and recording wait for the required disclosure and both people’s consent.' ELSE NULL END
