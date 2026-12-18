@@ -2,11 +2,13 @@ import { NextResponse } from 'next/server';
 
 import { requireOwnerAdmin, type UserLookup } from '@/lib/mobileStaffAuth';
 import {
+  deliverCheckoutText,
   resendCheckoutMail,
   startTextCheckout,
   supabaseCheckoutStore,
   type CheckoutMailer,
   type CheckoutStore,
+  type CheckoutText,
 } from '@/lib/textCheckout';
 
 export const runtime = 'nodejs';
@@ -15,6 +17,7 @@ export const dynamic = 'force-dynamic';
 export interface TextLinkDeps {
   store?: CheckoutStore;
   mailer?: CheckoutMailer;
+  text?: CheckoutText;
 }
 
 /**
@@ -54,7 +57,7 @@ export async function POST(req: Request, _ctx?: unknown, lookup?: UserLookup, de
       enrolled: false,
       waiver_signed: false,
       membership_status: null,
-      error: 'The checkout link was not emailed. Nothing was enrolled.',
+      error: 'The checkout link was not texted. Nothing was enrolled.',
     }, { status: 503 });
   }
 
@@ -72,6 +75,13 @@ export async function POST(req: Request, _ctx?: unknown, lookup?: UserLookup, de
       origin,
     },
     store,
+    text: deps?.text ?? ((message) => deliverCheckoutText({
+      to: message.to,
+      text: message.text,
+      locationId: body?.location_id,
+      tenantId: auth.tenantId,
+      request: req,
+    })),
     mailer: deps?.mailer ?? resendCheckoutMail,
   });
   if (!started.ok) {
@@ -90,7 +100,7 @@ export async function POST(req: Request, _ctx?: unknown, lookup?: UserLookup, de
     enrolled: false,
     waiver_signed: false,
     membership_status: started.record.membershipStatus,
-    id: started.record.id,
+    channel: started.channel,
     link: started.record.link,
     message: started.message,
   });

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 
 import { requireOwnerAdmin, type UserLookup } from '@/lib/mobileStaffAuth';
 import { deliverOwnerReviewRequest, disconnectedReviews, REVIEW_REPLY_BLOCKED, type ReviewDelivery } from '@/lib/ownerReviews';
+import { deliverReviewRequestThroughCrm } from '@/lib/ownerReviewDelivery';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -72,7 +73,7 @@ export async function POST(
       error: REVIEW_REPLY_BLOCKED,
     }, { status: 409 });
   }
-  const request = await deliverOwnerReviewRequest(body, deliver);
+  const request = await deliverOwnerReviewRequest(body, deliver ?? ((message) => deliverReviewRequestThroughCrm(req, locationId, message)));
   if (!request.sent) {
     return NextResponse.json({
       ...disconnectedReviews(),

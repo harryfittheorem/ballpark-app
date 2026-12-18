@@ -135,6 +135,13 @@ export async function deleteEnrollmentByEmail(email, env = process.env) {
   if (error) throw new Error(`cleanup families: ${error.message}`);
   for (const family of families ?? []) {
     await cancelFamilySubscriptions(admin, family);
+    const events = await admin.from('payment_events').select('id').eq('family_id', family.id);
+    if (events.error) throw new Error(`cleanup payment_events: ${events.error.message}`);
+    const eventIds = (events.data ?? []).map((row) => row.id);
+    if (eventIds.length > 0) {
+      const adjustments = await admin.from('billing_adjustments').delete().in('payment_event_id', eventIds);
+      if (adjustments.error) throw new Error(`cleanup billing_adjustments: ${adjustments.error.message}`);
+    }
     const payment = await admin.from('payment_events').delete().eq('family_id', family.id);
     if (payment.error) throw new Error(`cleanup payment_events: ${payment.error.message}`);
     const charges = await admin.from('scheduled_charges').delete().eq('family_id', family.id);

@@ -420,7 +420,7 @@ test('a text-only waiver does not enroll and does not record a signature', async
   assert.equal(body.error, TEXT_WAIVER_NOT_A_SIGNATURE);
 });
 
-test('text checkout emails a real page and stays unsigned until that page is signed', async () => {
+test('text checkout texts a page, draws a signature, and pays in test mode', async () => {
   const { recordingCheckoutStore, TEXT_CHECKOUT_SENT, TEXT_CHECKOUT_NOT_DELIVERED } = load('lib/textCheckout.ts');
   const { TEXT_CHECKOUT_NOT_DELIVERED: phoneCopy } = loadSrc('src/owner/textWaiver.ts');
   assert.equal(phoneCopy, TEXT_CHECKOUT_NOT_DELIVERED);
@@ -429,22 +429,15 @@ test('text checkout emails a real page and stays unsigned until that page is sig
     plan: { id: '99999999-9999-4999-8999-999999999999', name: 'Hitters', plan_type: 'otc', amount_cents: 10000 },
     waiver: { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', body_text: 'Facility waiver text' },
   });
-  const sentMail = [];
+  const texts = [];
+  const emails = [];
   const { POST } = load('app/api/owner/enroll/text-link/route.ts');
-  const { GET, POST: signPage } = load('app/checkout/[id]/route.ts');
+  const { GET, POST: page } = load('app/checkout/[id]/route.ts');
   const headers = { authorization: bearer('owner').headers.get('authorization'), 'content-type': 'application/json' };
-  const deps = {
-    store: recorded.store,
-    mailer: async (message) => {
-      sentMail.push(message);
-      return { ok: true };
-    },
-  };
   const started = await POST(new Request('http://phone.test/api/owner/enroll/text-link', {
     method: 'POST',
     headers,
     body: JSON.stringify({
-      parent_email: 'jordan@example.com',
       parent_phone: '(512) 555-0192',
       parent_first_name: 'Jordan',
       parent_last_name: 'Ellis',
@@ -452,88 +445,143 @@ test('text checkout emails a real page and stays unsigned until that page is sig
       plan_id: '99999999-9999-4999-8999-999999999999',
       waiver_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
     }),
-  }), undefined, lookupFor('owner'), deps);
+  }), undefined, lookupFor('owner'), {
+    store: recorded.store,
+    text: async (message) => {
+      texts.push(message);
+      return { status: 'accepted' };
+    },
+    mailer: async (message) => {
+      emails.push(message);
+      return { ok: true };
+    },
+  });
   const startBody = await started.json();
   assert.equal(started.status, 200);
   assert.equal(startBody.sent, true);
-  assert.equal(startBody.enrolled, false);
-  assert.equal(startBody.waiver_signed, false);
-  assert.equal(startBody.membership_status, 'pending_enrollment');
+  assert.equal(startBody.channel, 'sms');
   assert.equal(startBody.message, TEXT_CHECKOUT_SENT);
-  assert.equal(sentMail.length, 1);
-  assert.equal(sentMail[0].to, 'jordan@example.com');
-  assert.match(sentMail[0].text, /\/checkout\//);
+  assert.equal(texts.length, 1);
+  assert.equal(texts[0].to, '(512) 555-0192');
+  assert.equal(emails.length, 0);
+  assert.match(texts[0].text, /\/checkout\//);
+  const token = startBody.link.split('/checkout/')[1];
+  assert.notEqual(token, recorded.memberships[0].membershipId);
+  assert.equal(texts[0].text.includes(recorded.memberships[0].membershipId), false);
   assert.equal(recorded.waivers.length, 0);
-  assert.equal(recorded.memberships[0].membershipStatus, 'pending_enrollment');
 
-  const opened = await GET(new Request(startBody.link), { params: Promise.resolve({ id: startBody.id }) }, { store: recorded.store });
+  const opened = await GET(new Request(startBody.link), { params: Promise.resolve({ id: token }) }, { store: recorded.store });
   const html = await opened.text();
   assert.equal(opened.status, 200);
+  assert.match(html, /<canvas id="pad"/);
+  assert.match(html, /toDataURL\('image\/png'\)/);
   assert.match(html, /data-waiver-state="unsigned"/);
-  assert.match(html, /Facility waiver text/);
-  assert.match(html, /not active/);
-  assert.equal(recorded.waivers.length, 0);
+  assert.equal(html.includes(recorded.memberships[0].membershipId), false);
+  assert.equal(html.includes(recorded.memberships[0].familyId), false);
 
-  const unsigned = await signPage(new Request(startBody.link, { method: 'POST' }), { params: Promise.resolve({ id: startBody.id }) }, { store: recorded.store });
-  assert.match(await unsigned.text(), /data-waiver-state="unsigned"/);
-  assert.equal(recorded.waivers.length, 0);
+  const beforeSign = await page(new Request(startBody.link, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ card_number: '4242424242424242' }),
+  }), { params: Promise.resolve({ id: token }) }, {
+    store: recorded.store,
+    charge: async () => ({ ok: true, testMode: true }),
+  });
+  assert.equal(beforeSign.status, 409);
+  assert.match(await beforeSign.text(), /not signed/);
+  assert.equal(recorded.memberships[0].membershipStatus, 'pending_enrollment');
 
-  const signed = await signPage(new Request(startBody.link, {
+  const { chromium } = require('playwright');
+  const browser = await chromium.launch();
+  try {
+    const draw = await browser.newPage();
+    await draw.setContent(html);
+    const pad = draw.locator('#pad');
+    const box = await pad.boundingBox();
+    await draw.mouse.move(box.x + 20, box.y + 40);
+    await draw.mouse.down();
+    await draw.mouse.move(box.x + 140, box.y + 90);
+    await draw.mouse.up();
+    await draw.locator('#sign-form').evaluate((form) => {
+      form.addEventListener('submit', (event) => event.preventDefault());
+    });
+    await draw.locator('#sign-waiver').click();
+    const drawn = await draw.locator('#signature_image_data').inputValue();
+    assert.match(drawn, /^data:image\/png;base64,/);
+    const signed = await page(new Request(startBody.link, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ signature_image_data: drawn }),
+    }), { params: Promise.resolve({ id: token }) }, { store: recorded.store });
+    const signedHtml = await signed.text();
+    assert.match(signedHtml, /data-waiver-state="signed"/);
+    assert.match(signedHtml, /id="pay-test-card"/);
+    assert.equal(recorded.waivers.length, 1);
+    assert.equal(recorded.memberships[0].membershipStatus, 'pending_enrollment');
+  } finally {
+    await browser.close();
+  }
+
+  const early = await page(new Request(startBody.link, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ card_number: '4242424242424242' }),
+  }), { params: Promise.resolve({ id: token }) }, {
+    store: recorded.store,
+    charge: async () => ({ ok: true, testMode: true }),
+  });
+  assert.equal(early.status, 200);
+  assert.match(await early.text(), /data-waiver-state="paid"/);
+  assert.equal(recorded.memberships[0].membershipStatus, 'active');
+
+  const unsaved = recordingCheckoutStore({
+    origin: 'http://phone.test',
+    plan: { id: '99999999-9999-4999-8999-999999999999', name: 'Hitters', plan_type: 'otc', amount_cents: 10000 },
+    waiver: { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', body_text: 'Facility waiver text' },
+    saveImages: false,
+  });
+  await unsaved.store.createPending({
+    tenantId: '11111111-1111-4111-8111-111111111111',
+    phone: '5125550192',
+    parentFirst: 'Jordan',
+    kidFirst: 'Lucas',
+    planId: '99999999-9999-4999-8999-999999999999',
+    waiverId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    origin: 'http://phone.test',
+  });
+  const missed = await page(new Request('http://phone.test/checkout/x', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ signature_image_data: 'data:image/png;base64,iVBORw0KGgo=' }),
-  }), { params: Promise.resolve({ id: startBody.id }) }, { store: recorded.store });
-  const signedHtml = await signed.text();
-  assert.equal(signed.status, 200);
-  assert.match(signedHtml, /data-waiver-state="signed"/);
-  assert.match(signedHtml, /not active until payment/);
-  assert.equal(recorded.waivers.length, 1);
-  assert.equal(recorded.memberships[0].membershipStatus, 'pending_enrollment');
-  assert.equal(recorded.memberships[0].waiverSigned, true);
+  }), { params: Promise.resolve({ id: unsaved.memberships[0].token }) }, { store: unsaved.store });
+  assert.match(await missed.text(), /data-waiver-state="unsigned"/);
+  assert.equal(unsaved.waivers.length, 0);
+  assert.equal(unsaved.memberships[0].membershipStatus, 'pending_enrollment');
 
-  const failedMail = recordingCheckoutStore({
+  const refused = recordingCheckoutStore({
     origin: 'http://phone.test',
     plan: { id: '99999999-9999-4999-8999-999999999999', name: 'Hitters', plan_type: 'otc', amount_cents: 10000 },
     waiver: { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', body_text: 'Facility waiver text' },
   });
-  const undelivered = await POST(new Request('http://phone.test/api/owner/enroll/text-link', {
+  const notSent = await POST(new Request('http://phone.test/api/owner/enroll/text-link', {
     method: 'POST',
     headers,
     body: JSON.stringify({
-      parent_email: 'jordan@example.com',
+      parent_phone: '5125550100',
       parent_first_name: 'Jordan',
       kid_first_name: 'Lucas',
       plan_id: '99999999-9999-4999-8999-999999999999',
       waiver_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
     }),
   }), undefined, lookupFor('owner'), {
-    store: failedMail.store,
-    mailer: async () => ({ ok: false, error: 'mailbox refused' }),
+    store: refused.store,
+    text: async () => ({ status: 'not_accepted' }),
   });
-  const undeliveredBody = await undelivered.json();
-  assert.equal(undelivered.status, 502);
-  assert.equal(undeliveredBody.sent, false);
-  assert.equal(undeliveredBody.message, undefined);
-  assert.equal(undeliveredBody.error, TEXT_CHECKOUT_NOT_DELIVERED);
-  assert.equal(failedMail.memberships.length, 0);
-
-  const real = await POST(new Request('http://phone.test/api/owner/enroll/text-link', {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({
-      parent_email: 'parent@gmail.com',
-      parent_phone: '5124441234',
-      parent_first_name: 'Pat',
-      kid_first_name: 'Sam',
-      plan_id: '99999999-9999-4999-8999-999999999999',
-      waiver_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
-    }),
-  }), undefined, lookupFor('owner'), deps);
-  const realBody = await real.json();
-  assert.equal(real.status, 422);
-  assert.equal(realBody.sent, false);
-  assert.equal(realBody.error, TEXT_CHECKOUT_NOT_DELIVERED);
-  assert.equal(recorded.memberships.length, 1);
+  const notSentBody = await notSent.json();
+  assert.equal(notSent.status, 502);
+  assert.equal(notSentBody.sent, false);
+  assert.equal(notSentBody.error, TEXT_CHECKOUT_NOT_DELIVERED);
+  assert.equal(refused.memberships.length, 0);
 });
 
 test('cancelling a session texts members with a thread and reports everyone else', () => {

@@ -10,25 +10,34 @@
 import { buildEmailSender, sendResendEmail } from '@/lib/email';
 
 export const TEXT_CHECKOUT_SENT =
-  'Checkout and waiver link emailed. They sign on that page. The waiver is not signed yet and the membership is not active.';
+  'Checkout and waiver link texted. They sign and pay on that page. The waiver is not signed yet and the membership is not active.';
 
 export const TEXT_CHECKOUT_NOT_DELIVERED =
-  'The checkout link was not emailed. Nothing was enrolled.';
+  'The checkout link was not texted. Nothing was enrolled.';
 
 export const TEXT_CHECKOUT_STILL_UNSIGNED =
   'The waiver is still unsigned and the membership is still not active.';
 
 export const TEXT_CHECKOUT_SIGNED =
-  'Waiver signed and saved. The membership is not active until payment.';
+  'Waiver signed and the image was saved. Pay on this page to finish. The membership is not active yet.';
+
+export const TEXT_CHECKOUT_PAID =
+  'Waiver signed and test payment accepted. The membership is active.';
 
 export interface CheckoutRecord {
-  id: string;
+  /** Public checkout token. This is not the membership id. */
+  token: string;
+  membershipId: string;
   email: string;
+  phone: string;
   familyId: string;
   waiverId: string;
   waiverBody: string;
+  planName: string;
+  amountCents: number;
   waiverSigned: boolean;
-  membershipStatus: 'pending_enrollment';
+  signatureSaved: boolean;
+  membershipStatus: 'pending_enrollment' | 'active';
   link: string;
 }
 
@@ -47,9 +56,11 @@ export interface CheckoutStartInput {
 
 export interface CheckoutStore {
   createPending(input: CheckoutStartInput): Promise<CheckoutRecord>;
-  load(id: string): Promise<CheckoutRecord | null>;
-  sign(id: string, signaturePng: string): Promise<CheckoutRecord | null>;
-  remove(id: string): Promise<void>;
+  load(token: string): Promise<CheckoutRecord | null>;
+  /** Returns the record only after the signature image is saved. A failed save leaves the waiver unsigned. */
+  sign(token: string, signaturePng: string): Promise<CheckoutRecord | null>;
+  markPaid(token: string): Promise<CheckoutRecord | null>;
+  remove(token: string): Promise<void>;
 }
 
 export type CheckoutMailer = (message: {
@@ -58,6 +69,11 @@ export type CheckoutMailer = (message: {
   text: string;
   html: string;
 }) => Promise<{ ok: boolean; error?: string }>;
+
+/** Same acceptance statuses as the CRM text path. A phone number is never handed to email. */
+export type CheckoutText = (message: { to: string; text: string }) => Promise<{ status: string }>;
+
+export type CheckoutCharge = (input: { cardNumber: string; amountCents: number }) => Promise<{ ok: boolean; testMode: boolean }>;
 
 export function isTestRecipient(value: string | undefined): boolean {
   const trimmed = (value ?? '').trim();
@@ -86,20 +102,22 @@ export async function resendCheckoutMail(message: {
 export async function startTextCheckout(input: {
   body: CheckoutStartInput;
   store: CheckoutStore;
-  mailer: CheckoutMailer;
+  text: CheckoutText;
+  mailer?: CheckoutMailer;
 }): Promise<
-  | { ok: true; sent: true; record: CheckoutRecord; message: string }
+  | { ok: true; sent: true; channel: 'sms' | 'email'; record: CheckoutRecord; message: string }
   | { ok: false; status: number; sent: false; message: string }
 > {
   const email = (input.body.email ?? '').trim();
   const phone = (input.body.phone ?? '').trim();
-  if (!isTestRecipient(email) && !isTestRecipient(phone)) {
+  const textPhone = isTestRecipient(phone);
+  const textEmail = isTestRecipient(email);
+  if (!textPhone && !textEmail) {
     return { ok: false, status: 422, sent: false, message: TEXT_CHECKOUT_NOT_DELIVERED };
   }
-  if (!email || !input.body.planId || !input.body.waiverId || !input.body.parentFirst || !input.body.kidFirst) {
-    return { ok: false, status: 422, sent: false, message: 'Name, email, plan, and waiver are required. Nothing was enrolled.' };
+  if ((!email && !phone) || !input.body.planId || !input.body.waiverId || !input.body.parentFirst || !input.body.kidFirst) {
+    return { ok: false, status: 422, sent: false, message: 'Name, a test phone or email, plan, and waiver are required. Nothing was enrolled.' };
   }
-  const destination = isTestRecipient(email) ? email : phone;
   let record: CheckoutRecord;
   try {
     record = await input.store.createPending(input.body);
@@ -107,17 +125,63 @@ export async function startTextCheckout(input: {
     const message = error instanceof Error ? error.message : TEXT_CHECKOUT_NOT_DELIVERED;
     return { ok: false, status: 502, sent: false, message };
   }
-  const mailed = await input.mailer({
-    to: destination,
-    subject: 'Finish checkout and sign the waiver',
-    text: `Finish checkout and sign the waiver: ${record.link} The waiver is not signed yet and the membership is not active.`,
-    html: `<p>Finish checkout and sign the waiver.</p><p><a href="${record.link}">${record.link}</a></p><p>The waiver is not signed yet and the membership is not active.</p>`,
-  });
-  if (!mailed.ok) {
-    await input.store.remove(record.id).catch(() => undefined);
+  const body = `Finish checkout and sign the waiver: ${record.link} The waiver is not signed yet and the membership is not active.`;
+  if (textPhone) {
+    const sent = await input.text({ to: phone, text: body });
+    if (sent.status === 'accepted' || sent.status === 'queued') {
+      return { ok: true, sent: true, channel: 'sms', record, message: TEXT_CHECKOUT_SENT };
+    }
+    await input.store.remove(record.token).catch(() => undefined);
     return { ok: false, status: 502, sent: false, message: TEXT_CHECKOUT_NOT_DELIVERED };
   }
-  return { ok: true, sent: true, record, message: TEXT_CHECKOUT_SENT };
+  const mailed = await (input.mailer ?? resendCheckoutMail)({
+    to: email,
+    subject: 'Finish checkout and sign the waiver',
+    text: body,
+    html: `<p>Finish checkout and sign the waiver.</p><p><a href="${escapeHtml(record.link)}">${escapeHtml(record.link)}</a></p><p>The waiver is not signed yet and the membership is not active.</p>`,
+  });
+  if (!mailed.ok) {
+    await input.store.remove(record.token).catch(() => undefined);
+    return { ok: false, status: 502, sent: false, message: TEXT_CHECKOUT_NOT_DELIVERED };
+  }
+  return {
+    ok: true,
+    sent: true,
+    channel: 'email',
+    record,
+    message: 'Checkout and waiver link emailed. They sign and pay on that page. The waiver is not signed yet and the membership is not active.',
+  };
+}
+
+/**
+ * Texts a checkout link the same way the desk texts a parent: only a test
+ * number is allowed, and the text counts as sent only when the CRM text
+ * path accepts it. Without a connected sender this returns not_accepted.
+ */
+export async function deliverCheckoutText(input: {
+  to: string;
+  text: string;
+  locationId?: string;
+  tenantId?: string;
+  request?: Request;
+  threadId?: string;
+}): Promise<{ status: string }> {
+  if (!isTestRecipient(input.to)) return { status: 'refused' };
+  if (!input.threadId || !input.locationId || !input.request) return { status: 'not_accepted' };
+  try {
+    const { explicitMessage } = await import('@/lib/crm/messaging');
+    const { crmContext } = await import('@/lib/crm/context');
+    const ctx = await crmContext(input.request);
+    const sent = await explicitMessage(ctx, input.locationId, 'sms', {
+      confirm_send: true,
+      key: crypto.randomUUID(),
+      thread_id: input.threadId,
+      text: input.text,
+    }, input.request);
+    return { status: sent.status || 'not_accepted' };
+  } catch {
+    return { status: 'not_accepted' };
+  }
 }
 
 export async function signTextCheckout(input: {
@@ -132,28 +196,111 @@ export async function signTextCheckout(input: {
   }
   const signed = await input.store.sign(input.id, input.signaturePng);
   if (!signed) return { ok: false, status: 404, message: 'That checkout link was not found. Nothing was signed.' };
+  if (!signed.signatureSaved || !signed.waiverSigned) {
+    return { ok: true, record: signed, message: 'The signature image was not saved. The waiver is not signed and the membership is not active.' };
+  }
   return { ok: true, record: signed, message: TEXT_CHECKOUT_SIGNED };
+}
+
+export async function payTextCheckout(input: {
+  token: string;
+  cardNumber: string;
+  store: CheckoutStore;
+  charge: CheckoutCharge;
+}): Promise<{ ok: true; record: CheckoutRecord; message: string } | { ok: false; status: number; message: string }> {
+  const current = await input.store.load(input.token);
+  if (!current) return { ok: false, status: 404, message: 'That checkout link was not found. Nothing was charged.' };
+  if (!current.signatureSaved || !current.waiverSigned) {
+    return { ok: false, status: 409, message: 'The waiver is not signed. Nothing was charged and the membership is not active.' };
+  }
+  const payment = await input.charge({ cardNumber: input.cardNumber, amountCents: current.amountCents });
+  if (!payment.ok || !payment.testMode) {
+    return { ok: false, status: 402, message: 'The test payment was not accepted. The membership is not active.' };
+  }
+  const paid = await input.store.markPaid(input.token);
+  if (!paid || paid.membershipStatus !== 'active') {
+    return { ok: false, status: 409, message: 'The membership was not activated.' };
+  }
+  return { ok: true, record: paid, message: TEXT_CHECKOUT_PAID };
+}
+
+/** Stripe test mode only. A live secret key is refused and nothing is charged. */
+export async function chargeStripeTestCard(input: { cardNumber: string; amountCents: number }): Promise<{ ok: boolean; testMode: boolean }> {
+  const key = process.env.STRIPE_SECRET_KEY ?? '';
+  if (!key.startsWith('sk_test_')) return { ok: false, testMode: false };
+  if (input.cardNumber.replace(/\s/g, '') !== '4242424242424242') return { ok: false, testMode: true };
+  const body = new URLSearchParams({
+    amount: String(input.amountCents),
+    currency: 'usd',
+    payment_method: 'pm_card_visa',
+    confirm: 'true',
+    'automatic_payment_methods[allow_redirects]': 'never',
+  });
+  const response = await fetch('https://api.stripe.com/v1/payment_intents', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/x-www-form-urlencoded' },
+    body,
+  });
+  if (!response.ok) return { ok: false, testMode: true };
+  const payment = await response.json() as { status?: string; livemode?: boolean };
+  return { ok: payment.status === 'succeeded' && payment.livemode === false, testMode: true };
 }
 
 export function checkoutPageHtml(record: CheckoutRecord): string {
   const body = escapeHtml(record.waiverBody);
-  const status = record.waiverSigned
-    ? 'Waiver signed and saved. The membership is not active until payment.'
-    : 'The waiver is not signed. The membership is not active.';
-  const form = record.waiverSigned
+  const amount = `$${(record.amountCents / 100).toFixed(2)}`;
+  const state = record.membershipStatus === 'active'
+    ? 'paid'
+    : record.signatureSaved
+      ? 'signed'
+      : 'unsigned';
+  const status = record.membershipStatus === 'active'
+    ? 'Waiver signed and test payment accepted. The membership is active.'
+    : record.signatureSaved
+      ? 'Waiver signed and the image was saved. Pay below. The membership is not active yet.'
+      : 'The waiver is not signed. The membership is not active.';
+  const pad = record.signatureSaved
     ? ''
-    : `<form method="post">
-        <label>Signature PNG<input name="signature_image_data" required /></label>
-        <button type="submit">Sign waiver</button>
-      </form>`;
+    : `<canvas id="pad" width="600" height="160" aria-label="Signature"></canvas>
+      <form id="sign-form" method="post">
+        <input type="hidden" name="signature_image_data" id="signature_image_data" />
+        <button type="submit" id="sign-waiver">Sign waiver</button>
+      </form>
+      <script>
+        const pad = document.getElementById('pad');
+        const ink = pad.getContext('2d');
+        ink.lineWidth = 2;
+        ink.lineCap = 'round';
+        let drawing = false;
+        let dirty = false;
+        function point(event) {
+          const box = pad.getBoundingClientRect();
+          return { x: (event.clientX - box.left) * (pad.width / box.width), y: (event.clientY - box.top) * (pad.height / box.height) };
+        }
+        pad.addEventListener('pointerdown', (event) => { drawing = true; dirty = true; const p = point(event); ink.beginPath(); ink.moveTo(p.x, p.y); });
+        pad.addEventListener('pointermove', (event) => { if (!drawing) return; const p = point(event); ink.lineTo(p.x, p.y); ink.stroke(); });
+        pad.addEventListener('pointerup', () => { drawing = false; });
+        document.getElementById('sign-form').addEventListener('submit', (event) => {
+          if (!dirty) { event.preventDefault(); return; }
+          document.getElementById('signature_image_data').value = pad.toDataURL('image/png');
+        });
+      </script>`;
+  const pay = record.signatureSaved && record.membershipStatus !== 'active'
+    ? `<form method="post" id="pay-form">
+        <label>Card number<input name="card_number" autocomplete="cc-number" inputmode="numeric" required /></label>
+        <button type="submit" id="pay-test-card">Pay ${amount}</button>
+      </form>`
+    : '';
   return `<!doctype html>
 <html lang="en">
 <head><meta charset="utf-8"><title>Checkout and waiver</title></head>
 <body>
   <h1>Checkout and waiver</h1>
-  <p data-waiver-state="${record.waiverSigned ? 'signed' : 'unsigned'}">${status}</p>
+  <p>${escapeHtml(record.planName)} · ${amount}</p>
+  <p data-waiver-state="${state}">${status}</p>
   <article>${body}</article>
-  ${form}
+  ${pad}
+  ${pay}
 </body>
 </html>`;
 }
@@ -170,6 +317,7 @@ interface TableClient {
   from(table: string): {
     select(columns: string): TableFilter;
     insert(row: Record<string, unknown>): TableWrite;
+    update(row: Record<string, unknown>): TableFilter;
     delete(): TableFilter;
   };
 }
@@ -207,6 +355,7 @@ export function supabaseCheckoutStore(client: TableClient, origin: string): Chec
         first_name: input.kidFirst,
       }).select('id').single();
       if (kid.error || !kid.data?.id) throw new Error(kid.error?.message ?? 'Could not start enrollment.');
+      const token = crypto.randomUUID();
       const membership = await client.from('memberships').insert({
         family_id: familyId,
         kid_id: kid.data.id,
@@ -215,23 +364,30 @@ export function supabaseCheckoutStore(client: TableClient, origin: string): Chec
         plan_type: plan.data.plan_type,
         status: 'pending_enrollment',
         amount_cents: plan.data.amount_cents,
+        contract_url: `checkout:${token}`,
       }).select('id').single();
       if (membership.error || !membership.data?.id) throw new Error(membership.error?.message ?? 'Could not start enrollment.');
-      const id = String(membership.data.id);
       return {
-        id,
+        token,
+        membershipId: String(membership.data.id),
         email: input.email ?? '',
+        phone: input.phone ?? '',
         familyId,
         waiverId: String(waiver.data.id),
         waiverBody: String(waiver.data.body_text ?? ''),
+        planName: String(plan.data.name ?? ''),
+        amountCents: Number(plan.data.amount_cents ?? 0),
         waiverSigned: false,
+        signatureSaved: false,
         membershipStatus: 'pending_enrollment',
-        link: `${origin.replace(/\/$/, '')}/checkout/${id}`,
+        link: `${origin.replace(/\/$/, '')}/checkout/${token}`,
       };
     },
     async load(id) {
-      const membership = await client.from('memberships').select('id, status, family_id, tenant_id').eq('id', id).maybeSingle();
-      if (membership.error || !membership.data || membership.data.status !== 'pending_enrollment') return null;
+      const membership = await client.from('memberships').select('id, status, family_id, tenant_id, plan_name, amount_cents, contract_url').eq('contract_url', `checkout:${id}`).maybeSingle();
+      if (membership.error || !membership.data) return null;
+      const status = membership.data.status === 'active' ? 'active' as const : membership.data.status === 'pending_enrollment' ? 'pending_enrollment' as const : null;
+      if (!status) return null;
       const family = await client.from('families').select('id, parent_email').eq('id', String(membership.data.family_id)).maybeSingle();
       if (family.error || !family.data) return null;
       const signed = await client.from('family_waivers').select('id, waiver_id').eq('family_id', String(family.data.id)).maybeSingle();
@@ -240,51 +396,61 @@ export function supabaseCheckoutStore(client: TableClient, origin: string): Chec
         : await client.from('waivers').select('id, body_text').eq('tenant_id', String(membership.data.tenant_id)).eq('is_active', true).maybeSingle();
       const waiverId = waiver.data?.id ? String(waiver.data.id) : '';
       return {
-        id,
+        token: id,
+        membershipId: String(membership.data.id),
         email: String(family.data.parent_email ?? ''),
+        phone: '',
         familyId: String(family.data.id),
         waiverId,
         waiverBody: String(waiver.data?.body_text ?? ''),
+        planName: String(membership.data.plan_name ?? ''),
+        amountCents: Number(membership.data.amount_cents ?? 0),
         waiverSigned: Boolean(signed.data?.id),
-        membershipStatus: 'pending_enrollment',
+        signatureSaved: Boolean(signed.data?.id),
+        membershipStatus: status,
         link: `${origin.replace(/\/$/, '')}/checkout/${id}`,
       };
     },
     async sign(id, signaturePng) {
       const current = await this.load(id);
       if (!current || !current.waiverId) return current;
-      if (!current.waiverSigned) {
-        const storagePath = `${current.familyId}/${current.waiverId}.png`;
-        const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-        const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-        if (supabaseUrl && serviceKey) {
-          const bytes = Buffer.from(signaturePng.slice('data:image/png;base64,'.length), 'base64');
-          const upload = await fetch(`${supabaseUrl}/storage/v1/object/waiver-signatures/${storagePath}`, {
-            method: 'POST',
-            headers: {
-              apikey: serviceKey,
-              Authorization: `Bearer ${serviceKey}`,
-              'Content-Type': 'image/png',
-              'x-upsert': 'true',
-            },
-            body: new Uint8Array(bytes),
-          });
-          if (!upload.ok) throw new Error('Signature upload failed. The waiver was not signed.');
-        }
-        const inserted = await client.from('family_waivers').insert({
-          family_id: current.familyId,
-          waiver_id: current.waiverId,
-          signature_image_path: storagePath,
-          app_version: 'checkout-link',
-        }).select('id').single();
-        if (inserted.error) throw new Error(inserted.error.message);
-      }
+      if (current.waiverSigned) return current;
+      const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+      const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+      if (!supabaseUrl || !serviceKey) return current;
+      const storagePath = `${current.familyId}/${current.waiverId}.png`;
+      const bytes = Buffer.from(signaturePng.slice('data:image/png;base64,'.length), 'base64');
+      const upload = await fetch(`${supabaseUrl}/storage/v1/object/waiver-signatures/${storagePath}`, {
+        method: 'POST',
+        headers: {
+          apikey: serviceKey,
+          Authorization: `Bearer ${serviceKey}`,
+          'Content-Type': 'image/png',
+          'x-upsert': 'true',
+        },
+        body: new Uint8Array(bytes),
+      });
+      if (!upload.ok) return current;
+      const inserted = await client.from('family_waivers').insert({
+        family_id: current.familyId,
+        waiver_id: current.waiverId,
+        signature_image_path: storagePath,
+        app_version: 'checkout-link',
+      }).select('id').single();
+      if (inserted.error) return current;
       return this.load(id);
+    },
+    async markPaid(token) {
+      const current = await this.load(token);
+      if (!current?.signatureSaved) return current;
+      await client.from('memberships').update({ status: 'active' }).eq('id', current.membershipId);
+      const next = await this.load(token);
+      return next;
     },
     async remove(id) {
       const current = await this.load(id);
       if (!current) return;
-      await client.from('memberships').delete().eq('id', id);
+      await client.from('memberships').delete().eq('id', current.membershipId);
       await client.from('kids').delete().eq('family_id', current.familyId);
       await client.from('families').delete().eq('id', current.familyId);
     },
@@ -295,43 +461,60 @@ export function recordingCheckoutStore(input: {
   origin: string;
   plan: { id: string; name: string; plan_type: string; amount_cents: number };
   waiver: { id: string; body_text: string };
-}): { store: CheckoutStore; memberships: CheckoutRecord[]; waivers: { familyId: string; waiverId: string; signature: string }[] } {
+  saveImages?: boolean;
+}): { store: CheckoutStore; memberships: CheckoutRecord[]; waivers: { familyId: string; waiverId: string; signature: string; path: string }[] } {
   const memberships: CheckoutRecord[] = [];
-  const waivers: { familyId: string; waiverId: string; signature: string }[] = [];
+  const waivers: { familyId: string; waiverId: string; signature: string; path: string }[] = [];
+  const saveImages = input.saveImages !== false;
   const store: CheckoutStore = {
     async createPending(start) {
-      const id = crypto.randomUUID();
+      const token = crypto.randomUUID();
+      const membershipId = crypto.randomUUID();
+      if (token === membershipId) throw new Error('public token collided with membership id');
       const record: CheckoutRecord = {
-        id,
+        token,
+        membershipId,
         email: start.email ?? '',
+        phone: start.phone ?? '',
         familyId: crypto.randomUUID(),
         waiverId: input.waiver.id,
         waiverBody: input.waiver.body_text,
+        planName: input.plan.name,
+        amountCents: input.plan.amount_cents,
         waiverSigned: false,
+        signatureSaved: false,
         membershipStatus: 'pending_enrollment',
-        link: `${input.origin.replace(/\/$/, '')}/checkout/${id}`,
+        link: `${input.origin.replace(/\/$/, '')}/checkout/${token}`,
       };
       if (start.planId !== input.plan.id) throw new Error('Plan not found. Nothing was enrolled.');
+      if (record.link.includes(membershipId)) throw new Error('checkout link exposed the membership id');
       memberships.push(record);
       return record;
     },
-    async load(id) {
-      const record = memberships.find((row) => row.id === id);
-      if (!record) return null;
-      return { ...record, waiverSigned: waivers.some((row) => row.familyId === record.familyId) };
+    async load(token) {
+      const record = memberships.find((row) => row.token === token);
+      return record ? { ...record } : null;
     },
-    async sign(id, signaturePng) {
-      const record = memberships.find((row) => row.id === id);
+    async sign(token, signaturePng) {
+      const record = memberships.find((row) => row.token === token);
       if (!record) return null;
+      if (!saveImages) return { ...record, waiverSigned: false, signatureSaved: false };
+      const path = `checkout/${record.familyId}/${record.waiverId}.png`;
       if (!waivers.some((row) => row.familyId === record.familyId)) {
-        waivers.push({ familyId: record.familyId, waiverId: record.waiverId, signature: signaturePng });
+        waivers.push({ familyId: record.familyId, waiverId: record.waiverId, signature: signaturePng, path });
       }
       record.waiverSigned = true;
-      record.membershipStatus = 'pending_enrollment';
+      record.signatureSaved = true;
       return { ...record };
     },
-    async remove(id) {
-      const index = memberships.findIndex((row) => row.id === id);
+    async markPaid(token) {
+      const record = memberships.find((row) => row.token === token);
+      if (!record?.signatureSaved) return record ? { ...record } : null;
+      record.membershipStatus = 'active';
+      return { ...record };
+    },
+    async remove(token) {
+      const index = memberships.findIndex((row) => row.token === token);
       if (index >= 0) memberships.splice(index, 1);
     },
   };
