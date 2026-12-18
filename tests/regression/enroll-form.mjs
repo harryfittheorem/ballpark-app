@@ -135,9 +135,10 @@ export async function deleteEnrollmentByEmail(email, env = process.env) {
   if (error) throw new Error(`cleanup families: ${error.message}`);
   for (const family of families ?? []) {
     await cancelFamilySubscriptions(admin, family);
-    // billing_adjustments are the refund and dispute ledger. They are not deleted.
-    // When one references a receipt, leave that receipt, its membership, and the
-    // family so the next run is not blocked by a foreign key and the ledger stays.
+    const charges = await admin.from('scheduled_charges').delete().eq('family_id', family.id);
+    if (charges.error) throw new Error(`cleanup scheduled_charges: ${charges.error.message}`);
+    // billing_adjustments cannot be deleted, and they reference the paid receipt.
+    // Leave that receipt, its membership, and the family when an adjustment exists.
     const { data: payments, error: paymentReadError } = await admin.from('payment_events')
       .select('id')
       .eq('family_id', family.id);
@@ -153,11 +154,12 @@ export async function deleteEnrollmentByEmail(email, env = process.env) {
       }
       keptForAdjustments = !missingTable && (adjustments.data ?? []).length > 0;
     }
-    if (keptForAdjustments) continue;
+    if (keptForAdjustments) {
+      console.log(`cleanup left family ${family.id} because billing_adjustments retain its paid receipt`);
+      continue;
+    }
     const payment = await admin.from('payment_events').delete().eq('family_id', family.id);
     if (payment.error) throw new Error(`cleanup payment_events: ${payment.error.message}`);
-    const charges = await admin.from('scheduled_charges').delete().eq('family_id', family.id);
-    if (charges.error) throw new Error(`cleanup scheduled_charges: ${charges.error.message}`);
     const memberships = await admin.from('memberships').delete().eq('family_id', family.id);
     if (memberships.error) throw new Error(`cleanup memberships: ${memberships.error.message}`);
     const kids = await admin.from('kids').delete().eq('family_id', family.id);
