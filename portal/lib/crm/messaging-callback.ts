@@ -36,6 +36,16 @@ export async function processMessagingCallback(request:Request) {
     if(result.error)return Response.json({error:'Evidence could not be saved'},{status:409});
     await recordSystemDiagnostic(false,location,'provider',{channel:'twilio',action:'callback',stage:'evidence',
       outcome:'succeeded',correlationId:diagnosticReference(),...(attempt?{evidenceId:attempt}:{})});
+    // AI Bots (off unless AI_BOTS_ENABLED=true): hand a newly stored inbound text
+    // to the location's bot. It never throws and has its own time limit, so the
+    // answer to Twilio below is the same whatever happens there.
+    const stored=result.data as {recorded?:unknown}|null;
+    if(!attempt && stored?.recorded===true && process.env.AI_BOTS_ENABLED==='true') {
+      try {
+        const {forwardSmsToAiBot}=await import('./ai-bots/sms-webhook');
+        await forwardSmsToAiBot(location,sid);
+      } catch {/* the CRM has the text; the bot does not */}
+    }
     // Inbound response cannot initiate a reply or call.
     return new Response('<Response/>',{headers:{'Content-Type':'text/xml','Cache-Control':'no-store'}});
   } catch {return Response.json({error:'Invalid message callback'},{status:403});}
