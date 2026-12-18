@@ -44,6 +44,8 @@ import { aggregateAdDaily, REACH_TOOLTIP, REACH_UNAVAILABLE, SHOW_REACH_FREQUENC
 import { CRM_TRACKING_LABEL, SAMPLE_LABEL, type AdCreativeSummary, type DailyPoint, type EntityLevel, type EntityRow, type MarketingAdsResponse, type MarketingAudienceResponse, type MarketingMetaResponse } from '@/lib/marketing/types';
 import { AudiencePanel } from './AudiencePanel';
 import { ReportDetails } from './ReportDetails';
+import { ReturnsPanel } from './ReturnsPanel';
+import type { MarketingReturnsResponse } from '@/lib/marketing/roasFixtures';
 import { DollarSign, Download, ExternalLink, Eye, MousePointerClick, Radio, TrendingUp, Users } from 'lucide-react';
 import { PortfolioSection } from './PortfolioSection';
 import './ads.css';
@@ -148,6 +150,7 @@ function standingColor(standing: CplStanding): 'success' | 'warning' | 'default'
 
 const VIEWS: Array<{ id: AdsManagerView; label: string }> = [
   { id: 'overview', label: 'Overview' },
+  { id: 'returns', label: 'Returns' },
   { id: 'creatives', label: 'Creatives' },
   { id: 'campaigns', label: 'Campaigns' },
   { id: 'audience', label: 'Audience' },
@@ -221,6 +224,9 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
   const [audience, setAudience] = useState<MarketingAudienceResponse | null>(null);
   const [audienceError, setAudienceError] = useState<string | null>(null);
   const [audienceLoading, setAudienceLoading] = useState(false);
+  const [returnsData, setReturnsData] = useState<MarketingReturnsResponse | null>(null);
+  const [returnsError, setReturnsError] = useState<string | null>(null);
+  const [returnsLoading, setReturnsLoading] = useState(false);
   const [rangeFrequency, setRangeFrequency] = useState<Record<string, number | null>>({});
   const [utmCopied, setUtmCopied] = useState(false);
   const appliedRefresh = useRef(0);
@@ -508,6 +514,58 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
     return () => controller.abort();
   }, [managerView, preview, locationId, rangeFrom, rangeTo, refresh, report]);
 
+  useEffect(() => {
+    if (managerView !== 'returns' || !rangeFrom || !rangeTo || !report || report.connection === 'not_connected') return undefined;
+    const params = new URLSearchParams();
+    params.set('from', rangeFrom);
+    params.set('to', rangeTo);
+    if (preview) params.set('preview', '1');
+    if (locationId) params.set('location', locationId);
+    const controller = new AbortController();
+    setReturnsLoading(true);
+    setReturnsError(null);
+    fetch(`/api/owner/marketing/meta/returns?${params.toString()}`, { signal: controller.signal })
+      .then(async (response) => {
+        const body = await response.json() as MarketingReturnsResponse & { error?: string };
+        if (!response.ok) throw new Error(body.error || 'Membership returns could not be loaded');
+        return body;
+      })
+      .then((body) => setReturnsData(body))
+      .catch((cause: unknown) => {
+        if (cause instanceof Error && cause.name === 'AbortError') return;
+        setReturnsError(cause instanceof Error ? cause.message : 'Membership returns could not be loaded');
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setReturnsLoading(false);
+      });
+    return () => controller.abort();
+  }, [managerView, preview, locationId, rangeFrom, rangeTo, refresh, report]);
+
+  // Support deep-link from CRM Contact Attribution (?ad_id=...&location=...)
+  const deepLinkedLocRef = useRef<string | null>(null);
+  const deepLinkedAdRef = useRef<string | null>(null);
+  useEffect(() => {
+    const params = new URLSearchParams(navigationSearch.replace(/^\?/, ''));
+    const targetLoc = params.get('location');
+    if (
+      targetLoc &&
+      deepLinkedLocRef.current !== targetLoc &&
+      report?.locations.some((l) => l.id === targetLoc)
+    ) {
+      deepLinkedLocRef.current = targetLoc;
+      if (targetLoc !== locationId) {
+        setLocationId(targetLoc);
+      }
+    }
+    const targetAdId = params.get('ad_id');
+    if (!targetAdId || deepLinkedAdRef.current === targetAdId || !ads) return;
+    const found = ads.creatives.find((c) => c.id === targetAdId);
+    if (found) {
+      deepLinkedAdRef.current = targetAdId;
+      inspection.open(found);
+    }
+  }, [navigationSearch, ads, locationId, report, inspection]);
+
   const summary = view?.summary ?? null;
   const rows = drill.level === 'campaign' ? (view?.campaigns ?? []) : (children ?? []);
   const childPending = drill.level !== 'campaign' && childReport.importing;
@@ -532,6 +590,7 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
     setAds(null);
     setRangeAds(null);
     setAudience(null);
+    setReturnsData(null);
     setRangeFrequency({});
     resetDrill();
     setLocationId(id);
@@ -983,6 +1042,16 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
             </>
           )}
 
+          {managerView === 'returns' && report.connection !== 'not_connected' && (
+            <ReturnsPanel
+              data={returnsData}
+              loading={returnsLoading}
+              error={returnsError}
+              onRetry={() => setRefresh((value) => value + 1)}
+              onInspectAd={(adId, adName) => inspection.open(creativeFor(adId, adName))}
+            />
+          )}
+
           {managerView === 'audience' && report.connection !== 'not_connected' && (
             <AudiencePanel
               audience={audience}
@@ -998,10 +1067,19 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
 
           {managerView === 'overview' && (
           <OCard style={{ marginTop: 20 }}>
-            <SectionHeader title="Acquisition economics" subtitle="Available after CRM + payments connect (Phase B/C)" />
-            <div style={{ fontSize: 13, color: brand.textMuted, lineHeight: 1.5 }}>
-              CAC, ROAS, and the lead-to-member funnel are available after CRM + payments connect (Phase B/C).
-            </div>
+            <SectionHeader
+              title="Membership returns & ROAS"
+              subtitle="Compare upfront cash recovery, 30/60/90-day cohort returns, and lifetime net collections by campaign, ad set, and ad."
+              action={(
+                <button
+                  type="button"
+                  onClick={() => setManagerView('returns')}
+                  style={{ ...controlStyle, cursor: 'pointer', background: brand.goldDeep, color: brand.dark, fontFamily: fonts.display, fontWeight: 700 }}
+                >
+                  Open Returns view →
+                </button>
+              )}
+            />
           </OCard>
           )}
         </>

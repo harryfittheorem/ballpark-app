@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowUpRight, Clock3, MessageCircle, RefreshCw, Save } from "lucide-react";
 import type { CRMContact } from "@/lib/crm/contacts-model";
+import type { ContactAttributionSummary, ContactSubmissionTouch } from "@/lib/crm/contact-attribution";
 import { readJsonResponse } from "@/lib/crm/safe-json";
 import "./contact-workspace.css";
 import ContactWorkflowsPanel from "./ContactWorkflowsPanel";
@@ -11,7 +12,7 @@ import CRMCustomFields from "./CRMCustomFields";
 
 type Thread = { id: string; parent: string; athlete: string; stage: string; phone: string; preview?: string; created_at?: string | null };
 type ActivityItem = { id: string; type: string; at: string; actor: string | null; actor_label?: string | null; source: string; outcome: string; summary: string };
-type Workspace = { contact: CRMContact; threads: Thread[]; activity: { items: ActivityItem[]; next_cursor: string | null }; version: 1; recipient_review_required?: boolean; can_review_recipient?: boolean; destination_sync_required?: boolean };
+type Workspace = { contact: CRMContact; threads: Thread[]; activity: { items: ActivityItem[]; next_cursor: string | null }; attribution?: ContactAttributionSummary; version: 1; recipient_review_required?: boolean; can_review_recipient?: boolean; destination_sync_required?: boolean };
 type Payload = { workspace?: Workspace; thread_id?: string; error?: string; code?: string };
 type Draft = { name: string; email: string; phone: string; timezone: string; note: string; source: string; owner: string };
 
@@ -74,6 +75,60 @@ const formatActor = (item: ActivityItem) => {
   if (!item.actor || item.actor === "unknown") return "";
   return UUID_RE.test(item.actor) ? "Staff" : item.actor;
 };
+
+function TouchDetails({ touch, isOriginal = false }: { touch: ContactSubmissionTouch; isOriginal?: boolean }) {
+  return (
+    <div style={{ padding: "10px 12px", borderRadius: 10, border: "1px solid var(--crm-border, rgba(255,255,255,0.12))", background: "var(--crm-surface-2, rgba(255,255,255,0.03))", display: "flex", flexDirection: "column", gap: 6 }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+          <strong style={{ fontSize: 13 }}>{touch.source_label}</strong>
+          {isOriginal && <span style={{ fontSize: 10, fontWeight: 700, textTransform: "uppercase", padding: "2px 6px", borderRadius: 999, background: "rgba(212,175,55,0.18)", color: "#d4af37" }}>Original acquisition</span>}
+          {touch.is_test && <span style={{ fontSize: 10, fontWeight: 700, textTransform: "uppercase", padding: "2px 6px", borderRadius: 999, background: "rgba(240,184,108,0.18)", color: "#f0b86c" }}>Test · Excluded from ROAS</span>}
+          {touch.is_organic && <span style={{ fontSize: 10, fontWeight: 700, textTransform: "uppercase", padding: "2px 6px", borderRadius: 999, background: "rgba(148,163,184,0.18)", color: "#94a3b8" }}>Organic</span>}
+        </div>
+        <small style={{ opacity: 0.75 }}>{fmt(touch.submitted_at)}</small>
+      </div>
+      <dl style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: "6px 12px", margin: 0, fontSize: 12 }}>
+        {touch.form_name && <div><dt style={{ opacity: 0.65, fontSize: 11 }}>Form</dt><dd style={{ margin: 0 }}>{touch.form_name}</dd></div>}
+        {(touch.campaign_name || touch.campaign_id) && (
+          <div>
+            <dt style={{ opacity: 0.65, fontSize: 11 }}>Campaign</dt>
+            <dd style={{ margin: 0 }}>{touch.campaign_name || "Unnamed"}{touch.campaign_id ? <span style={{ opacity: 0.65, fontFamily: "monospace", fontSize: 11 }}> ({touch.campaign_id})</span> : null}</dd>
+          </div>
+        )}
+        {(touch.adset_name || touch.adset_id) && (
+          <div>
+            <dt style={{ opacity: 0.65, fontSize: 11 }}>Ad set</dt>
+            <dd style={{ margin: 0 }}>{touch.adset_name || "Unnamed"}{touch.adset_id ? <span style={{ opacity: 0.65, fontFamily: "monospace", fontSize: 11 }}> ({touch.adset_id})</span> : null}</dd>
+          </div>
+        )}
+        {(touch.ad_name || touch.ad_id) && (
+          <div>
+            <dt style={{ opacity: 0.65, fontSize: 11 }}>Ad</dt>
+            <dd style={{ margin: 0 }}>
+              {touch.ad_name || "Unnamed"}
+              {touch.ad_id ? <span style={{ opacity: 0.65, fontFamily: "monospace", fontSize: 11 }}> ({touch.ad_id})</span> : null}
+            </dd>
+          </div>
+        )}
+        {touch.utm_source && <div><dt style={{ opacity: 0.65, fontSize: 11 }}>UTM source / medium</dt><dd style={{ margin: 0 }}>{touch.utm_source}{touch.utm_medium ? ` / ${touch.utm_medium}` : ""}</dd></div>}
+        {touch.landing_page && <div><dt style={{ opacity: 0.65, fontSize: 11 }}>Landing page</dt><dd style={{ margin: 0, wordBreak: "break-all" }}>{touch.landing_page}</dd></div>}
+        {touch.referrer && <div><dt style={{ opacity: 0.65, fontSize: 11 }}>Referrer</dt><dd style={{ margin: 0, wordBreak: "break-all" }}>{touch.referrer}</dd></div>}
+        {touch.fb_leadgen_id && <div><dt style={{ opacity: 0.65, fontSize: 11 }}>Meta lead ID</dt><dd style={{ margin: 0, fontFamily: "monospace", fontSize: 11 }}>{touch.fb_leadgen_id}</dd></div>}
+      </dl>
+      {touch.missing_reason && (
+        <div style={{ fontSize: 11, color: "#f0b86c", lineHeight: 1.4 }}>{touch.missing_reason}</div>
+      )}
+      {touch.saved_ad_href && (
+        <div>
+          <a href={touch.saved_ad_href} style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 12, fontWeight: 600, color: "#d4af37", textDecoration: "underline" }}>
+            View saved ad details <ArrowUpRight size={13} />
+          </a>
+        </div>
+      )}
+    </div>
+  );
+}
 
 export default function CRMContactWorkspace({ locationId, actorId = "staff", preview, contactId, threadId, locationTimezone, refreshToken, sections = "all", hideHeader = false, compact = false, showWorkflows = true, onOpenThread, onOpenContact, onClose, onProfileSaved }: Props) {
   const defaultTimezone = locationTimezone || "America/Chicago";
@@ -375,6 +430,35 @@ export default function CRMContactWorkspace({ locationId, actorId = "staff", pre
         <div className="cw-actions"><span>Changes save directly to this contact.</span><button type="submit" disabled={saving || conflict || !profileChanged || !draft.name.trim()}><Save size={14}/>{saving ? "Saving…" : "Save profile"}</button></div>
       </form>
       <CRMCustomFields key={`custom-contact:${locationId}:${preview}:${workspace.contact.id}`} locationId={locationId} preview={preview} scope="contact" subjectId={workspace.contact.id} title="Custom fields" />
+      {workspace.attribution && (workspace.attribution.original_acquisition || workspace.attribution.later_submissions.length > 0) && (
+        <section className="cw-activity" aria-label="Acquisition and submission history" style={{ marginTop: 14 }}>
+          <div className="cw-activity-head">
+            <div className="cw-activity-title"><h3>Acquisition &amp; Submissions</h3></div>
+            {workspace.attribution.test_submissions_count > 0 && (
+              <small style={{ opacity: 0.75 }}>{workspace.attribution.test_submissions_count} test excluded from ROAS</small>
+            )}
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            {workspace.attribution.original_acquisition ? (
+              <TouchDetails touch={workspace.attribution.original_acquisition} isOriginal />
+            ) : (
+              <p className="cw-subtle" style={{ margin: 0 }}>Only test submissions recorded so far; no billable original acquisition.</p>
+            )}
+            {workspace.attribution.later_submissions.length > 0 && (
+              <details>
+                <summary style={{ cursor: "pointer", fontSize: 12, fontWeight: 600, opacity: 0.85 }}>
+                  Later submissions ({workspace.attribution.later_submissions.length})
+                </summary>
+                <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 8 }}>
+                  {workspace.attribution.later_submissions.map((touch) => (
+                    <TouchDetails key={touch.id} touch={touch} />
+                  ))}
+                </div>
+              </details>
+            )}
+          </div>
+        </section>
+      )}
       </>}
       {sections === "all" && (
         <section className="cw-activity">
