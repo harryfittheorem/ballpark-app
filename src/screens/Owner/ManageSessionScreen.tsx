@@ -68,7 +68,7 @@ export default function ManageSessionScreen() {
               <Text style={styles.cancelTitle}>Cancel session</Text>
               <Text style={styles.count}>{booked} members</Text>
             </View>
-            <Text testID="cancel-preview" style={styles.preview}>{sms}</Text>
+            <Text testID="cancel-preview" style={styles.preview}>{sms} Texts go only to members who already have a message thread.</Text>
             <Pressable
               testID="refund-toggle"
               accessibilityRole="switch"
@@ -92,11 +92,12 @@ export default function ManageSessionScreen() {
         </ScrollView>
       </View>
       <Sheet testID="hours-sheet" visible={hoursOpen} title="Coach hours" onClose={() => setHoursOpen(false)}>
-        <Text style={styles.meta}>Hours shown here come from each coach’s saved availability. Changing the weekly hours still happens on the front desk schedule.</Text>
-        {session?.coaches.map((coach) => (
+        <Text style={styles.meta}>Save today’s weekday hours for the assigned coach. Other days stay as they are on the front desk.</Text>
+        {session?.coaches.filter((coach) => coach.assigned).map((coach) => (
           <View key={coach.id} style={styles.hoursRow}>
             <Text style={styles.name}>{coach.name}</Text>
             <Text style={styles.meta}>{coach.detail}</Text>
+            <Pill testID={`save-hours-${coach.id}`} label="Save 9–12" tone="ink" onPress={() => owner.saveCoachHours(coach.id, '09:00', '12:00')} />
           </View>
         ))}
       </Sheet>

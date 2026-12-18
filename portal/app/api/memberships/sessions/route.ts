@@ -19,12 +19,24 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
-import { readTenantId, readAppRole } from '@/lib/auth';
+import { readAppRole, readTenantId } from '@/lib/auth';
+import { authenticateStaffRequest, type UserLookup } from '@/lib/mobileStaffAuth';
 
 const ALLOWED_ROLES = new Set(['owner', 'admin', 'super_admin']);
 
-export async function PATCH(req: Request) {
+export async function PATCH(req: Request, _ctx?: unknown, lookup?: UserLookup) {
   try {
+    const session = await authenticateStaffRequest(req, lookup);
+    if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const appRole = readAppRole(session);
+    if (!ALLOWED_ROLES.has(appRole)) {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    }
+    const tenantId = readTenantId(session);
+    if (!tenantId && appRole !== 'super_admin') {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
     const body = await req.json() as { membership_id?: string; sessions_remaining?: number };
     const { membership_id, sessions_remaining } = body;
 
@@ -35,19 +47,11 @@ export async function PATCH(req: Request) {
       );
     }
 
-    // ── Identity & role check (user-auth client, subject to RLS) ──────────
-    const userClient = await createClient();
-    const { data: { session } } = await userClient.auth.getSession();
-
-    const appRole = readAppRole(session);
-    if (!ALLOWED_ROLES.has(appRole)) {
-      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-    }
-
-    const tenantId = readTenantId(session);
-    if (!tenantId && appRole !== 'super_admin') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
+    // SELECT still uses the staff session. The UPDATE below uses the service
+    // role because memberships has no staff UPDATE policy.
+    const userClient = req.headers.get('authorization')
+      ? createServiceClient()
+      : await createClient();
 
     // ── Validate tenant ownership and OTC type (user-auth client) ─────────
     // The SELECT RLS policy for owner/admin allows reading memberships in

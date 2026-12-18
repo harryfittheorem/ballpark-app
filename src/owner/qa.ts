@@ -10,7 +10,12 @@ export type OwnerShot =
   | 'profile'
   | 'people'
   | 'messages'
-  | 'money';
+  | 'money'
+  | 'weekly'
+  | 'take-payment'
+  | 'split-pay'
+  | 'new-member'
+  | 'waiver';
 
 function search(): URLSearchParams | null {
   if (process.env.EXPO_PUBLIC_OWNER_V2_QA !== '1') return null;
@@ -35,7 +40,12 @@ export function readOwnerShot(): OwnerShot {
     value === 'profile' ||
     value === 'people' ||
     value === 'messages' ||
-    value === 'money'
+    value === 'money' ||
+    value === 'weekly' ||
+    value === 'take-payment' ||
+    value === 'split-pay' ||
+    value === 'new-member' ||
+    value === 'waiver'
   ) {
     return value;
   }
@@ -48,7 +58,9 @@ export function holdFreshOnLoad(): boolean {
 
 export interface OwnerQaBridge {
   failNextSend: () => void;
+  failNextCharge: () => void;
   releaseFresh: () => void;
+  purgeE2e: () => void;
 }
 
 export function publishQaBridge(bridge: OwnerQaBridge | null): void {

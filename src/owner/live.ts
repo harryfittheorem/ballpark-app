@@ -11,6 +11,7 @@ import { errorMessage } from '@/utils/error';
 
 import { greetingForHour, hourInZone, initials, money } from './format';
 import { groupRoster, type RosterSourceRow } from './logic';
+import { applyLiveAttendance, buildLiveMoney, portalSend } from './moneyLive';
 import type { AnnouncementDraft, AttentionItem, ChecklistItem, MemberProfile, MessageThread, OwnerState, TodaySnapshot } from './types';
 
 const db = supabase as unknown as SupabaseClient;
@@ -227,15 +228,29 @@ export async function loadLiveOwner(input: LiveLoadInput): Promise<{ state: Owne
 
   const waitlist = locationId
     ? await safe('Waitlist', notices, async () => {
-      const { data, error } = await supabase
-        .from('booking_waitlist')
-        .select('id, kid_id, family_id, position, scheduled_start, scheduled_end, session_type_id, coach_id, location_id, status, created_at')
-        .eq('location_id', locationId)
-        .eq('status', 'active')
-        .gte('scheduled_start', bounds.start.toISOString())
-        .lt('scheduled_start', bounds.end.toISOString());
-      if (error) throw error;
-      return data ?? [];
+      const result = await portalSend(
+        'GET',
+        `/api/owner/waitlist?locationId=${encodeURIComponent(locationId)}&start=${encodeURIComponent(bounds.start.toISOString())}&end=${encodeURIComponent(bounds.end.toISOString())}`,
+      );
+      if (!result.ok) {
+        throw new Error(result.status === 0
+          ? 'Owners cannot read the waitlist from this phone. The database policy leaves owners out, and the portal link is not set.'
+          : result.message);
+      }
+      const rows = result.json?.waitlist;
+      return Array.isArray(rows) ? rows as {
+        id: string;
+        kid_id: string;
+        family_id: string;
+        position: number;
+        scheduled_start: string;
+        scheduled_end: string;
+        session_type_id: string;
+        coach_id: string | null;
+        location_id: string;
+        status: string;
+        created_at: string;
+      }[] : [];
     }, [])
     : [];
 
@@ -295,6 +310,17 @@ export async function loadLiveOwner(input: LiveLoadInput): Promise<{ state: Owne
 
   const members = await loadMembers(locationId, notices);
   const announcements = await loadAnnouncements(locationId, notices);
+  const moneyDesk = applyLiveAttendance(await buildLiveMoney({
+    locations: locations.map((location) => ({
+      id: location.id,
+      name: location.name,
+      timezone: location.timezone || timezone,
+    })),
+    members,
+    threads,
+    notices,
+    now,
+  }), here, booked, locationId);
 
   const todayByLocation: Record<string, TodaySnapshot> = {};
   for (const location of locations) {
@@ -316,6 +342,7 @@ export async function loadLiveOwner(input: LiveLoadInput): Promise<{ state: Owne
       members,
       threads,
       announcements,
+      money: moneyDesk,
       nowIso: null,
     },
   };
@@ -328,27 +355,23 @@ async function loadChecklist(
 ): Promise<{ items: ChecklistItem[]; shared: boolean }> {
   if (!locationId) return { items: [], shared: false };
   const shared = await safe('GM checklist', notices, async () => {
-    const { data: runs, error } = await db
-      .from('gm_checklist_runs')
-      .select('id, local_date')
-      .eq('location_id', locationId)
-      .order('local_date', { ascending: false })
-      .limit(1);
-    if (error) throw error;
-    const run = (runs ?? [])[0] as { id: string } | undefined;
-    if (!run) return [] as ChecklistItem[];
-    const { data: items, error: itemError } = await db
-      .from('gm_checklist_items')
-      .select('id, title, completed_at, sort_order')
-      .eq('run_id', run.id)
-      .order('sort_order', { ascending: true });
-    if (itemError) throw itemError;
-    return ((items ?? []) as { id: string; title: string; completed_at: string | null }[]).map((item) => ({
-      id: item.id,
-      serverId: item.id,
-      label: item.title,
-      done: !!item.completed_at,
-    }));
+    const result = await portalSend('GET', `/api/owner/checklist?locationId=${encodeURIComponent(locationId)}`);
+    if (!result.ok) {
+      throw new Error(result.status === 0
+        ? 'The shared GM checklist is not granted to this phone. It is read through the front desk, and the portal link is not set.'
+        : result.message);
+    }
+    const sections = result.json?.sections;
+    if (!Array.isArray(sections)) return [] as ChecklistItem[];
+    const items: ChecklistItem[] = [];
+    for (const section of sections) {
+      const rows = (section as { items?: { id?: string; title?: string; completed?: boolean }[] }).items ?? [];
+      for (const item of rows) {
+        if (!item.id || !item.title) continue;
+        items.push({ id: item.id, serverId: item.id, label: item.title, done: !!item.completed });
+      }
+    }
+    return items;
   }, [] as ChecklistItem[]);
   if (shared.length) return { items: shared, shared: true };
   return {
@@ -625,8 +648,15 @@ export async function livePause(membershipId: string): Promise<void> {
 }
 
 export async function liveSaveCredits(membershipId: string, credits: number): Promise<void> {
-  const { error } = await supabase.from('memberships').update({ sessions_remaining: credits }).eq('id', membershipId);
-  if (error) throw new Error('Credit changes are saved from the front desk. This phone is showing the balance only.');
+  const result = await portalSend('PATCH', '/api/memberships/sessions', {
+    membership_id: membershipId,
+    sessions_remaining: credits,
+  });
+  if (!result.ok) {
+    throw new Error(result.status === 0
+      ? 'Credit changes are not allowed by the phone’s database access. The front desk link is not set, so nothing was saved.'
+      : result.message);
+  }
 }
 
 export async function liveSendSms(locationId: string, threadId: string, revision: number, text: string): Promise<void> {
@@ -656,10 +686,30 @@ export async function liveAnnounce(locationId: string, userId: string, tenantId:
   if (error) throw error;
 }
 
-export async function liveToggleChecklist(serverId: string, done: boolean): Promise<void> {
-  const { error } = await db.from('gm_checklist_items').update({
-    completed_at: done ? new Date().toISOString() : null,
-  }).eq('id', serverId);
-  if (error) throw new Error('Checklist checks stay on the front desk web for now.');
+export async function liveToggleChecklist(serverId: string, done: boolean, locationId: string): Promise<void> {
+  const result = await portalSend('POST', '/api/owner/checklist/items', {
+    itemId: serverId,
+    completed: done,
+    locationId,
+    via: 'ui',
+  });
+  if (!result.ok) {
+    throw new Error(result.status === 0
+      ? 'Checklist checks are not granted to this phone. The front desk link is not set, so the check was not saved.'
+      : result.message);
+  }
+}
+
+export async function liveSaveCoachHours(input: {
+  coachId: string;
+  locationId: string;
+  windows: { day_of_week: number; start_time: string; end_time: string }[];
+}): Promise<void> {
+  const result = await portalSend('POST', '/api/owner/coaches/availability', input);
+  if (!result.ok) {
+    throw new Error(result.status === 0
+      ? 'Weekly hours are saved through the front desk. The portal link is not set, so nothing was written.'
+      : result.message);
+  }
 }
 

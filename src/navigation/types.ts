@@ -165,9 +165,15 @@ export type OwnerPeopleStackParamList = {
   MemberProfile: { memberId: string };
 };
 
+export type OwnerMoneyStackParamList = {
+  MoneyHome: undefined;
+  TakePayment: { memberId?: string } | undefined;
+  NewMember: undefined;
+};
+
 export type OwnerTabParamList = {
   Today: NavigatorScreenParams<OwnerTodayStackParamList>;
   Messages: { threadId?: string } | undefined;
   People: NavigatorScreenParams<OwnerPeopleStackParamList>;
-  Money: undefined;
+  Money: NavigatorScreenParams<OwnerMoneyStackParamList>;
 };

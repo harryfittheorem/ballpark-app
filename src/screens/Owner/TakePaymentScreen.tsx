@@ -1,0 +1,349 @@
+import { useNavigation, useRoute } from '@react-navigation/native';
+import type { RouteProp } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { useEffect, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+
+import type { OwnerMoneyStackParamList } from '@/navigation/types';
+import { moneyExact, primaryPayLabel, quoteCheckout } from '@/owner/money';
+import { readOwnerShot } from '@/owner/qa';
+import { useOwner } from '@/owner/workspace';
+import type { CatalogCategory, PayMethod } from '@/owner/types';
+import { ownerBright, ownerHit } from '@/theme/ownerBright';
+import { fontFamilies } from '@/theme';
+
+import { Avatar, BackHeader, Card, OwnerPage, Sheet, useOwnerFrame, useScrollClearance } from './chrome';
+import { Field, PrimaryButton, QuietButton, Segmented, SwitchToggle } from './moneyUi';
+
+const CATEGORIES: { id: CatalogCategory; label: string }[] = [
+  { id: 'membership', label: 'Memberships' },
+  { id: 'pack', label: 'Session Packs' },
+  { id: 'retail', label: 'Gear & Retail' },
+];
+
+export default function TakePaymentScreen() {
+  const owner = useOwner();
+  const frame = useOwnerFrame();
+  const clearance = useScrollClearance();
+  const navigation = useNavigation<NativeStackNavigationProp<OwnerMoneyStackParamList, 'TakePayment'>>();
+  const route = useRoute<RouteProp<OwnerMoneyStackParamList, 'TakePayment'>>();
+  const shot = readOwnerShot();
+  const desk = owner.state.money;
+  const checkout = desk.checkout;
+  const [peopleOpen, setPeopleOpen] = useState(false);
+  const [promoOpen, setPromoOpen] = useState(false);
+  const [promoCode, setPromoCode] = useState(checkout.promoCode ?? '');
+  const [splitOpen, setSplitOpen] = useState(shot === 'split-pay');
+  const [cardOpen, setCardOpen] = useState(false);
+  const [pan, setPan] = useState('');
+  const [exp, setExp] = useState('');
+  const [cvc, setCvc] = useState('');
+  const [splitAmount, setSplitAmount] = useState('100.00');
+  const member = checkout.memberId === 'walk-in' ? null : owner.member(checkout.memberId);
+  const quote = quoteCheckout(desk, member?.points ?? 0);
+  const items = desk.catalog.filter((item) => item.category === checkout.category);
+
+  useEffect(() => {
+    if (owner.preview && owner.hydration !== 'fresh') return;
+    const memberId = route.params?.memberId;
+    if (memberId && owner.state.money.checkout.memberId !== memberId) {
+      owner.patchCheckout({ memberId, method: 'saved-card' });
+    }
+    if (shot === 'split-pay' && owner.state.money.checkout.splitFirst !== 'cash') {
+      owner.patchCheckout({
+        splitOn: true,
+        splitFirst: 'cash',
+        splitSecond: 'saved-card',
+        splitFirstCents: 10000,
+      });
+    }
+  }, [owner, route.params?.memberId, shot]);
+
+  const charge = (method: PayMethod, card?: { pan: string; exp: string; cvc: string }) => {
+    owner.patchCheckout({ method });
+    owner.chargeCheckout({ method, ...card });
+  };
+
+  return (
+    <OwnerPage testID="take-payment-screen">
+      <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
+        <View style={frame.page}>
+          <BackHeader
+            backLabel="Money"
+            title="Take Payment"
+            onBack={() => (navigation.canGoBack() ? navigation.goBack() : navigation.navigate('MoneyHome'))}
+          />
+          <Card testID="checkout-member">
+            <View style={styles.memberRow}>
+              <Avatar initials={member?.initials ?? 'WI'} gold />
+              <View style={styles.flex}>
+                <Text style={styles.kicker}>{member ? 'Member' : 'Walk-in'}</Text>
+                <Text style={styles.memberName}>{member?.name ?? 'Walk-in'}</Text>
+              </View>
+              <Pressable testID="checkout-change" accessibilityRole="button" onPress={() => setPeopleOpen(true)} style={styles.changeHit}>
+                <Text style={styles.change}>Change</Text>
+              </Pressable>
+            </View>
+          </Card>
+
+          <View style={styles.pair}>
+            <QuietButton testID="walk-in" label="Walk-in" onPress={() => owner.patchCheckout({ memberId: 'walk-in', method: 'cash', redeemRewards: false })} />
+            <PrimaryButton testID="new-member" label="+ New Member" onPress={() => navigation.navigate('NewMember')} />
+          </View>
+
+          <Segmented
+            value={checkout.category}
+            onChange={(id) => {
+              const category = id as CatalogCategory;
+              const next = desk.catalog.find((item) => item.category === category);
+              owner.patchCheckout({ category, itemId: next?.id ?? checkout.itemId });
+            }}
+            options={CATEGORIES.map((category) => ({ ...category, testID: `category-${category.id}` }))}
+          />
+
+          <Card>
+            {items.length === 0 ? <Text style={styles.sub}>Nothing in this category is on file.</Text> : null}
+            {items.map((item) => {
+              const selected = item.id === checkout.itemId;
+              return (
+                <Pressable
+                  key={item.id}
+                  testID={`catalog-${item.id}`}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected }}
+                  onPress={() => owner.patchCheckout({ itemId: item.id })}
+                  style={[styles.item, selected && styles.itemOn]}
+                >
+                  <View style={styles.flex}>
+                    <Text style={styles.itemName}>{item.name}</Text>
+                    <Text style={styles.sub}>{item.detail}</Text>
+                  </View>
+                  <View style={styles.itemPrice}>
+                    <Text style={styles.price}>{moneyExact(item.priceCents).replace('.00', '')}</Text>
+                    {selected ? <Text style={styles.selected}>✓ Selected</Text> : null}
+                  </View>
+                </Pressable>
+              );
+            })}
+          </Card>
+
+          <Card>
+            <Field label="Promo applied">
+              <Pressable testID="promo-pill" accessibilityRole="button" onPress={() => setPromoOpen(true)}>
+                <Text style={styles.promo}>
+                  {checkout.promoCode ? `${checkout.promoCode} (−${moneyExact(quote.promoCents).replace('.00', '')})` : 'Add code'}
+                </Text>
+              </Pressable>
+            </Field>
+            {checkout.promoError ? <Text testID="promo-error" style={styles.error}>{checkout.promoError}</Text> : null}
+            <Field label={`Redeem Rewards (${member?.points ?? 0} pts)`}>
+              <SwitchToggle
+                testID="rewards-toggle"
+                label="Redeem rewards"
+                on={checkout.redeemRewards}
+                onPress={() => owner.patchCheckout({ redeemRewards: !checkout.redeemRewards })}
+              />
+            </Field>
+            <Field label="Auto-email & SMS receipt">
+              <View style={styles.receiptRow}>
+                <Text style={styles.receiptState}>{checkout.receiptOn ? 'On' : 'Off'}</Text>
+                <SwitchToggle
+                  testID="receipt-toggle"
+                  label="Receipt"
+                  on={checkout.receiptOn}
+                  onPress={() => owner.patchCheckout({ receiptOn: !checkout.receiptOn })}
+                />
+              </View>
+            </Field>
+            <View style={styles.totalRow}>
+              <Text style={styles.totalLabel}>Total due today</Text>
+              <Text testID="checkout-total" style={styles.total}>{moneyExact(quote.totalCents)}</Text>
+            </View>
+          </Card>
+
+          <Card>
+            <View style={styles.splitRow}>
+              <View style={styles.flex}>
+                <Text style={styles.itemName}>Split Pay</Text>
+                <Text style={styles.sub}>2 methods</Text>
+              </View>
+              <SwitchToggle
+                testID="split-toggle"
+                label="Split pay"
+                on={checkout.splitOn}
+                onPress={() => {
+                  const next = !checkout.splitOn;
+                  owner.patchCheckout({
+                    splitOn: next,
+                    splitFirst: next ? 'cash' : null,
+                    splitSecond: next ? 'saved-card' : null,
+                    splitFirstCents: next ? Math.round(quote.totalCents / 2) : null,
+                  });
+                  setSplitOpen(next);
+                }}
+              />
+            </View>
+          </Card>
+
+          <View style={styles.payBlock}>
+            <PrimaryButton
+              testID="pay-primary"
+              label={primaryPayLabel(checkout.method, member?.cardLabel ?? null, quote.totalCents, checkout.splitOn)}
+              onPress={() => {
+                if (checkout.method === 'card') {
+                  setCardOpen(true);
+                  return;
+                }
+                charge(checkout.method ?? (member?.cardLabel ? 'saved-card' : 'link'));
+              }}
+            />
+            {checkout.error ? <Text testID="charge-error" style={styles.error}>{checkout.error}</Text> : null}
+            {checkout.receipt ? <Text testID="charge-receipt" style={styles.good}>{checkout.receipt}</Text> : null}
+            {checkout.status === 'failed' ? (
+              <QuietButton testID="charge-retry" label="Retry" onPress={() => charge(checkout.method ?? 'saved-card', checkout.method === 'card' ? { pan, exp, cvc } : undefined)} />
+            ) : null}
+            <View style={styles.methods}>
+              <View style={styles.methodSlot}><QuietButton testID="method-saved" label={member?.cardLabel ?? 'Saved card'} disabled={!member?.cardLabel} onPress={() => owner.patchCheckout({ method: 'saved-card', splitOn: false })} /></View>
+              <View style={styles.methodSlot}><QuietButton testID="method-cash" label="Cash" onPress={() => owner.patchCheckout({ method: 'cash', splitOn: false })} /></View>
+              <View style={styles.methodSlot}><QuietButton testID="method-link" label="Enter Card / Link" onPress={() => { owner.patchCheckout({ method: 'link', splitOn: false }); setCardOpen(true); }} /></View>
+            </View>
+          </View>
+          <View testID="pay-scroll-clearance" style={{ height: clearance }} />
+        </View>
+      </ScrollView>
+
+      <Sheet testID="member-sheet" visible={peopleOpen} title="Who is paying?" onClose={() => setPeopleOpen(false)}>
+        <Pressable testID="member-option-walk-in" style={styles.person} onPress={() => { owner.patchCheckout({ memberId: 'walk-in', method: 'cash' }); setPeopleOpen(false); }}>
+          <Text style={styles.itemName}>Walk-in</Text>
+        </Pressable>
+        {owner.state.members.filter((person) => person.locationId === owner.state.locationId).map((person) => (
+          <Pressable
+            key={person.id}
+            testID={`member-option-${person.id}`}
+            style={styles.person}
+            onPress={() => {
+              owner.patchCheckout({ memberId: person.id, method: person.cardLabel ? 'saved-card' : 'link' });
+              setPeopleOpen(false);
+            }}
+          >
+            <Text style={styles.itemName}>{person.name}</Text>
+            <Text style={styles.sub}>{person.cardLabel ?? 'No card on file'}</Text>
+          </Pressable>
+        ))}
+      </Sheet>
+
+      <Sheet testID="promo-sheet" visible={promoOpen} title="Promo code" onClose={() => setPromoOpen(false)}>
+        <TextInput testID="promo-code" value={promoCode} onChangeText={setPromoCode} autoCapitalize="characters" placeholder="WINTER20" placeholderTextColor={ownerBright.muted} style={styles.input} />
+        <PrimaryButton
+          testID="promo-apply"
+          label="Apply"
+          onPress={() => {
+            owner.applyPromo(promoCode);
+            setPromoOpen(false);
+          }}
+        />
+      </Sheet>
+
+      <Sheet testID="split-sheet" visible={splitOpen} title="Split pay" onClose={() => setSplitOpen(false)}>
+        <Text style={styles.sub}>Two ways to pay. Amounts have to add up to {moneyExact(quote.totalCents)}.</Text>
+        <View style={styles.methods}>
+          <QuietButton testID="split-first-cash" label="Cash" onPress={() => owner.patchCheckout({ splitFirst: 'cash' })} />
+          <QuietButton testID="split-first-saved" label="Saved card" onPress={() => owner.patchCheckout({ splitFirst: 'saved-card' })} />
+          <QuietButton testID="split-first-link" label="Card link" onPress={() => owner.patchCheckout({ splitFirst: 'link' })} />
+        </View>
+        <TextInput
+          testID="split-amount"
+          value={splitAmount}
+          onChangeText={setSplitAmount}
+          keyboardType="decimal-pad"
+          style={styles.input}
+        />
+        <View style={styles.methods}>
+          <QuietButton testID="split-second-cash" label="Cash" onPress={() => owner.patchCheckout({ splitSecond: 'cash' })} />
+          <QuietButton testID="split-second-saved" label="Saved card" onPress={() => owner.patchCheckout({ splitSecond: 'saved-card' })} />
+          <QuietButton testID="split-second-link" label="Card link" onPress={() => owner.patchCheckout({ splitSecond: 'link' })} />
+        </View>
+        <Text testID="split-summary" style={styles.sub}>
+          First: {checkout.splitFirst ?? 'pick one'} · Second: {checkout.splitSecond ?? 'pick one'}
+        </Text>
+        <PrimaryButton
+          testID="split-confirm"
+          label="Use this split"
+          onPress={() => {
+            const cents = Math.round(Number(splitAmount) * 100);
+            owner.patchCheckout({ splitOn: true, splitFirstCents: Number.isFinite(cents) ? cents : null });
+            setSplitOpen(false);
+          }}
+        />
+      </Sheet>
+
+      <Sheet testID="card-sheet" visible={cardOpen} title="Enter card or send a link" onClose={() => setCardOpen(false)}>
+        <Text style={styles.sub}>Use a Stripe test card. Real card numbers are refused, and nothing is sent to Stripe from this preview.</Text>
+        <TextInput testID="card-pan" value={pan} onChangeText={setPan} keyboardType="number-pad" placeholder="4242 4242 4242 4242" placeholderTextColor={ownerBright.muted} style={styles.input} />
+        <View style={styles.methods}>
+          <TextInput testID="card-exp" value={exp} onChangeText={setExp} placeholder="12 / 30" placeholderTextColor={ownerBright.muted} style={[styles.input, styles.flex]} />
+          <TextInput testID="card-cvc" value={cvc} onChangeText={setCvc} placeholder="CVC" placeholderTextColor={ownerBright.muted} style={[styles.input, styles.flex]} />
+        </View>
+        <PrimaryButton
+          testID="card-submit"
+          label={`Charge test card · ${moneyExact(quote.totalCents)}`}
+          onPress={() => {
+            charge('card', { pan, exp, cvc });
+            setCardOpen(false);
+          }}
+        />
+        <View style={styles.gap} />
+        <QuietButton
+          testID="card-link-send"
+          label="Send card link"
+          onPress={() => {
+            charge('link');
+            setCardOpen(false);
+          }}
+        />
+      </Sheet>
+    </OwnerPage>
+  );
+}
+
+const styles = StyleSheet.create({
+  scroll: { paddingBottom: 12 },
+  memberRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12 },
+  flex: { flex: 1 },
+  kicker: { fontFamily: fontFamilies.interMedium, fontSize: 12, color: ownerBright.muted },
+  memberName: { fontFamily: fontFamilies.interBold, fontSize: 18, color: ownerBright.ink },
+  changeHit: { minHeight: ownerHit.min, justifyContent: 'center', paddingHorizontal: 8 },
+  change: { fontFamily: fontFamilies.interBold, fontSize: 15, color: ownerBright.gold },
+  pair: { flexDirection: 'row', gap: 10, paddingHorizontal: 16, marginVertical: 12 },
+  item: { flexDirection: 'row', gap: 12, paddingVertical: 8, borderTopWidth: 1, borderTopColor: ownerBright.hairline },
+  itemOn: { backgroundColor: ownerBright.champagne, marginHorizontal: -14, paddingHorizontal: 14, borderRadius: 16, borderTopWidth: 0 },
+  itemName: { fontFamily: fontFamilies.interBold, fontSize: 16, color: ownerBright.ink },
+  sub: { fontFamily: fontFamilies.interRegular, fontSize: 13, color: ownerBright.secondary, marginTop: 2 },
+  itemPrice: { alignItems: 'flex-end' },
+  price: { fontFamily: fontFamilies.interBold, fontSize: 16, color: ownerBright.ink },
+  selected: { fontFamily: fontFamilies.interSemiBold, fontSize: 12, color: ownerBright.success, marginTop: 4 },
+  promo: { fontFamily: fontFamilies.interBold, fontSize: 13, color: ownerBright.success, backgroundColor: ownerBright.successBg, paddingHorizontal: 10, paddingVertical: 8, borderRadius: 999, overflow: 'hidden' },
+  error: { fontFamily: fontFamilies.interMedium, color: ownerBright.danger, paddingBottom: 8 },
+  good: { fontFamily: fontFamilies.interMedium, color: ownerBright.success, marginTop: 8 },
+  receiptRow: { flexDirection: 'row', alignItems: 'center' },
+  receiptState: { fontFamily: fontFamilies.interSemiBold, color: ownerBright.success, marginRight: 4 },
+  totalRow: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', paddingVertical: 14 },
+  totalLabel: { fontFamily: fontFamilies.interBold, fontSize: 16, color: ownerBright.ink },
+  total: { fontFamily: fontFamilies.interBold, fontSize: 28, color: ownerBright.ink, letterSpacing: -0.6 },
+  splitRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 8 },
+  payBlock: { paddingHorizontal: 16, gap: 10, marginTop: 8 },
+  methods: { flexDirection: 'row', gap: 8 },
+  methodSlot: { flex: 1 },
+  person: { minHeight: ownerHit.row, justifyContent: 'center' },
+  input: {
+    minHeight: ownerHit.row,
+    borderRadius: 14,
+    backgroundColor: ownerBright.canvas,
+    paddingHorizontal: 12,
+    fontFamily: fontFamilies.interMedium,
+    fontSize: 16,
+    color: ownerBright.ink,
+    marginBottom: 12,
+  },
+  gap: { height: 10 },
+});

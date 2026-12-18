@@ -1,5 +1,6 @@
 import { cookies } from 'next/headers';
 import { getCoachCapabilities, readAppRole, readTenantId, type AppRole } from '@/lib/auth';
+import { requireOwnerAdmin, type UserLookup } from '@/lib/mobileStaffAuth';
 import { pickPortalLocation, PORTAL_LOCATION_COOKIE } from '@/lib/portalLocation';
 import { getRequestAuth } from '@/lib/supabase/requestAuth';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
@@ -30,7 +31,17 @@ export function assertUuid(value: string, label: string): string {
 }
 
 /** Owners and managers edit location rules. Front desk can view and check items. HQ edits defaults. */
-export async function requireChecklistUser(permission: 'view' | 'check' | 'edit' | 'hq'): Promise<ChecklistActor> {
+export async function requireChecklistUser(
+  permission: 'view' | 'check' | 'edit' | 'hq',
+  req?: Request,
+  lookup?: UserLookup,
+): Promise<ChecklistActor> {
+  if (req && req.headers.get('authorization') !== null) {
+    const auth = await requireOwnerAdmin(req, lookup);
+    if (!auth.ok) throw new ChecklistAuthError(auth.status, auth.error);
+    if (permission === 'hq') throw new ChecklistAuthError(403, 'Only HQ can edit the network checklist defaults.');
+    return { userId: auth.userId, role: auth.role, tenantId: auth.tenantId, isStaff: false };
+  }
   const { client, user, session } = await getRequestAuth();
   if (!user) throw new ChecklistAuthError(401, 'Please sign in again.');
   let role: AppRole = readAppRole(session);

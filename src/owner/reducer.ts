@@ -1,5 +1,6 @@
 import { creditDetail } from './format';
 import { isUndoAvailable } from './logic';
+import { reduceMoney, type MoneyAction } from './moneyReducer';
 import type { MemberProfile, OwnerSession, OwnerState, RosterPerson, TodaySnapshot } from './types';
 
 export type OwnerAction =
@@ -25,7 +26,8 @@ export type OwnerAction =
   | { type: 'fail-message'; threadId: string; messageId: string }
   | { type: 'retry-message'; threadId: string; messageId: string }
   | { type: 'settle-message'; threadId: string; messageId: string }
-  | { type: 'announce'; id: string; title: string; body: string; atLabel: string };
+  | { type: 'announce'; id: string; title: string; body: string; atLabel: string }
+  | MoneyAction;
 
 function clone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
@@ -280,7 +282,7 @@ export function ownerReducer(state: OwnerState, action: OwnerAction): OwnerState
       return next;
     }
     default:
-      return state;
+      return reduceMoney(state, action);
   }
 }
 
