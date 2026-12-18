@@ -25,7 +25,7 @@ import { CAPABILITY_GROUPS } from './scopes';
  */
 
 import {
-  WRITE_PROPS, UUID, requireStripeLocation, owners, ownerOrAdmin, locationStaff, reqStr, optStr, reqId, isoDay, today, daysAgo, deny, write, read,
+  WRITE_PROPS, UUID, owners, ownerOrAdmin, locationStaff, reqStr, optStr, reqId, isoDay, today, daysAgo, deny, write, read,
   type DelegatedContext, type AgentTool,
 } from './toolKit';
 import { EXTENDED_TOOLS } from './extendedTools';
@@ -78,11 +78,9 @@ const locationParam = (args: Record<string, unknown>) => {
 };
 const LOCATION_PROP = { location_id: { type: 'string', description: 'CRM location id from crm_overview. Defaults to your first authorized location.' } };
 
-async function threadRevision(d: DelegatedContext, location: string | undefined, threadId: string) {
-  const body = await read(d, `/api/crm${location ? `?location_id=${location}` : ''}`) as { state?: { threads?: Thread[] }; location_id?: string };
-  const thread = body.state?.threads?.find(t => t.id === threadId);
-  if (!thread) throw new ToolInputError('That conversation was not found at this location.');
-  return { revision: thread.revision, location: location ?? body.location_id };
+function opportunityAge(age:unknown) {
+  if (typeof age !== 'number' || !Number.isInteger(age) || age < 1 || age > 120) throw new ToolInputError('age must be a whole number from 1 to 120.');
+  return age;
 }
 
 function suiteWrite(command: string, summary: (a: Record<string, unknown>) => string[], fields: (a: Record<string, unknown>) => Record<string, unknown>, target?: (a: Record<string, unknown>) => string | null) {
@@ -218,7 +216,7 @@ export const AGENT_TOOLS: AgentTool[] = [
   },
   {
     name: 'crm_send_text', title: 'Text a CRM contact', kind: 'write', group: 'messaging', allowed: locationStaff,
-    description: 'Send an SMS from the location’s own number to a CRM conversation. The CRM checks consent, STOP/opt-out, contact windows, content policy, rate limits and sender readiness at sending time; the returned thread shows queued/sent/delivered/failed.',
+    description: 'Queue an SMS for CRM delivery. A STOP/DND or policy refusal is terminal: report it immediately, never retry. Queued is not sent.',
     inputSchema: { type: 'object', properties: { ...LOCATION_PROP, thread_id: { type: 'string' }, text: { type: 'string' }, send_at: { type: 'string', description: 'Optional ISO time to schedule instead of sending now.' }, ...WRITE_PROPS }, required: ['thread_id', 'text'] },
     run: async (d, args) => {
       deny(d, 'messaging');
@@ -226,20 +224,44 @@ export const AGENT_TOOLS: AgentTool[] = [
       const text = reqStr(args, 'text', 1200);
       const sendAt = optStr(args, 'send_at', 40);
       if (sendAt && Number.isNaN(Date.parse(sendAt))) throw new ToolInputError('send_at must be an ISO date-time.');
-      const { revision, location } = await threadRevision(d, locationParam(args), threadId);
+      const location = locationParam(args);
       return write(d, args, {
-        command: 'crm.send_text', group: 'messaging', summary: [`Text conversation ${threadId}${sendAt ? ` at ${sendAt}` : ''}`], method: 'POST', path: '/api/crm',
-        body: operationId => ({ location_id: location, command: { kind: sendAt ? 'send_later' : 'send', key: operationId, thread_id: threadId, revision, text, ...(sendAt ? { scheduled_at: new Date(sendAt).toISOString() } : {}) } }),
-        targetKey: `crm-thread:${threadId}`, shape: body => crmStateSummary(body, threadId),
+        command:'crm.send_text', group:'messaging', summary:[`Text conversation ${threadId}`], targetKey:`crm-thread:${threadId}`,
+        steps:{replaySafe:false, routes:[['GET','/api/crm'],['POST','/api/crm']], run:async (key,call) => {
+          // Only read before enqueue; never poll a worker or await provider delivery.
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          const timeout = new Promise<{status:number; body:unknown}>(resolve => {
+            timer=setTimeout(()=>resolve({status:504,body:{notPerformed:true,error:'Conversation lookup timed out. Nothing was sent.'}}),5000);
+          });
+          const snapshot = await Promise.race([call('GET', `/api/crm${location ? `?location_id=${location}` : ''}`, null), timeout])
+            .finally(()=>clearTimeout(timer));
+          if (snapshot.status >= 300) return snapshot;
+          const data = snapshot.body as { state?: { threads?: Thread[] }; location_id?: string };
+          const thread = data.state?.threads?.find(t=>t.id===threadId);
+          if (!thread || thread.hold === 'STOP') return {status:422,body:{notPerformed:true,error:thread ? 'Contact is on DND (replied STOP). Nothing was sent.' : 'Conversation not found.'}};
+          const enqueue = call('POST','/api/crm',{location_id:location ?? data.location_id, command:{kind:sendAt?'send_later':'send', key,
+            thread_id:threadId,revision:thread.revision,text,...(sendAt?{scheduled_at:new Date(sendAt).toISOString()}:{})}});
+          const deadline = new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(new Error('CRM enqueue not confirmed')),8000);});
+          const result = await Promise.race([enqueue,deadline]).finally(()=>clearTimeout(timer));
+          if (result.status >= 300) return result;
+          const after = (result.body as {state?:{threads?:Thread[]}}).state?.threads?.find(t=>t.id===threadId);
+          const latest = after?.events?.at(-1);
+          const isNew = latest && !thread.events?.some(event=>event.id===latest.id);
+          if (isNew && latest.author === 'staff' && latest.body === text && /sms|dispatch/i.test(latest.kind)) {
+            if (/^(held|suppressed|blocked|failed)/i.test(latest.status)) return {status:422,body:{error:latest.status}};
+            if (!sendAt && !(result.body as {state?:{location?:{simulated?:boolean}}}).state?.location?.simulated && /^(sent|delivered)$/i.test(latest.status)) return {status:200,body:{delivery:latest.status}};
+          }
+          return {status:202,body:{...crmStateSummary(result.body,threadId) as object,delivery:sendAt?'scheduled':'queued',message:'Queued for CRM policy checks. Delivery not confirmed.'}};
+        }},
       });
     },
   },
   {
     name: 'crm_create_opportunity', title: 'Create a CRM opportunity', kind: 'write', group: 'crm', allowed: locationStaff,
     description: 'Create a lead/opportunity (adult contact + athlete) in the pipeline. The CRM detects duplicates by source_id and phone; it never links a family by guessing.',
-    inputSchema: { type: 'object', properties: { ...LOCATION_PROP, adult_name: { type: 'string' }, athlete_name: { type: 'string' }, age: { type: 'number' }, phone: { type: 'string' }, program: { type: 'string' }, source: { type: 'string', description: 'e.g. walk-in, phone, website, referral, meta' }, source_id: { type: 'string', description: 'Optional external id for duplicate detection.' }, recipient_timezone: { type: 'string' }, ...WRITE_PROPS }, required: ['adult_name', 'athlete_name', 'phone'] },
+    inputSchema: { type: 'object', properties: { ...LOCATION_PROP, adult_name: { type: 'string' }, athlete_name: { type: 'string' }, age: { type: 'integer', minimum:1, maximum:120 }, phone: { type: 'string' }, program: { type: 'string' }, source: { type: 'string', description: 'e.g. walk-in, phone, website, referral, meta' }, source_id: { type: 'string', description: 'Optional external id for duplicate detection.' }, recipient_timezone: { type: 'string' }, ...WRITE_PROPS }, required: ['adult_name', 'athlete_name', 'age', 'phone'] },
     run: suiteWrite('intake', a => [`New opportunity for ${String(a.athlete_name ?? '')}`], a => ({
-      adult_name: reqStr(a, 'adult_name', 120), athlete_name: reqStr(a, 'athlete_name', 120), age: Number(a.age) || null, phone: reqStr(a, 'phone', 40),
+      adult_name: reqStr(a, 'adult_name', 120), athlete_name: reqStr(a, 'athlete_name', 120), age: opportunityAge(a.age), phone: reqStr(a, 'phone', 40),
       program: optStr(a, 'program', 120) ?? '', source: optStr(a, 'source', 60) ?? 'agent', source_id: optStr(a, 'source_id', 120) ?? `agent:${optStr(a, 'idempotencyKey', 128) ?? `${a.adult_name}|${a.phone}`}`,
       ...(optStr(a, 'recipient_timezone', 60) ? { recipient_timezone: optStr(a, 'recipient_timezone', 60) } : {}),
     })),
@@ -303,7 +325,6 @@ export const AGENT_TOOLS: AgentTool[] = [
     run: async (d, args) => {
       const id = reqId(args, 'membership_id');
       deny(d, 'payments');
-      await requireStripeLocation({ tenantId: d.ctx.tenantId, membershipId: id });
       // Any owner-chosen ceiling is checked by the handler against the actual invoice amount before it charges.
       return write(d, args, { command: 'payments.retry', group: 'payments', summary: [`Retry payment for membership ${id}`], method: 'POST', path: `/api/owner/memberships/${id}/retry-payment`, body: () => ({}), targetKey: `membership:${id}`, interpret: paymentRetryOutcome });
     },
@@ -511,8 +532,8 @@ export function agentToolsFor(ctx: AssistantContext): AgentTool[] {
  * model tools are built from this one function, so a tool added to the
  * registry appears in both with the same name, schema and description.
  */
-export function describeAgentTools(ctx: AssistantContext) {
-  return agentToolsFor(ctx).map(tool => ({
+export function describeAgentTools(ctx: AssistantContext, groups?: DelegatedContext['grant']['capabilityGroups']) {
+  return agentToolsFor(ctx).filter(tool => !groups || !tool.group || groups.includes(tool.group)).map(tool => ({
     name: tool.name, title: tool.title, description: tool.description, inputSchema: tool.inputSchema,
     annotations: { title: tool.title, readOnlyHint: tool.kind === 'read', destructiveHint: tool.kind !== 'read', idempotentHint: tool.kind !== 'write', openWorldHint: false },
   }));

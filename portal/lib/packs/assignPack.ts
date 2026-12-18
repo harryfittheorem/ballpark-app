@@ -21,6 +21,8 @@ import {
 export const PACK_ASSIGN_IDEMPOTENCY_TTL_MS = 10 * 60_000;
 
 export interface AssignPackInput {
+  kidId?: string;
+  familyId?: string;
   athleteName?: string;
   email?: string;
   phone?: string | null;
@@ -74,10 +76,13 @@ export async function assignPack(
   tenantId: string,
   input: AssignPackInput,
 ): Promise<AssignPackResult> {
+  const directKidId = input.kidId?.trim() ?? '';
   const athleteName = input.athleteName?.trim() ?? '';
   const email = input.email?.trim().toLowerCase() ?? '';
-  if (!athleteName) return fail(400, 'Athlete name required');
-  if (!email) return fail(400, 'Email required');
+  if (!directKidId) {
+    if (!athleteName) return fail(400, 'Athlete name required');
+    if (!email) return fail(400, 'Email required');
+  }
   if (!input.sessionTypeId) return fail(400, 'Session type required');
   const sessions = Math.max(1, Math.min(52, Math.floor(Number(input.sessions) || 0)));
   const priceCents = Math.round(Number(input.priceCents));
@@ -92,24 +97,44 @@ export async function assignPack(
   if (typeErr) return fail(500, `Could not load session type: ${typeErr.message}`);
   if (!sessionType) return fail(400, 'Session type not found');
 
-  const { first: kidFirst, last: kidLast } = splitAthleteName(athleteName);
+  let familyId: string | null = null;
+  let kidId: string | null = null;
+  let kidFirst = '';
+  let kidLast: string | null = null;
 
-  // Tenant-scoped family lookup. Several rows can share an email (for example
-  // an orphan left by an earlier failure), so prefer one that has athletes.
-  const { data: families, error: famLookupErr } = await supabase
-    .from('families')
-    .select('id, created_at, kids(id, first_name, last_name)')
-    .eq('tenant_id', tenantId)
-    .ilike('parent_email', likeLiteral(email))
-    .order('created_at', { ascending: true })
-    .limit(10);
-  if (famLookupErr) return fail(500, `Could not look up family: ${famLookupErr.message}`);
+  if (directKidId) {
+    const { data: kidRow, error: kidLookupErr } = await supabase
+      .from('kids')
+      .select('id, family_id, families!inner(id, tenant_id)')
+      .eq('id', directKidId)
+      .eq('families.tenant_id', tenantId)
+      .maybeSingle();
+    if (kidLookupErr) return fail(500, `Could not verify athlete: ${kidLookupErr.message}`);
+    if (!kidRow) return fail(404, 'Selected athlete was not found for this facility.');
+    kidId = (kidRow as { id: string }).id;
+    familyId = (kidRow as { family_id: string }).family_id;
+  } else {
+    const split = splitAthleteName(athleteName);
+    kidFirst = split.first;
+    kidLast = split.last;
 
-  const candidates = (families ?? []) as FamilyRow[];
-  const existingFamily = candidates.find((f) => (f.kids ?? []).length > 0) ?? candidates[0] ?? null;
+    // Tenant-scoped family lookup. Several rows can share an email (for example
+    // an orphan left by an earlier failure), so prefer one that has athletes.
+    const { data: families, error: famLookupErr } = await supabase
+      .from('families')
+      .select('id, created_at, kids(id, first_name, last_name)')
+      .eq('tenant_id', tenantId)
+      .ilike('parent_email', likeLiteral(email))
+      .order('created_at', { ascending: true })
+      .limit(10);
+    if (famLookupErr) return fail(500, `Could not look up family: ${famLookupErr.message}`);
 
-  let familyId: string | null = existingFamily?.id ?? null;
-  let kidId: string | null = existingFamily ? matchAthlete(existingFamily.kids ?? [], kidFirst, kidLast)?.id ?? null : null;
+    const candidates = (families ?? []) as FamilyRow[];
+    const existingFamily = candidates.find((f) => (f.kids ?? []).length > 0) ?? candidates[0] ?? null;
+
+    familyId = existingFamily?.id ?? null;
+    kidId = existingFamily ? matchAthlete(existingFamily.kids ?? [], kidFirst, kidLast)?.id ?? null : null;
+  }
   let createdFamilyId: string | null = null;
   let createdKidId: string | null = null;
 

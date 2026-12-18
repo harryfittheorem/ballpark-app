@@ -5,8 +5,10 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { brand, fonts } from '@/lib/ownerBrandTokens';
 import { KPICard, OButton, PageHeader, SectionHeader, OPageBody, OCard, OTable, DonutChart, Chip, FlashToast, OOverlay } from '@/components/owner/ui';
 import type { TableColumn } from '@/components/owner/ui';
-import { DollarSign, CheckCircle2, Activity, AlertCircle, Download, FileText, ShoppingBag, X, ChevronRight } from 'lucide-react';
+import { DollarSign, CheckCircle2, Activity, AlertCircle, Download, FileText, ShoppingBag, X, ChevronRight, RotateCcw, ShieldAlert, TrendingUp } from 'lucide-react';
 import type { BillingData, RecentTransaction, MembershipPackage } from '@/lib/supabase/ownerQueries';
+import type { TransactionStatusFilter } from '@/lib/transactionsTableUtils';
+import { formatCurrency } from '@/lib/transactionsTableUtils';
 import { exportCsv } from '@/lib/exportCsv';
 import { PlayerLink } from '@/components/owner/PlayerLink';
 import { BillingSafetyPanel } from './BillingSafetyPanel';
@@ -93,9 +95,9 @@ export function BillingContent({ data }: Props) {
     const r = searchParams.get('range');
     return r === 'today' || r === 'mtd' ? r : 'all';
   });
-  const [txStatus, setTxStatus] = useState<'all' | 'paid' | 'failed'>(() => {
+  const [txStatus, setTxStatus] = useState<TransactionStatusFilter>(() => {
     const s = searchParams.get('status');
-    return s === 'paid' || s === 'failed' ? s : 'all';
+    return s === 'paid' || s === 'failed' || s === 'refunded' || s === 'disputed' || s === 'refunded_or_disputed' || s === 'waived' ? s : 'all';
   });
   const [txMethod, setTxMethod] = useState<'all' | 'EFT'>(() => {
     return searchParams.get('method')?.toUpperCase() === 'EFT' ? 'EFT' : 'all';
@@ -106,7 +108,7 @@ export function BillingContent({ data }: Props) {
     const s = searchParams.get('status');
     const m = searchParams.get('method');
     if (r === 'today' || r === 'mtd') setTxRange(r);
-    if (s === 'paid' || s === 'failed') setTxStatus(s);
+    if (s === 'paid' || s === 'failed' || s === 'refunded' || s === 'disputed' || s === 'refunded_or_disputed' || s === 'waived') setTxStatus(s);
     if (m?.toUpperCase() === 'EFT') setTxMethod('EFT');
   }, [searchParams]);
 
@@ -156,6 +158,12 @@ export function BillingContent({ data }: Props) {
   const paidCount = data.paidCount;
   const failedCount = data.failedCount;
   const kpis = data.kpis;
+  const mtdAdj = data.mtdAdjustments ?? {
+    collected: kpis.collectedMtd,
+    refunded: 0,
+    disputed: 0,
+    net: kpis.collectedMtd,
+  };
 
   const totalMrr       = packages.reduce((s, p) => s + p.mrr, 0) || kpis.mrr;
   const totalAttempted = paidCount + failedCount;
@@ -185,7 +193,10 @@ export function BillingContent({ data }: Props) {
   const handleGenerateStatement = () => {
     const rows = [
       { label: 'MRR',             value: `$${kpis.mrr.toLocaleString()}` },
-      { label: 'Collected (MTD)', value: `$${kpis.collectedMtd.toLocaleString()}` },
+      { label: 'Collected (MTD)', value: formatCurrency(mtdAdj.collected) },
+      { label: 'Refunded (MTD)',  value: formatCurrency(mtdAdj.refunded) },
+      { label: 'Disputed (MTD)',  value: formatCurrency(mtdAdj.disputed) },
+      { label: 'Net (MTD)',       value: formatCurrency(mtdAdj.net) },
       { label: 'Auto-Pay Rate',   value: `${kpis.autoPayRate}%` },
       { label: 'Past Due',        value: `$${kpis.pastDue.toLocaleString()}` },
       { label: 'Active Members',  value: String(kpis.activeMembers) },
@@ -216,16 +227,42 @@ export function BillingContent({ data }: Props) {
 
       <OPageBody>
         <BillingSafetyPanel />
-        <div className="gx-kpi-grid--4">
-          <KPICard label="MRR"                  value={`$${kpis.mrr.toLocaleString()}`}             icon={DollarSign}   color="gold"    href="/owner/revenue-reports" />
+        <div className="gx-kpi-grid--4" aria-label="Monthly billing summary">
           <KPICard
             label="Collected (MTD)"
-            value={`$${kpis.collectedMtd.toLocaleString()}`}
+            value={formatCurrency(mtdAdj.collected)}
             icon={CheckCircle2}
             color="success"
             active={txRange === 'mtd' && txStatus === 'paid'}
             onClick={() => { setTxRange('mtd'); setTxStatus('paid'); setTxMethod('all'); setTxPage(0); scrollToTransactions(); }}
           />
+          <KPICard
+            label="Refunded (MTD)"
+            value={formatCurrency(mtdAdj.refunded)}
+            icon={RotateCcw}
+            color={mtdAdj.refunded > 0 ? 'warning' : 'gold'}
+            active={txRange === 'mtd' && txStatus === 'refunded'}
+            onClick={() => { setTxRange('mtd'); setTxStatus('refunded'); setTxMethod('all'); setTxPage(0); scrollToTransactions(); }}
+          />
+          <KPICard
+            label="Disputed (MTD)"
+            value={formatCurrency(mtdAdj.disputed)}
+            icon={ShieldAlert}
+            color={mtdAdj.disputed > 0 ? 'danger' : 'gold'}
+            active={txRange === 'mtd' && txStatus === 'disputed'}
+            onClick={() => { setTxRange('mtd'); setTxStatus('disputed'); setTxMethod('all'); setTxPage(0); scrollToTransactions(); }}
+          />
+          <KPICard
+            label="Net (MTD)"
+            value={formatCurrency(mtdAdj.net)}
+            icon={TrendingUp}
+            color="gold"
+            href="/owner/revenue-reports"
+          />
+        </div>
+
+        <div className="gx-kpi-grid--4">
+          <KPICard label="MRR"                  value={`$${kpis.mrr.toLocaleString()}`}             icon={DollarSign}   color="gold"    href="/owner/revenue-reports" />
           <KPICard
             label="Auto-Pay Rate"
             value={`${kpis.autoPayRate}%`}
@@ -235,6 +272,7 @@ export function BillingContent({ data }: Props) {
             onClick={() => { setTxRange('all'); setTxStatus('all'); setTxMethod('EFT'); setTxPage(0); scrollToTransactions(); }}
           />
           <KPICard label="Past Due"             value={`$${kpis.pastDue.toLocaleString()}`}           icon={AlertCircle}  color="danger"  href="/owner/failed-payments" />
+          <KPICard label="Active Members"       value={String(kpis.activeMembers)}                    icon={CheckCircle2} color="success" href="/owner/members" />
         </div>
 
         <div className="gx-two-col">
@@ -343,7 +381,10 @@ export function BillingContent({ data }: Props) {
                 </div>
                 <div style={{ padding: 12, background: brand.surfaceAlt, borderRadius: 8 }}>
                   {([
-                    { label: 'Collected (MTD)', value: `$${kpis.collectedMtd.toLocaleString()}`, color: brand.success },
+                    { label: 'Collected (MTD)', value: formatCurrency(mtdAdj.collected), color: brand.success },
+                    { label: 'Refunded (MTD)',  value: formatCurrency(mtdAdj.refunded),  color: mtdAdj.refunded > 0 ? brand.warning : undefined },
+                    { label: 'Disputed (MTD)',  value: formatCurrency(mtdAdj.disputed),  color: mtdAdj.disputed > 0 ? brand.danger : undefined },
+                    { label: 'Net (MTD)',       value: formatCurrency(mtdAdj.net),       color: brand.gold },
                     { label: 'Past due',         value: `$${kpis.pastDue.toLocaleString()}`,      color: kpis.pastDue > 0 ? brand.danger : undefined },
                     { label: 'Active members',   value: String(kpis.activeMembers),              color: undefined },
                   ] as Array<{ label: string; value: string; color?: string }>).map((row, i) => (

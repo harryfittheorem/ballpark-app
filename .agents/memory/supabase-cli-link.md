@@ -15,9 +15,10 @@ Treat the Supabase target as shared with production unless current verification 
 Keep unapproved schema additions outside the shared migration directory, even
 when they have not been run manually.
 
-**Why:** The project's post-merge setup automatically pushes every migration in
-that directory to the linked target. Merely staging a future migration there
-would cross the shared-database approval boundary after merge.
+**Why:** Release holds can skip the entire post-merge database push. A merge
+therefore does not prove installation. Once holds are lifted, the automatic
+push can include all pending migrations, even older gaps. Check actual history
+and installed definitions rather than inferring deployment from the latest version.
 
 **How to apply:** Develop and verify isolated rehearsal SQL through the private
 local-socket fixture loader. Promote it to a shared migration only after the

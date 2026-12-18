@@ -94,7 +94,7 @@ async function handleDelegated(d: DelegatedContext, rpc: RpcRequest) {
       });
     }
     case 'tools/list':
-      return ok(id, { tools: describeAgentTools(d.ctx) });
+      return ok(id, { tools: describeAgentTools(d.ctx, d.grant.capabilityGroups) });
     case 'tools/call': {
       const name = typeof params.name === 'string' ? params.name : '';
       const reply = agentCallReply(await callAgentTool(d, name, params.arguments));

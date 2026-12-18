@@ -771,7 +771,7 @@ export function ScheduleContent({
           </div>
         </>) : null}</OOverlay>
       <OOverlay open={!!showNewBooking} zIndex={200} onClick={() => setShowNewBooking(false)}>{showNewBooking ? (<>
-          <div onClick={e => e.stopPropagation()} style={{ width: 'min(480px,100%)', background: brand.surface, borderRadius: 12, border: `1px solid ${brand.border}`, boxShadow: '0 16px 48px rgba(0,0,0,0.2)', maxHeight: '90vh', display: 'flex', flexDirection: 'column' }}>
+          <div onClick={e => e.stopPropagation()} style={{ width: 'min(720px, calc(100vw - 32px))', background: brand.surface, borderRadius: 12, border: `1px solid ${brand.border}`, boxShadow: '0 16px 48px rgba(0,0,0,0.2)', maxHeight: '90vh', display: 'flex', flexDirection: 'column' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '18px 24px', borderBottom: `1px solid ${brand.border}`, flexShrink: 0 }}>
               <div style={{ fontSize: 16, fontWeight: 700, fontFamily: fonts.display }}>New Booking</div>
               <button type="button" onClick={() => setShowNewBooking(false)} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 4 }}><X size={16} color={brand.textMuted} /></button>

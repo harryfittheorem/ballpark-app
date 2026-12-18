@@ -22,11 +22,15 @@ export default function ProductCard({
     !showPoints || (product.points_cost !== null && pointsBalance >= product.points_cost);
   const soldOut = product.inventory_count !== null && product.inventory_count <= 0;
   const hasPending = !!pendingOrder;
-  const disabled = soldOut || (showPoints && !canAfford) || hasPending;
+  const disabled = soldOut || (showPoints && !canAfford && !hasPending);
 
   return (
     <TouchableOpacity
-      style={[styles.card, disabled && styles.cardDisabled]}
+      style={[
+        styles.card,
+        hasPending && styles.cardPending,
+        disabled && styles.cardDisabled,
+      ]}
       onPress={onPress}
       activeOpacity={0.8}
     >
@@ -58,7 +62,7 @@ export default function ProductCard({
         ) : null}
       </View>
       {soldOut ? <Text style={styles.tag}>SOLD OUT</Text> : null}
-      {hasPending ? <Text style={styles.tagPending}>PENDING PICKUP</Text> : null}
+      {hasPending ? <Text style={styles.tagPending}>PENDING PICKUP · TAP FOR QR</Text> : null}
       {showPoints && !canAfford && !soldOut && !hasPending ? (
         <Text style={styles.tagMuted}>NEED {product.points_cost! - pointsBalance} MORE</Text>
       ) : null}
@@ -75,6 +79,9 @@ const styles = StyleSheet.create({
     borderRadius: radius['2xl'],
     padding: spacing['2xl'],
     minHeight: 180,
+  },
+  cardPending: {
+    borderColor: colors.borderGold,
   },
   cardDisabled: {
     opacity: 0.55,

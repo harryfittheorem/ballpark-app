@@ -100,16 +100,30 @@ export interface LeadAttribution {
   utm_content?: string;
   referrer?: string;
   page_url?: string;
+  landing_page?: string;
+  submitted_at?: string;
+  capture_surface?: "hosted" | "embedded" | "meta_instant_form";
+  form_id?: string;
+  form_slug?: string;
+  form_name?: string;
   fb_page_id?: string;
+  fb_page_name?: string;
   fb_form_id?: string;
+  fb_form_name?: string;
   fb_leadgen_id?: string;
   fb_ad_id?: string;
   fb_adset_id?: string;
   fb_campaign_id?: string;
+  fb_webhook_adgroup_id?: string;
   fb_platform?: string;
+  fb_placement?: string;
+  fb_is_organic?: boolean;
   fb_campaign?: string;
   fb_adset?: string;
   fb_ad?: string;
+  is_test?: boolean;
+  acquisition_origin?: "paid_meta" | "organic" | "other";
+  missing_reason?: string;
 }
 
 export interface LeadFormSubmission {

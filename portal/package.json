@@ -13,7 +13,7 @@
     "test:retention": "node --test tests/retention.test.cjs tests/retention-sql.test.cjs tests/owner-figures.test.cjs",
     "test:marketing": "node --test --test-concurrency=1 tests/marketing-meta.test.cjs tests/marketing-ad-account-links.test.cjs tests/marketing-sync.test.cjs tests/marketing-sync-sql.test.cjs tests/marketing-range.test.cjs tests/marketing-report-details.test.cjs tests/marketing-drilldown.test.cjs tests/marketing-meta-range.test.cjs",
     "test:theme": "node --test tests/theme-tokens.test.cjs",
-    "test:agent": "node --test tests/agent-delegation.test.cjs tests/assistant-mcp-parity.test.cjs tests/membership-pause.test.cjs",
+    "test:agent": "node --test tests/agent-delegation.test.cjs tests/assistant-mcp-parity.test.cjs tests/membership-pause.test.cjs tests/assistant-history.test.cjs",
     "test:packs": "node --test tests/packs-assign.test.cjs",
     "ai-bots:smoke": "node scripts/ai-bots-smoke.cjs",
     "test:ai-bots": "node --test tests/crm-ai-catalog.test.cjs tests/crm-ai-cost.test.cjs tests/crm-ai-client.test.cjs tests/crm-ai-guards.test.cjs tests/crm-ai-engine.test.cjs tests/crm-ai-manager.test.cjs tests/crm-ai-routing.test.cjs tests/crm-ai-knowledge-contacts.test.cjs tests/crm-ai-sms.test.cjs",

@@ -88,6 +88,16 @@ export async function POST(req: NextRequest) {
       return clientErr(fnRes.status >= 400 && fnRes.status < 500 ? fnRes.status : 500, msg);
     }
 
+    await db.from('membership_admin_events').insert({
+      membership_id: mem.id,
+      tenant_id: tenantId,
+      event_type: 'resume',
+      note: mem.pause_end
+        ? `Membership resumed early (was paused until ${mem.pause_end}) · By ${user.email ?? user.id}`
+        : `Membership resumed · By ${user.email ?? user.id}`,
+      created_by: user.email ?? user.id,
+    }).then(null, () => {});
+
     return NextResponse.json({ ...data, status: 'active' });
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Unknown error';

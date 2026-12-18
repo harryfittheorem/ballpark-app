@@ -17,7 +17,14 @@ const ATTENDANCE_MESSAGES: Record<string, string> = {
 
 async function callAttendance(bookingId: string, action: string, actualCoachId?: string, reason?: string): Promise<CheckInRpcResult> {
   try {
-    const { client } = await schedulingActor();
+    const { client, tenantId } = await schedulingActor();
+    if (action === 'checkin') {
+      const { data: booking, error } = await client.from('bookings').select('scheduled_start')
+        .eq('tenant_id', tenantId).eq('id', bookingId).maybeSingle();
+      const start = Date.parse(booking?.scheduled_start ?? '');
+      if (error || !Number.isFinite(start)) return { ok: false, message: 'Cannot verify the session start time.' };
+      if (start > Date.now() + 86_400_000) return { ok: false, message: 'Check-in opens 24 hours before the session starts.' };
+    }
     const { data, error } = await client.rpc('record_booking_attendance', {
       p_booking_id: bookingId, p_action: action, p_actual_coach_id: actualCoachId || null, p_reason: reason || null,
     });

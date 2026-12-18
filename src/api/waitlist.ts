@@ -86,6 +86,7 @@ export async function joinWaitlist(params: {
   location_id: string;
   scheduled_start: string;
   scheduled_end: string;
+  kid_id?: string | null;
 }): Promise<JoinWaitlistResult> {
   const { data, error } = await (
     supabase as unknown as import('@supabase/supabase-js').SupabaseClient
@@ -96,6 +97,7 @@ export async function joinWaitlist(params: {
     p_location_id: params.location_id,
     p_scheduled_start: params.scheduled_start,
     p_scheduled_end: params.scheduled_end,
+    ...(params.kid_id ? { p_kid_id: params.kid_id } : {}),
   });
   if (error) throw error;
   return data as JoinWaitlistResult;

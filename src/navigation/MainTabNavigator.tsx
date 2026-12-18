@@ -1,6 +1,9 @@
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { BarChart3, Calendar, Home, Sparkles, User } from 'lucide-react-native';
+import { useMemo } from 'react';
 
+import { useProducts } from '@/hooks/useProducts';
+import { useSelectedKid } from '@/hooks/useSelectedKid';
 import BookScreen from '@/screens/Book/BookScreen';
 import { colors, fontFamilies, fontSizes } from '@/theme';
 
@@ -13,6 +16,21 @@ import type { MainTabParamList } from './types';
 const Tab = createBottomTabNavigator<MainTabParamList>();
 
 export default function MainTabNavigator() {
+  const { kid } = useSelectedKid();
+  const { data: products } = useProducts();
+
+  const claimableCount = useMemo(() => {
+    if (!kid || !products) return 0;
+    const balance = kid.points_balance ?? 0;
+    return products.filter(
+      (p) =>
+        p.is_redeemable &&
+        p.points_cost != null &&
+        p.points_cost <= balance &&
+        (p.inventory_count === null || p.inventory_count > 0),
+    ).length;
+  }, [kid, products]);
+
   return (
     <Tab.Navigator
       screenOptions={{
@@ -56,7 +74,16 @@ export default function MainTabNavigator() {
       <Tab.Screen
         name="Earn"
         component={EarnStackNavigator}
-        options={{ tabBarIcon: ({ color, size }) => <Sparkles color={color} size={size} /> }}
+        options={{
+          tabBarIcon: ({ color, size }) => <Sparkles color={color} size={size} />,
+          tabBarBadge: claimableCount > 0 ? claimableCount : undefined,
+          tabBarBadgeStyle: {
+            backgroundColor: colors.gold,
+            color: colors.dark,
+            fontFamily: fontFamilies.oswaldBold,
+            fontSize: 11,
+          },
+        }}
       />
       <Tab.Screen
         name="Me"

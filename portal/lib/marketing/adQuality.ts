@@ -11,7 +11,7 @@ export const SPARSE_SPEND_MINOR = 5_000;
 export const SPARSE_IMPRESSIONS = 1_000;
 
 export const UTM_TEMPLATE =
-  'utm_source=meta&utm_medium=paid_social&utm_campaign={{campaign.name}}&utm_content={{ad.name}}&utm_term={{adset.name}}';
+  'utm_source=meta&utm_medium=paid_social&utm_campaign={{campaign.name}}&utm_content={{ad.name}}&utm_term={{adset.name}}&fb_campaign_id={{campaign.id}}&fb_adset_id={{adset.id}}&fb_ad_id={{ad.id}}';
 
 export type CplStanding = 'strong' | 'average' | 'weak' | 'no_leads';
 
@@ -46,10 +46,10 @@ export function isSparseDelivery(summary: { spend_minor: number | null; impressi
   return spend < SPARSE_SPEND_MINOR || impressions < SPARSE_IMPRESSIONS;
 }
 
-export type AdsManagerView = 'overview' | 'creatives' | 'campaigns' | 'audience';
+export type AdsManagerView = 'overview' | 'returns' | 'creatives' | 'campaigns' | 'audience';
 
 export function parseAdsManagerView(value: string | null | undefined): AdsManagerView {
-  if (value === 'creatives' || value === 'campaigns' || value === 'audience') return value;
+  if (value === 'returns' || value === 'creatives' || value === 'campaigns' || value === 'audience') return value;
   return 'overview';
 }
 

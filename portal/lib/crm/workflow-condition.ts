@@ -328,6 +328,32 @@ export function isStructuredConditionStep(step: WorkflowStep): boolean {
   return step.type === "branch" && Array.isArray(step.branches) && step.branches.length > 0;
 }
 
+export function isReplyOrTimeoutStep(step: WorkflowStep): boolean {
+  return step.type === "reply_or_timeout";
+}
+
+export function isBranchForkStep(step: WorkflowStep): boolean {
+  return isStructuredConditionStep(step) || isReplyOrTimeoutStep(step);
+}
+
+export function validateReplyOrTimeoutStep(step: WorkflowStep, allSteps: WorkflowStep[]): string | null {
+  if (!isReplyOrTimeoutStep(step)) return null;
+  const validIds = new Set(allSteps.map(s => s.id));
+  const checkTarget = (raw: string | undefined, branchLabel: string): string | null => {
+    const t = (raw || "").trim();
+    if (!t || t === END_SENTINEL) return null;
+    if (!validIds.has(t)) {
+      return `${branchLabel} branch points to a deleted step.`;
+    }
+    return null;
+  };
+  return (
+    checkTarget(step.yes, "Replied") ||
+    checkTarget(step.no, "Timed out") ||
+    checkTarget(step.unknown, "Unknown")
+  );
+}
+
 export function getConditionBranches(step: WorkflowStep): ConditionBranch[] {
   if (Array.isArray(step.branches) && step.branches.length > 0) {
     return step.branches;
@@ -573,7 +599,11 @@ export const END_SENTINEL = "__end__";
 
 export type BranchInsertContext = {
   condStepId: string;
-  branchKey: { kind: "branch"; branchId: string } | { kind: "none" };
+  branchKey:
+    | { kind: "branch"; branchId: string }
+    | { kind: "none" }
+    | { kind: "reply" }
+    | { kind: "timeout" };
   afterStepId: string | null;
 };
 
@@ -591,14 +621,14 @@ export function collectBranchChain(
     if (!step) break;
     seen.add(curId);
     chain.push(step);
-    // A nested structured Condition forks into its own sub-branches; stop linear chain here.
-    if (isStructuredConditionStep(step)) break;
+    // A nested fork (structured Condition or Reply or timeout) forks into its own sub-branches; stop linear chain here.
+    if (isBranchForkStep(step)) break;
     curId = (step.next || "").trim();
   }
   return chain;
 }
 
-/** Collect all step IDs owned by any structured Condition branch so they render inside branch columns instead of the main trunk. */
+/** Collect all step IDs owned by any Condition or Reply-or-timeout branch so they render inside branch columns instead of the main trunk. */
 export function getBranchOwnedStepIds(steps: WorkflowStep[]): Set<string> {
   const stepById = new Map(steps.map(s => [s.id, s]));
   const owned = new Set<string>();
@@ -614,6 +644,12 @@ export function getBranchOwnedStepIds(steps: WorkflowStep[]): Set<string> {
         walk(step.none_target);
         break;
       }
+      if (isReplyOrTimeoutStep(step)) {
+        walk(step.yes);
+        walk(step.no);
+        walk(step.unknown);
+        break;
+      }
       curId = (step.next || "").trim();
     }
   };
@@ -622,12 +658,16 @@ export function getBranchOwnedStepIds(steps: WorkflowStep[]): Set<string> {
     if (isStructuredConditionStep(step)) {
       for (const br of step.branches || []) walk(br.target);
       walk(step.none_target);
+    } else if (isReplyOrTimeoutStep(step)) {
+      walk(step.yes);
+      walk(step.no);
+      walk(step.unknown);
     }
   }
   return owned;
 }
 
-/** Insert `newStep` into a Condition's left/right branch chain with isolated `__end__` termination. */
+/** Insert `newStep` into a Condition or Reply-or-timeout branch chain with isolated `__end__` termination. */
 export function wireStepIntoBranch(
   steps: WorkflowStep[],
   ctx: BranchInsertContext,
@@ -640,6 +680,14 @@ export function wireStepIntoBranch(
       if (ctx.branchKey.kind === "none") {
         prevNext = (s.none_target || "").trim();
         return { ...s, none_target: newStep.id };
+      }
+      if (ctx.branchKey.kind === "reply") {
+        prevNext = (s.yes || "").trim();
+        return { ...s, yes: newStep.id };
+      }
+      if (ctx.branchKey.kind === "timeout") {
+        prevNext = (s.no || "").trim();
+        return { ...s, no: newStep.id };
       }
       const targetBranchId = ctx.branchKey.branchId;
       return {
@@ -660,14 +708,14 @@ export function wireStepIntoBranch(
 
   const existingIds = new Set(steps.map(s => s.id));
   const cleanPrevNext = prevNext && prevNext !== END_SENTINEL && existingIds.has(prevNext) ? prevNext : "";
-  const wiredNewStep: WorkflowStep = isStructuredConditionStep(newStep)
+  const wiredNewStep: WorkflowStep = isBranchForkStep(newStep)
     ? { ...newStep }
     : { ...newStep, next: cleanPrevNext || END_SENTINEL };
 
   return [...updated, wiredNewStep];
 }
 
-/** Remove `deletedId` and relink any Condition branch or `step.next` pointing to it. */
+/** Remove `deletedId` and relink any Condition branch, Reply-or-timeout branch, or `step.next` pointing to it. */
 export function removeStepFromBranchGraph(
   steps: WorkflowStep[],
   deletedId: string,
@@ -692,6 +740,12 @@ export function removeStepFromBranchGraph(
             ? replacementTarget
             : nextStep.none_target;
         nextStep = { ...nextStep, branches: nextBranches, none_target: nextNone };
+      } else if (isReplyOrTimeoutStep(nextStep)) {
+        const nextYes = (nextStep.yes || "").trim() === deletedId ? replacementTarget : nextStep.yes;
+        const nextNo = (nextStep.no || "").trim() === deletedId ? replacementTarget : nextStep.no;
+        const nextUnknown =
+          (nextStep.unknown || "").trim() === deletedId ? replacementTarget : nextStep.unknown;
+        nextStep = { ...nextStep, yes: nextYes, no: nextNo, unknown: nextUnknown };
       }
       return nextStep;
     });

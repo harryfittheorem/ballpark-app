@@ -51,6 +51,8 @@ export const typography = {
   h2: 'var(--ui-text-h2)',
   h3: 'var(--ui-text-h3)',
   body: 'var(--ui-text-body)',
+  cardTitle: 'var(--ui-text-card-title)',
+  bodySm: 'var(--ui-text-body-sm)',
   label: 'var(--ui-text-label)',
   button: 'var(--ui-text-btn)',
   buttonSm: 'var(--ui-text-btn-sm)',

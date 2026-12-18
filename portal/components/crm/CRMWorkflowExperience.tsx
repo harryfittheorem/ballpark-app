@@ -37,11 +37,14 @@ import {
   formatTime12h,
   getBranchOwnedStepIds,
   getConditionBranches,
+  isBranchForkStep,
+  isReplyOrTimeoutStep,
   isStructuredConditionStep,
   normalizeToWholeHour,
   removeStepFromBranchGraph,
   TIME_OF_DAY_OPTIONS,
   validateConditionStep,
+  validateReplyOrTimeoutStep,
   wireStepIntoBranch,
   type BranchInsertContext,
 } from "@/lib/crm/workflow-condition";
@@ -964,8 +967,8 @@ export default function CRMWorkflowExperience(p: Props) {
     (["source", "program", "stage", "tag"] as const).some(key => p.value(`filter_${key}`, workflow.filters?.[key] ?? "") !== (workflow.filters?.[key] ?? ""));
 
   const validTargets = (step: WorkflowStep, list: WorkflowStep[] = p.steps) => {
-    if (isStructuredConditionStep(step)) return true;
-    return !["branch", "reply_or_timeout"].includes(step.type) ||
+    if (isStructuredConditionStep(step) || isReplyOrTimeoutStep(step)) return true;
+    return step.type !== "branch" ||
       Boolean(step.yes && step.no && list.some(s => s.id === step.yes) && list.some(s => s.id === step.no) &&
         (!step.unknown || list.some(s => s.id === step.unknown)));
   };
@@ -985,6 +988,10 @@ export default function CRMWorkflowExperience(p: Props) {
     if (["wait", "reply_or_timeout"].includes(step.type)) {
       const waitErr = validateWaitStep(step);
       if (waitErr) return waitErr;
+    }
+    if (isReplyOrTimeoutStep(step)) {
+      const rotErr = validateReplyOrTimeoutStep(step, list);
+      if (rotErr) return rotErr;
     }
     if (step.type === "tag" || step.type === "remove_tag") {
       const tagErr = validateRequiredTags(resolveStepTagNames(step, tagOptions));
@@ -1568,6 +1575,7 @@ export default function CRMWorkflowExperience(p: Props) {
       type,
       label: kindMeta?.label || type,
       ...(["wait", "reply_or_timeout"].includes(type) ? { minutes: 30 } : {}),
+      ...(type === "reply_or_timeout" ? { yes: "", no: "" } : {}),
       ...(type === "branch"
         ? {
             branches: [createDefaultConditionBranch("Branch")],
@@ -1636,7 +1644,7 @@ export default function CRMWorkflowExperience(p: Props) {
             target_workflow_id: "",
           }
         : {}),
-      ...(["draft", "sms", "task", "reply_or_timeout"].includes(type) ? { text: "" } : {}),
+      ...(["draft", "sms", "task"].includes(type) ? { text: "" } : {}),
     };
     setInsert(null);
     setBranchPickerKey(null);
@@ -2403,12 +2411,21 @@ export default function CRMWorkflowExperience(p: Props) {
                     branchLabel: string,
                   ): React.ReactNode => {
                     const chain = collectBranchChain(startStepId, stepById);
-                    const keyPrefix = branchKey.kind === "none" ? `${condStepId}:none` : `${condStepId}:${branchKey.branchId}`;
+                    const keyPrefix =
+                      branchKey.kind === "none"
+                        ? `${condStepId}:none`
+                        : branchKey.kind === "reply"
+                          ? `${condStepId}:reply`
+                          : branchKey.kind === "timeout"
+                            ? `${condStepId}:timeout`
+                            : `${condStepId}:${branchKey.branchId}`;
                     const headInsertMatchesDraft =
                       hasNewDraft &&
                       branchInsert?.condStepId === condStepId &&
                       branchInsert.afterStepId === null &&
                       ((branchKey.kind === "none" && branchInsert.branchKey.kind === "none") ||
+                        (branchKey.kind === "reply" && branchInsert.branchKey.kind === "reply") ||
+                        (branchKey.kind === "timeout" && branchInsert.branchKey.kind === "timeout") ||
                         (branchKey.kind === "branch" &&
                           branchInsert.branchKey.kind === "branch" &&
                           branchInsert.branchKey.branchId === branchKey.branchId));
@@ -2427,6 +2444,7 @@ export default function CRMWorkflowExperience(p: Props) {
                           const bDisplay = bSelected && draftStep ? draftStep : bStep;
                           const bKindMeta = kinds.find(k => k.type === bDisplay.type);
                           const bErr = validateSingleStep(bDisplay, p.steps);
+                          const bIsFork = isBranchForkStep(bDisplay);
                           const afterMatchesDraft =
                             hasNewDraft &&
                             branchInsert?.condStepId === condStepId &&
@@ -2435,9 +2453,9 @@ export default function CRMWorkflowExperience(p: Props) {
                           return (
                             <div
                               key={bStep.id}
-                              className={`cg-node-wrap${isStructuredConditionStep(bDisplay) ? " is-fork" : ""}`}
+                              className={`cg-node-wrap${bIsFork ? " is-fork" : ""}`}
                               style={{
-                                ...(isStructuredConditionStep(bDisplay) ? {} : { width: "100%" }),
+                                ...(bIsFork ? {} : { width: "100%" }),
                                 position: "relative",
                                 left: bStep.canvas_x || 0,
                                 top: bStep.canvas_y || 0,
@@ -2466,8 +2484,8 @@ export default function CRMWorkflowExperience(p: Props) {
                                 </div>
                                 <p className="cg-node-preview">{bErr || stepSummary(bDisplay)}</p>
                               </button>
-                              {isStructuredConditionStep(bDisplay) ? (
-                                renderConditionFork(bDisplay)
+                              {bIsFork ? (
+                                renderFork(bDisplay)
                               ) : (
                                 <>
                                   {renderBranchInsertControl(
@@ -2481,12 +2499,90 @@ export default function CRMWorkflowExperience(p: Props) {
                             </div>
                           );
                         })}
-                        {!(chain.length > 0 && isStructuredConditionStep(chain[chain.length - 1])) && (
+                        {!(chain.length > 0 && isBranchForkStep(chain[chain.length - 1])) && (
                           <span className="cg-cond-end-pill">END</span>
                         )}
                       </>
                     );
                   };
+
+                  const renderReplyOrTimeoutFork = (rotStep: WorkflowStep): React.ReactNode => {
+                    const waitDesc = formatWaitSummary(rotStep.minutes);
+                    return (
+                      <div className="cg-cond-fork" data-wf-fork="reply_or_timeout">
+                        <div className="cg-line" style={{ height: 18 }} />
+                        <div className="cg-cond-fork-row">
+                          <div className="cg-cond-branch-col" data-wf-branch="replied">
+                            <button
+                              type="button"
+                              onClick={() => openStepDrawer(rotStep, false)}
+                              style={{
+                                width: "100%",
+                                textAlign: "center",
+                                padding: "10px 12px",
+                                borderRadius: 10,
+                                border: "1px solid rgba(16, 185, 129, 0.45)",
+                                borderBottom: "3px solid rgba(16, 185, 129, 0.85)",
+                                background: "var(--cg-surface, rgba(255,255,255,0.04))",
+                                color: "inherit",
+                                cursor: "pointer",
+                              }}
+                            >
+                              <div style={{ display: "inline-flex", alignItems: "center", gap: 6, fontWeight: 600, fontSize: 13 }}>
+                                <GitBranch size={13} style={{ color: "#10b981" }} />
+                                <span>Replied</span>
+                              </div>
+                              <p style={{ margin: "4px 0 0", fontSize: 12, color: "var(--cg-muted)", lineHeight: 1.35 }}>
+                                Contact replied within {waitDesc}
+                              </p>
+                            </button>
+                            {renderBranchChain(
+                              rotStep.id,
+                              { kind: "reply" },
+                              rotStep.yes,
+                              "Replied",
+                            )}
+                          </div>
+                          <div className="cg-cond-branch-col" data-wf-branch="timed_out">
+                            <button
+                              type="button"
+                              onClick={() => openStepDrawer(rotStep, false)}
+                              style={{
+                                width: "100%",
+                                textAlign: "center",
+                                padding: "10px 12px",
+                                borderRadius: 10,
+                                border: "1px solid rgba(245, 158, 11, 0.45)",
+                                borderBottom: "3px solid rgba(245, 158, 11, 0.85)",
+                                background: "var(--cg-surface, rgba(255,255,255,0.04))",
+                                color: "inherit",
+                                cursor: "pointer",
+                              }}
+                            >
+                              <div style={{ display: "inline-flex", alignItems: "center", gap: 6, fontWeight: 600, fontSize: 13 }}>
+                                <Clock size={13} style={{ color: "#f59e0b" }} />
+                                <span>Timed out</span>
+                              </div>
+                              <p style={{ margin: "4px 0 0", fontSize: 12, color: "var(--cg-muted)", lineHeight: 1.35 }}>
+                                No reply after {waitDesc}
+                              </p>
+                            </button>
+                            {renderBranchChain(
+                              rotStep.id,
+                              { kind: "timeout" },
+                              rotStep.no,
+                              "Timed out",
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  };
+
+                  const renderFork = (forkStep: WorkflowStep): React.ReactNode =>
+                    isReplyOrTimeoutStep(forkStep)
+                      ? renderReplyOrTimeoutFork(forkStep)
+                      : renderConditionFork(forkStep);
 
                   const renderConditionFork = (condStep: WorkflowStep): React.ReactNode => {
                     const condBranches = getConditionBranches(condStep);
@@ -2576,7 +2672,7 @@ export default function CRMWorkflowExperience(p: Props) {
                         const kindMeta = kinds.find(k => k.type === displayStep.type);
                         const stepErr = validateSingleStep(displayStep, p.steps);
                         const displayNum = hasNewDraft && !branchInsert && index > draftInsertAfter ? index + 2 : index + 1;
-                        const isFork = isStructuredConditionStep(displayStep);
+                        const isFork = isBranchForkStep(displayStep);
                         return (
                           <div
                             key={step.id}
@@ -2607,7 +2703,7 @@ export default function CRMWorkflowExperience(p: Props) {
                               <p className="cg-node-preview">{stepErr || stepSummary(displayStep)}</p>
                             </button>
                             {isFork ? (
-                              renderConditionFork(displayStep)
+                              renderFork(displayStep)
                             ) : (
                               <>
                                 {insertControl(index)}
@@ -5018,7 +5114,7 @@ export default function CRMWorkflowExperience(p: Props) {
                       );
                     })()}
 
-                    {["task", "draft", "sms", "reply_or_timeout"].includes(draftStep.type) && (
+                    {["task", "draft", "sms"].includes(draftStep.type) && (
                       <label>
                         {draftStep.type === "task" ? "TASK INSTRUCTIONS" : "MESSAGE WORDING"}
                         <textarea
@@ -6192,10 +6288,10 @@ export default function CRMWorkflowExperience(p: Props) {
                       </>
                     )}
 
-                    {((draftStep.type === "branch" && !isStructuredConditionStep(draftStep)) || draftStep.type === "reply_or_timeout") && (
+                    {(draftStep.type === "branch" && !isStructuredConditionStep(draftStep)) && (
                       <>
-                        {drawerTargetSelect(draftStep, "yes", draftStep.type === "branch" ? "If yes" : "If contact replies")}
-                        {drawerTargetSelect(draftStep, "no", draftStep.type === "branch" ? "If no" : "If time expires")}
+                        {drawerTargetSelect(draftStep, "yes", "If yes")}
+                        {drawerTargetSelect(draftStep, "no", "If no")}
                         {drawerTargetSelect(draftStep, "unknown", "If unknown")}
                       </>
                     )}

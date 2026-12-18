@@ -96,6 +96,24 @@ export async function POST(req: NextRequest) {
   const planType = (membership as { plan_type: string }).plan_type as 'eft' | 'otc';
   const amountCents = (membership as { amount_cents: number }).amount_cents;
 
+  // $0.00 free offerings (Complimentary / Referral lessons) do not use Stripe at all.
+  if (planType === 'otc' && amountCents === 0) {
+    return NextResponse.json({
+      client_secret: null,
+      intent_type: 'none',
+      free_completion: true,
+      amount_cents: 0,
+      connected_account_id: null,
+      is_split: false,
+      split_balance_cents: null,
+      split_due_date: null,
+      is_deferred: false,
+      deferred_amount_cents: null,
+      deferred_charge_date: null,
+      first_charge_date: null,
+    });
+  }
+
   // Validate split params (only allowed for OTC)
   let isSplit = false;
   let splitBalanceCents: number | null = null;

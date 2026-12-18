@@ -27,13 +27,15 @@ export async function sendResendEmail(payload: {
   html: string;
   from: string;
   reply_to?: string;
-}): Promise<{ ok: boolean; error?: string }> {
+}, options?: { idempotencyKey?: string; signal?: AbortSignal }): Promise<{ ok: boolean; error?: string }> {
   const resendKey = process.env.RESEND_API_KEY;
   if (!resendKey) return { ok: false, error: 'RESEND_API_KEY not configured' };
 
   const res = await fetch('https://api.resend.com/emails', {
     method: 'POST',
+    signal: options?.signal,
     headers: {
+      ...(options?.idempotencyKey ? { 'Idempotency-Key': options.idempotencyKey } : {}),
       Authorization: `Bearer ${resendKey}`,
       'Content-Type': 'application/json',
     },
