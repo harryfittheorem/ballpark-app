@@ -36,6 +36,26 @@ function formatRoas(value: number | null): string {
   return `${value.toFixed(2)}x`;
 }
 
+function formatCurrencyOrDash(amount: number | null, currency: string | null): string {
+  if (amount === null || !Number.isFinite(amount)) return '—';
+  const formatted = formatMinor(amount, currency);
+  return formatted === 'unavailable' ? '—' : formatted;
+}
+
+function formatPercentOrDash(ratio: number | null): string {
+  if (ratio === null || !Number.isFinite(ratio)) return '—';
+  const formatted = formatPercent(ratio);
+  return formatted === 'unavailable' ? '—' : formatted;
+}
+
+function formatAuditKind(kind: string): string {
+  if (kind === 'credited_family') return 'credited customer';
+  if (kind === 'credited_lead_unconverted') return 'unconverted lead';
+  if (kind === 'excluded_lead') return 'excluded lead';
+  if (kind === 'unassigned_sale') return 'unassigned sale';
+  return kind.replace(/_/g, ' ');
+}
+
 function formatSignedPercent(value: number | null): string {
   if (value === null || !Number.isFinite(value)) return '—';
   const pct = value * 100;
@@ -74,7 +94,7 @@ export function ReturnsPanel({
   }, [marginInput]);
 
   if (loading && !data) {
-    return <GlassInlineLoading label="Calculating membership returns…" />;
+    return <GlassInlineLoading label="Calculating ROAS…" />;
   }
 
   if (error) {
@@ -91,9 +111,9 @@ export function ReturnsPanel({
   if (!data) {
     return (
       <OCard>
-        <SectionHeader title="Membership returns unavailable" />
+        <SectionHeader title="ROAS report unavailable" />
         <div style={{ fontSize: 13, color: brand.textMuted }}>
-          Select a connected location and lead date range to view cohort returns.
+          Select a connected location and lead date range to view return on ad spend.
         </div>
       </OCard>
     );
@@ -102,6 +122,8 @@ export function ReturnsPanel({
   const currency = data.currency || data.payment_currency || 'USD';
   const totals = data.totals;
   const totalRoi = computeEstimatedMarketingRoi(totals.cumulative_net_minor, totals.spend_minor, marginPct);
+  const cplMinor = totals.spend_minor !== null && totals.crm_leads > 0 ? totals.spend_minor / totals.crm_leads : null;
+  const noPayingCustomers = totals.new_paying_families === 0;
 
   const activeCampaign: RoasCampaignRow | null =
     drill.level !== 'campaign' ? data.campaigns.find((c) => c.id === drill.campaignId) ?? null : null;
@@ -131,61 +153,61 @@ export function ReturnsPanel({
 
       <div>
         <SectionHeader
-          title="Membership returns by lead cohort"
-          subtitle={`Lead capture dates ${formatIsoDate(data.window.from)} – ${formatIsoDate(data.window.to)} (${data.timezone}) · Paid collections tracked through ${formatIsoDate(data.as_of.slice(0, 10))}. A lead paying in a later month stays in its capture cohort.`}
+          title="Return on ad spend (ROAS)"
+          subtitle={`Leads captured ${formatIsoDate(data.window.from)} – ${formatIsoDate(data.window.to)} (${data.timezone}) · Revenue tracked through ${formatIsoDate(data.as_of.slice(0, 10))}`}
         />
         <div className="mkt-kpis">
           <KPICard
-            label="Ad spend"
-            value={formatMinor(totals.spend_minor, currency)}
+            label="Ad Spend"
+            value={formatCurrencyOrDash(totals.spend_minor, currency)}
             icon={DollarSign}
             color="gold"
-            deltaLabel={data.incomplete_spend ? 'Incomplete spend coverage' : 'Includes all ads (even 0 conversions)'}
+            deltaLabel={data.incomplete_spend ? 'Incomplete spend coverage' : 'All active ads'}
           />
           <KPICard
-            label="Unique CRM leads"
+            label="Leads"
             value={formatCount(totals.crm_leads)}
             icon={Users}
-            deltaLabel={`Meta reported leads: ${formatCount(totals.meta_leads)} (separate)`}
+            deltaLabel={`Meta reported: ${formatCount(totals.meta_leads)} · Cost/lead: ${formatCurrencyOrDash(cplMinor, currency)}`}
           />
           <KPICard
-            label="New paying families"
+            label="New Customers"
             value={formatCount(totals.new_paying_families)}
             icon={Users}
-            deltaLabel={`New paid athletes: ${formatCount(totals.new_paid_athletes)}`}
+            deltaLabel={noPayingCustomers ? 'No paying customers yet' : 'Paying customers from this cohort'}
           />
           <KPICard
-            label="Lead → family rate"
-            value={formatPercent(totals.conversion_rate)}
+            label="Conversion Rate"
+            value={formatPercentOrDash(totals.conversion_rate)}
             icon={Percent}
-            deltaLabel={`Ad cost / new family: ${formatMinor(totals.cac_minor, currency)}`}
+            deltaLabel="Leads to paying customers"
           />
         </div>
         <div className="mkt-kpis">
           <KPICard
-            label="Upfront collections"
-            value={formatMinor(totals.upfront_net_minor, currency)}
-            icon={DollarSign}
-            deltaLabel={`Upfront ROAS: ${formatRoas(totals.upfront_roas)}`}
-          />
-          <KPICard
-            label="Cumulative net collections"
-            value={formatMinor(totals.cumulative_net_minor, currency)}
+            label="ROAS"
+            value={formatRoas(totals.cumulative_roas)}
             icon={TrendingUp}
             color="gold"
-            deltaLabel={`Cumulative ROAS: ${formatRoas(totals.cumulative_roas)} (upfront included once)`}
+            deltaLabel={`Total net revenue: ${formatCurrencyOrDash(totals.cumulative_net_minor, currency)}`}
           />
           <KPICard
-            label="Realized value / family"
-            value={formatMinor(totals.realized_value_per_family_minor, currency)}
+            label="Initial Revenue"
+            value={formatCurrencyOrDash(totals.upfront_net_minor, currency)}
             icon={DollarSign}
-            deltaLabel="Net collections / new paying families"
+            deltaLabel={`Initial ROAS: ${formatRoas(totals.upfront_roas)}`}
           />
           <KPICard
-            label="Ad cost / new family"
-            value={formatMinor(totals.cac_minor, currency)}
+            label="Revenue / Customer (LTV)"
+            value={formatCurrencyOrDash(totals.realized_value_per_family_minor, currency)}
             icon={DollarSign}
-            deltaLabel="Total spend / new paying families"
+            deltaLabel={noPayingCustomers ? 'No paying customers yet' : 'Net revenue per customer'}
+          />
+          <KPICard
+            label="Acquisition Cost (CAC)"
+            value={formatCurrencyOrDash(totals.cac_minor, currency)}
+            icon={DollarSign}
+            deltaLabel={noPayingCustomers ? 'No paying customers yet' : 'Ad spend per new customer'}
           />
         </div>
       </div>
@@ -193,8 +215,8 @@ export function ReturnsPanel({
       {/* Fixed-age cohort maturity comparison */}
       <OCard>
         <SectionHeader
-          title="Cohort return windows from lead capture"
-          subtitle="Compare cash recovery at 30, 60, and 90 days after lead capture alongside lifetime to date. Immature cohorts are marked so partial windows are never mistaken for low returns."
+          title="ROAS by cohort window"
+          subtitle="Compare 30, 60, and 90-day returns from lead capture alongside lifetime to date. Leads stay in their capture cohort even when payments occur later."
         />
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 12 }}>
           {([totals.windows.d30, totals.windows.d60, totals.windows.d90, totals.windows.lifetime] as const).map((w) => {
@@ -220,7 +242,7 @@ export function ReturnsPanel({
                   {formatRoas(w.roas)}
                 </div>
                 <div style={{ fontSize: 12, color: brand.text }}>
-                  Net collected: <strong>{formatMinor(w.net_minor, currency)}</strong> · {formatCount(w.paying_families)} families
+                  Net revenue: <strong>{formatCurrencyOrDash(w.net_minor, currency)}</strong> · {formatCount(w.paying_families)} {w.paying_families === 1 ? 'customer' : 'customers'}
                 </div>
                 {w.maturity_note && (
                   <div style={{ fontSize: 11, color: brand.textMuted, lineHeight: 1.4 }}>{w.maturity_note}</div>
@@ -335,22 +357,21 @@ export function ReturnsPanel({
                 <th>Spend</th>
                 <th>Meta leads</th>
                 <th>CRM leads</th>
-                <th>New families</th>
-                <th>Paid athletes</th>
+                <th>New customers</th>
                 <th>Conv. rate</th>
-                <th>Ad cost / family</th>
-                <th>Upfront</th>
-                <th>Cumulative net</th>
-                <th>Value / family</th>
-                <th>Upfront ROAS</th>
-                <th>Cumulative ROAS</th>
+                <th>CAC</th>
+                <th>Initial rev.</th>
+                <th>Total rev.</th>
+                <th>LTV</th>
+                <th>Initial ROAS</th>
+                <th>ROAS</th>
                 {marginPct !== null && <th>Est. ROI</th>}
               </tr>
             </thead>
             <tbody>
               {tableRows.length === 0 && (
                 <tr>
-                  <td colSpan={marginPct !== null ? 14 : 13} style={{ color: brand.textMuted }}>
+                  <td colSpan={marginPct !== null ? 13 : 12} style={{ color: brand.textMuted }}>
                     No spend or credited leads in this range.
                   </td>
                 </tr>
@@ -380,18 +401,17 @@ export function ReturnsPanel({
                     <td data-label="Name" style={{ fontWeight: 700 }}>
                       <span className="mkt-entity-name">{row.name}</span>
                     </td>
-                    <td data-label="Spend">{formatMinor(row.metrics.spend_minor, currency)}</td>
+                    <td data-label="Spend">{formatCurrencyOrDash(row.metrics.spend_minor, currency)}</td>
                     <td data-label="Meta leads">{formatCount(row.metrics.meta_leads)}</td>
                     <td data-label="CRM leads">{formatCount(row.metrics.crm_leads)}</td>
-                    <td data-label="New families">{formatCount(row.metrics.new_paying_families)}</td>
-                    <td data-label="Paid athletes">{formatCount(row.metrics.new_paid_athletes)}</td>
-                    <td data-label="Conv. rate">{formatPercent(row.metrics.conversion_rate)}</td>
-                    <td data-label="Ad cost / family">{formatMinor(row.metrics.cac_minor, currency)}</td>
-                    <td data-label="Upfront">{formatMinor(row.metrics.upfront_net_minor, currency)}</td>
-                    <td data-label="Cumulative net">{formatMinor(row.metrics.cumulative_net_minor, currency)}</td>
-                    <td data-label="Value / family">{formatMinor(row.metrics.realized_value_per_family_minor, currency)}</td>
-                    <td data-label="Upfront ROAS">{formatRoas(row.metrics.upfront_roas)}</td>
-                    <td data-label="Cumulative ROAS" style={{ fontWeight: 700, color: brand.gold }}>{formatRoas(row.metrics.cumulative_roas)}</td>
+                    <td data-label="New customers">{formatCount(row.metrics.new_paying_families)}</td>
+                    <td data-label="Conv. rate">{formatPercentOrDash(row.metrics.conversion_rate)}</td>
+                    <td data-label="CAC">{formatCurrencyOrDash(row.metrics.cac_minor, currency)}</td>
+                    <td data-label="Initial rev.">{formatCurrencyOrDash(row.metrics.upfront_net_minor, currency)}</td>
+                    <td data-label="Total rev.">{formatCurrencyOrDash(row.metrics.cumulative_net_minor, currency)}</td>
+                    <td data-label="LTV">{formatCurrencyOrDash(row.metrics.realized_value_per_family_minor, currency)}</td>
+                    <td data-label="Initial ROAS">{formatRoas(row.metrics.upfront_roas)}</td>
+                    <td data-label="ROAS" style={{ fontWeight: 700, color: brand.gold }}>{formatRoas(row.metrics.cumulative_roas)}</td>
                     {marginPct !== null && (
                       <td data-label="Est. ROI">{formatSignedPercent(rowRoi?.estimated_roi ?? null)}</td>
                     )}
@@ -423,7 +443,7 @@ export function ReturnsPanel({
             <strong style={{ fontSize: 16 }}>{formatCount(data.unattributed.missing_or_unscoped_meta_leads)}</strong>
           </div>
           <div style={{ padding: 10, borderRadius: 8, background: brand.surfaceAlt, border: `1px solid ${brand.border}` }}>
-            <div style={{ color: brand.textMuted }}>Leads without family link</div>
+            <div style={{ color: brand.textMuted }}>Leads without customer link</div>
             <strong style={{ fontSize: 16 }}>{formatCount(data.unattributed.leads_without_family_link)}</strong>
           </div>
           <div style={{ padding: 10, borderRadius: 8, background: brand.surfaceAlt, border: `1px solid ${brand.border}` }}>
@@ -435,9 +455,9 @@ export function ReturnsPanel({
             <strong style={{ fontSize: 16 }}>{formatCount(data.unattributed.test_submissions_excluded)}</strong>
           </div>
           <div style={{ padding: 10, borderRadius: 8, background: brand.surfaceAlt, border: `1px solid ${brand.border}` }}>
-            <div style={{ color: brand.textMuted }}>Unassigned new paying families</div>
+            <div style={{ color: brand.textMuted }}>Unassigned new customers</div>
             <strong style={{ fontSize: 16 }}>{formatCount(data.unattributed.unassigned_new_paying_families)}</strong>
-            <div style={{ color: brand.textMuted, fontSize: 11 }}>{formatMinor(data.unattributed.unassigned_net_minor, currency)} net</div>
+            <div style={{ color: brand.textMuted, fontSize: 11 }}>{formatCurrencyOrDash(data.unattributed.unassigned_net_minor, currency)} net</div>
           </div>
         </div>
 
@@ -449,7 +469,7 @@ export function ReturnsPanel({
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', margin: '12px 0' }}>
             {([
               ['all', 'All records'],
-              ['credited_family', 'Credited paying families'],
+              ['credited_family', 'Credited customers'],
               ['credited_lead_unconverted', 'Credited leads (unconverted)'],
               ['excluded_lead', 'Excluded / unattributed leads'],
               ['unassigned_sale', 'Unassigned sales'],
@@ -479,8 +499,8 @@ export function ReturnsPanel({
                   <th>Status</th>
                   <th>Date</th>
                   <th>Source / Ad</th>
-                  <th>Upfront net</th>
-                  <th>Cumulative net</th>
+                  <th>Initial rev.</th>
+                  <th>Total rev.</th>
                   <th>Payments &amp; Reason</th>
                 </tr>
               </thead>
@@ -492,7 +512,7 @@ export function ReturnsPanel({
                         size="sm"
                         color={row.kind === 'credited_family' ? 'success' : row.kind === 'credited_lead_unconverted' ? 'info' : 'warning'}
                       >
-                        {row.kind.replace(/_/g, ' ')}
+                        {formatAuditKind(row.kind)}
                       </Chip>
                     </td>
                     <td>{row.acquisition_date || '—'}</td>
@@ -500,17 +520,17 @@ export function ReturnsPanel({
                       <div>{row.ad_name || row.campaign_name || row.source_kind || '—'}</div>
                       {row.ad_id && <div style={{ fontSize: 11, color: brand.textMuted, fontFamily: 'monospace' }}>Ad {row.ad_id}</div>}
                     </td>
-                    <td>{formatMinor(row.upfront_net_minor, currency)}</td>
-                    <td>{formatMinor(row.cumulative_net_minor, currency)}</td>
+                    <td>{formatCurrencyOrDash(row.upfront_net_minor, currency)}</td>
+                    <td>{formatCurrencyOrDash(row.cumulative_net_minor, currency)}</td>
                     <td style={{ fontSize: 12 }}>
                       {row.reason_label && <div style={{ color: brand.textMuted }}>{row.reason_label}</div>}
                       {row.payments.length > 0 && (
                         <div>
                           {row.payments.map((p) => (
                             <div key={p.payment_id}>
-                              {p.payment_kind === 'upfront' ? 'Upfront' : 'Renewal/Balance'}: {formatMinor(p.net_minor, currency)}
-                              {p.refunded_minor > 0 ? ` (refunded ${formatMinor(p.refunded_minor, currency)})` : ''}
-                              {p.disputed_minor > 0 ? ` (disputed ${formatMinor(p.disputed_minor, currency)})` : ''}
+                              {p.payment_kind === 'upfront' ? 'Initial' : 'Renewal/Balance'}: {formatCurrencyOrDash(p.net_minor, currency)}
+                              {p.refunded_minor > 0 ? ` (refunded ${formatCurrencyOrDash(p.refunded_minor, currency)})` : ''}
+                              {p.disputed_minor > 0 ? ` (disputed ${formatCurrencyOrDash(p.disputed_minor, currency)})` : ''}
                               {' · '}day {Math.round(p.days_from_lead)}
                             </div>
                           ))}

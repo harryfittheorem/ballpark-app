@@ -150,7 +150,7 @@ function standingColor(standing: CplStanding): 'success' | 'warning' | 'default'
 
 const VIEWS: Array<{ id: AdsManagerView; label: string }> = [
   { id: 'overview', label: 'Overview' },
-  { id: 'returns', label: 'Returns' },
+  { id: 'returns', label: 'ROAS' },
   { id: 'creatives', label: 'Creatives' },
   { id: 'campaigns', label: 'Campaigns' },
   { id: 'audience', label: 'Audience' },
@@ -1068,15 +1068,15 @@ export function AdsTab({ preview = false, rangeId = 'last_7', customFrom = null,
           {managerView === 'overview' && (
           <OCard style={{ marginTop: 20 }}>
             <SectionHeader
-              title="Membership returns & ROAS"
-              subtitle="Compare upfront cash recovery, 30/60/90-day cohort returns, and lifetime net collections by campaign, ad set, and ad."
+              title="Return on ad spend (ROAS)"
+              subtitle="Compare initial revenue, 30/60/90-day cohort ROAS, and lifetime customer value by campaign, ad set, and ad."
               action={(
                 <button
                   type="button"
                   onClick={() => setManagerView('returns')}
                   style={{ ...controlStyle, cursor: 'pointer', background: brand.goldDeep, color: brand.dark, fontFamily: fonts.display, fontWeight: 700 }}
                 >
-                  Open Returns view →
+                  Open ROAS view →
                 </button>
               )}
             />

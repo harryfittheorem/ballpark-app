@@ -114,6 +114,14 @@ const metricDescriptions: Record<string, string> = {
   'Clicks': 'Inline link clicks reported by Meta for this account and window. Missing clicks are unavailable, not zero.',
   'Reach': 'Unique accounts reached for this exact window. Reach is never added across days, campaigns, or ads.',
   'Frequency': 'Impressions divided by reach for this same window. Unavailable when reach is unavailable.',
+  'Ad Spend': 'Total Meta ad spend across all active ads in the selected date window, including ads with zero conversions.',
+  'Leads': 'Unique CRM leads captured in the selected date window and attributed to Meta ads. Meta-reported lead actions are shown separately for comparison.',
+  'New Customers': 'Distinct new paying customers acquired from leads captured in this date window. Pre-existing paying customers are excluded.',
+  'Conversion Rate': 'Percentage of attributed CRM leads from this cohort that became paying customers.',
+  'ROAS': 'Return on ad spend: total net revenue collected from this lead cohort divided by total ad spend. Initial revenue is counted once; leads stay in their capture cohort even when they pay later.',
+  'Initial Revenue': 'Net upfront revenue collected on first payment from new customers in this lead cohort, after refunds and disputes.',
+  'Revenue / Customer (LTV)': 'Realized lifetime value to date: total net revenue collected divided by new paying customers in this cohort.',
+  'Acquisition Cost (CAC)': 'Customer acquisition cost: total ad spend divided by new paying customers in this cohort.',
 };
 
 export function KPICard({ label, value, unit, delta, deltaLabel, deltaInvert = false, icon: Icon, color = 'default', href, onClick, active = false }: KPICardProps) {
