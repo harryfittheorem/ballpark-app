@@ -86,6 +86,240 @@ export async function getActiveMembership(
   };
 }
 
+export type FallbackMembershipRow = {
+  id: string;
+  plan_name: string | null;
+  plan_type: string | null;
+  status: string;
+  sessions_total: number | null;
+  sessions_remaining: number | null;
+  sessions_per_week: number | null;
+  weekly_sessions_used?: number | null;
+  weekly_period_start?: string | null;
+  expires_at: string | null;
+  pause_start: string | null;
+  pause_end: string | null;
+  cancel_effective_at?: string | null;
+  started_at?: string | null;
+  created_at?: string | null;
+};
+
+function toChicagoDateYmd(d: Date): string {
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Chicago',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(d);
+    const y = parts.find((p) => p.type === 'year')?.value;
+    const m = parts.find((p) => p.type === 'month')?.value;
+    const day = parts.find((p) => p.type === 'day')?.value;
+    if (y && m && day) return `${y}-${m}-${day}`;
+  } catch {
+    // fall through to UTC date
+  }
+  return d.toISOString().slice(0, 10);
+}
+
+function currentMondayUtcYmd(now: Date): string {
+  const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  const day = d.getUTCDay();
+  const diff = day === 0 ? -6 : 1 - day;
+  d.setUTCDate(d.getUTCDate() + diff);
+  return d.toISOString().slice(0, 10);
+}
+
+function normalizePlanType(raw: string | null): 'eft' | 'otc' | null {
+  return raw === 'otc' ? 'otc' : raw === 'eft' ? 'eft' : null;
+}
+
+/**
+ * Pure client-side fallback mirroring `evaluate_booking_entitlement_internal`
+ * when the `check_booking_eligibility` RPC is unavailable. Always returns a
+ * structured `BookingEligibility` object rather than throwing on ineligible states.
+ */
+export function evaluateFallbackEligibility(
+  rows: FallbackMembershipRow[],
+  scheduledStart?: string | null,
+  now: Date = new Date(),
+): BookingEligibility {
+  const targetTime = scheduledStart ? new Date(scheduledStart) : now;
+  const effectiveTarget = Number.isNaN(targetTime.getTime()) ? now : targetTime;
+  const targetDay = toChicagoDateYmd(effectiveTarget);
+  const weekMonday = currentMondayUtcYmd(now);
+
+  const sorted = [...rows].sort((a, b) => {
+    const aActive = a.status === 'active' ? 1 : 0;
+    const bActive = b.status === 'active' ? 1 : 0;
+    if (aActive !== bActive) return bActive - aActive;
+    const aStart = a.started_at ?? a.created_at ?? '';
+    const bStart = b.started_at ?? b.created_at ?? '';
+    return bStart.localeCompare(aStart);
+  });
+
+  const inPause = (r: FallbackMembershipRow) =>
+    Boolean(r.pause_start && targetDay >= r.pause_start && (!r.pause_end || targetDay <= r.pause_end));
+
+  const pastCancelEffective = (r: FallbackMembershipRow) => {
+    if (!r.cancel_effective_at) return false;
+    const c = new Date(r.cancel_effective_at);
+    return !Number.isNaN(c.getTime()) && effectiveTarget.getTime() >= c.getTime();
+  };
+
+  const isExpiredNow = (r: FallbackMembershipRow) => {
+    if (!r.expires_at) return false;
+    const e = new Date(r.expires_at);
+    return !Number.isNaN(e.getTime()) && e.getTime() <= now.getTime();
+  };
+
+  const isBookingPastExpiry = (r: FallbackMembershipRow) => {
+    if (!r.expires_at) return false;
+    const e = new Date(r.expires_at);
+    return !Number.isNaN(e.getTime()) && effectiveTarget.getTime() > e.getTime();
+  };
+
+  const weeklyRemFor = (r: FallbackMembershipRow): number | null => {
+    if (r.plan_type !== 'eft' || r.sessions_per_week == null) return null;
+    const used =
+      r.weekly_period_start && r.weekly_period_start >= weekMonday
+        ? (r.weekly_sessions_used ?? 0)
+        : 0;
+    return Math.max(0, r.sessions_per_week - used);
+  };
+
+  // A. Eligible active OTC pack first
+  const eligibleOtc = sorted.find(
+    (r) =>
+      r.plan_type === 'otc' &&
+      r.status === 'active' &&
+      !inPause(r) &&
+      !pastCancelEffective(r) &&
+      !isExpiredNow(r) &&
+      !isBookingPastExpiry(r) &&
+      (r.sessions_remaining === null || r.sessions_remaining >= 1),
+  );
+  if (eligibleOtc) {
+    return {
+      eligible: true,
+      reason: null,
+      membership_id: eligibleOtc.id,
+      plan_name: eligibleOtc.plan_name,
+      plan_type: 'otc',
+      status: 'active',
+      sessions_remaining: eligibleOtc.sessions_remaining,
+      sessions_total: eligibleOtc.sessions_total,
+      weekly_remaining: null,
+      weekly_total: null,
+      expires_at: eligibleOtc.expires_at,
+      pause_start: eligibleOtc.pause_start,
+      pause_end: eligibleOtc.pause_end,
+      cancel_effective_at: eligibleOtc.cancel_effective_at ?? null,
+    };
+  }
+
+  // B. Eligible active EFT membership
+  const eligibleEft = sorted.find((r) => {
+    if (r.plan_type !== 'eft' || r.status !== 'active') return false;
+    if (inPause(r) || pastCancelEffective(r) || isExpiredNow(r) || isBookingPastExpiry(r)) return false;
+    const wRem = weeklyRemFor(r);
+    return wRem === null || wRem >= 1;
+  });
+  if (eligibleEft) {
+    return {
+      eligible: true,
+      reason: null,
+      membership_id: eligibleEft.id,
+      plan_name: eligibleEft.plan_name,
+      plan_type: 'eft',
+      status: 'active',
+      sessions_remaining: null,
+      sessions_total: null,
+      weekly_remaining: weeklyRemFor(eligibleEft),
+      weekly_total: eligibleEft.sessions_per_week,
+      expires_at: eligibleEft.expires_at,
+      pause_start: eligibleEft.pause_start,
+      pause_end: eligibleEft.pause_end,
+      cancel_effective_at: eligibleEft.cancel_effective_at ?? null,
+    };
+  }
+
+  // C. No eligible active membership — inspect most relevant row for exact reason
+  const primary = sorted[0];
+  if (!primary) {
+    return {
+      eligible: false,
+      reason: 'no_active_membership',
+      membership_id: null,
+      plan_name: null,
+      plan_type: null,
+      status: 'none',
+      sessions_remaining: null,
+      sessions_total: null,
+      weekly_remaining: null,
+      weekly_total: null,
+      expires_at: null,
+      pause_start: null,
+      pause_end: null,
+      cancel_effective_at: null,
+    };
+  }
+
+  let reason: BookingEligibility['reason'];
+  let displayStatus: string;
+
+  if (primary.status === 'active') {
+    if (inPause(primary)) {
+      reason = 'membership_paused';
+      displayStatus = 'paused';
+    } else if (pastCancelEffective(primary)) {
+      reason = 'membership_cancelled';
+      displayStatus = 'cancelled';
+    } else if (isExpiredNow(primary)) {
+      reason = 'pack_expired';
+      displayStatus = 'expired';
+    } else if (isBookingPastExpiry(primary)) {
+      reason = 'booking_past_pack_expiration';
+      displayStatus = 'active';
+    } else {
+      reason = 'no_session_credits';
+      displayStatus = 'active';
+    }
+  } else if (primary.status === 'paused') {
+    reason = 'membership_paused';
+    displayStatus = 'paused';
+  } else if (primary.status === 'cancelled') {
+    reason = 'membership_cancelled';
+    displayStatus = 'cancelled';
+  } else if (primary.status === 'payment_overdue') {
+    reason = 'membership_payment_overdue';
+    displayStatus = 'payment_overdue';
+  } else if (primary.status === 'pending_enrollment') {
+    reason = 'membership_pending';
+    displayStatus = 'pending_enrollment';
+  } else {
+    reason = 'no_active_membership';
+    displayStatus = primary.status || 'none';
+  }
+
+  return {
+    eligible: false,
+    reason,
+    membership_id: primary.id,
+    plan_name: primary.plan_name,
+    plan_type: normalizePlanType(primary.plan_type),
+    status: displayStatus,
+    sessions_remaining: primary.sessions_remaining,
+    sessions_total: primary.sessions_total,
+    weekly_remaining: weeklyRemFor(primary),
+    weekly_total: primary.sessions_per_week,
+    expires_at: primary.expires_at,
+    pause_start: primary.pause_start,
+    pause_end: primary.pause_end,
+    cancel_effective_at: primary.cancel_effective_at ?? null,
+  };
+}
+
 /**
  * Read-only booking eligibility check via `check_booking_eligibility` RPC.
  * Returns live pack balance, expiration date, and exact block reason if
@@ -102,68 +336,20 @@ export async function checkBookingEligibility(
   if (!error && data) return data as BookingEligibility;
 
   // Fallback if check_booking_eligibility RPC is unavailable: inspect the
-  // parent's RLS-scoped memberships directly so paused members are still blocked.
+  // parent's RLS-scoped memberships directly so every ineligible state
+  // returns a structured reason rather than throwing.
   const { data: rows, error: memErr } = await untypedClient
     .from('memberships')
     .select(
-      'id, plan_name, plan_type, status, sessions_total, sessions_remaining, sessions_per_week, weekly_sessions_used, weekly_period_start, expires_at, pause_start, pause_end',
+      'id, plan_name, plan_type, status, sessions_total, sessions_remaining, sessions_per_week, weekly_sessions_used, weekly_period_start, expires_at, pause_start, pause_end, cancel_effective_at, started_at, created_at',
     )
     .eq('kid_id', kidId);
   if (memErr) throw error ?? memErr;
-  const list = (rows ?? []) as Array<{
-    id: string;
-    plan_name: string | null;
-    plan_type: string | null;
-    status: string;
-    sessions_total: number | null;
-    sessions_remaining: number | null;
-    sessions_per_week: number | null;
-    expires_at: string | null;
-    pause_start: string | null;
-    pause_end: string | null;
-  }>;
-  const targetDay = scheduledStart ? scheduledStart.slice(0, 10) : new Date().toISOString().slice(0, 10);
-  const inPause = (r: { pause_start: string | null; pause_end: string | null }) =>
-    Boolean(r.pause_start && targetDay >= r.pause_start && (!r.pause_end || targetDay <= r.pause_end));
-  const activeUnpaused = list.find((r) => r.status === 'active' && !inPause(r));
-  if (activeUnpaused) {
-    return {
-      eligible: true,
-      reason: 'ok',
-      membership_id: activeUnpaused.id,
-      plan_name: activeUnpaused.plan_name,
-      plan_type: activeUnpaused.plan_type === 'otc' ? 'otc' : activeUnpaused.plan_type === 'eft' ? 'eft' : null,
-      status: 'active',
-      sessions_remaining: activeUnpaused.sessions_remaining,
-      sessions_total: activeUnpaused.sessions_total,
-      weekly_remaining: null,
-      weekly_total: activeUnpaused.sessions_per_week,
-      expires_at: activeUnpaused.expires_at,
-      pause_start: activeUnpaused.pause_start,
-      pause_end: activeUnpaused.pause_end,
-      cancel_effective_at: null,
-    };
-  }
-  const paused = list.find((r) => r.status === 'paused' || (r.status === 'active' && inPause(r)));
-  if (paused) {
-    return {
-      eligible: false,
-      reason: 'membership_paused',
-      membership_id: paused.id,
-      plan_name: paused.plan_name,
-      plan_type: paused.plan_type === 'otc' ? 'otc' : paused.plan_type === 'eft' ? 'eft' : null,
-      status: 'paused',
-      sessions_remaining: paused.sessions_remaining,
-      sessions_total: paused.sessions_total,
-      weekly_remaining: null,
-      weekly_total: paused.sessions_per_week,
-      expires_at: paused.expires_at,
-      pause_start: paused.pause_start,
-      pause_end: paused.pause_end,
-      cancel_effective_at: null,
-    };
-  }
-  throw error ?? new Error('Could not verify booking eligibility.');
+
+  return evaluateFallbackEligibility(
+    (rows ?? []) as FallbackMembershipRow[],
+    scheduledStart,
+  );
 }
 
 /**

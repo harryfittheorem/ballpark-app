@@ -12,7 +12,7 @@ import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 
 import { getActiveMembership, type ActiveMembership } from '@/api/memberships';
-import { useFamily } from '@/hooks/useFamily';
+import { useSelectedKid } from '@/hooks/useSelectedKid';
 
 export const activeMembershipKey = (kidId: string) =>
   ['active_membership', kidId] as const;
@@ -30,6 +30,7 @@ export type UseMembershipResult = {
   data: ActiveMembership | null | undefined;
   isLoading: boolean;
   error: Error | null;
+  refetch: () => Promise<unknown>;
   /**
    * EFT limited: credits remaining this week (>= 0).
    * EFT unlimited or OTC: null (no weekly cap).
@@ -42,9 +43,11 @@ export type UseMembershipResult = {
   weeklyTotal: number | null;
 };
 
-export function useActiveMembership(): UseMembershipResult {
-  const { family, kids } = useFamily();
-  const kid = kids[0] ?? null;
+export function useActiveMembership(kidIdOverride?: string | null): UseMembershipResult {
+  const { family, kid: selectedKid, kids } = useSelectedKid();
+  const kid = kidIdOverride
+    ? (kids.find((k) => k.id === kidIdOverride) ?? selectedKid)
+    : selectedKid;
 
   const query = useQuery<ActiveMembership | null, Error>({
     queryKey: activeMembershipKey(kid?.id ?? ''),
@@ -76,6 +79,7 @@ export function useActiveMembership(): UseMembershipResult {
     data:            query.data,
     isLoading:       query.isLoading,
     error:           query.error,
+    refetch:         query.refetch,
     weeklyRemaining,
     weeklyTotal,
   };

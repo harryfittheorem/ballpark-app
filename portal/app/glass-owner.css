@@ -60,7 +60,7 @@
 .gx-chip--gold { background: rgb(var(--ui-gold-rgb) / 0.14); color: var(--ui-accent-deep); border-color: rgb(var(--ui-gold-deep-rgb) / 0.3); }
 
 /* ── Tables (sticky header, hover, sort feedback, designed empty) ───────── */
-.gx-table-wrap { max-width: 100%; max-height: min(72vh, 760px); overflow: auto; overscroll-behavior: contain; border: 1px solid var(--gx-line); border-radius: var(--gx-radius-md); background: var(--gx-surface); backdrop-filter: blur(var(--gx-blur)); }
+.gx-table-wrap { max-width: 100%; max-height: none; overflow-x: auto; overflow-y: visible; overscroll-behavior-x: contain; border: 1px solid var(--gx-line); border-radius: var(--gx-radius-md); background: var(--gx-surface); backdrop-filter: blur(var(--gx-blur)); }
 .gx-table-wrap--flat { max-height: none; }
 .gx-table-wrap:focus-visible { outline: 2px solid var(--gx-gold); outline-offset: -2px; }
 .gx-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: var(--ui-text-table); color: var(--gx-text); }

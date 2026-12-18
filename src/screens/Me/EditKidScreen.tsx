@@ -16,7 +16,12 @@ import { z } from 'zod';
 import { Button, Input, PickerField, type PickerOption } from '@/components/ui';
 import { AGE_GROUPS, type AgeGroup } from '@/constants/kid';
 import { useFamily, useEditKid } from '@/hooks/useFamily';
-import { SPORT_TYPES, type SportType } from '@/screens/Auth/schemas';
+import {
+  normalizeSportType,
+  SPORT_TYPES,
+  SPORT_TYPE_LABELS,
+  type SportType,
+} from '@/screens/Auth/schemas';
 import type { MeStackScreenProps } from '@/navigation/types';
 import { colors, fontFamilies, fontSizes, spacing } from '@/theme';
 import { errorMessage } from '@/utils/error';
@@ -51,7 +56,7 @@ const AGE_GROUP_OPTIONS: ReadonlyArray<PickerOption<AgeGroup>> = AGE_GROUPS.map(
 
 const SPORT_TYPE_OPTIONS: ReadonlyArray<PickerOption<SportType>> = SPORT_TYPES.map((s) => ({
   value: s,
-  label: s,
+  label: SPORT_TYPE_LABELS[s],
 }));
 
 type Props = MeStackScreenProps<'EditKid'>;
@@ -87,7 +92,7 @@ export default function EditKidScreen({ route, navigation }: Props) {
         position: kid.primary_position ?? '',
         jerseyNumber: kid.jersey_number != null ? String(kid.jersey_number) : '',
         birthday: kid.birthday ?? '',
-        sportType: (kid.sport_type as SportType | null) ?? null,
+        sportType: normalizeSportType(kid.sport_type),
       });
     }
   }, [kid, reset]);

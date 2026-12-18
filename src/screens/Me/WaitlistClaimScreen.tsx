@@ -21,6 +21,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useWaitlistEntries, useClaimWaitlistSpot } from '@/hooks/useWaitlistEntries';
 import type { MeStackParamList, MeStackScreenProps } from '@/navigation/types';
 import { colors, fontFamilies, fontSizes, radius, spacing, tracking } from '@/theme';
+import { formatBookingErrorMessage } from '@/utils/bookingEntitlement';
 import { errorMessage } from '@/utils/error';
 
 type Nav = MeStackScreenProps<'WaitlistClaim'>['navigation'];
@@ -87,7 +88,11 @@ export default function WaitlistClaimScreen() {
         }
       },
       onError: (err) => {
-        Alert.alert('Error', errorMessage(err));
+        const friendly = formatBookingErrorMessage(err);
+        Alert.alert(
+          friendly ? 'Membership Required' : 'Error',
+          friendly ?? errorMessage(err),
+        );
       },
     });
   };

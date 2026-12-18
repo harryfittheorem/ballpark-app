@@ -186,7 +186,11 @@ export default function HomeScreen() {
       >
         {kid ? (
           <>
-            {membership?.payment_failed_at && !paymentAlertDismissed ? (
+            {membership &&
+            membership.status !== 'cancelled' &&
+            membership.status !== 'pending_enrollment' &&
+            (membership.status === 'payment_overdue' || !!membership.payment_failed_at) &&
+            !paymentAlertDismissed ? (
               <View style={styles.section}>
                 <FailedPaymentCard
                   onPress={() =>

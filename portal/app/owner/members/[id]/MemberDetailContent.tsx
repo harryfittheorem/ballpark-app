@@ -61,15 +61,20 @@ function ModalShell({ title, onClose, maxWidth = 480, bodyPadding = 24, children
   children: React.ReactNode;
 }) {
   const dialogRef = useRef<HTMLDivElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
     const dialog = dialogRef.current;
     const controls = () => Array.from(dialog?.querySelectorAll<HTMLElement>(
       'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex="0"]',
     ) ?? []).filter(el => el.getClientRects().length > 0);
-    (controls()[0] ?? dialog)?.focus();
+    if (dialog && !dialog.contains(document.activeElement)) {
+      (controls()[0] ?? dialog)?.focus();
+    }
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { e.preventDefault(); onClose(); }
+      if (e.key === 'Escape') { e.preventDefault(); onCloseRef.current(); }
       if (e.key !== 'Tab') return;
       const items = controls();
       if (!items.length) { e.preventDefault(); return; }
@@ -78,7 +83,7 @@ function ModalShell({ title, onClose, maxWidth = 480, bodyPadding = 24, children
     };
     document.addEventListener('keydown', onKey);
     return () => { document.removeEventListener('keydown', onKey); previous?.focus(); };
-  }, [onClose]);
+  }, []);
   return (
     <OOverlay zIndex={200}
       onClick={onClose}
@@ -1151,6 +1156,14 @@ function SubscriptionSection({
   const [cancelDate, setCancelDate] = useState('');
   const [cancelDone, setCancelDone] = useState<string | null>(null);
   const [cancelErr, setCancelErr] = useState<string | null>(null);
+
+  const [reinstating, setReinstating] = useState(false);
+  const [reinstateErr, setReinstateErr] = useState<string | null>(null);
+  const [reinstateDone, setReinstateDone] = useState<string | null>(null);
+
+  const [retryingPayment, setRetryingPayment] = useState(false);
+  const [retryErr, setRetryErr] = useState<string | null>(null);
+  const [retryDone, setRetryDone] = useState<string | null>(null);
   const [activating, setActivating] = useState(false);
   const [activateDone, setActivateDone] = useState<{ subId: string; nextBilling: string | null } | null>(null);
   const [activateErr, setActivateErr] = useState<string | null>(null);
@@ -1272,6 +1285,64 @@ function SubscriptionSection({
       setPromoValidating(false);
     }
   }, [promoInput, member.program]);
+
+  const handleReinstate = useCallback(async () => {
+    if (!confirm(`Reinstate this cancelled membership for ${member.name}? Booking eligibility will be restored immediately.`)) {
+      return;
+    }
+    setReinstating(true);
+    setReinstateErr(null);
+    setReinstateDone(null);
+    try {
+      const res = await fetch(`/api/owner/memberships/${member.id}/reinstate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      const data = (await res.json()) as { ok?: boolean; error?: string };
+      if (!res.ok || !data.ok) {
+        setReinstateErr(data.error ?? `Error ${res.status}`);
+      } else {
+        setReinstateDone('Membership reinstated and active.');
+        window.location.reload();
+      }
+    } catch (err) {
+      setReinstateErr(err instanceof Error ? err.message : 'Unknown error');
+    } finally {
+      setReinstating(false);
+    }
+  }, [member.id, member.name]);
+
+  const handleRetryPayment = useCallback(async () => {
+    if (!confirm(`Retry the overdue invoice payment for ${member.name} now?`)) {
+      return;
+    }
+    setRetryingPayment(true);
+    setRetryErr(null);
+    setRetryDone(null);
+    try {
+      const res = await fetch(`/api/owner/memberships/${member.id}/retry-payment`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        error?: string;
+        message?: string;
+        membership_status?: string;
+      };
+      if (!res.ok || !data.ok) {
+        setRetryErr(data.message ?? data.error ?? `Error ${res.status}`);
+      } else {
+        setRetryDone(data.message ?? 'Payment retry succeeded.');
+        window.location.reload();
+      }
+    } catch (err) {
+      setRetryErr(err instanceof Error ? err.message : 'Unknown error');
+    } finally {
+      setRetryingPayment(false);
+    }
+  }, [member.id, member.name]);
 
   const openCancelModal = useCallback(() => {
     setCancelDate('');
@@ -1899,6 +1970,107 @@ function SubscriptionSection({
           }}>
             {priceSuccess}
           </div>
+        )}
+
+        {retryDone && (
+          <div style={{
+            padding: '8px 10px',
+            background: brand.successBg,
+            borderRadius: 6,
+            fontSize: 12,
+            color: brand.success,
+            fontWeight: 600,
+            marginBottom: 8,
+          }}>
+            {retryDone}
+          </div>
+        )}
+
+        {retryErr && (
+          <div style={{
+            padding: '8px 10px',
+            background: brand.dangerBg,
+            borderRadius: 6,
+            fontSize: 12,
+            color: brand.danger,
+            marginBottom: 8,
+          }}>
+            {retryErr}
+          </div>
+        )}
+
+        {reinstateDone && (
+          <div style={{
+            padding: '8px 10px',
+            background: brand.successBg,
+            borderRadius: 6,
+            fontSize: 12,
+            color: brand.success,
+            fontWeight: 600,
+            marginBottom: 8,
+          }}>
+            {reinstateDone}
+          </div>
+        )}
+
+        {reinstateErr && (
+          <div style={{
+            padding: '8px 10px',
+            background: brand.dangerBg,
+            borderRadius: 6,
+            fontSize: 12,
+            color: brand.danger,
+            marginBottom: 8,
+          }}>
+            {reinstateErr}
+          </div>
+        )}
+
+        {subscriptionStatus === 'payment_overdue' && (
+          <button
+            type="button"
+            onClick={() => { void handleRetryPayment(); }}
+            disabled={retryingPayment}
+            style={{
+              width: '100%',
+              padding: '8px 0',
+              borderRadius: 6,
+              border: `1px solid ${brand.gold}`,
+              background: brand.gold,
+              color: brand.dark,
+              fontSize: 12,
+              fontWeight: 700,
+              cursor: retryingPayment ? 'not-allowed' : 'pointer',
+              opacity: retryingPayment ? 0.6 : 1,
+              letterSpacing: 0.5,
+              marginBottom: canCancel ? 8 : 0,
+            }}
+          >
+            {retryingPayment ? 'Retrying Payment…' : 'Retry Payment'}
+          </button>
+        )}
+
+        {subscriptionStatus === 'cancelled' && (
+          <button
+            type="button"
+            onClick={() => { void handleReinstate(); }}
+            disabled={reinstating}
+            style={{
+              width: '100%',
+              padding: '8px 0',
+              borderRadius: 6,
+              border: `1px solid ${brand.gold}`,
+              background: brand.gold,
+              color: brand.dark,
+              fontSize: 12,
+              fontWeight: 700,
+              cursor: reinstating ? 'not-allowed' : 'pointer',
+              opacity: reinstating ? 0.6 : 1,
+              letterSpacing: 0.5,
+            }}
+          >
+            {reinstating ? 'Reinstating…' : 'Reinstate Membership'}
+          </button>
         )}
 
         {canCancel && (

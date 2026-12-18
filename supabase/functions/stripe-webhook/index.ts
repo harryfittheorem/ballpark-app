@@ -1145,11 +1145,16 @@ Deno.serve(async (req) => {
       recoveryUpdate.paused_at = null;
     }
 
-    await supabase
+    const { error: recoveryUpdateErr } = await supabase
       .from('memberships')
       .update(recoveryUpdate)
       .eq('id', mem.id)
       .in('status', wasPaymentPaused ? ['active','payment_overdue','paused'] : ['active','payment_overdue']);
+
+    if (recoveryUpdateErr) {
+      console.error('[stripe-webhook] invoice.payment_succeeded membership update error:', recoveryUpdateErr.message);
+      return json({ error: { code: 'db_error', message: recoveryUpdateErr.message } }, 500);
+    }
 
     // ── One-time billing date revert (Task #553) ────────────────────────────
     // If a staff member made a one-time billing date shift (change_type='one_time'),
@@ -1395,11 +1400,16 @@ Deno.serve(async (req) => {
         membershipUpdate.payment_pause_scheduled_at = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
       }
 
-      await supabase
+      const { error: failUpdateErr } = await supabase
         .from('memberships')
         .update(membershipUpdate)
         .eq('id', mem.id)
         .in('status', ['active', 'payment_overdue']);
+
+      if (failUpdateErr) {
+        console.error('[stripe-webhook] invoice.payment_failed membership update error:', failUpdateErr.message);
+        return json({ error: { code: 'db_error', message: failUpdateErr.message } }, 500);
+      }
 
       // Fan-out: push + email — best-effort via Promise.allSettled, never fail the webhook
       const failLocationId = (mem.families as unknown as { primary_location_id?: string } | undefined)?.primary_location_id;

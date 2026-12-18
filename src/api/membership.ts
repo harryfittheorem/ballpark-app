@@ -19,7 +19,7 @@ export type MembershipRow = {
   id: string;
   plan_name: string;
   plan_type: 'eft' | 'otc';
-  status: 'active' | 'paused' | 'cancelled' | 'payment_overdue';
+  status: 'active' | 'paused' | 'cancelled' | 'payment_overdue' | 'pending_enrollment';
   amount_cents: number;
   billing_anchor_day: number | null;
   next_billing_at: string | null;
@@ -44,13 +44,15 @@ export async function fetchActiveMembership(familyId: string): Promise<Membershi
     .from('memberships')
     .select('id, plan_name, plan_type, status, amount_cents, billing_anchor_day, next_billing_at, stripe_subscription_id, pause_start, pause_end, contract_url, payment_failed_at')
     .eq('family_id', familyId)
-    .in('status', ['active', 'paused', 'payment_overdue'])
+    .in('status', ['active', 'paused', 'payment_overdue', 'pending_enrollment', 'cancelled'])
     .order('started_at', { ascending: false })
-    .limit(1)
-    .maybeSingle();
+    .limit(5);
 
   if (error) throw new Error(errorMessage(error));
-  return data as MembershipRow | null;
+  const rows = (data ?? []) as MembershipRow[];
+  if (rows.length === 0) return null;
+  // Prefer any non-cancelled membership over an older cancelled one.
+  return rows.find((r) => r.status !== 'cancelled') ?? rows[0] ?? null;
 }
 
 export async function fetchUpgradePlans(

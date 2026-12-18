@@ -85,7 +85,7 @@ export async function POST(
   const { data: mem, error: memErr } = await serviceClient
     .from('memberships')
     .select(`
-      id, status, stripe_subscription_id, plan_name,
+      id, status, stripe_subscription_id, plan_name, family_id, payment_paused_reason,
       families!inner(primary_location_id)
     `)
     .eq('id', membershipId)
@@ -133,21 +133,130 @@ export async function POST(
     stripeAccountId,
   );
 
+  const syncActiveAfterPayment = async (invoicePayload: Record<string, unknown>) => {
+    const nowIso = new Date().toISOString();
+    const lines = invoicePayload.lines as { data?: Array<{ period?: { end?: number } }> } | undefined;
+    const lineEnd = lines?.data?.[0]?.period?.end;
+    const periodEnd = typeof lineEnd === 'number'
+      ? lineEnd
+      : typeof invoicePayload.period_end === 'number'
+        ? invoicePayload.period_end
+        : null;
+    const nextBillingAt = periodEnd ? new Date(periodEnd * 1000).toISOString() : null;
+    const wasPaymentPaused =
+      mem.status === 'paused' &&
+      (mem as unknown as { payment_paused_reason?: string | null }).payment_paused_reason === 'payment_overdue';
+
+    const updateFields: Record<string, unknown> = {
+      status: 'active',
+      payment_failed_at: null,
+      payment_failure_count: 0,
+      payment_pause_scheduled_at: null,
+      updated_at: nowIso,
+      ...(nextBillingAt ? { next_billing_at: nextBillingAt } : {}),
+      ...(wasPaymentPaused
+        ? {
+            payment_paused_reason: null,
+            pause_start: null,
+            pause_end: null,
+            paused_at: null,
+          }
+        : {}),
+    };
+
+    const { error: syncErr } = await serviceClient
+      .from('memberships')
+      .update(updateFields)
+      .eq('id', membershipId)
+      .eq('tenant_id', tenantId)
+      .in('status', wasPaymentPaused ? ['active', 'payment_overdue', 'paused'] : ['active', 'payment_overdue']);
+
+    if (syncErr) {
+      console.error(`[retry-payment] DB status sync failed membership=${membershipId}:`, syncErr.message);
+      return syncErr.message;
+    }
+
+    // Record paid payment_events row if not already present (idempotent with webhook)
+    const { data: existingPaid } = await serviceClient
+      .from('payment_events')
+      .select('id')
+      .eq('stripe_invoice_id', invoiceId)
+      .eq('status', 'paid')
+      .maybeSingle();
+
+    if (!existingPaid) {
+      const amountPaid =
+        typeof invoicePayload.amount_paid === 'number' ? invoicePayload.amount_paid : amount;
+      await serviceClient
+        .from('payment_events')
+        .insert({
+          tenant_id: tenantId,
+          family_id: (mem as unknown as { family_id: string }).family_id,
+          membership_id: membershipId,
+          amount_cents: amountPaid,
+          status: 'paid',
+          payment_method: 'card',
+          stripe_invoice_id: invoiceId,
+          created_at: nowIso,
+        })
+        .then(null, () => {});
+    }
+
+    await serviceClient
+      .from('membership_admin_events')
+      .insert({
+        membership_id: membershipId,
+        tenant_id: tenantId,
+        event_type: 'retry_payment',
+        note: `Payment retry succeeded for invoice ${invoiceId}; membership restored to active.`,
+        created_by: session.user?.email ?? session.user?.id ?? 'staff',
+      })
+      .then(null, () => {});
+
+    return null;
+  };
+
   if (!payOk) {
-    if ((payData.error as {code?:string})?.code === 'invoice_already_paid') return nothingDue();
+    if ((payData.error as { code?: string })?.code === 'invoice_already_paid') {
+      if (mem.status === 'payment_overdue') {
+        const syncError = await syncActiveAfterPayment(data);
+        if (syncError) return err(500, `Invoice was already paid, but syncing membership status failed: ${syncError}`);
+        return NextResponse.json({
+          ok: true,
+          invoice_id: invoiceId,
+          status: 'paid',
+          membership_status: 'active',
+          message: `Invoice ${invoiceId} was already paid. Membership status restored to active.`,
+        });
+      }
+      return nothingDue();
+    }
     const payErr = (payData.error as { message?: string } | undefined)?.message ?? 'Stripe error';
     return NextResponse.json({
       ok: false,
       message: `Invoice found (${invoiceId}) but payment attempt failed: ${payErr}`,
       invoice_id: invoiceId,
-    }, { status: (payData.error as {type?:string})?.type === 'card_error' ? 422 : 502 });
+    }, { status: (payData.error as { type?: string })?.type === 'card_error' ? 422 : 502 });
   }
 
-  console.log(`[retry-payment] membership=${membershipId} invoice=${invoiceId} status=${payData.status}`);
+  let membershipStatus: string = mem.status as string;
+  if (payData.status === 'paid') {
+    const syncError = await syncActiveAfterPayment(payData);
+    if (syncError) {
+      return err(500, `Payment succeeded in Stripe (${invoiceId}), but updating membership status failed: ${syncError}`);
+    }
+    membershipStatus = 'active';
+  }
+
+  console.log(`[retry-payment] membership=${membershipId} invoice=${invoiceId} status=${payData.status} membership_status=${membershipStatus}`);
   return NextResponse.json({
     ok: true,
     invoice_id: invoiceId,
     status: payData.status,
-    message: `Retry initiated. Invoice ${invoiceId} status: ${payData.status}`,
+    membership_status: membershipStatus,
+    message:
+      payData.status === 'paid'
+        ? `Payment succeeded for invoice ${invoiceId}. Membership is now active.`
+        : `Retry initiated. Invoice ${invoiceId} status: ${payData.status}`,
   });
 }
