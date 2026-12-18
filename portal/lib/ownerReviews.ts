@@ -37,7 +37,10 @@ export async function deliverOwnerReviewRequest(
   const destination = (body.destination ?? '').trim();
   const threadId = (body.threadId ?? '').trim();
   const channel = body.channel === 'sms' || body.channel === 'email' ? body.channel : '';
-  if (body.confirm !== true || !url.startsWith('https://') || !isReviewTestRecipient(destination) || !threadId || !channel || !deliver) {
+  if (destination && !isReviewTestRecipient(destination)) {
+    return { sent: false, queued: false, deliveredTo: null, error: REVIEW_REQUEST_NOT_SENT };
+  }
+  if (body.confirm !== true || !url.startsWith('https://') || !deliver) {
     return { sent: false, queued: false, deliveredTo: null, error: REVIEW_REQUEST_NOT_SENT };
   }
   const result = await deliver({

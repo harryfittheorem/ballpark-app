@@ -385,6 +385,47 @@ test('phone reviews stay disconnected and do not post to Google', async () => {
   assert.equal(bad.status, 401);
 });
 
+test('the production checkout route reaches the desk text path without an injected sender', async () => {
+  const checkout = load('lib/textCheckout.ts');
+  assert.equal(checkout.checkoutThreadDecision([]).action, 'start');
+  assert.equal(checkout.checkoutThreadDecision([{ id: 'thread-1', hold: null }]).action, 'send');
+  assert.equal(checkout.checkoutThreadDecision([{ id: 'thread-1', hold: 'STOP' }]).action, 'refuse');
+  const calls = [];
+  const original = checkout.deliverCheckoutText;
+  checkout.deliverCheckoutText = async (input) => {
+    calls.push(input);
+    assert.equal(input.threadId, undefined);
+    return { status: 'not_accepted', attempted: 'conversation' };
+  };
+  const { POST } = load('app/api/owner/enroll/text-link/route.ts');
+  const recorded = checkout.recordingCheckoutStore({
+    origin: 'http://phone.test',
+    plan: { id: '99999999-9999-4999-8999-999999999999', name: 'Hitters', plan_type: 'otc', amount_cents: 10000 },
+    waiver: { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', body_text: 'Facility waiver text' },
+  });
+  const res = await POST(new Request('http://phone.test/api/owner/enroll/text-link', {
+    method: 'POST',
+    headers: { authorization: bearer('owner').headers.get('authorization'), 'content-type': 'application/json' },
+    body: JSON.stringify({
+      parent_phone: '(512) 555-0192',
+      parent_first_name: 'Jordan',
+      kid_first_name: 'Lucas',
+      plan_id: '99999999-9999-4999-8999-999999999999',
+      waiver_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      location_id: '66666666-6666-4666-8666-666666666666',
+    }),
+  }), undefined, lookupFor('owner'), { store: recorded.store });
+  checkout.deliverCheckoutText = original;
+  const body = await res.json();
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].to, '(512) 555-0192');
+  assert.equal(body.sent, false);
+  assert.equal(recorded.memberships.length, 0);
+  const unreachable = await original({ to: '(512) 555-0192', text: 'link' });
+  assert.equal(unreachable.attempted, 'conversation');
+  assert.notEqual(unreachable.status, 'accepted');
+});
+
 test('a text-only waiver does not enroll and does not record a signature', async () => {
   const { assessEnrollWaiver, TEXT_WAIVER_NOT_A_SIGNATURE } = load('lib/enrollWaiver.ts');
   const { TEXT_WAIVER_NOT_A_SIGNATURE: phoneCopy } = loadSrc('src/owner/textWaiver.ts');

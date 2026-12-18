@@ -1,8 +1,8 @@
 import { NextResponse } from 'next/server';
 
 import { requireOwnerAdmin, type UserLookup } from '@/lib/mobileStaffAuth';
+import * as textCheckout from '@/lib/textCheckout';
 import {
-  deliverCheckoutText,
   resendCheckoutMail,
   startTextCheckout,
   supabaseCheckoutStore,
@@ -75,12 +75,11 @@ export async function POST(req: Request, _ctx?: unknown, lookup?: UserLookup, de
       origin,
     },
     store,
-    text: deps?.text ?? ((message) => deliverCheckoutText({
+    text: deps?.text ?? ((message) => textCheckout.deliverCheckoutText({
       to: message.to,
       text: message.text,
       locationId: body?.location_id,
-      tenantId: auth.tenantId,
-      request: req,
+      accessToken: auth.session.access_token,
     })),
     mailer: deps?.mailer ?? resendCheckoutMail,
   });

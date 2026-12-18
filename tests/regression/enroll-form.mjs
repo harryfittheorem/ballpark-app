@@ -135,13 +135,25 @@ export async function deleteEnrollmentByEmail(email, env = process.env) {
   if (error) throw new Error(`cleanup families: ${error.message}`);
   for (const family of families ?? []) {
     await cancelFamilySubscriptions(admin, family);
-    const events = await admin.from('payment_events').select('id').eq('family_id', family.id);
-    if (events.error) throw new Error(`cleanup payment_events: ${events.error.message}`);
-    const eventIds = (events.data ?? []).map((row) => row.id);
-    if (eventIds.length > 0) {
-      const adjustments = await admin.from('billing_adjustments').delete().in('payment_event_id', eventIds);
-      if (adjustments.error) throw new Error(`cleanup billing_adjustments: ${adjustments.error.message}`);
+    // billing_adjustments are the refund and dispute ledger. They are not deleted.
+    // When one references a receipt, leave that receipt, its membership, and the
+    // family so the next run is not blocked by a foreign key and the ledger stays.
+    const { data: payments, error: paymentReadError } = await admin.from('payment_events')
+      .select('id')
+      .eq('family_id', family.id);
+    if (paymentReadError) throw new Error(`cleanup payment_events: ${paymentReadError.message}`);
+    const paymentIds = (payments ?? []).map((row) => row.id);
+    let keptForAdjustments = false;
+    if (paymentIds.length) {
+      const adjustments = await admin.from('billing_adjustments').select('id').in('payment_event_id', paymentIds);
+      const missingTable = adjustments.error
+        && /schema cache|Could not find the table|does not exist/i.test(adjustments.error.message);
+      if (adjustments.error && !missingTable) {
+        throw new Error(`cleanup billing_adjustments: ${adjustments.error.message}`);
+      }
+      keptForAdjustments = !missingTable && (adjustments.data ?? []).length > 0;
     }
+    if (keptForAdjustments) continue;
     const payment = await admin.from('payment_events').delete().eq('family_id', family.id);
     if (payment.error) throw new Error(`cleanup payment_events: ${payment.error.message}`);
     const charges = await admin.from('scheduled_charges').delete().eq('family_id', family.id);

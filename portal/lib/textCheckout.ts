@@ -153,34 +153,86 @@ export async function startTextCheckout(input: {
   };
 }
 
+export function toE164(value: string): string | null {
+  const digits = value.replace(/\D/g, '');
+  if (digits.length === 10) return `+1${digits}`;
+  if (digits.length === 11 && digits.startsWith('1')) return `+${digits}`;
+  return null;
+}
+
+/** A new desk signup has no thread yet. STOP on that number blocks every send. */
+export function checkoutThreadDecision(threads: { id: string; hold: string | null }[]): { action: 'refuse' | 'send' | 'start'; threadId?: string } {
+  if (threads.some((thread) => thread.hold === 'STOP')) return { action: 'refuse' };
+  const open = threads.find((thread) => thread.hold !== 'STOP');
+  if (open) return { action: 'send', threadId: open.id };
+  return { action: 'start' };
+}
+
 /**
- * Texts a checkout link the same way the desk texts a parent: only a test
- * number is allowed, and the text counts as sent only when the CRM text
- * path accepts it. Without a connected sender this returns not_accepted.
+ * Texts a checkout link through crm_execute. A new test number is started
+ * with kind "intake", which is the desk path that opens a conversation.
+ * STOP is not cleared. The text counts as sent only when that send accepts it.
  */
 export async function deliverCheckoutText(input: {
   to: string;
   text: string;
   locationId?: string;
-  tenantId?: string;
-  request?: Request;
-  threadId?: string;
-}): Promise<{ status: string }> {
-  if (!isTestRecipient(input.to)) return { status: 'refused' };
-  if (!input.threadId || !input.locationId || !input.request) return { status: 'not_accepted' };
+  accessToken?: string;
+}): Promise<{ status: string; attempted: 'refused' | 'conversation' }> {
+  if (!isTestRecipient(input.to)) return { status: 'refused', attempted: 'refused' };
+  const phone = toE164(input.to);
+  if (!phone || !input.locationId || !input.accessToken) return { status: 'not_accepted', attempted: 'conversation' };
   try {
-    const { explicitMessage } = await import('@/lib/crm/messaging');
-    const { crmContext } = await import('@/lib/crm/context');
-    const ctx = await crmContext(input.request);
-    const sent = await explicitMessage(ctx, input.locationId, 'sms', {
-      confirm_send: true,
-      key: crypto.randomUUID(),
-      thread_id: input.threadId,
-      text: input.text,
-    }, input.request);
-    return { status: sent.status || 'not_accepted' };
+    const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const anon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    if (!url || !anon) return { status: 'not_accepted', attempted: 'conversation' };
+    const { createClient } = await import('@supabase/supabase-js');
+    const client = createClient(url, anon, {
+      auth: { persistSession: false, autoRefreshToken: false },
+      global: { headers: { Authorization: `Bearer ${input.accessToken}` } },
+    });
+    const found = await client.from('crm_threads').select('id, data').eq('location_id', input.locationId).eq('phone', phone);
+    if (found.error) return { status: 'not_accepted', attempted: 'conversation' };
+    const threads = (found.data ?? []).map((row) => ({
+      id: String(row.id),
+      hold: typeof row.data?.hold === 'string' ? row.data.hold : null,
+    }));
+    const decision = checkoutThreadDecision(threads);
+    if (decision.action === 'refuse') return { status: 'refused', attempted: 'conversation' };
+    let threadId = decision.threadId;
+    if (!threadId) {
+      const opened = await client.rpc('crm_execute', {
+        p_location: input.locationId,
+        p_command: {
+          kind: 'intake',
+          key: crypto.randomUUID(),
+          adult_name: 'Desk checkout',
+          athlete_name: 'Athlete',
+          age: 10,
+          phone,
+          source: 'owner-checkout',
+          source_id: `checkout-${phone}`,
+        },
+      });
+      if (opened.error) return { status: 'not_accepted', attempted: 'conversation' };
+      const created = opened.data as { thread_id?: string } | null;
+      threadId = created?.thread_id;
+      if (!threadId) return { status: 'not_accepted', attempted: 'conversation' };
+    }
+    const sent = await client.rpc('crm_execute', {
+      p_location: input.locationId,
+      p_command: {
+        kind: 'send',
+        key: crypto.randomUUID(),
+        thread_id: threadId,
+        revision: 0,
+        text: input.text,
+      },
+    });
+    if (sent.error) return { status: 'not_accepted', attempted: 'conversation' };
+    return { status: 'accepted', attempted: 'conversation' };
   } catch {
-    return { status: 'not_accepted' };
+    return { status: 'not_accepted', attempted: 'conversation' };
   }
 }
 

@@ -73,7 +73,10 @@ export async function POST(
       error: REVIEW_REPLY_BLOCKED,
     }, { status: 409 });
   }
-  const request = await deliverOwnerReviewRequest(body, deliver ?? ((message) => deliverReviewRequestThroughCrm(req, locationId, message)));
+  const request = await deliverOwnerReviewRequest(
+    body,
+    deliver ?? ((message) => deliverReviewRequestThroughCrm(req, locationId, message, auth.session.access_token)),
+  );
   if (!request.sent) {
     return NextResponse.json({
       ...disconnectedReviews(),

@@ -646,7 +646,7 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
           setNotice('Review requests ready for 3 happy sessions.');
           return;
         }
-        void portalSend('POST', '/api/owner/reviews', { locationId: state.locationId, action: 'send' }).then((result) => {
+        void portalSend('POST', '/api/owner/reviews', { locationId: state.locationId, action: 'send', confirm: true }).then((result) => {
           setNotice(result.status === 0 ? REVIEWS_NOT_CONNECTED : result.message);
         });
       },
