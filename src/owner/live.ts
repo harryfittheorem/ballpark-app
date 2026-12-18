@@ -1,0 +1,665 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
+
+import { cancelBookingRpc, checkInBookingRpc, getTodayStaffBookings, markNoShowRpc, undoCheckInRpc } from '@/api/bookings';
+import { listAuthorizedStaffLocations } from '@/api/locations';
+import { pauseMembership } from '@/api/membership';
+import { restoreSessionCredit } from '@/api/memberships';
+import type { RawAppRole } from '@/hooks/useAuth';
+import { supabase } from '@/lib/supabase';
+import { uuidv4 } from '@/utils/uuid';
+import { errorMessage } from '@/utils/error';
+
+import { greetingForHour, hourInZone, initials, money } from './format';
+import { groupRoster, type RosterSourceRow } from './logic';
+import type { AnnouncementDraft, AttentionItem, ChecklistItem, MemberProfile, MessageThread, OwnerState, TodaySnapshot } from './types';
+
+const db = supabase as unknown as SupabaseClient;
+
+export interface LiveLoadInput {
+  rawAppRole: RawAppRole | null;
+  userId: string;
+  locationId: string | null;
+}
+
+function dayBounds(now = new Date()): { start: Date; end: Date; label: string } {
+  const start = new Date(now);
+  start.setHours(0, 0, 0, 0);
+  const end = new Date(start);
+  end.setDate(end.getDate() + 1);
+  const label = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric' }).format(now);
+  return { start, end, label };
+}
+
+function emptyToday(locationId: string, locationName: string, timezone: string): TodaySnapshot {
+  const now = new Date();
+  return {
+    locationId,
+    locationName,
+    timezone,
+    greeting: greetingForHour(hourInZone(now.toISOString(), timezone)),
+    summary: `${new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: timezone }).format(now)} · 0 sessions · 0 of 0 checked in`,
+    attention: [],
+    checklist: [],
+    checklistShared: false,
+    sessions: [],
+    savedAt: now.toISOString(),
+  };
+}
+
+async function safe<T>(label: string, notices: string[], run: () => Promise<T>, fallback: T): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    notices.push(`${label}: ${errorMessage(error)}`);
+    return fallback;
+  }
+}
+
+export async function loadLiveOwner(input: LiveLoadInput): Promise<{ state: OwnerState; notices: string[] }> {
+  const notices: string[] = [];
+  const locations = await safe('Locations', notices, () => listAuthorizedStaffLocations({
+    rawAppRole: input.rawAppRole,
+    userId: input.userId,
+    coachId: null,
+    includeInactive: false,
+  }), []);
+  const locationId = input.locationId && locations.some((location) => location.id === input.locationId)
+    ? input.locationId
+    : locations[0]?.id ?? '';
+  const active = locations.find((location) => location.id === locationId);
+  const timezone = active?.timezone || 'America/Chicago';
+  const now = new Date();
+  const bounds = dayBounds(now);
+
+  const roster = locationId
+    ? await safe('Today’s schedule', notices, () => getTodayStaffBookings(), [])
+    : [];
+  const scoped = roster.filter((row) => !locationId || row.location_id === locationId);
+
+  const bookingIds = scoped.map((row) => row.id);
+  const extra = bookingIds.length
+    ? await safe('Session details', notices, async () => {
+      const { data, error } = await supabase
+        .from('bookings')
+        .select('id, session_type_id, kid_id')
+        .in('id', bookingIds);
+      if (error) throw error;
+      return data ?? [];
+    }, [])
+    : [];
+  const extraById = new Map(extra.map((row) => [row.id, row]));
+
+  const typeIds = Array.from(new Set(extra.map((row) => row.session_type_id).filter(Boolean)));
+  const types = typeIds.length
+    ? await safe('Session types', notices, async () => {
+      const { data, error } = await supabase.from('session_types').select('id, capacity, type_category, name').in('id', typeIds);
+      if (error) throw error;
+      return data ?? [];
+    }, [])
+    : [];
+  const typeById = new Map(types.map((row) => [row.id, row]));
+
+  const kidIds = Array.from(new Set(scoped.map((row) => row.kid_id).filter((id): id is string => !!id)));
+  const kids = kidIds.length
+    ? await safe('Athletes', notices, async () => {
+      const { data, error } = await supabase.from('kids').select('id, family_id, first_name, last_name, points_balance').in('id', kidIds);
+      if (error) throw error;
+      return data ?? [];
+    }, [])
+    : [];
+  const kidById = new Map(kids.map((kid) => [kid.id, kid]));
+  const familyIds = Array.from(new Set(kids.map((kid) => kid.family_id)));
+
+  const memberships = familyIds.length
+    ? await safe('Memberships', notices, async () => {
+      const { data, error } = await supabase
+        .from('memberships')
+        .select('id, family_id, kid_id, plan_name, status, sessions_remaining, expires_at, cancel_requested_at, payment_failed_at, payment_failure_count')
+        .in('family_id', familyIds);
+      if (error) throw error;
+      return data ?? [];
+    }, [])
+    : [];
+
+  const membershipForKid = (kidId: string | null) =>
+    memberships.find((row) => row.kid_id === kidId && row.status !== 'cancelled')
+    ?? memberships.find((row) => row.kid_id === kidId)
+    ?? null;
+
+  const rows: RosterSourceRow[] = scoped.map((row) => {
+    const detail = extraById.get(row.id);
+    const type = detail ? typeById.get(detail.session_type_id) : undefined;
+    const kid = row.kid_id ? kidById.get(row.kid_id) : undefined;
+    const membership = membershipForKid(row.kid_id);
+    const coachName = [row.coach_first_name, row.coach_last_name].filter(Boolean).join(' ') || 'Unassigned';
+    const kidName = [row.kid_first_name, row.kid_last_name].filter(Boolean).join(' ') || 'Member';
+    return {
+      id: row.id,
+      locationId: row.location_id,
+      start: row.scheduled_start,
+      end: row.scheduled_end,
+      coachId: row.coach_id,
+      coachName,
+      sessionName: row.session_type_name || type?.name || 'Session',
+      place: row.cage_number ? `Cage ${row.cage_number}` : 'Floor',
+      kidId: row.kid_id ?? '',
+      kidName,
+      memberId: kid?.family_id ?? row.kid_id ?? row.id,
+      status: row.status,
+      attendedAt: row.attended_at,
+      sessionTypeId: detail?.session_type_id ?? '',
+      capacity: type?.capacity ?? 0,
+      kind: type?.type_category === 'private' ? 'private' : 'group',
+      packName: membership?.plan_name ?? (row.membership_status === 'active' ? 'Membership' : 'Session'),
+      credits: membership?.sessions_remaining ?? null,
+      membershipId: membership?.id ?? null,
+      nowMs: now.getTime(),
+    };
+  });
+
+  const sessions = groupRoster(rows);
+  const here = sessions.reduce((sum, session) => sum + session.roster.filter((person) => person.status === 'here').length, 0);
+  const booked = sessions.reduce((sum, session) => sum + session.roster.filter((person) => person.status !== 'cancelled').length, 0);
+
+  const failed = await safe('Failed charges', notices, async () => {
+    const { data, error } = await supabase
+      .from('payment_events')
+      .select('id, amount_cents, error_code, family_id, membership_id, created_at')
+      .eq('status', 'failed')
+      .is('waived_at', null)
+      .order('created_at', { ascending: false })
+      .limit(8);
+    if (error) throw error;
+    return data ?? [];
+  }, []);
+
+  const families = familyIds.length || failed.length
+    ? await safe('Families', notices, async () => {
+      const ids = Array.from(new Set([...familyIds, ...failed.map((row) => row.family_id)]));
+      if (!ids.length) return [];
+      const { data, error } = await supabase
+        .from('families')
+        .select('id, parent_first_name, parent_last_name, parent_phone, parent_email, card_brand, card_last4, last_active_at, primary_location_id')
+        .in('id', ids);
+      if (error) throw error;
+      return data ?? [];
+    }, [])
+    : [];
+  const familyById = new Map(families.map((family) => [family.id, family]));
+
+  const attention: AttentionItem[] = [];
+  for (const event of failed.slice(0, 3)) {
+    const family = familyById.get(event.family_id);
+    const parent = family ? [family.parent_first_name, family.parent_last_name].filter(Boolean).join(' ') : 'Member';
+    attention.push({
+      id: `pay-${event.id}`,
+      tone: 'danger',
+      title: `${parent} card failed (${money(event.amount_cents)})`,
+      subtitle: event.error_code || 'Card declined',
+      action: 'retry',
+      actionLabel: 'Retry',
+      membershipId: event.membership_id ?? undefined,
+    });
+  }
+  const outcome = sessions.filter((session) => session.phase === 'needs-outcome');
+  if (outcome.length) {
+    attention.push({
+      id: 'needs-outcome',
+      tone: 'neutral',
+      title: `${outcome.length} session${outcome.length === 1 ? '' : 's'} need outcome`,
+      subtitle: 'Ended · attendance not closed',
+      action: 'mark-noshows',
+      actionLabel: 'Mark no-shows',
+    });
+  }
+  const openWait = sessions.find((session) => session.phase !== 'done' && session.waitlist.length > 0 && session.roster.filter((person) => person.status !== 'cancelled').length < (session.capacity || Number.POSITIVE_INFINITY));
+  if (openWait) {
+    attention.push({
+      id: `wait-${openWait.id}`,
+      tone: 'gold',
+      title: `1 open spot · ${openWait.waitlist.length} on waitlist`,
+      subtitle: `${new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' }).format(new Date(openWait.startIso))} ${openWait.title}`,
+      action: 'promote',
+      actionLabel: 'Promote',
+      sessionId: openWait.id,
+    });
+  }
+
+  const waitlist = locationId
+    ? await safe('Waitlist', notices, async () => {
+      const { data, error } = await supabase
+        .from('booking_waitlist')
+        .select('id, kid_id, family_id, position, scheduled_start, scheduled_end, session_type_id, coach_id, location_id, status, created_at')
+        .eq('location_id', locationId)
+        .eq('status', 'active')
+        .gte('scheduled_start', bounds.start.toISOString())
+        .lt('scheduled_start', bounds.end.toISOString());
+      if (error) throw error;
+      return data ?? [];
+    }, [])
+    : [];
+
+  for (const entry of waitlist) {
+    const session = sessions.find((item) => item.startIso === entry.scheduled_start && item.locationId === entry.location_id);
+    if (!session) continue;
+    const kid = kidById.get(entry.kid_id);
+    const name = kid ? [kid.first_name, kid.last_name].filter(Boolean).join(' ') : 'Waitlist';
+    session.waitlist.push({
+      id: entry.id,
+      memberId: entry.family_id,
+      kidId: entry.kid_id,
+      name,
+      position: entry.position,
+      credits: membershipForKid(entry.kid_id)?.sessions_remaining ?? null,
+      joinedLabel: `joined ${new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' }).format(new Date(entry.created_at))}`,
+      sessionTypeId: entry.session_type_id,
+      coachId: entry.coach_id,
+    });
+  }
+  sessions.forEach((session) => {
+    session.waitlist.sort((a, b) => a.position - b.position);
+  });
+
+  const threads = locationId
+    ? await loadThreads(locationId, active?.name ?? 'Location', notices)
+    : [];
+  const lead = threads.find((thread) => thread.isNewLead && thread.unreplied);
+  if (lead) {
+    attention.unshift({
+      id: `lead-${lead.id}`,
+      tone: 'gold',
+      title: `${lead.name} asked about a visit`,
+      subtitle: `${lead.stage} · ${lead.atLabel}`,
+      action: 'reply',
+      actionLabel: 'Reply',
+      threadId: lead.id,
+    });
+  }
+
+  const checklist = await loadChecklist(locationId, notices, attention);
+
+  const today: TodaySnapshot = locationId
+    ? {
+      locationId,
+      locationName: active?.name ?? 'Location',
+      timezone,
+      greeting: greetingForHour(now.getHours()),
+      summary: `${bounds.label} · ${sessions.length} sessions · ${here} of ${booked} checked in`,
+      attention,
+      checklist: checklist.items,
+      checklistShared: checklist.shared,
+      sessions,
+      savedAt: now.toISOString(),
+    }
+    : emptyToday('none', 'No location', timezone);
+
+  const members = await loadMembers(locationId, notices);
+  const announcements = await loadAnnouncements(locationId, notices);
+
+  const todayByLocation: Record<string, TodaySnapshot> = {};
+  for (const location of locations) {
+    todayByLocation[location.id] = location.id === locationId ? today : emptyToday(location.id, location.name, location.timezone || timezone);
+  }
+  if (!locations.length) todayByLocation.none = today;
+
+  return {
+    notices,
+    state: {
+      locations: locations.map((location) => ({
+        id: location.id,
+        name: location.name,
+        timezone: location.timezone || timezone,
+      })),
+      locationId: locationId || 'none',
+      coachFilterId: null,
+      todayByLocation,
+      members,
+      threads,
+      announcements,
+      nowIso: null,
+    },
+  };
+}
+
+async function loadChecklist(
+  locationId: string,
+  notices: string[],
+  attention: AttentionItem[],
+): Promise<{ items: ChecklistItem[]; shared: boolean }> {
+  if (!locationId) return { items: [], shared: false };
+  const shared = await safe('GM checklist', notices, async () => {
+    const { data: runs, error } = await db
+      .from('gm_checklist_runs')
+      .select('id, local_date')
+      .eq('location_id', locationId)
+      .order('local_date', { ascending: false })
+      .limit(1);
+    if (error) throw error;
+    const run = (runs ?? [])[0] as { id: string } | undefined;
+    if (!run) return [] as ChecklistItem[];
+    const { data: items, error: itemError } = await db
+      .from('gm_checklist_items')
+      .select('id, title, completed_at, sort_order')
+      .eq('run_id', run.id)
+      .order('sort_order', { ascending: true });
+    if (itemError) throw itemError;
+    return ((items ?? []) as { id: string; title: string; completed_at: string | null }[]).map((item) => ({
+      id: item.id,
+      serverId: item.id,
+      label: item.title,
+      done: !!item.completed_at,
+    }));
+  }, [] as ChecklistItem[]);
+  if (shared.length) return { items: shared, shared: true };
+  return {
+    shared: false,
+    items: attention.slice(0, 5).map((item) => ({
+      id: `derived-${item.id}`,
+      label: item.title,
+      done: false,
+    })),
+  };
+}
+
+async function loadThreads(locationId: string, locationName: string, notices: string[]): Promise<MessageThread[]> {
+  const snapshot = await safe('Messages', notices, async () => {
+    const { data, error } = await supabase.rpc('crm_snapshot', { p_location: locationId });
+    if (error) throw error;
+    return data;
+  }, null);
+  const threads = readSnapshotThreads(snapshot, locationName);
+  if (threads.length) return threads;
+  return safe('Family messages', notices, () => loadCoachMessageThreads(locationName), []);
+}
+
+function readSnapshotThreads(snapshot: unknown, locationName: string): MessageThread[] {
+  if (!snapshot || typeof snapshot !== 'object') return [];
+  const raw = (snapshot as { threads?: unknown }).threads;
+  if (!Array.isArray(raw)) return [];
+  return raw.map((row) => {
+    const thread = row as Record<string, unknown>;
+    const events = Array.isArray(thread.events) ? thread.events as Record<string, unknown>[] : [];
+    const last = events[events.length - 1];
+    const name = typeof thread.parent === 'string' && thread.parent ? thread.parent : 'Lead';
+    const stage = typeof thread.stage === 'string' ? thread.stage : 'New inquiry';
+    const unreplied = !last || last.author === 'parent' || last.author === 'lead';
+    return {
+      id: String(thread.id ?? ''),
+      name,
+      initials: initials(name),
+      phone: typeof thread.phone === 'string' ? thread.phone : '',
+      locationLabel: locationName,
+      stage,
+      atLabel: typeof last?.at === 'string' ? last.at : '',
+      channel: 'SMS',
+      unreplied,
+      isNewLead: /new|inquiry|lead/i.test(stage),
+      revision: typeof thread.revision === 'number' ? thread.revision : 0,
+      familyId: typeof thread.family_id === 'string' ? thread.family_id : null,
+      kidId: typeof thread.kid_id === 'string' ? thread.kid_id : null,
+      messages: events.slice(-8).map((event, index) => ({
+        id: String(event.id ?? `${thread.id}-${index}`),
+        from: event.author === 'staff' ? 'us' as const : 'them' as const,
+        text: typeof event.body === 'string' ? event.body : '',
+        atLabel: typeof event.at === 'string' ? event.at : '',
+      })),
+    };
+  }).filter((thread) => thread.id);
+}
+
+async function loadCoachMessageThreads(locationName: string): Promise<MessageThread[]> {
+  const { data, error } = await supabase
+    .from('coach_messages')
+    .select('id, created_at, sender_user_id, recipient_family_id, recipient_kid_id, message_text, sender_display')
+    .order('created_at', { ascending: false })
+    .limit(40);
+  if (error) throw error;
+  const grouped = new Map<string, MessageThread>();
+  for (const row of data ?? []) {
+    const id = row.recipient_family_id;
+    const existing = grouped.get(id);
+    const text = row.message_text ?? '';
+    const bubble = {
+      id: row.id,
+      from: 'us' as const,
+      text,
+      atLabel: row.created_at,
+    };
+    if (existing) {
+      existing.messages.push(bubble);
+      continue;
+    }
+    const name = row.sender_display || 'Family';
+    grouped.set(id, {
+      id,
+      name,
+      initials: initials(name),
+      phone: '',
+      locationLabel: locationName,
+      stage: 'Member',
+      atLabel: row.created_at,
+      channel: 'App',
+      unreplied: false,
+      isNewLead: false,
+      revision: 0,
+      familyId: row.recipient_family_id,
+      kidId: row.recipient_kid_id,
+      messages: [bubble],
+    });
+  }
+  return Array.from(grouped.values());
+}
+
+async function loadMembers(locationId: string, notices: string[]): Promise<MemberProfile[]> {
+  if (!locationId) return [];
+  return safe('People', notices, async () => {
+    const { data: families, error } = await supabase
+      .from('families')
+      .select('id, parent_first_name, parent_last_name, parent_phone, parent_email, card_brand, card_last4, last_active_at, primary_location_id')
+      .eq('primary_location_id', locationId)
+      .limit(80);
+    if (error) throw error;
+    const ids = (families ?? []).map((family) => family.id);
+    if (!ids.length) return [];
+    const [kidsRes, membershipRes, waiverRes, payRes] = await Promise.all([
+      supabase.from('kids').select('id, family_id, first_name, last_name, points_balance').in('family_id', ids),
+      supabase.from('memberships').select('id, family_id, kid_id, plan_name, status, sessions_remaining, expires_at, cancel_requested_at, payment_failed_at').in('family_id', ids),
+      supabase.from('family_waivers').select('family_id, signed_at').in('family_id', ids),
+      supabase.from('payment_events').select('id, family_id, amount_cents, created_at, status').in('family_id', ids).eq('status', 'paid').order('created_at', { ascending: false }).limit(80),
+    ]);
+    if (kidsRes.error) throw kidsRes.error;
+    const kidList = kidsRes.data ?? [];
+    const kidIds = kidList.map((kid) => kid.id);
+    const visits = kidIds.length
+      ? await supabase.from('bookings').select('id, kid_id, scheduled_start, status').in('kid_id', kidIds).order('scheduled_start', { ascending: false }).limit(120)
+      : { data: [], error: null };
+    if (visits.error) throw visits.error;
+    const signed = new Set((waiverRes.data ?? []).map((row) => row.family_id));
+    const now = Date.now();
+    return kidList.map((kid) => {
+      const family = (families ?? []).find((item) => item.id === kid.family_id);
+      const membership = (membershipRes.data ?? []).find((item) => item.kid_id === kid.id) ?? null;
+      const parentName = family ? [family.parent_first_name, family.parent_last_name].filter(Boolean).join(' ') : 'Parent';
+      const name = [kid.first_name, kid.last_name].filter(Boolean).join(' ');
+      const expires = membership?.expires_at ? new Date(membership.expires_at).getTime() : null;
+      const lastActive = family?.last_active_at ? new Date(family.last_active_at).getTime() : null;
+      const credits = membership?.sessions_remaining ?? null;
+      return {
+        id: kid.family_id,
+        kidId: kid.id,
+        name,
+        initials: initials(name),
+        status: membership?.status === 'paused' ? 'paused' : membership?.status === 'cancelled' ? 'cancelled' : 'active',
+        waiverSigned: signed.has(kid.family_id),
+        parentName,
+        phone: family?.parent_phone ?? null,
+        email: family?.parent_email ?? null,
+        points: kid.points_balance,
+        packName: membership?.plan_name ?? 'No active pack',
+        credits,
+        autoRenews: membership?.status === 'active' && credits != null,
+        membershipId: membership?.id ?? null,
+        atRisk: membership?.status === 'paused' || !!membership?.payment_failed_at || (lastActive != null && now - lastActive > 21 * 86400000),
+        cancelling: !!membership?.cancel_requested_at || membership?.status === 'cancelled',
+        expiringPack: expires != null && expires - now < 14 * 86400000 && expires > now,
+        lowCredits: credits != null && credits <= 2,
+        locationId,
+        cardLabel: family?.card_last4 ? `${family.card_brand ?? 'Card'} •• ${family.card_last4}` : null,
+        lifetimeCents: (payRes.data ?? []).filter((row) => row.family_id === kid.family_id).reduce((sum, row) => sum + row.amount_cents, 0),
+        visits: (visits.data ?? []).filter((row) => row.kid_id === kid.id).slice(0, 6).map((row) => ({
+          id: row.id,
+          title: 'Visit',
+          when: new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric' }).format(new Date(row.scheduled_start)),
+          coach: '',
+          state: row.status === 'completed' ? 'Checked in' : row.status,
+        })),
+        purchases: (payRes.data ?? []).filter((row) => row.family_id === kid.family_id).slice(0, 6).map((row) => ({
+          id: row.id,
+          title: 'Payment',
+          when: new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' }).format(new Date(row.created_at)),
+          amount: money(row.amount_cents),
+        })),
+      } satisfies MemberProfile;
+    });
+  }, []);
+}
+
+async function loadAnnouncements(locationId: string, notices: string[]): Promise<AnnouncementDraft[]> {
+  if (!locationId) return [];
+  return safe('Announcements', notices, async () => {
+    const { data, error } = await db
+      .from('announcements')
+      .select('id, title, body, published_at')
+      .eq('location_id', locationId)
+      .order('published_at', { ascending: false })
+      .limit(8);
+    if (error) throw error;
+    return ((data ?? []) as { id: string; title: string; body: string; published_at: string }[]).map((row) => ({
+      id: row.id,
+      title: row.title,
+      body: row.body,
+      atLabel: row.published_at,
+    }));
+  }, []);
+}
+
+export async function liveCheckIn(bookingId: string): Promise<void> {
+  await checkInBookingRpc(bookingId);
+}
+
+export async function liveUndo(bookingId: string): Promise<void> {
+  await undoCheckInRpc(bookingId);
+}
+
+export async function liveNoShow(bookingId: string): Promise<void> {
+  await markNoShowRpc(bookingId);
+}
+
+export async function liveCancelSpot(bookingId: string, refund: boolean): Promise<void> {
+  const result = await cancelBookingRpc(bookingId, 'Cancelled from the floor', true);
+  if (!('ok' in result) && result.code !== 'ALREADY_CANCELLED') {
+    throw new Error(result.message);
+  }
+  if (refund) await restoreSessionCredit(bookingId);
+}
+
+export async function liveMoveBooking(bookingId: string, startIso: string, endIso: string, coachId: string | null): Promise<void> {
+  const { error } = await supabase.from('bookings').update({
+    scheduled_start: startIso,
+    scheduled_end: endIso,
+    coach_id: coachId,
+  }).eq('id', bookingId);
+  if (error) throw error;
+}
+
+export async function liveAssignCoach(bookingIds: string[], coachId: string): Promise<void> {
+  const { error } = await supabase.from('bookings').update({ coach_id: coachId }).in('id', bookingIds);
+  if (error) throw error;
+}
+
+export async function liveBook(input: {
+  kidId: string;
+  locationId: string;
+  sessionTypeId: string;
+  startIso: string;
+  endIso: string;
+  coachId: string | null;
+}): Promise<void> {
+  const { error } = await supabase.rpc('create_staff_booking', {
+    p_kid_id: input.kidId,
+    p_location_id: input.locationId,
+    p_session_type_id: input.sessionTypeId,
+    p_scheduled_start: input.startIso,
+    p_scheduled_end: input.endIso,
+    p_coach_id: input.coachId ?? undefined,
+    p_request_id: uuidv4(),
+  });
+  if (error) throw error;
+}
+
+export async function liveRetry(membershipId: string): Promise<string> {
+  const base = process.env.EXPO_PUBLIC_PORTAL_URL?.replace(/\/$/, '');
+  if (!base) {
+    return 'This phone can see the failed charge. Card retry stays on the front desk until the portal link is set.';
+  }
+  const { data: { session } } = await supabase.auth.getSession();
+  const response = await fetch(`${base}/api/owner/memberships/${membershipId}/retry-payment`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${session?.access_token ?? ''}`,
+      'Content-Type': 'application/json',
+    },
+  });
+  if (response.status === 401 || response.status === 403) {
+    return 'Retry needs the front-desk web session. No charge was made from this phone.';
+  }
+  const body = await response.json().catch(() => null) as { error?: string } | null;
+  if (!response.ok) return body?.error || 'The card was not charged. Try again from the front desk.';
+  return 'Card retry sent.';
+}
+
+export async function livePause(membershipId: string): Promise<void> {
+  const end = new Date();
+  end.setDate(end.getDate() + 14);
+  await pauseMembership(membershipId, end.toISOString());
+}
+
+export async function liveSaveCredits(membershipId: string, credits: number): Promise<void> {
+  const { error } = await supabase.from('memberships').update({ sessions_remaining: credits }).eq('id', membershipId);
+  if (error) throw new Error('Credit changes are saved from the front desk. This phone is showing the balance only.');
+}
+
+export async function liveSendSms(locationId: string, threadId: string, revision: number, text: string): Promise<void> {
+  const { error } = await supabase.rpc('crm_execute', {
+    p_location: locationId,
+    p_command: {
+      kind: 'send',
+      key: `owner-v2-${uuidv4()}`,
+      thread_id: threadId,
+      revision,
+      text,
+    },
+  });
+  if (error) throw error;
+}
+
+export async function liveAnnounce(locationId: string, userId: string, tenantId: string, title: string, body: string): Promise<void> {
+  const { error } = await db.from('announcements').insert({
+    tenant_id: tenantId,
+    location_id: locationId,
+    category: 'announcement',
+    title,
+    body,
+    created_by: userId,
+    updated_by: userId,
+  });
+  if (error) throw error;
+}
+
+export async function liveToggleChecklist(serverId: string, done: boolean): Promise<void> {
+  const { error } = await db.from('gm_checklist_items').update({
+    completed_at: done ? new Date().toISOString() : null,
+  }).eq('id', serverId);
+  if (error) throw new Error('Checklist checks stay on the front desk web for now.');
+}
+
