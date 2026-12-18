@@ -2,6 +2,8 @@ import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { Calendar, MessageCircle, Users, Wallet } from 'lucide-react-native';
 import { StatusBar } from 'expo-status-bar';
+import { Text, useWindowDimensions } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { unrepliedThreads } from '@/owner/logic';
 import { readOwnerShot } from '@/owner/qa';
@@ -54,9 +56,15 @@ function PeopleNavigator() {
 
 function OwnerTabs() {
   const owner = useOwner();
+  const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
   const shot = readOwnerShot();
   const initial = shot === 'messages' ? 'Messages' : shot === 'profile' || shot === 'people' ? 'People' : shot === 'money' ? 'Money' : 'Today';
   const unread = unrepliedThreads(owner.state).length;
+  const phone = width < 700;
+  // Phone screenshots have no home-indicator inset, so keep a little extra
+  // under the labels or Inter clips the descenders of Today, Messages, and Money.
+  const bottomInset = insets.bottom + (phone ? 12 : 0);
   return (
     <>
       <StatusBar style="dark" />
@@ -69,11 +77,23 @@ function OwnerTabs() {
           tabBarStyle: {
             backgroundColor: ownerBright.card,
             borderTopColor: ownerBright.hairline,
-            height: 64,
+            height: 64 + bottomInset,
             paddingTop: 6,
-            paddingBottom: 8,
+            paddingBottom: 8 + bottomInset,
           },
-          tabBarLabelStyle: { fontFamily: fontFamilies.interMedium, fontSize: 11 },
+          tabBarLabel: ({ color, children }) => (
+            <Text
+              style={{
+                color,
+                fontFamily: fontFamilies.interMedium,
+                fontSize: 11,
+                lineHeight: 16,
+                paddingBottom: 2,
+              }}
+            >
+              {children}
+            </Text>
+          ),
         }}
       >
         <Tab.Screen

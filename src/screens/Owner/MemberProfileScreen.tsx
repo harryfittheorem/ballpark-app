@@ -64,7 +64,7 @@ export default function MemberProfileScreen() {
             placeholderTextColor={ownerBright.muted}
             style={styles.search}
           />
-          <View style={styles.chips}>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
             {CHIPS.map((item) => {
               const on = chip === item.id;
               return (
@@ -73,7 +73,7 @@ export default function MemberProfileScreen() {
                 </Pressable>
               );
             })}
-          </View>
+          </ScrollView>
           {query.trim() || chip ? (
             <View style={styles.results}>
               {matches.map((item) => (
@@ -213,8 +213,8 @@ const styles = StyleSheet.create({
     fontSize: 16,
     color: ownerBright.ink,
   },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: 16, gap: 8, paddingVertical: 12 },
-  chip: { minHeight: 40, paddingHorizontal: 14, borderRadius: 999, backgroundColor: ownerBright.card, justifyContent: 'center' },
+  chips: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, gap: 8, paddingVertical: 12 },
+  chip: { flexShrink: 0, minHeight: 40, paddingHorizontal: 14, borderRadius: 999, backgroundColor: ownerBright.card, justifyContent: 'center' },
   chipOn: { backgroundColor: ownerBright.ink },
   chipText: { fontFamily: fontFamilies.interSemiBold, color: ownerBright.ink },
   chipTextOn: { color: ownerBright.onInk },

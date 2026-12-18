@@ -1,5 +1,6 @@
 import { useRoute } from '@react-navigation/native';
 import type { RouteProp } from '@react-navigation/native';
+import { Phone, Send } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
@@ -12,6 +13,16 @@ import { fontFamilies } from '@/theme';
 import { Avatar, Notice, OwnerPage, useOwnerFrame } from './chrome';
 
 type Mode = 'unreplied' | 'all' | 'announce';
+
+function bannerQuote(text: string): string {
+  const clean = text.replace(/\s+/g, ' ').trim();
+  const max = 16;
+  if (clean.length <= max) return clean;
+  const slice = clean.slice(0, max);
+  const boundary = slice.lastIndexOf(' ');
+  const word = (boundary > 8 ? slice.slice(0, boundary) : slice).trim();
+  return `${word}…`;
+}
 
 const CHIPS = [
   { id: 'eval', label: 'Send Eval Link', text: 'Here’s the link to book a Saturday hitting eval. Reply with a time that works.' },
@@ -46,7 +57,9 @@ export default function MessagesScreen() {
             <View testID="lead-banner" style={styles.banner}>
               <View style={styles.bannerCopy}>
                 <Text style={styles.bannerKicker}>New lead · 1m ago</Text>
-                <Text style={styles.bannerTitle}>{lead.name} — “{lead.messages[0]?.text.slice(0, 42)}”</Text>
+                <Text style={styles.bannerTitle} numberOfLines={1} ellipsizeMode="tail">
+                  {lead.name} — “{bannerQuote(lead.messages[0]?.text ?? '')}”
+                </Text>
               </View>
               <Pressable testID="lead-open" accessibilityRole="button" onPress={() => { setMode('unreplied'); setActiveId(lead.id); }}>
                 <Text style={styles.bannerOpen}>Open</Text>
@@ -121,13 +134,13 @@ export default function MessagesScreen() {
                   ) : null}
                 </View>
               ))}
-              <View style={styles.chips}>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
                 {CHIPS.map((chip) => (
                   <Pressable key={chip.id} testID={`chip-${chip.id}`} style={styles.chip} onPress={() => setDraft(chip.text)}>
                     <Text style={styles.chipText}>{chip.label}</Text>
                   </Pressable>
                 ))}
-              </View>
+              </ScrollView>
               <View style={styles.composer}>
                 <TextInput
                   testID="message-input"
@@ -137,8 +150,8 @@ export default function MessagesScreen() {
                   placeholderTextColor={ownerBright.muted}
                   style={styles.composerInput}
                 />
-                <Pressable testID="message-call" accessibilityRole="button" style={styles.round} onPress={() => setDraft((value) => value || 'Calling now.')}>
-                  <Text>☎</Text>
+                <Pressable testID="message-call" accessibilityRole="button" accessibilityLabel="Call" style={styles.round} onPress={() => setDraft((value) => value || 'Calling now.')}>
+                  <Phone color={ownerBright.success} size={18} strokeWidth={2.2} />
                 </Pressable>
                 <Pressable
                   testID="message-send"
@@ -149,7 +162,7 @@ export default function MessagesScreen() {
                     setDraft('');
                   }}
                 >
-                  <Text style={styles.sendGlyph}>➤</Text>
+                  <Send color={ownerBright.onInk} size={16} strokeWidth={2.2} />
                 </Pressable>
               </View>
             </View>
@@ -190,7 +203,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
   },
-  bannerCopy: { flex: 1 },
+  bannerCopy: { flex: 1, minWidth: 0 },
   bannerKicker: { color: ownerBright.gold, fontFamily: fontFamilies.interSemiBold, fontSize: 12 },
   bannerTitle: { color: ownerBright.onInk, fontFamily: fontFamilies.interSemiBold, marginTop: 2 },
   bannerOpen: { color: ownerBright.onInk, fontFamily: fontFamilies.interBold },
@@ -222,14 +235,14 @@ const styles = StyleSheet.create({
   bubbleText: { fontFamily: fontFamilies.interRegular, fontSize: 15, color: ownerBright.ink, lineHeight: 21 },
   bubbleMeta: { marginTop: 6, fontFamily: fontFamilies.interRegular, color: ownerBright.muted, fontSize: 12 },
   retry: { marginTop: 6, color: ownerBright.danger, fontFamily: fontFamilies.interBold },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  chip: { minHeight: 40, paddingHorizontal: 12, borderRadius: 999, backgroundColor: ownerBright.champagne, justifyContent: 'center' },
-  chipText: { fontFamily: fontFamilies.interSemiBold, color: ownerBright.ink, fontSize: 13 },
+  chips: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  chip: { flexShrink: 0, minHeight: 36, paddingHorizontal: 10, borderRadius: 999, backgroundColor: ownerBright.champagne, justifyContent: 'center' },
+  chipText: { fontFamily: fontFamilies.interSemiBold, color: ownerBright.ink, fontSize: 12 },
+
   composer: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   composerInput: { flex: 1, minHeight: ownerHit.row, borderRadius: 999, backgroundColor: ownerBright.search, paddingHorizontal: 14, fontFamily: fontFamilies.interRegular, color: ownerBright.ink },
   round: { width: ownerHit.min, height: ownerHit.min, borderRadius: 22, backgroundColor: ownerBright.successBg, alignItems: 'center', justifyContent: 'center' },
   roundOn: { backgroundColor: ownerBright.ink },
-  sendGlyph: { color: ownerBright.onInk },
   nextLabel: { marginHorizontal: 20, marginBottom: 8, fontFamily: fontFamilies.interSemiBold, color: ownerBright.secondary },
   nextCard: { marginHorizontal: 16, backgroundColor: ownerBright.card, borderRadius: 22, paddingHorizontal: 12 },
   nextRow: { minHeight: 68, flexDirection: 'row', alignItems: 'center', gap: 10 },
