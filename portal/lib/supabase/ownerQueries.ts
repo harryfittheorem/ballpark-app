@@ -201,6 +201,7 @@ export type OwnerMember = {
   name: string;
   age: string;
   parent: string;
+  parentLastName?: string | null;
   parentEmail: string;
   parentPhone: string | null;
   program: string;
@@ -657,6 +658,7 @@ export async function getOwnerMembers(supabase: SupabaseClient, tenantId: string
       name: [kid.first_name, kid.last_name].filter(Boolean).join(' '),
       age: kid.age_group ?? '—',
       parent: [fam.parent_first_name, fam.parent_last_name].filter(Boolean).join(' '),
+      parentLastName: fam.parent_last_name ?? null,
       parentEmail: fam.parent_email ?? '',
       parentPhone: fam.parent_phone ?? null,
       program: r.plan_name,

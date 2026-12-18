@@ -705,8 +705,8 @@ export function MembersContent({ members: initialMembers, initialError = null }:
               />
               <input
                 type="search"
-                aria-label="Search by member, parent, or phone"
-                placeholder="Search member, parent, or phone…"
+                aria-label="Search by member, last name, email, or phone"
+                placeholder="Search member, last name, email, or phone…"
                 value={searchQuery}
                 onChange={(e) => { setSearchQuery(e.target.value); setPage(1); }}
                 style={{ ...controlStyle, width: '100%', paddingLeft: 30, boxSizing: 'border-box' }}

@@ -308,7 +308,6 @@ export async function buildLiveMoney(input: {
   }
 
   const firstItem = catalog[0];
-  const firstMember = input.members[0];
 
   return {
     gapNote,
@@ -323,9 +322,11 @@ export async function buildLiveMoney(input: {
     tasks,
     reviews: await readPhoneReviews(input.activeLocationId || input.locations[0]?.id),
     checkout: {
-      ...blankCheckout(firstMember?.id ?? 'walk-in', firstItem?.id ?? ''),
+      ...blankCheckout('', firstItem?.id ?? ''),
       category: firstItem?.category ?? 'membership',
-      method: firstMember?.cardLabel ? 'saved-card' : 'link',
+      // A customer has to be picked on purpose. Split pay stays off.
+      method: 'saved-card',
+      splitOn: false,
     },
     drafts: [],
     signup: blankSignup(firstItem?.id ?? ''),

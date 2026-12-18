@@ -6,7 +6,6 @@ import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-
 import type { OwnerMoneyStackParamList, OwnerTabParamList } from '@/navigation/types';
 import { money } from '@/owner/format';
 import { locationBook, pipelineTotal, sumWeekCents, weekBooks } from '@/owner/money';
-import { REVIEWS_NOT_CONNECTED } from '@/owner/reviewsCopy';
 import { readOwnerShot } from '@/owner/qa';
 import { useOwner } from '@/owner/workspace';
 import { ownerBright, ownerHit } from '@/theme/ownerBright';
@@ -28,9 +27,7 @@ export default function MoneyScreen() {
   const [locationsOpen, setLocationsOpen] = useState(false);
   const [boardOpen, setBoardOpen] = useState(false);
   const [taskOpen, setTaskOpen] = useState(false);
-  const [replyOpen, setReplyOpen] = useState(false);
   const [taskTitle, setTaskTitle] = useState('');
-  const [reply, setReply] = useState('Thanks for coming in — see you at the cages.');
   const desk = owner.state.money;
   const todayBook = locationBook(desk.books, owner.state.locationId);
   const weeks = weekBooks(desk.books, scope);
@@ -50,6 +47,8 @@ export default function MoneyScreen() {
     <OwnerPage testID="money-screen">
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
         <View style={frame.page}>
+          <Text style={styles.posTitle}>Quick sale</Text>
+          <Text style={styles.posHelp}>Same counter as the web POS. Pick a customer, then charge the card on file. One location per login.</Text>
           <TopBar
             locationName={locationName}
             onLocation={() => setLocationsOpen(true)}
@@ -239,33 +238,6 @@ export default function MoneyScreen() {
                 ))}
               </Card>
 
-              <Card testID="reviews-card">
-                <View style={styles.heroTop}>
-                  <Text style={styles.sectionInline}>Google Reviews</Text>
-                  <Text testID="reviews-average" style={styles.avg}>
-                    {desk.reviews.average == null ? 'Not connected' : `${desk.reviews.average}★ avg`}
-                  </Text>
-                </View>
-                <View style={styles.reviewMeta}>
-                  <Text style={styles.sub}>{desk.reviews.readyCount} happy sessions ready</Text>
-                  <Text style={styles.sub}>{desk.reviews.unrepliedCount} new reviews to answer</Text>
-                </View>
-                {!desk.reviews.connected ? <Text testID="reviews-gap" style={styles.gap}>{REVIEWS_NOT_CONNECTED}</Text> : null}
-                {desk.reviews.requestsSent ? <Text testID="reviews-sent" style={styles.good}>Review requests ready.</Text> : null}
-                {desk.reviews.replied ? <Text testID="reviews-replied" style={styles.good}>Replies saved.</Text> : null}
-                <View style={styles.actionRow}>
-                  <View style={styles.actionGrow}>
-                    <PrimaryButton
-                      testID="reviews-send"
-                      label={`Send ${desk.reviews.readyCount} ★`}
-                      onPress={() => owner.sendReviewRequests()}
-                    />
-                  </View>
-                  <View style={styles.actionGrow}>
-                    <QuietButton testID="reviews-reply" label={`Reply (${desk.reviews.unrepliedCount} new)`} onPress={() => setReplyOpen(true)} />
-                  </View>
-                </View>
-              </Card>
             </>
           )}
           <View testID="money-scroll-clearance" style={{ height: clearance }} />
@@ -321,24 +293,14 @@ export default function MoneyScreen() {
         />
       </Sheet>
 
-      <Sheet testID="reply-sheet" visible={replyOpen} title="Reply to reviews" onClose={() => setReplyOpen(false)}>
-        <Text style={styles.sub}>{desk.reviews.unrepliedCount} new reviews</Text>
-        <TextInput testID="reply-body" value={reply} onChangeText={setReply} multiline style={[styles.input, styles.replyInput]} />
-        <PrimaryButton
-          testID="reply-send"
-          label="Save replies"
-          onPress={() => {
-            owner.replyReviews();
-            setReplyOpen(false);
-          }}
-        />
-      </Sheet>
     </OwnerPage>
   );
 }
 
 const styles = StyleSheet.create({
   scroll: { paddingBottom: 8 },
+  posTitle: { paddingHorizontal: 20, fontFamily: fontFamilies.interBold, fontSize: 28, color: ownerBright.ink },
+  posHelp: { paddingHorizontal: 20, marginBottom: 8, fontFamily: fontFamilies.interRegular, fontSize: 14, color: ownerBright.secondary },
   take: {
     minHeight: ownerHit.min,
     paddingHorizontal: 16,

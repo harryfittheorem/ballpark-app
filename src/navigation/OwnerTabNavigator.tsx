@@ -18,6 +18,7 @@ import NewMemberScreen from '@/screens/Owner/NewMemberScreen';
 import TakePaymentScreen from '@/screens/Owner/TakePaymentScreen';
 import PeopleScreen from '@/screens/Owner/PeopleScreen';
 import TodayScreen from '@/screens/Owner/TodayScreen';
+import CoachInboxStackNavigator from './CoachInboxStackNavigator';
 import { fontFamilies } from '@/theme';
 import { ownerBright } from '@/theme/ownerBright';
 
@@ -44,6 +45,7 @@ function TodayNavigator() {
         initialParams={{ sessionId: 'youth-4pm', openMemberId: shot === 'attendance-sheet' ? 'maya' : undefined }}
       />
       <TodayStack.Screen name="ManageSession" component={ManageSessionScreen} initialParams={{ sessionId: 'adult-6pm' }} />
+      <TodayStack.Screen name="FranchiseTools" component={CoachInboxStackNavigator} />
     </TodayStack.Navigator>
   );
 }
@@ -157,6 +159,7 @@ function OwnerTabs() {
           name="Money"
           component={MoneyNavigator}
           options={{
+            title: 'POS',
             tabBarButtonTestID: 'tab-money',
             tabBarIcon: ({ color, size }) => <Wallet color={color} size={size} />,
           }}

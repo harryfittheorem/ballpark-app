@@ -187,10 +187,12 @@ test.describe('take payment', () => {
     await page.getByTestId('card-cvc').fill('123');
     await page.getByTestId('card-submit').click();
     await expect(page.getByTestId('charge-error')).toContainText('Insufficient funds');
+    await page.getByTestId('card-sheet-close').click();
     await page.getByTestId('method-link').click();
     await page.getByTestId('card-pan').fill('4111111111111111');
     await page.getByTestId('card-submit').click();
     await expect(page.getByTestId('charge-error')).toContainText('Stripe test card');
+    await page.getByTestId('card-sheet-close').click();
     await page.getByTestId('method-link').click();
     await page.getByTestId('card-pan').fill('4242424242424242');
     await page.getByTestId('card-exp').fill('12/30');
@@ -317,13 +319,15 @@ test.describe('weekly tasks and reviews', () => {
     await page.getByTestId('task-title').fill('e2e-Call the front desk');
     await page.getByTestId('task-save').click();
     await expect(page.getByText('e2e-Call the front desk')).toBeVisible();
+    await page.getByTestId('tab-messages').click();
     await page.getByTestId('reviews-send').click();
     await expect(page.getByTestId('reviews-sent')).toBeVisible();
     await page.getByTestId('reviews-reply').click();
-    await expect(page.getByTestId('reply-sheet')).toBeVisible();
     await page.getByTestId('reply-body').fill('Thanks for the kind words.');
     await page.getByTestId('reply-send').click();
     await expect(page.getByTestId('reviews-replied')).toBeVisible();
+    await page.getByTestId('tab-money').click();
+    await page.getByTestId('money-view-week').click();
     const clearance = await page.getByTestId('money-scroll-clearance').boundingBox();
     const tab = await page.getByTestId('tab-money').boundingBox();
     expect(clearance).not.toBeNull();
@@ -375,7 +379,7 @@ test.describe('screenshots', () => {
     await page.setViewportSize({ width: 390, height: 844 });
     const bottoms: { file: string; shot: string; anchor: string; ready?: string }[] = [
       { file: '07-take-payment-bottom', shot: 'take-payment', anchor: 'method-link' },
-      { file: '08-weekly-report-bottom', shot: 'weekly', anchor: 'reviews-reply', ready: 'week-revenue' },
+      { file: '08-weekly-report-bottom', shot: 'weekly', anchor: 'task-add', ready: 'week-revenue' },
       { file: '09-new-member-bottom', shot: 'new-member', anchor: 'signup-foot' },
     ];
     for (const item of bottoms) {

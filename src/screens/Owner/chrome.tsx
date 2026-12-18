@@ -184,7 +184,12 @@ export function Sheet({
   const layer = (
     <Pressable style={styles.backdrop} onPress={onClose}>
       <Pressable testID={testID} style={[styles.sheet, frame.page]} onPress={() => undefined}>
-        <View style={styles.handle} />
+        <View style={styles.sheetHead}>
+          <View style={styles.handle} />
+          <Pressable testID={`${testID}-close`} accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} style={styles.sheetClose}>
+            <Text style={styles.sheetCloseText}>Close</Text>
+          </Pressable>
+        </View>
         <Text style={styles.sheetTitle}>{title}</Text>
         {children}
       </Pressable>
@@ -318,14 +323,15 @@ const styles = StyleSheet.create({
     paddingBottom: 28,
     paddingTop: 8,
   },
+  sheetHead: { minHeight: 36, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   handle: {
-    alignSelf: 'center',
     width: 42,
     height: 5,
     borderRadius: 3,
     backgroundColor: ownerBright.hairline,
-    marginBottom: 12,
   },
+  sheetClose: { minHeight: ownerHit.min, paddingHorizontal: 8, justifyContent: 'center' },
+  sheetCloseText: { fontFamily: fontFamilies.interBold, color: ownerBright.ink, fontSize: 15 },
   sheetTitle: { fontFamily: fontFamilies.interBold, fontSize: 20, color: ownerBright.ink, marginBottom: 12 },
   notice: {
     marginHorizontal: 16,

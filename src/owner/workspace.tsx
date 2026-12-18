@@ -86,6 +86,7 @@ export interface OwnerApi {
   saveDraft: () => void;
   resumeDraft: (id: string) => void;
   patchSignup: (patch: Partial<SignupForm>) => void;
+  addPerson: (person: { name: string; phone: string; email: string }) => void;
   submitSignup: (input: ChargeInput | { method: 'later' }) => void;
   closeBookPrompt: () => void;
   saveCoachHours: (coachId: string, start: string, end: string) => void;
@@ -679,6 +680,42 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
       saveDraft: () => dispatch({ type: 'save-draft' }),
       resumeDraft: (id) => dispatch({ type: 'resume-draft', id }),
       patchSignup: (patch) => dispatch({ type: 'signup-patch', patch }),
+      addPerson: ({ name, phone, email }) => {
+        const trimmed = name.trim();
+        if (!trimmed) return;
+        const id = `lead-${trimmed.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+        const parts = trimmed.split(/\s+/);
+        dispatch({
+          type: 'add-person',
+          person: {
+            id,
+            kidId: id,
+            name: trimmed,
+            initials: parts.map((part) => part[0] ?? '').join('').slice(0, 2).toUpperCase(),
+            status: 'active',
+            waiverSigned: false,
+            parentName: trimmed,
+            phone: phone.trim() || null,
+            email: email.trim() || null,
+            points: 0,
+            packName: 'Lead',
+            credits: null,
+            autoRenews: false,
+            membershipId: null,
+            atRisk: false,
+            cancelling: false,
+            expiringPack: false,
+            lowCredits: false,
+            visits: [],
+            purchases: [],
+            lifetimeCents: 0,
+            cardLabel: null,
+            locationId: state.locationId,
+            contactKind: 'lead',
+          },
+        });
+        setNotice(`${trimmed} added. Nothing was charged.`);
+      },
       submitSignup: async (input) => {
         const current = stateRef.current;
         const valid = validateSignup(current.money.signup);

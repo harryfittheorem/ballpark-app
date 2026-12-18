@@ -8,6 +8,7 @@
  */
 
 import type { OwnerMember } from './supabase/ownerQueries';
+import { memberSearchMatches } from './memberSearch';
 import { toTitleCase } from './transactionsTableUtils';
 
 export type MemberDerivedStatus = 'active' | 'at_risk' | 'paused' | 'cancelled' | 'pending';
@@ -226,7 +227,6 @@ export function filterMemberDirectory(
   now = Date.now(),
 ): OwnerMember[] {
   const q = params.searchQuery.trim().toLowerCase();
-  const qDigits = q.replace(/\D/g, '');
 
   return members.filter((m) => {
     const derived = deriveMemberStatus(m);
@@ -243,13 +243,7 @@ export function filterMemberDirectory(
       return false;
     }
 
-    if (q) {
-      const hay = `${m.name} ${m.parent} ${m.parentEmail} ${m.parentPhone ?? ''}`.toLowerCase();
-      const phoneDigits = (m.parentPhone ?? '').replace(/\D/g, '');
-      const matchesText = hay.includes(q);
-      const matchesDigits = qDigits.length >= 3 && phoneDigits.includes(qDigits);
-      if (!matchesText && !matchesDigits) return false;
-    }
+    if (q && !memberSearchMatches(m, q)) return false;
 
     return true;
   });

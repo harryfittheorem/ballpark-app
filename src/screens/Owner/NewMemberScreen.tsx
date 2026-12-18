@@ -74,6 +74,11 @@ export default function NewMemberScreen() {
             </View>
           </View>
 
+          <View testID="signup-steps" style={styles.steps}>
+            {['Family & Athlete', 'Plan', 'Agreement', 'Payment'].map((label, index) => (
+              <Text key={label} style={styles.step}>{index + 1}. {label}</Text>
+            ))}
+          </View>
           <View style={styles.detailHead}>
             <Text style={styles.section}>New member details</Text>
             {desk.drafts.length ? (
@@ -262,6 +267,8 @@ const styles = StyleSheet.create({
   switchOn: { flex: 1, minHeight: ownerHit.min, borderRadius: 16, backgroundColor: ownerBright.card, alignItems: 'center', justifyContent: 'center' },
   switchOnText: { fontFamily: fontFamilies.interBold, color: ownerBright.ink },
   detailHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, marginBottom: 8 },
+  steps: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 16, marginTop: 8 },
+  step: { fontFamily: fontFamilies.interSemiBold, fontSize: 12, color: ownerBright.secondary },
   section: { fontFamily: fontFamilies.interBold, fontSize: 18, color: ownerBright.ink, paddingHorizontal: 20, marginTop: 14, marginBottom: 8 },
   resume: { minHeight: ownerHit.min, justifyContent: 'center', backgroundColor: ownerBright.champagne, borderRadius: 999, paddingHorizontal: 12 },
   resumeText: { fontFamily: fontFamilies.interBold, fontSize: 13, color: ownerBright.warning },

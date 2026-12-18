@@ -376,14 +376,9 @@ async function loadChecklist(
     return items;
   }, [] as ChecklistItem[]);
   if (shared.length) return { items: shared, shared: true };
-  return {
-    shared: false,
-    items: attention.slice(0, 5).map((item) => ({
-      id: `derived-${item.id}`,
-      label: item.title,
-      done: false,
-    })),
-  };
+  // The GM checklist is whatever the agent saved. Failed payments are not a substitute list.
+  void attention;
+  return { items: [], shared: false };
 }
 
 async function loadThreads(locationId: string, locationName: string, notices: string[]): Promise<MessageThread[]> {

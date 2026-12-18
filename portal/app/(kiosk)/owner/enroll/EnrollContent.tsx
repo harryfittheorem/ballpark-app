@@ -5,6 +5,7 @@ import { useState, useRef, useCallback, useEffect } from 'react';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { brand, fonts, withAlpha, resolveColor } from '@/lib/ownerBrandTokens';
+import { validateFamilyStep } from '@/lib/enrollmentSteps';
 import { Notice, OButton } from '@/components/owner/ui';
 import {
   CheckCircle, ChevronLeft, ChevronRight, User, ClipboardList,
@@ -167,16 +168,14 @@ function Step1({
   //  - any location is resolved (picked or defaulted) but not Stripe-connected
   const nextBlocked = !hasLocationSelected || !locationStripeReady;
 
-  const validate = () => {
-    const e: Record<string, string> = {};
-    if (!form.parentFirstName.trim()) e.parentFirstName = 'Required';
-    if (!form.parentLastName.trim()) e.parentLastName = 'Required';
-    if (!form.parentEmail.trim()) e.parentEmail = 'Required';
-    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.parentEmail)) e.parentEmail = 'Invalid email';
-    if (!form.kidFirstName.trim()) e.kidFirstName = 'Required';
-    if (showLocationPicker && !form.locationId) e.locationId = 'Required';
-    return e;
-  };
+  const validate = () => validateFamilyStep({
+    parentFirstName: form.parentFirstName,
+    parentLastName: form.parentLastName,
+    parentEmail: form.parentEmail,
+    kidFirstName: form.kidFirstName,
+    locationId: form.locationId,
+    requireLocation: showLocationPicker,
+  });
 
   const handleNext = () => {
     const e = validate();

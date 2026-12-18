@@ -3,14 +3,16 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import type { OwnerPeopleStackParamList } from '@/navigation/types';
-import { memberMatches } from '@/owner/logic';
-import type { FollowUpChip } from '@/owner/types';
+import type { OwnerPeopleStackParamList, OwnerTabParamList } from '@/navigation/types';
+import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
+import { memberMatches, membershipStateLabel } from '@/owner/logic';
+import type { FollowUpChip, MemberProfile } from '@/owner/types';
 import { useOwner } from '@/owner/workspace';
 import { ownerBright, ownerHit } from '@/theme/ownerBright';
 import { fontFamilies } from '@/theme';
 
-import { Avatar, OwnerPage, useOwnerFrame } from './chrome';
+import { Avatar, OwnerPage, Sheet, useOwnerFrame } from './chrome';
+import { PrimaryButton } from './moneyUi';
 
 const CHIPS: { id: FollowUpChip; label: string }[] = [
   { id: 'at-risk', label: 'At Risk' },
@@ -23,20 +25,58 @@ export default function PeopleScreen() {
   const owner = useOwner();
   const frame = useOwnerFrame();
   const navigation = useNavigation<NativeStackNavigationProp<OwnerPeopleStackParamList, 'PeopleHome'>>();
+  const tabs = navigation.getParent<BottomTabNavigationProp<OwnerTabParamList>>();
   const [query, setQuery] = useState('');
   const [chip, setChip] = useState<FollowUpChip | null>(null);
-  const members = owner.state.members.filter((member) => member.locationId === owner.state.locationId && memberMatches(member, query, chip));
+  const [addOpen, setAddOpen] = useState(false);
+  const [leadName, setLeadName] = useState('');
+  const [leadPhone, setLeadPhone] = useState('');
+  const [leadEmail, setLeadEmail] = useState('');
+  const leads: MemberProfile[] = owner.state.threads
+    .filter((thread) => !owner.state.members.some((member) => member.name === thread.name))
+    .map((thread) => ({
+      id: `thread-${thread.id}`,
+      kidId: thread.kidId ?? thread.id,
+      name: thread.name,
+      initials: thread.initials,
+      status: 'active' as const,
+      waiverSigned: false,
+      parentName: thread.name,
+      phone: thread.phone,
+      email: null,
+      points: 0,
+      packName: thread.stage,
+      credits: null,
+      autoRenews: false,
+      membershipId: null,
+      atRisk: false,
+      cancelling: false,
+      expiringPack: false,
+      lowCredits: false,
+      visits: [],
+      purchases: [],
+      lifetimeCents: 0,
+      cardLabel: null,
+      locationId: owner.state.locationId,
+      contactKind: 'lead' as const,
+    }));
+  const members = [...owner.state.members, ...leads].filter((member) => member.locationId === owner.state.locationId && memberMatches(member, query, chip));
 
   return (
     <OwnerPage testID="people-screen">
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
         <View style={frame.page}>
-          <Text style={styles.title}>People</Text>
+          <View style={styles.titleRow}>
+            <Text style={styles.title}>People</Text>
+            <Pressable testID="people-add" accessibilityRole="button" onPress={() => setAddOpen(true)} style={styles.add}>
+              <Text style={styles.addText}>Add</Text>
+            </Pressable>
+          </View>
           <TextInput
             testID="people-search"
             value={query}
             onChangeText={setQuery}
-            placeholder="Search any member or lead..."
+            placeholder="Search name, last name, email, or phone"
             placeholderTextColor={ownerBright.muted}
             style={styles.search}
             autoCorrect={false}
@@ -70,7 +110,8 @@ export default function PeopleScreen() {
                 <Avatar initials={member.initials} />
                 <View style={styles.copy}>
                   <Text style={styles.name}>{member.name}</Text>
-                  <Text style={styles.meta}>{member.parentName} · {member.packName}</Text>
+                  <Text style={styles.meta}>{member.parentName} · {member.email ?? member.phone ?? 'No email'} · {member.packName}</Text>
+                  {membershipStateLabel(member) ? <Text testID={`person-state-${member.id}`} style={styles.state}>{membershipStateLabel(member)}</Text> : null}
                 </View>
               </Pressable>
             ))}
@@ -78,13 +119,47 @@ export default function PeopleScreen() {
           </View>
         </View>
       </ScrollView>
+      <Sheet testID="add-person-sheet" visible={addOpen} title="Add a person" onClose={() => setAddOpen(false)}>
+        <Text style={styles.meta}>A walk-in lead or a new member. Sign-up uses the same steps as the front desk.</Text>
+        <TextInput testID="lead-name" value={leadName} onChangeText={setLeadName} placeholder="Name" placeholderTextColor={ownerBright.muted} style={styles.search} />
+        <TextInput testID="lead-phone" value={leadPhone} onChangeText={setLeadPhone} placeholder="Phone" placeholderTextColor={ownerBright.muted} style={styles.search} />
+        <TextInput testID="lead-email" value={leadEmail} onChangeText={setLeadEmail} placeholder="Email" placeholderTextColor={ownerBright.muted} autoCapitalize="none" style={styles.search} />
+        <PrimaryButton
+          testID="lead-save"
+          label="Save lead"
+          onPress={() => {
+            owner.addPerson({ name: leadName, phone: leadPhone, email: leadEmail });
+            setLeadName('');
+            setLeadPhone('');
+            setLeadEmail('');
+            setAddOpen(false);
+          }}
+        />
+        <Pressable
+          testID="add-member"
+          accessibilityRole="button"
+          style={styles.memberBtn}
+          onPress={() => {
+            if (leadName || leadPhone || leadEmail) owner.patchSignup({ name: leadName, phone: leadPhone, email: leadEmail });
+            setAddOpen(false);
+            tabs?.navigate('Money', { screen: 'NewMember' });
+          }}
+        >
+          <Text style={styles.addText}>Sign up as a member</Text>
+        </Pressable>
+      </Sheet>
     </OwnerPage>
   );
 }
 
 const styles = StyleSheet.create({
   scroll: { paddingBottom: 28 },
+  titleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingRight: 16 },
   title: { paddingHorizontal: 20, paddingTop: 8, fontFamily: fontFamilies.interBold, fontSize: 34, color: ownerBright.ink },
+  add: { minHeight: 40, paddingHorizontal: 16, borderRadius: 999, backgroundColor: ownerBright.ink, alignItems: 'center', justifyContent: 'center' },
+  addText: { fontFamily: fontFamilies.interBold, color: ownerBright.onInk, fontSize: 14 },
+  state: { marginTop: 4, fontFamily: fontFamilies.interBold, fontSize: 12, color: ownerBright.gold },
+  memberBtn: { marginTop: 12, minHeight: 48, borderRadius: 16, backgroundColor: ownerBright.ink, alignItems: 'center', justifyContent: 'center' },
   search: {
     marginHorizontal: 16,
     marginTop: 12,
