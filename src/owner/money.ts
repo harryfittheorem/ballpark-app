@@ -27,7 +27,8 @@ export const STRIPE_TEST_CARDS: Record<string, 'paid' | 'declined' | 'insufficie
   '4000000000000127': 'cvc',
 };
 
-export const OWNER_SCROLL_CLEARANCE = 128;
+/** Room under the last control so it can sit fully above the bottom tab bar. */
+export const OWNER_SCROLL_CLEARANCE = 220;
 
 export interface ChargeInput {
   method: PayMethod;
@@ -159,6 +160,41 @@ export function ledgerGapNote(input: {
   }
   if (input.adjustmentCount === 0) return null;
   return null;
+}
+
+const STAGE_BUCKET: Record<string, MoneyDesk['pipeline'][number]['id']> = {
+  new: 'new',
+  contacted: 'contacted',
+  qualified: 'trial',
+  trial: 'trial',
+  closed: 'won',
+  won: 'won',
+  enrolled: 'won',
+};
+
+/** Counts from `crm_sales_snapshot`: stages plus opportunities on those stages. */
+export function pipelineFromSnapshot(snapshot: {
+  stages?: { id?: string; name?: string }[];
+  opportunities?: { stage_id?: string }[];
+} | null): MoneyDesk['pipeline'] {
+  const counts = emptyPipeline();
+  const stages = snapshot?.stages ?? [];
+  const bucketById = new Map<string, MoneyDesk['pipeline'][number]['id']>();
+  for (const stage of stages) {
+    if (!stage.id) continue;
+    const bucket = STAGE_BUCKET[(stage.name ?? '').trim().toLowerCase()];
+    if (bucket) bucketById.set(stage.id, bucket);
+  }
+  const opportunities = snapshot?.opportunities ?? [];
+  if (opportunities.length === 0 && stages.length > 0) {
+    return counts;
+  }
+  for (const opportunity of opportunities) {
+    const bucket = opportunity.stage_id ? bucketById.get(opportunity.stage_id) : undefined;
+    const row = counts.find((item) => item.id === (bucket ?? 'new'));
+    if (row) row.count += 1;
+  }
+  return counts;
 }
 
 export function emptyPipeline(): MoneyDesk['pipeline'] {

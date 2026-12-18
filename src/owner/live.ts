@@ -316,6 +316,7 @@ export async function loadLiveOwner(input: LiveLoadInput): Promise<{ state: Owne
       name: location.name,
       timezone: location.timezone || timezone,
     })),
+    activeLocationId: locationId,
     members,
     threads,
     notices,

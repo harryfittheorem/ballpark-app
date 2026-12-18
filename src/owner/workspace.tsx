@@ -34,8 +34,9 @@ import {
   loadLiveOwner,
 } from './live';
 import { cancelSmsSummary, textsForCancelledSession } from './cancelSms';
+import { buildEnrollBody } from './enrollPayload';
 import { isE2eLabel, planCharge, validateSignup, type ChargeInput } from './money';
-import { liveValidatePromo, portalPost } from './moneyLive';
+import { liveValidatePromo, portalPost, portalSend } from './moneyLive';
 import { holdFreshOnLoad, publishQaBridge } from './qa';
 import { ownerReducer, type OwnerAction } from './reducer';
 import type { CheckoutDraft, MemberProfile, MessageThread, OwnerSession, OwnerState, SignupForm, TodaySnapshot } from './types';
@@ -96,6 +97,27 @@ function nowLabel(): string {
 
 function memberIdFor(name: string): string {
   return isE2eLabel(name) ? `e2e-${uuidv4()}` : `member-${uuidv4()}`;
+}
+
+async function enrollNewMember(current: OwnerState): Promise<{ ok: true } | { ok: false; error: string }> {
+  const form = current.money.signup;
+  if (form.waiver !== 'phone' || !form.signed) {
+    return { ok: false, error: 'Have them sign on this phone before the membership is created. A text link cannot sign the waiver from here.' };
+  }
+  const plan = current.money.catalog.find((item) => item.id === form.planId);
+  const built = buildEnrollBody({
+    name: form.name,
+    phone: form.phone,
+    email: form.email,
+    athlete: form.athlete,
+    planId: plan?.planId ?? form.planId,
+    waiverId: current.money.waiverId ?? '',
+    locationId: current.locationId,
+  });
+  if (!built.ok) return built;
+  const result = await portalSend('POST', '/api/owner/enroll', built.body);
+  if (!result.ok) return { ok: false, error: result.message };
+  return { ok: true };
 }
 
 export function OwnerWorkspace({ preview, children }: { preview: boolean; children: ReactNode }) {
@@ -420,10 +442,6 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
       },
       chargeCheckout: (input) => {
         const current = stateRef.current;
-        if (!preview && current.money.checkout.splitOn) {
-          dispatch({ type: 'fail-charge', message: 'Split pay is not posted to Stripe from this phone yet. Nothing was charged.' });
-          return;
-        }
         if (!preview && input.method === 'card') {
           dispatch({ type: 'fail-charge', message: 'Card numbers stay off this phone. Send a card link instead. Nothing was charged.' });
           return;
@@ -469,6 +487,35 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
               return;
             }
             dispatch({ type: 'complete-charge', status: 'paid', receipt: `${result.message} Recurring membership billing is not started from this phone.`, last4: planned.last4, totalCents: planned.totalCents });
+            return;
+          }
+          if (planned.method === 'cash' || current.money.checkout.splitOn) {
+            const quoteTotal = planned.totalCents;
+            const first = current.money.checkout.splitFirstCents ?? 0;
+            const legs = current.money.checkout.splitOn
+              ? [
+                { method: current.money.checkout.splitFirst === 'saved-card' ? 'card' : current.money.checkout.splitFirst === 'link' ? 'link' : 'cash', amountCents: first },
+                { method: current.money.checkout.splitSecond === 'saved-card' ? 'card' : current.money.checkout.splitSecond === 'link' ? 'link' : 'cash', amountCents: quoteTotal - first },
+              ]
+              : [{ method: 'cash' as const, amountCents: quoteTotal }];
+            const result = await portalSend('POST', '/api/owner/pos/record-tender', {
+              locationId: current.locationId,
+              familyId: member?.id ?? null,
+              description: current.money.catalog.find((row) => row.id === current.money.checkout.itemId)?.name ?? 'Desk sale',
+              customerName: member?.name ?? 'Walk-in',
+              legs,
+            });
+            if (!result.ok) {
+              dispatch({ type: 'fail-charge', message: result.message });
+              return;
+            }
+            dispatch({
+              type: 'complete-charge',
+              status: 'paid',
+              receipt: `${planned.receipt} Recorded on the desk ledger. Cash is not a Stripe charge.`,
+              last4: planned.last4,
+              totalCents: planned.totalCents,
+            });
             return;
           }
           if (planned.method === 'link') {
@@ -563,7 +610,7 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
       saveDraft: () => dispatch({ type: 'save-draft' }),
       resumeDraft: (id) => dispatch({ type: 'resume-draft', id }),
       patchSignup: (patch) => dispatch({ type: 'signup-patch', patch }),
-      submitSignup: (input) => {
+      submitSignup: async (input) => {
         const current = stateRef.current;
         const valid = validateSignup(current.money.signup);
         if (!valid.ok) {
@@ -584,6 +631,13 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
           },
         };
         if (input.method === 'later') {
+          if (!preview) {
+            const enrolled = await enrollNewMember(current);
+            if (!enrolled.ok) {
+              dispatch({ type: 'signup-patch', patch: { status: 'failed', error: enrolled.error } });
+              return;
+            }
+          }
           dispatch({
             type: 'complete-charge',
             status: 'later',
@@ -592,12 +646,26 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
             totalCents: 0,
           });
           dispatch({ type: 'create-member', memberId: memberIdFor(current.money.signup.name) });
-          if (!preview) setNotice('Profile is on this phone. Billing activation still runs from front-desk enrollment.');
           return;
         }
         if (!preview && desk.checkout.splitOn) {
-          dispatch({ type: 'signup-patch', patch: { status: 'failed', error: 'Split pay is not posted to Stripe from this phone yet. Nothing was charged.' } });
-          return;
+          const total = planCharge(desk, 0, null, { method: 'cash' }, current.nowIso ? new Date(current.nowIso) : new Date());
+          const amount = total.ok ? total.totalCents : 0;
+          const first = current.money.checkout.splitFirstCents ?? 0;
+          const recorded = await portalSend('POST', '/api/owner/pos/record-tender', {
+            locationId: current.locationId,
+            familyId: null,
+            description: current.money.signup.name || 'New member',
+            customerName: current.money.signup.name,
+            legs: [
+              { method: 'cash', amountCents: first },
+              { method: 'link', amountCents: Math.max(0, amount - first) },
+            ],
+          });
+          if (!recorded.ok) {
+            dispatch({ type: 'signup-patch', patch: { status: 'failed', error: recorded.message } });
+            return;
+          }
         }
         if (!preview && input.method === 'card') {
           dispatch({ type: 'signup-patch', patch: { status: 'failed', error: 'Card numbers stay off this phone. Text the waiver and card link instead.' } });
@@ -617,9 +685,16 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
           dispatch({ type: 'signup-patch', patch: { status: 'failed', error: message } });
           return;
         }
+        if (!preview) {
+          const enrolled = await enrollNewMember(current);
+          if (!enrolled.ok) {
+            dispatch({ type: 'fail-charge', message: enrolled.error });
+            dispatch({ type: 'signup-patch', patch: { status: 'failed', error: enrolled.error } });
+            return;
+          }
+        }
         dispatch({ type: 'complete-charge', status: planned.status, receipt: planned.receipt, last4: planned.last4, totalCents: planned.totalCents });
         dispatch({ type: 'create-member', memberId: memberIdFor(current.money.signup.name) });
-        if (!preview) setNotice('Profile is on this phone. Billing activation still runs from front-desk enrollment.');
       },
       closeBookPrompt: () => dispatch({ type: 'close-book-prompt' }),
       saveCoachHours: (coachId: string, start: string, end: string) => {

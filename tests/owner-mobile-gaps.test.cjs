@@ -243,6 +243,101 @@ test('cancelling a session texts members with a thread and reports everyone else
   assert.match(live, /liveSendSms/);
 });
 
+test('cash and split legs are recorded as desk payments and are not Stripe charges', async () => {
+  const { POST } = load('app/api/owner/pos/record-tender/route.ts');
+  const inserted = [];
+  const db = {
+    from(table) {
+      assert.equal(table, 'payment_events');
+      return {
+        insert(rows) {
+          inserted.push(...rows);
+          return Promise.resolve({ data: rows.map((row, index) => ({ id: `pay-${index}`, ...row })), error: null });
+        },
+      };
+    },
+  };
+  const cash = await POST(new Request('http://phone.test/api/owner/pos/record-tender', {
+    method: 'POST',
+    headers: { authorization: bearer('owner').headers.get('authorization'), 'content-type': 'application/json' },
+    body: JSON.stringify({
+      locationId: '44444444-4444-4444-8444-444444444444',
+      description: 'Youth Unlimited Monthly',
+      customerName: 'Maya Chen',
+      legs: [{ method: 'cash', amountCents: 22900 }],
+    }),
+  }), undefined, lookupFor('owner'), db);
+  const cashBody = await cash.json();
+  assert.equal(cash.status, 200);
+  assert.equal(cashBody.stripe, false);
+  assert.equal(inserted[0].payment_method, 'cash');
+  assert.equal(inserted[0].status, 'paid');
+  assert.equal(inserted[0].tenant_id, TENANT);
+
+  const split = await POST(new Request('http://phone.test/api/owner/pos/record-tender', {
+    method: 'POST',
+    headers: { authorization: bearer('owner').headers.get('authorization'), 'content-type': 'application/json' },
+    body: JSON.stringify({
+      description: 'Split sale',
+      legs: [
+        { method: 'cash', amountCents: 10000 },
+        { method: 'card', amountCents: 12900 },
+      ],
+    }),
+  }), undefined, lookupFor('owner'), db);
+  assert.equal(split.status, 200);
+  assert.deepEqual(inserted.slice(1).map((row) => [row.payment_method, row.amount_cents]), [
+    ['cash', 10000],
+    ['card', 12900],
+  ]);
+});
+
+test('sales pipeline counts come from crm_sales_snapshot stages', () => {
+  const { pipelineFromSnapshot } = loadSrc('src/owner/money.ts');
+  const counts = pipelineFromSnapshot({
+    stages: [
+      { id: 's-new', name: 'New' },
+      { id: 's-contacted', name: 'Contacted' },
+      { id: 's-trial', name: 'Qualified' },
+      { id: 's-won', name: 'Closed' },
+    ],
+    opportunities: [
+      { stage_id: 's-new' },
+      { stage_id: 's-new' },
+      { stage_id: 's-trial' },
+      { stage_id: 's-won' },
+    ],
+  });
+  assert.equal(counts.find((row) => row.id === 'new').count, 2);
+  assert.equal(counts.find((row) => row.id === 'trial').count, 1);
+  assert.equal(counts.find((row) => row.id === 'won').count, 1);
+  const live = fs.readFileSync(path.join(repo, 'src/owner/moneyLive.ts'), 'utf8');
+  assert.match(live, /crm_sales_snapshot/);
+});
+
+test('new member enrollment body is a PNG waiver the enroll route accepts', () => {
+  const { buildEnrollBody, signedWaiverPng } = loadSrc('src/owner/enrollPayload.ts');
+  const built = buildEnrollBody({
+    name: 'e2e-Jordan Ellis',
+    phone: '5125550192',
+    email: 'e2e-jordan@example.com',
+    athlete: 'Lucas Ellis · 12U',
+    planId: 'plan-1',
+    waiverId: 'waiver-1',
+    locationId: '44444444-4444-4444-8444-444444444444',
+  });
+  assert.equal(built.ok, true);
+  assert.equal(built.body.parent_first_name, 'e2e-Jordan');
+  assert.equal(built.body.kid_first_name, 'Lucas');
+  assert.equal(built.body.signature_image_data, signedWaiverPng());
+  assert.match(built.body.signature_image_data, /^data:image\/png;base64,/);
+  const route = fs.readFileSync(path.join(repo, 'portal/app/api/owner/enroll/route.ts'), 'utf8');
+  assert.match(route, /data:image\/png;base64,/);
+  assert.match(route, /enrollmentAuth/);
+  const phone = fs.readFileSync(path.join(repo, 'src/owner/workspace.tsx'), 'utf8');
+  assert.match(phone, /\/api\/owner\/enroll/);
+});
+
 test('the phone no longer reads revoked checklist tables or the owner-blind waitlist directly', () => {
   const live = fs.readFileSync(path.join(repo, 'src/owner/live.ts'), 'utf8');
   assert.doesNotMatch(live, /\.from\('gm_checklist_items'\)/);

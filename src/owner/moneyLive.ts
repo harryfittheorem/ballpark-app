@@ -3,7 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
 import { errorMessage } from '@/utils/error';
 
-import { attendancePercent, blankCheckout, blankSignup, emptyPipeline, ledgerGapNote, percentChange } from './money';
+import { attendancePercent, blankCheckout, blankSignup, emptyPipeline, ledgerGapNote, percentChange, pipelineFromSnapshot } from './money';
 import type {
   CatalogItem,
   FailedCharge,
@@ -90,6 +90,7 @@ async function safeRows<T>(notices: string[], label: string, run: () => Promise<
 
 export async function buildLiveMoney(input: {
   locations: OwnerLocation[];
+  activeLocationId?: string;
   members: MemberProfile[];
   threads: MessageThread[];
   notices: string[];
@@ -289,6 +290,23 @@ export async function buildLiveMoney(input: {
     })),
   ];
 
+  let pipeline = emptyPipeline();
+  let pipelineNote: string | null = 'The sales pipeline is not on this phone yet. Open the board on the front desk.';
+  const pipelineLocation = input.activeLocationId || input.locations[0]?.id;
+  if (pipelineLocation) {
+    try {
+      const { data, error } = await db.rpc('crm_sales_snapshot', { p_location: pipelineLocation });
+      if (!error && data && typeof data === 'object') {
+        pipeline = pipelineFromSnapshot(data as { stages?: { id?: string; name?: string }[]; opportunities?: { stage_id?: string }[] });
+        pipelineNote = null;
+      } else if (error) {
+        pipelineNote = 'The sales board could not be read from this phone.';
+      }
+    } catch {
+      pipelineNote = 'The sales board could not be read from this phone.';
+    }
+  }
+
   const firstItem = catalog[0];
   const firstMember = input.members[0];
 
@@ -300,8 +318,8 @@ export async function buildLiveMoney(input: {
     books,
     catalog,
     promos: [],
-    pipeline: emptyPipeline(),
-    pipelineNote: 'The sales pipeline is not on this phone yet. Open the board on the front desk.',
+    pipeline,
+    pipelineNote,
     tasks,
     reviews: {
       average: null,

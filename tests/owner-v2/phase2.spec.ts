@@ -370,4 +370,29 @@ test.describe('screenshots', () => {
       });
     }
   }
+
+  test('390x844 scrolled bottoms clear the tab bar', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const bottoms: { file: string; shot: string; anchor: string; ready?: string }[] = [
+      { file: '07-take-payment-bottom', shot: 'take-payment', anchor: 'method-link' },
+      { file: '08-weekly-report-bottom', shot: 'weekly', anchor: 'reviews-reply', ready: 'week-revenue' },
+      { file: '09-new-member-bottom', shot: 'new-member', anchor: 'signup-foot' },
+    ];
+    for (const item of bottoms) {
+      await page.goto(`${OWNER}&shot=${item.shot}`);
+      if (item.shot === 'new-member') await expect(page.getByTestId('signup-name')).toHaveValue('Jordan Ellis');
+      if (item.ready) await page.getByTestId(item.ready).waitFor();
+      const anchor = page.getByTestId(item.anchor);
+      await anchor.scrollIntoViewIfNeeded();
+      const box = await anchor.boundingBox();
+      const tab = await page.getByTestId('tab-money').boundingBox();
+      expect(box).not.toBeNull();
+      expect(tab).not.toBeNull();
+      if (box && tab) expect(box.y + box.height).toBeLessThanOrEqual(tab.y + 1);
+      await page.screenshot({
+        path: `/opt/cursor/artifacts/phase2-qa/390x844-${item.file}.png`,
+        fullPage: false,
+      });
+    }
+  });
 });

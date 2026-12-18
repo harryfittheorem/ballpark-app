@@ -98,12 +98,14 @@ export default function NewMemberScreen() {
           </Card>
 
           <Pressable testID="plan-change" accessibilityRole="button" onPress={() => setPlansOpen(true)} style={styles.plan}>
-            <View style={styles.flex}>
+            <View style={styles.planCopy}>
               <Text style={styles.kicker}>Plan</Text>
-              <Text style={styles.planName}>{plan?.name ?? 'Choose a plan'}</Text>
+              <Text style={styles.planName} numberOfLines={1}>{plan?.name ?? 'Choose a plan'}</Text>
             </View>
-            <Text style={styles.planPrice}>{plan ? `${moneyExact(plan.priceCents).replace('.00', '')}/mo` : ''}</Text>
-            <Text style={styles.change}>Change</Text>
+            <View style={styles.planMeta}>
+              <Text style={styles.planPrice}>{plan ? `${moneyExact(plan.priceCents).replace('.00', '')}/mo` : ''}</Text>
+              <Text style={styles.change}>Change</Text>
+            </View>
           </Pressable>
 
           <Text style={styles.section}>Waiver & agreement</Text>
@@ -159,7 +161,7 @@ export default function NewMemberScreen() {
               <QuietButton testID="signup-cash" label="Cash" onPress={() => submit('cash')} />
               <QuietButton testID="signup-card" label="Enter Card / Link" onPress={() => setCardOpen(true)} />
             </View>
-            <Text style={styles.foot}>Creates the profile, activates the membership, and prompts to book the first session.</Text>
+            <Text testID="signup-foot" style={styles.foot}>Creates the profile, activates the membership, and prompts to book the first session.</Text>
           </View>
           <View testID="signup-scroll-clearance" style={{ height: clearance }} />
         </View>
@@ -263,10 +265,12 @@ const styles = StyleSheet.create({
   detailRow: { minHeight: 56, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, borderTopWidth: 1, borderTopColor: ownerBright.hairline },
   detailLabel: { fontFamily: fontFamilies.interMedium, color: ownerBright.secondary },
   input: { flex: 1, minHeight: ownerHit.min, textAlign: 'right', fontFamily: fontFamilies.interSemiBold, fontSize: 15, color: ownerBright.ink },
-  plan: { marginHorizontal: 16, marginTop: 12, backgroundColor: ownerBright.champagne, borderRadius: 18, padding: 14, flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 72 },
+  plan: { marginHorizontal: 16, marginTop: 12, backgroundColor: ownerBright.champagne, borderRadius: 18, paddingHorizontal: 12, paddingVertical: 12, flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 72 },
+  planCopy: { flex: 1, minWidth: 0 },
+  planMeta: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 0 },
   flex: { flex: 1 },
   kicker: { fontFamily: fontFamilies.interMedium, fontSize: 13, color: ownerBright.secondary },
-  planName: { fontFamily: fontFamilies.interBold, fontSize: 16, color: ownerBright.ink },
+  planName: { fontFamily: fontFamilies.interBold, fontSize: 15, color: ownerBright.ink },
   planPrice: { fontFamily: fontFamilies.interBold, fontSize: 16, color: ownerBright.ink },
   change: { fontFamily: fontFamilies.interBold, color: ownerBright.gold },
   waiver: { marginHorizontal: 16, marginBottom: 8, borderRadius: 18, backgroundColor: ownerBright.card, padding: 12, minHeight: 72, flexDirection: 'row', alignItems: 'center', gap: 10 },

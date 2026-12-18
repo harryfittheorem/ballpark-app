@@ -263,8 +263,14 @@ export default function TakePaymentScreen() {
           <QuietButton testID="split-second-saved" label="Saved card" onPress={() => owner.patchCheckout({ splitSecond: 'saved-card' })} />
           <QuietButton testID="split-second-link" label="Card link" onPress={() => owner.patchCheckout({ splitSecond: 'link' })} />
         </View>
-        <Text testID="split-summary" style={styles.sub}>
-          First: {checkout.splitFirst ?? 'pick one'} · Second: {checkout.splitSecond ?? 'pick one'}
+        <Text style={styles.amountLabel}>Second amount</Text>
+        <Text testID="split-second-amount" style={styles.secondAmount}>
+          {moneyExact(Math.max(0, quote.totalCents - Math.round(Number(splitAmount || '0') * 100)))}
+        </Text>
+        <Text testID="split-summary" style={styles.splitSummary}>
+          First: {checkout.splitFirst ?? 'pick one'} · {moneyExact(Math.round(Number(splitAmount || '0') * 100))}
+          {'\n'}
+          Second: {checkout.splitSecond ?? 'pick one'} · {moneyExact(Math.max(0, quote.totalCents - Math.round(Number(splitAmount || '0') * 100)))}
         </Text>
         <PrimaryButton
           testID="split-confirm"
@@ -346,4 +352,14 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   gap: { height: 10 },
+  amountLabel: { fontFamily: fontFamilies.interMedium, fontSize: 13, color: ownerBright.secondary, marginTop: 4 },
+  secondAmount: { fontFamily: fontFamilies.interBold, fontSize: 20, color: ownerBright.ink, marginBottom: 8 },
+  splitSummary: {
+    fontFamily: fontFamilies.interRegular,
+    fontSize: 15,
+    lineHeight: 22,
+    color: ownerBright.secondary,
+    marginTop: 8,
+    marginBottom: 16,
+  },
 });
