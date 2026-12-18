@@ -48,9 +48,7 @@ export default function ContactTagsEditor({ contact, tags, busy, canCreate, onCo
       e.preventDefault();
       const trimmed = name.trim();
       if (!trimmed) return;
-      const ok = onCreateAndApply
-        ? await onCreateAndApply(scope, trimmed, scope === "athlete" ? athleteId : undefined)
-        : await onCommand({ kind: "tag_define", key: crypto.randomUUID(), entity: scope, name: trimmed });
+      const ok = await onCommand({ kind: "tag_define", key: crypto.randomUUID(), entity: scope, name: trimmed });
       if (ok) { setName(""); setQuery(""); }
     }}><label className="ghc-field">Create a new {tagScopeLabel(scope).toLowerCase()} tag<input aria-label="New tag name" required maxLength={80} value={name} onChange={e => setName(e.target.value)}/></label>
       <button className="ghc-btn" disabled={!name.trim()}><Plus size={14}/>Create tag</button></form>}
