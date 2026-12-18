@@ -1,4 +1,5 @@
 import { textsForCancelledSession } from './cancelSms';
+import { GROUP_PROMOTE_MESSAGE, phoneCanBookCategory } from './groupPromote';
 import { formatClock } from './format';
 import { activeRoster, currentToday } from './logic';
 import { moneyExact } from './money';
@@ -361,6 +362,9 @@ function reviewPromote(
   const clock = formatClock(hit.session.startIso, timezone);
   if (hit.session.capacity > 0 && booked >= hit.session.capacity) {
     return previewError(quote, 'Class is full', `${hit.session.title} at ${clock} is full (${booked} of ${hit.session.capacity}). ${member.name} stays on the waitlist. Nothing was changed.`);
+  }
+  if (!phoneCanBookCategory(hit.session.bookingCategory, hit.session.kind)) {
+    return previewError(quote, 'Can’t promote', `${GROUP_PROMOTE_MESSAGE}`);
   }
   return confirm(
     quote,

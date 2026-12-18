@@ -221,6 +221,139 @@ test('group-class promote still fails closed in create_staff_booking', () => {
   const proposal = fs.readFileSync(path.join(repo, 'docs/review/owner-mobile-v2-phase2-gaps.sql'), 'utf8');
   assert.match(proposal, /REVIEW ONLY/);
   assert.match(proposal, /event_or_appointment_workflow_required/);
+  assert.match(proposal, /NOT IN \('private','cage','group'\)/);
+  assert.doesNotMatch(sql, /'private','cage','group'/);
+});
+
+test('group-class promote does not create a booking and private does', async () => {
+  const { POST } = load('app/api/owner/promote/route.ts');
+  const { GROUP_PROMOTE_MESSAGE } = load('lib/groupPromote.ts');
+  const { phoneCanBookCategory, GROUP_PROMOTE_MESSAGE: phoneMessage } = loadSrc('src/owner/groupPromote.ts');
+  assert.equal(phoneMessage, GROUP_PROMOTE_MESSAGE);
+  assert.equal(phoneCanBookCategory('group', 'group'), false);
+  assert.equal(phoneCanBookCategory('cage', 'group'), true);
+  assert.equal(phoneCanBookCategory(undefined, 'private'), true);
+  const kid = '77777777-7777-4777-8777-777777777777';
+  const location = '66666666-6666-4666-8666-666666666666';
+  const sessionType = '88888888-8888-4888-8888-888888888888';
+  let writes = 0;
+  const request = (category) => new Request('http://phone.test/api/owner/promote', {
+    method: 'POST',
+    headers: { authorization: bearer('owner').headers.get('authorization'), 'content-type': 'application/json' },
+    body: JSON.stringify({
+      kidId: kid,
+      locationId: location,
+      sessionTypeId: sessionType,
+      startIso: '2026-12-17T22:00:00.000Z',
+      endIso: '2026-12-17T23:00:00.000Z',
+    }),
+  });
+  const blocked = await POST(request('group'), undefined, lookupFor('owner'), {
+    category: async () => 'group',
+    book: async () => { writes += 1; return { id: 'should-not-book' }; },
+  });
+  const blockedBody = await blocked.json();
+  assert.equal(blocked.status, 409);
+  assert.equal(blockedBody.booked, false);
+  assert.equal(blockedBody.code, 'event_or_appointment_workflow_required');
+  assert.equal(blockedBody.error, GROUP_PROMOTE_MESSAGE);
+  assert.equal(writes, 0);
+
+  const allowed = await POST(request('private'), undefined, lookupFor('owner'), {
+    category: async () => 'private',
+    book: async () => { writes += 1; return { id: 'book-private-1' }; },
+  });
+  const allowedBody = await allowed.json();
+  assert.equal(allowed.status, 200);
+  assert.equal(allowedBody.booked, true);
+  assert.equal(allowedBody.booking.id, 'book-private-1');
+  assert.equal(writes, 1);
+});
+
+test('phone reviews stay disconnected and do not post to Google', async () => {
+  const { GET, POST } = load('app/api/owner/reviews/route.ts');
+  const { REVIEWS_NOT_CONNECTED } = load('lib/ownerReviews.ts');
+  const { REVIEWS_NOT_CONNECTED: phoneCopy } = loadSrc('src/owner/reviewsCopy.ts');
+  assert.equal(phoneCopy, REVIEWS_NOT_CONNECTED);
+  const location = '44444444-4444-4444-8444-444444444444';
+  let reads = 0;
+  const db = {
+    from(table) {
+      assert.equal(table, 'locations');
+      reads += 1;
+      return {
+        select() {
+          return { eq() { return { eq() { return { maybeSingle: async () => ({ data: { id: location }, error: null }) }; } }; } };
+        },
+      };
+    },
+  };
+  const headers = { authorization: bearer('owner').headers.get('authorization'), 'content-type': 'application/json' };
+  const listed = await GET(new Request(`http://phone.test/api/owner/reviews?locationId=${location}`, { headers }), undefined, lookupFor('owner'), db);
+  const listedBody = await listed.json();
+  assert.equal(listed.status, 200);
+  assert.equal(listedBody.connected, false);
+  assert.equal(listedBody.sent, false);
+  assert.equal(listedBody.replied, false);
+  assert.equal(listedBody.message, REVIEWS_NOT_CONNECTED);
+  assert.equal(JSON.stringify(listedBody).includes('CRM_REVIEWS'), false);
+  assert.equal(JSON.stringify(listedBody).toLowerCase().includes('oauth'), false);
+
+  const sent = await POST(new Request('http://phone.test/api/owner/reviews', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ locationId: location, action: 'send' }),
+  }), undefined, lookupFor('owner'), db);
+  const sentBody = await sent.json();
+  assert.equal(sent.status, 409);
+  assert.equal(sentBody.connected, false);
+  assert.equal(sentBody.sent, false);
+  assert.equal(sentBody.error, REVIEWS_NOT_CONNECTED);
+  assert.equal(reads, 2);
+
+  const parent = await GET(new Request(`http://phone.test/api/owner/reviews?locationId=${location}`, {
+    headers: { authorization: bearer('parent').headers.get('authorization') },
+  }), undefined, lookupFor('parent'), db);
+  assert.equal(parent.status, 403);
+  const bad = await GET(new Request(`http://phone.test/api/owner/reviews?locationId=${location}`, {
+    headers: { authorization: 'Bearer not-a-token' },
+  }), undefined, lookupFor('owner'), db);
+  assert.equal(bad.status, 401);
+});
+
+test('a text-only waiver does not enroll and does not record a signature', async () => {
+  const { assessEnrollWaiver, TEXT_WAIVER_NOT_A_SIGNATURE } = load('lib/enrollWaiver.ts');
+  const { TEXT_WAIVER_NOT_A_SIGNATURE: phoneCopy } = loadSrc('src/owner/textWaiver.ts');
+  assert.equal(phoneCopy, TEXT_WAIVER_NOT_A_SIGNATURE);
+  const decision = assessEnrollWaiver({ waiver_delivery: 'text' });
+  assert.equal(decision.ok, false);
+  assert.equal(decision.enrolled, false);
+  assert.equal(decision.waiverSigned, false);
+  assert.equal(decision.error, TEXT_WAIVER_NOT_A_SIGNATURE);
+  const signed = assessEnrollWaiver({ signature_image_data: 'data:image/png;base64,iVBORw0KGgo=' });
+  assert.equal(signed.ok, true);
+  assert.equal(signed.waiverSigned, true);
+
+  const { POST } = load('app/api/owner/enroll/route.ts');
+  const res = await POST(new Request('http://phone.test/api/owner/enroll', {
+    method: 'POST',
+    headers: { authorization: bearer('owner').headers.get('authorization'), 'content-type': 'application/json' },
+    body: JSON.stringify({
+      waiver_delivery: 'text',
+      parent_first_name: 'Jordan',
+      parent_last_name: 'Ellis',
+      parent_email: 'jordan@example.com',
+      kid_first_name: 'Lucas',
+      plan_id: '99999999-9999-4999-8999-999999999999',
+      waiver_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    }),
+  }), undefined, { session: sessionFor('owner') });
+  const body = await res.json();
+  assert.equal(res.status, 422);
+  assert.equal(body.enrolled, false);
+  assert.equal(body.waiver_signed, false);
+  assert.equal(body.ok, false);
+  assert.equal(body.error, TEXT_WAIVER_NOT_A_SIGNATURE);
 });
 
 test('cancelling a session texts members with a thread and reports everyone else', () => {

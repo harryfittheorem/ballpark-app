@@ -6,6 +6,7 @@ import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-
 import type { OwnerMoneyStackParamList, OwnerTabParamList } from '@/navigation/types';
 import { money } from '@/owner/format';
 import { locationBook, pipelineTotal, sumWeekCents, weekBooks } from '@/owner/money';
+import { REVIEWS_NOT_CONNECTED } from '@/owner/reviewsCopy';
 import { readOwnerShot } from '@/owner/qa';
 import { useOwner } from '@/owner/workspace';
 import { ownerBright, ownerHit } from '@/theme/ownerBright';
@@ -249,7 +250,7 @@ export default function MoneyScreen() {
                   <Text style={styles.sub}>{desk.reviews.readyCount} happy sessions ready</Text>
                   <Text style={styles.sub}>{desk.reviews.unrepliedCount} new reviews to answer</Text>
                 </View>
-                {!desk.reviews.connected ? <Text style={styles.gap}>Google reviews are not connected on this phone.</Text> : null}
+                {!desk.reviews.connected ? <Text testID="reviews-gap" style={styles.gap}>{REVIEWS_NOT_CONNECTED}</Text> : null}
                 {desk.reviews.requestsSent ? <Text testID="reviews-sent" style={styles.good}>Review requests ready.</Text> : null}
                 {desk.reviews.replied ? <Text testID="reviews-replied" style={styles.good}>Replies saved.</Text> : null}
                 <View style={styles.actionRow}>

@@ -1,0 +1,69 @@
+import { NextResponse } from 'next/server';
+
+import { requireOwnerAdmin, type UserLookup } from '@/lib/mobileStaffAuth';
+import { disconnectedReviews, REVIEWS_NOT_CONNECTED } from '@/lib/ownerReviews';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+type ReviewsDb = {
+  from: (table: string) => {
+    select: (columns: string) => {
+      eq: (column: string, value: string) => {
+        eq: (column: string, value: string) => {
+          maybeSingle: () => Promise<{ data: { id: string } | null; error: { message: string } | null }>;
+        };
+      };
+    };
+  };
+};
+
+/**
+ * Phone reviews. Bearer owner/admin is accepted. Google is not called.
+ * Secrets and CRM_REVIEWS_* flags are not read or changed. A missing Google
+ * Business Profile connection stays disconnected, and nothing is posted.
+ */
+export async function GET(req: Request, _ctx?: unknown, lookup?: UserLookup, db?: ReviewsDb) {
+  const auth = await requireOwnerAdmin(req, lookup);
+  if (!auth.ok) return NextResponse.json({ error: auth.error, connected: false, sent: false }, { status: auth.status });
+  const locationId = new URL(req.url).searchParams.get('locationId') ?? '';
+  if (!UUID_RE.test(locationId)) {
+    return NextResponse.json({ error: 'locationId is required.', connected: false }, { status: 400 });
+  }
+  const known = await locationInTenant(db, locationId, auth.tenantId);
+  if (!known) return NextResponse.json({ error: 'Location not found.', connected: false }, { status: 404 });
+  return NextResponse.json(disconnectedReviews());
+}
+
+export async function POST(req: Request, _ctx?: unknown, lookup?: UserLookup, db?: ReviewsDb) {
+  const auth = await requireOwnerAdmin(req, lookup);
+  if (!auth.ok) return NextResponse.json({ error: auth.error, connected: false, sent: false, replied: false }, { status: auth.status });
+  const body = await req.json().catch(() => null) as { locationId?: string; action?: string } | null;
+  const locationId = body?.locationId ?? '';
+  if (!UUID_RE.test(locationId)) {
+    return NextResponse.json({ error: 'locationId is required.', connected: false, sent: false }, { status: 400 });
+  }
+  const known = await locationInTenant(db, locationId, auth.tenantId);
+  if (!known) return NextResponse.json({ error: 'Location not found.', connected: false, sent: false }, { status: 404 });
+  if (body?.action !== 'send' && body?.action !== 'reply') {
+    return NextResponse.json({ error: 'Choose send or reply.', connected: false, sent: false }, { status: 400 });
+  }
+  return NextResponse.json({
+    ...disconnectedReviews(),
+    ok: false,
+    error: REVIEWS_NOT_CONNECTED,
+  }, { status: 409 });
+}
+
+async function locationInTenant(db: ReviewsDb | undefined, locationId: string, tenantId: string): Promise<boolean> {
+  if (db) {
+    const row = await db.from('locations').select('id').eq('id', locationId).eq('tenant_id', tenantId).maybeSingle();
+    return !row.error && !!row.data;
+  }
+  const { createServiceClient } = await import('@/lib/supabase/serviceClient');
+  const service = createServiceClient();
+  const { data, error } = await service.from('locations').select('id').eq('id', locationId).eq('tenant_id', tenantId).maybeSingle();
+  return !error && !!data;
+}

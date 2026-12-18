@@ -77,6 +77,8 @@ export interface OwnerSession {
   coachName: string;
   place: string;
   kind: 'group' | 'private';
+  /** Live session_types.type_category when the phone could read it. */
+  bookingCategory?: string;
   phase: SessionPhase;
   capacity: number;
   sessionTypeId: string;

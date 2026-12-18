@@ -151,6 +151,7 @@ export async function loadLiveOwner(input: LiveLoadInput): Promise<{ state: Owne
       sessionTypeId: detail?.session_type_id ?? '',
       capacity: type?.capacity ?? 0,
       kind: type?.type_category === 'private' ? 'private' : 'group',
+      bookingCategory: type?.type_category,
       packName: membership?.plan_name ?? (row.membership_status === 'active' ? 'Membership' : 'Session'),
       credits: membership?.sessions_remaining ?? null,
       membershipId: membership?.id ?? null,

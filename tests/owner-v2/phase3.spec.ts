@@ -65,9 +65,9 @@ test.describe('unit', () => {
     expect(promoteFull.summary).toContain('waitlist');
 
     const promote = reviewAsk('Promote Noah at 4 PM', state);
-    expect(promote.kind).toBe('confirm');
-    expect(promote.summary).toContain('rejected by the desk');
-    expect(promote.command).toEqual({ type: 'promote', waitlistId: 'wait-noah' });
+    expect(promote.kind).toBe('error');
+    expect(promote.command).toBeNull();
+    expect(promote.summary).toContain('Nobody was added');
 
     const tap = tapToPayStatus();
     expect(tap.available).toBe(false);

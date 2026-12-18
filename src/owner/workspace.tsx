@@ -35,6 +35,9 @@ import {
 } from './live';
 import { cancelSmsSummary, textsForCancelledSession } from './cancelSms';
 import { buildEnrollBody } from './enrollPayload';
+import { GROUP_PROMOTE_MESSAGE, phoneCanBookCategory } from './groupPromote';
+import { REVIEWS_NOT_CONNECTED } from './reviewsCopy';
+import { TEXT_WAIVER_NOT_A_SIGNATURE } from './textWaiver';
 import { isE2eLabel, planCharge, validateSignup, type ChargeInput } from './money';
 import { liveValidatePromo, portalPost, portalSend } from './moneyLive';
 import { holdFreshOnLoad, publishQaBridge } from './qa';
@@ -102,7 +105,8 @@ function memberIdFor(name: string): string {
 async function enrollNewMember(current: OwnerState): Promise<{ ok: true } | { ok: false; error: string }> {
   const form = current.money.signup;
   if (form.waiver !== 'phone' || !form.signed) {
-    return { ok: false, error: 'Have them sign on this phone before the membership is created. A text link cannot sign the waiver from here.' };
+    const sent = await portalSend('POST', '/api/owner/enroll', { waiver_delivery: 'text' });
+    return { ok: false, error: sent.status === 0 ? TEXT_WAIVER_NOT_A_SIGNATURE : sent.message };
   }
   const plan = current.money.catalog.find((item) => item.id === form.planId);
   const built = buildEnrollBody({
@@ -278,14 +282,45 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
       promote: (waitlistId) => {
         const session = today?.sessions.find((item) => item.waitlist.some((person) => person.id === waitlistId));
         const person = session?.waitlist.find((item) => item.id === waitlistId);
-        void run({ type: 'promote', waitlistId }, person && session ? () => liveBook({
-          kidId: person.kidId,
-          locationId: session.locationId,
-          sessionTypeId: person.sessionTypeId,
-          startIso: session.startIso,
-          endIso: session.endIso,
-          coachId: person.coachId,
-        }) : undefined);
+        if (!preview && session && !phoneCanBookCategory(session.bookingCategory, session.kind)) {
+          setNotice(GROUP_PROMOTE_MESSAGE);
+          return;
+        }
+        if (!preview && person && session) {
+          void (async () => {
+            const result = await portalSend('POST', '/api/owner/promote', {
+              kidId: person.kidId,
+              locationId: session.locationId,
+              sessionTypeId: session.sessionTypeId,
+              startIso: session.startIso,
+              endIso: session.endIso,
+              coachId: session.coachId,
+            });
+            if (result.status === 0) {
+              try {
+                await liveBook({
+                  kidId: person.kidId,
+                  locationId: session.locationId,
+                  sessionTypeId: session.sessionTypeId,
+                  startIso: session.startIso,
+                  endIso: session.endIso,
+                  coachId: session.coachId,
+                });
+                dispatch({ type: 'promote', waitlistId });
+              } catch (error) {
+                setNotice(errorMessage(error));
+              }
+              return;
+            }
+            if (result.ok && result.json?.booked === true) {
+              dispatch({ type: 'promote', waitlistId });
+              return;
+            }
+            setNotice(result.message || GROUP_PROMOTE_MESSAGE);
+          })();
+          return;
+        }
+        void run({ type: 'promote', waitlistId });
       },
       saveCredits: (memberId, credits) => {
         const member = findMember(state, memberId);
@@ -592,20 +627,24 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
       },
       completeTask: (id) => dispatch({ type: 'complete-task', id }),
       sendReviewRequests: () => {
-        if (!state.money.reviews.connected && !preview) {
-          setNotice('Google reviews are not connected on this phone.');
+        if (preview) {
+          dispatch({ type: 'send-review-requests' });
+          setNotice('Review requests ready for 3 happy sessions.');
           return;
         }
-        dispatch({ type: 'send-review-requests' });
-        setNotice(preview ? 'Review requests ready for 3 happy sessions.' : 'Google review requests are not sent from this phone yet.');
+        void portalSend('POST', '/api/owner/reviews', { locationId: state.locationId, action: 'send' }).then((result) => {
+          setNotice(result.status === 0 ? REVIEWS_NOT_CONNECTED : result.message);
+        });
       },
       replyReviews: () => {
-        if (!state.money.reviews.connected && !preview) {
-          setNotice('Google reviews are not connected on this phone.');
+        if (preview) {
+          dispatch({ type: 'reply-reviews' });
+          setNotice('Replies saved on this phone.');
           return;
         }
-        dispatch({ type: 'reply-reviews' });
-        setNotice(preview ? 'Replies saved on this phone.' : 'Google replies are not posted from this phone yet.');
+        void portalSend('POST', '/api/owner/reviews', { locationId: state.locationId, action: 'reply' }).then((result) => {
+          setNotice(result.status === 0 ? REVIEWS_NOT_CONNECTED : result.message);
+        });
       },
       saveDraft: () => dispatch({ type: 'save-draft' }),
       resumeDraft: (id) => dispatch({ type: 'resume-draft', id }),
