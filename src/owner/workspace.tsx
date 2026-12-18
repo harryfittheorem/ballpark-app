@@ -38,7 +38,7 @@ import { cancelSmsSummary, textsForCancelledSession } from './cancelSms';
 import { buildEnrollBody } from './enrollPayload';
 import { GROUP_PROMOTE_MESSAGE, phoneCanBookCategory } from './groupPromote';
 import { athleteNameAndAge, CHECKOUT_AGE_MISSING, parentNames, textCheckoutOutcome } from './checkoutPeople';
-import { finishPhonePromote } from './promoteFallback';
+import { finishPhonePromote, phoneGroupPromoteBody } from './promoteFallback';
 import { REVIEWS_NOT_CONNECTED } from './reviewsCopy';
 import { happyReviewThreadIds } from './reviewRecipients';
 import { isE2eLabel, planCharge, validateSignup, type ChargeInput } from './money';
@@ -306,15 +306,7 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
         }
         if (!preview && person && session) {
           void (async () => {
-            const result = await portalSend('POST', '/api/owner/promote', {
-              kidId: person.kidId,
-              locationId: session.locationId,
-              sessionTypeId: session.sessionTypeId,
-              startIso: session.startIso,
-              endIso: session.endIso,
-              coachId: session.coachId,
-              waitlistId: person.id,
-            });
+            const result = await portalSend('POST', '/api/owner/promote', phoneGroupPromoteBody(session, person));
             try {
               const outcome = await finishPhonePromote({
                 category: session.bookingCategory,
