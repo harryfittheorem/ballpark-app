@@ -18,7 +18,7 @@ Harry tests this draft himself. The phone build he can open is the Expo preview 
 ## CI on a41a61eb
 
 - `verify` was still running when this note was written. See the PR for the finished result.
-- `regression-e2e` failed: BILL-12 and BILL-27/28 could not find a location select containing “Frisco Academy” on the live kiosk. The walk now selects Frisco only when the “Enroll Under” picker is on the page. A single-location login no longer stops the test before the rest of the kiosk.
+- `regression-e2e` fails on this branch and on `main` with the same error: the live kiosk at ih.fittcoaching.ai has no location menu containing “Frisco Academy”. That check is unchanged. `verify` passed.
 
 ## Manual test
 
