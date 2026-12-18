@@ -146,7 +146,7 @@ export async function deleteEnrollmentByEmail(email, env = process.env) {
   for (const family of families ?? []) {
     const customerId = family.stripe_connected_customer_id;
     let account = null;
-    if (family.primary_location_id) {
+    if (family.primary_location_id && customerId) {
       const { data: location, error: locationError } = await admin.from('locations')
         .select('stripe_account_id')
         .eq('id', family.primary_location_id)
@@ -154,39 +154,46 @@ export async function deleteEnrollmentByEmail(email, env = process.env) {
       if (locationError) throw new Error(`cleanup location: ${locationError.message}`);
       account = location?.stripe_account_id ?? null;
     }
-    try {
-      await cancelFamilySubscriptions(admin, family);
-      const { data: events, error: eventReadError } = await admin.from('payment_events')
-        .select('id')
-        .eq('family_id', family.id);
-      if (eventReadError) throw new Error(`cleanup payment_events: ${eventReadError.message}`);
-      const eventIds = (events ?? []).map((row) => row.id);
-      if (eventIds.length) {
-        const adjustments = await admin.from('billing_adjustments').delete().in('payment_event_id', eventIds);
-        if (adjustments.error && !/cannot be deleted|audit|does not exist|schema cache|Could not find the table/i.test(adjustments.error.message)) {
-          throw new Error(`cleanup billing_adjustments: ${adjustments.error.message}`);
-        }
+    await cancelFamilySubscriptions(admin, family);
+    const charges = await admin.from('scheduled_charges').delete().eq('family_id', family.id);
+    if (charges.error) throw new Error(`cleanup scheduled_charges: ${charges.error.message}`);
+    // billing_adjustments cannot be deleted, and they reference the paid receipt.
+    // Leave that receipt, its membership, the family, and the Stripe customer.
+    const { data: payments, error: paymentReadError } = await admin.from('payment_events')
+      .select('id')
+      .eq('family_id', family.id);
+    if (paymentReadError) throw new Error(`cleanup payment_events: ${paymentReadError.message}`);
+    const paymentIds = (payments ?? []).map((row) => row.id);
+    let keptForAdjustments = false;
+    if (paymentIds.length) {
+      const adjustments = await admin.from('billing_adjustments').select('id').in('payment_event_id', paymentIds);
+      const missingTable = adjustments.error
+        && /schema cache|Could not find the table|does not exist/i.test(adjustments.error.message);
+      if (adjustments.error && !missingTable) {
+        throw new Error(`cleanup billing_adjustments: ${adjustments.error.message}`);
       }
-      const payment = await admin.from('payment_events').delete().eq('family_id', family.id);
-      if (payment.error) throw new Error(`cleanup payment_events: ${payment.error.message}`);
-      const charges = await admin.from('scheduled_charges').delete().eq('family_id', family.id);
-      if (charges.error) throw new Error(`cleanup scheduled_charges: ${charges.error.message}`);
-      const memberships = await admin.from('memberships').delete().eq('family_id', family.id);
-      if (memberships.error) throw new Error(`cleanup memberships: ${memberships.error.message}`);
-      const kids = await admin.from('kids').delete().eq('family_id', family.id);
-      if (kids.error) throw new Error(`cleanup kids: ${kids.error.message}`);
-      const removed = await admin.from('families').delete().eq('id', family.id);
-      if (removed.error) throw new Error(`cleanup family: ${removed.error.message}`);
-      if (family.parent_user_id) {
-        const { error: userError } = await admin.auth.admin.deleteUser(family.parent_user_id);
-        if (userError && !/not found/i.test(userError.message)) {
-          throw new Error(`cleanup auth user: ${userError.message}`);
-        }
-      }
-    } finally {
-      if (customerId) {
-        if (!account) throw new Error(`cleanup: customer ${customerId} has no Stripe connected account`);
-        await deleteTestCustomer(account, customerId);
+      keptForAdjustments = !missingTable && (adjustments.data ?? []).length > 0;
+    }
+    if (keptForAdjustments) {
+      console.log(`cleanup left family ${family.id} because billing_adjustments retain its paid receipt`);
+      continue;
+    }
+    const payment = await admin.from('payment_events').delete().eq('family_id', family.id);
+    if (payment.error) throw new Error(`cleanup payment_events: ${payment.error.message}`);
+    const memberships = await admin.from('memberships').delete().eq('family_id', family.id);
+    if (memberships.error) throw new Error(`cleanup memberships: ${memberships.error.message}`);
+    const kids = await admin.from('kids').delete().eq('family_id', family.id);
+    if (kids.error) throw new Error(`cleanup kids: ${kids.error.message}`);
+    const removed = await admin.from('families').delete().eq('id', family.id);
+    if (removed.error) throw new Error(`cleanup family: ${removed.error.message}`);
+    if (customerId) {
+      if (!account) throw new Error(`cleanup: customer ${customerId} has no Stripe connected account`);
+      await deleteTestCustomer(account, customerId);
+    }
+    if (family.parent_user_id) {
+      const { error: userError } = await admin.auth.admin.deleteUser(family.parent_user_id);
+      if (userError && !/not found/i.test(userError.message)) {
+        throw new Error(`cleanup auth user: ${userError.message}`);
       }
     }
   }
