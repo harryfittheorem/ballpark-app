@@ -203,7 +203,7 @@ export async function POST(
         tenant_id: tenantId,
         event_type: 'retry_payment',
         note: `Payment retry succeeded for invoice ${invoiceId}; membership restored to active.`,
-        created_by: session.user?.email ?? session.user?.id ?? 'staff',
+        created_by: auth.session.user?.email ?? auth.session.user?.id ?? 'staff',
       })
       .then(null, () => {});
 
