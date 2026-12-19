@@ -18,6 +18,7 @@ function load(file, mocks = {}) {
   const mod = { exports: {} };
   function scopedRequire(id) {
     if (Object.hasOwn(mocks, id)) return mocks[id];
+    if (id.endsWith('.css')) return {};
     if (id.startsWith('@/') || id.startsWith('.')) {
       const target = id.startsWith('@/') ? path.join(root, id.slice(2)) : path.resolve(path.dirname(filename), id);
       const found = [target, `${target}.ts`, `${target}.tsx`].find(f => fs.existsSync(f) && fs.statSync(f).isFile());
