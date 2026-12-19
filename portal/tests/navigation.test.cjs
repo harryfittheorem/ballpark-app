@@ -18,6 +18,7 @@ function load(file, mocks = {}) {
   const mod = { exports: {} };
   function scopedRequire(id) {
     if (Object.hasOwn(mocks, id)) return mocks[id];
+    if (id.endsWith('.css')) return {};
     if (id.startsWith('@/') || id.startsWith('.')) {
       const target = id.startsWith('@/') ? path.join(root, id.slice(2)) : path.resolve(path.dirname(filename), id);
       const found = [target, `${target}.ts`, `${target}.tsx`].find(f => fs.existsSync(f) && fs.statSync(f).isFile());
@@ -331,7 +332,8 @@ test('approved portal navigation retains original owner destinations and newer s
   assert.deepEqual(items.filter(item => item.section === 'Front Desk' && !item.secondary).map(item => item.label), ['Today','Conversations','Calendar','Quick Sale (POS)','Contacts','Lead Capture','Google reviews','Pipeline']);
   assert.equal(items.find(item => item.label === 'Lead Capture').href, '/owner/crm?view=forms');
   assert.equal(items.find(item => item.label === 'Google reviews').href, '/owner/crm?view=reviews');
-  assert.deepEqual(items.filter(item => item.group === 'Automations').map(item => item.label), ['Workflows','Journey builder','Tags & audiences']);
+  assert.deepEqual(items.filter(item => item.group === 'Automations').map(item => item.label), ['Workflows','Tags & audiences','AI Bots']);
+  assert.equal(items.some(item => item.label === 'Journey builder' || item.href.includes('view=journeys')), false);
   assert.deepEqual(items.filter(item => item.section === 'Members' && !item.secondary).map(item => item.label), ['Member Directory','Memberships & Billing','Follow-up','Session Packs']);
   assert.equal(items.find(item => item.label === 'Training Playbook').section, 'Training Playbook');
   assert.equal(items.find(item => item.label === 'Membership Plans').section, 'Settings');
@@ -352,6 +354,27 @@ test('manager navigation does not grant owner-only destinations and retains exis
   for (const route of ['/training','/admin','/admin/calendar','/admin/marketing','/admin/redemptions','/admin/training-videos','/admin/messages','/admin/crm','/admin/promo-codes','/admin/settings']) assert.ok(paths.has(route), route);
   assert.equal(paths.has('/admin/check-in'), false);
   assert.equal(paths.has('/admin/schedule'), false);
+  assert.deepEqual(items.filter(item => item.group === 'Automations').map(item => item.label), ['Workflows','Tags & audiences','AI Bots']);
+  assert.equal(items.some(item => item.label === 'Journey builder' || item.href.includes('view=journeys')), false);
+});
+
+test('Settings navigation omits Journey builder and keeps Workflows as the automations builder', () => {
+  const { portalDestinations } = load('components/navigation/portalNavigation.ts');
+  for (const role of ['owner', 'admin']) {
+    const items = portalDestinations(role);
+    const settings = items.filter(item => item.section === 'Settings');
+    assert.equal(settings.some(item => item.label === 'Journey builder'), false, `${role} Settings still lists Journey builder`);
+    assert.equal(items.some(item => item.href.includes('view=journeys')), false, `${role} navigation still links to view=journeys`);
+    assert.equal(settings.find(item => item.label === 'Workflows')?.href, `/${role}/crm?view=workflows`);
+  }
+  const workspace = fs.readFileSync(path.join(root, 'components/crm/CRMWorkspace.tsx'), 'utf8');
+  assert.equal(workspace.includes('{ id: "journeys", label: "Journey builder" }'), false);
+  assert.match(workspace, /canonicalCRMView/);
+  assert.match(workspace, /params\.set\("view", "workflows"\)/);
+  const { canonicalCRMView } = load('lib/crm/crm-view.ts');
+  assert.equal(canonicalCRMView('journeys'), 'workflows');
+  assert.equal(canonicalCRMView('workflows'), 'workflows');
+  assert.equal(canonicalCRMView('inbox'), 'inbox');
 });
 
 test('active sections follow CRM views, marketing tabs, legacy Home and player links', () => {

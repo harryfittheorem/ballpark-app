@@ -14,6 +14,7 @@ import CRMContactsExperience from "./CRMContactsExperience";
 import { CRMContactCalling } from "./CRMContactCalling";
 import CRMCustomFields from "./CRMCustomFields";
 import CRMCustomMerge from "./CRMCustomMerge";
+import { CRMLeadConversionReport } from "./CRMLeadConversionReport";
 
 type GrantedLocation = { id: string; name: string };
 type Props = { view: SuiteView; locationId: string; actorId: string; grantedLocations?: GrantedLocation[]; preview: boolean; state: CRMState; onOpenThread: (id: string) => void; onRefresh: () => void; experience?: "pipeline" | "workflows" | "contacts"; onOpenLocationWorkflow?: () => void; portal?: boolean; selectedContactId?: string; onContactHandled?: () => void; contactsActive?: boolean };
@@ -373,7 +374,7 @@ export default function CRMSuitePanel({ view, locationId, actorId, grantedLocati
     contacts: ["Contacts & opportunities", "Capture a walk-in, then keep the guardian, athlete and next action together from first contact to evaluation."],
     journeys: ["Journeys", "Build explainable, versioned follow-up. Preview is side-effect free; published and draft states remain distinct."],
     audiences: ["Audiences", "Define entity-scoped tags, inspect inclusion and exclusion reasons, and apply only after a deliberate preview."],
-    reports: ["Reports", "Use location-time definitions and permission-filtered source records. Unavailable data is called out, never inferred."],
+    reports: ["Lead Conversion", "Track your funnel from incoming lead to calling, booking, show-up, and new customer."],
     recovery: ["Recovery desk", "Every exception needs its last evidence, accountable owner and one safe next action."],
     rollout: ["Rollout controls", "Mapping, test mailbox and reversible import tools for a controlled location transition. No live provider is implied."],
   };
@@ -559,18 +560,14 @@ export default function CRMSuitePanel({ view, locationId, actorId, grantedLocati
     </div>;
   };
 
-  const renderReports = () => {
-    const reports = snapshot?.reports ?? [];
-    return <div className="suite-wrap">
-      <section className="suite-panel"><div className="suite-record-head"><div><span className="suite-kicker">Location time · {snapshot?.timezone || state.location.timezone}</span><h3>Filter the cohort</h3></div><button className="suite-btn primary" onClick={() => void reload()} disabled={loading}>Apply filters</button></div><div className="suite-grid-2" style={{ marginTop: 10 }}>{control("From (inclusive facility date)", "date_from", undefined, "date")}{control("Through (inclusive facility date)", "date_to", undefined, "date")}{control("Source", "report_source", ["", ...Array.from(new Set(opportunities.map((item) => item.source).filter(Boolean)))])}</div><p className="suite-note">Filters are sent as date_from, date_to and source using inclusive facility-calendar dates. Generated {dateLabel(snapshot?.generated_at, snapshot?.timezone)}.</p></section>
-      {drillReport && <section className="suite-panel"><div className="suite-record-head"><div><span className="suite-kicker">Source-list drilldown</span><h3>{drillReport.label}</h3></div><button className="suite-btn quiet" onClick={() => setDrillReport(null)}>Close drilldown</button></div><p className="suite-small">{drillReport.definition} · {drillReport.exclusions}</p>{corporatePrivate ? <div className="suite-banner">Source records are private to the authorized location workspace; only the aggregate measure is available here.</div> : drillReport.rows.length ? <div className="suite-list">{drillReport.rows.map((id) => { const opportunity = opportunities.find((item) => item.thread_id === id || item.id === id); const thread = threads.find((item) => item.id === id); return <div className="suite-record" key={id}><div className="suite-record-head"><strong>{opportunity ? `${opportunity.adult} · ${opportunity.athlete}` : thread ? `${thread.parent} · ${thread.athlete}` : "Permission-filtered source record"}</strong><button className="suite-btn" onClick={() => onOpenThread(opportunity?.thread_id ?? id)}>Open record</button></div><p>{opportunity ? `${opportunity.stage} · ${opportunity.source} · ${opportunity.next_action}` : `Record ${id}`}</p></div>; })}</div> : empty("No source rows available", "The measure has no permission-filtered drilldown rows.")}</section>}
-      <div className="suite-grid-2">{reports.map((report) => <article className="suite-panel" key={report.key}><div className="suite-record-head"><h3>{report.label}</h3>{report.value === null ? status("Unavailable") : <span className="suite-status">{report.value}{report.unit ? ` ${report.unit}` : ""}</span>}</div><p className="suite-small">{report.definition}</p><div className="suite-record"><strong>Denominator: {report.denominator === null ? "Unavailable" : report.denominator}</strong><p>Exclusions: {report.exclusions || "None specified"} · Source rows: {report.rows.length}</p></div>{report.value !== null && <button className="suite-btn" style={{ marginTop: 9 }} onClick={() => setDrillReport(report)}>Open source list</button>}</article>)}</div>
-      {!reports.length && empty("No report data available", "Metrics remain unavailable until the service returns a defined measure and denominator.")}
-      {snapshot?.capabilities.export && <section className="suite-panel"><div className="suite-record-head"><div><span className="suite-kicker">Separate export capability</span><h3>Export filtered opportunities</h3></div><button className="suite-btn" onClick={() => {
-        void (async()=>{try{const response=await fetch(`${queryUrl()}&export=1`,{credentials:"include"});if(!response.ok)throw new Error("Export permission or report unavailable");const blob=await response.blob();const link=document.createElement("a");link.href=URL.createObjectURL(blob);link.download="clubhouse-cohort-report.json";link.click();URL.revokeObjectURL(link.href);}catch(e){setError(e instanceof Error?e.message:"Export failed");}})();
-      }}>Download filtered report</button></div><p className="suite-note">Export permission is checked again on the server. Includes the current source/date cohort and definitions.</p></section>}
-    </div>;
-  };
+  const renderReports = () => (
+    <CRMLeadConversionReport
+      locationId={locationId}
+      timezone={snapshot?.timezone || state.location.timezone || "America/Chicago"}
+      preview={preview}
+      onOpenThread={onOpenThread}
+    />
+  );
 
   const renderRecovery = () => <div className="suite-wrap">
     <section className="suite-panel"><div className="suite-record-head"><div><span className="suite-kicker">Operational exceptions</span><h3>{recoveryRecords.length} needing attention</h3></div><button className="suite-btn" disabled={busy} onClick={() => void send("suite_tick")}>Check due work</button></div><p className="suite-small">The server owns recovery policy. This check does not silently retry uncertain sends or clear holds.</p>

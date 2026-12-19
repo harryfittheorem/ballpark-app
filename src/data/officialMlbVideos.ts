@@ -60,7 +60,26 @@ export function youtubeNocookieEmbedUrl(youtubeId: string): string {
   if (!YOUTUBE_ID.test(youtubeId)) {
     throw new Error(`Refusing to embed an invalid YouTube id: ${youtubeId}`);
   }
-  return `https://www.youtube-nocookie.com/embed/${youtubeId}`;
+  return `https://www.youtube-nocookie.com/embed/${youtubeId}?playsinline=1&rel=0&modestbranding=1`;
+}
+
+/** Public YouTube thumbnail image URL (hqdefault is always available). */
+export function youtubeThumbnailUrl(
+  youtubeId: string,
+  quality: 'hqdefault' | 'mqdefault' | 'sddefault' = 'hqdefault',
+): string {
+  if (!YOUTUBE_ID.test(youtubeId)) {
+    throw new Error(`Refusing to build thumbnail for invalid YouTube id: ${youtubeId}`);
+  }
+  return `https://i.ytimg.com/vi/${youtubeId}/${quality}.jpg`;
+}
+
+/** Standard YouTube watch URL for opening in the YouTube app or browser. */
+export function youtubeWatchUrl(youtubeId: string): string {
+  if (!YOUTUBE_ID.test(youtubeId)) {
+    throw new Error(`Refusing to build watch URL for invalid YouTube id: ${youtubeId}`);
+  }
+  return `https://www.youtube.com/watch?v=${youtubeId}`;
 }
 
 export const OFFICIAL_MLB_VIDEOS: readonly OfficialMlbVideo[] = [

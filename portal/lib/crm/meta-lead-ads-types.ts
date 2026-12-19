@@ -178,6 +178,7 @@ export interface MetaGraphLeadDetail {
   campaign_id?: string;
   campaign_name?: string;
   platform?: string;
+  is_organic?: boolean;
   field_data?: { name: string; values: string[] }[];
 }
 

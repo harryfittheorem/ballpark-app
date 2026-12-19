@@ -1,4 +1,5 @@
 import type { WorkflowStep, WorkflowTimeWindow } from "./suite-types";
+import { validateAppointmentWait } from "./appointment-wait";
 
 const TIME_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
@@ -60,7 +61,7 @@ export function validateAdvanceWindow(window?: WorkflowTimeWindow | null): strin
 }
 
 export function validateWaitStep(
-  step: Pick<WorkflowStep, "type" | "minutes" | "advance_window">,
+  step: Pick<WorkflowStep, "type" | "minutes" | "advance_window" | "wait_mode" | "appointment_offset" | "appointment_offset_unit" | "appointment_offset_when" | "appointment_if_passed">,
 ): string | null {
   if (step.type === "reply_or_timeout") {
     if (!Number.isInteger(step.minutes) || Number(step.minutes) < 1 || Number(step.minutes) > 43200) {
@@ -69,6 +70,10 @@ export function validateWaitStep(
     return null;
   }
   if (step.type !== "wait") return null;
+
+  if (step.wait_mode === "appointment") {
+    return validateAppointmentWait(step);
+  }
 
   const windowErr = validateAdvanceWindow(step.advance_window);
   if (windowErr) return windowErr;

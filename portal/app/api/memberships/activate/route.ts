@@ -17,7 +17,8 @@
  *      - On any other error: non-fatal, log only — subscription is already live.
  *   Returns 502 if Stripe subscription creation fails (membership unchanged).
  *
- * All other cases (no payment method, not EFT):
+ * No saved card or already active: refuse with 422 before activation.
+ * OTC with a saved card:
  *   - Mark membership active immediately (Stripe skipped).
  *
  * Body: { membership_id: string, promo_code?: string }
@@ -120,7 +121,7 @@ export async function POST(req: NextRequest) {
   // ── 1. Load membership (tenant-scoped, include plan_name for promo plan check) ──
   const { data: mem, error: memErr } = await supabase
     .from('memberships')
-    .select('id, plan_name, plan_type, status, stripe_subscription_id, family_id, tenant_id, families!inner(stripe_connected_customer_id)')
+    .select('id, plan_name, plan_type, status, stripe_subscription_id, family_id, tenant_id, families!inner(stripe_connected_customer_id, primary_location_id)')
     .eq('id', membership_id)
     .eq('tenant_id', tenantId)
     .single();
@@ -134,8 +135,12 @@ export async function POST(req: NextRequest) {
   // perform narrowly tenant-scoped writes exclusively on the server.
   const billingClient = createServiceClient();
 
-  const fam = mem.families as unknown as { stripe_connected_customer_id: string | null };
-  const hasPaymentMethod = Boolean(fam.stripe_connected_customer_id);
+  const fam = mem.families as unknown as { stripe_connected_customer_id: string | null; primary_location_id: string };
+  const noCard = () => NextResponse.json({ ok: false, notPerformed: true, status: 'needs_payment_method',
+    error: 'No saved payment method. Ask the family to add a card before activation.' }, { status: 422 });
+  if (mem.status === 'active' || mem.status === 'cancelled') return NextResponse.json({ ok: false, notPerformed: true,
+    error: `This membership is already ${mem.status}. Nothing was charged.` }, { status: 422 });
+  if (!fam.stripe_connected_customer_id) return noCard();
   const planName = (mem.plan_name as string | null) ?? null;
 
   // ── 2. Validate promo code (read-only — get stripe_promotion_code_id) ─────────
@@ -174,9 +179,21 @@ export async function POST(req: NextRequest) {
   }
 
   // ── 3. Determine whether Stripe should be attempted ─────────────────────────
-  const shouldCreateSubscription = mem.plan_type === 'eft' && hasPaymentMethod;
+  const shouldCreateSubscription = mem.plan_type === 'eft';
 
   if (!shouldCreateSubscription) {
+    // A connected customer can exist before card setup completes. EFT checks
+    // this in the subscription function; OTC has no such downstream check.
+    const { data: location } = await billingClient.from('locations').select('stripe_account_id')
+      .eq('id', fam.primary_location_id).eq('tenant_id', tenantId).maybeSingle();
+    const account = location?.stripe_account_id;
+    if (!account || !process.env.STRIPE_SECRET_KEY) return err(422, 'Cannot verify saved cards for this location.');
+    const response = await fetch(`https://api.stripe.com/v1/customers/${encodeURIComponent(fam.stripe_connected_customer_id)}/payment_methods?type=card&limit=1`, {
+      cache:'no-store', headers:{ Authorization:`Bearer ${process.env.STRIPE_SECRET_KEY}`, 'Stripe-Account':account },
+    });
+    const cards = await response.json();
+    if (!response.ok || !Array.isArray(cards.data)) return err(502, 'Unable to verify the saved card.');
+    if (!cards.data.length) return noCard();
     if (mem.status !== 'active') {
       const { error: updateErr } = await billingClient
         .from('memberships')
@@ -192,7 +209,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       ok: true,
       stripe_skipped: true,
-      reason: !hasPaymentMethod ? 'no_payment_method' : 'not_eft_plan',
+      reason: 'not_eft_plan',
     });
   }
 
@@ -235,10 +252,11 @@ export async function POST(req: NextRequest) {
       payment_intent_client_secret?: string | null;
       connected_account_id?: string;
       payment_intent_status?: string;
-      error?: { message?: string };
+      error?: { code?: string; message?: string };
     };
 
     if (!fnRes.ok || !fnData.subscription_id) {
+      if (fnData.error?.code === 'no_payment_method') return noCard();
       const msg = typeof fnData.error === 'object'
         ? fnData.error?.message
         : String(fnData.error ?? `Edge function error ${fnRes.status}`);

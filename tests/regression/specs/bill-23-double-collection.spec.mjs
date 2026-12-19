@@ -8,9 +8,9 @@
  */
 import { createClient } from '@supabase/supabase-js';
 import WebSocket from 'ws';
-import { test } from '@playwright/test';
+import { test } from '../fixtures.mjs';
 import { missingGithubSecrets } from '../env-guard.mjs';
-import { FRISCO_LOCATION_ID, MEMBER_FAMILY_ID, MEMBER_MEMBERSHIP_ID } from '../member-session.mjs';
+import { MEMBER_FAMILY_ID, MEMBER_MEMBERSHIP_ID, regressionLocationId } from '../member-session.mjs';
 import { testCard } from '../test-cards.mjs';
 
 const FUNCTION_PATH = '/functions/v1/collect-scheduled-charges';
@@ -59,7 +59,7 @@ async function stripeGet(path, account) {
   return payload;
 }
 
-test('BILL-23 collecting one e2e scheduled charge twice does not charge it again', async ({ request }) => {
+test('BILL-23 collecting one e2e scheduled charge twice does not charge it again', async ({ request, page }) => {
   test.setTimeout(90_000);
   const missing = missingGithubSecrets(process.env).map((secret) => secret.name);
   const deployed = process.env.REGRESSION_SINGLE_CHARGE_DEPLOYED === 'true';
@@ -82,10 +82,10 @@ test('BILL-23 collecting one e2e scheduled charge twice does not charge it again
   const { data: location, error: locationError } = await admin
     .from('locations')
     .select('stripe_account_id')
-    .eq('id', FRISCO_LOCATION_ID)
+    .eq('id', regressionLocationId())
     .single();
   if (locationError || !location?.stripe_account_id) {
-    throw new Error('BILL-23: Frisco has no Stripe connected account');
+    throw new Error('BILL-23: the regression location has no Stripe connected account');
   }
   account = location.stripe_account_id;
   testCard('success');
@@ -192,5 +192,6 @@ test('BILL-23 collecting one e2e scheduled charge twice does not charge it again
         },
       }).catch(() => {});
     }
+    await page.goto('/api/health');
   }
 });

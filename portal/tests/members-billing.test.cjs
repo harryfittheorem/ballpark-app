@@ -29,7 +29,7 @@ function load(file, mocks = {}) {
       const target = id.startsWith('@/')
         ? path.join(root, id.slice(2))
         : path.resolve(path.dirname(filename), id);
-      const found = [target, `${target}.ts`, `${target}.tsx`].find(
+      const found = [target, `${target}.ts`, `${target}.tsx`, path.join(target, "index.ts")].find(
         f => fs.existsSync(f) && fs.statSync(f).isFile(),
       );
       if (found) return load(path.relative(root, found), mocks);
@@ -302,15 +302,45 @@ test('MembersContent filters by Baseball/Softball, respects ?filter= URL param, 
   });
 });
 
-test('BillingContent omits Annual Projection (4-column KPI grid) and opens Auto-Collect Health attempts modal', async () => {
+test('BillingContent renders balanced 3-column KPI rows and aligns Auto-Collect Health card, modal, and Review button to 30-day recurring EFT attempts', async () => {
   const pushedUrls = [];
   const { BillingContent } = load('app/owner/billing/BillingContent.tsx', {
     'next/navigation': {
+      usePathname: () => '/owner/billing',
       useRouter: () => ({ push: url => pushedUrls.push(url), replace() {} }),
       useSearchParams: () => new URLSearchParams(),
     },
     'next/link': link,
   });
+
+  const autoCollectAttempts = [
+    {
+      id: 'tx-1',
+      membershipId: memA,
+      kidId: kidA,
+      revenueCategory: 'membership',
+      date: 'Dec 10, 2026',
+      createdAt: '2026-12-10T12:00:00Z',
+      member: 'Lucas Baseball',
+      package: 'Unlimited Monthly',
+      amount: 280,
+      method: 'EFT',
+      status: 'paid',
+    },
+    {
+      id: 'tx-2',
+      membershipId: memB,
+      kidId: kidB,
+      revenueCategory: 'membership',
+      date: 'Dec 9, 2026',
+      createdAt: '2026-12-09T12:00:00Z',
+      member: 'Maya Fastpitch',
+      package: 'Team Training',
+      amount: 450,
+      method: 'EFT',
+      status: 'failed',
+    },
+  ];
 
   const data = {
     kpis: {
@@ -318,90 +348,303 @@ test('BillingContent omits Annual Projection (4-column KPI grid) and opens Auto-
       collectedMtd: 4700,
       autoPayRate: 92,
       pastDue: 280,
-      failedPaymentsCount: 1,
+      // Intentionally differs from recurring EFT failedCount to verify the card
+      // and Review button reflect the exact same 30-day recurring EFT dataset.
+      failedPaymentsCount: 5,
       activeMembers: 20,
     },
     packages: [
       { name: 'Unlimited Monthly', planType: 'eft', price: 280, activeCount: 15, mrr: 4200, pctRevenue: 84, ltv: 3000 },
     ],
     recentTransactions: [
+      ...autoCollectAttempts,
       {
-        id: 'tx-1',
+        id: 'tx-otc',
         membershipId: memA,
         kidId: kidA,
         revenueCategory: 'membership',
-        date: 'Dec 10, 2026',
-        createdAt: '2026-12-10T12:00:00Z',
-        member: 'Lucas Baseball',
-        package: 'Unlimited Monthly',
-        amount: 280,
-        method: 'EFT',
+        date: 'Dec 11, 2026',
+        createdAt: '2026-12-11T12:00:00Z',
+        member: 'Owen Packbuyer',
+        package: '8-Pack Lessons',
+        amount: 320,
+        method: 'CARD',
+        status: 'failed',
+      },
+      {
+        id: 'tx-retail',
+        posOrderId: 'pos-1',
+        revenueCategory: 'retail',
+        date: 'Dec 11, 2026',
+        createdAt: '2026-12-11T15:00:00Z',
+        member: 'Walk-in Retail',
+        package: 'IH T-Shirt',
+        amount: 25,
+        method: 'CARD',
         status: 'paid',
       },
       {
-        id: 'tx-2',
-        membershipId: memB,
-        kidId: kidB,
+        id: 'tx-old',
+        membershipId: memA,
+        kidId: kidA,
         revenueCategory: 'membership',
-        date: 'Dec 9, 2026',
-        createdAt: '2026-12-09T12:00:00Z',
-        member: 'Maya Fastpitch',
-        package: 'Team Training',
-        amount: 450,
+        date: 'Oct 1, 2026',
+        createdAt: '2026-10-01T12:00:00Z',
+        member: 'Older Recurring',
+        package: 'Unlimited Monthly',
+        amount: 280,
         method: 'EFT',
         status: 'failed',
       },
     ],
+    autoCollectAttempts,
     paidCount: 1,
     failedCount: 1,
+    countsScope: 'recurring EFT attempts, last 30 days',
     fetchedAt: '2026-12-12T12:00:00Z',
   };
 
-  // Static render checks: no Annual Projection, 4-column KPI row
+  // Static render checks: no Annual Projection or removed widgets, 3-column KPI rows, scope subtitle, aligned Review button
   const html = renderToStaticMarkup(React.createElement(BillingContent, { data }));
   assert.doesNotMatch(html, /Annual Projection/);
-  assert.match(html, /grid-template-columns:repeat\(4, 1fr\)/);
+  assert.doesNotMatch(html, /Payment safety and adjustments/);
+  assert.doesNotMatch(html, /Auto-Pay Rate/);
+  assert.doesNotMatch(html, /MRR Summary/);
+  assert.doesNotMatch(html, /Disputed \(MTD\)/);
+  assert.doesNotMatch(html, /Refreshed /);
+  assert.match(html, /class="gx-kpi-grid--3"/);
+  assert.doesNotMatch(html, /class="gx-kpi-grid--4"/);
+  assert.match(html, /Recurring EFT attempts · Last 30 days/);
+  assert.match(html, /Review 1 Failed Payment →/);
+  assert.doesNotMatch(html, /Review 5 Failed Payments/);
 
-  // Interactive checks: click card, click Failed row, click Paid row, filter inside modal, navigate to Failed Payments
+  // Interactive checks: verify KPI rows, click Review button, click Failed row, filter inside modal, navigate to Failed Payments
   await withDom(async ({ container, clientRoot }) => {
     await act(async () => {
       clientRoot.render(React.createElement(BillingContent, { data }));
     });
 
-    // Clicking the Failed row opens modal pre-filtered to failed attempts
-    const failedRowBtn = [...container.querySelectorAll('button')].find(b => b.textContent.includes('Failed') && b.textContent.includes('1'));
+    assert.match(container.textContent, /Refreshed /);
+
+    const kpiRows = [...container.querySelectorAll('.gx-kpi-grid--3')];
+    assert.equal(kpiRows.length, 2, 'Billing Overview renders two 3-column KPI rows');
+    assert.equal(kpiRows[0].getAttribute('aria-label'), 'Monthly billing summary');
+    assert.match(kpiRows[0].textContent, /Collected \(MTD\)/);
+    assert.match(kpiRows[0].textContent, /Refunded \(MTD\)/);
+    assert.match(kpiRows[0].textContent, /Net \(MTD\)/);
+    assert.doesNotMatch(kpiRows[0].textContent, /Disputed \(MTD\)/);
+
+    assert.match(kpiRows[1].textContent, /MRR/);
+    assert.match(kpiRows[1].textContent, /Past Due/);
+    assert.match(kpiRows[1].textContent, /Active Members/);
+    assert.doesNotMatch(kpiRows[1].textContent, /Auto-Pay Rate/);
+    assert.doesNotMatch(container.textContent, /Payment safety and adjustments/);
+
+    // Review button uses recurring EFT 30-day count and links with ?window=30d
+    const reviewBtn = [...container.querySelectorAll('button')].find(b => b.textContent.includes('Review 1 Failed Payment'));
+    assert.ok(reviewBtn, 'Review button reflects 30-day recurring EFT failed count');
+    await act(async () => { reviewBtn.click(); });
+    assert.equal(pushedUrls.at(-1), '/owner/failed-payments?window=30d');
+
+    // Clicking the Failed row opens modal pre-filtered to 30-day recurring EFT failed attempts only
+    const failedRowBtn = [...container.querySelectorAll('button')].find(b => b.textContent.includes('Failed') && b.textContent.includes('1') && !b.textContent.includes('Review'));
     assert.ok(failedRowBtn, 'Failed status row is clickable');
     await act(async () => { failedRowBtn.click(); });
 
     const dialog = container.querySelector('[role="dialog"]');
     assert.ok(dialog, 'Auto-Collect Health modal opens');
     assert.match(dialog.textContent, /Auto-Collect Health — Payment Attempts/);
+    assert.match(dialog.textContent, /Recurring EFT attempts · Last 30 days/);
     assert.match(dialog.textContent, /Maya Fastpitch/);
     assert.match(dialog.textContent, /Team Training/);
     assert.match(dialog.textContent, /\$450/);
     assert.match(dialog.textContent, /Dec 9, 2026/);
     assert.doesNotMatch(dialog.textContent, /Lucas Baseball/);
+    assert.doesNotMatch(dialog.textContent, /Owen Packbuyer/);
+    assert.doesNotMatch(dialog.textContent, /Walk-in Retail/);
+    assert.doesNotMatch(dialog.textContent, /Older Recurring/);
 
     // Member profile link inside modal
     const profileLink = dialog.querySelector(`a[href="/owner/players/${kidB}?membership=${memB}#payment-history"]`);
     assert.ok(profileLink, 'Modal links directly to member profile');
 
-    // Switch to All inside modal -> shows both paid and failed attempts
+    // Switch to All inside modal -> shows only the 2 recurring EFT attempts, excluding OTC/retail/old
     const modalAllBtn = [...dialog.querySelectorAll('button')].find(b => b.textContent.trim().startsWith('All'));
+    assert.match(modalAllBtn.textContent, /All\s*2/);
     await act(async () => { modalAllBtn.click(); });
     assert.match(dialog.textContent, /Lucas Baseball/);
     assert.match(dialog.textContent, /Maya Fastpitch/);
+    assert.doesNotMatch(dialog.textContent, /Owen Packbuyer/);
+    assert.doesNotMatch(dialog.textContent, /Walk-in Retail/);
+    assert.doesNotMatch(dialog.textContent, /Older Recurring/);
 
-    // Switch to Paid inside modal -> shows only paid attempts
+    // Switch to Paid inside modal -> shows only paid recurring EFT attempts
     const modalPaidBtn = [...dialog.querySelectorAll('button')].find(b => b.textContent.trim().startsWith('Paid'));
     await act(async () => { modalPaidBtn.click(); });
     assert.match(dialog.textContent, /Lucas Baseball/);
     assert.doesNotMatch(dialog.textContent, /Maya Fastpitch/);
 
-    // Direct link to Failed Payments view
+    // Direct link to Failed Payments view preserves 30d window
     const failedPaymentsBtn = [...dialog.querySelectorAll('button')].find(b => b.textContent.includes('Open Failed Payments'));
     assert.ok(failedPaymentsBtn, 'Modal includes link to Failed Payments view');
     await act(async () => { failedPaymentsBtn.click(); });
-    assert.equal(pushedUrls.at(-1), '/owner/failed-payments');
+    assert.equal(pushedUrls.at(-1), '/owner/failed-payments?window=30d');
   });
+});
+
+test('FailedPaymentsContent supports 30-day filter pre-selection and toggling back to all-time failures', async () => {
+  const replacedUrls = [];
+  const { FailedPaymentsContent } = load('app/owner/failed-payments/FailedPaymentsContent.tsx', {
+    'next/navigation': {
+      usePathname: () => '/owner/failed-payments',
+      useRouter: () => ({ push() {}, replace: url => replacedUrls.push(url), refresh() {} }),
+      useSearchParams: () => new URLSearchParams('window=30d'),
+    },
+    'next/link': link,
+  });
+
+  const nowMs = Date.now();
+  const recentIso = new Date(nowMs - 5 * 86_400_000).toISOString();
+  const oldIso = new Date(nowMs - 60 * 86_400_000).toISOString();
+
+  const payments = [
+    {
+      id: 'fp-recent',
+      kidId: kidA,
+      membershipId: memA,
+      member: 'Recent Failure',
+      parent: 'Parent Recent',
+      parentEmail: 'recent@example.com',
+      amount: 280,
+      package: 'Unlimited Monthly',
+      failedDate: 'Dec 13',
+      failedAt: recentIso,
+      reason: 'Insufficient funds',
+      attempts: 1,
+      nextAttempt: 'Dec 20',
+      source: 'membership',
+      failureCount: 1,
+      isPaused: false,
+    },
+    {
+      id: 'fp-old',
+      kidId: kidB,
+      membershipId: memB,
+      member: 'Historic Failure',
+      parent: 'Parent Old',
+      parentEmail: 'old@example.com',
+      amount: 450,
+      package: 'Team Training',
+      failedDate: 'Oct 15',
+      failedAt: oldIso,
+      reason: 'Card expired',
+      attempts: 2,
+      nextAttempt: 'Oct 22',
+      source: 'membership',
+      failureCount: 2,
+      isPaused: true,
+    },
+  ];
+
+  await withDom(async ({ container, clientRoot }) => {
+    await act(async () => {
+      clientRoot.render(React.createElement(FailedPaymentsContent, { payments, initialWindow: '30d' }));
+    });
+
+    assert.match(container.textContent, /Filtered to last 30 days/);
+    assert.match(container.textContent, /Recent Failure/);
+    assert.doesNotMatch(container.textContent, /Historic Failure/);
+
+    // Switch to all-time failures
+    const viewAllBtn = [...container.querySelectorAll('button')].find(b => b.textContent.trim() === 'View all time');
+    assert.ok(viewAllBtn, 'View all time button is shown when 30-day filter is active');
+    await act(async () => { viewAllBtn.click(); });
+
+    assert.equal(replacedUrls.at(-1), '/owner/failed-payments');
+    assert.match(container.textContent, /Recent Failure/);
+    assert.match(container.textContent, /Historic Failure/);
+    assert.doesNotMatch(container.textContent, /Filtered to last 30 days/);
+
+    // Toggle back to Last 30 days
+    const last30Btn = [...container.querySelectorAll('button')].find(b => b.textContent.includes('Last 30 days'));
+    assert.ok(last30Btn, 'Last 30 days pill button exists');
+    await act(async () => { last30Btn.click(); });
+
+    assert.equal(replacedUrls.at(-1), '/owner/failed-payments?window=30d');
+    assert.match(container.textContent, /Recent Failure/);
+    assert.doesNotMatch(container.textContent, /Historic Failure/);
+  });
+});
+
+const pauseMocks = {
+  'next/navigation': { useRouter: () => ({}), useSearchParams: () => new URLSearchParams() },
+  'next/link': link,
+  '../../schedule/NewBookingForm': { NewBookingForm: () => null },
+};
+const paused = makeMember({ status: 'paused', pauseStart: '2026-12-18', pauseEnd: '2027-01-18',
+  measurements: [], measurementCount: 0, recentPayments: [], amountCents: 25000, subscriptionStatus: 'paused', bookingCount: 0 });
+const pauseEvent = { id: 'pause1', eventType: 'pause', createdBy: 'Owner', createdAt: '2026-12-18T12:00:00Z',
+  note: 'Paused for 1 month (31 days) from 2026-12-18 to 2027-01-18 (reason: Other: Winter break (school))' };
+
+test('pause details only match the current window, including a scheduled pause that has started', () => {
+  const { currentPause } = load('lib/owner/pauseDetails.ts');
+  const scheduled = { ...paused, status: 'at-risk' };
+  const event = { ...pauseEvent, note: 'Pause scheduled for 1 month (31 days) from 2026-12-18 to 2027-01-18 (reason: injury)' };
+  assert.equal(currentPause(scheduled, [event]).reason, 'Injury / Medical');
+  assert.equal(currentPause(scheduled, [event]).scheduled, true);
+  assert.equal(currentPause(paused, [event]).scheduled, false);
+  assert.equal(currentPause(paused, [event]).reason, 'Injury / Medical');
+  assert.equal(currentPause(makeMember({}), [event]), null);
+  for (const events of [[], [{ eventType: 'resume' }, event], [{ ...event, note: event.note.replace('12-18', '12-17') }]]) {
+    assert.equal(currentPause(paused, events).reason, 'Reason not recorded');
+    assert.equal(currentPause(paused, events).by, null);
+  }
+});
+
+test('pause directory shows only the short reason until the status is expanded', async () => {
+  const { MembersContent } = load('app/owner/members/MembersContent.tsx', pauseMocks);
+  const { directoryPauses } = load('lib/owner/directoryPauses.ts');
+  const db = {
+    from(table) { assert.equal(table, 'membership_admin_events'); return this; },
+    select() { return this; }, order() { return this; },
+    eq(k, v) { assert.equal(k, 'tenant_id'); assert.equal(v, tenantId); return this; },
+    in(k, ids) { if (k === 'membership_id') assert.deepEqual(ids, [memA]); return this; },
+    range() { return { data: [{ membership_id: memA, event_type: 'pause', note: pauseEvent.note, created_by: 'Owner' }] }; },
+  };
+  const members = [paused, makeMember({ id: memB, kidId: kidB })];
+  const pauses = await directoryPauses(db, tenantId, members);
+  await withDom(async ({ container, clientRoot }) => {
+    await act(async () => clientRoot.render(React.createElement(MembersContent, { members, pauses })));
+    const details = container.querySelector('details');
+    assert.equal(details.open, false);
+    const summary = details.querySelector('summary');
+    assert.match(summary.textContent, /PausedOther/);
+    assert.doesNotMatch(summary.textContent, /Winter/);
+    await act(async () => summary.click());
+    assert.equal(details.open, true);
+    assert.match(details.textContent, /Other — Winter break \(school\)/);
+    assert.match(details.textContent, /January 18, 2027/);
+    assert.match(details.textContent, /Paused by: Owner/);
+  });
+});
+
+test('pause profile shows the reason and preserves both history views after resume', () => {
+  const { MemberDetailContent } = load('app/owner/members/[id]/MemberDetailContent.tsx', pauseMocks);
+  const { buildMemberTimeline } = load('lib/owner/member-timeline.ts');
+  const adminEvents = [pauseEvent];
+  const timeline = buildMemberTimeline({ membership: { id: memA, planName: 'Monthly' }, adminEvents });
+  const render = changes => renderToStaticMarkup(React.createElement(MemberDetailContent, {
+    member: { ...paused, adminEvents, timeline, ...changes },
+  }));
+  const active = render({ status: 'active', subscriptionStatus: 'active', pauseStart: null, pauseEnd: null });
+  assert.doesNotMatch(active, /Pause reason:/);
+  assert.equal(active.split('Other — Winter break (school)').length - 1, 2);
+  const scheduled = render({ status: 'active', subscriptionStatus: 'active', adminEvents: [{ ...pauseEvent,
+    note: pauseEvent.note.replace('Paused for', 'Pause scheduled for').replace('Other: Winter break (school)', 'travel') }] });
+  assert.match(scheduled, /Scheduled by: Owner/);
+  assert.match(scheduled, /Travel \/ Out of town/);
+  const profile = render({});
+  assert.match(profile, /Pause reason:/);
+  assert.match(profile, /Paused by: Owner/);
+  assert.equal(profile.split('Other — Winter break (school)').length - 1, 3);
 });

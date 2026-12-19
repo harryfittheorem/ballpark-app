@@ -312,7 +312,7 @@ async function handleRequest(req: Request): Promise<Response> {
         connectedAccountId,
       );
       const subStatus = existing.status as string;
-      if (subStatus === 'active' || subStatus === 'trialing' || (subStatus === 'past_due' && !mem.staff_enrollment_request_id)) {
+      if (subStatus === 'active' || subStatus === 'trialing') {
         console.log(`[stripe-create-subscription] already active sub=${mem.stripe_subscription_id}`);
         return json({
           subscription_id: existing.id,
@@ -320,7 +320,9 @@ async function handleRequest(req: Request): Promise<Response> {
           current_period_end: existing.current_period_end,
         });
       }
-      if (mem.staff_enrollment_request_id || merchant) existingMobileSubscription = existing;
+      if (subStatus === 'incomplete' || subStatus === 'past_due' || mem.staff_enrollment_request_id || merchant) {
+        existingMobileSubscription = existing;
+      }
     } catch (e) {
       if (merchant) throw e; // missing/unknown does not authorize replacement billing
       // Subscription doesn't exist on Stripe; fall through to create a new one
@@ -559,7 +561,7 @@ async function handleRequest(req: Request): Promise<Response> {
   const invoicePayment = (
     subscription.latest_invoice as { payment_intent?: { id?: string; status?: string } } | undefined
   )?.payment_intent;
-  if (mem.staff_enrollment_request_id && invoicePayment?.id && invoicePayment.status === 'requires_payment_method') {
+  if (invoicePayment?.id && invoicePayment.status === 'requires_payment_method') {
     // The replacement card collected on the existing invoice must remain
     // reusable for renewals, including when the app is interrupted afterwards.
     await stripePost(`payment_intents/${invoicePayment.id}`, stripeKey, {
@@ -607,7 +609,7 @@ async function handleRequest(req: Request): Promise<Response> {
     status: subscription.status,
     current_period_end: currentPeriodEnd,
     next_billing_at: nextBillingAt,
-    ...(mem.staff_enrollment_request_id && stripeStatus !== 'active' && stripeStatus !== 'trialing' ? {
+    ...(stripeStatus !== 'active' && stripeStatus !== 'trialing' ? {
       payment_intent_client_secret: (
         (subscription.latest_invoice as { payment_intent?: { client_secret?: string } } | undefined)?.payment_intent
       )?.client_secret ?? null,

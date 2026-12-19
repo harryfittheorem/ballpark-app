@@ -27,7 +27,7 @@ export async function publishNewWaiverVersion(
     data: { session },
   } = await supabase.auth.getSession();
   if (!session) redirect("/login?reason=unauthenticated");
-  if (readAppRole(session) !== "admin") redirect("/logout?reason=forbidden");
+  if (!["admin", "owner"].includes(readAppRole(session))) redirect("/logout?reason=forbidden");
 
   const tenantId = readTenantId(session);
   if (!tenantId) redirect("/logout?reason=no-tenant");
@@ -72,7 +72,7 @@ export async function sendWaiverReminder(
     data: { session },
   } = await supabase.auth.getSession();
   if (!session) return { error: "Unauthenticated" };
-  if (readAppRole(session) !== "admin") return { error: "Forbidden" };
+  if (!["admin", "owner"].includes(readAppRole(session))) return { error: "Forbidden" };
 
   const tenantId = readTenantId(session);
   if (!tenantId) return { error: "No tenant" };

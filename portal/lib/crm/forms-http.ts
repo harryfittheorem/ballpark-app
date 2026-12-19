@@ -207,20 +207,32 @@ export function publicFormHandlers(store: PublicFormStore = defaultPublicFormSto
           );
         }
 
-        const preview = new URL(request.url).searchParams.get("preview") === "1";
+        const urlParams = new URL(request.url).searchParams;
+        const preview = urlParams.get("preview") === "1";
+        const isTest = urlParams.get("test") === "1";
         const form = await store.getBySlug(slug, preview);
         if (!form) {
           return Response.json({ error: "This form is no longer accepting submissions." }, { status: 404, headers: NO_STORE });
         }
+
+        const rawAttr =
+          body.attribution && typeof body.attribution === "object"
+            ? (body.attribution as Record<string, unknown>)
+            : {};
 
         const normalized = normalizeAndValidateLeadIntake({
           source_kind: "website_form",
           idempotency_key: typeof body.idempotency_key === "string" ? body.idempotency_key : "",
           form_id: form.id,
           values: (body.values && typeof body.values === "object" ? body.values : body) as Record<string, unknown>,
-          attribution: (body.attribution && typeof body.attribution === "object"
-            ? body.attribution
-            : {}) as Record<string, string>,
+          attribution: {
+            ...rawAttr,
+            form_id: form.id,
+            form_slug: form.slug,
+            form_name: form.name,
+            submitted_at: typeof rawAttr.submitted_at === "string" ? rawAttr.submitted_at : new Date().toISOString(),
+            ...(isTest || rawAttr.is_test === true ? { is_test: true } : {}),
+          },
           routing: form.routing,
           fields: form.fields,
           custom_definitions: form.custom_definitions || [],

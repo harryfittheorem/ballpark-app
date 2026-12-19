@@ -39,12 +39,26 @@ export type FinalizePosOrderResult = {
   alreadyRecorded: boolean;
   paymentEventId: string | null;
   receiptSent: boolean;
+  receiptSentAt: string | null;
   receiptError?: string;
   inventoryWarnings: string[];
 };
 
+// Read the durable result on replay, including when another confirmation won.
+export async function paidOrderResult(db: SupabaseClient, tenantId: string, id: string) {
+  const { data, error } = await db.from('pos_orders')
+    .select('receipt_sent_at, card_brand, card_last4, payment_events(id,status), pos_order_items(category)')
+    .eq('tenant_id', tenantId).eq('id', id).eq('status','paid').eq('payment_events.tenant_id', tenantId).single();
+  const tx = data?.payment_events?.find((event: {status:string}) => event.status === 'paid');
+  if (error || !tx) throw new Error('Payment recorded but transaction link unavailable. Reconcile this order; do not charge again.');
+  return { transaction_id: tx.id, card_brand: data.card_brand, card_last4: data.card_last4,
+    categories: data.pos_order_items?.map((item:{category:string}) => item.category),
+    receipt_sent: Boolean(data.receipt_sent_at), receipt_sent_at: data.receipt_sent_at,
+    receipt_error: data.receipt_sent_at ? null : 'No receipt delivery recorded. Check delivery before resending.' };
+}
+
 /**
- * Atomically finalizes a paid POS order:
+ * Finalize once using the atomic status transition; subsequent effects are separate:
  *  1. Transitions pos_orders.status pending -> paid (idempotent guard).
  *  2. Decrements tracked inventory for catalog items.
  *  3. Increments promo_codes.redemptions_used when a promo code was used.
@@ -84,11 +98,11 @@ export async function finalizePaidPosOrder(opts: {
   }
 
   if (!transitioned) {
-    // Already finalized by another request
+    const prior = await paidOrderResult(supabase, order.tenant_id, order.id);
     return {
       alreadyRecorded: true,
-      paymentEventId: null,
-      receiptSent: false,
+      paymentEventId: prior.transaction_id,
+      receiptSent: prior.receipt_sent, receiptSentAt: prior.receipt_sent_at, receiptError: prior.receipt_error ?? undefined,
       inventoryWarnings: [],
     };
   }
@@ -161,15 +175,18 @@ export async function finalizePaidPosOrder(opts: {
     paymentEventId = (peRow as { id: string }).id;
   }
 
+  if (!paymentEventId) paymentEventId = (await paidOrderResult(supabase, order.tenant_id, order.id)).transaction_id;
+  let receiptSentAt: string | null = null;
   // 4. Optional branded email receipt
   let receiptSent = false;
   let receiptError: string | undefined;
   const receiptTo = order.receipt_email?.trim();
-  if (receiptTo) {
+  if (!receiptTo) receiptError = 'No receipt email address on file.';
+  else try {
     const [tenantRes, locationRes] = await Promise.all([
       supabase.from('tenants').select('name').eq('id', order.tenant_id).maybeSingle(),
       order.location_id
-        ? supabase.from('locations').select('name, email').eq('id', order.location_id).maybeSingle()
+        ? supabase.from('locations').select('name, email').eq('tenant_id', order.tenant_id).eq('id', order.location_id).maybeSingle()
         : Promise.resolve({ data: null }),
     ]);
 
@@ -211,16 +228,19 @@ export async function finalizePaidPosOrder(opts: {
 
     if (emailRes.ok) {
       receiptSent = true;
-      await supabase
-        .from('pos_orders')
-        .update({ receipt_sent_at: new Date().toISOString() })
-        .eq('id', order.id);
+      receiptSentAt = new Date().toISOString();
+      const { error } = await supabase.from('pos_orders').update({ receipt_sent_at: receiptSentAt })
+        .eq('tenant_id', order.tenant_id).eq('id', order.id).select('id').single();
+      if (error) receiptError = 'Receipt sent but timestamp could not be saved.';
     } else {
-      receiptError = emailRes.error;
+      receiptError = emailRes.error || 'Receipt provider rejected delivery.';
     }
+  } catch {
+    receiptError = receiptSent ? 'Receipt sent but timestamp could not be saved.' : 'Receipt delivery could not be confirmed. Check delivery before resending.';
   }
 
   return {
+    receiptSentAt,
     alreadyRecorded: false,
     paymentEventId,
     receiptSent,

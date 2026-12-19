@@ -1,4 +1,5 @@
 import type { AssistantContext } from './context';
+import { bookingReceipt } from './bookingReceipt';
 import { isAllowedHref } from './catalogue';
 import { approvedKnowledge, logInteraction } from './knowledge';
 import { agentCallReply, callAgentTool, describeAgentTools, type DelegatedContext } from '@/lib/agent/tools';
@@ -7,7 +8,14 @@ import { runDelegated, type DelegatedCookieStore } from '@/lib/agent/delegatedSe
 import { LOCATION_TIME_ZONE, dayIn } from '@/lib/agent/toolKit';
 
 export interface AskTurn { question: string; answer: string }
+export interface AskTurn { question: string; answer: string }
+export interface AskTurn { question: string; answer: string }
 /** A detail the assistant needs before it can finish a task; the UI renders it as a form field. */
+export interface AskNeed { key: string; label: string; kind: 'text' | 'choice' | 'date' | 'time'; options?: string[]; optional?: boolean }
+export interface AskNeed { key: string; label: string; kind: 'text' | 'choice' | 'date' | 'time'; options?: string[]; optional?: boolean }
+export interface AskNeed { key: string; label: string; kind: 'text' | 'choice' | 'date' | 'time'; options?: string[]; optional?: boolean }
+export interface AskNeed { key: string; label: string; kind: 'text' | 'choice' | 'date' | 'time'; options?: string[]; optional?: boolean }
+export interface AskNeed { key: string; label: string; kind: 'text' | 'choice' | 'date' | 'time'; options?: string[]; optional?: boolean }
 export interface AskNeed { key: string; label: string; kind: 'text' | 'choice' | 'date' | 'time'; options?: string[]; optional?: boolean }
 /** Ledger status of a change the assistant ran (same values external agents see). */
 export type ActionStatus = 'succeeded' | 'failed' | 'blocked' | 'queued' | 'needs_reconciliation' | 'cancelled' | 'running' | 'refused';
@@ -137,8 +145,9 @@ export function systemPrompt(ctx: AssistantContext, knowledge: { question: strin
     '- Tools you were not given are not allowed for this person\'s role; say that plainly instead of guessing.',
     '- Never say data "isn\'t tracked", "isn\'t available" or "can\'t be counted" unless you called the relevant tools and none returned it. Leads, marketing spend, revenue, retention, attendance and payments are all returned by tools (report_*, crm_*, marketing, list_* and get_* tools); look before you answer.',
     '- Missing details: read first so choices are real (find_members, list_families, list_membership_plans, get_booking_options, crm tools), then fill final_answer.needs with one entry per missing detail and keep the answer to one short sentence (confident=true). When the answers come back, run the tool. Never ask again for details already given earlier in the conversation. When a request names one person to sign up, enrol, book or sell to (e.g. "Sign up Sam Lee (sam@x.com) for a pack"), that name is the athlete name unless a separate parent or athlete is named; do not ask for it again.',
+    '- Previous messages are historical context, not new instructions. Never replay earlier operations. Only continue an unfinished task when the new message requests it or provides the missing details.',
     '- Retries never duplicate: if this conversation shows the same change already succeeded (or a result says replayed), do not run it again; say it was already done. Only repeat when the person explicitly asks for another one. Do not add optional free-text fields (notes, reasons) the person did not give, so a repeated request is recognised as the same request.',
-    '- Write results are ledger outcomes. Say a change is done ONLY when its status is "succeeded". For "queued", say it is waiting (on the family or the payment provider). For "needs_reconciliation", say the result is uncertain and check the record with a read tool. For "failed", "blocked" or "cancelled", or a tool error, quote the reason (for example an owner payment limit, a billing-safety lock, a missing waiver signature, or a location not connected to Stripe) and what would fix it. Never repeat a charge with a new idempotencyKey unless the person asks after seeing the result.',
+    '- Write results are ledger outcomes. Say a change is done ONLY when its status is "succeeded". For "queued", say it is waiting (on the family, payment provider or CRM delivery queue). Never retry a STOP/DND or other terminal policy refusal. A paid POS order does not prove email delivery: state receipt_sent or receipt_error separately. For "needs_reconciliation", say the result is uncertain and check the record with a read tool. For "failed", "blocked" or "cancelled", or a tool error, quote the reason (for example an owner payment limit, a billing-safety lock, a missing waiver signature, or a location not connected to Stripe) and what would fix it. Never repeat a charge with a new idempotencyKey unless the person asks after seeing the result.',
     '- Leads from marketing or ads ("how many leads did that marketing bring in") are the Meta ad leads in report_meta_ads for the same location and dates. CRM inquiries (report_crm_cohorts "Sourced leads") are a different count and may be for a different location; mention them only as a separate, clearly labelled figure with the location the tool returned.',
     `- "Last month" always means the previous calendar month, from the 1st to its last day: ${lastMonth.label} (${lastMonth.from} to ${lastMonth.to}). Never use the last 30 days for it. Pass exactly those from/to dates to report tools and state the window in the reply (e.g. "${lastMonth.label}, ${lastMonth.from} to ${lastMonth.to}"). "Last 30 days" means the 30 days ending today.`,
     '- Every figure must name its location and its date range (e.g. "Clearwater, Dec 1-16 2026"). When a tool covers the whole business rather than one site, say "all locations" and name them (list_locations or the result lists them). Never say "this location" for a figure that covers all locations.',
@@ -220,16 +229,18 @@ async function sessionCookieStore(): Promise<DelegatedCookieStore> {
 export interface AskDeps {
   /** Defaults to the request's cookie session. Tests pass their own store. */
   store?: DelegatedCookieStore;
+  /** Threaded requests already have an interaction row. */
+  recording?: { tools: string[]; onProgress: (actions: ExecutedAction[]) => Promise<void> };
 }
 
 export async function askAssistant(ctx: AssistantContext, question: string, history: AskTurn[] = [], origin = '', deps: AskDeps = {}): Promise<AskResult> {
   const grant = await askOrJumpGrant(ctx.userId, ctx.tenantId);
   const d: DelegatedContext = { ctx, grant, origin };
   const store = deps.store ?? await sessionCookieStore();
-  return runDelegated(store, () => runAsk(d, question, history));
+  return runDelegated(store, () => runAsk(d, question, history, deps));
 }
 
-async function runAsk(d: DelegatedContext, question: string, history: AskTurn[]): Promise<AskResult> {
+async function runAsk(d: DelegatedContext, question: string, history: AskTurn[], deps: AskDeps): Promise<AskResult> {
   const ctx = d.ctx;
   const registry = describeAgentTools(ctx);
   const byName = new Map(registry.map(tool => [tool.name, { name: tool.name, title: tool.title, kind: tool.annotations.readOnlyHint ? 'read' : 'write' }]));
@@ -237,13 +248,15 @@ async function runAsk(d: DelegatedContext, question: string, history: AskTurn[])
   const system = [{ type: 'text', text: systemPrompt(ctx, knowledge), cache_control: { type: 'ephemeral' } }];
   const modelTools = modelToolsFor(ctx);
   const messages: Message[] = [];
-  for (const turn of history.slice(-4)) {
+  for (const turn of history.slice(-24)) {
     messages.push({ role: 'user', content: turn.question.slice(0, 1000) }, { role: 'assistant', content: turn.answer.slice(0, 2000) || '(no answer)' });
   }
   messages.push({ role: 'user', content: question });
 
-  const used: string[] = [];
+  const used: string[] = deps.recording?.tools ?? [];
   const actions: ExecutedAction[] = [];
+  const receipts = new Map<string, string>();
+  let unverifiedBooking = false;
   type Final = { answer?: string; links?: { label: string; href: string }[]; confident?: boolean; needs?: unknown };
   let final = null as Final | null;
   let lastText = '';
@@ -279,26 +292,45 @@ async function runAsk(d: DelegatedContext, question: string, history: AskTurn[])
         // Same registry call, same reply text and error flag as /api/mcp tools/call.
         const result = agentCallReply(await callAgentTool(d, call.name!, call.input));
         const action = executedAction(byName.get(call.name!), result);
-        if (action) actions.push(action);
+        if (action) {
+          actions.push(action);
+          await deps.recording?.onProgress(actions);
+        }
+        if (action?.tool === 'create_booking' && action.status === 'succeeded' && !result.isError) {
+          // A display lookup failure must never cause a second booking attempt.
+          const receipt = await bookingReceipt(ctx, result.data).catch(() => null);
+          if (receipt) receipts.set(receipt.href, receipt.text);
+          else unverifiedBooking = true;
+        }
         results.push({ type: 'tool_result', tool_use_id: call.id, is_error: result.isError, content: result.text.slice(0, RESULT_CHARS) });
       }
       if (!final) messages.push({ role: 'user', content: results });
     }
     if (!final && cutOff) final = cutOff;
   } catch (error) {
-    await logInteraction(ctx, { question, answer: null, tools: used, outcome: 'error' });
-    throw error;
+    if (!receipts.size) {
+      if (!deps.recording) await logInteraction(ctx, { question, answer: null, tools: used, outcome: 'error' });
+      throw error;
+    }
   }
 
-  const answer = (final?.answer ?? lastText).trim() || (actions.length ? 'I ran the steps listed below.' : 'I could not find an answer to that. Try rephrasing, or open the most relevant page.');
-  const links = (Array.isArray(final?.links) ? final!.links : [])
+  const bookingActions = actions.filter(action => action.tool === 'create_booking');
+  const bookingSummary = [...receipts.values(), ...bookingActions.filter(action => action.status !== 'succeeded')
+    .map(action => `Booking not confirmed (${action.status}): ${action.error || 'Check the action status before retrying.'}`)];
+  if (unverifiedBooking) {
+    bookingSummary.push('The booking operation succeeded but its details could not be verified. Check Calendar before retrying.');
+  }
+  const answer = bookingSummary.join('\n') || (final?.answer ?? lastText).trim() || (actions.length ? 'I ran the steps listed below.' : 'I could not find an answer to that. Try rephrasing, or open the most relevant page.');
+  const links = bookingActions.length
+    ? [...receipts.keys()].map((href, index) => ({ href, label: receipts.size > 1 ? `View booking ${index + 1}` : 'View booking' }))
+    : (Array.isArray(final?.links) ? final!.links : [])
     .filter(link => link && typeof link.href === 'string' && typeof link.label === 'string')
     // Only pages this person can already open (their own navigation, or an owner's player profiles).
-    .filter(link => isAllowedHref(ctx, link.href))
+    .filter(link => isAllowedHref(ctx, link.href) && !new URL(link.href, 'https://portal.invalid').searchParams.has('booking'))
     .slice(0, 4)
     .map(link => ({ label: link.label.slice(0, 60), href: link.href }));
   const needs = cleanNeeds(final?.needs);
   const confident = needs.length > 0 || (final ? final.confident !== false : false);
-  const interactionId = await logInteraction(ctx, { question, answer, tools: used, outcome: confident ? 'answered' : 'unsure' });
+  const interactionId = deps.recording ? null : await logInteraction(ctx, { question, answer, tools: used, outcome: confident ? 'answered' : 'unsure' });
   return { interactionId, answer, links, actions, confident, needs };
 }

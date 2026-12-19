@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { requireSchedulingLocation } from '@/lib/scheduling';
 import { formatPortalBookingError } from '@/lib/bookingEntitlement';
+import { checkPausedMembershipBookingBlock } from '@/lib/bookingEntitlementServer';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -21,7 +22,12 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'Choose a valid start and end time.' }, { status: 422 });
   }
   try {
-    const { client } = await requireSchedulingLocation(location_id);
+    const { client, tenantId } = await requireSchedulingLocation(location_id);
+    const targetDates = [walkIn ? new Date().toISOString() : new Date(start).toISOString()];
+    const pauseGuard = await checkPausedMembershipBookingBlock(tenantId, kid_id, targetDates);
+    if (pauseGuard.blocked) {
+      return NextResponse.json({ error: pauseGuard.error, code: pauseGuard.code }, { status: 409 });
+    }
     const sharedParams = {
       p_kid_id: kid_id, p_location_id: location_id, p_session_type_id: session_type_id,
       p_cage_number: body.cage_number == null ? null : String(body.cage_number),

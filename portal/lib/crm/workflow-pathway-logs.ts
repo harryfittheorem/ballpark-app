@@ -428,6 +428,14 @@ function extractBranchName(entry: Record<string, unknown>, stepType: string, res
   const fromDetails = str(details.branch_name);
   if (fromDetails) return fromDetails;
 
+  if (stepType === "reply_or_timeout") {
+    const outcome = str(details.outcome).toLowerCase();
+    if (outcome === "replied" || /\breplied\b/i.test(result)) return "Replied";
+    if (outcome === "timeout" || /\btimed\s*out\b|\btimeout\b|\bwait expired\b/i.test(result)) {
+      return "Timed out";
+    }
+  }
+
   if (stepType === "branch") {
     const routedMatch = result.match(/Condition routed to\s+(.+?)(?:\s*\((?:End|END)\))?$/i);
     if (routedMatch?.[1]) return routedMatch[1].trim();

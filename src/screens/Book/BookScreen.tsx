@@ -133,7 +133,7 @@ export default function BookScreen() {
   const selectedSessionType = bookingMode === 'cage' ? cageRental : hittingLesson;
   const selectedSessionTypeId = selectedSessionType?.id ?? null;
 
-  const { kid } = useSelectedKid();
+  const { kid, loading: familyLoading } = useSelectedKid();
   const activeLocationData = useActiveLocation();
   const timezone = activeLocationData.data?.timezone ?? null;
   const todayYmd = useMemo(() => todayInTimezone(timezone), [timezone]);
@@ -147,8 +147,16 @@ export default function BookScreen() {
 
   const effectiveDate = selectedDate ?? todayYmd;
 
-  const { data: membership, weeklyRemaining, weeklyTotal } = useActiveMembership();
-  const { data: eligibility } = useBookingEligibility(kid?.id, selectedSlot?.start ?? null);
+  const {
+    data: membership,
+    weeklyRemaining,
+    weeklyTotal,
+    refetch: refetchMembership,
+  } = useActiveMembership();
+  const {
+    data: eligibility,
+    refetch: refetchEligibility,
+  } = useBookingEligibility(kid?.id, selectedSlot?.start ?? null);
   const sessionsRemaining =
     eligibility?.sessions_remaining !== undefined && eligibility?.sessions_remaining !== null
       ? eligibility.sessions_remaining
@@ -156,7 +164,7 @@ export default function BookScreen() {
         ? membership.sessions_remaining
         : null;
 
-  const { data: familyWaitlist } = useWaitlistEntries();
+  const { data: familyWaitlist, refetch: refetchWaitlist } = useWaitlistEntries();
   const familyWaitlistBySlotKey = useMemo(() => {
     const map = new Map<string, number>();
     if (!selectedSessionTypeId) return map;
@@ -218,11 +226,23 @@ export default function BookScreen() {
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
     try {
-      await Promise.all([refetchBookings(), slotAvailability.refetch()]);
+      await Promise.all([
+        refetchBookings(),
+        slotAvailability.refetch(),
+        refetchMembership(),
+        refetchEligibility(),
+        refetchWaitlist(),
+      ]);
     } finally {
       setRefreshing(false);
     }
-  }, [refetchBookings, slotAvailability]);
+  }, [
+    refetchBookings,
+    slotAvailability,
+    refetchMembership,
+    refetchEligibility,
+    refetchWaitlist,
+  ]);
 
   const handleSelfCheckIn = useCallback(
     async (bookingId: string) => {
@@ -341,9 +361,29 @@ export default function BookScreen() {
         ? membership.sessions_total
         : null;
 
-  const blockedMessage =
-    eligibility && !eligibility.eligible
-      ? formatEligibilityBlockMessage(eligibility)
+  const handleAddAthlete = useCallback(() => {
+    navigation.navigate('Me', { screen: 'AddKid', params: { fromMe: true } });
+  }, [navigation]);
+
+  const handleUpdatePaymentMethod = useCallback(() => {
+    navigation.navigate('Me', { screen: 'PaymentMethod' });
+  }, [navigation]);
+
+  const noAthlete = !familyLoading && !kid;
+  const noLocation = !activeLocationData.isPending && !activeLocationData.data;
+
+  const blockedMessage = noAthlete
+    ? 'Add an athlete profile and activate a membership to book sessions or join waitlists.'
+    : noLocation
+      ? 'No facility location is linked to your account. Contact the front desk to complete setup.'
+      : eligibility && !eligibility.eligible
+        ? formatEligibilityBlockMessage(eligibility)
+        : null;
+
+  const blockedAction = noAthlete
+    ? { label: 'Add Athlete', onPress: handleAddAthlete }
+    : eligibility && !eligibility.eligible && eligibility.reason === 'membership_payment_overdue'
+      ? { label: 'Update Payment Method', onPress: handleUpdatePaymentMethod }
       : null;
 
   const creditsLabel = (() => {
@@ -406,6 +446,18 @@ export default function BookScreen() {
             <View style={shellStyles.blockedBanner} accessibilityRole="alert">
               <Text style={shellStyles.blockedTitle}>BOOKING UNAVAILABLE</Text>
               <Text style={shellStyles.blockedText}>{blockedMessage}</Text>
+              {blockedAction ? (
+                <Pressable
+                  onPress={blockedAction.onPress}
+                  accessibilityRole="button"
+                  style={({ pressed }) => [
+                    shellStyles.blockedActionBtn,
+                    pressed && { opacity: 0.85 },
+                  ]}
+                >
+                  <Text style={shellStyles.blockedActionText}>{blockedAction.label}</Text>
+                </Pressable>
+              ) : null}
             </View>
           ) : creditsLabel ? (
             <View style={shellStyles.creditsBanner}>
@@ -494,6 +546,8 @@ export default function BookScreen() {
               onBooked={handleBooked}
               onWaitlistJoined={handleWaitlistJoined}
               onBafError={scrollToSummary}
+              onAddAthlete={handleAddAthlete}
+              onUpdatePaymentMethod={handleUpdatePaymentMethod}
             />
           </View>
 
@@ -531,8 +585,17 @@ export default function BookScreen() {
                       ]}
                     >
                       <View style={shellStyles.dateBadge}>
-                        <Text style={shellStyles.dateBadgeTop}>{badge.top}</Text>
-                        <Text style={shellStyles.dateBadgeBottom}>{badge.bottom}</Text>
+                        <Text style={shellStyles.dateBadgeTop} numberOfLines={1}>
+                          {badge.top}
+                        </Text>
+                        <Text
+                          style={shellStyles.dateBadgeBottom}
+                          numberOfLines={1}
+                          adjustsFontSizeToFit
+                          minimumFontScale={0.85}
+                        >
+                          {badge.bottom}
+                        </Text>
                       </View>
                       <View style={shellStyles.upcomingMiddle}>
                         <Text style={shellStyles.upcomingTitle} numberOfLines={1}>
@@ -634,6 +697,21 @@ const shellStyles = StyleSheet.create({
     fontSize: fontSizes.base,
     lineHeight: 20,
   },
+  blockedActionBtn: {
+    alignSelf: 'flex-start',
+    marginTop: spacing.sm,
+    paddingHorizontal: spacing.xl,
+    paddingVertical: spacing.sm,
+    borderRadius: radius.lg,
+    backgroundColor: colors.gold,
+  },
+  blockedActionText: {
+    color: colors.dark,
+    fontFamily: fontFamilies.oswaldBold,
+    fontSize: fontSizes.sm,
+    letterSpacing: tracking.wide,
+    textTransform: 'uppercase',
+  },
   modeWrap: {
     marginBottom: spacing['2xl'],
   },
@@ -689,8 +767,10 @@ const shellStyles = StyleSheet.create({
     letterSpacing: tracking.wide,
   },
   dateBadge: {
-    width: 52,
-    height: 52,
+    minWidth: 64,
+    minHeight: 54,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
     borderRadius: radius.xl,
     backgroundColor: colors.gold,
     alignItems: 'center',
@@ -702,13 +782,13 @@ const shellStyles = StyleSheet.create({
     fontFamily: fontFamilies.oswaldBold,
     fontSize: fontSizes.base,
     letterSpacing: tracking.wide,
-    lineHeight: 14,
+    lineHeight: 18,
   },
   dateBadgeBottom: {
     color: colors.dark,
-    fontFamily: fontFamilies.interRegular,
+    fontFamily: fontFamilies.interMedium,
     fontSize: fontSizes.xs,
-    lineHeight: 12,
+    lineHeight: 14,
     marginTop: 2,
   },
   upcomingMiddle: {

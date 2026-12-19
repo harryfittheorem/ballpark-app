@@ -1,4 +1,5 @@
 import type { CRMContext } from "./http";
+import { loadContactAttributionSummary } from "./contact-attribution";
 import { assertUUID, literal, localSQL } from "./local";
 
 export function contactWorkspaceHandlers(resolve: (request: Request) => Promise<CRMContext>) {
@@ -40,7 +41,18 @@ export function contactWorkspaceHandlers(resolve: (request: Request) => Promise<
       for (const k of ["date_from", "date_to"]) if (filters[k] && !/^\d{4}-\d{2}-\d{2}$/.test(filters[k])) throw new Error("Invalid activity date");
       const workspace = await rpc(write ? "crm_workspace_execute" : "crm_workspace_profile",
         write ? { p_location: location, p_command: body.command } : { p_location: location, p_contact: cid }) as Record<string, unknown>;
-      workspace.activity = await rpc("crm_workspace_activity", { p_location: location, p_contact: cid, p_filters: filters });
+      const threadsList = Array.isArray(workspace.threads) ? (workspace.threads as { id?: string }[]) : [];
+      const [activity, attribution] = await Promise.all([
+        rpc("crm_workspace_activity", { p_location: location, p_contact: cid, p_filters: filters }),
+        loadContactAttributionSummary({
+          locationId: location,
+          contactId: cid,
+          threadIds: threadsList.map((t) => String(t.id || "")).filter(Boolean),
+          preview: ctx.preview,
+        }),
+      ]);
+      workspace.activity = activity;
+      workspace.attribution = attribution;
       return Response.json({ workspace, ...(workspace.thread_id ? { thread_id: workspace.thread_id } : {}) }, { headers: { "Cache-Control": "no-store" } });
     } catch (e) {
       const raw = e instanceof Error ? e.message : "Contact workspace unavailable";

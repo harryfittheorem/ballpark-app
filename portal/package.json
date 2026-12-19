@@ -13,11 +13,14 @@
     "test:retention": "node --test tests/retention.test.cjs tests/retention-sql.test.cjs tests/owner-figures.test.cjs",
     "test:marketing": "node --test --test-concurrency=1 tests/marketing-meta.test.cjs tests/marketing-ad-account-links.test.cjs tests/marketing-sync.test.cjs tests/marketing-sync-sql.test.cjs tests/marketing-range.test.cjs tests/marketing-report-details.test.cjs tests/marketing-drilldown.test.cjs tests/marketing-meta-range.test.cjs",
     "test:theme": "node --test tests/theme-tokens.test.cjs",
-    "test:agent": "node --test tests/agent-delegation.test.cjs tests/assistant-mcp-parity.test.cjs tests/membership-pause.test.cjs",
+    "test:agent": "node --test tests/agent-delegation.test.cjs tests/assistant-mcp-parity.test.cjs tests/membership-pause.test.cjs tests/assistant-history.test.cjs",
     "test:packs": "node --test tests/packs-assign.test.cjs",
+    "ai-bots:smoke": "node scripts/ai-bots-smoke.cjs",
+    "test:ai-bots": "node --test tests/crm-ai-catalog.test.cjs tests/crm-ai-cost.test.cjs tests/crm-ai-client.test.cjs tests/crm-ai-guards.test.cjs tests/crm-ai-engine.test.cjs tests/crm-ai-manager.test.cjs tests/crm-ai-routing.test.cjs tests/crm-ai-knowledge-contacts.test.cjs tests/crm-ai-sms.test.cjs",
     "test:crm-plpgsql": "node --test tests/crm-plpgsql-check.test.cjs && node ../scripts/check-crm-plpgsql.mjs"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.22.0",
     "@mux/mux-player-react": "^3.13.0",
     "@stripe/react-stripe-js": "^6.6.0",
     "@stripe/stripe-js": "^9.8.0",
@@ -25,13 +28,17 @@
     "@supabase/supabase-js": "^2.46.1",
     "@twilio/voice-sdk": "^2.19.1",
     "@types/react-signature-canvas": "^1.0.7",
+    "hls.js": "^1.7.5",
     "html5-qrcode": "^2.3.8",
     "lucide-react": "^1.14.0",
+    "mammoth": "^1.13.1",
     "next": "^15.5.18",
     "pdf-lib": "^1.17.1",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "react-signature-canvas": "^1.1.0-alpha.2"
+    "react-signature-canvas": "^1.1.0-alpha.2",
+    "unpdf": "^3.1.0",
+    "zod": "^3.25.76"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.0.0",

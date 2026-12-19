@@ -7,6 +7,7 @@ type Props = {
   pointsBalance: number;
   nextRewardName: string | null;
   nextRewardCost: number | null;
+  claimableCount?: number;
   onPress?: () => void;
 };
 
@@ -14,6 +15,7 @@ export default function HeroCard({
   pointsBalance,
   nextRewardName,
   nextRewardCost,
+  claimableCount = 0,
   onPress,
 }: Props) {
   const cost = nextRewardCost ?? 0;
@@ -33,16 +35,31 @@ export default function HeroCard({
         <View style={styles.innerBorder} pointerEvents="none" />
 
         <View style={styles.content}>
-          <Text style={styles.eyebrow}>YOUR POINTS</Text>
+          <View style={styles.topRow}>
+            <Text style={styles.eyebrow}>YOUR POINTS</Text>
+            {claimableCount > 0 ? (
+              <View style={styles.readyPill}>
+                <Text style={styles.readyPillText}>
+                  {claimableCount === 1
+                    ? '1 REWARD READY →'
+                    : `${claimableCount} REWARDS READY →`}
+                </Text>
+              </View>
+            ) : (
+              <Text style={styles.viewLink}>REWARDS →</Text>
+            )}
+          </View>
           <View style={styles.row}>
-            <Text style={styles.pointsValue}>{pointsBalance}</Text>
+            <Text style={styles.pointsValue}>{pointsBalance.toLocaleString()}</Text>
             {nextRewardCost != null ? (
-              <Text style={styles.pointsTotal}> / {nextRewardCost}</Text>
+              <Text style={styles.pointsTotal}> / {nextRewardCost.toLocaleString()}</Text>
             ) : null}
           </View>
           {nextRewardName ? (
             <Text style={styles.nextLabel} numberOfLines={1}>
-              NEXT REWARD: {nextRewardName.toUpperCase()}
+              {pointsAway === 0
+                ? `READY TO REDEEM: ${nextRewardName.toUpperCase()}`
+                : `NEXT REWARD: ${nextRewardName.toUpperCase()}`}
             </Text>
           ) : (
             <Text style={styles.nextLabel}>KEEP EARNING</Text>
@@ -52,7 +69,9 @@ export default function HeroCard({
           </View>
           {nextRewardCost != null ? (
             <Text style={styles.awayLabel}>
-              {pointsAway === 0 ? 'READY TO REDEEM' : `${pointsAway} PTS AWAY`}
+              {pointsAway === 0
+                ? 'TAP TO REDEEM NOW'
+                : `${pointsAway.toLocaleString()} PTS AWAY`}
             </Text>
           ) : null}
         </View>
@@ -94,11 +113,36 @@ const styles = StyleSheet.create({
     borderColor: colors.borderGold,
   },
   content: { position: 'relative', zIndex: 1 },
+  topRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.base,
+  },
   eyebrow: {
     fontFamily: fontFamilies.interExtraBold,
     fontSize: fontSizes.sm,
     color: colors.dark,
     opacity: 0.7,
+    letterSpacing: tracking.wider,
+  },
+  readyPill: {
+    backgroundColor: colors.dark,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.xs,
+    borderRadius: radius.full,
+  },
+  readyPillText: {
+    fontFamily: fontFamilies.oswaldBold,
+    fontSize: fontSizes.xs,
+    color: colors.gold,
+    letterSpacing: tracking.wide,
+  },
+  viewLink: {
+    fontFamily: fontFamilies.oswaldBold,
+    fontSize: fontSizes.xs,
+    color: colors.dark,
+    opacity: 0.75,
     letterSpacing: tracking.wider,
   },
   row: { flexDirection: 'row', alignItems: 'flex-end', marginTop: spacing.base },

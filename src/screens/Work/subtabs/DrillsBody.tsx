@@ -1,13 +1,15 @@
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
-import { Play } from 'lucide-react-native';
+import { Film, Play } from 'lucide-react-native';
 import { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
   Image,
+  type ImageStyle,
   Pressable,
   RefreshControl,
   ScrollView,
+  type StyleProp,
   StyleSheet,
   Text,
   View,
@@ -19,7 +21,7 @@ import {
   type ActiveTrainingVideoCategory,
   type TrainingVideo,
 } from '@/api/trainingVideos';
-import { YoutubeEmbed } from '@/components/feature/YoutubeEmbed';
+import { youtubeThumbnailUrl } from '@/data/officialMlbVideos';
 import { useSelectedKid } from '@/hooks/useSelectedKid';
 import { useTrainingProgress, useTrainingVideos } from '@/hooks/useTrainingVideos';
 import type { WorkStackScreenProps } from '@/navigation/types';
@@ -37,6 +39,16 @@ function muxThumb(playbackId: string, w = 480): string {
   return `https://image.mux.com/${playbackId}/thumbnail.jpg?width=${w}&fit_mode=smartcrop`;
 }
 
+function getThumbUri(video: TrainingVideo, muxWidth = 480): string | null {
+  if (video.youtubeId) {
+    return youtubeThumbnailUrl(video.youtubeId, 'hqdefault');
+  }
+  if (video.muxPlaybackId && !video.dummyUnmatched) {
+    return muxThumb(video.muxPlaybackId, muxWidth);
+  }
+  return null;
+}
+
 function fmtDuration(sec: number | null): string {
   if (!sec || sec <= 0) return '—';
   const m = Math.floor(sec / 60);
@@ -49,15 +61,32 @@ function sourceLine(video: TrainingVideo): string {
   return fmtDuration(video.durationSec);
 }
 
-function DrillMedia({ video }: { video: TrainingVideo }) {
-  if (video.youtubeId) {
-    return <YoutubeEmbed youtubeId={video.youtubeId} title={video.title} />;
+function VideoThumb({
+  video,
+  style,
+  muxWidth = 480,
+}: {
+  video: TrainingVideo;
+  style: StyleProp<ImageStyle>;
+  muxWidth?: number;
+}) {
+  const [failed, setFailed] = useState(false);
+  const uri = getThumbUri(video, muxWidth);
+
+  if (!uri || failed) {
+    return (
+      <View style={[style, styles.thumbFallback]}>
+        <Film size={24} color={colors.gold} />
+      </View>
+    );
   }
+
   return (
     <Image
-      source={{ uri: muxThumb(video.muxPlaybackId, 480) }}
-      style={styles.gridThumb}
+      source={{ uri }}
+      style={style}
       resizeMode="cover"
+      onError={() => setFailed(true)}
     />
   );
 }
@@ -127,11 +156,39 @@ export default function DrillsBody() {
     return videos ?? [];
   }, [filter, hittingVideos, videos]);
 
-  const onPlay = useCallback(
+  const openDetail = useCallback(
     (v: TrainingVideo) => {
       navigation.navigate('TrainingVideoPlayer', { videoId: v.id });
     },
     [navigation],
+  );
+
+  const renderGridCard = useCallback(
+    ({ item }: { item: TrainingVideo }) => (
+      <Pressable
+        onPress={() => openDetail(item)}
+        accessibilityRole="button"
+        accessibilityLabel={`View details for ${item.title}`}
+        style={({ pressed }) => [styles.gridCard, pressed && styles.cardPressed]}
+      >
+        <VideoThumb video={item} style={styles.gridThumb} />
+        <View style={styles.cardBody}>
+          <Text style={styles.gridTitle} numberOfLines={2}>
+            {item.title}
+          </Text>
+          <Text style={styles.gridMeta} numberOfLines={1}>
+            {item.youtubeId
+              ? `${sourceLine(item)} · ${item.level}`
+              : `${fmtDuration(item.durationSec)} · ${
+                  item.category === 'mlb_player' && item.coachName
+                    ? item.coachName
+                    : trainingCategoryLabel(item.category)
+                }`}
+          </Text>
+        </View>
+      </Pressable>
+    ),
+    [openDetail],
   );
 
   return (
@@ -182,28 +239,20 @@ export default function DrillsBody() {
       {featured && filter !== 'mlb_player' ? (
         <View style={{ marginTop: spacing['3xl'] }}>
           <Text style={styles.sectionLabel}>NEW THIS WEEK</Text>
-          <View style={styles.hero}>
-            {featured.youtubeId ? (
-              <YoutubeEmbed youtubeId={featured.youtubeId} title={featured.title} />
-            ) : (
-              <Pressable
-                onPress={() => onPlay(featured)}
-                accessibilityRole="button"
-                accessibilityLabel={`Play ${featured.title}`}
-              >
-                <Image
-                  source={{ uri: muxThumb(featured.muxPlaybackId, 720) }}
-                  style={styles.heroImage}
-                  resizeMode="cover"
-                />
-                <View style={styles.heroOverlay}>
-                  <View style={styles.playBadge}>
-                    <Play size={28} color={colors.dark} fill={colors.dark} />
-                  </View>
+          <Pressable
+            onPress={() => openDetail(featured)}
+            accessibilityRole="button"
+            accessibilityLabel={`Watch ${featured.title}`}
+            style={({ pressed }) => [styles.hero, pressed && styles.cardPressed]}
+          >
+            <View style={styles.heroMediaWrap}>
+              <VideoThumb video={featured} style={styles.heroImage} muxWidth={720} />
+              <View style={styles.heroScrim}>
+                <View style={styles.playBadge}>
+                  <Play size={26} color={colors.dark} fill={colors.dark} style={{ marginLeft: 2 }} />
                 </View>
-              </Pressable>
-            )}
-            <Pressable onPress={() => onPlay(featured)} accessibilityRole="button">
+              </View>
+            </View>
             <View style={styles.heroMeta}>
               <Text style={styles.heroTitle} numberOfLines={2}>
                 {featured.title}
@@ -212,8 +261,7 @@ export default function DrillsBody() {
                 {sourceLine(featured)} · {trainingCategoryLabel(featured.category)} · {featured.level}
               </Text>
             </View>
-            </Pressable>
-          </View>
+          </Pressable>
         </View>
       ) : null}
 
@@ -230,20 +278,18 @@ export default function DrillsBody() {
               return (
                 <Pressable
                   key={v.id}
-                  onPress={() => onPlay(v)}
-                  style={({ pressed }) => [styles.cwRow, pressed && { opacity: 0.9 }]}
+                  onPress={() => openDetail(v)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Continue watching ${v.title}`}
+                  style={({ pressed }) => [styles.cwRow, pressed && styles.cardPressed]}
                 >
-                  <Image
-                    source={{ uri: muxThumb(v.muxPlaybackId, 200) }}
-                    style={styles.cwThumb}
-                    resizeMode="cover"
-                  />
+                  <VideoThumb video={v} style={styles.cwThumb} muxWidth={200} />
                   <View style={{ flex: 1 }}>
                     <Text style={styles.cwTitle} numberOfLines={1}>
                       {v.title}
                     </Text>
                     <Text style={styles.cwMeta}>
-                      {fmtDuration(v.durationSec)} · {trainingCategoryLabel(v.category)} · {v.level}
+                      {sourceLine(v)} · {trainingCategoryLabel(v.category)} · {v.level}
                     </Text>
                     <View style={styles.cwBarTrack}>
                       <View
@@ -281,36 +327,27 @@ export default function DrillsBody() {
               contentContainerStyle={styles.mlbRow}
             >
               {mlbVideos.map((v) => (
-                <View key={v.id} style={styles.mlbCard}>
-                  <View style={v.youtubeId ? styles.mlbEmbedWrap : styles.mlbThumbWrap}>
-                    {v.youtubeId ? (
-                      <YoutubeEmbed youtubeId={v.youtubeId} title={v.title} />
-                    ) : (
-                      <Pressable
-                        onPress={() => onPlay(v)}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Play ${v.title}`}
-                      >
-                        <Image
-                          source={{ uri: muxThumb(v.muxPlaybackId, 480) }}
-                          style={styles.mlbThumb}
-                          resizeMode="cover"
-                        />
-                        <View style={styles.mlbPlayPill}>
-                          <Play size={14} color={colors.dark} fill={colors.dark} />
-                        </View>
-                      </Pressable>
-                    )}
+                <Pressable
+                  key={v.id}
+                  onPress={() => openDetail(v)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`View details for ${v.title}`}
+                  style={({ pressed }) => [styles.mlbCard, pressed && styles.cardPressed]}
+                >
+                  <View style={styles.mlbThumbWrap}>
+                    <VideoThumb video={v} style={styles.mlbThumb} />
                   </View>
-                  <Text style={styles.gridTitle} numberOfLines={2}>
-                    {v.title}
-                  </Text>
-                  <Text style={styles.gridMeta} numberOfLines={1}>
-                    {v.youtubeId
-                      ? (v.channel ?? v.coachName ?? 'MLB')
-                      : `${fmtDuration(v.durationSec)}${v.coachName ? ` · ${v.coachName}` : ' · MLB Example'}`}
-                  </Text>
-                </View>
+                  <View style={styles.cardBody}>
+                    <Text style={styles.gridTitle} numberOfLines={2}>
+                      {v.title}
+                    </Text>
+                    <Text style={styles.gridMeta} numberOfLines={1}>
+                      {v.youtubeId
+                        ? (v.channel ?? v.coachName ?? 'MLB')
+                        : `${fmtDuration(v.durationSec)}${v.coachName ? ` · ${v.coachName}` : ' · MLB Example'}`}
+                    </Text>
+                  </View>
+                </Pressable>
               ))}
             </ScrollView>
           ) : (
@@ -340,31 +377,7 @@ export default function DrillsBody() {
             columnWrapperStyle={{ gap: spacing.lg }}
             contentContainerStyle={{ gap: spacing.lg, marginTop: spacing.lg }}
             scrollEnabled={false}
-            renderItem={({ item }) => (
-              <View style={styles.gridCard}>
-                {item.youtubeId ? (
-                  <DrillMedia video={item} />
-                ) : (
-                  <Pressable onPress={() => onPlay(item)} accessibilityRole="button">
-                    <DrillMedia video={item} />
-                  </Pressable>
-                )}
-                <Pressable onPress={() => onPlay(item)} accessibilityRole="button">
-                  <Text style={styles.gridTitle} numberOfLines={2}>
-                    {item.title}
-                  </Text>
-                  <Text style={styles.gridMeta} numberOfLines={1}>
-                    {item.youtubeId
-                      ? `${sourceLine(item)} · ${item.level}`
-                      : `${fmtDuration(item.durationSec)} · ${
-                          item.category === 'mlb_player' && item.coachName
-                            ? item.coachName
-                            : trainingCategoryLabel(item.category)
-                        }`}
-                  </Text>
-                </Pressable>
-              </View>
-            )}
+            renderItem={renderGridCard}
           />
         </View>
       ) : !isPending && (filter !== 'all' || mlbVideos.length === 0) ? (
@@ -381,38 +394,30 @@ export default function DrillsBody() {
       {filter === 'all' && fieldingVideos.length > 0 ? (
         <View style={{ marginTop: spacing['4xl'] }}>
           <Text style={styles.sectionLabel}>FIELDING DRILLS</Text>
-          <View style={{ gap: spacing.lg, marginTop: spacing.lg }}>
-            {fieldingVideos.map((video) => (
-              <View key={video.id} style={styles.gridCard}>
-                <DrillMedia video={video} />
-                <Text style={styles.gridTitle} numberOfLines={2}>
-                  {video.title}
-                </Text>
-                <Text style={styles.gridMeta} numberOfLines={1}>
-                  {sourceLine(video)} · {video.level}
-                </Text>
-              </View>
-            ))}
-          </View>
+          <FlatList
+            data={fieldingVideos}
+            keyExtractor={(v) => v.id}
+            numColumns={2}
+            columnWrapperStyle={{ gap: spacing.lg }}
+            contentContainerStyle={{ gap: spacing.lg, marginTop: spacing.lg }}
+            scrollEnabled={false}
+            renderItem={renderGridCard}
+          />
         </View>
       ) : null}
 
       {filter === 'all' && situationalVideos.length > 0 ? (
         <View style={{ marginTop: spacing['4xl'] }}>
           <Text style={styles.sectionLabel}>SITUATIONAL DRILLS</Text>
-          <View style={{ gap: spacing.lg, marginTop: spacing.lg }}>
-            {situationalVideos.map((video) => (
-              <View key={video.id} style={styles.gridCard}>
-                <DrillMedia video={video} />
-                <Text style={styles.gridTitle} numberOfLines={2}>
-                  {video.title}
-                </Text>
-                <Text style={styles.gridMeta} numberOfLines={1}>
-                  {sourceLine(video)} · {video.level}
-                </Text>
-              </View>
-            ))}
-          </View>
+          <FlatList
+            data={situationalVideos}
+            keyExtractor={(v) => v.id}
+            numColumns={2}
+            columnWrapperStyle={{ gap: spacing.lg }}
+            contentContainerStyle={{ gap: spacing.lg, marginTop: spacing.lg }}
+            scrollEnabled={false}
+            renderItem={renderGridCard}
+          />
         </View>
       ) : null}
     </ScrollView>
@@ -438,6 +443,12 @@ const styles = StyleSheet.create({
     letterSpacing: tracking.wide,
   },
   chipLabelActive: { color: colors.dark },
+  cardPressed: { opacity: 0.85 },
+  thumbFallback: {
+    backgroundColor: colors.dark,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   sectionHeaderRow: {
     flexDirection: 'row',
     alignItems: 'flex-end',
@@ -470,16 +481,22 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
   },
-  heroImage: { width: '100%', aspectRatio: 16 / 10 },
-  heroOverlay: {
+  heroMediaWrap: {
+    position: 'relative',
+    width: '100%',
+    aspectRatio: 16 / 9,
+    backgroundColor: colors.dark,
+  },
+  heroImage: { width: '100%', height: '100%' },
+  heroScrim: {
     ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(0, 0, 0, 0.22)',
     alignItems: 'center',
     justifyContent: 'center',
-    bottom: 60,
   },
   playBadge: {
-    width: 60,
-    height: 60,
+    width: 58,
+    height: 58,
     borderRadius: radius.full,
     backgroundColor: colors.gold,
     alignItems: 'center',
@@ -554,27 +571,11 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   mlbThumbWrap: {
-    position: 'relative',
     width: '100%',
     aspectRatio: 16 / 10,
     backgroundColor: colors.dark,
   },
-  mlbEmbedWrap: {
-    width: '100%',
-    backgroundColor: colors.dark,
-  },
   mlbThumb: { width: '100%', height: '100%' },
-  mlbPlayPill: {
-    position: 'absolute',
-    right: spacing.base,
-    bottom: spacing.base,
-    width: 32,
-    height: 32,
-    borderRadius: radius.full,
-    backgroundColor: colors.gold,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   mlbEmptyCard: {
     marginTop: spacing.lg,
     padding: spacing['2xl'],
@@ -597,19 +598,20 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   gridThumb: { width: '100%', aspectRatio: 16 / 10, backgroundColor: colors.dark },
+  cardBody: {
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.lg,
+    paddingBottom: spacing.lg,
+    gap: 2,
+  },
   gridTitle: {
     color: colors.textOnDark,
     fontFamily: fontFamilies.interSemiBold,
     fontSize: fontSizes.md,
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.lg,
   },
   gridMeta: {
     color: colors.textLight,
     fontFamily: fontFamilies.interRegular,
     fontSize: fontSizes.sm,
-    paddingHorizontal: spacing.lg,
-    paddingBottom: spacing.lg,
-    paddingTop: 2,
   },
 });

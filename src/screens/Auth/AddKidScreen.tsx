@@ -24,6 +24,7 @@ import type { HomeStackScreenProps, MeStackScreenProps } from '@/navigation/type
 import {
   addKidSchema,
   SPORT_TYPES,
+  SPORT_TYPE_LABELS,
   type AddKidFormOutput,
   type AddKidFormValues,
   type SportType,
@@ -39,7 +40,7 @@ const AGE_GROUP_OPTIONS: ReadonlyArray<PickerOption<AgeGroup>> = AGE_GROUPS.map(
 
 const SPORT_TYPE_OPTIONS: ReadonlyArray<PickerOption<SportType>> = SPORT_TYPES.map((s) => ({
   value: s,
-  label: s,
+  label: SPORT_TYPE_LABELS[s],
 }));
 
 type HomeRoute = HomeStackScreenProps<'AddKid'>['route'];

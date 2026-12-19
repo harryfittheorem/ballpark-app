@@ -11,8 +11,8 @@ export const LOC_NORTH = 'loc-north';
 export function createOwnerState(): OwnerState {
   return {
     locations: [
-      { id: LOC_SOUTH, name: 'Austin South', timezone: 'America/Chicago' },
-      { id: LOC_NORTH, name: 'Austin North', timezone: 'America/Chicago' },
+      { id: LOC_SOUTH, name: 'Frisco Academy', timezone: 'America/Chicago' },
+      { id: LOC_NORTH, name: 'Frisco North', timezone: 'America/Chicago' },
     ],
     locationId: LOC_SOUTH,
     coachFilterId: null,
@@ -208,7 +208,7 @@ export function createOwnerState(): OwnerState {
         name: 'Jordan Ellis',
         initials: 'JE',
         phone: '(512) 555-0192',
-        locationLabel: 'Austin South',
+        locationLabel: 'Frisco Academy',
         stage: 'New Lead',
         atLabel: '9:40 AM · SMS',
         channel: 'SMS',
@@ -231,7 +231,7 @@ export function createOwnerState(): OwnerState {
         name: 'Kendra Patel',
         initials: 'KP',
         phone: '(512) 555-0144',
-        locationLabel: 'Austin South',
+        locationLabel: 'Frisco Academy',
         stage: 'Member',
         atLabel: '12m',
         channel: 'SMS',
@@ -247,7 +247,7 @@ export function createOwnerState(): OwnerState {
         name: 'Ryan Gallagher',
         initials: 'RG',
         phone: '(512) 555-0133',
-        locationLabel: 'Austin South',
+        locationLabel: 'Frisco Academy',
         stage: 'Member',
         atLabel: '1h',
         channel: 'SMS',
@@ -263,7 +263,7 @@ export function createOwnerState(): OwnerState {
         name: 'Sam Ortiz',
         initials: 'SO',
         phone: '(512) 555-0122',
-        locationLabel: 'Austin South',
+        locationLabel: 'Frisco Academy',
         stage: 'Trial',
         atLabel: '2h',
         channel: 'SMS',
@@ -278,7 +278,7 @@ export function createOwnerState(): OwnerState {
     todayByLocation: {
       [LOC_SOUTH]: {
         locationId: LOC_SOUTH,
-        locationName: 'Austin South',
+        locationName: 'Frisco Academy',
         timezone: 'America/Chicago',
         greeting: 'Good morning',
         summary: 'Thu, Dec 17 · 6 sessions · 34 of 42 checked in',
@@ -579,7 +579,7 @@ export function createOwnerState(): OwnerState {
       },
       [LOC_NORTH]: {
         locationId: LOC_NORTH,
-        locationName: 'Austin North',
+        locationName: 'Frisco North',
         timezone: 'America/Chicago',
         greeting: 'Good morning',
         summary: 'Thu, Dec 17 · 1 session · 0 of 4 checked in',

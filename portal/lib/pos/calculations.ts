@@ -122,7 +122,7 @@ export function derivePosRevenueCategory(
   if (items.length > 0 && items.every((i) => i.category === 'drop_in')) {
     return 'drop_in';
   }
-  if (items.length > 0 && items.every((i) => i.category === 'misc')) {
+  if (items.length > 0 && items.every((i) => i.category === 'misc' || i.category === 'other')) {
     return 'misc';
   }
   return 'retail';

@@ -12,7 +12,7 @@ import { PRODUCT_CATEGORIES, PRODUCT_CATEGORY_LABELS, formatUsd, type ProductCat
 
 // ── Types ──────────────────────────────────────────────────────────────────
 
-type Rule = { id: number; action: string; points: number; active: boolean };
+type Rule = { id: string; ruleKey?: string | null; action: string; points: number; active: boolean };
 
 type RewardForm = {
   name: string;
@@ -30,24 +30,12 @@ type RewardForm = {
 // ── Initial rules ──────────────────────────────────────────────────────────
 
 const INITIAL_RULES: Rule[] = [
-  { id: 1,  action: 'Complete a booked session',               points: 10,  active: true  },
-  { id: 2,  action: 'Upload swing for coach feedback',         points: 15,  active: true  },
-  { id: 3,  action: 'Post a Google review',                    points: 100, active: true  },
-  { id: 4,  action: 'Follow on Instagram',                     points: 25,  active: true  },
-  { id: 5,  action: 'Subscribe on YouTube',                    points: 25,  active: true  },
-  { id: 6,  action: 'Log game stats (self-reported)',          points: 20,  active: true  },
-  { id: 7,  action: 'Weekly attendance milestone (4 sessions)', points: 50,  active: true  },
-  { id: 8,  action: 'Monthly attendance streak (every session)', points: 75, active: true  },
-  { id: 9,  action: '1-year membership anniversary',          points: 200, active: true  },
-  { id: 10, action: 'HitTrax leaderboard Top 3 finish',       points: 150, active: true  },
-  { id: 11, action: 'Unlock an achievement',                  points: 50,  active: true  },
-  { id: 12, action: 'Refer a new family (member enrolls)',     points: 300, active: true  },
-  { id: 13, action: 'Post a Facebook review',                  points: 75,  active: true  },
-  { id: 14, action: 'Post a Yelp review',                      points: 75,  active: true  },
-  { id: 15, action: 'Leave an in-app rating',                  points: 25,  active: true  },
-  { id: 16, action: 'Follow on Facebook',                      points: 25,  active: true  },
-  { id: 17, action: 'HitTrax leaderboard #1 finish',           points: 300, active: true  },
-  { id: 18, action: 'Upload game stats (box score)',           points: 20,  active: true  },
+  { id: 'weekly_visit_1',       action: '1st visit this week (booking completed)',  points: 2,   active: true },
+  { id: 'weekly_visit_2',       action: '2nd visit this week (booking completed)',  points: 3,   active: true },
+  { id: 'weekly_visit_3_plus',  action: '3rd+ visit this week (booking completed)', points: 5,   active: true },
+  { id: 'assignment_completed', action: 'Complete a coach-assigned drill',          points: 25,  active: true },
+  { id: 'pr_hit',               action: 'Hit a personal record (EV / distance)',    points: 15,  active: true },
+  { id: 'bring_a_friend',       action: 'Bring a Friend bonus',                     points: 100, active: true },
 ];
 
 // ── Demo rewards catalog ───────────────────────────────────────────────────
@@ -170,7 +158,9 @@ function productToForm(p: PointsProduct): RewardForm {
 
 export function PointsRewardsContent({ data }: Props) {
   const [tab,   setTab]   = useState<'rules' | 'rewards' | 'hittrax'>('rules');
-  const [rules, setRules] = useState<Rule[]>(INITIAL_RULES);
+  const [rules, setRules] = useState<Rule[]>(
+    data.rules && data.rules.length > 0 ? data.rules : INITIAL_RULES,
+  );
   const [hittraxSport, setHittraxSport] = useState<'All' | 'Baseball' | 'Softball'>('All');
 
   const [editingRule, setEditingRule] = useState<Rule | null>(null);
@@ -178,7 +168,7 @@ export function PointsRewardsContent({ data }: Props) {
 
   const [editForm, setEditForm] = useState({ action: '', points: '' });
   const [addForm,  setAddForm]  = useState({ action: '', points: '' });
-  const [hoveredEditId, setHoveredEditId] = useState<number | null>(null);
+  const [hoveredEditId, setHoveredEditId] = useState<string | null>(null);
 
   const hasLiveData       = data.totalPointsIssued > 0 || data.products.length > 0 || data.topEarners.length > 0;
   const initialProducts   = hasLiveData ? data.products : DEMO_PRODUCTS;
@@ -201,13 +191,34 @@ export function PointsRewardsContent({ data }: Props) {
     setEditingRule(rule);
   };
 
-  const saveEditRule = (e: React.FormEvent) => {
+  const saveEditRule = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingRule) return;
     const pts = parseInt(editForm.points, 10);
-    if (!editForm.action.trim() || isNaN(pts) || pts < 1) return;
-    setRules(prev => prev.map(r => r.id === editingRule.id ? { ...r, action: editForm.action.trim(), points: pts } : r));
+    const action = editForm.action.trim();
+    if (!action || isNaN(pts) || pts < 1) return;
+
+    const targetId = editingRule.id;
+    const prevRules = rules;
+    setRules(prev => prev.map(r => r.id === targetId ? { ...r, action, points: pts } : r));
     setEditingRule(null);
+
+    try {
+      const res = await fetch('/api/owner/points-rules', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: targetId, action, points: pts }),
+      });
+      if (!res.ok) throw new Error('Failed to save rule');
+      const json = await res.json();
+      if (json.rule) {
+        setRules(prev => prev.map(r => r.id === targetId ? json.rule : r));
+      }
+      setToast('Points rule saved.');
+    } catch {
+      setRules(prevRules);
+      setToast('Could not save points rule — please try again.');
+    }
   };
 
   const openAddRule = () => {
@@ -215,17 +226,49 @@ export function PointsRewardsContent({ data }: Props) {
     setShowAddRule(true);
   };
 
-  const saveAddRule = (e: React.FormEvent) => {
+  const saveAddRule = async (e: React.FormEvent) => {
     e.preventDefault();
     const pts = parseInt(addForm.points, 10);
-    if (!addForm.action.trim() || isNaN(pts) || pts < 1) return;
-    const newId = Math.max(0, ...rules.map(r => r.id)) + 1;
-    setRules(prev => [{ id: newId, action: addForm.action.trim(), points: pts, active: true }, ...prev]);
+    const action = addForm.action.trim();
+    if (!action || isNaN(pts) || pts < 1) return;
+
     setShowAddRule(false);
+    try {
+      const res = await fetch('/api/owner/points-rules', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action, points: pts, active: true }),
+      });
+      if (!res.ok) throw new Error('Failed to add rule');
+      const json = await res.json();
+      if (json.rule) {
+        setRules(prev => [json.rule, ...prev]);
+      }
+      setToast('Points rule added.');
+    } catch {
+      setToast('Could not add points rule — please try again.');
+    }
   };
 
-  const toggleRule = (id: number) => {
-    setRules(prev => prev.map(r => r.id === id ? { ...r, active: !r.active } : r));
+  const toggleRule = async (id: string) => {
+    const target = rules.find(r => r.id === id);
+    if (!target) return;
+    const nextActive = !target.active;
+    const prevRules = rules;
+    setRules(prev => prev.map(r => r.id === id ? { ...r, active: nextActive } : r));
+
+    try {
+      const res = await fetch('/api/owner/points-rules', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id, active: nextActive }),
+      });
+      if (!res.ok) throw new Error('Failed to update rule');
+      setToast(nextActive ? 'Points rule activated.' : 'Points rule deactivated.');
+    } catch {
+      setRules(prevRules);
+      setToast('Could not update points rule — please try again.');
+    }
   };
 
   // ── Reward handlers ───────────────────────────────────────────────────────

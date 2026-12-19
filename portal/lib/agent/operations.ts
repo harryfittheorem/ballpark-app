@@ -42,7 +42,7 @@ export const LEASE_MS = 2 * 60_000;
 const SELECT = 'id, command, status, summary, result, error, attempts, reported_approval, authorization_basis, idempotency_key, target_key, created_at, updated_at, completed_at, client_label, lease_until, request';
 const db = (): SupabaseClient => createServiceClient() as unknown as SupabaseClient;
 
-const SENSITIVE = /^(email|phone|to|text|body|message|subject|note|notes|parent_email|parent_phone|parentEmail|parentPhone|adult_name|athlete_name|athleteName|contact_name|message_text|messageText|signature_image_data|signatureImageData|test_emails|test_phones|client_secret|clientSecret|access_token|feedback|description)$/i;
+const SENSITIVE = /^(email|phone|to|text|body|message|subject|note|notes|parent_email|parent_phone|parentEmail|parentPhone|adult_name|athlete_name|athleteName|contact_name|message_text|messageText|signature_image_data|signatureImageData|body_text|html|body_html|recipients|recipientEmail|test_emails|test_phones|client_secret|clientSecret|access_token|auth_token|token|app_password|cc|bcc|sent|endpoint|feedback|description)$/i;
 
 /** Keep identifiers and choices; replace contact details and message text with their length. */
 export function redact(value: unknown, key = ''): unknown {
@@ -227,6 +227,7 @@ function outcome(row: OperationRecord, replayed: boolean): RunOutcome {
   const next = row.status === 'needs_reconciliation'
     ? 'The result is uncertain (the system did not confirm it). Check the record with a read tool, then call operation_reconcile with what you found. Replay-safe commands can instead be repeated with the same idempotencyKey. Do not repeat with a NEW key until you have checked.'
     : row.status === 'running' ? 'Still running. Call operation_status with this operation_id.'
+    : row.status === 'queued' && row.command === 'crm.send_text' ? 'Queued, not delivered. Read the conversation later; do not repeat the send.'
     : row.status === 'queued' ? 'Pending on the family or the payment provider. Check the record later with a read tool, then call operation_reconcile with what you found. Do not repeat the action.'
     : row.status === 'blocked' ? 'Another operation is changing the same record. Check operation_list, then retry with the same idempotencyKey.'
     : undefined;
@@ -296,7 +297,7 @@ async function execute(row: OperationRecord, input: Pick<RunInput, 'grant' | 'ta
   const mapped = statusFromHttp(result.status, input.replaySafe, result.body);
   const domain = mapped.status === 'succeeded' && input.interpret ? input.interpret(result.body) : null;
   if (domain) return finish(row.id, domain.status, { http_status: result.status, transient: false, domain_outcome: true, response: redactResponse(result.body) }, domain.error);
-  const error = mapped.status === 'succeeded' ? null : messageOf(result.body) ?? `Request ended with status ${result.status}`;
+  const error = mapped.status === 'succeeded' || mapped.status === 'queued' ? null : messageOf(result.body) ?? `Request ended with status ${result.status}`;
   return finish(row.id, mapped.status, { http_status: result.status, transient: mapped.transient, response: redactResponse(result.body) }, error);
 }
 

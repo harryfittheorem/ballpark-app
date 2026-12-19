@@ -33,13 +33,14 @@ import {
   formatShortTxId,
   formatTransactionDateTime,
   getPaginationWindow,
+  getTransactionBadges,
   sortTransactions,
   toTitleCase,
   type NormalizedTransaction,
   type SortDirection,
   type TransactionFilterState,
   type TransactionSortKey,
-  type TransactionStatus,
+  type TransactionStatusFilter,
 } from '@/lib/transactionsTableUtils';
 
 export interface TransactionsTableProps {
@@ -47,7 +48,7 @@ export interface TransactionsTableProps {
   fetchedAt?: string;
   /** Optional external presets synced from KPI cards (e.g. Billing Overview). */
   externalRange?: 'all' | 'today' | 'mtd';
-  externalStatus?: 'all' | TransactionStatus;
+  externalStatus?: TransactionStatusFilter;
   externalMethod?: string;
   /** Optional suffix shown only when table is scoped externally (e.g. Revenue Reports date window). */
   scopedRangeLabel?: string;
@@ -88,18 +89,14 @@ const controlStyle: React.CSSProperties = {
   outline: 'none',
 };
 
-const statusChipColor = (status: TransactionStatus): 'success' | 'danger' | 'warning' | 'default' => {
-  if (status === 'paid') return 'success';
-  if (status === 'refunded') return 'warning';
-  if (status === 'waived') return 'default';
-  return 'danger';
-};
-
-const statusDisplayLabel = (status: TransactionStatus): string => {
+const statusDisplayLabel = (status: TransactionStatusFilter): string => {
   if (status === 'paid') return 'Paid';
   if (status === 'failed') return 'Failed';
   if (status === 'refunded') return 'Refunded';
-  return 'Waived';
+  if (status === 'disputed') return 'Disputed';
+  if (status === 'refunded_or_disputed') return 'Refunded & Disputed';
+  if (status === 'waived') return 'Waived';
+  return 'All';
 };
 
 export function TransactionsTable({
@@ -121,6 +118,11 @@ export function TransactionsTable({
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const [isRefreshing, startRefreshTransition] = useTransition();
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   const pageParam = `${urlParamPrefix}Page`;
   const sizeParam = `${urlParamPrefix}Size`;
@@ -332,6 +334,7 @@ export function TransactionsTable({
     const exportRows = sorted.map(tx => {
       const { datePart, timePart } = formatTransactionDateTime(tx.createdAt, tx.date);
       const card = formatCardMethod(tx.method, tx.cardBrand, tx.cardLast4);
+      const badges = getTransactionBadges(tx).map(b => b.label).join('; ');
       return {
         transactionId: formatShortTxId(tx.id, tx.stripePaymentIntentId),
         dateTime: timePart ? `${datePart} ${timePart}` : datePart,
@@ -339,8 +342,10 @@ export function TransactionsTable({
         package: tx.package,
         amount: tx.status === 'waived' ? 0 : tx.amount,
         originalAmount: tx.amount,
+        refundedAmount: tx.refundedAmount ?? 0,
+        disputedAmount: tx.disputedAmount ?? 0,
         method: card.detail ? `${card.primary} (${card.detail})` : card.primary,
-        status: statusDisplayLabel(tx.status),
+        status: badges,
       };
     });
     exportCsv(
@@ -353,6 +358,8 @@ export function TransactionsTable({
         { label: 'Package', key: 'package' },
         { label: 'Amount ($)', key: 'amount' },
         { label: 'Original Amount ($)', key: 'originalAmount' },
+        { label: 'Refunded ($)', key: 'refundedAmount' },
+        { label: 'Disputed ($)', key: 'disputedAmount' },
         { label: 'Method', key: 'method' },
         { label: 'Status', key: 'status' },
       ],
@@ -508,7 +515,7 @@ export function TransactionsTable({
     <section id="transaction-history" aria-label="Transactions">
       <SectionHeader
         title={tableTitle}
-        subtitle={fetchedAt ? `Refreshed ${formatFetchedAt(fetchedAt)}` : undefined}
+        subtitle={mounted && fetchedAt ? `Refreshed ${formatFetchedAt(fetchedAt)}` : undefined}
         action={
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <OButton
@@ -549,7 +556,7 @@ export function TransactionsTable({
         aria-label="Filtered transaction summary"
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(125px, 1fr))',
           gap: 10,
           marginBottom: 14,
           padding: '12px 16px',
@@ -560,10 +567,34 @@ export function TransactionsTable({
       >
         <div>
           <div style={{ fontSize: 12, fontWeight: 700, color: brand.textMuted, textTransform: 'uppercase', letterSpacing: 0.6 }}>
-            Total Collected
+            Collected
           </div>
           <div style={{ fontSize: 18, fontWeight: 700, fontFamily: fonts.mono, color: brand.success, marginTop: 2 }}>
             {formatCurrency(summary.totalCollected)}
+          </div>
+        </div>
+        <div>
+          <div style={{ fontSize: 12, fontWeight: 700, color: brand.textMuted, textTransform: 'uppercase', letterSpacing: 0.6 }}>
+            Refunded
+          </div>
+          <div style={{ fontSize: 18, fontWeight: 700, fontFamily: fonts.mono, color: summary.totalRefunded > 0 ? brand.warning : brand.text, marginTop: 2 }}>
+            {formatCurrency(summary.totalRefunded)}
+          </div>
+        </div>
+        <div>
+          <div style={{ fontSize: 12, fontWeight: 700, color: brand.textMuted, textTransform: 'uppercase', letterSpacing: 0.6 }}>
+            Disputed
+          </div>
+          <div style={{ fontSize: 18, fontWeight: 700, fontFamily: fonts.mono, color: summary.totalDisputed > 0 ? brand.danger : brand.text, marginTop: 2 }}>
+            {formatCurrency(summary.totalDisputed)}
+          </div>
+        </div>
+        <div>
+          <div style={{ fontSize: 12, fontWeight: 700, color: brand.textMuted, textTransform: 'uppercase', letterSpacing: 0.6 }}>
+            Net
+          </div>
+          <div style={{ fontSize: 18, fontWeight: 700, fontFamily: fonts.mono, color: brand.gold, marginTop: 2 }}>
+            {formatCurrency(summary.totalNet)}
           </div>
         </div>
         <div>
@@ -573,14 +604,6 @@ export function TransactionsTable({
         <div>
           <div style={{ fontSize: 12, fontWeight: 700, color: brand.textMuted, textTransform: 'uppercase', letterSpacing: 0.6 }}>Failed</div>
           <div style={{ fontSize: 16, fontWeight: 700, fontFamily: fonts.mono, color: summary.failedCount > 0 ? brand.danger : brand.text, marginTop: 2 }}>{summary.failedCount}</div>
-        </div>
-        <div>
-          <div style={{ fontSize: 12, fontWeight: 700, color: brand.textMuted, textTransform: 'uppercase', letterSpacing: 0.6 }}>Refunded</div>
-          <div style={{ fontSize: 16, fontWeight: 700, fontFamily: fonts.mono, color: summary.refundedCount > 0 ? brand.warning : brand.text, marginTop: 2 }}>{summary.refundedCount}</div>
-        </div>
-        <div>
-          <div style={{ fontSize: 12, fontWeight: 700, color: brand.textMuted, textTransform: 'uppercase', letterSpacing: 0.6 }}>Waived</div>
-          <div style={{ fontSize: 16, fontWeight: 700, fontFamily: fonts.mono, color: brand.textMuted, marginTop: 2 }}>{summary.waivedCount}</div>
         </div>
       </div>
 
@@ -612,7 +635,9 @@ export function TransactionsTable({
           <option value="all">All Statuses</option>
           <option value="paid">Paid</option>
           <option value="failed">Failed</option>
+          <option value="refunded_or_disputed">Refunded &amp; Disputed</option>
           <option value="refunded">Refunded</option>
+          <option value="disputed">Disputed</option>
           <option value="waived">Waived</option>
         </select>
 
@@ -812,9 +837,9 @@ export function TransactionsTable({
                       <span title={tx.stripePaymentIntentId || tx.id}>{shortId}</span>
                     </td>
                     <td style={{ padding: '11px 12px', whiteSpace: 'nowrap' }}>
-                      <div style={{ fontSize: 12, fontWeight: 600, color: brand.text }}>{datePart}</div>
+                      <div suppressHydrationWarning style={{ fontSize: 12, fontWeight: 600, color: brand.text }}>{datePart}</div>
                       {timePart && (
-                        <div style={{ fontSize: 12, color: brand.textMuted, fontFamily: fonts.mono }}>{timePart}</div>
+                        <div suppressHydrationWarning style={{ fontSize: 12, color: brand.textMuted, fontFamily: fonts.mono }}>{timePart}</div>
                       )}
                     </td>
                     <td style={{ padding: '11px 12px', fontWeight: 600, color: brand.text }}>
@@ -854,7 +879,11 @@ export function TransactionsTable({
                       )}
                     </td>
                     <td style={{ padding: '11px 12px', whiteSpace: 'nowrap' }}>
-                      <Chip color={statusChipColor(tx.status)}>{statusDisplayLabel(tx.status)}</Chip>
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
+                        {getTransactionBadges(tx).map((badge, bi) => (
+                          <Chip key={bi} color={badge.color}>{badge.label}</Chip>
+                        ))}
+                      </div>
                     </td>
                     <td style={{ padding: '11px 12px', textAlign: 'right', position: 'relative', whiteSpace: 'nowrap' }}>
                       <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
@@ -1166,8 +1195,24 @@ export function TransactionsTable({
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <span style={{ color: brand.textMuted }}>Status</span>
-                    <Chip color={statusChipColor(receiptTx.status)}>{statusDisplayLabel(receiptTx.status)}</Chip>
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
+                      {getTransactionBadges(receiptTx).map((badge, bi) => (
+                        <Chip key={bi} color={badge.color}>{badge.label}</Chip>
+                      ))}
+                    </div>
                   </div>
+                  {(receiptTx.refundedAmount ?? 0) > 0 && (
+                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                      <span style={{ color: brand.textMuted }}>Refunded</span>
+                      <span style={{ color: brand.warning, fontFamily: fonts.mono, fontWeight: 700 }}>-{formatCurrency(receiptTx.refundedAmount!)}</span>
+                    </div>
+                  )}
+                  {(receiptTx.disputedAmount ?? 0) > 0 && (
+                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                      <span style={{ color: brand.textMuted }}>Disputed</span>
+                      <span style={{ color: brand.danger, fontFamily: fonts.mono, fontWeight: 700 }}>-{formatCurrency(receiptTx.disputedAmount!)}</span>
+                    </div>
+                  )}
                   <div style={{ display: 'flex', justifyContent: 'space-between', paddingTop: 10, borderTop: `1px solid ${brand.border}`, fontSize: 15 }}>
                     <span style={{ color: brand.textMuted, fontWeight: 600 }}>Amount Charged</span>
                     <strong style={{ fontFamily: fonts.mono, color: brand.text }}>

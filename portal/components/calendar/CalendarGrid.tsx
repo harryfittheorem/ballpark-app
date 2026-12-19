@@ -142,7 +142,7 @@ export function CalendarGrid({
                       onClick={click => { click.stopPropagation(); onSelectEvent(event); }}
                     >
                       <strong>{event.title}</strong>
-                      <small>{clock(event.start)} · {event.calendarName} · {displayStaff(event.staff)}</small>
+                      <small>{clock(event.start)} · {event.locationName ?? event.calendarName} · {displayStaff(event.staff)}</small>
                     </button>
                   ))}
                 </div>
@@ -166,10 +166,10 @@ export function CalendarGrid({
                     style={{ ['--cal-h' as string]: String(calendarHue(event.calendarId)) }}
                     onClick={click => { click.stopPropagation(); onSelectEvent(event); }}
                   >
-                    {clock(event.start)} {event.title}
+                    {clock(event.start)} {event.title}{event.locationName && ` · ${event.locationName}`}
                   </button>
                 ))}
-                {dayEvents.length > 3 && <span className="cal-more">+{dayEvents.length - 3} more</span>}
+                {dayEvents.length > 3 && <button type="button" className="cal-more" onClick={click => { click.stopPropagation(); onOpenDay(day); }}>+{dayEvents.length - 3} more</button>}
               </div>
             );
           })}

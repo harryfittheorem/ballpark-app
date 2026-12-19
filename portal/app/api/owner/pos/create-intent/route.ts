@@ -9,7 +9,7 @@ import {
   normalizeProductCategory,
   type PromoSpec,
 } from '@/lib/pos/calculations';
-import { finalizePaidPosOrder, type PosOrderItemRecord, type PosOrderRecord } from '@/lib/pos/finalizeOrder';
+import { paidOrderResult, finalizePaidPosOrder, type PosOrderItemRecord, type PosOrderRecord } from '@/lib/pos/finalizeOrder';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -174,7 +174,7 @@ export async function POST(req: NextRequest) {
     };
     familyId = f.id;
     customerName = customerName || [f.parent_first_name, f.parent_last_name].filter(Boolean).join(' ').trim() || 'Family';
-    customerEmail = customerEmail || f.parent_email || null;
+    customerEmail = paymentMode === 'saved_card' ? f.parent_email?.trim() || null : customerEmail || f.parent_email || null;
     stripeConnectedCustomerId = f.stripe_connected_customer_id;
     familyPrimaryLocationId = f.primary_location_id;
 
@@ -183,6 +183,50 @@ export async function POST(req: NextRequest) {
     }
   } else {
     customerName = customerName || 'Walk-in Customer';
+  }
+
+  // A paid order is immutable. Replay before stock or promo changes can mask it.
+  const { data: existingOrder } = await supabase
+    .from('pos_orders')
+    .select(
+      'id, status, location_id, family_id, payment_mode, promo_code, stripe_payment_intent_id, stripe_account_id, subtotal_cents, discount_cents, tax_cents, total_cents',
+    )
+    .eq('tenant_id', auth.tenantId)
+    .eq('idempotency_key', idempotencyKey)
+    .maybeSingle();
+
+  if (existingOrder) {
+    const ex = existingOrder as {
+      id: string;
+      status: string;
+      location_id: string | null;
+      family_id: string | null;
+      payment_mode: string;
+      promo_code: string | null;
+      stripe_payment_intent_id: string | null;
+      stripe_account_id: string | null;
+      subtotal_cents: number;
+      discount_cents: number;
+      tax_cents: number;
+      total_cents: number;
+    };
+    if (ex.location_id !== locationRow.id || ex.family_id !== familyId || ex.payment_mode !== paymentMode) {
+      return err(409, 'This checkout key belongs to a different order.');
+    }
+    if (ex.status === 'paid') {
+      return NextResponse.json({
+        ok: true,
+        status: 'succeeded',
+        already_recorded: true,
+        ...await paidOrderResult(supabase, auth.tenantId, ex.id),
+        order_id: ex.id,
+        payment_intent_id: ex.stripe_payment_intent_id,
+        subtotal_cents: ex.subtotal_cents,
+        discount_cents: ex.discount_cents,
+        tax_cents: ex.tax_cents,
+        total_cents: ex.total_cents,
+      });
+    }
   }
 
   // ── 4. Validate and price cart items authoritatively server-side ───────────
@@ -290,7 +334,7 @@ export async function POST(req: NextRequest) {
         item_type: 'custom',
         name: customName,
         sku: null,
-        category: normalizeProductCategory(item.category ?? 'misc'),
+        category: item.category === 'other' ? 'other' : normalizeProductCategory(item.category ?? 'misc'),
         quantity: qty,
         unit_price_cents: unitCents,
         line_total_cents: unitCents * qty,
@@ -359,43 +403,8 @@ export async function POST(req: NextRequest) {
   // ── 6b. Guarded idempotency check (after authoritative pricing) ────────────
   // Only reuse a pending order when the location, payment mode, customer, promo,
   // and authoritative total still match. Reject with 409 if the cart changed.
-  const { data: existingOrder } = await supabase
-    .from('pos_orders')
-    .select(
-      'id, status, location_id, family_id, payment_mode, promo_code, stripe_payment_intent_id, stripe_account_id, subtotal_cents, discount_cents, tax_cents, total_cents',
-    )
-    .eq('tenant_id', auth.tenantId)
-    .eq('idempotency_key', idempotencyKey)
-    .maybeSingle();
-
   if (existingOrder) {
-    const ex = existingOrder as {
-      id: string;
-      status: string;
-      location_id: string | null;
-      family_id: string | null;
-      payment_mode: string;
-      promo_code: string | null;
-      stripe_payment_intent_id: string | null;
-      stripe_account_id: string | null;
-      subtotal_cents: number;
-      discount_cents: number;
-      tax_cents: number;
-      total_cents: number;
-    };
-    if (ex.status === 'paid') {
-      return NextResponse.json({
-        ok: true,
-        status: 'succeeded',
-        already_recorded: true,
-        order_id: ex.id,
-        payment_intent_id: ex.stripe_payment_intent_id,
-        subtotal_cents: ex.subtotal_cents,
-        discount_cents: ex.discount_cents,
-        tax_cents: ex.tax_cents,
-        total_cents: ex.total_cents,
-      });
-    }
+    const ex = existingOrder;
     const matchesRequest =
       ex.location_id === locationRow.id &&
       ex.family_id === familyId &&
@@ -416,6 +425,11 @@ export async function POST(req: NextRequest) {
         stripeKey,
         ex.stripe_account_id,
       );
+      if (piLookup.ok && piLookup.data.status === 'succeeded') {
+        // A previous request stopped between the charge and local recording.
+        const { POST: confirm } = await import('../confirm/route');
+        return confirm(new NextRequest(req.url, { method:'POST', headers:req.headers, body:JSON.stringify({order_id:ex.id}) }));
+      }
       if (piLookup.ok && piLookup.data.client_secret) {
         return NextResponse.json({
           ok: true,
@@ -434,7 +448,7 @@ export async function POST(req: NextRequest) {
   }
 
   // ── 7. Insert pending pos_orders + pos_order_items ─────────────────────────
-  const receiptEmail = (body.receipt_email ?? '').trim() || null;
+  const receiptEmail = paymentMode === 'saved_card' ? customerEmail : (body.receipt_email ?? '').trim() || null;
   const { data: orderRow, error: orderErr } = await supabase
     .from('pos_orders')
     .insert({
@@ -504,7 +518,7 @@ export async function POST(req: NextRequest) {
   });
   if (familyId) piParams.set('metadata[family_id]', familyId);
   if (customerName) piParams.set('metadata[customer_name]', customerName);
-  if (receiptEmail) piParams.set('receipt_email', receiptEmail);
+  // Only the branded POS sender delivers receipts.
 
   if (paymentMode === 'saved_card' && stripeConnectedCustomerId) {
     // Look up the customer's default saved card on the connected account
@@ -542,7 +556,8 @@ export async function POST(req: NextRequest) {
     piParams.set('payment_method', defaultPmId);
     piParams.set('confirm', 'true');
     piParams.set('off_session', 'true');
-    piParams.set('expand[]', 'latest_charge');
+    piParams.append('expand[]', 'latest_charge');
+    piParams.append('expand[]', 'payment_method');
   } else if (stripeConnectedCustomerId && familyPrimaryLocationId === locationRow.id) {
     // Only attach the family's connected Stripe customer when checking out at
     // their primary location (where that customer record lives).
@@ -590,8 +605,9 @@ export async function POST(req: NextRequest) {
     const latestCharge = piRes.data.latest_charge as
       | { payment_method_details?: { card?: { brand?: string; last4?: string } } }
       | undefined;
-    const cardBrand = latestCharge?.payment_method_details?.card?.brand ?? null;
-    const cardLast4 = latestCharge?.payment_method_details?.card?.last4 ?? null;
+    const paymentMethod = piRes.data.payment_method as {card?:{brand?:string;last4?:string}} | undefined;
+    const cardBrand = latestCharge?.payment_method_details?.card?.brand ?? paymentMethod?.card?.brand ?? null;
+    const cardLast4 = latestCharge?.payment_method_details?.card?.last4 ?? paymentMethod?.card?.last4 ?? null;
 
     const finalized = await finalizePaidPosOrder({
       supabase,
@@ -608,8 +624,11 @@ export async function POST(req: NextRequest) {
       order_id: order.id,
       payment_intent_id: paymentIntentId,
       connected_account_id: connectedAccountId,
+      categories: resolvedItems.map(item => item.category),
       card_brand: cardBrand,
       card_last4: cardLast4,
+      transaction_id: finalized.paymentEventId,
+      receipt_sent_at: finalized.receiptSentAt,
       receipt_sent: finalized.receiptSent,
       receipt_error: finalized.receiptError ?? null,
       inventory_warnings: finalized.inventoryWarnings,

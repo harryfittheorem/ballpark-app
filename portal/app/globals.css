@@ -130,7 +130,7 @@ body {
 
 html { scroll-padding-top: var(--portal-scroll-offset); }
 main[id="portal-main"] { scroll-padding-top: calc(var(--portal-page-header-height, 0px) + 88px); }
-#portal-main { padding-bottom: env(safe-area-inset-bottom); }
+#portal-main { padding-bottom: calc(56px + env(safe-area-inset-bottom)); }
 .portal-topbar {
   min-height: calc(var(--portal-header-height) + env(safe-area-inset-top));
   padding-top: max(0px, env(safe-area-inset-top));
@@ -345,7 +345,7 @@ main[id="portal-main"] { scroll-padding-top: calc(var(--portal-page-header-heigh
 .owner-history-section li { padding: 10px 8px; }
 .owner-history-section td, .owner-history-section th { padding: 12px; white-space: nowrap; }
 .owner-history-section a { color: var(--gx-gold); text-decoration: underline; text-underline-offset: 3px; }
-#player-details, #payment-history, #package-history { scroll-margin-top: 150px; }
+#player-details, #player-videos, #payment-history, #package-history { scroll-margin-top: 150px; }
 .portal-page-header { position: sticky; top: 0; z-index: 20; }
 #player-details .portal-page-header { position: static; }
 .owner-member-controls { padding: 10px; top: var(--portal-page-header-height, 0px); z-index: 19; }

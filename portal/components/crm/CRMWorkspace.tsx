@@ -25,7 +25,9 @@ const CRMLeadCalendars = dynamic(() => import("./CRMLeadCalendars"), { ssr: fals
 const CRMCustomDataSettings = dynamic(() => import("./CRMCustomDataSettings"), { ssr: false });
 const CRMLeadCaptureStudio = dynamic(() => import("./CRMLeadCaptureStudio"), { ssr: false });
 const CRMFacebookLeadAds = dynamic(() => import("./CRMFacebookLeadAds"), { ssr: false });
+const CRMAiBots = dynamic(() => import("./ai-bots/CRMAiBots"), { ssr: false });
 import type { SuiteView } from "@/lib/crm/suite-types";
+import { canonicalCRMView } from "@/lib/crm/crm-view";
 import { useNavigationSearch } from "@/components/navigation/useNavigationSearch";
 
 type LocationOption = { id: string; name: string };
@@ -39,8 +41,8 @@ const VIEWS: { id: CRMView; label: string }[] = [
   { id: "forms", label: "Lead Capture" },
   { id: "calendars", label: "Calendars" },
   { id: "reviews", label: "Google reviews" },
-  { id: "journeys", label: "Journey builder" },
   { id: "audiences", label: "Tags & audiences" },
+  { id: "ai-bots", label: "AI Bots" },
   { id: "reports", label: "Reports" },
   { id: "recovery", label: "Recovery" },
   { id: "rollout", label: "Rollout" },
@@ -63,16 +65,27 @@ export default function CRMWorkspace({ preview = false, portal = false, interfac
   const navigationSearch = useNavigationSearch();
   useEffect(() => {
     const requested = new URLSearchParams(navigationSearch).get("view");
-    if (VIEWS.some(item => item.id === requested) || requested === "conversation-tools") {
-      setViewState(requested as CRMView);
+    // Legacy Journey builder bookmarks land on the visual Workflows builder.
+    const normalized = canonicalCRMView(requested);
+    if (requested === "journeys") {
+      const params = new URLSearchParams(navigationSearch.startsWith("?") ? navigationSearch.slice(1) : navigationSearch);
+      params.set("view", "workflows");
+      const search = params.toString();
+      const pathname = window.location.pathname || new URL(window.location.href, "https://portal.example.test").pathname;
+      window.history.replaceState(null, "", `${pathname}${search ? `?${search}` : ""}`);
+      window.dispatchEvent(new Event("portal-navigation"));
+    }
+    if (VIEWS.some(item => item.id === normalized) || normalized === "conversation-tools") {
+      setViewState(normalized as CRMView);
     } else {
       setViewState(preview && !embedded ? "inbox" : "overview");
     }
   }, [navigationSearch, preview, embedded]);
   const setView = (next: CRMView, exactThread?: string) => {
-    setViewState(next);
+    const resolved = (canonicalCRMView(next) ?? next) as CRMView;
+    setViewState(resolved);
     const url = new URL(window.location.href);
-    url.searchParams.set("view", next);
+    url.searchParams.set("view", resolved);
     if (exactThread) {
       url.searchParams.set("thread", exactThread);
       if (locationId) url.searchParams.set("location_id", locationId);
@@ -394,13 +407,13 @@ export default function CRMWorkspace({ preview = false, portal = false, interfac
 
    const heading = (title: string, subtitle: string) => <div className="crm-heading"><div>{!embedded && <span className="crm-eyebrow">Infinite Hitting · Staff workspace</span>}<h1>{title}</h1><p>{subtitle}</p></div></div>;
   const actionFeedback = actionError ? <div className="crm-error" role="alert"><strong>Action not confirmed.</strong> {actionError}<div className="crm-actions" style={{ marginTop: 10 }}><button className="crm-btn quiet" onClick={() => void reload()}>Refresh state</button></div></div> : null;
-  const suiteRouteIds: SuiteView[] = ["contacts", "journeys", "audiences", "reports", "recovery", "rollout"];
+  const suiteRouteIds: SuiteView[] = ["contacts", "audiences", "reports", "recovery", "rollout"];
   const selectSlot = async (slot: CRMSlot) => {
     setSelectedSlot(slot.id);
     if (preview) await withThread("select_slot", { slot_id: slot.id });
   };
 
-  const decoupledReviews = (view === "reviews" || view === "forms") && !!locationId;
+  const decoupledReviews = (view === "reviews" || view === "forms" || view === "ai-bots") && !!locationId;
 
   if (loading && !state && !decoupledReviews) {
     const loadingScreen = modern
@@ -457,6 +470,7 @@ export default function CRMWorkspace({ preview = false, portal = false, interfac
       {actionFeedback}
       {view === "calendars" && locationId && <CRMLeadCalendars key={`${locationId}:${preview}`} locationId={locationId} live={!preview} onOpenThread={openThread}/>}
       {view === "reviews" && locationId && <CRMReviews key={`reviews:${locationId}:${preview}`} locationId={locationId} locationName={state?.location.name || locations.find(l => l.id === locationId)?.name || "Your facility"} preview={preview} />}
+      {view === "ai-bots" && locationId && <CRMAiBots key={`ai-bots:${locationId}:${preview}`} locationId={locationId} preview={preview} />}
       {view === "forms" && locationId && <CRMLeadCaptureStudio key={`forms:${locationId}:${preview}`} locationId={locationId} locationName={state?.location.name || locations.find(l => l.id === locationId)?.name || "Your facility"} preview={preview} onOpenContact={openExactContact} />}
       {modern && state && <div hidden={view !== "contacts"} aria-hidden={view !== "contacts"}>
         <CRMSuitePanel key={`${actorId}:${locationId}:persistent-contacts`} portal={embedded} view="contacts" experience="contacts"

@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
+import type { HierarchyAdRow } from "./attribution";
 import { applicationOrigin } from "./connections";
 import { openCredential, sealCredential, vaultReady } from "./credentialVault";
 import type { LeadFormRouting } from "./forms-types";
@@ -193,6 +194,30 @@ function sanitizeRouting(raw: unknown, fallbackFormName: string): LeadFormRoutin
   };
 }
 
+async function loadLocationSavedHierarchyRows(locationId: string, preview: boolean): Promise<HierarchyAdRow[]> {
+  if (preview) return [];
+  try {
+    const [{ loadScopedReportingMap }, { accountForLocation }, { createServiceClient }, { savedReportKey }] = await Promise.all([
+      import("../marketing/adAccountLinkStore"),
+      import("../marketing/accounts"),
+      import("../supabase/serviceClient"),
+      import("../marketing/meta/savedReports"),
+    ]);
+    const parsed = await loadScopedReportingMap([locationId]);
+    const accountId = accountForLocation(locationId, parsed.map);
+    if (!accountId) return [];
+    const { data } = await createServiceClient()
+      .from("marketing_report_snapshots")
+      .select("payload")
+      .eq("cache_key", savedReportKey(accountId, "ads-daily"))
+      .maybeSingle();
+    const rows = (data as { payload?: { value?: { rows?: HierarchyAdRow[] } } } | null)?.payload?.value?.rows;
+    return Array.isArray(rows) ? rows : [];
+  } catch {
+    return [];
+  }
+}
+
 /**
  * Processes a single Meta `leadgen` webhook change using per-location encrypted Page tokens,
  * saved form mappings, unified `crm_lead_intake_commit`, and replayable error logging.
@@ -209,6 +234,7 @@ export async function processMetaLeadgenChange(params: {
   graph?: MetaGraphClient;
   existingLog?: StoredMetaWebhookLog | null;
   prefetchedLead?: MetaGraphLeadDetail | null;
+  savedHierarchyRows?: HierarchyAdRow[] | null;
 }): Promise<{
   status: StoredMetaWebhookLog["status"];
   log: StoredMetaWebhookLog;
@@ -262,7 +288,7 @@ export async function processMetaLeadgenChange(params: {
       status: "unmapped",
       error_message: `No connected facility Page found for Page ID ${pageId}. Connect this Page in Clubhouse to replay.`,
       ad_id: params.adId ?? null,
-      adset_id: params.adgroupId ?? null,
+      adset_id: null,
       raw_webhook: params.rawWebhook,
     });
     return { status: "unmapped", log };
@@ -283,7 +309,7 @@ export async function processMetaLeadgenChange(params: {
       status: "unmapped",
       error_message: `Lead form ${metaFormId || "(unknown)"} is not cached yet. Click Refresh Forms, review field mappings, and replay.`,
       ad_id: params.adId ?? null,
-      adset_id: params.adgroupId ?? null,
+      adset_id: null,
       raw_webhook: params.rawWebhook,
     });
     return { status: "unmapped", log };
@@ -299,7 +325,7 @@ export async function processMetaLeadgenChange(params: {
       status: "paused",
       error_message: `Form "${form.name}" is paused. Toggle it Active and click Replay to ingest this lead.`,
       ad_id: params.adId ?? null,
-      adset_id: params.adgroupId ?? null,
+      adset_id: null,
       raw_webhook: params.rawWebhook,
     });
     return { status: "paused", log };
@@ -331,7 +357,7 @@ export async function processMetaLeadgenChange(params: {
         status: "failed",
         error_message: message.slice(0, 350),
         ad_id: params.adId ?? null,
-        adset_id: params.adgroupId ?? null,
+        adset_id: null,
         raw_webhook: params.rawWebhook,
       });
       return { status: "failed", log };
@@ -340,19 +366,26 @@ export async function processMetaLeadgenChange(params: {
 
   // 4. Map Facebook fields -> Clubhouse standard & custom fields + attribution, then commit
   try {
-    const customDefs = await store.getLocationCustomDefinitions(conn.location_id, preview);
+    const [customDefs, savedHierarchyRows] = await Promise.all([
+      store.getLocationCustomDefinitions(conn.location_id, preview),
+      params.savedHierarchyRows !== undefined
+        ? Promise.resolve(params.savedHierarchyRows ?? [])
+        : loadLocationSavedHierarchyRows(conn.location_id, preview),
+    ]);
     const { intake, sample } = buildMetaLeadIntake({
       lead: {
         ...leadDetail,
         ad_id: leadDetail.ad_id || params.adId || undefined,
-        adset_id: leadDetail.adset_id || params.adgroupId || undefined,
       },
       mappings: form.field_mappings,
       customDefinitions: customDefs,
       routing: form.routing,
       pageId,
+      pageName: conn.page_name,
       metaFormId: form.meta_form_id,
       formName: form.name,
+      webhookAdgroupId: params.adgroupId ?? null,
+      savedHierarchyRows,
     });
 
     const result = await store.commitLeadIntake(
@@ -375,12 +408,12 @@ export async function processMetaLeadgenChange(params: {
       leadgen_id: leadgenId,
       status: nextStatus,
       error_message: null,
-      ad_id: leadDetail.ad_id || params.adId || null,
-      adset_id: leadDetail.adset_id || params.adgroupId || null,
-      campaign_id: leadDetail.campaign_id || null,
-      ad_name: leadDetail.ad_name || null,
-      adset_name: leadDetail.adset_name || null,
-      campaign_name: leadDetail.campaign_name || null,
+      ad_id: intake.attribution.fb_ad_id || leadDetail.ad_id || params.adId || null,
+      adset_id: intake.attribution.fb_adset_id || leadDetail.adset_id || null,
+      campaign_id: intake.attribution.fb_campaign_id || leadDetail.campaign_id || null,
+      ad_name: intake.attribution.fb_ad || leadDetail.ad_name || null,
+      adset_name: intake.attribution.fb_adset || leadDetail.adset_name || null,
+      campaign_name: intake.attribution.fb_campaign || leadDetail.campaign_name || null,
       raw_webhook: params.rawWebhook,
       raw_lead: leadDetail as unknown as Record<string, unknown>,
       submission_id: result.submission_id,
@@ -425,7 +458,7 @@ export async function processMetaLeadgenChange(params: {
       status: "failed",
       error_message: message.slice(0, 350),
       ad_id: leadDetail.ad_id || params.adId || null,
-      adset_id: leadDetail.adset_id || params.adgroupId || null,
+      adset_id: leadDetail.adset_id || null,
       campaign_id: leadDetail.campaign_id || null,
       ad_name: leadDetail.ad_name || null,
       adset_name: leadDetail.adset_name || null,
@@ -1026,8 +1059,10 @@ export function metaLeadAdsHandlers(
             customDefinitions: meta.custom_definitions,
             routing: form.routing,
             pageId: conn.page_id,
+            pageName: conn.page_name,
             metaFormId: form.meta_form_id,
             formName: form.name,
+            isTest: true,
           });
 
           const committed = await store.commitLeadIntake(
@@ -1084,13 +1119,14 @@ export function metaLeadAdsHandlers(
           const logEntry = await store.getWebhookLogById(locationId, logId, ctx.preview);
           if (!logEntry) throw new Error("Webhook log entry not found.");
 
+          const rawWebhookVal = (logEntry.raw_webhook as { value?: { adgroup_id?: string } } | null)?.value;
           const replayed = await processMetaLeadgenChange({
             pageId: logEntry.page_id,
             metaFormId: logEntry.meta_form_id || "",
             leadgenId: logEntry.leadgen_id,
             rawWebhook: logEntry.raw_webhook || {},
             adId: logEntry.ad_id,
-            adgroupId: logEntry.adset_id,
+            adgroupId: rawWebhookVal?.adgroup_id ? String(rawWebhookVal.adgroup_id) : null,
             preview: ctx.preview,
             store,
             graph,

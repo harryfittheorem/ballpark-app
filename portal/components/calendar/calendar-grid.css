@@ -80,3 +80,7 @@
 @media (max-width: 960px) {
   .cal-stage--open { grid-template-columns: 1fr; }
 }
+
+.cal-booked-day { display: grid; gap: 8px; padding: 0; list-style: none; }
+.cal-booked-day li { display: grid; gap: 4px; padding: 14px; border-radius: 8px; font-size: 14px; }
+.cal-booked-day li[aria-current] { outline: 2px solid var(--ui-focus, #ba913e); background: rgba(200, 158, 59, .12); }

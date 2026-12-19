@@ -26,6 +26,42 @@ async function readStored(location: string, isolated: boolean): Promise<StoredCo
   if (error) throw new Error('Connection storage is unavailable in this release target');
   return data;
 }
+/** Mirror a Twilio binding onto crm_locations so calling status sees it immediately. */
+export async function syncLocationTwilio(preview: boolean, tenant: string, location: string, account: string, sender: string | null, webhook: string | null) {
+  if (!/^AC(?:[0-9a-fA-F]{32}|_SYNTH_[A-Za-z0-9_]+)$/.test(account)) return;
+  const nextSender = sender && /^\+[1-9]\d{7,14}$/.test(sender) ? sender : null;
+  if (preview) {
+    const senderSql = nextSender ? `${literal(nextSender)}#>>'{}'` : 'NULL';
+    const webhookSql = webhook ? `${literal(webhook)}#>>'{}'` : 'NULL';
+    await localSQL(`UPDATE crm_locations SET account_sid=${literal(account)}#>>'{}',
+      sender=COALESCE(${senderSql}, sender),
+      credential_ref=CASE WHEN credential_ref IS NULL OR credential_ref='isolated-signer' THEN 'CRM_TWILIO_VAULT' ELSE credential_ref END,
+      webhook_url=COALESCE(${webhookSql}, webhook_url),
+      connection=CASE
+        WHEN COALESCE(${senderSql}, sender) IS NULL THEN connection
+        WHEN left(${literal(account)}#>>'{}', 9)='AC_SYNTH_' THEN 'simulated' ELSE 'rehearsal' END
+      WHERE location_id='${assertUUID(location)}' AND tenant_id='${assertUUID(tenant)}'
+      RETURNING true;`);
+    return;
+  }
+  const { createServiceClient } = await import('../supabase/serviceClient');
+  const client = createServiceClient();
+  const current = await client.from('crm_locations').select('sender,credential_ref,webhook_url')
+    .eq('location_id', location).eq('tenant_id', tenant).maybeSingle();
+  if (current.error || !current.data) throw new Error('Location calling connection could not be saved');
+  const savedSender = nextSender || current.data.sender;
+  if (!savedSender) return;
+  const { error } = await client.from('crm_locations').update({
+    account_sid: account, sender: savedSender,
+    credential_ref: !current.data.credential_ref || current.data.credential_ref === 'isolated-signer' ? 'CRM_TWILIO_VAULT' : current.data.credential_ref,
+    webhook_url: webhook || current.data.webhook_url,
+    connection: account.startsWith('AC_SYNTH_') ? 'simulated' : 'rehearsal',
+  }).eq('location_id', location).eq('tenant_id', tenant);
+  if (error) {
+    if (/duplicate key|account_sid_key/i.test(error.message)) throw new Error('This Twilio account is already connected. Apply the shared-account calling update before using it at another location.');
+    throw new Error('Location calling connection could not be saved');
+  }
+}
 export async function connectionCredential(location: string, tenant: string, isolated: boolean, receiveOnly = false) {
   const stored = await readStored(location, isolated);
   if (!stored || (!receiveOnly && stored.info.state === 'disconnected')) throw new Error('Location connection is disconnected');
@@ -198,6 +234,8 @@ export function connectionHandlers(resolve: (r: Request) => Promise<CRMContext>,
           stage='persistence';
           await writeStored(ctx, location, { ...stored?.info, ...inspected, provider: 'twilio', revision: (stored?.revision || 0) + 1,
             generation: randomUUID(), state: 'authorized', account_hint: '…' + credentials.account.slice(-6), checked_at: new Date().toISOString() }, encrypted, stored?.revision || 0);
+          const knownSender = stored?.info.sender || stored?.info.sms_sender || (inspected.numbers.length === 1 ? inspected.numbers[0].phone : null);
+          await syncLocationTwilio(ctx.preview, ctx.tenantId, location, credentials.account, knownSender, null);
         } else if (body.action === 'disconnect') {
           if (!stored) throw new Error('No connection to disconnect');
           await pauseBinding(ctx, location);
@@ -247,15 +285,15 @@ export function connectionHandlers(resolve: (r: Request) => Promise<CRMContext>,
           await ensureNoUncertain(ctx, location);
           // Check other location ownership BEFORE any provider write, not after a UNIQUE violation.
           const conflict=ctx.preview ? await localSQL(`SELECT EXISTS(SELECT 1 FROM crm_locations WHERE
-            location_id<>'${location}' AND (sender=${literal(number.phone)}#>>'{}' OR account_sid=${literal(credential.account)}#>>'{}'));`)
+            location_id<>'${location}' AND tenant_id<>'${ctx.tenantId}' AND (sender=${literal(number.phone)}#>>'{}' OR account_sid=${literal(credential.account)}#>>'{}'));`)
             : await (async()=>{
               const {createServiceClient}=await import('../supabase/serviceClient');
               const {data,error}=await createServiceClient().from('crm_locations').select('location_id')
-                .neq('location_id',location).or(`sender.eq.${number.phone},account_sid.eq.${credential.account}`).limit(1);
+                .neq('location_id',location).neq('tenant_id',ctx.tenantId).or(`sender.eq.${number.phone},account_sid.eq.${credential.account}`).limit(1);
               if(error) throw new Error('Connection ownership could not be verified');
               return !!data?.length;
             })();
-          if(conflict) throw new Error('This number or account is already assigned to another location');
+          if(conflict) throw new Error('This number or account is already assigned to another organization');
           stage='routing';
           externalWrite = true;
           const routed = await routeTwilioNumber(credential, number.sid, routingFingerprint(number), callback, requestTwilio);
@@ -268,6 +306,7 @@ export function connectionHandlers(resolve: (r: Request) => Promise<CRMContext>,
           if (saved.operator_id !== body.operator_id || !saved.paused || saved.active) {
             throw new Error('Binding readback did not match the selected operator and paused state. Keep dispatch paused and review setup.');
           }
+          await syncLocationTwilio(ctx.preview, ctx.tenantId, location, credential.account, routed.phone, callback);
           await writeStored(ctx, location, { ...stored.info, state: 'routed', number_sid: routed.sid, sender: routed.phone,
             numbers: stored.info.numbers!.map(n => n.sid === routed.sid ? routed : n),
             callback_url: callback, policy, revision: stored.revision + 1, routed_at: new Date().toISOString() }, stored.encrypted_credential, stored.revision);

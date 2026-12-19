@@ -1,5 +1,10 @@
 'use client';
 
+import { PauseSummary } from '../PauseSummary';
+import { RiskSummary } from '../RiskSummary';
+import { currentPause, pauseHistory } from '@/lib/owner/pauseDetails';
+import { getRiskDetails } from '@/lib/owner/riskDetails';
+import { deriveMemberStatus } from '@/lib/memberDirectoryUtils';
 import { brand, fonts, withAlpha } from '@/lib/ownerBrandTokens';
 import { OButton, PageHeader, SectionHeader, OCard, Chip, MiniLineChart, OTable, OOverlay } from '@/components/owner/ui';
 import {
@@ -10,9 +15,21 @@ import {
 } from 'lucide-react';
 import { useState, useCallback, useRef, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import type { MemberDetail, BookingFormOptions } from '@/lib/supabase/ownerQueries';
+import type { MemberDetail, BookingFormOptions, OwnerMember } from '@/lib/supabase/ownerQueries';
 import type { DemoMemberDetail } from './demoMemberDetails';
 import { NewBookingForm } from '../../schedule/NewBookingForm';
+import { formatDisputeBadgeLabel } from '@/lib/billing/adjustments';
+import { validateMemberEmailFormat } from '@/lib/emailFormat';
+import {
+  AGE_GROUP_OPTIONS,
+  SPORT_OPTIONS,
+  deriveAgeGroupFromBirthday,
+  formatAthleteBirthday,
+  formatAthleteSport,
+  getTodayIsoDate,
+  validateAthleteBirthday,
+  validateAthleteSport,
+} from '@/lib/athleteProfile';
 import {
   calculatePauseSchedule,
   extractIsoDate,
@@ -39,17 +56,28 @@ const modalLabelStyle: React.CSSProperties = {
   textTransform: 'uppercase', marginBottom: 5, display: 'block',
 };
 
-function ModalShell({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
+function ModalShell({ title, onClose, maxWidth = 480, bodyPadding = 24, children }: {
+  title: string;
+  onClose: () => void;
+  maxWidth?: number;
+  bodyPadding?: number;
+  children: React.ReactNode;
+}) {
   const dialogRef = useRef<HTMLDivElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
     const dialog = dialogRef.current;
     const controls = () => Array.from(dialog?.querySelectorAll<HTMLElement>(
       'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex="0"]',
     ) ?? []).filter(el => el.getClientRects().length > 0);
-    (controls()[0] ?? dialog)?.focus();
+    if (dialog && !dialog.contains(document.activeElement)) {
+      (controls()[0] ?? dialog)?.focus();
+    }
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { e.preventDefault(); onClose(); }
+      if (e.key === 'Escape') { e.preventDefault(); onCloseRef.current(); }
       if (e.key !== 'Tab') return;
       const items = controls();
       if (!items.length) { e.preventDefault(); return; }
@@ -58,7 +86,7 @@ function ModalShell({ title, onClose, children }: { title: string; onClose: () =
     };
     document.addEventListener('keydown', onKey);
     return () => { document.removeEventListener('keydown', onKey); previous?.focus(); };
-  }, [onClose]);
+  }, []);
   return (
     <OOverlay zIndex={200}
       onClick={onClose}
@@ -66,7 +94,7 @@ function ModalShell({ title, onClose, children }: { title: string; onClose: () =
       <div
         ref={dialogRef} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}
         onClick={e => e.stopPropagation()}
-        style={{ width: 'min(480px, calc(100vw - 32px))', maxHeight: '90dvh', overflowY: 'auto', background: brand.surface, borderRadius: 12, border: `1px solid ${brand.border}`, boxShadow: '0 16px 48px rgba(0,0,0,0.2)' }}
+        style={{ width: `min(${maxWidth}px, calc(100vw - 32px))`, maxHeight: '90dvh', overflowY: 'auto', background: brand.surface, borderRadius: 12, border: `1px solid ${brand.border}`, boxShadow: '0 16px 48px rgba(0,0,0,0.2)' }}
       >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '18px 24px', borderBottom: `1px solid ${brand.border}` }}>
         <div style={{ fontSize: 16, fontWeight: 700, fontFamily: fonts.display }}>{title}</div>
@@ -74,7 +102,7 @@ function ModalShell({ title, onClose, children }: { title: string; onClose: () =
             <X size={16} color={brand.textMuted} />
           </button>
         </div>
-        <div style={{ padding: 24 }}>{children}</div>
+        <div style={{ padding: bodyPadding }}>{children}</div>
       </div>
     </OOverlay>
   );
@@ -184,26 +212,81 @@ function MessageModal({ member, onClose }: { member: MemberDetail | DemoMemberDe
 function EditMemberModal({ member, onClose, onSaved }: {
   member: MemberDetail | DemoMemberDetail;
   onClose: () => void;
-  onSaved: (updates: { parentFirstName: string; parentLastName: string | null; parentEmail: string; parentPhone: string | null; program: string }) => void;
+  onSaved: (updates: {
+    parentFirstName: string;
+    parentLastName: string | null;
+    parentEmail: string;
+    parentPhone: string | null;
+    program: string;
+    birthday: string | null;
+    sportType: string | null;
+    ageGroup: string | null;
+  }) => void;
 }) {
   const nameParts = member.parent.split(' ');
+  const isDemoMember = isDemo(member);
+  const initialBirthday = !isDemoMember ? ((member as MemberDetail).birthday ?? '') : '';
+  const initialSport = !isDemoMember ? ((member as MemberDetail).sportType ?? '') : '';
+  const initialAgeGroup = member.age && member.age !== '—' ? member.age : '';
+  const todayIso = getTodayIsoDate();
+
   const [firstName, setFirstName] = useState(member.parentFirstName ?? nameParts[0] ?? '');
   const [lastName, setLastName] = useState(member.parentLastName ?? nameParts.slice(1).join(' ') ?? '');
   const [email, setEmail] = useState(member.parentEmail ?? '');
   const [phone, setPhone] = useState(member.parentPhone ?? '');
   const [program, setProgram] = useState(member.program);
+  const [birthday, setBirthday] = useState(initialBirthday);
+  const [sport, setSport] = useState(initialSport);
+  const [ageGroup, setAgeGroup] = useState(initialAgeGroup);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  const isDemoMember = isDemo(member);
+  const [emailError, setEmailError] = useState<string | null>(null);
+  const [birthdayError, setBirthdayError] = useState<string | null>(null);
+  const [sportError, setSportError] = useState<string | null>(null);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSaving(true);
     setError(null);
+    setEmailError(null);
+    setBirthdayError(null);
+    setSportError(null);
+
+    const parsedEmail = validateMemberEmailFormat(email);
+    const parsedBirthday = validateAthleteBirthday(birthday);
+    const parsedSport = validateAthleteSport(sport);
+
+    let hasValidationError = false;
+    if (!parsedEmail.ok) {
+      setEmailError(parsedEmail.error);
+      hasValidationError = true;
+    }
+    if (!parsedBirthday.ok) {
+      setBirthdayError(parsedBirthday.error);
+      hasValidationError = true;
+    }
+    if (!parsedSport.ok) {
+      setSportError(parsedSport.error);
+      hasValidationError = true;
+    }
+    if (hasValidationError || !parsedEmail.ok || !parsedBirthday.ok || !parsedSport.ok) {
+      return;
+    }
+
+    const nextAgeGroup = ageGroup.trim() || null;
+
+    setSaving(true);
 
     if (isDemoMember) {
-      onSaved({ parentFirstName: firstName, parentLastName: lastName || null, parentEmail: email, parentPhone: phone || null, program });
+      onSaved({
+        parentFirstName: firstName,
+        parentLastName: lastName || null,
+        parentEmail: parsedEmail.normalized,
+        parentPhone: phone || null,
+        program,
+        birthday: parsedBirthday.value,
+        sportType: parsedSport.value,
+        ageGroup: nextAgeGroup,
+      });
       setSaving(false);
       return;
     }
@@ -215,16 +298,37 @@ function EditMemberModal({ member, onClose, onSaved }: {
         body: JSON.stringify({
           parent_first_name: firstName,
           parent_last_name: lastName || null,
-          parent_email: email,
+          parent_email: parsedEmail.email,
           parent_phone: phone || null,
           plan_name: program,
+          birthday: parsedBirthday.value,
+          sport_type: parsedSport.value,
+          age_group: nextAgeGroup,
         }),
       });
-      const data = await res.json() as { ok?: boolean; error?: string };
+      const data = await res.json() as { ok?: boolean; error?: string; field?: string };
       if (!res.ok || !data.ok) {
-        setError(data.error ?? `Error ${res.status}`);
+        const msg = data.error ?? `Error ${res.status}`;
+        if (data.field === 'parent_email' || res.status === 409) {
+          setEmailError(msg);
+        } else if (data.field === 'birthday') {
+          setBirthdayError(msg);
+        } else if (data.field === 'sport_type') {
+          setSportError(msg);
+        } else {
+          setError(msg);
+        }
       } else {
-        onSaved({ parentFirstName: firstName, parentLastName: lastName || null, parentEmail: email, parentPhone: phone || null, program });
+        onSaved({
+          parentFirstName: firstName,
+          parentLastName: lastName || null,
+          parentEmail: parsedEmail.normalized,
+          parentPhone: phone || null,
+          program,
+          birthday: parsedBirthday.value,
+          sportType: parsedSport.value,
+          ageGroup: nextAgeGroup,
+        });
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unknown error');
@@ -235,7 +339,7 @@ function EditMemberModal({ member, onClose, onSaved }: {
 
   return (
     <ModalShell title={`Edit ${member.name}`} onClose={onClose}>
-      <form onSubmit={handleSave}>
+      <form noValidate onSubmit={handleSave}>
         {isDemoMember && (
           <div style={{ fontSize: 12, color: brand.textMuted, marginBottom: 12, fontStyle: 'italic' }}>
             This is a demo record — changes will not be saved.
@@ -253,11 +357,84 @@ function EditMemberModal({ member, onClose, onSaved }: {
         </div>
         <div style={{ marginBottom: 16 }}>
           <label style={modalLabelStyle}>Parent Email</label>
-          <input required type="email" style={modalInputStyle} value={email} onChange={e => setEmail(e.target.value)} />
+          <input
+            required
+            type="email"
+            aria-invalid={!!emailError}
+            style={{ ...modalInputStyle, borderColor: emailError ? brand.danger : brand.border }}
+            value={email}
+            onChange={e => { setEmail(e.target.value); if (emailError) setEmailError(null); }}
+          />
+          {emailError && (
+            <div role="alert" style={{ fontSize: 12, color: brand.dangerText, marginTop: 6 }}>
+              {emailError}
+            </div>
+          )}
         </div>
         <div style={{ marginBottom: 16 }}>
           <label style={modalLabelStyle}>Parent Phone</label>
           <input style={modalInputStyle} value={phone} onChange={e => setPhone(e.target.value)} placeholder="(312) 555-0100" />
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 16, marginBottom: 16 }}>
+          <div>
+            <label style={modalLabelStyle}>Athlete Birthday</label>
+            <input
+              type="date"
+              max={todayIso}
+              aria-invalid={!!birthdayError}
+              style={{ ...modalInputStyle, borderColor: birthdayError ? brand.danger : brand.border }}
+              value={birthday}
+              onChange={e => {
+                const next = e.target.value;
+                setBirthday(next);
+                const check = validateAthleteBirthday(next);
+                if (!check.ok) {
+                  setBirthdayError(check.error);
+                } else {
+                  setBirthdayError(null);
+                  const derived = check.value ? deriveAgeGroupFromBirthday(check.value) : null;
+                  if (derived) setAgeGroup(derived);
+                }
+              }}
+            />
+            {birthdayError && (
+              <div role="alert" style={{ fontSize: 12, color: brand.dangerText, marginTop: 6 }}>
+                {birthdayError}
+              </div>
+            )}
+          </div>
+          <div>
+            <label style={modalLabelStyle}>Sport</label>
+            <select
+              aria-invalid={!!sportError}
+              style={{ ...modalInputStyle, appearance: 'auto', borderColor: sportError ? brand.danger : brand.border }}
+              value={sport}
+              onChange={e => { setSport(e.target.value); if (sportError) setSportError(null); }}
+            >
+              <option value="">Select…</option>
+              {SPORT_OPTIONS.map(opt => (
+                <option key={opt.value} value={opt.value}>{opt.label}</option>
+              ))}
+            </select>
+            {sportError && (
+              <div role="alert" style={{ fontSize: 12, color: brand.dangerText, marginTop: 6 }}>
+                {sportError}
+              </div>
+            )}
+          </div>
+          <div>
+            <label style={modalLabelStyle}>Age Group</label>
+            <select
+              style={{ ...modalInputStyle, appearance: 'auto' }}
+              value={ageGroup}
+              onChange={e => setAgeGroup(e.target.value)}
+            >
+              <option value="">Select…</option>
+              {AGE_GROUP_OPTIONS.map(a => (
+                <option key={a} value={a}>{a}</option>
+              ))}
+            </select>
+          </div>
         </div>
         <div style={{ marginBottom: 24 }}>
           <label style={modalLabelStyle}>Program</label>
@@ -299,11 +476,25 @@ function BookSessionModal({ member, onClose }: {
     );
   }
 
+  const isPausedMember = !isDemo(member) && (member as MemberDetail).status === 'paused';
+
   return (
-    <ModalShell title={`Book Session for ${member.name}`} onClose={onClose}>
+    <ModalShell
+      title={`Book Session for ${member.name}`}
+      onClose={onClose}
+      maxWidth={720}
+      bodyPadding={isDemo(member) || !kidId || isPausedMember ? 24 : 0}
+    >
       {isDemo(member) || !kidId ? (
         <div style={{ fontSize: 13, color: brand.textMuted }}>
           This is a demo record and cannot have real bookings created for it.
+          <div style={{ marginTop: 16, textAlign: 'right' }}>
+            <OButton variant="secondary" onClick={onClose}>Close</OButton>
+          </div>
+        </div>
+      ) : isPausedMember ? (
+        <div role="alert" style={{ fontSize: 13, color: brand.textLight, lineHeight: 1.5 }}>
+          <strong style={{ color: brand.warning }}>Membership is paused.</strong> Session bookings are restricted while this membership is paused. Resume the membership first to book a session.
           <div style={{ marginTop: 16, textAlign: 'right' }}>
             <OButton variant="secondary" onClick={onClose}>Close</OButton>
           </div>
@@ -968,6 +1159,14 @@ function SubscriptionSection({
   const [cancelDate, setCancelDate] = useState('');
   const [cancelDone, setCancelDone] = useState<string | null>(null);
   const [cancelErr, setCancelErr] = useState<string | null>(null);
+
+  const [reinstating, setReinstating] = useState(false);
+  const [reinstateErr, setReinstateErr] = useState<string | null>(null);
+  const [reinstateDone, setReinstateDone] = useState<string | null>(null);
+
+  const [retryingPayment, setRetryingPayment] = useState(false);
+  const [retryErr, setRetryErr] = useState<string | null>(null);
+  const [retryDone, setRetryDone] = useState<string | null>(null);
   const [activating, setActivating] = useState(false);
   const [activateDone, setActivateDone] = useState<{ subId: string; nextBilling: string | null } | null>(null);
   const [activateErr, setActivateErr] = useState<string | null>(null);
@@ -1089,6 +1288,64 @@ function SubscriptionSection({
       setPromoValidating(false);
     }
   }, [promoInput, member.program]);
+
+  const handleReinstate = useCallback(async () => {
+    if (!confirm(`Reinstate this cancelled membership for ${member.name}? Booking eligibility will be restored immediately.`)) {
+      return;
+    }
+    setReinstating(true);
+    setReinstateErr(null);
+    setReinstateDone(null);
+    try {
+      const res = await fetch(`/api/owner/memberships/${member.id}/reinstate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      const data = (await res.json()) as { ok?: boolean; error?: string };
+      if (!res.ok || !data.ok) {
+        setReinstateErr(data.error ?? `Error ${res.status}`);
+      } else {
+        setReinstateDone('Membership reinstated and active.');
+        window.location.reload();
+      }
+    } catch (err) {
+      setReinstateErr(err instanceof Error ? err.message : 'Unknown error');
+    } finally {
+      setReinstating(false);
+    }
+  }, [member.id, member.name]);
+
+  const handleRetryPayment = useCallback(async () => {
+    if (!confirm(`Retry the overdue invoice payment for ${member.name} now?`)) {
+      return;
+    }
+    setRetryingPayment(true);
+    setRetryErr(null);
+    setRetryDone(null);
+    try {
+      const res = await fetch(`/api/owner/memberships/${member.id}/retry-payment`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        error?: string;
+        message?: string;
+        membership_status?: string;
+      };
+      if (!res.ok || !data.ok) {
+        setRetryErr(data.message ?? data.error ?? `Error ${res.status}`);
+      } else {
+        setRetryDone(data.message ?? 'Payment retry succeeded.');
+        window.location.reload();
+      }
+    } catch (err) {
+      setRetryErr(err instanceof Error ? err.message : 'Unknown error');
+    } finally {
+      setRetryingPayment(false);
+    }
+  }, [member.id, member.name]);
 
   const openCancelModal = useCallback(() => {
     setCancelDate('');
@@ -1718,6 +1975,107 @@ function SubscriptionSection({
           </div>
         )}
 
+        {retryDone && (
+          <div style={{
+            padding: '8px 10px',
+            background: brand.successBg,
+            borderRadius: 6,
+            fontSize: 12,
+            color: brand.success,
+            fontWeight: 600,
+            marginBottom: 8,
+          }}>
+            {retryDone}
+          </div>
+        )}
+
+        {retryErr && (
+          <div style={{
+            padding: '8px 10px',
+            background: brand.dangerBg,
+            borderRadius: 6,
+            fontSize: 12,
+            color: brand.danger,
+            marginBottom: 8,
+          }}>
+            {retryErr}
+          </div>
+        )}
+
+        {reinstateDone && (
+          <div style={{
+            padding: '8px 10px',
+            background: brand.successBg,
+            borderRadius: 6,
+            fontSize: 12,
+            color: brand.success,
+            fontWeight: 600,
+            marginBottom: 8,
+          }}>
+            {reinstateDone}
+          </div>
+        )}
+
+        {reinstateErr && (
+          <div style={{
+            padding: '8px 10px',
+            background: brand.dangerBg,
+            borderRadius: 6,
+            fontSize: 12,
+            color: brand.danger,
+            marginBottom: 8,
+          }}>
+            {reinstateErr}
+          </div>
+        )}
+
+        {subscriptionStatus === 'payment_overdue' && (
+          <button
+            type="button"
+            onClick={() => { void handleRetryPayment(); }}
+            disabled={retryingPayment}
+            style={{
+              width: '100%',
+              padding: '8px 0',
+              borderRadius: 6,
+              border: `1px solid ${brand.gold}`,
+              background: brand.gold,
+              color: brand.dark,
+              fontSize: 12,
+              fontWeight: 700,
+              cursor: retryingPayment ? 'not-allowed' : 'pointer',
+              opacity: retryingPayment ? 0.6 : 1,
+              letterSpacing: 0.5,
+              marginBottom: canCancel ? 8 : 0,
+            }}
+          >
+            {retryingPayment ? 'Retrying Payment…' : 'Retry Payment'}
+          </button>
+        )}
+
+        {subscriptionStatus === 'cancelled' && (
+          <button
+            type="button"
+            onClick={() => { void handleReinstate(); }}
+            disabled={reinstating}
+            style={{
+              width: '100%',
+              padding: '8px 0',
+              borderRadius: 6,
+              border: `1px solid ${brand.gold}`,
+              background: brand.gold,
+              color: brand.dark,
+              fontSize: 12,
+              fontWeight: 700,
+              cursor: reinstating ? 'not-allowed' : 'pointer',
+              opacity: reinstating ? 0.6 : 1,
+              letterSpacing: 0.5,
+            }}
+          >
+            {reinstating ? 'Reinstating…' : 'Reinstate Membership'}
+          </button>
+        )}
+
         {canCancel && (
           <button
             type="button"
@@ -1812,13 +2170,17 @@ function PauseMembershipButton({ membershipId, onPaused }: { membershipId: strin
   const [startDate, setStartDate] = useState(() => toLocalIsoDate());
   const [pauseMonthsInput, setPauseMonthsInput] = useState('1');
   const [reason, setReason] = useState('');
+  const [explanation, setExplanation] = useState('');
+  const pauseReason = reason === 'other'
+    ? (explanation.trim() ? `Other: ${explanation.trim()}` : '')
+    : reason;
 
   const parsedMonths = /^\d+$/.test(pauseMonthsInput.trim()) ? Number(pauseMonthsInput.trim()) : NaN;
   const pauseCalc = calculatePauseSchedule(startDate, parsedMonths);
   const isScheduled = !!pauseCalc && pauseCalc.pauseStartDate > toLocalIsoDate();
 
   async function submit() {
-    if (!pauseCalc) return;
+    if (saving || !pauseCalc || !pauseReason) return;
     setSaving(true);
     setSaveErr(null);
     try {
@@ -1830,7 +2192,7 @@ function PauseMembershipButton({ membershipId, onPaused }: { membershipId: strin
           pauseStartDate: pauseCalc.pauseStartDate,
           pauseMonths: pauseCalc.pauseMonths,
           expectedResumeDate: pauseCalc.expectedResumeDate,
-          reason: reason || undefined,
+          reason: pauseReason,
         }),
       });
       const data = await res.json() as { ok?: boolean; error?: string };
@@ -1845,7 +2207,12 @@ function PauseMembershipButton({ membershipId, onPaused }: { membershipId: strin
 
   return (
     <>
-      <OButton variant="secondary" size="sm" onClick={() => setOpen(true)}>Pause Membership</OButton>
+      <OButton variant="secondary" size="sm" onClick={() => {
+        setReason('');
+        setExplanation('');
+        setSaveErr(null);
+        setOpen(true);
+      }}>Pause Membership</OButton>
       <OOverlay open={!!open} zIndex={600}
           onClick={e => { if (e.target === e.currentTarget) setOpen(false); }}
         >{open ? (<>
@@ -1902,10 +2269,13 @@ function PauseMembershipButton({ membershipId, onPaused }: { membershipId: strin
                 </div>
               )}
               <div>
-                <label htmlFor="pause-reason" style={{ display: 'block', fontSize: 12, fontWeight: 700, color: brand.textMuted, letterSpacing: 0.5, marginBottom: 4 }}>REASON</label>
-                <select id="pause-reason" value={reason} onChange={e => setReason(e.target.value)}
+                <label htmlFor="pause-reason" style={modalLabelStyle}>Reason (required)</label>
+                <select id="pause-reason" required value={reason} onChange={e => {
+                  setReason(e.target.value);
+                  setExplanation('');
+                }}
                   style={{ width: '100%', padding: '8px 10px', background: brand.surfaceAlt, border: `1px solid ${brand.border}`, borderRadius: 8, color: brand.text, fontSize: 13 }}>
-                  <option value="">—</option>
+                  <option value="" disabled>Select a reason…</option>
                   <option value="travel">Travel / Out of town</option>
                   <option value="injury">Injury / Medical</option>
                   <option value="school">School / Exams</option>
@@ -1913,11 +2283,25 @@ function PauseMembershipButton({ membershipId, onPaused }: { membershipId: strin
                   <option value="other">Other</option>
                 </select>
               </div>
+              {reason === 'other' && (
+                <div>
+                  <label htmlFor="pause-explanation" style={modalLabelStyle}>Explanation (required)</label>
+                  <input id="pause-explanation" type="text" required value={explanation}
+                    onChange={e => setExplanation(e.target.value)}
+                    aria-describedby={!pauseReason ? 'pause-explanation-help' : undefined}
+                    style={{ ...modalInputStyle, background: brand.surfaceAlt }} />
+                  {!pauseReason && (
+                    <div id="pause-explanation-help" style={{ fontSize: 12, color: brand.textMuted, marginTop: 6 }}>
+                      Explain why the membership is being paused.
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
             {saveErr && <div style={{ fontSize: 12, color: brand.danger, marginBottom: 8 }}>{saveErr}</div>}
             <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
               <OButton variant="ghost" size="sm" onClick={() => setOpen(false)}>Cancel</OButton>
-              <OButton variant="secondary" size="sm" disabled={saving || !pauseCalc} onClick={() => void submit()}>
+              <OButton variant="secondary" size="sm" disabled={saving || !pauseCalc || !pauseReason} onClick={() => void submit()}>
                 {saving ? 'Saving…' : isScheduled ? 'Schedule Pause' : 'Pause Membership'}
               </OButton>
             </div>
@@ -2116,6 +2500,10 @@ export function MemberDetailContent({ member: initialMember, waiverStatus, waive
   }, [initialMember]);
 
   const demo = isDemo(m) ? m : null;
+  const pause = isDemo(m) ? null : currentPause(m, m.adminEvents, m.pauseHistoryUnavailable);
+  const pauseEvents = new Map((isDemo(m) ? [] : m.adminEvents)
+    .filter(event => event.eventType === 'pause')
+    .map(event => [event.id, { ...pauseHistory(event), by: event.createdBy }]));
   const mo = demo ? demo.memberForMonths : monthsAgo(m.joinedDate);
 
   const router = useRouter();
@@ -2170,7 +2558,16 @@ export function MemberDetailContent({ member: initialMember, waiverStatus, waive
             )}
             <OButton variant="secondary" icon={MessageCircle} onClick={() => setActiveModal('message')}>Message</OButton>
             <OButton variant="secondary" icon={Edit2} onClick={() => setActiveModal('edit')}>Edit</OButton>
-            <OButton variant="gold" icon={Calendar} onClick={() => setActiveModal('book')}>Book Session</OButton>
+            <span title={rawMemberStatus === 'paused' ? 'Membership is paused — resume before booking sessions.' : undefined}>
+              <OButton
+                variant="gold"
+                icon={Calendar}
+                disabled={rawMemberStatus === 'paused'}
+                onClick={() => setActiveModal('book')}
+              >
+                Book Session
+              </OButton>
+            </span>
           </>
         }
       />
@@ -2228,6 +2625,10 @@ export function MemberDetailContent({ member: initialMember, waiverStatus, waive
               parentEmail: updates.parentEmail,
               parentPhone: updates.parentPhone ?? '',
               program: updates.program,
+              age: updates.ageGroup ?? '—',
+              ...(!isDemo(prev)
+                ? { birthday: updates.birthday, sportType: updates.sportType }
+                : {}),
             }));
             setActiveModal(null);
           }}
@@ -2413,11 +2814,12 @@ export function MemberDetailContent({ member: initialMember, waiverStatus, waive
                 ) : (
                   <>
                     {visibleTimeline.map((evt, i) => {
+                      const history = evt.id.startsWith('mem:admin:') ? pauseEvents.get(evt.id.slice('mem:admin:'.length)) : undefined;
                       const isLast = i === visibleTimeline.length - 1 && remainingCount === 0;
                       const cat = evt.category ?? evt.kind;
-                      const isGood = ['completed', 'paid', 'enrolled', 'resumed', 'active'].includes(evt.status);
-                      const isBad = ['cancelled', 'failed', 'no_show', 'missed'].includes(evt.status);
-                      const isWarn = ['paused', 'cancel_requested', 'refunded', 'held'].includes(evt.status);
+                      const isGood = ['completed', 'paid', 'dispute_won', 'enrolled', 'resumed', 'active'].includes(evt.status);
+                      const isBad = ['cancelled', 'failed', 'disputed', 'no_show', 'missed'].includes(evt.status);
+                      const isWarn = ['paused', 'cancel_requested', 'refunded', 'dispute_review', 'held'].includes(evt.status);
 
                       const Icon =
                         cat === 'payment' ? (isGood ? CheckCircle : isBad ? XCircle : CreditCard)
@@ -2458,7 +2860,7 @@ export function MemberDetailContent({ member: initialMember, waiverStatus, waive
                             </div>
                             <div style={{ minWidth: 0 }}>
                               <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
-                                <span style={{ fontWeight: 600, color: brand.text, fontSize: 13 }}>{evt.title}</span>
+                                <span style={{ fontWeight: 600, color: brand.text, fontSize: 13 }}>{history?.title ?? evt.title}</span>
                                 <span
                                   style={{
                                     fontSize: 12,
@@ -2473,7 +2875,7 @@ export function MemberDetailContent({ member: initialMember, waiverStatus, waive
                                   {badge.label}
                                 </span>
                               </div>
-                              <div style={{ fontSize: 12, color: brand.textMuted, marginTop: 2, overflowWrap: 'anywhere' }}>{evt.subtitle}</div>
+                              <div style={{ fontSize: 12, color: brand.textMuted, marginTop: 2, overflowWrap: 'anywhere' }}>{history ? `${history.detail} · By ${history.by}` : evt.subtitle}</div>
                             </div>
                           </div>
                           <div style={{ fontSize: 12, color: brand.textMuted, flexShrink: 0, marginLeft: 12 }}>
@@ -2525,28 +2927,34 @@ export function MemberDetailContent({ member: initialMember, waiverStatus, waive
           {!demo && <ReEvalSection member={m as MemberDetail} />}
 
           {/* Status History */}
+          {!isDemo(m) && m.pauseHistoryUnavailable && (
+            <div role="status" style={{ marginTop: 12, color: brand.warning }}>Some pause history is unavailable. Refresh to retry.</div>
+          )}
           {!demo && (m as MemberDetail).adminEvents.length > 0 && (
             <div style={{ marginTop: 20 }}>
               <SectionHeader title="Status History" subtitle="Admin actions and status changes" />
               <OCard style={{ padding: 0 }}>
-                {(m as MemberDetail).adminEvents.map((evt, i) => (
-                  <div key={evt.id} style={{
-                    padding: '11px 16px',
-                    borderBottom: i < (m as MemberDetail).adminEvents.length - 1 ? `1px solid ${brand.border}` : 'none',
-                    display: 'flex', alignItems: 'flex-start', gap: 10,
-                  }}>
-                    <div style={{ width: 7, height: 7, borderRadius: 4, background: brand.goldDeep, flexShrink: 0, marginTop: 5 }} />
-                    <div style={{ flex: 1 }}>
-                      <div style={{ fontSize: 12, fontWeight: 700, color: brand.text }}>
-                        {evt.eventType.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase())}
-                      </div>
-                      {evt.note && <div style={{ fontSize: 12, color: brand.textMuted, marginTop: 2 }}>{evt.note}</div>}
-                      <div style={{ fontSize: 12, color: brand.textMuted, marginTop: 3 }}>
-                        {new Date(evt.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })} · {evt.createdBy}
+                {(m as MemberDetail).adminEvents.map((evt, i) => {
+                  const history = pauseEvents.get(evt.id);
+                  return (
+                    <div key={evt.id} style={{
+                      padding: '11px 16px',
+                      borderBottom: i < (m as MemberDetail).adminEvents.length - 1 ? `1px solid ${brand.border}` : 'none',
+                      display: 'flex', alignItems: 'flex-start', gap: 10,
+                    }}>
+                      <div style={{ width: 7, height: 7, borderRadius: 4, background: brand.goldDeep, flexShrink: 0, marginTop: 5 }} />
+                      <div style={{ flex: 1 }}>
+                        <div style={{ fontSize: 12, fontWeight: 700, color: brand.text }}>
+                          {history?.title ?? evt.eventType.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase())}
+                        </div>
+                        {(history || evt.note) && <div style={{ fontSize: 12, color: brand.textMuted, marginTop: 2, overflowWrap: 'anywhere' }}>{history?.detail ?? evt.note}</div>}
+                        <div style={{ fontSize: 12, color: brand.textMuted, marginTop: 3 }}>
+                          {new Date(evt.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })} · {evt.createdBy}
+                        </div>
                       </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </OCard>
             </div>
           )}
@@ -2738,10 +3146,40 @@ export function MemberDetailContent({ member: initialMember, waiverStatus, waive
                     ? 'Pending Enrollment'
                     : rawMemberStatus}
                 </Chip>
+                {pause?.scheduled && <Chip color="warning">Pause scheduled</Chip>}
                 <Chip color={m.churnRisk === 'low' ? 'success' : m.churnRisk === 'medium' ? 'warning' : 'danger'}>
                   Risk: {m.churnRisk}
                 </Chip>
               </div>
+              {pause && (
+                <div style={{ paddingBottom: 10, marginBottom: 10, borderBottom: `1px solid ${brand.border}` }}>
+                  <PauseSummary pause={pause} />
+                </div>
+              )}
+              {(() => {
+                const isDerivedAtRisk = deriveMemberStatus({
+                  status: rawMemberStatus as OwnerMember['status'],
+                  mrr: m.mrr,
+                  engagementScore: m.engagementScore,
+                  churnRisk: m.churnRisk,
+                }) === 'at_risk';
+                const riskDetails = getRiskDetails(
+                  {
+                    status: rawMemberStatus,
+                    churnRisk: m.churnRisk,
+                    engagementScore: m.engagementScore,
+                    riskReason: m.riskReason,
+                    riskReasons: 'riskReasons' in m ? m.riskReasons : undefined,
+                  },
+                  { isAtRisk: isDerivedAtRisk || rawMemberStatus === 'at-risk' },
+                );
+                if (!riskDetails) return null;
+                return (
+                  <div style={{ paddingBottom: 10, marginBottom: 10, borderBottom: `1px solid ${brand.border}` }}>
+                    <RiskSummary risk={riskDetails} />
+                  </div>
+                );
+              })()}
               <div style={{ fontSize: 12, color: brand.textMuted, lineHeight: 1.7 }}>
                 Engagement: <strong style={{ color: brand.text }}>{m.engagementScore}/100</strong>
                 <br />Last session: <strong style={{ color: brand.text }}>{m.lastSession}</strong>
@@ -2765,15 +3203,11 @@ export function MemberDetailContent({ member: initialMember, waiverStatus, waive
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                   <InfoRow
                     label="Birthday"
-                    value={(m as MemberDetail).birthday
-                      ? new Date((m as MemberDetail).birthday!).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })
-                      : '—'}
+                    value={formatAthleteBirthday((m as MemberDetail).birthday)}
                   />
                   <InfoRow
                     label="Sport"
-                    value={(m as MemberDetail).sportType
-                      ? ((m as MemberDetail).sportType!).charAt(0).toUpperCase() + ((m as MemberDetail).sportType!).slice(1)
-                      : '—'}
+                    value={formatAthleteSport((m as MemberDetail).sportType)}
                   />
                 </div>
               </OCard>
@@ -2830,24 +3264,58 @@ export function MemberDetailContent({ member: initialMember, waiverStatus, waive
               {m.recentPayments.length > 0 && (
                 <div style={{ marginTop: 14 }}>
                   <div style={{ fontSize: 12, color: brand.textMuted, fontWeight: 700, letterSpacing: 1, marginBottom: 8 }}>RECENT PAYMENTS</div>
-                  {m.recentPayments.map((p, i) => (
-                    <div
-                      key={p.id}
-                      style={{
-                        display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-                        padding: '7px 0',
-                        borderTop: i > 0 ? `1px solid ${brand.border}` : undefined,
-                      }}
-                    >
-                      <div>
-                        <div style={{ fontSize: 12, fontWeight: 600, color: brand.text }}>${p.amount.toFixed(2)}</div>
-                        <div style={{ fontSize: 12, color: brand.textMuted }}>{p.date} · {p.method}</div>
+                  {m.recentPayments.map((p, i) => {
+                    const adjs = !demo ? ((p as import('@/lib/supabase/ownerQueries').RecentPaymentEvent).adjustments ?? []) : [];
+                    return (
+                      <div
+                        key={p.id}
+                        style={{
+                          padding: '7px 0',
+                          borderTop: i > 0 ? `1px solid ${brand.border}` : undefined,
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                          <div>
+                            <div style={{ fontSize: 12, fontWeight: 600, color: brand.text }}>${p.amount.toFixed(2)}</div>
+                            <div style={{ fontSize: 12, color: brand.textMuted }}>{p.date} · {p.method}</div>
+                          </div>
+                          <Chip color={p.status === 'paid' ? 'success' : p.status === 'failed' ? 'danger' : 'warning'} size="sm">
+                            {p.status}
+                          </Chip>
+                        </div>
+                        {adjs.length > 0 && (
+                          <div style={{ marginTop: 6, paddingLeft: 10, borderLeft: `2px solid ${brand.border}`, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                            {adjs.map(adj => {
+                              const adjLabel = adj.kind === 'dispute'
+                                ? formatDisputeBadgeLabel(adj.state)
+                                : (adj.amount < p.amount ? 'Partial refund' : 'Refund');
+                              const adjColor: 'warning' | 'danger' | 'success' =
+                                adj.kind === 'refund'
+                                  ? 'warning'
+                                  : adj.state === 'won' || adj.state === 'warning_closed'
+                                  ? 'success'
+                                  : adj.state === 'under_review' || adj.state === 'warning_under_review'
+                                  ? 'warning'
+                                  : 'danger';
+                              return (
+                                <div key={adj.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
+                                  <div style={{ minWidth: 0 }}>
+                                    <div style={{ fontSize: 12, fontWeight: 600, color: adjColor === 'danger' ? brand.danger : adjColor === 'success' ? brand.success : brand.warning }}>
+                                      -${adj.amount.toFixed(2)} · {adjLabel}
+                                    </div>
+                                    <div style={{ fontSize: 11, color: brand.textMuted, overflowWrap: 'anywhere' }}>
+                                      {adj.date} · {adj.reason}
+                                    </div>
+                                  </div>
+                                  <Chip color={adjColor} size="sm">{adjLabel}</Chip>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
                       </div>
-                      <Chip color={p.status === 'paid' ? 'success' : p.status === 'failed' ? 'danger' : 'warning'} size="sm">
-                        {p.status}
-                      </Chip>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </OCard>
