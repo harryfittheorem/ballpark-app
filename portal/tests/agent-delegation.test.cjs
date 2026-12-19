@@ -159,8 +159,10 @@ function fakeDb() {
     agent_operations: [], agent_grants: [], agent_clients: [], families: [], memberships: [],
     // Sale locations are Stripe-connected unless a test says otherwise.
     locations: [{ id: '22222222-2222-4222-8222-222222222222', tenant_id: 'tenant-1', name: 'Clearwater', stripe_account_id: 'acct_test', stripe_onboarding_status: 'connected' }],
+    payment_events: [], membership_admin_events: [],
   };
   function query(table) {
+    if (!tables[table]) tables[table] = [];
     let rows = () => tables[table];
     const filters = [];
     let op = 'select', patch = null, inserted = null;
@@ -528,9 +530,13 @@ function fixtureModule(file, mocks, fetch=()=>{throw Error('unexpected network')
   return exports;
 }
 function fixtureApi(db) {
-  db.client.auth={getSession:async()=>({data:{session:{user:{id:'staff'}}}})};
+  db.client.auth={
+    getSession:async()=>({data:{session:{user:{id:'staff'},access_token:'fixture'}}}),
+    getUser:async()=>({data:{user:{id:'staff'}},error:null}),
+  };
   return {'@/lib/enrollmentAuth':{enrollmentAuth:async()=>({supabase:db.client,session:{}})},'@/lib/supabase/server':{createClient:async()=>db.client},'@/lib/supabase/serviceClient':{createServiceClient:()=>db.client},
-    '@/lib/auth':{readAppRole:()=> 'owner',readTenantId:()=> 'tenant-1'}};
+    '@/lib/auth':{readAppRole:()=> 'owner',readTenantId:()=> 'tenant-1'},
+    '@/lib/mobileStaffAuth':{requireOwnerAdmin:async()=>({ok:true,session:{user:{id:'staff'}},role:'owner',tenantId:'tenant-1',userId:'staff'})}};
 }
 const request = body=>new Request('https://fixture.invalid',{method:'POST',body:JSON.stringify(body),headers:{'content-type':'application/json'}});
 

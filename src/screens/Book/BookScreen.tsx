@@ -787,7 +787,7 @@ const shellStyles = StyleSheet.create({
   dateBadgeBottom: {
     color: colors.dark,
     fontFamily: fontFamilies.interMedium,
-    fontSize: 11,
+    fontSize: fontSizes.xs,
     lineHeight: 14,
     marginTop: 2,
   },

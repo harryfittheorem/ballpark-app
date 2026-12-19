@@ -31,7 +31,7 @@ export default defineConfig({
   use: {
     baseURL: process.env.REGRESSION_BASE_URL,
     trace: 'retain-on-failure',
-    screenshot: 'only-on-failure',
+    screenshot: 'on',
     video: 'off',
     launchOptions,
   },
