@@ -1,7 +1,8 @@
 # Job name `regression-e2e` is the check to require in branch protection later.
 # This workflow does not change branch protection.
 # The current portal is the test environment. The job runs on every pull
-# request and nightly. It fails if a required secret is missing.
+# request, on pushes to main, and nightly. It fails if a required secret is missing.
+# One suite at a time: these specs share the Frisco staging database.
 
 name: Regression E2E
 
@@ -12,6 +13,10 @@ on:
   schedule:
     - cron: '0 9 * * *'
   workflow_dispatch:
+
+concurrency:
+  group: regression-e2e-staging
+  cancel-in-progress: false
 
 jobs:
   regression-e2e:
