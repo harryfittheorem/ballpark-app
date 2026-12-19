@@ -1,5 +1,7 @@
 'use client';
 
+import { ShareReview } from './ShareReview';
+import { Comparison } from '@/components/dashboard-review/Comparison';
 import { Bell, Inbox, Plus, Search, Settings, Trash2, TrendingUp, Users } from 'lucide-react';
 import { useState } from 'react';
 import { ThemeToggle } from '@/components/theme/ThemeToggle';
@@ -193,6 +195,8 @@ export function StyleGuide() {
           </div>
           <ThemeToggle />
         </header>
+        <ShareReview />
+        <Comparison />
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(560px, 100%), 1fr))', gap: 20 }}>
           <ThemePane theme="dark" />
           <ThemePane theme="light" />

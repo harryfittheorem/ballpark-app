@@ -257,6 +257,7 @@ export function PortalShell({
       topbarEnd={<>
         <span className="hidden sm:block"><ThemeToggle compact /></span>
         <UserMenu
+          showDashboardPreviews={role === 'owner'}
           displayName={displayName}
           email={email}
           locationName={placeName}

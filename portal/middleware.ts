@@ -30,6 +30,13 @@ export async function middleware(request: NextRequest) {
   }
 
   const path = request.nextUrl.pathname;
+  if (path === "/dashboard-review") {
+    const response = NextResponse.next();
+    response.headers.set("Cache-Control", "private, no-store");
+    response.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
+    response.headers.set("Referrer-Policy", "no-referrer");
+    return response;
+  }
 
   const devCorsOrigin = devExpoWebCorsOrigin(request, path);
   if (devCorsOrigin && request.method === "OPTIONS") {
