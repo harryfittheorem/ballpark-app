@@ -9,7 +9,7 @@ scenarios:
   area: payments
   role: front_desk
   priority: P1
-  status: manual
+  status: automated
   category: First charges
   checklist_number: 1
   checklist_status: Built
@@ -18,13 +18,15 @@ scenarios:
   steps: Kiosk, card 4242 4242 4242 4242
   expected: Paid, membership active, ledger row, welcome email
   test_card: 4242424242424242
+  test: tests/regression/specs/bill-01-02-enrollment.spec.mjs
+  regression_spec: tests/regression/specs/bill-01-02-enrollment.spec.mjs
 
 - id: BILL-02
   title: Front-desk enrollment, monthly plan
   area: payments
   role: front_desk
   priority: P1
-  status: manual
+  status: automated
   category: First charges
   checklist_number: 2
   checklist_status: Built
@@ -33,6 +35,8 @@ scenarios:
   steps: Kiosk, monthly plan, 4242 4242 4242 4242
   expected: Subscription created, first invoice paid, active
   test_card: 4242424242424242
+  test: tests/regression/specs/bill-01-02-enrollment.spec.mjs
+  regression_spec: tests/regression/specs/bill-01-02-enrollment.spec.mjs
 
 - id: BILL-03
   title: Mobile staff enrollment
@@ -151,7 +155,7 @@ scenarios:
   area: payments
   role: front_desk
   priority: P1
-  status: manual
+  status: automated
   category: Declines and card authentication
   checklist_number: 10
   checklist_status: Built
@@ -160,6 +164,8 @@ scenarios:
   steps: 4000 0000 0000 0002 / 4000 0000 0000 9995
   expected: Error shown, not activated
   test_cards: 4000000000000002 4000000000009995
+  test: tests/regression/specs/bill-10-pack-decline.spec.mjs
+  regression_spec: tests/regression/specs/bill-10-pack-decline.spec.mjs
 
 - id: BILL-11
   title: First monthly charge declined, mobile
@@ -330,7 +336,7 @@ scenarios:
   area: payments
   role: owner
   priority: P1
-  status: manual
+  status: automated
   category: Scheduled charges
   checklist_number: 21
   checklist_status: Built
@@ -341,13 +347,15 @@ scenarios:
   expected: Charged; reminder 2 days before
   notes: confirm scheduling
   test_card: 4242424242424242
+  test: tests/regression/specs/bill-21-22-scheduled-charge.spec.mjs
+  regression_spec: tests/regression/specs/bill-21-22-scheduled-charge.spec.mjs
 
 - id: BILL-22
   title: Scheduled charge declined
   area: payments
   role: owner
   priority: P1
-  status: manual
+  status: automated
   category: Scheduled charges
   checklist_number: 22
   checklist_status: Partial
@@ -356,6 +364,8 @@ scenarios:
   steps: 4000 0000 0000 0341, 4000 0000 0000 9995 or 4000 0025 0000 3155
   expected: Overdue, email; no retry, no staff retry button
   test_cards: 4000000000000341 4000000000009995 4000002500003155
+  test: tests/regression/specs/bill-21-22-scheduled-charge.spec.mjs
+  regression_spec: tests/regression/specs/bill-21-22-scheduled-charge.spec.mjs
 
 - id: BILL-23
   title: Collection job runs twice or interrupted
@@ -399,7 +409,7 @@ scenarios:
   area: payments
   role: owner
   priority: P1
-  status: manual
+  status: automated
   category: Refunds, disputes, waivers
   checklist_number: 25
   checklist_status: Partial
@@ -410,6 +420,8 @@ scenarios:
   expected: Locked today; works only in safe mode
   notes: locked
   test_card: 4000000000007726
+  test: tests/regression/specs/bill-25-26-app-refund.spec.mjs
+  regression_spec: tests/regression/specs/bill-25-26-app-refund.spec.mjs
   related_test: tests/billing-safety.test.cjs
 
 - id: BILL-26
@@ -417,7 +429,7 @@ scenarios:
   area: payments
   role: owner
   priority: P1
-  status: manual
+  status: automated
   category: Refunds, disputes, waivers
   checklist_number: 26
   checklist_status: Partial
@@ -428,6 +440,8 @@ scenarios:
   expected: Partials allowed, over-refund rejected
   notes: safe mode only
   test_card: 4000000000007726
+  test: tests/regression/specs/bill-25-26-app-refund.spec.mjs
+  regression_spec: tests/regression/specs/bill-25-26-app-refund.spec.mjs
 
 - id: BILL-27
   title: Refund done in Stripe dashboard
@@ -619,7 +633,7 @@ scenarios:
   area: payments
   role: owner
   priority: P1
-  status: manual
+  status: automated
   category: Connect, webhooks, ledger
   checklist_number: 38
   checklist_status: Built
@@ -629,13 +643,15 @@ scenarios:
       Unsigned or old payload. Allowlisted Stripe test card: 4242 4242 4242 4242.
   expected: Rejected
   test_card: 4242424242424242
+  test: tests/regression/specs/bill-38-39-webhook.spec.mjs
+  regression_spec: tests/regression/specs/bill-38-39-webhook.spec.mjs
 
 - id: BILL-39
   title: Duplicate Stripe event
   area: payments
   role: owner
   priority: P1
-  status: manual
+  status: automated
   category: Connect, webhooks, ledger
   checklist_number: 39
   checklist_status: Partial
@@ -645,6 +661,8 @@ scenarios:
       Resend from Stripe. Allowlisted Stripe test card: 4242 4242 4242 4242.
   expected: Mostly handled per record
   test_card: 4242424242424242
+  test: tests/regression/specs/bill-38-39-webhook.spec.mjs
+  regression_spec: tests/regression/specs/bill-38-39-webhook.spec.mjs
 
 - id: BILL-40
   title: Ledger matches Stripe

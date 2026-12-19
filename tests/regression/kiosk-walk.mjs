@@ -109,6 +109,7 @@ async function fillFamily(page, { firstName, lastName, email, athlete }) {
 /**
  * Select Offering, the configured location (Frisco Academy by default),
  * Family & Athlete, Review, the waiver, then Payment.
+ * `plan` is `monthly` (EFT) or `pack` (one-time).
  */
 export async function walkKioskToPayment(page, { firstName, lastName, email, athlete, plan = 'monthly', planName }, testInfo) {
   await page.goto('/owner/enroll');
