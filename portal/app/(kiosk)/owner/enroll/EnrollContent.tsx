@@ -5,6 +5,7 @@ import { useState, useRef, useCallback, useEffect, useMemo } from 'react';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { brand, fonts, withAlpha, resolveColor } from '@/lib/ownerBrandTokens';
+import { validateFamilyStep } from '@/lib/enrollmentSteps';
 import { Notice, OButton } from '@/components/owner/ui';
 import {
   CheckCircle,
@@ -633,12 +634,14 @@ function FamilyStep({
     : 'Athlete';
 
   const validate = () => {
-    const e: Record<string, string> = {};
-    if (!form.parentFirstName.trim()) e.parentFirstName = 'Required';
-    if (!form.parentLastName.trim()) e.parentLastName = 'Required';
-    if (!form.parentEmail.trim()) e.parentEmail = 'Required';
-    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.parentEmail)) e.parentEmail = 'Invalid email';
-    if (!form.kidFirstName.trim()) e.kidFirstName = 'Required';
+    const e = validateFamilyStep({
+      parentFirstName: form.parentFirstName,
+      parentLastName: form.parentLastName,
+      parentEmail: form.parentEmail,
+      kidFirstName: form.kidFirstName,
+      locationId: form.locationId,
+      requireLocation: locations.length > 1,
+    });
     const bdayCheck = validateAthleteBirthday(form.kidBirthday);
     if (!bdayCheck.ok) e.kidBirthday = bdayCheck.error;
     const sportCheck = validateAthleteSport(form.kidSport);

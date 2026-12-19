@@ -67,8 +67,14 @@ export async function listTenantKids(): Promise<TenantKid[]> {
 
   const rows = (data ?? []) as unknown as KidWithFamilyRow[];
 
+  const seen = new Set<string>();
   const mapped: TenantKid[] = rows
     .filter((r): r is KidWithFamilyRow & { family: NonNullable<KidWithFamilyRow['family']> } => !!r.family)
+    .filter((r) => {
+      if (seen.has(r.id)) return false;
+      seen.add(r.id);
+      return true;
+    })
     .map((r) => ({
       kidId: r.id,
       firstName: r.first_name,

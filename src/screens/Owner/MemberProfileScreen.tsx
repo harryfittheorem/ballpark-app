@@ -1,18 +1,23 @@
 import { useNavigation, useRoute } from '@react-navigation/native';
 import type { RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { useState } from 'react';
-import { Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useMemo, useState } from 'react';
+import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import type { OwnerPeopleStackParamList } from '@/navigation/types';
-import { formatClock, money } from '@/owner/format';
+import type { OwnerPeopleStackParamList, OwnerTabParamList } from '@/navigation/types';
+import { findThreadForMember } from '@/owner/comms';
+import { money } from '@/owner/format';
 import { memberMatches } from '@/owner/logic';
 import type { FollowUpChip } from '@/owner/types';
 import { useOwner } from '@/owner/workspace';
-import { ownerBright, ownerHit } from '@/theme/ownerBright';
+import { ownerHit, type OwnerPalette } from '@/theme/ownerBright';
+import { useOwnerPalette } from '@/theme/ownerTheme';
 import { fontFamilies } from '@/theme';
 
+import { BookSessionSheet } from './BookSessionSheet';
+import { CallSheet } from './CallSheet';
 import { Avatar, BackHeader, OwnerPage, Pill, Sheet, useOwnerFrame } from './chrome';
 
 const CHIPS: { id: FollowUpChip; label: string }[] = [
@@ -22,24 +27,23 @@ const CHIPS: { id: FollowUpChip; label: string }[] = [
   { id: 'low-credits', label: 'Low Credits' },
 ];
 
-function openExternal(url: string, remember: (url: string) => void) {
-  remember(url);
-  if (process.env.EXPO_PUBLIC_OWNER_V2_QA === '1') return;
-  void Linking.openURL(url);
-}
-
 export default function MemberProfileScreen() {
+  const ownerBright = useOwnerPalette();
+  const styles = useMemo(() => makeStyles(ownerBright), [ownerBright]);
   const owner = useOwner();
   const frame = useOwnerFrame();
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<NativeStackNavigationProp<OwnerPeopleStackParamList, 'MemberProfile'>>();
+  const tabs = navigation.getParent<BottomTabNavigationProp<OwnerTabParamList>>();
   const route = useRoute<RouteProp<OwnerPeopleStackParamList, 'MemberProfile'>>();
   const member = owner.member(route.params.memberId);
+  const thread = member ? findThreadForMember(owner.state.threads, member) : null;
   const [query, setQuery] = useState('');
   const [chip, setChip] = useState<FollowUpChip | null>(null);
   const [draft, setDraft] = useState<number | null>(member?.credits ?? null);
   const [bookOpen, setBookOpen] = useState(false);
   const [sellOpen, setSellOpen] = useState(false);
+  const [callOpen, setCallOpen] = useState(false);
   const [link, setLink] = useState('');
   const matches = owner.state.members.filter((item) => memberMatches(item, query, chip));
   const credits = draft ?? member?.credits ?? null;
@@ -156,28 +160,27 @@ export default function MemberProfileScreen() {
       </ScrollView>
 
       <View style={[styles.dock, { paddingBottom: Math.max(insets.bottom, 10) }]}>
-        <DockButton testID="action-call" label="Call" onPress={() => member?.phone && openExternal(`tel:${member.phone}`, setLink)} />
-        <DockButton testID="action-text" label="Text" onPress={() => member?.phone && openExternal(`sms:${member.phone}`, setLink)} />
+        <DockButton testID="action-call" label="Call" onPress={() => { setLink('in-app-call'); setCallOpen(true); }} />
+        <DockButton
+          testID="action-text"
+          label="Text"
+          onPress={() => {
+            setLink('in-app-text');
+            tabs?.navigate('Messages', thread ? { threadId: thread.id } : undefined);
+          }}
+        />
         <DockButton testID="action-book" label="Book" gold onPress={() => setBookOpen(true)} />
         <DockButton testID="action-sell" label="Sell" dark onPress={() => setSellOpen(true)} />
       </View>
 
-      <Sheet testID="book-member-sheet" visible={bookOpen} title="Book a session" onClose={() => setBookOpen(false)}>
-        {(owner.today?.sessions ?? []).filter((session) => !session.cancelled && session.phase !== 'done').map((session) => (
-          <Pressable
-            key={session.id}
-            testID={`profile-book-${session.id}`}
-            style={styles.bookRow}
-            onPress={() => {
-              if (member) owner.bookMember(session.id, member.id);
-              setBookOpen(false);
-            }}
-          >
-            <Text style={styles.visitTitle}>{session.title}</Text>
-            <Text style={styles.meta}>{formatClock(session.startIso, owner.today?.timezone)}</Text>
-          </Pressable>
-        ))}
-      </Sheet>
+      <CallSheet
+        visible={callOpen}
+        thread={thread}
+        name={member?.parentName || member?.name || 'Member'}
+        phone={member?.phone ?? ''}
+        onClose={() => setCallOpen(false)}
+      />
+      <BookSessionSheet visible={bookOpen} member={member ?? null} onClose={() => setBookOpen(false)} />
       <Sheet testID="sell-sheet" visible={sellOpen} title="Take Payment" onClose={() => setSellOpen(false)}>
         <Text style={styles.visitTitle}>{member?.name}</Text>
         <Text style={styles.meta}>{member?.packName}</Text>
@@ -189,6 +192,8 @@ export default function MemberProfileScreen() {
 }
 
 function DockButton({ testID, label, onPress, gold, dark }: { testID: string; label: string; onPress: () => void; gold?: boolean; dark?: boolean }) {
+  const ownerBright = useOwnerPalette();
+  const styles = useMemo(() => makeStyles(ownerBright), [ownerBright]);
   return (
     <Pressable testID={testID} accessibilityRole="button" onPress={onPress} style={[styles.dockBtn, gold && styles.dockGold, dark && styles.dockDark]}>
       <Text style={[styles.dockText, gold && styles.dockTextGold, dark && styles.dockTextLight]}>{label}</Text>
@@ -202,7 +207,8 @@ function formatPhone(phone: string): string {
   return `(${digits.slice(0, 3)}) ${digits.slice(3, 6)}-${digits.slice(6)}`;
 }
 
-const styles = StyleSheet.create({
+function makeStyles(ownerBright: OwnerPalette) {
+  return StyleSheet.create({
   search: {
     marginHorizontal: 16,
     minHeight: ownerHit.row,
@@ -281,3 +287,4 @@ const styles = StyleSheet.create({
   bookRow: { minHeight: ownerHit.row, justifyContent: 'center' },
   sellNote: { marginTop: 10, fontFamily: fontFamilies.interRegular, color: ownerBright.secondary, lineHeight: 20 },
 });
+}

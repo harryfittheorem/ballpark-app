@@ -6,7 +6,7 @@ import { TAP_TO_PAY_SHEET_BODY, tapToPayStatus } from '../../src/owner/tapToPay'
 import { VOICE_UNAVAILABLE, voiceInputAvailable } from '../../src/owner/voiceInput';
 
 const OWNER = '/?qa=owner';
-const SHOTS = '/cursor/stores/bc-ea92060b-d534-55d4-8dc5-d71be64f64db/artifacts/phase3-qa';
+const SHOTS = '/opt/cursor/artifacts/phase3-qa';
 const DEVELOPER_WORDS = ['stripe-terminal', 'EAS', 'entitlement', 'App Store', 'simulated', '@stripe'];
 
 async function fresh(page: Page, shot = 'today') {
@@ -140,7 +140,8 @@ test.describe('ask bar', () => {
   });
 
   test('retry confirms before the charge changes, and a failed retry stays unpaid', async ({ page }) => {
-    await fresh(page, 'money');
+    await fresh(page, 'weekly');
+    await page.getByTestId('money-view-today').click();
     await expect(page.getByTestId('failed-charge-fail-carlos')).toContainText('Carlos Mendez');
     await expect(page.getByTestId('failed-charge-fail-carlos')).not.toContainText('Retry sent');
     await page.getByTestId('ask-input').fill("Retry Carlos's card");
@@ -216,7 +217,8 @@ test.describe('tap to pay', () => {
 
   test('new member athlete label stays one line and tap does not enroll', async ({ page }) => {
     await fresh(page, 'new-member');
-    await expect(page.getByTestId('signup-name')).toHaveValue('Jordan Ellis');
+    await expect(page.getByTestId('signup-first-name')).toHaveValue('Jordan');
+    await expect(page.getByTestId('signup-last-name')).toHaveValue('Ellis');
     const label = page.getByText('Athlete · optional', { exact: true });
     const box = await label.boundingBox();
     expect(box).not.toBeNull();
@@ -273,7 +275,8 @@ test.describe('screenshots', () => {
       await page.getByTestId('tap-to-pay-close').click();
 
       await page.goto(`${OWNER}&shot=new-member`);
-      await expect(page.getByTestId('signup-name')).toHaveValue('Jordan Ellis');
+      await expect(page.getByTestId('signup-first-name')).toHaveValue('Jordan');
+    await expect(page.getByTestId('signup-last-name')).toHaveValue('Ellis');
       await page.screenshot({ path: `${SHOTS}/${label}-09-new-member.png`, fullPage: false });
       await page.getByTestId('signup-foot').scrollIntoViewIfNeeded();
       await page.screenshot({ path: `${SHOTS}/${label}-09-new-member-bottom.png`, fullPage: false });

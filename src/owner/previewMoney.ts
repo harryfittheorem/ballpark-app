@@ -81,6 +81,13 @@ export function createPreviewMoney(): MoneyDesk {
         newMembers: 4,
       },
     ],
+    taxRateBps: 825,
+    billing: {
+      taxRateBps: 825,
+      stripeConnected: true,
+      stripeOnboardingStatus: 'connected',
+      stripePayoutInterval: 'Daily',
+    },
     catalog: [
       {
         id: 'youth-unlimited',
@@ -169,6 +176,7 @@ export function createPreviewMoney(): MoneyDesk {
       memberId: 'maya',
       category: 'membership',
       itemId: 'youth-unlimited',
+      cart: [{ id: 'youth-unlimited', qty: 1 }],
       promoCode: 'WINTER20',
       promoError: null,
       redeemRewards: false,
@@ -197,12 +205,15 @@ export function createPreviewMoney(): MoneyDesk {
     ],
     signup: {
       name: '',
+      firstName: '',
+      lastName: '',
       phone: '',
       email: '',
       athlete: '',
       planId: 'youth-unlimited',
       waiver: null,
       signed: false,
+      signaturePaths: [],
       status: 'editing',
       error: null,
       memberId: null,

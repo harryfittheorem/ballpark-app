@@ -13,6 +13,7 @@ import CoachVideoPlaybackScreen from '@/screens/Coach/CoachVideoPlayback/CoachVi
 import CoachInboxScreen from '@/screens/Coach/CoachInbox/CoachInboxScreen';
 import CoachMessageThreadScreen from '@/screens/Coach/CoachInbox/CoachMessageThreadScreen';
 import CreateAssignmentScreen from '@/screens/Coach/CreateAssignment/CreateAssignmentScreen';
+import FamilyAthletePickerScreen from '@/screens/Coach/FamilyAthletePicker/FamilyAthletePickerScreen';
 import LocationsManagementScreen from '@/screens/Coach/LocationsManagement/LocationsManagementScreen';
 import RecipientPickerScreen from '@/screens/Coach/RecipientPicker/RecipientPickerScreen';
 import RecordVideoScreen from '@/screens/Coach/RecordVideo/RecordVideoScreen';
@@ -81,17 +82,22 @@ export default function CoachInboxStackNavigator() {
       <Stack.Screen
         name="CreateAssignment"
         component={CreateAssignmentScreen}
-        options={{ title: 'New Drill' }}
+        options={{ title: 'New Drill', headerShown: false }}
+      />
+      <Stack.Screen
+        name="FamilyAthletePicker"
+        component={FamilyAthletePickerScreen}
+        options={{ title: 'Select athlete', headerShown: false }}
       />
       <Stack.Screen
         name="ReviewQueue"
         component={ReviewQueueScreen}
-        options={{ title: 'Review Drills' }}
+        options={{ title: 'Review Drills', headerShown: false }}
       />
       <Stack.Screen
         name="ReviewAssignment"
         component={ReviewAssignmentScreen}
-        options={{ title: 'Review' }}
+        options={{ title: 'Review', headerShown: false }}
       />
       <Stack.Screen
         name="CoachVideoPlayback"

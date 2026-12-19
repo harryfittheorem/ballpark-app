@@ -1,24 +1,25 @@
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useMemo, useEffect, useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import Svg, { Path } from 'react-native-svg';
 
 import type { OwnerMoneyStackParamList } from '@/navigation/types';
 import { moneyExact, primaryPayLabel, quoteCheckout } from '@/owner/money';
 import { readOwnerShot } from '@/owner/qa';
 import { useOwner } from '@/owner/workspace';
 import type { PayMethod } from '@/owner/types';
-import { ownerBright, ownerHit } from '@/theme/ownerBright';
+import { ownerHit, type OwnerPalette } from '@/theme/ownerBright';
+import { useOwnerPalette } from '@/theme/ownerTheme';
 import { fontFamilies } from '@/theme';
 
 import { BackHeader, Card, OwnerPage, Sheet, useOwnerFrame, useScrollClearance } from './chrome';
 import { PrimaryButton, QuietButton } from './moneyUi';
+import { SignaturePad, SignaturePreview } from './SignaturePad';
 import { TapToPayControl } from './TapToPay';
 
-const SAMPLE_STROKE = 'M8 28 C 18 8, 28 40, 40 18 S 62 8, 78 24';
-
 export default function NewMemberScreen() {
+  const ownerBright = useOwnerPalette();
+  const styles = useMemo(() => makeStyles(ownerBright), [ownerBright]);
   const owner = useOwner();
   const frame = useOwnerFrame();
   const clearance = useScrollClearance();
@@ -27,7 +28,7 @@ export default function NewMemberScreen() {
   const desk = owner.state.money;
   const form = desk.signup;
   const plan = desk.catalog.find((item) => item.id === form.planId) ?? desk.catalog.find((item) => item.category === 'membership') ?? null;
-  const quote = quoteCheckout({ ...desk, checkout: { ...desk.checkout, itemId: plan?.id ?? '', promoCode: null, redeemRewards: false } }, 0);
+  const quote = quoteCheckout({ ...desk, checkout: { ...desk.checkout, itemId: plan?.id ?? '', cart: plan ? [{ id: plan.id, qty: 1 }] : [], promoCode: null, redeemRewards: false } }, 0);
   const [plansOpen, setPlansOpen] = useState(false);
   const [padOpen, setPadOpen] = useState(shot === 'waiver');
   const [splitOpen, setSplitOpen] = useState(false);
@@ -35,7 +36,7 @@ export default function NewMemberScreen() {
   const [pan, setPan] = useState('');
   const [exp, setExp] = useState('');
   const [cvc, setCvc] = useState('');
-  const [stroke, setStroke] = useState(form.signed ? SAMPLE_STROKE : '');
+  const paths = form.signaturePaths ?? [];
 
   useEffect(() => {
     // Preview hydration replaces the desk after first paint. Wait until that
@@ -45,7 +46,6 @@ export default function NewMemberScreen() {
     const draft = owner.state.money.drafts[0];
     if (!draft || owner.state.money.signup.name) return;
     owner.resumeDraft(draft.id);
-    setStroke(draft.signed ? SAMPLE_STROKE : '');
   }, [owner, shot]);
 
   const submit = (method: PayMethod | 'later') => {
@@ -74,6 +74,11 @@ export default function NewMemberScreen() {
             </View>
           </View>
 
+          <View testID="signup-steps" style={styles.steps}>
+            {['Family & Athlete', 'Plan', 'Agreement', 'Payment'].map((label, index) => (
+              <Text key={label} style={styles.step}>{index + 1}. {label}</Text>
+            ))}
+          </View>
           <View style={styles.detailHead}>
             <Text style={styles.section}>New member details</Text>
             {desk.drafts.length ? (
@@ -84,9 +89,15 @@ export default function NewMemberScreen() {
           </View>
 
           <Card>
-            <Row label="Name">
-              <TextInput testID="signup-name" value={form.name} onChangeText={(name) => owner.patchSignup({ name })} placeholder="Parent name" placeholderTextColor={ownerBright.muted} style={styles.input} />
+            <Row label="First name">
+              <TextInput testID="signup-first-name" value={form.firstName} onChangeText={(firstName) => owner.patchSignup({ firstName })} placeholder="First name" placeholderTextColor={ownerBright.muted} autoCapitalize="words" style={styles.input} />
             </Row>
+            <Row label="Last name">
+              <TextInput testID="signup-last-name" value={form.lastName} onChangeText={(lastName) => owner.patchSignup({ lastName })} placeholder="Last name" placeholderTextColor={ownerBright.muted} autoCapitalize="words" style={styles.input} />
+            </Row>
+            {!form.firstName.trim() || !form.lastName.trim() ? (
+              <Text testID="signup-name-hint" style={styles.kicker}>First name and last name are both required.</Text>
+            ) : null}
             <Row label="Phone">
               <TextInput testID="signup-phone" value={form.phone} onChangeText={(phone) => owner.patchSignup({ phone })} keyboardType="phone-pad" placeholder="(512) 555-0100" placeholderTextColor={ownerBright.muted} style={styles.input} />
             </Row>
@@ -123,11 +134,7 @@ export default function NewMemberScreen() {
               <Text style={styles.kicker}>Hand the phone to them to sign</Text>
             </View>
             <View testID="waiver-preview" style={styles.padPreview}>
-              {form.signed ? (
-                <Svg width="72" height="36" viewBox="0 0 88 40">
-                  <Path d={stroke || SAMPLE_STROKE} stroke={ownerBright.ink} strokeWidth={2.4} fill="none" />
-                </Svg>
-              ) : null}
+              <SignaturePreview paths={paths} />
             </View>
           </Pressable>
           <Pressable
@@ -181,25 +188,26 @@ export default function NewMemberScreen() {
 
       <Sheet testID="waiver-pad" visible={padOpen} title="Sign on this phone" onClose={() => setPadOpen(false)}>
         <Text style={styles.kicker}>Draw in the box, then hand the phone back.</Text>
-        <Pressable
-          testID="waiver-sign"
-          accessibilityRole="button"
-          accessibilityLabel="Signature pad"
+        <SignaturePad
+          paths={paths}
+          onChange={(signaturePaths) => owner.patchSignup({ waiver: 'phone', signaturePaths, signed: false })}
+        />
+        <QuietButton
+          testID="waiver-clear"
+          label="Clear"
+          onPress={() => owner.patchSignup({ waiver: 'phone', signaturePaths: [], signed: false })}
+        />
+        <View style={styles.spacer} />
+        <PrimaryButton
+          testID="waiver-done"
+          label={form.signed ? 'Signed' : 'Use this signature'}
+          disabled={!paths.length}
           onPress={() => {
-            setStroke(SAMPLE_STROKE);
-            owner.patchSignup({ waiver: 'phone', signed: true });
+            if (!paths.length) return;
+            owner.patchSignup({ waiver: 'phone', signed: true, signaturePaths: paths });
+            setPadOpen(false);
           }}
-          style={styles.pad}
-        >
-          {stroke ? (
-            <Svg width="100%" height="120" viewBox="0 0 88 40">
-              <Path d={stroke} stroke={ownerBright.ink} strokeWidth={2.2} fill="none" />
-            </Svg>
-          ) : (
-            <Text style={styles.kicker}>Tap to sign</Text>
-          )}
-        </Pressable>
-        <PrimaryButton testID="waiver-done" label={form.signed ? 'Signed' : 'Use this signature'} onPress={() => { owner.patchSignup({ waiver: 'phone', signed: true }); setPadOpen(false); }} />
+        />
       </Sheet>
 
       <Sheet testID="signup-split-sheet" visible={splitOpen} title="Split pay" onClose={() => setSplitOpen(false)}>
@@ -246,6 +254,8 @@ export default function NewMemberScreen() {
 }
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
+  const ownerBright = useOwnerPalette();
+  const styles = useMemo(() => makeStyles(ownerBright), [ownerBright]);
   return (
     <View style={styles.detailRow}>
       <Text numberOfLines={1} style={styles.detailLabel}>{label}</Text>
@@ -254,7 +264,8 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-const styles = StyleSheet.create({
+function makeStyles(ownerBright: OwnerPalette) {
+  return StyleSheet.create({
   scroll: { paddingBottom: 12 },
   switcher: { flexDirection: 'row', gap: 8, paddingHorizontal: 16, marginBottom: 12 },
   switchOff: { flex: 1, minHeight: ownerHit.min, borderRadius: 16, backgroundColor: '#F3F0EA', alignItems: 'center', justifyContent: 'center' },
@@ -262,6 +273,8 @@ const styles = StyleSheet.create({
   switchOn: { flex: 1, minHeight: ownerHit.min, borderRadius: 16, backgroundColor: ownerBright.card, alignItems: 'center', justifyContent: 'center' },
   switchOnText: { fontFamily: fontFamilies.interBold, color: ownerBright.ink },
   detailHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, marginBottom: 8 },
+  steps: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 16, marginTop: 8 },
+  step: { fontFamily: fontFamilies.interSemiBold, fontSize: 12, color: ownerBright.secondary },
   section: { fontFamily: fontFamilies.interBold, fontSize: 18, color: ownerBright.ink, paddingHorizontal: 20, marginTop: 14, marginBottom: 8 },
   resume: { minHeight: ownerHit.min, justifyContent: 'center', backgroundColor: ownerBright.champagne, borderRadius: 999, paddingHorizontal: 12 },
   resumeText: { fontFamily: fontFamilies.interBold, fontSize: 13, color: ownerBright.warning },
@@ -292,3 +305,4 @@ const styles = StyleSheet.create({
   field: { minHeight: ownerHit.row, borderRadius: 14, backgroundColor: ownerBright.canvas, paddingHorizontal: 12, marginBottom: 8, fontFamily: fontFamilies.interMedium, color: ownerBright.ink },
   spacer: { height: 8 },
 });
+}

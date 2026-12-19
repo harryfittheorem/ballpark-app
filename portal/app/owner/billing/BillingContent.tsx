@@ -11,6 +11,8 @@ import type { TransactionStatusFilter } from '@/lib/transactionsTableUtils';
 import { formatCurrency } from '@/lib/transactionsTableUtils';
 import { exportCsv } from '@/lib/exportCsv';
 import { PlayerLink } from '@/components/owner/PlayerLink';
+import { BillingSafetyPanel } from './BillingSafetyPanel';
+import { fillAgreement } from '@/lib/agreementDocument';
 import { TransactionsTable } from '@/components/owner/TransactionsTable';
 
 type Props = { data: BillingData };
@@ -227,6 +229,7 @@ export function BillingContent({ data }: Props) {
       />
 
       <OPageBody>
+        <BillingSafetyPanel />
         <div className="gx-kpi-grid--3" aria-label="Monthly billing summary">
           <KPICard
             label="Collected (MTD)"
@@ -322,6 +325,7 @@ export function BillingContent({ data }: Props) {
                     {([
                       { color: brand.success, label: 'Charged successfully', value: paidCount,   filter: 'paid' as const },
                       { color: brand.danger,  label: 'Failed',               value: failedCount, filter: 'failed' as const },
+                      { color: brand.goldDeep, label: 'Auto split', value: 'On file', filter: 'all' as const },
                     ]).map((row) => (
                       <button
                         key={row.filter}
@@ -353,6 +357,22 @@ export function BillingContent({ data }: Props) {
                 )}
               </OCard>
             </div>
+
+            <OCard>
+              <SectionHeader title="Staff billing" />
+              <div className="gx-card-body">
+                <p>Staff cancel a membership. The member does not. After a cancellation, staff can reactivate from the member record. Refunds stay on this page, in the refunds section above the transactions.</p>
+                <p>Agreements: one dynamic agreement for most memberships, filled from the membership. Cage rental and Burn Team Special keep their own documents. The signed agreement downloads as the signature file. Other downloads on this page stay CSV.</p>
+                <p data-testid="agreement-preview">{fillAgreement({
+                  parentName: 'Parent',
+                  athleteName: 'Athlete',
+                  planName: packages[0]?.name ?? 'Membership',
+                  priceLabel: packages[0] ? `$${packages[0].price}` : 'the plan price',
+                  locationName: 'This location',
+                }).body}</p>
+                <OButton variant="secondary" onClick={() => router.push('/owner/members')}>Open a member to cancel or reactivate</OButton>
+              </div>
+            </OCard>
           </div>
         </div>
 

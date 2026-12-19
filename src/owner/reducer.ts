@@ -27,6 +27,7 @@ export type OwnerAction =
   | { type: 'retry-message'; threadId: string; messageId: string }
   | { type: 'settle-message'; threadId: string; messageId: string }
   | { type: 'announce'; id: string; title: string; body: string; atLabel: string }
+  | { type: 'add-person'; person: MemberProfile }
   | MoneyAction;
 
 function clone<T>(value: T): T {
@@ -279,6 +280,12 @@ export function ownerReducer(state: OwnerState, action: OwnerAction): OwnerState
         { id: action.id, title: action.title, body: action.body, atLabel: action.atLabel },
         ...next.announcements,
       ];
+      return next;
+    }
+    case 'add-person': {
+      const next = clone(state);
+      if (next.members.some((member) => member.id === action.person.id)) return next;
+      next.members = [action.person, ...next.members];
       return next;
     }
     default:

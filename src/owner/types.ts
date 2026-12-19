@@ -32,6 +32,8 @@ export interface ChecklistItem {
   done: boolean;
   /** Server row id when the shared GM checklist is readable. */
   serverId?: string;
+  /** Failed-card rows need a checkbox that does not look like a normal task. */
+  kind?: 'task' | 'failed-card';
 }
 
 export interface SessionCoach {
@@ -144,6 +146,8 @@ export interface MemberProfile {
   lifetimeCents: number;
   cardLabel: string | null;
   locationId: string;
+  /** Leads and walk-ins live on People with members. */
+  contactKind?: 'member' | 'lead';
 }
 
 export interface ThreadMessage {
@@ -166,6 +170,7 @@ export interface MessageThread {
   channel: string;
   unreplied: boolean;
   isNewLead: boolean;
+  starred?: boolean;
   revision: number;
   familyId: string | null;
   kidId: string | null;
@@ -263,10 +268,23 @@ export interface ReviewDesk {
   replied: boolean;
 }
 
+export interface CartLine {
+  id: string;
+  qty: number;
+}
+
+export interface LocationBilling {
+  taxRateBps: number;
+  stripeConnected: boolean;
+  stripeOnboardingStatus: string;
+  stripePayoutInterval: string | null;
+}
+
 export interface CheckoutDraft {
   memberId: string | 'walk-in';
   category: CatalogCategory;
   itemId: string;
+  cart: CartLine[];
   promoCode: string | null;
   promoError: string | null;
   redeemRewards: boolean;
@@ -285,6 +303,8 @@ export interface CheckoutDraft {
 export interface SignupDraft {
   id: string;
   name: string;
+  firstName?: string;
+  lastName?: string;
   phone: string;
   email: string;
   athlete: string;
@@ -295,12 +315,15 @@ export interface SignupDraft {
 
 export interface SignupForm {
   name: string;
+  firstName: string;
+  lastName: string;
   phone: string;
   email: string;
   athlete: string;
   planId: string;
   waiver: 'phone' | 'text' | null;
   signed: boolean;
+  signaturePaths: string[];
   status: 'editing' | 'created' | 'failed' | 'link-sent';
   error: string | null;
   memberId: string | null;
@@ -316,6 +339,9 @@ export interface MoneyDesk {
   pointsPerDollar: number;
   books: LocationBooks[];
   catalog: CatalogItem[];
+  /** Flat POS tax for the active location, in basis points. 700 = 7.00%. */
+  taxRateBps: number;
+  billing: LocationBilling;
   promos: PromoOffer[];
   pipeline: PipelineStage[];
   pipelineNote: string | null;
