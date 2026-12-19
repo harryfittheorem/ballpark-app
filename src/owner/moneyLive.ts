@@ -9,6 +9,7 @@ import type {
   CatalogItem,
   FailedCharge,
   LedgerRow,
+  LocationBilling,
   LocationBooks,
   MemberProfile,
   MessageThread,
@@ -145,6 +146,20 @@ export async function buildLiveMoney(input: {
       .order('sort_order', { ascending: true });
     if (error) throw error;
     return data ?? [];
+  });
+
+  const billingRows = await safeRows(notices, 'POS tax and billing', async () => {
+    const { data, error } = await db
+      .from('locations')
+      .select('id, pos_tax_rate_bps, stripe_account_id, stripe_onboarding_status, stripe_payout_interval');
+    if (error) throw error;
+    return (data ?? []) as Array<{
+      id: string;
+      pos_tax_rate_bps: number | null;
+      stripe_account_id: string | null;
+      stripe_onboarding_status: string | null;
+      stripe_payout_interval: string | null;
+    }>;
   });
 
   const products = await safeRows(notices, 'Products', async () => {
@@ -309,6 +324,15 @@ export async function buildLiveMoney(input: {
   }
 
   const firstItem = catalog[0];
+  const billingLocationId = uuidOrNull(input.activeLocationId) || uuidOrNull(input.locations[0]?.id);
+  let billing = billingFromRows(billingRows, billingLocationId);
+  const context = await portalSend('GET', '/api/owner/pos/context');
+  if (context.ok && context.json) {
+    const fromContext = billingFromContext(context.json, billingLocationId);
+    if (fromContext) billing = fromContext;
+  } else if (!billingRows) {
+    notices.push('POS tax and billing: the location tax rate could not be read.');
+  }
 
   return {
     gapNote,
@@ -317,6 +341,8 @@ export async function buildLiveMoney(input: {
     pointsPerDollar: 100,
     books,
     catalog,
+    taxRateBps: billing.taxRateBps,
+    billing,
     promos: [],
     pipeline,
     pipelineNote,
@@ -367,6 +393,47 @@ export async function liveValidatePromo(code: string, planName: string | null): 
   return {
     ok: true,
     promo: { code: body.code, discountType: body.discount_type, discountValue: body.discount_value },
+  };
+}
+
+function billingFromRows(
+  rows: Array<{
+    id: string;
+    pos_tax_rate_bps: number | null;
+    stripe_account_id: string | null;
+    stripe_onboarding_status: string | null;
+    stripe_payout_interval: string | null;
+  }> | null,
+  locationId: string | null,
+): LocationBilling {
+  const row = rows?.find((item) => item.id === locationId) ?? rows?.[0];
+  return {
+    taxRateBps: Math.max(0, Math.round(row?.pos_tax_rate_bps ?? 0)),
+    stripeConnected: row?.stripe_onboarding_status === 'connected' && Boolean(row?.stripe_account_id),
+    stripeOnboardingStatus: row?.stripe_onboarding_status ?? 'not_connected',
+    stripePayoutInterval: row?.stripe_payout_interval ?? null,
+  };
+}
+
+function billingFromContext(json: Record<string, unknown>, locationId: string | null): LocationBilling | null {
+  const billing = json.billing;
+  if (!billing || typeof billing !== 'object') return null;
+  const locations = (billing as { locations?: unknown }).locations;
+  if (!Array.isArray(locations)) return null;
+  const row = locations.find((item) => item && typeof item === 'object' && (item as { id?: string }).id === locationId)
+    ?? locations[0];
+  if (!row || typeof row !== 'object') return null;
+  const typed = row as {
+    posTaxRateBps?: number;
+    stripeConnected?: boolean;
+    stripeOnboardingStatus?: string;
+    stripePayoutInterval?: string | null;
+  };
+  return {
+    taxRateBps: Math.max(0, Math.round(typed.posTaxRateBps ?? 0)),
+    stripeConnected: Boolean(typed.stripeConnected),
+    stripeOnboardingStatus: typed.stripeOnboardingStatus ?? 'not_connected',
+    stripePayoutInterval: typed.stripePayoutInterval ?? null,
   };
 }
 

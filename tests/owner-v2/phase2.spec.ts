@@ -40,10 +40,23 @@ test.describe('unit', () => {
     const quote = quoteCheckout(desk, 450);
     expect(quote.priceCents).toBe(24900);
     expect(quote.promoCents).toBe(2000);
-    expect(quote.totalCents).toBe(22900);
+    expect(quote.taxCents).toBe(1889);
+    expect(quote.totalCents).toBe(24789);
     const rewarded = quoteCheckout({ ...desk, checkout: { ...desk.checkout, redeemRewards: true } }, 450);
     expect(rewarded.rewardCents).toBe(450);
-    expect(rewarded.totalCents).toBe(22450);
+    expect(rewarded.totalCents).toBe(24302);
+    const multi = quoteCheckout({
+      ...desk,
+      checkout: {
+        ...desk.checkout,
+        promoCode: null,
+        cart: [{ id: 'gloves', qty: 2 }, { id: 'token', qty: 1 }],
+        itemId: 'gloves',
+      },
+    }, 0);
+    expect(multi.priceCents).toBe(7100);
+    expect(multi.taxCents).toBe(586);
+    expect(multi.totalCents).toBe(7686);
     expect(sumWeekCents(weekBooks(desk.books, 'all'))).toBe(2616000);
     expect(sumWeekCents(weekBooks(desk.books, 'loc-north'))).toBe(1134000);
 
@@ -69,7 +82,7 @@ test.describe('unit', () => {
     const split = planCharge(splitDesk, 450, 'Visa •• 4242', { method: 'cash' }, now);
     expect(split.ok && split.receipt).toContain('Split');
     expect(split.ok && split.receipt).toContain('not posted to Stripe');
-    const badSplit = planCharge({ ...splitDesk, checkout: { ...splitDesk.checkout, splitFirstCents: 22900 } }, 450, 'Visa •• 4242', { method: 'cash' }, now);
+    const badSplit = planCharge({ ...splitDesk, checkout: { ...splitDesk.checkout, splitFirstCents: 24789 } }, 450, 'Visa •• 4242', { method: 'cash' }, now);
     expect(badSplit.ok).toBe(false);
 
     expect(ledgerGapNote({ paidCount: 0, adjustmentCount: 0, adjustmentsReadable: true })).toContain('billing webhook');
@@ -98,7 +111,10 @@ test.describe('money snapshot', () => {
     await expect(page.getByTestId('pos-error')).toContainText('Select a customer');
     await page.getByTestId('pos-walk-in').click();
     await expect(page.getByTestId('pos-walk-in')).toBeVisible();
-    await page.getByTestId('pos-reports').click();
+    await expect(page.getByTestId('pos-send-link')).toHaveCount(0);
+    await expect(page.getByTestId('pos-charge-saved')).toHaveCount(0);
+    await page.goto(`${OWNER}&shot=weekly`);
+    await page.getByTestId('money-view-today').click();
     await expect(page.getByTestId('money-revenue')).toHaveText('$2,480');
     await expect(page.getByTestId('money-compare')).toContainText('18%');
     await expect(page.getByTestId('money-paid-count')).toHaveText('11 paid');
@@ -136,7 +152,7 @@ test.describe('money snapshot', () => {
     await page.getByTestId('task-action-task-jordan').click();
     await expect(page.getByTestId('messages-screen')).toBeVisible();
     await page.getByTestId('tab-money').click();
-    await page.getByTestId('pos-reports').click();
+    await page.goto(`${OWNER}&shot=weekly`);
     await page.getByTestId('money-view-week').click();
     await page.getByTestId('task-action-task-maya').click();
     await expect(page.getByTestId('take-payment-screen')).toBeVisible();
@@ -144,15 +160,69 @@ test.describe('money snapshot', () => {
   });
 });
 
+test.describe('pos overhaul', () => {
+  test('customer first, walk-in methods, cart steppers, tax, and inline card', async ({ page }) => {
+    await page.goto(`${OWNER}&shot=money`);
+    await expect(page.getByTestId('pos-family')).toBeVisible();
+    await page.getByTestId('pos-member-maya').click();
+    await expect(page.getByTestId('pos-selected-family')).toContainText('Maya Chen');
+    await expect(page.getByTestId('pos-family-search')).toHaveCount(0);
+    await expect(page.getByTestId('pos-charge-saved')).toBeVisible();
+    await expect(page.getByTestId('pos-send-link')).toBeVisible();
+    await page.getByTestId('pos-change-family').click();
+    await expect(page.getByTestId('pos-family-search')).toBeVisible();
+    await page.getByTestId('pos-member-maya').click();
+
+    await page.getByTestId('pos-walk-in').click();
+    await expect(page.getByTestId('pos-walk-in-note')).toBeVisible();
+    await expect(page.getByTestId('pos-charge-saved')).toHaveCount(0);
+    await expect(page.getByTestId('pos-send-link')).toHaveCount(0);
+    await expect(page.getByTestId('pos-charge')).toBeVisible();
+
+    await page.getByTestId('pos-family').click();
+    await page.getByTestId('pos-member-maya').click();
+    await page.getByTestId('pos-product-gloves').click();
+    await page.getByTestId('pos-product-gloves').click();
+    await page.getByTestId('pos-product-token').click();
+    await expect(page.getByTestId('pos-badge-gloves')).toHaveText('×2');
+    await expect(page.getByTestId('pos-badge-token')).toHaveText('×1');
+    await expect(page.getByTestId('pos-qty-gloves')).toHaveText('2');
+    await page.getByTestId('pos-plus-token').click();
+    await expect(page.getByTestId('pos-qty-token')).toHaveText('2');
+    await page.getByTestId('pos-minus-token').click();
+    await expect(page.getByTestId('pos-line-total-gloves')).toHaveText('$56.00');
+    await expect(page.getByTestId('pos-subtotal')).toHaveText('$71.00');
+    await expect(page.getByTestId('pos-discount')).toHaveText('−$20.00');
+    await expect(page.getByTestId('pos-tax')).toBeVisible();
+    await expect(page.getByTestId('pos-total')).toBeVisible();
+    await expect(page.getByTestId('pos-timing')).toContainText('Charged today');
+    await page.getByTestId('pos-remove-token').click();
+    await expect(page.getByTestId('pos-line-token')).toHaveCount(0);
+    await page.getByTestId('pos-product-token').click();
+
+    await page.getByTestId('pos-charge').click();
+    await expect(page.getByTestId('pos-card-sheet')).toBeVisible();
+    await expect(page.getByTestId('take-payment-screen')).toHaveCount(0);
+    await expect(page.getByTestId('pos-card-sheet')).toContainText('Batting gloves ×2');
+    await expect(page.getByTestId('pos-card-sheet')).toContainText('Extra cage token ×1');
+    await page.getByTestId('pos-card-pan').fill('4242424242424242');
+    await page.getByTestId('pos-card-exp').fill('12/30');
+    await page.getByTestId('pos-card-cvc').fill('123');
+    await page.getByTestId('pos-card-submit').click();
+    await expect(page.getByTestId('pos-receipt')).toContainText('4242');
+    await expect(page.getByText('Reporting comes later')).toHaveCount(0);
+  });
+});
+
 test.describe('take payment', () => {
   test('member, promo, rewards, split, cash, saved card, link, and card errors', async ({ page }) => {
     await page.goto(`${OWNER}&shot=take-payment`);
-    await expect(page.getByTestId('checkout-total')).toHaveText('$229.00');
+    await expect(page.getByTestId('checkout-total')).toHaveText('$247.89');
     await expect(page.getByTestId('catalog-youth-unlimited')).toContainText('Selected');
 
     await page.getByTestId('category-pack').click();
     await page.getByTestId('catalog-flex-10').click();
-    await expect(page.getByTestId('checkout-total')).toHaveText('$370.00');
+    await expect(page.getByTestId('checkout-total')).toHaveText('$400.53');
     await page.getByTestId('category-retail').click();
     await expect(page.getByTestId('catalog-gloves')).toBeVisible();
     await page.getByTestId('category-membership').click();
@@ -165,10 +235,10 @@ test.describe('take payment', () => {
     await page.getByTestId('promo-pill').click();
     await page.getByTestId('promo-code').fill('WINTER20');
     await page.getByTestId('promo-apply').click();
-    await expect(page.getByTestId('checkout-total')).toHaveText('$229.00');
+    await expect(page.getByTestId('checkout-total')).toHaveText('$247.89');
 
     await page.getByTestId('rewards-toggle').click();
-    await expect(page.getByTestId('checkout-total')).toHaveText('$224.50');
+    await expect(page.getByTestId('checkout-total')).toHaveText('$243.02');
     await page.getByTestId('rewards-toggle').click();
     await page.getByTestId('receipt-toggle').click();
     await expect(page.getByText('Off', { exact: true })).toBeVisible();
@@ -183,7 +253,7 @@ test.describe('take payment', () => {
     await expect(page.getByTestId('checkout-member')).toContainText('Maya Chen');
 
     await page.getByTestId('method-cash').click();
-    await expect(page.getByTestId('pay-primary')).toContainText('Take cash · $229.00');
+    await expect(page.getByTestId('pay-primary')).toContainText('Take cash · $247.89');
     await page.evaluate(() => {
       (window as unknown as { __ownerQa?: { failNextCharge: () => void } }).__ownerQa?.failNextCharge();
     });

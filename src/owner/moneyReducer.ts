@@ -43,7 +43,7 @@ export function reduceMoney(state: OwnerState, action: MoneyAction): OwnerState 
   switch (action.type) {
     case 'checkout-patch': {
       const merged = { ...state.money.checkout, ...action.patch, error: action.patch.error ?? null };
-      if (action.patch.method || action.patch.splitOn != null || action.patch.itemId) {
+      if (action.patch.method || action.patch.splitOn != null || action.patch.itemId || action.patch.cart) {
         merged.status = 'editing';
         merged.receipt = null;
       }
@@ -172,7 +172,10 @@ export function reduceMoney(state: OwnerState, action: MoneyAction): OwnerState 
           memberId: null,
           bookOpen: false,
         };
-        if (draft.planId) money.checkout.itemId = draft.planId;
+        if (draft.planId) {
+          money.checkout.itemId = draft.planId;
+          money.checkout.cart = [{ id: draft.planId, qty: 1 }];
+        }
       });
     case 'signup-patch':
       return withMoney(state, (money) => {

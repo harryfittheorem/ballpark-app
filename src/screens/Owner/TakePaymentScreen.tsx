@@ -6,7 +6,7 @@ import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { OwnerMoneyStackParamList } from '@/navigation/types';
-import { customerChosen, formatCardExp, formatCardNumber, moneyExact, primaryPayLabel, quoteCheckout } from '@/owner/money';
+import { customerChosen, formatCardExp, formatCardNumber, moneyExact, primaryPayLabel, quoteCheckout, taxPercentLabel } from '@/owner/money';
 import { readOwnerShot } from '@/owner/qa';
 import { useOwner } from '@/owner/workspace';
 import type { CatalogCategory, PayMethod } from '@/owner/types';
@@ -125,7 +125,11 @@ export default function TakePaymentScreen() {
             onChange={(id) => {
               const category = id as CatalogCategory;
               const next = desk.catalog.find((item) => item.category === category);
-              owner.patchCheckout({ category, itemId: next?.id ?? checkout.itemId });
+              owner.patchCheckout({
+                category,
+                itemId: next?.id ?? checkout.itemId,
+                cart: next ? [{ id: next.id, qty: 1 }] : checkout.cart,
+              });
             }}
             options={CATEGORIES.map((category) => ({ ...category, testID: `category-${category.id}` }))}
           />
@@ -140,7 +144,7 @@ export default function TakePaymentScreen() {
                   testID={`catalog-${item.id}`}
                   accessibilityRole="button"
                   accessibilityState={{ selected }}
-                  onPress={() => owner.patchCheckout({ itemId: item.id })}
+                  onPress={() => owner.patchCheckout({ itemId: item.id, cart: [{ id: item.id, qty: 1 }] })}
                   style={[styles.item, selected && styles.itemOn]}
                 >
                   <View style={styles.flex}>
@@ -184,10 +188,41 @@ export default function TakePaymentScreen() {
                 />
               </View>
             </Field>
+            {quote.lines.map((line) => (
+              <View key={line.item.id} style={styles.totalRow}>
+                <Text style={styles.sub}>{line.item.name} · {moneyExact(line.item.priceCents)} × {line.qty}</Text>
+                <Text style={styles.price}>{moneyExact(line.lineCents)}</Text>
+              </View>
+            ))}
+            <View style={styles.totalRow}>
+              <Text style={styles.sub}>Subtotal</Text>
+              <Text testID="checkout-subtotal" style={styles.price}>{moneyExact(quote.priceCents)}</Text>
+            </View>
+            {quote.promoCents > 0 ? (
+              <View style={styles.totalRow}>
+                <Text style={styles.sub}>Promo discount</Text>
+                <Text style={styles.price}>−{moneyExact(quote.promoCents)}</Text>
+              </View>
+            ) : null}
+            {quote.rewardCents > 0 ? (
+              <View style={styles.totalRow}>
+                <Text style={styles.sub}>Rewards discount</Text>
+                <Text style={styles.price}>−{moneyExact(quote.rewardCents)}</Text>
+              </View>
+            ) : null}
+            <View style={styles.totalRow}>
+              <Text style={styles.sub}>Tax ({taxPercentLabel(quote.taxRateBps)})</Text>
+              <Text testID="checkout-tax" style={styles.price}>{moneyExact(quote.taxCents)}</Text>
+            </View>
             <View style={styles.totalRow}>
               <Text style={styles.totalLabel}>Total due today</Text>
               <Text testID="checkout-total" style={styles.total}>{moneyExact(quote.totalCents)}</Text>
             </View>
+            <Text testID="checkout-timing" style={styles.sub}>
+              Charged today. {quote.lines.some((line) => line.item.category === 'membership')
+                ? 'Membership renews monthly. This sale charges today’s amount only; recurring billing is not started from this phone.'
+                : 'No future charge is scheduled from this sale.'}
+            </Text>
           </Card>
 
           <Card>

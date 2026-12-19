@@ -82,7 +82,7 @@ async function stripeRequest(
  *  - New card via Stripe Elements (for walk-ins or families using a different card)
  */
 export async function POST(req: NextRequest) {
-  const auth = await requireStaffPosAuth();
+  const auth = await requireStaffPosAuth(req);
   if (!auth.ok) return auth.response;
 
   const stripeKey = process.env.STRIPE_SECRET_KEY;
