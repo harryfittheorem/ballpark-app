@@ -124,6 +124,19 @@ test('POS pages and grouped navigation entries exist for both owner and admin', 
   assert.ok(adminItems.some((i) => i.href === '/admin/pos' && i.label === 'Quick Sale (POS)'));
 });
 
+test('POS context exposes tax and billing, and staff POS auth accepts a phone Bearer token', () => {
+  const context = fs.readFileSync(path.join(root, 'app/api/owner/pos/context/route.ts'), 'utf8');
+  const auth = fs.readFileSync(path.join(root, 'lib/pos/staffAuth.ts'), 'utf8');
+  const createIntent = fs.readFileSync(path.join(root, 'app/api/owner/pos/create-intent/route.ts'), 'utf8');
+  assert.match(context, /pos_tax_rate_bps/);
+  assert.match(context, /stripe_payout_interval/);
+  assert.match(context, /billing:/);
+  assert.match(context, /requireStaffPosAuth\(req\)/);
+  assert.match(auth, /authenticateStaffRequest/);
+  assert.match(createIntent, /requireStaffPosAuth\(req\)/);
+  assert.match(createIntent, /items/);
+});
+
 test('POS SQL migration includes required tables, nullable walk-in payment_events, and atomic stock RPCs', () => {
   const sqlPath = path.resolve(root, '..', 'supabase/migrations/20261217000000_pos_retail_sales.sql');
   const sql = fs.readFileSync(sqlPath, 'utf8');

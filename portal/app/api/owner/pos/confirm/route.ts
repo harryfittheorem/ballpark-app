@@ -18,7 +18,7 @@ const STRIPE_VERSION = '2024-06-20';
  * Body: { order_id: string, payment_intent_id?: string }
  */
 export async function POST(req: NextRequest) {
-  const auth = await requireStaffPosAuth();
+  const auth = await requireStaffPosAuth(req);
   if (!auth.ok) return auth.response;
 
   const stripeKey = process.env.STRIPE_SECRET_KEY;

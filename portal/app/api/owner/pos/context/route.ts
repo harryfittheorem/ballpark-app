@@ -9,13 +9,14 @@ export const dynamic = 'force-dynamic';
  * GET /api/owner/pos/context
  * Loads everything needed to run the Front-Desk POS:
  *  - Catalog products (all products so staff can both sell and manage catalog)
- *  - Locations with Stripe Connect status & optional flat POS tax rate
+ *  - Locations with Stripe Connect status, payout interval, and optional flat POS tax rate
  *  - Families with kids and saved card-on-file metadata
  *  - Recent POS orders (last 20)
  *  - Stripe publishable key for Stripe Elements
+ *  - Billing summary so the phone can show tax and charge timing
  */
-export async function GET() {
-  const auth = await requireStaffPosAuth();
+export async function GET(req: Request) {
+  const auth = await requireStaffPosAuth(req);
   if (!auth.ok) return auth.response;
 
   const supabase = createServiceClient();
@@ -32,7 +33,7 @@ export async function GET() {
 
     supabase
       .from('locations')
-      .select('id, name, email, stripe_account_id, stripe_onboarding_status, pos_tax_rate_bps')
+      .select('id, name, email, stripe_account_id, stripe_onboarding_status, stripe_payout_interval, pos_tax_rate_bps')
       .eq('tenant_id', auth.tenantId)
       .order('name', { ascending: true }),
 
@@ -60,7 +61,7 @@ export async function GET() {
   if (locationsRes.error && locationsRes.error.message.includes('pos_tax_rate_bps')) {
     const fallback = await supabase
       .from('locations')
-      .select('id, name, email, stripe_account_id, stripe_onboarding_status')
+      .select('id, name, email, stripe_account_id, stripe_onboarding_status, stripe_payout_interval')
       .eq('tenant_id', auth.tenantId)
       .order('name', { ascending: true });
     locations = (fallback.data ?? []).map((l) => ({ ...l, pos_tax_rate_bps: 0 }));
@@ -115,11 +116,34 @@ export async function GET() {
     process.env.EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY ??
     null;
 
+  const billingLocations = locations.map((location) => {
+    const row = location as {
+      id: string;
+      name: string;
+      pos_tax_rate_bps?: number | null;
+      stripe_account_id?: string | null;
+      stripe_onboarding_status?: string | null;
+      stripe_payout_interval?: string | null;
+    };
+    return {
+      id: row.id,
+      name: row.name,
+      posTaxRateBps: row.pos_tax_rate_bps ?? 0,
+      stripeConnected: row.stripe_onboarding_status === 'connected' && Boolean(row.stripe_account_id),
+      stripeOnboardingStatus: row.stripe_onboarding_status ?? 'not_connected',
+      stripePayoutInterval: row.stripe_payout_interval ?? null,
+    };
+  });
+
   return NextResponse.json({
     products,
     locations,
     families,
     recentOrders: recentOrdersRes.error ? [] : (recentOrdersRes.data ?? []),
     stripePublishableKey,
+    billing: {
+      taxColumn: 'locations.pos_tax_rate_bps',
+      locations: billingLocations,
+    },
   });
 }

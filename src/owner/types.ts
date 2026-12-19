@@ -268,10 +268,23 @@ export interface ReviewDesk {
   replied: boolean;
 }
 
+export interface CartLine {
+  id: string;
+  qty: number;
+}
+
+export interface LocationBilling {
+  taxRateBps: number;
+  stripeConnected: boolean;
+  stripeOnboardingStatus: string;
+  stripePayoutInterval: string | null;
+}
+
 export interface CheckoutDraft {
   memberId: string | 'walk-in';
   category: CatalogCategory;
   itemId: string;
+  cart: CartLine[];
   promoCode: string | null;
   promoError: string | null;
   redeemRewards: boolean;
@@ -326,6 +339,9 @@ export interface MoneyDesk {
   pointsPerDollar: number;
   books: LocationBooks[];
   catalog: CatalogItem[];
+  /** Flat POS tax for the active location, in basis points. 700 = 7.00%. */
+  taxRateBps: number;
+  billing: LocationBilling;
   promos: PromoOffer[];
   pipeline: PipelineStage[];
   pipelineNote: string | null;

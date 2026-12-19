@@ -40,12 +40,21 @@ export interface ChargeInput {
   cvc?: string;
 }
 
+export interface QuoteLine {
+  item: CatalogItem;
+  qty: number;
+  lineCents: number;
+}
+
 export interface Quote {
   item: CatalogItem | null;
+  lines: QuoteLine[];
   priceCents: number;
   promoCents: number;
   rewardCents: number;
   pointsSpent: number;
+  taxRateBps: number;
+  taxCents: number;
   totalCents: number;
 }
 
@@ -128,22 +137,69 @@ export function findPromo(promos: PromoOffer[], code: string): PromoOffer | null
   return promos.find((promo) => promo.code.toLowerCase() === key) ?? null;
 }
 
+export function checkoutCart(desk: MoneyDesk): { id: string; qty: number }[] {
+  if (desk.checkout.cart.length > 0) return desk.checkout.cart;
+  if (desk.checkout.itemId) return [{ id: desk.checkout.itemId, qty: 1 }];
+  return [];
+}
+
 export function quoteCheckout(desk: MoneyDesk, points: number): Quote {
-  const item = desk.catalog.find((row) => row.id === desk.checkout.itemId) ?? null;
-  const priceCents = item?.priceCents ?? 0;
+  const lines: QuoteLine[] = [];
+  for (const line of checkoutCart(desk)) {
+    const item = desk.catalog.find((row) => row.id === line.id);
+    if (!item || line.qty <= 0) continue;
+    lines.push({ item, qty: line.qty, lineCents: item.priceCents * line.qty });
+  }
+  const item = lines[0]?.item ?? desk.catalog.find((row) => row.id === desk.checkout.itemId) ?? null;
+  const priceCents = lines.reduce((sum, line) => sum + line.lineCents, 0);
   const promo = desk.checkout.promoCode ? findPromo(desk.promos, desk.checkout.promoCode) : null;
   const promoCents = promoOffCents(priceCents, promo);
   const afterPromo = Math.max(0, priceCents - promoCents);
   const pointCents = Math.floor((Math.max(0, points) * 100) / Math.max(1, desk.pointsPerDollar));
   const rewardCents = desk.checkout.redeemRewards ? Math.min(pointCents, afterPromo) : 0;
+  const taxableCents = Math.max(0, afterPromo - rewardCents);
+  const taxRateBps = Math.max(0, Math.min(2500, Math.round(desk.taxRateBps || 0)));
+  const taxCents = taxRateBps > 0 ? Math.round((taxableCents * taxRateBps) / 10000) : 0;
   return {
     item,
+    lines,
     priceCents,
     promoCents,
     rewardCents,
     pointsSpent: rewardCents,
-    totalCents: Math.max(0, afterPromo - rewardCents),
+    taxRateBps,
+    taxCents,
+    totalCents: taxableCents + taxCents,
   };
+}
+
+export function taxPercentLabel(taxRateBps: number): string {
+  return `${(Math.max(0, taxRateBps) / 100).toFixed(2)}%`;
+}
+
+export function posIntentItems(desk: MoneyDesk): Array<
+  | { item_type: 'catalog'; product_id: string; quantity: number }
+  | { item_type: 'custom'; name: string; unit_price_cents: number; quantity: number; category: string }
+> {
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  return quoteCheckout(desk, 0).lines.map((line) => {
+    if (line.item.productId && uuid.test(line.item.productId)) {
+      return { item_type: 'catalog' as const, product_id: line.item.productId, quantity: line.qty };
+    }
+    return {
+      item_type: 'custom' as const,
+      name: line.item.name,
+      unit_price_cents: line.item.priceCents,
+      quantity: line.qty,
+      category: line.item.category === 'retail' ? 'gear' : 'sessions',
+    };
+  });
+}
+
+export function cartChargeSummary(desk: MoneyDesk): string {
+  const lines = quoteCheckout(desk, 0).lines;
+  if (lines.length === 0) return 'Desk sale';
+  return lines.map((line) => (line.qty > 1 ? `${line.item.name} ×${line.qty}` : line.item.name)).join(', ');
 }
 
 export function locationBook(books: LocationBooks[], locationId: string): LocationBooks | null {
@@ -277,7 +333,7 @@ export function planCharge(
   now: Date,
 ): ChargePlan {
   const quote = quoteCheckout(desk, points);
-  if (!quote.item) return { ok: false, error: 'Choose what they are buying.' };
+  if (!quote.item || quote.lines.length === 0) return { ok: false, error: 'Choose what they are buying.' };
   const checkout: CheckoutDraft = desk.checkout;
   if (!customerChosen(checkout.memberId)) {
     return { ok: false, error: 'Select a customer before selling. Nothing was charged.' };
@@ -394,6 +450,7 @@ export function blankCheckout(memberId: string | 'walk-in', itemId: string): Che
     memberId,
     category: 'membership',
     itemId,
+    cart: [],
     promoCode: null,
     promoError: null,
     redeemRewards: false,

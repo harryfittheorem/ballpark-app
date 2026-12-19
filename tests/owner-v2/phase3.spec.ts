@@ -140,8 +140,8 @@ test.describe('ask bar', () => {
   });
 
   test('retry confirms before the charge changes, and a failed retry stays unpaid', async ({ page }) => {
-    await fresh(page, 'money');
-    await page.getByTestId('pos-reports').click();
+    await fresh(page, 'weekly');
+    await page.getByTestId('money-view-today').click();
     await expect(page.getByTestId('failed-charge-fail-carlos')).toContainText('Carlos Mendez');
     await expect(page.getByTestId('failed-charge-fail-carlos')).not.toContainText('Retry sent');
     await page.getByTestId('ask-input').fill("Retry Carlos's card");

@@ -43,7 +43,7 @@ import { athleteNameAndAge, CHECKOUT_AGE_MISSING, parentNames, textCheckoutOutco
 import { finishPhonePromote, phoneGroupPromoteBody } from './promoteFallback';
 import { REVIEWS_NOT_CONNECTED } from './reviewsCopy';
 import { happyReviewThreadIds } from './reviewRecipients';
-import { isE2eLabel, planCharge, validateSignup, type ChargeInput } from './money';
+import { cartChargeSummary, isE2eLabel, planCharge, posIntentItems, validateSignup, type ChargeInput } from './money';
 import { liveValidatePromo, portalPost, portalSend } from './moneyLive';
 import { holdFreshOnLoad, publishQaBridge } from './qa';
 import { ownerReducer, type OwnerAction } from './reducer';
@@ -521,7 +521,7 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
           return;
         }
         const item = state.money.catalog.find((row) => row.id === state.money.checkout.itemId);
-        void liveValidatePromo(trimmed, item?.name ?? null).then((result) => {
+        void liveValidatePromo(trimmed, cartChargeSummary(state.money) || item?.name || null).then((result) => {
           if (!result.ok) {
             dispatch({ type: 'checkout-patch', patch: { promoError: result.error } });
             return;
@@ -559,7 +559,7 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
         }
         void (async () => {
           if (planned.method === 'saved-card') {
-            const item = current.money.catalog.find((row) => row.id === current.money.checkout.itemId);
+            const items = posIntentItems(current.money);
             const result = await portalPost('/api/owner/pos/create-intent', {
               location_id: isUuid(current.locationId) ? current.locationId : null,
               customer_type: member ? 'family' : 'walk_in',
@@ -567,9 +567,7 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
               payment_mode: 'saved_card',
               promo_code: current.money.checkout.promoCode,
               idempotency_key: uuidv4(),
-              items: item?.productId
-                ? [{ item_type: 'catalog', product_id: item.productId, quantity: 1 }]
-                : [{ item_type: 'custom', name: item?.name ?? 'Sale', unit_price_cents: planned.totalCents, quantity: 1, category: 'misc' }],
+              items: items.length > 0 ? items : [{ item_type: 'custom', name: 'Sale', unit_price_cents: planned.totalCents, quantity: 1, category: 'misc' }],
             });
             if (!result.ok) {
               dispatch({ type: 'fail-charge', message: result.message });
@@ -590,7 +588,7 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
             const result = await portalSend('POST', '/api/owner/pos/record-tender', {
               locationId: current.locationId,
               familyId: member?.id ?? null,
-              description: current.money.catalog.find((row) => row.id === current.money.checkout.itemId)?.name ?? 'Desk sale',
+              description: cartChargeSummary(current.money),
               customerName: member?.name ?? 'Walk-in',
               legs,
             });
@@ -768,6 +766,7 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
             ...current.money.checkout,
             memberId: 'walk-in' as const,
             itemId: current.money.signup.planId,
+            cart: current.money.signup.planId ? [{ id: current.money.signup.planId, qty: 1 }] : [],
             category: 'membership' as const,
             method: input.method === 'later' ? null : input.method,
             promoCode: null,

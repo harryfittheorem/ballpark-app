@@ -28,7 +28,7 @@ export default function NewMemberScreen() {
   const desk = owner.state.money;
   const form = desk.signup;
   const plan = desk.catalog.find((item) => item.id === form.planId) ?? desk.catalog.find((item) => item.category === 'membership') ?? null;
-  const quote = quoteCheckout({ ...desk, checkout: { ...desk.checkout, itemId: plan?.id ?? '', promoCode: null, redeemRewards: false } }, 0);
+  const quote = quoteCheckout({ ...desk, checkout: { ...desk.checkout, itemId: plan?.id ?? '', cart: plan ? [{ id: plan.id, qty: 1 }] : [], promoCode: null, redeemRewards: false } }, 0);
   const [plansOpen, setPlansOpen] = useState(false);
   const [padOpen, setPadOpen] = useState(shot === 'waiver');
   const [splitOpen, setSplitOpen] = useState(false);

@@ -10,6 +10,13 @@ export function createEmptyMoney(): MoneyDesk {
     pointsPerDollar: 100,
     books: [],
     catalog: [],
+    taxRateBps: 0,
+    billing: {
+      taxRateBps: 0,
+      stripeConnected: false,
+      stripeOnboardingStatus: 'not_connected',
+      stripePayoutInterval: null,
+    },
     promos: [],
     pipeline: emptyPipeline(),
     pipelineNote: null,
