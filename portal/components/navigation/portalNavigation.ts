@@ -92,7 +92,6 @@ export function portalDestinations(role: 'owner' | 'admin', options?: Destinatio
       page('Settings', 'Connected agents', '/agents'),
     ] : []),
     crm('Settings', 'Workflows', 'workflows', 'Automations'),
-    crm('Settings', 'Journey builder', 'journeys', 'Automations'),
     crm('Settings', 'Tags & audiences', 'audiences', 'Automations'),
     crm('Settings', 'AI Bots', 'ai-bots', 'Automations'),
     crm('Settings', 'Recovery', 'recovery'),
