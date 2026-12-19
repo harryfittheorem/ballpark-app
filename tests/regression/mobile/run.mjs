@@ -43,10 +43,16 @@ const env = {
   CI: '1',
 };
 
-const expo = spawn('npx', ['expo', 'start', '--web', '--port', port, '--non-interactive'], {
+if (!env.EXPO_PUBLIC_SUPABASE_URL || !env.EXPO_PUBLIC_SUPABASE_ANON_KEY) {
+  console.error('Mobile suite needs EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_ANON_KEY, or the matching REGRESSION_SUPABASE_* values.');
+  process.exit(1);
+}
+
+const expo = spawn('npx', ['expo', 'start', '--web', '--port', port], {
   cwd: root,
   env,
   stdio: 'inherit',
+  detached: true,
 });
 
 let exitCode = 1;
@@ -68,6 +74,10 @@ try {
   console.error(error instanceof Error ? error.message : error);
   exitCode = 1;
 } finally {
-  expo.kill('SIGTERM');
+  try {
+    process.kill(-expo.pid, 'SIGTERM');
+  } catch {
+    expo.kill('SIGTERM');
+  }
 }
 process.exit(exitCode);

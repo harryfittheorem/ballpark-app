@@ -21,7 +21,7 @@ const SECRET_SELECTOR = [
 ].join(', ');
 
 export function scenarioIdFromTitle(title) {
-  const match = String(title ?? '').match(/\b([A-Z]+-\d+)\b/);
+  const match = String(title ?? '').match(/\b((?:MOBILE-)?[A-Z]+-\d+)\b/);
   return match ? match[1] : 'UNLABELED';
 }
 

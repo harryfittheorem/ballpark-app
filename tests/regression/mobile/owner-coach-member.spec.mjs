@@ -21,6 +21,7 @@ const ownerShots = [
 for (const [id, shot, testId, text] of ownerShots) {
   test(`${id} owner V2 ${shot} screen renders`, async ({ page }, testInfo) => {
     await page.goto(`/?qa=owner&shot=${shot}`);
+    await expect(page.locator('#root')).not.toBeEmpty({ timeout: 45_000 });
     await expect(page.getByTestId(testId)).toBeVisible({ timeout: 30_000 });
     if (text) await expect(page.getByText(text)).toBeVisible();
     await captureScenarioScreenshot(page, testInfo, shot);
@@ -29,6 +30,7 @@ for (const [id, shot, testId, text] of ownerShots) {
 
 test('MOBILE-GM-01 GM checklist opens from Owner Today', async ({ page }, testInfo) => {
   await page.goto('/?qa=owner&shot=today');
+  await expect(page.locator('#root')).not.toBeEmpty({ timeout: 45_000 });
   await expect(page.getByTestId('today-screen')).toBeVisible({ timeout: 30_000 });
   await page.getByTestId('checklist-open').click();
   await expect(page.getByTestId('checklist-sheet')).toBeVisible();
@@ -37,16 +39,21 @@ test('MOBILE-GM-01 GM checklist opens from Owner Today', async ({ page }, testIn
 
 test('MOBILE-MEM-01 member sign-in screen renders', async ({ page }, testInfo) => {
   await page.goto('/');
+  await expect(page.locator('#root')).not.toBeEmpty({ timeout: 45_000 });
+  const signInLink = page.getByText('Already have an account? Sign in');
+  if (await signInLink.count()) await signInLink.click();
   await expect(page.getByText('Welcome back')).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByText('Sign in')).toBeVisible();
+  await expect(page.getByTestId('signin-submit')).toBeVisible();
   await captureScenarioScreenshot(page, testInfo, 'member-signin');
 });
 
 async function signIn(page, email, password) {
   await page.goto('/');
+  const signInLink = page.getByText('Already have an account? Sign in');
+  if (await signInLink.count()) await signInLink.click();
   await page.getByLabel('Email').fill(email);
   await page.getByLabel('Password').fill(password);
-  await page.getByText('Sign in', { exact: true }).click();
+  await page.getByTestId('signin-submit').click();
 }
 
 test('MOBILE-COACH-01 coach home renders after sign-in', async ({ page }, testInfo) => {
