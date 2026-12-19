@@ -67,6 +67,15 @@ function loadHandler({ stripeKey = 'sk_test_fixture', safety = 'false', rows = [
       };
       return api;
     },
+    async rpc(name, args) {
+      calls.push({ table: 'rpc', filters: [['rpc', name, args]], op: 'rpc' });
+      if (name !== 'claim_due_scheduled_charges') {
+        return { data: null, error: { message: `unexpected rpc ${name}` } };
+      }
+      const today = args?.p_today;
+      const data = rows.filter((row) => row.status === 'pending' && (!today || String(row.charge_date) <= String(today)));
+      return { data, error: null };
+    },
   };
   const overrides = {
     'npm:@supabase/supabase-js@2': { createClient: () => client },
@@ -179,10 +188,10 @@ test('an empty body still collects a due non-e2e charge and does not filter by i
   assert.equal(response.status, 200);
   assert.equal(body.ok, true);
   assert.equal(safetyCalls.length, 0);
-  const due = calls.filter((call) => call.table === 'scheduled_charges' && call.op === 'select' && call.filters.some((f) => f[0] === 'lte'));
-  assert.equal(due.length, 1);
-  assert.deepEqual(due[0].filters, [['eq', 'status', 'pending'], ['lte', 'charge_date', due[0].filters[1][2]]]);
-  assert.equal(due[0].filters.some((f) => f[1] === 'id'), false);
+  const claimed = calls.filter((call) => call.table === 'rpc' && call.filters.some((f) => f[1] === 'claim_due_scheduled_charges'));
+  assert.equal(claimed.length, 1);
+  assert.equal(claimed[0].filters.some((f) => f[1] === 'id'), false);
+  assert.equal(calls.some((call) => call.table === 'scheduled_charges' && call.op === 'select' && call.filters.some((f) => f[1] === 'id')), false);
   assert.equal(fetches.some((url) => url.includes('/customers/cus_real')), true);
 });
 

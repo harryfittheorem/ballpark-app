@@ -44,7 +44,7 @@ async function enrollPaid(frontDeskPage, email, card, lastName) {
     lastName,
     email,
     athlete: runId,
-  });
+  }, test.info());
   await fillKioskCard(frontDeskPage, card);
   await submitKioskPayment(frontDeskPage);
   const completed = frontDeskPage.getByText('Enrollment Complete!');
@@ -99,7 +99,7 @@ async function assertKnownGap(frontDeskPage) {
       lastName: 'Refund',
       email,
       athlete: runId,
-    });
+    }, test.info());
     await fillKioskCard(frontDeskPage, 'dispute_fraudulent');
     await submitKioskPayment(frontDeskPage);
     const completed = frontDeskPage.getByText('Enrollment Complete!');

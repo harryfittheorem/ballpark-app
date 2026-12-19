@@ -72,7 +72,7 @@ export async function POST(
   const { tenantId } = auth;
 
   const stripeKey = process.env.STRIPE_SECRET_KEY;
-
+  if (!stripeKey) return err(500, 'Stripe not configured');
 
   const serviceClient = createServiceClient();
 
@@ -92,7 +92,6 @@ export async function POST(
   const nothingDue = () => err(422, 'This membership has no outstanding invoice. Nothing was charged.');
   if (mem.status === 'cancelled') return err(422, 'This membership is cancelled and has no outstanding invoice. Nothing was charged.');
   if (!subId) return nothingDue();
-  if (!stripeKey) return err(500, 'Stripe not configured');
 
   const fam = mem.families as unknown as { primary_location_id: string };
   const { data: loc } = await serviceClient

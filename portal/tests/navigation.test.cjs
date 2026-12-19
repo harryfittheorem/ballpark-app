@@ -18,6 +18,7 @@ function load(file, mocks = {}) {
   const mod = { exports: {} };
   function scopedRequire(id) {
     if (Object.hasOwn(mocks, id)) return mocks[id];
+    if (id.endsWith('.css')) return {};
     if (id.startsWith('@/') || id.startsWith('.')) {
       const target = id.startsWith('@/') ? path.join(root, id.slice(2)) : path.resolve(path.dirname(filename), id);
       const found = [target, `${target}.ts`, `${target}.tsx`].find(f => fs.existsSync(f) && fs.statSync(f).isFile());
@@ -330,7 +331,7 @@ test('approved portal navigation retains original owner destinations and newer s
   assert.deepEqual(items.filter(item => item.section === 'Front Desk' && !item.secondary).map(item => item.label), ['Today','Conversations','Calendar','Quick Sale (POS)','Contacts','Lead Capture','Google reviews','Pipeline']);
   assert.equal(items.find(item => item.label === 'Lead Capture').href, '/owner/crm?view=forms');
   assert.equal(items.find(item => item.label === 'Google reviews').href, '/owner/crm?view=reviews');
-  assert.deepEqual(items.filter(item => item.group === 'Automations').map(item => item.label), ['Workflows','Journey builder','Tags & audiences']);
+  assert.deepEqual(items.filter(item => item.group === 'Automations').map(item => item.label), ['Workflows','Journey builder','Tags & audiences','AI Bots']);
   assert.deepEqual(items.filter(item => item.section === 'Members' && !item.secondary).map(item => item.label), ['Member Directory','Memberships & Billing','Follow-up','Session Packs']);
   assert.equal(items.find(item => item.label === 'Training Playbook').section, 'Training Playbook');
   assert.equal(items.find(item => item.label === 'Membership Plans').section, 'Settings');
@@ -665,8 +666,12 @@ test('report drilldowns distinguish duplicate names and reject ambiguous joins',
   const filters = {};
   const query = {
     select() { return query; }, eq(key, value) { filters[key] = value; return query; },
+    in() { return query; },
     gte() { return query; }, lt() { return query; },
-    order: async () => ({ data: rows, error: null }),
+    order() { return query; },
+    then(resolve, reject) {
+      return Promise.resolve({ data: rows, error: null }).then(resolve, reject);
+    },
   };
   const records = await getRevenueTransactions({ from: () => query }, tenantId, '2026-01-01', '2026-01-31');
   assert.equal(records[0].memberName, records[1].memberName);
@@ -676,7 +681,7 @@ test('report drilldowns distinguish duplicate names and reject ambiguous joins',
   assert.equal(records[3].kidId, null);
   assert.equal(filters['memberships.tenant_id'], tenantId);
   assert.equal(filters['memberships.kids.families.tenant_id'], tenantId);
-  query.order = async () => ({ data: null, error: { message: 'offline' } });
+  query.then = (resolve, reject) => Promise.resolve({ data: null, error: { message: 'offline' } }).then(resolve, reject);
   await assert.rejects(getRevenueTransactions({ from: () => query }, tenantId, '2026-01-01', '2026-01-31'), /Unable to load transaction history/);
 });
 

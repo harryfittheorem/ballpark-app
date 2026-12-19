@@ -178,7 +178,7 @@ BEGIN
     AND crm_pilot_operator_allowed(auth.uid(),l.tenant_id,p_location),false) AS can_control,$old$,
  $new$COALESCE(a.actor=auth.uid() AND crm_can_access(l.tenant_id,p_location) AND
     (public.crm_location_calling_open(l) OR (p.operator_id=auth.uid()
-     AND crm_pilot_operator_allowed(auth.uid(),l.tenant_id,p_location))),false) AS can_control$new$);
+     AND crm_pilot_operator_allowed(auth.uid(),l.tenant_id,p_location))),false) AS can_control,$new$);
  f:=replace(f,'''methods'',jsonb_build_object(''phone'',jsonb_build_object(''ready'',blocked IS NULL,''reason'',blocked),',
   '''eligibility'',jsonb_build_object(''ready'',blocked IS NULL,''reason'',blocked),'||E'\n  '||
   '''methods'',jsonb_build_object(''phone'',jsonb_build_object(''ready'',phone_reason IS NULL,''reason'',phone_reason),');

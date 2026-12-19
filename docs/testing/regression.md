@@ -111,11 +111,17 @@ export STRIPE_PUBLISHABLE_KEY='pk_test_...'
 npm run test:regression
 ```
 
-Playwright writes three things under `generated-artifacts/regression/` (gitignored):
+Playwright writes these under `generated-artifacts/regression/` (gitignored):
 
 - `playwright-report/` HTML report
 - `results.json` JSON report
-- `test-results/` screenshots and traces, kept on failure
+- `test-results/` traces, kept on failure
+- `screenshots/` one PNG per executed test state, named `<id>__passed|failed__<state>.png`
+- `agent-report/` nightly HTML, JSON, and draft summary
+
+Every executed test, passed or failed, captures a screenshot. Password, token, and secret fields are cleared before the capture. The kiosk walk also captures the header location control after Frisco Academy (or `REGRESSION_LOCATION_ID`) is selected.
+
+The suite location defaults to Frisco Academy (`a1180001-0000-0000-0000-000000000002`). Set `REGRESSION_LOCATION_ID` to use another location. Browser fixtures set the `portal-location` cookie, and kiosk specs select that location in the header `Application location` control.
 
 Role fixtures are `ownerPage`, `frontDeskPage`, and `memberPage` in `tests/regression/fixtures.mjs`. Owner, front desk, and coach sign in with a service-role magic link. `REGRESSION_OWNER_PASSWORD`, `REGRESSION_FRONT_DESK_PASSWORD`, and `REGRESSION_COACH_PASSWORD` are optional. When one is set, that role uses `signInWithPassword` instead. The member is a parent and cannot open the web portal. BOOK-01 and BOOK-02 sign that parent in with `REGRESSION_MEMBER_PASSWORD` and call the mobile RPCs at Frisco Academy. A fixture skips when its email is missing. It does not fall back to another account.
 
@@ -125,7 +131,7 @@ Open slots are built from `coach_locations` and `coach_availability` at that loc
 
 Frisco has `cage_rental_enabled` false and no cage resources. Cage rental specs skip there. The suite does not add resources. BOOK-02 joins a group session, because `join_waitlist` rejects private lessons.
 
-The two specs in `tests/regression/specs/` are the scaffold: signed-out health and login redirect, and the owner dashboard. They skip when `REGRESSION_BASE_URL` and `REGRESSION_SUPABASE_URL` are unset.
+Signed-out health, the owner dashboard, and the Batch 2B specs (enrollment rejection, member booking, check-in and points, a paused or overdue booking block, the revenue ledger, and MCP auth) skip when `REGRESSION_BASE_URL` and `REGRESSION_SUPABASE_URL` are unset. Batch 2B creates only `e2e-` rows, deletes them in `finally`, and does not change Frisco's Stripe Connect fields.
 
 Do not run `scripts/post-merge.sh`, seed scripts, provision scripts, or `supabase db push` from a regression run. Do not put production URLs or live Stripe keys in the variables above.
 
@@ -171,17 +177,19 @@ Two portal tests are not in the default `node --test` command because they throw
 
 A few historical `package-lock.json` entries pointed at Replit's package firewall (`package-firewall.replit.internal` / `.local`). Those hosts are not reachable from GitHub Actions. The URLs now point at `https://registry.npmjs.org/` and the integrity hashes are unchanged. Portal UI tests also install `artifacts/mockup-sandbox`, which is where `react-test-renderer` lives, and the job installs PostgreSQL and `python` for the local CRM preview socket.
 
-`.github/workflows/regression-e2e.yml` runs on pull requests and nightly at 09:00 UTC. The job name is `regression-e2e`. It targets `https://ih.fittcoaching.ai` and Supabase `exjcwvvglthnxerzpukw`. If one of the secrets in the table above is missing, the job fails and prints that secret's name and purpose. It does not skip. The guard runs before Playwright, and the HTML report, JSON report, and failure screenshots are uploaded as artifacts.
+`.github/workflows/regression-e2e.yml` runs on pull requests, on pushes to `main`, and nightly at 09:00 UTC. The workflow allows one run at a time, because the specs share the Frisco staging database. The job name is `regression-e2e`. It targets `https://ih.fittcoaching.ai` and Supabase `exjcwvvglthnxerzpukw`. If one of the secrets in the table above is missing, the job fails and prints that secret's name and purpose. It does not skip. The guard runs before Playwright, and the HTML report, JSON report, and failure screenshots are uploaded as artifacts.
 
 ## Nightly test agent
 
-The nightly workflow is the schedule the agent will use. The agent is not built in this change. When staging secrets exist, the plan is:
+`npm run test:regression:nightly` is the agent. The nightly workflow runs the Playwright suite, the mobile UI suite, then `node tests/regression/nightly-agent.mjs --report-only`.
 
 1. Read `tests/regression/scenarios.yaml`.
 2. Run the guard. Stop if a blocked host, a live Stripe key, or a non-allowlisted card is present. The current portal is allowed.
 3. Run the automated rows through Playwright, `P0` first, then `P1`, then `P2`.
-4. Publish the HTML and JSON reports as the workflow already does.
+4. Publish the HTML and JSON reports, including screenshots labeled with the scenario id and pass/fail result.
 5. Leave `manual` and `gap` rows in the report as not run, with the id and the expected result, so a person can see what is still uncovered.
-6. Open a draft summary of failed ids. Do not merge, do not deploy, and do not touch production data.
+6. Write `generated-artifacts/regression/agent-report/DRAFT-SUMMARY.md` with the failed ids. Do not merge, do not deploy, and do not touch production data.
 
 Until those secrets exist, the nightly job fails and names each missing secret. It does not skip.
+
+Mobile screens run with `npm run test:regression:mobile`. That starts Expo web with `EXPO_PUBLIC_OWNER_V2_QA=1` and captures Owner/Manager V2, GM checklist, member sign-in, and coach/parent sign-in screens.
