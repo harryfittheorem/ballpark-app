@@ -15,10 +15,11 @@ Harry tests this draft himself. The phone build he can open is the Expo preview 
 | Drills | Assign drill and Review drills stay on Today and on the coach home. | Present. Not opened on a phone. |
 | QR | Scan QR on Today, and the member kiosk scanner on Me. | Present. The camera was not used. |
 
-## CI on a41a61eb
+## CI
 
-- `verify` was still running when this note was written. See the PR for the finished result.
-- `regression-e2e` fails on this branch and on `main` with the same error: the live kiosk at ih.fittcoaching.ai has no location menu containing “Frisco Academy”. That check is unchanged. `verify` passed.
+- On `aa27bd39`, `verify` passed: https://github.com/harryfittheorem/ballpark-app/actions/runs/50428635647
+- On `aa27bd39`, `regression-e2e` failed MOBILE-GM-01. The Today checklist starts open, and the checklist button closed it, so `checklist-sheet` was gone when the test looked for it. The button now leaves the checklist open. A local mobile run passed MOBILE-GM-01.
+- On current `main`, `regression-e2e` failed a different check, MCP-03: https://github.com/harryfittheorem/ballpark-app/actions/runs/50428448829
 
 ## Manual test
 

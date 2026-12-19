@@ -45,13 +45,13 @@ export default function TodayScreen() {
           <Text style={styles.greeting}>{today?.greeting ?? 'Good morning'}</Text>
           <Text style={styles.summary}>{owner.loading && !today ? 'Loading today’s floor…' : today?.summary}</Text>
 
-          <Pressable testID="checklist-open" accessibilityRole="button" onPress={() => setChecklistOpen((open) => !open)} style={styles.checklist}>
+          <Pressable testID="checklist-open" accessibilityRole="button" onPress={() => setChecklistOpen(true)} style={styles.checklist}>
             <Text style={styles.checklistIcon}>☑</Text>
             <View style={styles.rowCopy}>
               <Text style={styles.checklistTitle}>GM Checklist</Text>
               <Text style={styles.checklistMeta}>{done} of {total} done</Text>
             </View>
-            <Text style={styles.checklistChevron}>{checklistOpen ? '▾' : '›'}</Text>
+            <Text style={styles.checklistChevron}>▾</Text>
           </Pressable>
           {checklistOpen ? (
             <View testID="checklist-sheet" style={styles.checklistBody}>
