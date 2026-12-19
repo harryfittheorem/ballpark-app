@@ -83,7 +83,7 @@ async function confirmIntent(account, clientSecret, intentType, email, name) {
     payment_method: method.id,
     return_url: 'https://ih.fittcoaching.ai/owner/enroll',
   });
-  return { intentId, confirmed };
+  return { intentId, confirmed, customerId: customer.id };
 }
 
 async function payEnrollment(page, account, enrollment, email, firstName, extra = {}) {
@@ -100,6 +100,15 @@ async function payEnrollment(page, account, enrollment, email, firstName, extra 
     throw new Error(`setup-intent ${intent.status} ${intent.payload.error ?? ''}`);
   }
   const confirmed = await confirmIntent(account, intent.payload.client_secret, intent.payload.intent_type, email, `${firstName} Parent`);
+  const admin = adminClient();
+  if (admin) {
+    const saved = await admin.from('families').update({
+      stripe_connected_customer_id: confirmed.customerId,
+      card_last4: '4242',
+      card_brand: 'visa',
+    }).eq('id', enrollment.family_id);
+    if (saved.error) throw new Error(`save enrollment customer: ${saved.error.message}`);
+  }
   const attached = await api(page, '/api/owner/enroll/attach-payment', {
     method: 'POST',
     body: {
