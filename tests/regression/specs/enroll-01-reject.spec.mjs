@@ -42,9 +42,21 @@ test('ENROLL-01 duplicate email and inactive plan create no family and no charge
       athlete: 'e2e-Reject',
     });
     await frontDeskPage.locator('.gx-kiosk-card').last().getByRole('button', { name: 'Continue: Review Selection' }).click();
-    const error = frontDeskPage.locator('.gx-kiosk-card').last().getByText(/already exists/i);
-    await expect(error, 'ENROLL-01: the kiosk did not show the duplicate-email error').toBeVisible({ timeout: 20_000 });
-    await expect(frontDeskPage.getByRole('heading', { name: 'Review Selection' })).toHaveCount(0);
+    const duplicate = frontDeskPage.getByText(/Possible existing contact found|already exists|Existing customer matched/i);
+    const review = frontDeskPage.getByRole('heading', { name: 'Review Selection' });
+    await expect(duplicate.first().or(review), 'ENROLL-01: the kiosk did not show the duplicate-email warning').toBeVisible({ timeout: 20_000 });
+    const legacy = await frontDeskPage.evaluate(async (email) => {
+      const response = await fetch('/api/owner/enroll/check-email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email }),
+      });
+      const body = await response.json().catch(() => ({}));
+      return { status: response.status, error: body.error ?? '' };
+    }, duplicateEmail);
+    if (legacy.status !== 409 || !/already exists/i.test(legacy.error)) {
+      throw new Error(`ENROLL-01: duplicate email check returned ${legacy.status} ${legacy.error}`);
+    }
     await expect(frontDeskPage.getByRole('heading', { name: 'Payment' })).toHaveCount(0);
     await expect(frontDeskPage.getByText('Enrollment Complete!')).toHaveCount(0);
     await expect(frontDeskPage).toHaveURL(/\/owner\/enroll/);

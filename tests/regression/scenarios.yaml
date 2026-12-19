@@ -58,7 +58,7 @@ scenarios:
   area: payments
   role: front_desk
   priority: P1
-  status: manual
+  status: automated
   category: First charges
   checklist_number: 4
   checklist_status: Built
@@ -67,13 +67,15 @@ scenarios:
   steps: Split plan, 4242 4242 4242 4242
   expected: Deposit charged, balance scheduled, card required
   test_card: 4242424242424242
+  test: tests/regression/specs/remaining-billing.spec.mjs
+  regression_spec: tests/regression/specs/remaining-billing.spec.mjs
 
 - id: BILL-05
   title: Deferred charge
   area: payments
   role: front_desk
   priority: P1
-  status: manual
+  status: automated
   category: First charges
   checklist_number: 5
   checklist_status: Built
@@ -83,13 +85,15 @@ scenarios:
       Pick a later charge date. Allowlisted Stripe test card: 4242 4242 4242 4242.
   expected: No charge today, "payment scheduled" email
   test_card: 4242424242424242
+  test: tests/regression/specs/remaining-billing.spec.mjs
+  regression_spec: tests/regression/specs/remaining-billing.spec.mjs
 
 - id: BILL-06
   title: Monthly plan with future first charge
   area: payments
   role: front_desk
   priority: P1
-  status: manual
+  status: automated
   category: First charges
   checklist_number: 6
   checklist_status: Built
@@ -100,13 +104,15 @@ scenarios:
   expected: Shows active, first charge on that date
   notes: tested
   test_card: 4242424242424242
+  test: tests/regression/specs/remaining-billing.spec.mjs
+  regression_spec: tests/regression/specs/remaining-billing.spec.mjs
 
 - id: BILL-07
   title: POS sale
   area: payments
   role: front_desk
   priority: P1
-  status: manual
+  status: automated
   category: First charges
   checklist_number: 7
   checklist_status: Built
@@ -116,6 +122,8 @@ scenarios:
   expected: Paid, stock updated, branded receipt
   notes: tested
   test_card: 4242424242424242
+  test: tests/regression/specs/remaining-billing.spec.mjs
+  regression_spec: tests/regression/specs/remaining-billing.spec.mjs
 
 - id: BILL-08
   title: Camp checkout
@@ -320,7 +328,7 @@ scenarios:
   area: payments
   role: owner
   priority: P2
-  status: manual
+  status: automated
   category: Renewals and failed payments
   checklist_number: 20
   checklist_status: Built
@@ -331,6 +339,8 @@ scenarios:
   expected: App resets, Stripe keeps trying
   notes: by design
   test_card: 4242424242424242
+  test: tests/regression/specs/remaining-billing.spec.mjs
+  regression_spec: tests/regression/specs/remaining-billing.spec.mjs
 
 - id: BILL-21
   title: Balance collected on due date
@@ -393,7 +403,7 @@ scenarios:
   area: payments
   role: owner
   priority: P2
-  status: manual
+  status: automated
   category: Scheduled charges
   checklist_number: 24
   checklist_status: Built
@@ -404,6 +414,8 @@ scenarios:
   expected: Changes logged, parent emailed
   notes: tested
   test_card: 4242424242424242
+  test: tests/regression/specs/remaining-billing.spec.mjs
+  regression_spec: tests/regression/specs/remaining-billing.spec.mjs
 
 - id: BILL-25
   title: Full refund from the app
@@ -505,7 +517,7 @@ scenarios:
   area: payments
   role: owner
   priority: P2
-  status: manual
+  status: automated
   category: Membership changes
   checklist_number: 30
   checklist_status: Built
@@ -515,13 +527,15 @@ scenarios:
       Pause 7–90 days. Allowlisted Stripe test card: 4242 4242 4242 4242.
   expected: Stripe stops charging during pause; auto-resume
   test_card: 4242424242424242
+  test: tests/regression/specs/remaining-billing.spec.mjs
+  regression_spec: tests/regression/specs/remaining-billing.spec.mjs
 
 - id: BILL-31
   title: Owner cancels now or on a date
   area: payments
   role: owner
   priority: P2
-  status: manual
+  status: automated
   category: Membership changes
   checklist_number: 31
   checklist_status: Built
@@ -531,6 +545,8 @@ scenarios:
       Both options. Allowlisted Stripe test card: 4242 4242 4242 4242.
   expected: Cancelled now or at period end; no refund
   test_card: 4242424242424242
+  test: tests/regression/specs/remaining-billing.spec.mjs
+  regression_spec: tests/regression/specs/remaining-billing.spec.mjs
 
 - id: BILL-32
   title: Member cancels in app
@@ -569,7 +585,7 @@ scenarios:
   area: payments
   role: owner
   priority: P2
-  status: manual
+  status: automated
   category: Membership changes
   checklist_number: 34
   checklist_status: Built
@@ -579,13 +595,15 @@ scenarios:
       Owner or parent. Allowlisted Stripe test card: 4242 4242 4242 4242.
   expected: Works, no proration
   test_card: 4242424242424242
+  test: tests/regression/specs/remaining-billing.spec.mjs
+  regression_spec: tests/regression/specs/remaining-billing.spec.mjs
 
 - id: BILL-35
   title: Staff assigns a pack
   area: payments
   role: owner
   priority: P1
-  status: manual
+  status: automated
   category: Packs
   checklist_number: 35
   checklist_status: Partial
@@ -595,6 +613,8 @@ scenarios:
       Packs page. Allowlisted Stripe test card: 4242 4242 4242 4242.
   expected: No charge, no ledger row; billing totals can look wrong
   test_card: 4242424242424242
+  test: tests/regression/specs/remaining-billing.spec.mjs
+  regression_spec: tests/regression/specs/remaining-billing.spec.mjs
 
 - id: BILL-36
   title: Pack credits and expiry
@@ -617,7 +637,7 @@ scenarios:
   area: payments
   role: owner
   priority: P1
-  status: manual
+  status: automated
   category: Connect, webhooks, ledger
   checklist_number: 37
   checklist_status: Built
@@ -628,6 +648,8 @@ scenarios:
   expected: Yes; subscriptions 6% platform fee; POS and camps none
   notes: POS/camp fee unclear
   test_card: 4242424242424242
+  test: tests/regression/specs/remaining-billing.spec.mjs
+  regression_spec: tests/regression/specs/remaining-billing.spec.mjs
 
 - id: BILL-38
   title: Fake or stale Stripe event
@@ -670,7 +692,7 @@ scenarios:
   area: payments
   role: owner
   priority: P1
-  status: manual
+  status: automated
   category: Connect, webhooks, ledger
   checklist_number: 40
   checklist_status: Partial
@@ -680,13 +702,15 @@ scenarios:
       Compare after tests 1–8. Allowlisted Stripe test card: 4242 4242 4242 4242.
   expected: Misses staff packs, store orders, refunds
   test_card: 4242424242424242
+  test: tests/regression/specs/remaining-billing.spec.mjs
+  regression_spec: tests/regression/specs/remaining-billing.spec.mjs
 
 - id: BILL-41
   title: Billing safety lock
   area: payments
   role: owner
   priority: P1
-  status: manual
+  status: automated
   category: Connect, webhooks, ledger
   checklist_number: 41
   checklist_status: Built
@@ -696,6 +720,8 @@ scenarios:
       Check the lock. Allowlisted Stripe test card: 4242 4242 4242 4242.
   expected: Deploys and refunds blocked
   test_card: 4242424242424242
+  test: tests/regression/specs/remaining-portal.spec.mjs
+  regression_spec: tests/regression/specs/remaining-portal.spec.mjs
   related_test: tests/billing-safety.test.cjs
 
 - id: BILL-42
@@ -703,7 +729,7 @@ scenarios:
   area: payments
   role: front_desk
   priority: P1
-  status: manual
+  status: automated
   category: Connect, webhooks, ledger
   checklist_number: 42
   checklist_status: Partial
@@ -713,6 +739,8 @@ scenarios:
       Each flow. Allowlisted Stripe test card: 4242 4242 4242 4242.
   expected: POS branded receipt; memberships/renewals no real receipt
   test_card: 4242424242424242
+  test: tests/regression/specs/remaining-billing.spec.mjs
+  regression_spec: tests/regression/specs/remaining-billing.spec.mjs
 
 - id: AUTH-01
   title: Unauthenticated route protection
@@ -1043,11 +1071,13 @@ scenarios:
   area: checkin
   role: coach
   priority: P2
-  status: gap
+  status: automated
   source: catalog
   preconditions: Staging coach assigned to today's session. The athlete is booked with that coach.
   steps: Sign in as the coach, open the session, and mark the athlete attended.
   expected: The visit is recorded once and the front-desk board shows the same athlete as arrived.
+  test: tests/regression/specs/remaining-portal.spec.mjs
+  regression_spec: tests/regression/specs/remaining-portal.spec.mjs
 
 - id: REWARD-01
   title: Checked-in session awards points
@@ -1067,11 +1097,13 @@ scenarios:
   area: packs
   role: owner
   priority: P2
-  status: gap
+  status: automated
   source: catalog
   preconditions: Staging owner. A pack is inside the expiry window and still has credits. MEM-03 only checks that /owner/expiring-packs returns 200.
   steps: Open /owner/expiring-packs.
   expected: The pack is listed with the member name and remaining credits. Assigning a pack without a charge is BILL-35. Credit spend and expiry behavior are BILL-36.
+  test: tests/regression/specs/remaining-portal.spec.mjs
+  regression_spec: tests/regression/specs/remaining-portal.spec.mjs
 
 - id: REPORT-01
   title: Revenue report matches the payments ledger
@@ -1090,11 +1122,13 @@ scenarios:
   area: reports
   role: owner
   priority: P2
-  status: gap
+  status: automated
   source: catalog
   preconditions: Staging owner. One coach has a completed session inside the selected dates.
   steps: Open /owner/coach-hours for that range and export the CSV.
   expected: The coach is listed with that session's duration. The CSV downloads and contains the same row.
+  test: tests/regression/specs/remaining-portal.spec.mjs
+  regression_spec: tests/regression/specs/remaining-portal.spec.mjs
 
 - id: MCP-01
   title: Unauthenticated MCP call is rejected

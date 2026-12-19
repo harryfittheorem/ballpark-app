@@ -22,7 +22,9 @@ const SECRET_SELECTOR = [
 
 export function scenarioIdFromTitle(title) {
   const match = String(title ?? '').match(/\b((?:MOBILE-)?[A-Z]+-\d+)\b/);
-  return match ? match[1] : 'UNLABELED';
+  if (match) return match[1];
+  const slug = String(title ?? '').trim().replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').slice(0, 40);
+  return slug || 'UNLABELED';
 }
 
 export function screenshotFileName(scenarioId, result, state) {

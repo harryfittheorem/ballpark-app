@@ -42,7 +42,7 @@ async function paymentFrame(page) {
 
 export async function selectRegressionLocation(page, testInfo) {
   const location = await resolveRegressionLocation();
-  const control = page.getByLabel('Application location');
+  const control = page.locator('.gx-kiosk-bar select[aria-label="Application location"]').first();
   await expect(control, `${location.name} is not in the header Application location list`).toBeVisible();
   await expect(
     control.locator('option', { hasText: location.name }),
@@ -79,11 +79,21 @@ async function chooseOffering(page, { plan = 'monthly', planName } = {}) {
   await expect(type, 'Offering Type is not on the Select Offering step').toBeVisible();
   if (plan === 'pack') {
     await type.selectOption('package');
-    const name = planName ?? 'e2e-4-Pack';
-    const pack = card(page).getByRole('radio', { name: new RegExp(name) }).or(card(page).getByText(name, { exact: true }));
-    await expect(pack.first(), `one-time pack "${name}" is not on the kiosk`).toBeVisible();
-    await pack.first().click();
-    return;
+    const packages = card(page).getByRole('radiogroup', { name: 'Lesson Packages' });
+    await expect(packages, 'no one-time packages are on the kiosk').toBeVisible({ timeout: 20_000 });
+    const named = planName
+      ? packages.getByRole('radio', { name: new RegExp(planName) }).or(packages.getByText(planName, { exact: false }))
+      : null;
+    if (named && await named.count()) {
+      await named.first().click();
+      return planName;
+    }
+    const paid = packages.getByRole('radio').filter({ hasNotText: /\$0\.00|Complimentary|Referral/i });
+    const choice = (await paid.count()) ? paid.first() : packages.getByRole('radio').first();
+    await expect(choice, 'no paid one-time package is on the kiosk').toBeVisible();
+    const label = (await choice.innerText()).split('\n').map((line) => line.trim()).find(Boolean) ?? '';
+    await choice.click();
+    return label;
   }
   await type.selectOption('membership');
   const plans = card(page).getByRole('radiogroup', { name: 'Membership Plans' });
@@ -91,6 +101,7 @@ async function chooseOffering(page, { plan = 'monthly', planName } = {}) {
   const eft = plans.getByText(/Recurring monthly|\/mo/i).first();
   await expect(eft, 'no monthly EFT plan is on the kiosk').toBeVisible();
   await eft.click();
+  return null;
 }
 
 async function fillFamilyFields(page, { firstName, lastName, email, athlete }) {
@@ -108,21 +119,23 @@ export async function fillKioskFamily(page, person, testInfo) {
   await expect(page).toHaveURL(/\/owner\/enroll/);
   await expect(card(page)).toBeVisible();
   await selectRegressionLocation(page, testInfo ?? null);
-  await chooseOffering(page, person);
+  const selectedPlan = await chooseOffering(page, person);
   await clickNamed(page, 'Continue: Family & Athlete');
   await fillFamilyFields(page, person);
+  return selectedPlan;
 }
 
 export async function fillKioskThroughWaiver(page, person, testInfo) {
-  await fillKioskFamily(page, person, testInfo);
+  const selectedPlan = await fillKioskFamily(page, person, testInfo);
   await clickNamed(page, 'Continue: Review Selection');
   await expect(card(page).getByRole('heading', { name: 'Review Selection' })).toBeVisible();
   await clickNamed(page, 'Continue: Agreement');
   await signWaiver(page);
+  return selectedPlan;
 }
 
 export async function walkKioskToPayment(page, person, testInfo) {
-  await fillKioskThroughWaiver(page, person, testInfo);
+  const selectedPlan = await fillKioskThroughWaiver(page, person, testInfo);
   await clickNamed(page, /I Agree & Sign/);
   await expect(card(page).getByRole('heading', { name: 'Payment' })).toBeVisible({ timeout: 20_000 });
   const proceed = card(page).getByRole('button', { name: 'Proceed to Payment' });
@@ -131,6 +144,7 @@ export async function walkKioskToPayment(page, person, testInfo) {
     timeout: 25_000,
     message: 'kiosk Payment step has no Stripe card field',
   }).toBe(true);
+  return selectedPlan;
 }
 
 export async function submitKioskPayment(page) {

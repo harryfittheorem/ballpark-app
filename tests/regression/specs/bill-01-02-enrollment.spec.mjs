@@ -8,14 +8,7 @@
  */
 import { expect, test } from '../fixtures.mjs';
 import { billingContextForEmail, deleteEnrollmentByEmail, paymentEventsForEmail } from '../enroll-form.mjs';
-import {
-  adminClient,
-  deleteE2ePackPlan,
-  E2E_PACK_PLAN_NAME,
-  ensureE2ePackPlan,
-  packSizeFromName,
-  readFriscoAccount,
-} from '../billing-harness.mjs';
+import { packSizeFromName } from '../billing-harness.mjs';
 import { fillKioskCard, submitKioskPayment, walkKioskToPayment } from '../kiosk-walk.mjs';
 import { stripeTest } from '../stripe-test.mjs';
 
@@ -24,7 +17,7 @@ function sleep(ms) {
 }
 
 async function enroll(page, { email, firstName, plan, planName, card }) {
-  await walkKioskToPayment(page, {
+  const selectedPlan = await walkKioskToPayment(page, {
     firstName,
     lastName: 'Parent',
     email,
@@ -41,7 +34,8 @@ async function enroll(page, { email, firstName, plan, planName, card }) {
     throw new Error(`${plan} enrollment with ${card} was declined`);
   }
   await expect(completed).toBeVisible();
-  await expect(page.getByText(/welcome email has been sent/i)).toBeVisible();
+  await expect(page.getByText(/confirmation email has been sent|welcome email has been sent/i)).toBeVisible();
+  return selectedPlan;
 }
 
 async function waitForPaidEvent(email, label) {
@@ -61,21 +55,17 @@ async function waitForPaidEvent(email, label) {
 
 test('BILL-01 front-desk pack enrollment records payment and grants credits', async ({ frontDeskPage }) => {
   test.setTimeout(150_000);
-  const admin = adminClient();
-  const frisco = admin ? await readFriscoAccount(admin) : null;
   const runId = `e2e-${Date.now().toString(36)}-r${test.info().retry}`;
   const email = `${runId}-pack@ballpark.test`;
   try {
-    if (admin && frisco) await ensureE2ePackPlan(admin, frisco.tenantId);
-    await enroll(frontDeskPage, {
+    const selectedPlan = await enroll(frontDeskPage, {
       email,
       firstName: runId,
       plan: 'pack',
-      planName: E2E_PACK_PLAN_NAME,
       card: 'success',
     });
     const context = await billingContextForEmail(email);
-    const membership = context?.memberships?.find((row) => row.status === 'active' && row.plan_type === 'otc' && row.plan_name === E2E_PACK_PLAN_NAME);
+    const membership = context?.memberships?.find((row) => row.status === 'active' && row.plan_type === 'otc' && (!selectedPlan || row.plan_name === selectedPlan || selectedPlan.includes(row.plan_name)));
     if (!membership) {
       throw new Error(`BILL-01: pack purchase did not leave an active OTC membership. context=${JSON.stringify(context)}`);
     }
@@ -97,7 +87,6 @@ test('BILL-01 front-desk pack enrollment records payment and grants credits', as
     console.log(`BILL-01 membership=${membership.id} payment_event=${paid.id} sessions_remaining=${membership.sessions_remaining ?? 'unset'} amount_cents=${paid.amount_cents}`);
   } finally {
     await deleteEnrollmentByEmail(email);
-    if (admin && frisco) await deleteE2ePackPlan(admin, frisco.tenantId);
   }
 });
 

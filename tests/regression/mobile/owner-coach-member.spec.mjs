@@ -24,6 +24,7 @@ for (const [id, shot, testId, text] of ownerShots) {
     await expect(page.locator('#root')).not.toBeEmpty({ timeout: 45_000 });
     await expect(page.getByTestId(testId)).toBeVisible({ timeout: 30_000 });
     if (text) await expect(page.getByText(text)).toBeVisible();
+    await expect(page.getByText('Frisco Academy').first()).toBeVisible();
     await captureScenarioScreenshot(page, testInfo, shot);
   });
 }
@@ -34,23 +35,27 @@ test('MOBILE-GM-01 GM checklist opens from Owner Today', async ({ page }, testIn
   await expect(page.getByTestId('today-screen')).toBeVisible({ timeout: 30_000 });
   await page.getByTestId('checklist-open').click();
   await expect(page.getByTestId('checklist-sheet')).toBeVisible();
+  await expect(page.getByText('Frisco Academy').first()).toBeVisible();
   await captureScenarioScreenshot(page, testInfo, 'gm-checklist');
 });
 
-test('MOBILE-MEM-01 member sign-in screen renders', async ({ page }, testInfo) => {
+async function openSignIn(page) {
   await page.goto('/');
   await expect(page.locator('#root')).not.toBeEmpty({ timeout: 45_000 });
-  const signInLink = page.getByText('Already have an account? Sign in');
+  const signInLink = page.getByTestId('signup-go-to-signin');
+  await expect(signInLink.or(page.getByTestId('signin-submit')).first()).toBeVisible({ timeout: 30_000 });
   if (await signInLink.count()) await signInLink.click();
   await expect(page.getByText('Welcome back')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId('signin-submit')).toBeVisible();
+}
+
+test('MOBILE-MEM-01 member sign-in screen renders', async ({ page }, testInfo) => {
+  await openSignIn(page);
   await captureScenarioScreenshot(page, testInfo, 'member-signin');
 });
 
 async function signIn(page, email, password) {
-  await page.goto('/');
-  const signInLink = page.getByText('Already have an account? Sign in');
-  if (await signInLink.count()) await signInLink.click();
+  await openSignIn(page);
   await page.getByLabel('Email').fill(email);
   await page.getByLabel('Password').fill(password);
   await page.getByTestId('signin-submit').click();

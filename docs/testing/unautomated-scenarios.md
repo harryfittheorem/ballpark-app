@@ -1,50 +1,35 @@
 # Scenarios that are still not automated
 
-Catalog after batches 2A and 2B: 41 automated, 26 manual, 9 gap.
+Catalog after this pass: 58 automated, 12 manual, 6 gap. BILL-41 is automated.
 
-These rows stay unautomated because the product path is incomplete, blocked by policy, needs a live clock or daily job, or the current spec only covers a related page smoke.
+A row stays unautomated only when the product behavior is missing, intentionally blocked, or the remaining path cannot be completed in Stripe test mode without a capability the product does not expose.
 
 ## Gap rows
 
+These specs still run. The catalog keeps them as gaps because the checklist marks the product behavior as a gap, and the catalog validator does not allow a Gap checklist row to be marked automated.
+
 | Id | Why it stays a gap |
 | --- | --- |
-| BILL-12 | Spec runs. Catalog expected result is still the known kiosk decline gap until the product is confirmed fixed. |
-| BILL-23 | Spec runs when `REGRESSION_SINGLE_CHARGE_DEPLOYED=true`. Catalog stays gap until the double-collection protection is the default product behavior. |
-| BILL-27 | Spec runs. Refund recording depends on `REGRESSION_BILLING_SAFETY_DEPLOYED`. |
-| BILL-28 | Spec runs with BILL-27. Dispute recording depends on the same deploy flag. |
-| BILL-29 | Waive is refused on purpose. A passing test would have to assert the refusal, not a successful waive. |
-| BILL-33 | Upgrade or downgrade only emails admin. No Stripe change, proration, or downgrade. |
-| CHECKIN-02 | Coach attendance write is not covered by a dedicated regression yet. The coach sessions page smoke is extra coverage only. |
-| PACK-01 | `/owner/expiring-packs` smoke exists. The catalog expected result requires a named pack with remaining credits. |
-| REPORT-02 | `/owner/coach-hours` smoke exists. The catalog expected result requires a completed session row and CSV contents. |
+| BILL-12 | The kiosk decline spec runs. The checklist still records the historical gap that a decline could show success. |
+| BILL-23 | The double-collection spec runs when the single-charge parameter is deployed. The checklist still records the unprotected path. |
+| BILL-27 | The dashboard refund spec runs. Recording depends on billing-safety activation and webhook subscription. |
+| BILL-28 | The dispute spec runs with BILL-27. Dispute recording depends on the same activation. |
+| BILL-29 | Waive is refused on purpose. The spec asserts the 409 refusal. The checklist status is Gap, so the catalog row stays gap. |
+| BILL-33 | Upgrade or downgrade only emails admin. There is no Stripe change, proration, or downgrade to assert. |
 
-## Manual billing rows
+## Manual rows
 
 | Id | Why it stays manual |
 | --- | --- |
-| BILL-03 | Coach mobile enrollment with a card. Needs the coach app payment sheet. |
-| BILL-04 | Split deposit and later balance. |
-| BILL-05 | Deferred charge date and scheduled-payment email. |
-| BILL-06 | Monthly plan with a future first charge. |
-| BILL-07 | POS sale, stock, and branded receipt. Page smoke is not the charge. |
-| BILL-08 | Paid camp sales are switched off. |
-| BILL-09 | Reward store purchase on the Earn tab. |
-| BILL-11 | First monthly decline on mobile. |
-| BILL-13 | 3DS challenge on a pack. |
-| BILL-14 | 3DS on the first monthly charge. |
-| BILL-15 | Renewal needs a Stripe test clock advanced one month. |
-| BILL-16 | Failed renewal retries need a test clock and card 0341. |
-| BILL-17 | Automatic pause needs the daily pause job. |
-| BILL-19 | Recovery after a new card. |
-| BILL-20 | Staff reset of the failure count. |
-| BILL-24 | Reschedule or cancel a scheduled charge. |
-| BILL-30 | Pause and resume for 7–90 days. |
-| BILL-31 | Owner cancel now or on a date. |
-| BILL-32 | Member cancel with 30-day notice. |
-| BILL-34 | Change billing date or card. |
-| BILL-35 | Staff assigns a pack with no charge. |
-| BILL-36 | Pack credits and expiry. |
-| BILL-37 | Money lands in the gym Stripe account. Read-only Connect check; Frisco Connect settings are not changed. |
-| BILL-40 | Ledger match after charges. |
-| BILL-41 | Billing safety lock. Related unit test exists; the live lock check is still manual. |
-| BILL-42 | Receipts across flows. |
+| BILL-03 | Coach mobile enrollment confirms the card in the coach payment sheet. The web kiosk and owner APIs do not complete that sheet. |
+| BILL-08 | Paid camp sales are switched off. Camp checkout cannot complete a charge while sales stay disabled. |
+| BILL-09 | Reward-store purchase is a parent Earn-tab checkout. Parents cannot open the web portal, and the store charge is not on the staff POS APIs. |
+| BILL-11 | The first monthly decline on mobile uses the parent payment sheet, which the portal suite cannot open. |
+| BILL-13 | Pack 3DS uses card 3155. The kiosk Payment Element challenge is not completed by the current Stripe test helper. |
+| BILL-14 | Monthly 3DS has the same Payment Element challenge, and the checklist also records that the kiosk does not show the challenge. |
+| BILL-15 | A normal renewal needs a Stripe test clock advanced one month on the connected subscription. The staging subscriptions are not created on a test clock. |
+| BILL-16 | Failed renewal retries need that same test clock plus card 0341. |
+| BILL-17 | Automatic pause is performed by the `enforce-payment-pause` job after the scheduled pause time. The regression environment has no credential to invoke that job. |
+| BILL-19 | Recovery after a new card is a parent payment-method update. Parents cannot open the web portal. |
+| BILL-32 | Member cancel uses the parent app and a 30-day notice finished by the daily job. Parents cannot open the web portal, and the daily job is not invokable here. |
+| BILL-36 | Pack credit spend and expiry need a booked session that consumes a credit, then an expiry date the product may never set. Credit grant on purchase is covered by BILL-01. |

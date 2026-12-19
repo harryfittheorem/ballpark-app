@@ -77,7 +77,8 @@ function htmlEscape(value) {
 function writeReports({ catalog, results, shots, mobile }) {
   fs.mkdirSync(reportDir, { recursive: true });
   const automated = catalog.filter((row) => row.status === 'automated');
-  const notRun = catalog.filter((row) => row.status === 'manual' || row.status === 'gap');
+  const ranIds = new Set(results.map((row) => row.id).filter(Boolean));
+  const notRun = catalog.filter((row) => !ranIds.has(row.id));
   const failed = results.filter((row) => row.status === 'failed' || row.status === 'timedOut');
   const summary = {
     generated_at: new Date().toISOString(),
