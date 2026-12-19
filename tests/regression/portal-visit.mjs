@@ -26,12 +26,23 @@ export function attachPortalTracker(page) {
     const url = res.url();
     if (status < 500) return;
     if (status === 503 && /\/api\/crm\/calls(?:\?|$)/.test(url)) return;
+    if (status === 503 && /\/api\/owner\/payments\/safety(?:\?|$)/.test(url)) {
+      tracker.pendingSafety = (tracker.pendingSafety ?? Promise.resolve()).then(async () => {
+        const body = await res.json().catch(() => ({}));
+        const locked = body?.notPerformed === true || /locked|not approved|awaiting/i.test(String(body?.error ?? ''));
+        if (!locked) tracker.serverErrors.push(`${status} ${res.request().method()} ${url}`);
+      }).catch(() => {
+        tracker.serverErrors.push(`${status} ${res.request().method()} ${url}`);
+      });
+      return;
+    }
     tracker.serverErrors.push(`${status} ${res.request().method()} ${url}`);
   });
   return tracker;
 }
 
 export async function assertNoPortalFaults(tracker, routePath) {
+  if (tracker.pendingSafety) await tracker.pendingSafety;
   if (tracker.pageErrors.length > 0) {
     throw new Error(`Uncaught browser exception(s) on ${routePath}: ${tracker.pageErrors.join(' | ')}`);
   }
@@ -51,6 +62,7 @@ export async function visitPortal(page, routePath, {
   page.__portalTracker = tracker;
   tracker.pageErrors = [];
   tracker.serverErrors = [];
+  tracker.pendingSafety = Promise.resolve();
 
   let response = null;
   for (let attempt = 0; attempt < 2; attempt += 1) {

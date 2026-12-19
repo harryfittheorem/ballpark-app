@@ -29,6 +29,18 @@ test('MEM-02 billing payments and revenue pages render', async ({ ownerPage }, t
   for (const route of routes) {
     await visitPortal(ownerPage, route, { settleMs: 800, forbidNan: true });
   }
+  const safety = await ownerPage.evaluate(async () => {
+    const response = await fetch('/api/owner/payments/safety');
+    const body = await response.json().catch(() => ({}));
+    return { status: response.status, error: body.error ?? '', notPerformed: body.notPerformed ?? null };
+  });
+  if (safety.status === 503) {
+    if (!/locked|not approved|awaiting/i.test(safety.error) && safety.notPerformed !== true) {
+      throw new Error(`MEM-02: billing safety returned 503 without the lock response: ${safety.error}`);
+    }
+  } else if (safety.status !== 200) {
+    throw new Error(`MEM-02: billing safety returned ${safety.status} ${safety.error}`);
+  }
   await captureScenarioScreenshot(ownerPage, testInfo, 'revenue-reports');
 });
 
