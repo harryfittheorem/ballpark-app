@@ -355,7 +355,7 @@ function makeStyles(ownerBright: OwnerPalette) {
       alignItems: 'center',
       justifyContent: 'center',
     },
-    quickLabel: { marginTop: 6, fontFamily: fontFamilies.interMedium, fontSize: 11, color: ownerBright.ink, textAlign: 'center' },
+    quickLabel: { marginTop: 6, fontFamily: fontFamilies.interMedium, fontSize: 12, color: ownerBright.ink, textAlign: 'center' },
     sectionRow: {
       paddingHorizontal: 20,
       marginTop: 18,
