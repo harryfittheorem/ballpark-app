@@ -5,13 +5,12 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { brand, fonts } from '@/lib/ownerBrandTokens';
 import { KPICard, OButton, PageHeader, SectionHeader, OPageBody, OCard, OTable, DonutChart, Chip, FlashToast, OOverlay } from '@/components/owner/ui';
 import type { TableColumn } from '@/components/owner/ui';
-import { DollarSign, CheckCircle2, Activity, AlertCircle, Download, FileText, ShoppingBag, X, ChevronRight, RotateCcw, ShieldAlert, TrendingUp } from 'lucide-react';
+import { DollarSign, CheckCircle2, AlertCircle, Download, FileText, ShoppingBag, X, ChevronRight, RotateCcw, TrendingUp } from 'lucide-react';
 import type { BillingData, RecentTransaction, MembershipPackage } from '@/lib/supabase/ownerQueries';
 import type { TransactionStatusFilter } from '@/lib/transactionsTableUtils';
 import { formatCurrency } from '@/lib/transactionsTableUtils';
 import { exportCsv } from '@/lib/exportCsv';
 import { PlayerLink } from '@/components/owner/PlayerLink';
-import { BillingSafetyPanel } from './BillingSafetyPanel';
 import { TransactionsTable } from '@/components/owner/TransactionsTable';
 
 type Props = { data: BillingData };
@@ -165,7 +164,6 @@ export function BillingContent({ data }: Props) {
     net: kpis.collectedMtd,
   };
 
-  const totalMrr       = packages.reduce((s, p) => s + p.mrr, 0) || kpis.mrr;
   const totalAttempted = paidCount + failedCount;
   const successRate    = totalAttempted > 0 ? Math.round((paidCount / totalAttempted) * 100) : 100;
   const autoCollectAttempts = allTransactions.filter(tx => tx.status === 'paid' || tx.status === 'failed');
@@ -226,8 +224,7 @@ export function BillingContent({ data }: Props) {
       />
 
       <OPageBody>
-        <BillingSafetyPanel />
-        <div className="gx-kpi-grid--4" aria-label="Monthly billing summary">
+        <div className="gx-kpi-grid--3" aria-label="Monthly billing summary">
           <KPICard
             label="Collected (MTD)"
             value={formatCurrency(mtdAdj.collected)}
@@ -245,14 +242,6 @@ export function BillingContent({ data }: Props) {
             onClick={() => { setTxRange('mtd'); setTxStatus('refunded'); setTxMethod('all'); setTxPage(0); scrollToTransactions(); }}
           />
           <KPICard
-            label="Disputed (MTD)"
-            value={formatCurrency(mtdAdj.disputed)}
-            icon={ShieldAlert}
-            color={mtdAdj.disputed > 0 ? 'danger' : 'gold'}
-            active={txRange === 'mtd' && txStatus === 'disputed'}
-            onClick={() => { setTxRange('mtd'); setTxStatus('disputed'); setTxMethod('all'); setTxPage(0); scrollToTransactions(); }}
-          />
-          <KPICard
             label="Net (MTD)"
             value={formatCurrency(mtdAdj.net)}
             icon={TrendingUp}
@@ -261,16 +250,8 @@ export function BillingContent({ data }: Props) {
           />
         </div>
 
-        <div className="gx-kpi-grid--4">
+        <div className="gx-kpi-grid--3">
           <KPICard label="MRR"                  value={`$${kpis.mrr.toLocaleString()}`}             icon={DollarSign}   color="gold"    href="/owner/revenue-reports" />
-          <KPICard
-            label="Auto-Pay Rate"
-            value={`${kpis.autoPayRate}%`}
-            icon={Activity}
-            color="success"
-            active={txMethod === 'EFT'}
-            onClick={() => { setTxRange('all'); setTxStatus('all'); setTxMethod('EFT'); setTxPage(0); scrollToTransactions(); }}
-          />
           <KPICard label="Past Due"             value={`$${kpis.pastDue.toLocaleString()}`}           icon={AlertCircle}  color="danger"  href="/owner/failed-payments" />
           <KPICard label="Active Members"       value={String(kpis.activeMembers)}                    icon={CheckCircle2} color="success" href="/owner/members" />
         </div>
@@ -366,34 +347,6 @@ export function BillingContent({ data }: Props) {
                     </OButton>
                   </div>
                 )}
-              </OCard>
-            </div>
-
-            <div style={{ marginTop: 24 }}>
-              <SectionHeader title="MRR Summary" />
-              <OCard>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 12 }}>
-                  <div>
-                    <div style={{ fontSize: 26, fontWeight: 700, fontFamily: fonts.display }}>${totalMrr.toLocaleString()}</div>
-                    <div style={{ fontSize: 12, color: brand.textMuted }}>Active monthly recurring revenue</div>
-                  </div>
-                  <Chip color="success">LIVE</Chip>
-                </div>
-                <div style={{ padding: 12, background: brand.surfaceAlt, borderRadius: 8 }}>
-                  {([
-                    { label: 'Collected (MTD)', value: formatCurrency(mtdAdj.collected), color: brand.success },
-                    { label: 'Refunded (MTD)',  value: formatCurrency(mtdAdj.refunded),  color: mtdAdj.refunded > 0 ? brand.warning : undefined },
-                    { label: 'Disputed (MTD)',  value: formatCurrency(mtdAdj.disputed),  color: mtdAdj.disputed > 0 ? brand.danger : undefined },
-                    { label: 'Net (MTD)',       value: formatCurrency(mtdAdj.net),       color: brand.gold },
-                    { label: 'Past due',         value: `$${kpis.pastDue.toLocaleString()}`,      color: kpis.pastDue > 0 ? brand.danger : undefined },
-                    { label: 'Active members',   value: String(kpis.activeMembers),              color: undefined },
-                  ] as Array<{ label: string; value: string; color?: string }>).map((row, i) => (
-                    <div key={i} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, padding: '4px 0' }}>
-                      <span style={{ color: brand.textMuted }}>{row.label}</span>
-                      <span style={{ fontWeight: 700, fontFamily: fonts.mono, color: row.color }}>{row.value}</span>
-                    </div>
-                  ))}
-                </div>
               </OCard>
             </div>
           </div>

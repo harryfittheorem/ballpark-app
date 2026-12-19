@@ -302,12 +302,13 @@ test('MembersContent filters by Baseball/Softball, respects ?filter= URL param, 
   });
 });
 
-test('BillingContent omits Annual Projection (4-column KPI grid) and opens Auto-Collect Health attempts modal', async () => {
+test('BillingContent renders balanced 3-column KPI rows without removed widgets and opens Auto-Collect Health attempts modal', async () => {
   const pushedUrls = [];
   const { BillingContent } = load('app/owner/billing/BillingContent.tsx', {
     'next/navigation': {
       useRouter: () => ({ push: url => pushedUrls.push(url), replace() {} }),
       useSearchParams: () => new URLSearchParams(),
+      usePathname: () => '/owner/billing',
     },
     'next/link': link,
   });
@@ -357,16 +358,38 @@ test('BillingContent omits Annual Projection (4-column KPI grid) and opens Auto-
     fetchedAt: '2026-12-12T12:00:00Z',
   };
 
-  // Static render checks: no Annual Projection, 4-column KPI row
+  // Static render checks: no Annual Projection or removed widgets, 3-column KPI rows
   const html = renderToStaticMarkup(React.createElement(BillingContent, { data }));
   assert.doesNotMatch(html, /Annual Projection/);
-  assert.match(html, /grid-template-columns:repeat\(4, 1fr\)/);
+  assert.doesNotMatch(html, /Payment safety and adjustments/);
+  assert.doesNotMatch(html, /Auto-Pay Rate/);
+  assert.doesNotMatch(html, /MRR Summary/);
+  assert.doesNotMatch(html, /Disputed \(MTD\)/);
+  assert.doesNotMatch(html, /Refreshed /);
+  assert.match(html, /class="gx-kpi-grid--3"/);
+  assert.doesNotMatch(html, /class="gx-kpi-grid--4"/);
 
-  // Interactive checks: click card, click Failed row, click Paid row, filter inside modal, navigate to Failed Payments
+  // Interactive checks: verify KPI rows, click Failed row, click Paid row, filter inside modal, navigate to Failed Payments
   await withDom(async ({ container, clientRoot }) => {
     await act(async () => {
       clientRoot.render(React.createElement(BillingContent, { data }));
     });
+
+    assert.match(container.textContent, /Refreshed /);
+
+    const kpiRows = [...container.querySelectorAll('.gx-kpi-grid--3')];
+    assert.equal(kpiRows.length, 2, 'Billing Overview renders two 3-column KPI rows');
+    assert.equal(kpiRows[0].getAttribute('aria-label'), 'Monthly billing summary');
+    assert.match(kpiRows[0].textContent, /Collected \(MTD\)/);
+    assert.match(kpiRows[0].textContent, /Refunded \(MTD\)/);
+    assert.match(kpiRows[0].textContent, /Net \(MTD\)/);
+    assert.doesNotMatch(kpiRows[0].textContent, /Disputed \(MTD\)/);
+
+    assert.match(kpiRows[1].textContent, /MRR/);
+    assert.match(kpiRows[1].textContent, /Past Due/);
+    assert.match(kpiRows[1].textContent, /Active Members/);
+    assert.doesNotMatch(kpiRows[1].textContent, /Auto-Pay Rate/);
+    assert.doesNotMatch(container.textContent, /Payment safety and adjustments/);
 
     // Clicking the Failed row opens modal pre-filtered to failed attempts
     const failedRowBtn = [...container.querySelectorAll('button')].find(b => b.textContent.includes('Failed') && b.textContent.includes('1'));

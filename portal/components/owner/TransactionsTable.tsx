@@ -115,6 +115,11 @@ export function TransactionsTable({
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const [isRefreshing, startRefreshTransition] = useTransition();
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   const pageParam = `${urlParamPrefix}Page`;
   const sizeParam = `${urlParamPrefix}Size`;
@@ -507,7 +512,7 @@ export function TransactionsTable({
     <section id="transaction-history" aria-label="Transactions">
       <SectionHeader
         title={tableTitle}
-        subtitle={fetchedAt ? `Refreshed ${formatFetchedAt(fetchedAt)}` : undefined}
+        subtitle={mounted && fetchedAt ? `Refreshed ${formatFetchedAt(fetchedAt)}` : undefined}
         action={
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <OButton
@@ -825,9 +830,9 @@ export function TransactionsTable({
                       <span title={tx.stripePaymentIntentId || tx.id}>{shortId}</span>
                     </td>
                     <td style={{ padding: '11px 12px', whiteSpace: 'nowrap' }}>
-                      <div style={{ fontSize: 12, fontWeight: 600, color: brand.text }}>{datePart}</div>
+                      <div suppressHydrationWarning style={{ fontSize: 12, fontWeight: 600, color: brand.text }}>{datePart}</div>
                       {timePart && (
-                        <div style={{ fontSize: 12, color: brand.textMuted, fontFamily: fonts.mono }}>{timePart}</div>
+                        <div suppressHydrationWarning style={{ fontSize: 12, color: brand.textMuted, fontFamily: fonts.mono }}>{timePart}</div>
                       )}
                     </td>
                     <td style={{ padding: '11px 12px', fontWeight: 600, color: brand.text }}>
