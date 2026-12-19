@@ -11,7 +11,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { loadCatalog } from './catalog.mjs';
-import { SCREENSHOT_DIR } from './screenshots.mjs';
+import { SCREENSHOT_DIR, scenarioIdFromTitle, scenarioIdsFromTitle } from './screenshots.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '../..');
@@ -31,20 +31,17 @@ function readJson(file) {
   return JSON.parse(fs.readFileSync(file, 'utf8'));
 }
 
-function scenarioIdFromTitle(title) {
-  const match = String(title ?? '').match(/\b((?:MOBILE-)?[A-Z]+-\d+)\b/);
-  return match ? match[1] : null;
-}
-
 function collectPlaywrightResults(report) {
   const rows = [];
   const walk = (suite) => {
     for (const spec of suite.specs ?? []) {
       for (const test of spec.tests ?? []) {
         const last = test.results?.[test.results.length - 1] ?? {};
+        const ids = scenarioIdsFromTitle(spec.title);
         rows.push({
           title: spec.title,
-          id: scenarioIdFromTitle(spec.title),
+          id: ids[0] ?? scenarioIdFromTitle(spec.title),
+          ids,
           status: last.status ?? test.status ?? 'unknown',
           error: last.error?.message ?? null,
         });
@@ -77,7 +74,7 @@ function htmlEscape(value) {
 function writeReports({ catalog, results, shots, mobile }) {
   fs.mkdirSync(reportDir, { recursive: true });
   const automated = catalog.filter((row) => row.status === 'automated');
-  const ranIds = new Set(results.map((row) => row.id).filter(Boolean));
+  const ranIds = new Set(results.flatMap((row) => (row.ids?.length ? row.ids : [row.id]).filter(Boolean)));
   const notRun = catalog.filter((row) => !ranIds.has(row.id));
   const failed = results.filter((row) => row.status === 'failed' || row.status === 'timedOut');
   const summary = {
@@ -96,7 +93,9 @@ function writeReports({ catalog, results, shots, mobile }) {
       id: row.id,
       status: row.status,
       expected: row.expected,
-      reason: row.notes || row.status,
+      reason: row.status === 'automated' && String(row.test ?? '').startsWith('tests/e2e/')
+        ? 'Automated in tests/e2e. This regression-e2e job did not execute that suite.'
+        : (row.notes || row.status),
     })),
     screenshots: shots,
     mobile,
@@ -108,7 +107,7 @@ function writeReports({ catalog, results, shots, mobile }) {
     `<figure><img src="../screenshots/${htmlEscape(shot.file)}" alt="${htmlEscape(shot.id)} ${htmlEscape(shot.result)} ${htmlEscape(shot.state)}"><figcaption>${htmlEscape(shot.id)} · ${htmlEscape(shot.result)} · ${htmlEscape(shot.state)}</figcaption></figure>`
   )).join('\n');
   const resultRows = results.map((row) => (
-    `<tr><td>${htmlEscape(row.id ?? '')}</td><td>${htmlEscape(row.title)}</td><td>${htmlEscape(row.status)}</td><td>${htmlEscape(row.error ?? '')}</td></tr>`
+    `<tr><td>${htmlEscape((row.ids?.length ? row.ids : [row.id]).filter(Boolean).join(', '))}</td><td>${htmlEscape(row.title)}</td><td>${htmlEscape(row.status)}</td><td>${htmlEscape(row.error ?? '')}</td></tr>`
   )).join('\n');
   const notRunRows = summary.not_run.map((row) => (
     `<tr><td>${htmlEscape(row.id)}</td><td>${htmlEscape(row.status)}</td><td>${htmlEscape(row.expected)}</td></tr>`
@@ -128,7 +127,7 @@ figure{display:inline-block;margin:8px}
 <p>Passed ${summary.counts.passed}, failed ${summary.counts.failed}, skipped ${summary.counts.skipped}. Automated catalog rows: ${summary.counts.automated}. Manual: ${summary.counts.manual}. Gap: ${summary.counts.gap}.</p>
 <h2>Executed tests</h2>
 <table><thead><tr><th>Id</th><th>Title</th><th>Result</th><th>Error</th></tr></thead><tbody>${resultRows}</tbody></table>
-<h2>Manual and gap rows not run</h2>
+<h2>Catalog rows not executed by this job</h2>
 <table><thead><tr><th>Id</th><th>Status</th><th>Expected</th></tr></thead><tbody>${notRunRows}</tbody></table>
 <h2>Screenshots</h2>
 ${shotHtml || '<p>No screenshots were captured.</p>'}

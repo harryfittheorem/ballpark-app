@@ -20,9 +20,13 @@ const SECRET_SELECTOR = [
   '[data-secret]',
 ].join(', ');
 
+export function scenarioIdsFromTitle(title) {
+  return [...String(title ?? '').matchAll(/\b((?:MOBILE-)?[A-Z]+-\d+)\b/g)].map((match) => match[1]);
+}
+
 export function scenarioIdFromTitle(title) {
-  const match = String(title ?? '').match(/\b((?:MOBILE-)?[A-Z]+-\d+)\b/);
-  if (match) return match[1];
+  const ids = scenarioIdsFromTitle(title);
+  if (ids[0]) return ids[0];
   const slug = String(title ?? '').trim().replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').slice(0, 40);
   return slug || 'UNLABELED';
 }

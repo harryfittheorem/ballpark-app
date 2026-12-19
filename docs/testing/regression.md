@@ -177,7 +177,7 @@ Two portal tests are not in the default `node --test` command because they throw
 
 A few historical `package-lock.json` entries pointed at Replit's package firewall (`package-firewall.replit.internal` / `.local`). Those hosts are not reachable from GitHub Actions. The URLs now point at `https://registry.npmjs.org/` and the integrity hashes are unchanged. Portal UI tests also install `artifacts/mockup-sandbox`, which is where `react-test-renderer` lives, and the job installs PostgreSQL and `python` for the local CRM preview socket.
 
-`.github/workflows/regression-e2e.yml` runs on pull requests and nightly at 09:00 UTC. The job name is `regression-e2e`. It targets `https://ih.fittcoaching.ai` and Supabase `exjcwvvglthnxerzpukw`. If one of the secrets in the table above is missing, the job fails and prints that secret's name and purpose. It does not skip. The guard runs before Playwright, and the HTML report, JSON report, and failure screenshots are uploaded as artifacts.
+`.github/workflows/regression-e2e.yml` runs on pull requests, on pushes to `main`, and nightly at 09:00 UTC. The job name is `regression-e2e`. It targets `https://ih.fittcoaching.ai` and Supabase `exjcwvvglthnxerzpukw`. If one of the secrets in the table above is missing, the job fails and prints that secret's name and purpose. It does not skip. The guard runs before Playwright, and the HTML report, JSON report, and failure screenshots are uploaded as artifacts.
 
 ## Nightly test agent
 
