@@ -179,6 +179,11 @@ export async function deleteEnrollmentByEmail(email, env = process.env) {
       continue;
     }
     const payment = await admin.from('payment_events').delete().eq('family_id', family.id);
+    if (payment.error && /billing_adjustments_payment_event_id_fkey/.test(payment.error.message)) {
+      // A refund webhook can write the adjustment after the first lookup.
+      console.log(`cleanup left family ${family.id} because billing_adjustments retain its paid receipt`);
+      continue;
+    }
     if (payment.error) throw new Error(`cleanup payment_events: ${payment.error.message}`);
     const memberships = await admin.from('memberships').delete().eq('family_id', family.id);
     if (memberships.error) throw new Error(`cleanup memberships: ${memberships.error.message}`);

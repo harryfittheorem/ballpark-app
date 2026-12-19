@@ -58,6 +58,10 @@ export async function selectRegressionLocation(page, testInfo) {
 }
 
 export async function fillKioskCard(page, cardName) {
+  await expect.poll(async () => Boolean(await paymentFrame(page)), {
+    timeout: 25_000,
+    message: 'kiosk Payment step has no Stripe card field. The spec cannot pass or skip without it.',
+  }).toBe(true);
   const found = await paymentFrame(page);
   if (!found) {
     throw new Error('kiosk Payment step has no Stripe card field. The spec cannot pass or skip without it.');
