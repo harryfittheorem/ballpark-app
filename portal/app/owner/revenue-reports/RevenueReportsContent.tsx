@@ -9,6 +9,8 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import type { RevenueReportsData, RevenueTransaction } from '@/lib/supabase/ownerQueries';
 import { exportCsv } from '@/lib/exportCsv';
 import { TransactionsTable } from '@/components/owner/TransactionsTable';
+import { DateRangePicker } from '@/components/owner/DateRangePicker';
+import { REVENUE_RANGE_LABELS, formatRangeDay, type RevenueRange } from '@/lib/reports/dateRange';
 import { formatCurrency } from '@/lib/transactionsTableUtils';
 
 export type RevenuePeriodSummary = {
@@ -21,6 +23,8 @@ export type RevenuePeriodSummary = {
 type Props = {
   data: RevenueReportsData;
   transactions: RevenueTransaction[];
+  range: RevenueRange;
+  today: string;
   periodSummary?: RevenuePeriodSummary;
   startDate: string;
   endDate: string;
@@ -30,15 +34,18 @@ type Props = {
 
 // ── Helpers ──────────────────────────────────────────────────────────────
 
+/* Hidden for now: program colours for "Sessions by Program".
 const PROGRAM_COLORS = [
   brand.goldDeep, brand.gold, brand.info, brand.success, brand.warning, brand.textMuted,
 ];
+*/
 
 function fmtK(n: number) {
   if (n >= 1000) return `$${(n / 1000).toFixed(1)}K`;
-  return `$${n}`;
+  return `$${n.toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
 }
 
+/* Hidden for now: month-over-month badge.
 function MomBadge({ pct }: { pct: number | null }) {
   if (pct === null) return null;
   const positive = pct >= 0;
@@ -61,7 +68,9 @@ function MomBadge({ pct }: { pct: number | null }) {
     </span>
   );
 }
+*/
 
+/* Hidden for now: donut for "Sessions by Program".
 function ProgramDonut({ programs, total }: { programs: Array<{ name: string; count: number }>; total: number }) {
   const size = 160;
   const radius = 62;
@@ -93,40 +102,28 @@ function ProgramDonut({ programs, total }: { programs: Array<{ name: string; cou
     </svg>
   );
 }
-
-const STATUS_COLOR: Record<string, string> = {
-  paid:     brand.success,
-  failed:   brand.danger,
-  refunded: brand.warning,
-};
-
-const inputStyle: React.CSSProperties = {
-  padding: '6px 10px',
-  borderRadius: 6,
-  border: `1px solid ${brand.border}`,
-  background: brand.surface,
-  fontSize: 13,
-  color: brand.text,
-  fontFamily: fonts.mono,
-};
+*/
 
 // ── Component ──────────────────────────────────────────────────────────────
 
-export function RevenueReportsContent({ data, transactions, periodSummary, startDate, endDate, defaultStart, defaultEnd }: Props) {
+export function RevenueReportsContent({ data, transactions, range, today }: Props) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
-  const { eftVsOtc, monthly, packages, programBreakdown, cohortRetention } = data;
+  const { eftVsOtc, packages /* , monthly, programBreakdown, cohortRetention */ } = data;
+  const { from: startDate, to: endDate } = range;
+  const trend = data.trend ?? [];
   const [toast, setToast]       = useState<string | null>(null);
   const [toastError, setToastError] = useState(false);
   const [isSending, setIsSending] = useState(false);
-  const [start, setStart] = useState(startDate);
-  const [end, setEnd]     = useState(endDate);
-  const [txPageSize, setTxPageSize] = useState<10 | 20 | 50>(10);
-  const [txPage, setTxPage] = useState(0);
 
-  function applyFilter() {
+  function applyRange(next: RevenueRange) {
+    const query = new URLSearchParams({ range: next.id });
+    if (next.id === 'custom') {
+      query.set('start', next.from);
+      query.set('end', next.to);
+    }
     startTransition(() => {
-      router.push(`/owner/revenue-reports?start=${start}&end=${end}`);
+      router.push(`/owner/revenue-reports?${query.toString()}`);
     });
   }
 
@@ -174,26 +171,15 @@ export function RevenueReportsContent({ data, transactions, periodSummary, start
   const otcTotal     = eftVsOtc.otcTotal;
   const eftCount     = eftVsOtc.eftCount;
   const otcCount     = eftVsOtc.otcCount;
-  const eftMomPct    = eftVsOtc.eftMomPct ?? null;
-  const otcMomPct    = eftVsOtc.otcMomPct ?? null;
   const eftPct       = totalRevenue > 0 ? Math.round((eftTotal / totalRevenue) * 100) : 0;
-  const otcPct       = 100 - eftPct;
-
-  const sixMonth  = monthly.slice(-6);
-  const sixMax    = Math.max(...sixMonth.map(m => m.total), 1);
-
-  const twelveMonth = monthly.slice(-12).map(m => ({ month: m.month, value: Math.round(m.total / 1000) }));
-  const twelveMax   = Math.max(...twelveMonth.map(d => d.value), 1);
-
-  const ltvPackages = [...packages].sort((a, b) => b.ltv - a.ltv);
-  const maxLtv      = ltvPackages[0]?.ltv ?? 1;
-
-  const totalSessions = programBreakdown.reduce((s, p) => s + p.count, 0);
+  const otcPct       = totalRevenue > 0 ? 100 - eftPct : 0;
+  const trendMax     = Math.max(...trend.map(point => point.total), 1);
+  const labelEvery   = Math.ceil(trend.length / 12);
 
   function handleExportTransactions() {
     if (transactions.length === 0) return;
     exportCsv(
-      `revenue-transactions-${start}-to-${end}.csv`,
+      `revenue-transactions-${startDate}-to-${endDate}.csv`,
       transactions.map(t => ({
         date:           t.date,
         member_name:    t.memberName,
@@ -216,8 +202,8 @@ export function RevenueReportsContent({ data, transactions, periodSummary, start
     showToast(`Exported ${transactions.length} transaction${transactions.length !== 1 ? 's' : ''} as CSV`);
   }
 
-  const isDefaultRange = startDate === defaultStart && endDate === defaultEnd;
-  const rangeLabel = isDefaultRange ? 'Last 12 Months' : `${startDate} – ${endDate}`;
+  const dates = `${formatRangeDay(startDate)} – ${formatRangeDay(endDate)}`;
+  const rangeLabel = range.id === 'custom' ? dates : `${REVENUE_RANGE_LABELS[range.id]} (${dates})`;
 
   const round2 = (n: number) => Math.round(n * 100) / 100;
   const fallbackGross = round2(transactions.filter(t => t.status === 'paid').reduce((s, t) => s + t.amountDollars, 0));
@@ -235,7 +221,7 @@ export function RevenueReportsContent({ data, transactions, periodSummary, start
     <div>
       <PageHeader
         title="Revenue Reports"
-        subtitle="Deep dive into revenue by program, package, and time period"
+        subtitle="Revenue by payment type, package and time period"
         actions={
           <>
             <OButton variant="secondary" icon={Download} onClick={handleExportTransactions} disabled={transactions.length === 0}>Export CSV</OButton>
@@ -248,11 +234,15 @@ export function RevenueReportsContent({ data, transactions, periodSummary, start
 
       <div style={{ padding: 24 }}>
 
+        <div style={{ marginBottom: 20 }}>
+          <DateRangePicker value={range} today={today} onApply={applyRange} loading={isPending} />
+        </div>
+
         {/* ── Revenue KPI sections (only shown when live data exists) ── */}
         {!hasLiveData ? (
           <div style={{ marginBottom: 24 }}>
-            <EmptyState icon={<BarChart3 size={22} />} title="No revenue data yet">
-              Revenue charts and KPIs will appear once payment events have been recorded. Run the portal demo seed to populate sample data.
+            <EmptyState icon={<BarChart3 size={22} />} title="No revenue in this period">
+              No paid payments fall between these dates. Try a longer date range.
             </EmptyState>
           </div>
         ) : (
@@ -262,7 +252,7 @@ export function RevenueReportsContent({ data, transactions, periodSummary, start
           title="EFT vs OTC"
           subtitle="Recurring membership revenue vs upfront cash (new business, camps, drop-ins)"
         />
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1.15fr', gap: 16, marginBottom: 24 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 16, marginBottom: 24 }}>
 
           {/* EFT */}
           <OCard style={{ background: `linear-gradient(135deg, ${brand.successBg} 0%, rgba(28,27,26,0.6) 100%)`, borderColor: brand.success }}>
@@ -276,11 +266,10 @@ export function RevenueReportsContent({ data, transactions, periodSummary, start
               </div>
             </div>
             <div style={{ fontSize: 34, fontWeight: 700, fontFamily: fonts.display, letterSpacing: -0.5, lineHeight: 1, color: brand.gold }}>
-              ${(eftTotal / 1000).toFixed(1)}K
+              {fmtK(eftTotal)}
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8 }}>
               <span style={{ fontSize: 12, color: brand.textMuted }}>{eftPct}% of total</span>
-              <MomBadge pct={eftMomPct} />
             </div>
             <div style={{ marginTop: 12, padding: 10, background: brand.surface, borderRadius: 6, fontSize: 12, color: brand.textMuted, lineHeight: 1.5 }}>
               The healthy foundation — predictable recurring revenue. {eftCount} active EFT members.
@@ -299,11 +288,10 @@ export function RevenueReportsContent({ data, transactions, periodSummary, start
               </div>
             </div>
             <div style={{ fontSize: 34, fontWeight: 700, fontFamily: fonts.display, letterSpacing: -0.5, lineHeight: 1, color: brand.gold }}>
-              ${(otcTotal / 1000).toFixed(1)}K
+              {fmtK(otcTotal)}
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8 }}>
               <span style={{ fontSize: 12, color: brand.textMuted }}>{otcPct}% of total</span>
-              <MomBadge pct={otcMomPct} />
             </div>
             <div style={{ marginTop: 12, padding: 10, background: brand.surface, borderRadius: 6, fontSize: 12, color: brand.textMuted, lineHeight: 1.5 }}>
               New business, packages, retail merch, and drop-ins. {otcCount} OTC packages
@@ -313,7 +301,7 @@ export function RevenueReportsContent({ data, transactions, periodSummary, start
             </div>
           </OCard>
 
-          {/* 6-Month Trend */}
+        {/* Hidden for now: 6-Month Trend (repeats the revenue trend below).
           <OCard>
             <div style={{ fontSize: 12, fontWeight: 800, fontFamily: fonts.display, letterSpacing: 1, color: brand.text, marginBottom: 16, textTransform: 'uppercase' }}>
               6-Month Trend
@@ -348,12 +336,11 @@ export function RevenueReportsContent({ data, transactions, periodSummary, start
               </div>
             </div>
           </OCard>
+        */}
         </div>
 
-        {/* ── Row 2: Revenue by Program | Package Performance LTV ── */}
+        {/* Hidden for now: Sessions by Program (bookings, not revenue) and Package LTV (fixed 6-month estimate).
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, marginBottom: 24 }}>
-
-          {/* Sessions by Program */}
           <OCard>
             <SectionHeader title="Sessions by Program" subtitle="Bookings in the last 12 months" />
             {totalSessions === 0 ? (
@@ -373,8 +360,6 @@ export function RevenueReportsContent({ data, transactions, periodSummary, start
               </div>
             )}
           </OCard>
-
-          {/* Package Performance — LTV */}
           <OCard>
             <SectionHeader title="Package Performance — LTV" />
             {ltvPackages.length === 0 ? (
@@ -395,39 +380,40 @@ export function RevenueReportsContent({ data, transactions, periodSummary, start
             })}
           </OCard>
         </div>
+        */}
 
-        {/* ── Row 3: 12-Month Revenue Trend ── */}
-        <SectionHeader title="12-Month Revenue Trend" />
+        {/* ── Row 3: Revenue Trend for the selected dates ── */}
+        <SectionHeader title="Revenue Trend" subtitle="EFT and OTC collected in the selected dates" />
         <OCard style={{ marginBottom: 24 }}>
-          <div style={{ display: 'flex', alignItems: 'flex-end', gap: 6, height: 200, paddingBottom: 22, position: 'relative' }}>
-            {twelveMonth.map((d, i) => {
-              const isLast = i === twelveMonth.length - 1;
-              return (
-                <div key={i} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', height: '100%', justifyContent: 'flex-end', gap: 3 }}>
-                  <div style={{ fontSize: 12, color: brand.textMuted, fontWeight: 700 }}>{d.value}</div>
-                  <div className="gx-grow-y" title={`${d.month}: ${d.value}`} style={{
-                    animationDelay: `${i * 35}ms`,
-                    width: '100%',
-                    height: `${(d.value / twelveMax) * 100}%`,
-                    background: isLast ? brand.gold : brand.goldDeep,
-                    borderRadius: '4px 4px 0 0',
-                    minHeight: 4,
-                    opacity: isLast ? 1 : 0.85,
-                  }} />
-                  <div style={{ fontSize: 12, color: brand.textMuted, fontWeight: 600, position: 'absolute', bottom: 0 }}>{d.month}</div>
+          <div style={{ display: 'flex', alignItems: 'flex-end', gap: trend.length > 20 ? 3 : 6, height: 200, paddingBottom: 22 }}>
+            {trend.map((point, i) => (
+              <div key={point.key} style={{ flex: 1, minWidth: 0, position: 'relative', display: 'flex', flexDirection: 'column', alignItems: 'center', height: '100%', justifyContent: 'flex-end', gap: 3 }}>
+                {trend.length <= 12 && <div style={{ fontSize: 12, color: brand.textMuted, fontWeight: 700 }}>{fmtK(Math.round(point.total))}</div>}
+                <div className="gx-grow-y" title={`${point.label}: $${point.total.toLocaleString('en-US', { maximumFractionDigits: 2 })}`} style={{ animationDelay: `${i * 15}ms`, width: '100%', height: `${(point.total / trendMax) * 100}%`, minHeight: 2, borderRadius: '3px 3px 0 0', overflow: 'hidden', display: 'flex', flexDirection: 'column-reverse' }}>
+                  <div style={{ height: `${(point.eft / Math.max(point.total, 1)) * 100}%`, background: brand.success }} />
+                  <div style={{ flex: 1, background: brand.warning }} />
                 </div>
-              );
-            })}
+                {i % labelEvery === 0 && <div style={{ fontSize: 12, color: brand.textMuted, fontWeight: 600, position: 'absolute', bottom: -20, whiteSpace: 'nowrap' }}>{point.label}</div>}
+              </div>
+            ))}
+          </div>
+          <div style={{ display: 'flex', gap: 12, marginTop: 8, fontSize: 12 }}>
+            {[['EFT', brand.success], ['OTC', brand.warning]].map(([label, color]) => (
+              <div key={label} style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                <div style={{ width: 9, height: 9, borderRadius: 2, background: color }} />
+                <span style={{ fontWeight: 600 }}>{label}</span>
+              </div>
+            ))}
           </div>
         </OCard>
 
         {/* ── Row 4: Revenue by Package — Monthly Detail ── */}
-        <SectionHeader title="Revenue by Package — Monthly Detail" />
+        <SectionHeader title="Revenue by Package" />
         <div className="portal-table-scroll gx-table-wrap" style={{ marginBottom: 24  }}>
           <table className="gx-table" style={{ width: '100%', borderCollapse: 'collapse' }}>
             <thead>
               <tr style={{ background: brand.surfaceAlt, borderBottom: `1px solid ${brand.border}` }}>
-                {['Package', 'Plan Price (list)', 'Active', 'MRR', '% of Revenue', 'LTV'].map((h, i) => (
+                {['Package', 'Plan Price (list)', 'Active now', 'MRR now', 'Collected', '% of Revenue'].map((h, i) => (
                   <th key={i} style={{
                     padding: '12px 16px',
                     textAlign: i === 0 ? 'left' : 'right',
@@ -447,9 +433,9 @@ export function RevenueReportsContent({ data, transactions, periodSummary, start
                   <td style={{ padding: '14px 16px', fontSize: 13, fontWeight: 700, color: brand.text }}>{row.name}</td>
                   <td style={{ padding: '14px 16px', fontSize: 13, fontFamily: fonts.mono, fontWeight: 600, color: brand.text, textAlign: 'right' }}>${row.price.toFixed(0)}</td>
                   <td style={{ padding: '14px 16px', fontSize: 13, fontFamily: fonts.mono, fontWeight: 600, color: brand.text, textAlign: 'right' }}>{row.activeCount}</td>
-                  <td style={{ padding: '14px 16px', fontSize: 13, fontFamily: fonts.mono, fontWeight: 700, color: brand.text, textAlign: 'right' }}>{row.planType === 'otc' ? `${fmtK(row.collected)} collected` : fmtK(row.mrr)}</td>
+                  <td style={{ padding: '14px 16px', fontSize: 13, fontFamily: fonts.mono, fontWeight: 700, color: brand.text, textAlign: 'right' }}>{row.planType === 'otc' ? '—' : fmtK(row.mrr)}</td>
+                  <td style={{ padding: '14px 16px', fontSize: 13, fontFamily: fonts.mono, fontWeight: 700, color: brand.text, textAlign: 'right' }}>{fmtK(row.collected)}</td>
                   <td style={{ padding: '14px 16px', fontSize: 13, fontWeight: 700, color: brand.text, textAlign: 'right' }}>{row.pctRevenue}%</td>
-                  <td style={{ padding: '14px 16px', fontSize: 13, fontFamily: fonts.mono, fontWeight: 700, color: brand.goldDeep, textAlign: 'right' }}>${row.ltv.toLocaleString()}</td>
                 </tr>
               ))}
             </tbody>
@@ -463,55 +449,7 @@ export function RevenueReportsContent({ data, transactions, periodSummary, start
           </>
         )}
 
-        {/* ── Row 5: Selected Period Summary + Transaction List (real data) ── */}
-        <OCard style={{ marginBottom: 16 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 14 }}>
-            <div style={{ fontSize: 12, fontWeight: 700, color: brand.textMuted, textTransform: 'uppercase', letterSpacing: 0.8 }}>
-              Report Date Window
-            </div>
-            <input type="date" aria-label="Report start date" value={start} onChange={e => setStart(e.target.value)} style={inputStyle} />
-            <span style={{ fontSize: 12, color: brand.textMuted }}>to</span>
-            <input type="date" aria-label="Report end date" value={end} onChange={e => setEnd(e.target.value)} style={inputStyle} />
-            <OButton variant="gold" size="sm" onClick={applyFilter} loading={isPending}>{isPending ? 'Applying…' : 'Apply'}</OButton>
-          </div>
-          <div
-            role="region"
-            aria-label={`Period revenue summary (${rangeLabel})`}
-            style={{
-              borderTop: `1px solid ${brand.border}`,
-              paddingTop: 12,
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 6,
-            }}
-          >
-            <div style={{ fontSize: 12, fontWeight: 700, color: brand.textMuted, textTransform: 'uppercase', letterSpacing: 0.8, marginBottom: 2 }}>
-              Period Summary — {rangeLabel}
-            </div>
-            {([
-              { label: 'Gross',       value: formatCurrency(summaryLines.gross),       color: brand.text, bold: false },
-              { label: 'Refunds',     value: summaryLines.refunds > 0 ? `-${formatCurrency(summaryLines.refunds)}` : formatCurrency(0), color: summaryLines.refunds > 0 ? brand.warning : brand.textMuted, bold: false },
-              { label: 'Chargebacks', value: summaryLines.chargebacks > 0 ? `-${formatCurrency(summaryLines.chargebacks)}` : formatCurrency(0), color: summaryLines.chargebacks > 0 ? brand.danger : brand.textMuted, bold: false },
-              { label: 'Net',         value: formatCurrency(summaryLines.net),         color: brand.gold, bold: true },
-            ]).map((line, i) => (
-              <div
-                key={line.label}
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  padding: i === 3 ? '8px 0 0' : '3px 0',
-                  borderTop: i === 3 ? `1px solid ${brand.border}` : undefined,
-                  fontSize: line.bold ? 14 : 13,
-                }}
-              >
-                <span style={{ color: line.bold ? brand.text : brand.textMuted, fontWeight: line.bold ? 700 : 500 }}>{line.label}</span>
-                <span style={{ fontFamily: fonts.mono, fontWeight: 700, color: line.color }}>{line.value}</span>
-              </div>
-            ))}
-          </div>
-        </OCard>
-
+        {/* ── Row 5: Transaction List (real data) ── */}
         <TransactionsTable
           transactions={transactions.map(t => ({
             id: t.id,
@@ -537,9 +475,10 @@ export function RevenueReportsContent({ data, transactions, periodSummary, start
           isLoading={isPending}
           onToast={setToast}
           urlParamPrefix="revTx"
+          hideDateFilter
         />
 
-        {/* ── Cohort Retention ── */}
+        {/* ── Cohort Retention: hidden for now. To restore, remove the comment markers around this block and in the data destructure above.
         {cohortRetention.length > 0 && (
           <div style={{ marginTop: 24 }}>
             <SectionHeader title="Cohort Retention" subtitle="% of members still active since joining" />
@@ -575,7 +514,7 @@ export function RevenueReportsContent({ data, transactions, periodSummary, start
               </div>
             </OCard>
           </div>
-        )}
+        )} */}
       </div>
     </div>
 

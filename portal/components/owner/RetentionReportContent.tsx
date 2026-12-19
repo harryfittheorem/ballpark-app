@@ -9,6 +9,7 @@ import { brand, fonts } from '@/lib/ownerBrandTokens';
 import { buildRetentionReport, DIVISIONS, lastCompletedMonth, normalizeSport, shiftMonth, SPORTS } from '@/lib/retention/engine';
 import type { RetentionDataset, RetentionFilters, RetentionReport, RetentionRow } from '@/lib/retention/types';
 import { playerHref } from '@/lib/playerLinks';
+import { MonthRangePicker, lastMonths, type MonthRange } from '@/components/owner/MonthRangePicker';
 
 type Mode = 'retention' | 'churn' | 'network';
 type Props = { data: RetentionDataset; mode?: Mode; showHeader?: boolean };
@@ -60,16 +61,19 @@ export function RetentionReportContent({ data, mode = data.scope === 'network' ?
   const [period, setPeriod] = useState<Period>('month');
   const [customStart, setCustomStart] = useState(completedMonth);
   const [customEnd, setCustomEnd] = useState(completedMonth);
+  // The Retention page picks months with the date picker; Churn keeps the Period dropdown.
+  const [picked, setPicked] = useState<MonthRange>(() => lastMonths('last_1', completedMonth));
   const [locationId, setLocationId] = useState('');
   const [division, setDivision] = useState('');
   const [sport, setSport] = useState('');
   const [competition, setCompetition] = useState('');
 
   const periodRange = useMemo(() => {
+    if (mode === 'retention') return { startMonth: picked.from, endMonth: picked.to };
     const end = period === 'custom' ? customEnd : completedMonth;
     const length = period === 'quarter' ? 3 : period === 'year' ? 12 : 1;
     return { startMonth: period === 'custom' ? customStart : shiftMonth(end, -(length - 1)), endMonth: end };
-  }, [period, customStart, customEnd, completedMonth]);
+  }, [mode, picked, period, customStart, customEnd, completedMonth]);
   const optionsSegments = useMemo(() => data.segments.filter(s => s.recorded_at <= data.asOf && s.effective_at.slice(0, 7) <= periodRange.endMonth), [data.segments, data.asOf, periodRange.endMonth]);
   const recordedDivisions = unique(optionsSegments.map(s => s.state.division));
   const divisions = [...DIVISIONS, ...recordedDivisions.filter(value => !DIVISIONS.includes(value))];
@@ -98,9 +102,10 @@ export function RetentionReportContent({ data, mode = data.scope === 'network' ?
     <main style={{ padding: '22px clamp(14px, 3vw, 30px) 42px', display: 'grid', gap: 18 }}>
       <section aria-labelledby="report-controls" style={{ ...panel, padding: 16 }}>
         <div style={{ display: 'flex', gap: 9, alignItems: 'center', marginBottom: 14, color: brand.gold, fontFamily: fonts.display, fontWeight: 700, fontSize: 12, letterSpacing: 1, textTransform: 'uppercase' }}><Filter size={15}/><h2 id="report-controls" style={{ margin: 0, font: 'inherit' }}>Report controls</h2></div>
+        {mode === 'retention' && <div style={{ marginBottom: 12 }}><MonthRangePicker value={picked} lastMonth={completedMonth} onApply={setPicked} /></div>}
         <div className="retention-controls">
-          <SelectField label="Period" value={period} onChange={v => setPeriod(v as Period)} options={[{ value: 'month', label: 'Last completed month' }, { value: 'quarter', label: 'Last 3 completed months' }, { value: 'year', label: 'Last 12 completed months' }, { value: 'custom', label: 'Custom month range' }]} />
-          {period === 'custom' && <><label style={labelStyle}>From month<input aria-label="From month" type="month" max={completedMonth} value={customStart} onChange={e => setCustomStart(e.target.value)} style={controlStyle}/></label><label style={labelStyle}>Through month<input aria-label="Through month" type="month" max={completedMonth} value={customEnd} onChange={e => setCustomEnd(e.target.value)} style={controlStyle}/></label></>}
+          {mode !== 'retention' && <><SelectField label="Period" value={period} onChange={v => setPeriod(v as Period)} options={[{ value: 'month', label: 'Last completed month' }, { value: 'quarter', label: 'Last 3 completed months' }, { value: 'year', label: 'Last 12 completed months' }, { value: 'custom', label: 'Custom month range' }]} />
+          {period === 'custom' && <><label style={labelStyle}>From month<input aria-label="From month" type="month" max={completedMonth} value={customStart} onChange={e => setCustomStart(e.target.value)} style={controlStyle}/></label><label style={labelStyle}>Through month<input aria-label="Through month" type="month" max={completedMonth} value={customEnd} onChange={e => setCustomEnd(e.target.value)} style={controlStyle}/></label></>}</>}
           <SelectField label="Location" value={locationId} onChange={setLocationId} options={[{ value: '', label: 'All permitted locations' }, ...data.locations.map(l => ({ value: l.id, label: l.name }))]} />
           <SelectField label="Division / age" value={division} onChange={setDivision} options={[{ value: '', label: 'All recorded divisions' }, ...divisions.map(v => ({ value: v, label: v })) , { value: 'unknown', label: 'Unknown / not recorded' }]} />
           <SelectField label="Sport" value={sport} onChange={setSport} options={[{ value: '', label: 'All recorded sports' }, ...sports.map(v => ({ value: v, label: v })), { value: 'unknown', label: 'Unknown / not recorded' }]} />
@@ -154,11 +159,12 @@ export function RetentionReportContent({ data, mode = data.scope === 'network' ?
         </div>
       </section>
 
-      <section style={panel}>
+      {/* Hidden on Retention for a single location, where it only repeats the summary. */}
+      {(mode !== 'retention' || data.locations.length > 1) && <section style={panel}>
         <div style={{ marginBottom: 13 }}><h2 style={sectionTitle}>Scope benchmark</h2><p style={sectionSub}>Same completed months and segment filters, without the selected location filter.</p></div>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 20, alignItems: 'baseline' }}><div><div style={eyebrow}>{isNetwork ? 'Authorized network scope' : 'Owner tenant scope'}</div><strong style={{ fontFamily: fonts.display, fontSize: 25, color: brand.gold }}>{rate(benchmarkRate)}</strong></div><div style={{ color: brand.textMuted, fontSize: 12 }}>Opening {count(benchmark.opening)} · losses {count(benchmark.losses)} · {benchmark.unit}</div></div>
         {benchmark.unavailable.length > 0 && <p style={{ color: brand.warning, fontSize: 12, marginBottom: 0 }}>{benchmark.unavailable.join(' ')}</p>}
-      </section>
+      </section>}
 
       <section style={panel}>
         <div style={{ marginBottom: 13 }}><h2 style={sectionTitle}>Lost players</h2><p style={sectionSub}>{isNetwork ? 'Privacy-preserving count by month only. No player identifiers or raw evidence are shown.' : 'Only contract-supported cancellation or nonrenewal exits with effective-date evidence.'}</p></div>
@@ -170,7 +176,8 @@ export function RetentionReportContent({ data, mode = data.scope === 'network' ?
           })} empty="No evidence-backed loss rows are available. This does not mean there were zero losses; review coverage and policy notices above."/>}
       </section>
 
-      {!isNetwork && <section className="retention-availability" aria-label="Unavailable dimensions">
+      {/* Finance and Instructor placeholders are hidden on Retention; they only say "unavailable". */}
+      {!isNetwork && mode !== 'retention' && <section className="retention-availability" aria-label="Unavailable dimensions">
         <div style={panel}><h2 style={sectionTitle}>Finance</h2><p style={sectionSub}>{data.finance.reason}</p><div style={eyebrow}>LTV and revenue impact unavailable</div></div>
         <div style={panel}><h2 style={sectionTitle}>Instructor attribution</h2><p style={sectionSub}>{data.instructors.reason}</p><div style={eyebrow}>Instructor loss breakdown unavailable</div></div>
       </section>}

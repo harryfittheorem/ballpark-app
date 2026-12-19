@@ -99,7 +99,7 @@ const FRANCHISOR_NAV: NavSection[] = [
     label: 'Analytics',
     items: [
       { label: 'Retention', href: '/owner/retention', icon: TrendingUp },
-      { label: 'Churn Analysis', href: '/owner/churn-analysis', icon: TrendingDown },
+      // Hidden from the menu for now: { label: 'Churn Analysis', href: '/owner/churn-analysis', icon: TrendingDown },
     ],
   },
 ];

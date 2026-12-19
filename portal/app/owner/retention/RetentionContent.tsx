@@ -16,7 +16,7 @@ function PauseAnalyticsPanel({ pauseAnalytics }: { pauseAnalytics: PauseAnalytic
         letterSpacing: 1, textTransform: 'uppercase',
       }}>
         <Pause size={15} />
-        <h2 id="pause-analytics-heading" style={{ margin: 0, font: 'inherit' }}>Pause Analytics</h2>
+        <h2 id="pause-analytics-heading" style={{ margin: 0, font: 'inherit' }}>Pause Analytics · current and last 90 days</h2>
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 16, marginBottom: 18 }}>
         <KPICard
@@ -116,7 +116,7 @@ function LTVPanel({ ltv }: { ltv: LTVData }) {
         letterSpacing: 1, textTransform: 'uppercase',
       }}>
         <TrendingUp size={15} />
-        <h2 id="ltv-heading" style={{ margin: 0, font: 'inherit' }}>Lifetime Value</h2>
+        <h2 id="ltv-heading" style={{ margin: 0, font: 'inherit' }}>Lifetime Value · all time</h2>
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 14, marginBottom: 8 }}>
         {tiles.map(t => (
@@ -160,7 +160,7 @@ function CancellationDropOffPanel({ dropOff }: { dropOff: CancellationDropOffDat
         letterSpacing: 1, textTransform: 'uppercase',
       }}>
         <TrendingDown size={15} />
-        <h2 id="dropoff-heading" style={{ margin: 0, font: 'inherit' }}>Cancellation Drop-Off by Membership Month</h2>
+        <h2 id="dropoff-heading" style={{ margin: 0, font: 'inherit' }}>Cancellation Drop-Off by Membership Month · all time</h2>
       </div>
       <OCard style={{ padding: 24 }}>
         <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'baseline', gap: 8, marginBottom: 14 }}>
@@ -275,10 +275,13 @@ export function RetentionContent({ data, ltvData, pauseAnalytics, cancellationDr
   return (
     <div>
       <PageHeader title="Member Retention" subtitle="Evidence-led lifecycle reporting" />
-      <PauseAnalyticsPanel pauseAnalytics={pauseAnalytics} />
-      <LTVPanel ltv={ltvData} />
-      <CancellationDropOffPanel dropOff={cancellationDropOff} />
+      {/* The report comes first so its date picker is visible on opening the page. */}
       <RetentionReportContent data={data} mode="retention" showHeader={false} />
+      <div style={{ paddingBottom: 42 }}>
+        <PauseAnalyticsPanel pauseAnalytics={pauseAnalytics} />
+        <LTVPanel ltv={ltvData} />
+        <CancellationDropOffPanel dropOff={cancellationDropOff} />
+      </div>
     </div>
   );
 }

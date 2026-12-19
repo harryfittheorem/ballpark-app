@@ -63,6 +63,8 @@ export interface TransactionsTableProps {
   headerAction?: React.ReactNode;
   /** Query-string prefix for URL pagination persistence (defaults to "tx"). */
   urlParamPrefix?: string;
+  /** Set when the page already filters by date, so the table offers no second date filter. */
+  hideDateFilter?: boolean;
 }
 
 function formatFetchedAt(iso: string): string {
@@ -110,6 +112,7 @@ export function TransactionsTable({
   onToast,
   headerAction,
   urlParamPrefix = 'tx',
+  hideDateFilter = false,
 }: TransactionsTableProps) {
   const router = useRouter();
   const pathname = usePathname();
@@ -662,45 +665,49 @@ export function TransactionsTable({
           ))}
         </select>
 
-        <select
-          aria-label="Filter by date range"
-          value={filters.datePreset}
-          onChange={e => {
-            const next = e.target.value as TransactionFilterState['datePreset'];
-            setFilters(f => ({
-              ...f,
-              datePreset: next,
-              dateFrom: next === 'custom' ? f.dateFrom : '',
-              dateTo: next === 'custom' ? f.dateTo : '',
-            }));
-            setPage(1);
-          }}
-          style={controlStyle}
-        >
-          <option value="all">All Dates</option>
-          <option value="today">Today</option>
-          <option value="mtd">This Month (MTD)</option>
-          <option value="custom">Custom Range…</option>
-        </select>
+        {!hideDateFilter && (
+          <>
+            <select
+              aria-label="Filter by date range"
+              value={filters.datePreset}
+              onChange={e => {
+                const next = e.target.value as TransactionFilterState['datePreset'];
+                setFilters(f => ({
+                  ...f,
+                  datePreset: next,
+                  dateFrom: next === 'custom' ? f.dateFrom : '',
+                  dateTo: next === 'custom' ? f.dateTo : '',
+                }));
+                setPage(1);
+              }}
+              style={controlStyle}
+            >
+              <option value="all">All Dates</option>
+              <option value="today">Today</option>
+              <option value="mtd">This Month (MTD)</option>
+              <option value="custom">Custom Range…</option>
+            </select>
 
-        {filters.datePreset === 'custom' && (
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-            <input
-              type="date"
-              aria-label="Start date"
-              value={filters.dateFrom}
-              onChange={e => { setFilters(f => ({ ...f, dateFrom: e.target.value })); setPage(1); }}
-              style={controlStyle}
-            />
-            <span style={{ fontSize: 12, color: brand.textMuted }}>to</span>
-            <input
-              type="date"
-              aria-label="End date"
-              value={filters.dateTo}
-              onChange={e => { setFilters(f => ({ ...f, dateTo: e.target.value })); setPage(1); }}
-              style={controlStyle}
-            />
-          </div>
+            {filters.datePreset === 'custom' && (
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                <input
+                  type="date"
+                  aria-label="Start date"
+                  value={filters.dateFrom}
+                  onChange={e => { setFilters(f => ({ ...f, dateFrom: e.target.value })); setPage(1); }}
+                  style={controlStyle}
+                />
+                <span style={{ fontSize: 12, color: brand.textMuted }}>to</span>
+                <input
+                  type="date"
+                  aria-label="End date"
+                  value={filters.dateTo}
+                  onChange={e => { setFilters(f => ({ ...f, dateTo: e.target.value })); setPage(1); }}
+                  style={controlStyle}
+                />
+              </div>
+            )}
+          </>
         )}
       </div>
 
