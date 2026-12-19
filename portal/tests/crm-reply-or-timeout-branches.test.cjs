@@ -4,15 +4,25 @@ const fs = require("node:fs");
 const path = require("node:path");
 const ts = require("typescript");
 
-function loadTsModule(relPath) {
+function loadTsModule(relPath, cache = new Map()) {
   const fullPath = path.join(__dirname, "..", relPath);
+  if (cache.has(fullPath)) return cache.get(fullPath);
   const src = fs.readFileSync(fullPath, "utf8");
   const { outputText } = ts.transpileModule(src, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
   });
   const mod = { exports: {} };
+  cache.set(fullPath, mod.exports);
+  const localRequire = (id) => {
+    if (id.startsWith(".")) {
+      const resolved = path.resolve(path.dirname(fullPath), id);
+      const tsPath = resolved.endsWith(".ts") ? resolved : `${resolved}.ts`;
+      return loadTsModule(path.relative(path.join(__dirname, ".."), tsPath), cache);
+    }
+    return require(id);
+  };
   const fn = new Function("exports", "require", "module", outputText);
-  fn(mod.exports, require, mod);
+  fn(mod.exports, localRequire, mod);
   return mod.exports;
 }
 

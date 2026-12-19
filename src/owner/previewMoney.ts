@@ -143,7 +143,7 @@ export function createPreviewMoney(): MoneyDesk {
       {
         id: 'task-jordan',
         title: 'Follow up w/ Jordan Ellis',
-        detail: 'Due 5:00 PM · Austin South',
+        detail: 'Due 5:00 PM · Frisco Academy',
         action: 'text',
         done: false,
         threadId: 'jordan',

@@ -15,8 +15,6 @@ export const APPOINTMENT_ENROLL_TARGETS: Array<{
   description: string;
 }> = [
   { value: "contact_only", label: "Contact only", description: "Enroll only the primary contact" },
-  { value: "contact_and_guests", label: "Contact and guests", description: "Enroll the contact and any guests" },
-  { value: "guests_only", label: "Guests only", description: "Enroll only appointment guests" },
 ];
 
 export const APPOINTMENT_EVENT_TYPES: Array<{ value: string; label: string }> = [
@@ -62,8 +60,16 @@ export function createEmptyAppointmentFilter(kind: AppointmentFilterKind): Appoi
 
 export function getAppointmentEnrollTarget(trigger?: WorkflowTrigger | null): AppointmentEnrollTarget {
   const raw = trigger?.filters?.who_to_enroll;
+  // Guest enrollment is no longer offered. Saved guest values still read so old
+  // workflows keep their meaning until the trigger is saved again as contact only.
   if (raw === "contact_and_guests" || raw === "guests_only") return raw;
   return "contact_only";
+}
+
+/** The status shown in the single-select editor. Legacy rows may still store several. */
+export function primaryAppointmentStatus(statuses: AppointmentStatusValue[] | undefined): AppointmentStatusValue | "" {
+  if (!statuses || statuses.length !== 1) return "";
+  return statuses[0];
 }
 
 export function getAppointmentTriggerFilterRows(trigger?: WorkflowTrigger | null): AppointmentStatusFilterRow[] {

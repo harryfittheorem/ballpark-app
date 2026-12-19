@@ -3,6 +3,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { assertUUID, literal, localSQL, previewReady, rehearsalBase } from './local';
 import { diagnosticReference, recordSystemDiagnostic } from './diagnostics';
+import { resolveTwilioLocation } from './twilio-location';
 
 type Binding = { location_id: string; tenant_id: string; account_sid: string; sender: string; credential_ref: string; connection: string; webhook_url: string | null };
 export function twilioSignature(url: string, params: URLSearchParams, secret: string) {
@@ -22,23 +23,24 @@ export async function localSigner() {
     catch { return readFile(filename, 'utf8'); }
   }
 }
-async function bindingFor(account: string, preview: boolean): Promise<Binding | null> {
-  if (preview) {
-    if (!previewReady()) return null;
-    return localSQL(`SELECT to_jsonb(b) FROM crm_locations b WHERE account_sid=${literal(account)}#>>'{}';`);
-  }
-  const { createServiceClient } = await import('../supabase/serviceClient');
-  const { data, error } = await createServiceClient().from('crm_locations')
-    .select('location_id,tenant_id,account_sid,sender,credential_ref,connection,webhook_url').eq('account_sid', account).maybeSingle();
-  if (error) throw new Error('Provider connection lookup unavailable');
-  return data;
+async function bindingFor(account: string, phone: string, peer: string | null, preview: boolean): Promise<Binding | null> {
+  if (preview && !previewReady()) return null;
+  const row = await resolveTwilioLocation(account, phone, peer, preview);
+  if (!row?.credential_ref) return null;
+  return {
+    location_id: row.location_id, tenant_id: row.tenant_id, account_sid: row.account_sid || account,
+    sender: row.sender || '', credential_ref: row.credential_ref, connection: row.connection, webhook_url: row.webhook_url,
+  };
 }
 export async function processProviderRequest(req: Request, preview = false) {
   const raw = await req.text();
   if (raw.length > 65536) return Response.json({ error: 'Payload too large' }, { status: 413 });
   const form = new URLSearchParams(raw);
   const account = form.get('AccountSid') || '';
-  const binding = await bindingFor(account, preview);
+  const inboundHint = !new URL(req.url).searchParams.get('dispatch_id') && (form.has('Body') || form.get('Direction') === 'inbound');
+  const facilityPhone = (inboundHint ? form.get('To') : form.get('From')) || '';
+  const peerPhone = inboundHint ? form.get('From') : form.get('To');
+  const binding = await bindingFor(account, facilityPhone, peerPhone, preview);
   if (!binding) return Response.json({ error: 'Unknown location binding' }, { status: 403 });
   const reference=diagnosticReference();
   const log=(stage:'signature'|'evidence',outcome:'succeeded'|'failed'|'blocked',evidenceId?:string)=>

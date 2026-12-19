@@ -79,13 +79,16 @@ test('minimal settings enforce server-side rehearsal boundaries and safe recover
   assert.equal(writes,before);
   await localSQL(`SELECT crm_channel_connection_lease('${L}','${lease}',true);`);
  });
- await t.test('another location’s number is rejected before provider mutation',async()=>{
+ await t.test('another location in this tenant can share the sender',async()=>{
   const other=await localSQL(`SELECT to_jsonb(l) FROM crm_locations l WHERE location_id<>'${L}' LIMIT 1;`);
   phone=other.sender;
   let current=await read();await post({action:'health',revision:current.connection.revision});
   current=await read();const before=writes;
-  await post(configure(current.connection.revision),409);assert.equal(writes,before);
-  phone='+15005550006';await post({action:'health',revision:current.connection.revision});
+  const shared=await post(configure(current.connection.revision));
+  assert.equal(shared.connection.sender,other.sender);assert.ok(writes>before);
+  phone='+15005550006';
+  current=await read();await post({action:'health',revision:current.connection.revision});
+  current=await read();await post(configure(current.connection.revision));
  });
  await t.test('partial provider writes stay paused with correlated sanitized history',async()=>{
   const current=await read(),before=writes;partial=true;

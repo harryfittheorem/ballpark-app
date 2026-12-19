@@ -7,6 +7,8 @@ name: Regression E2E
 
 on:
   pull_request:
+  push:
+    branches: [main]
   schedule:
     - cron: '0 9 * * *'
   workflow_dispatch:
@@ -60,6 +62,16 @@ jobs:
       - name: Run regression suite
         run: npm run test:regression
 
+      - name: Run mobile UI suite
+        if: always()
+        run: npm run test:regression:mobile
+
+      - name: Write nightly agent report
+        if: always()
+        run: node tests/regression/nightly-agent.mjs --report-only
+        env:
+          REGRESSION_REPORT_ONLY: '1'
+
       - name: Upload Playwright report
         if: always()
         uses: actions/upload-artifact@v4
@@ -70,3 +82,7 @@ jobs:
             generated-artifacts/regression/playwright-report
             generated-artifacts/regression/test-results
             generated-artifacts/regression/results.json
+            generated-artifacts/regression/screenshots
+            generated-artifacts/regression/agent-report
+            generated-artifacts/regression/mobile-results.json
+            generated-artifacts/regression/mobile-test-results

@@ -15,20 +15,16 @@
 import { randomUUID } from 'node:crypto';
 import { signInRole } from './auth.mjs';
 import { roleCredentialStatus } from './env-guard.mjs';
+import { FRISCO_LOCATION_ID, regressionLocationId } from './location.mjs';
+
+export { FRISCO_LOCATION_ID, regressionLocationId };
 
 export const MEMBER_KID_ID = 'c874bfc9-4d29-4c3d-a8c0-a04a9f4cee7f';
 export const MEMBER_FAMILY_ID = 'c6e89b61-bab2-41f5-b208-2418f9c28044';
-/** Frisco Academy, from public.locations where name = 'Frisco Academy'. */
-export const FRISCO_LOCATION_ID = 'a1180001-0000-0000-0000-000000000002';
 export const MEMBER_MEMBERSHIP_ID = 'fb0e2998-14ef-4758-a0e5-0fe69779e58f';
 /** qa coach at Frisco Academy. Slot keys are `<this id>_<ISO start, no ms>`. */
 export const FRISCO_COACH_ID = '65b911c9-1e04-46f4-99bb-91ccfa722e2e';
 const FALLBACK_TENANT_ID = '00000000-0000-0000-0000-000000000001';
-
-export function regressionLocationId(env = process.env) {
-  const configured = typeof env.REGRESSION_LOCATION_ID === 'string' ? env.REGRESSION_LOCATION_ID.trim() : '';
-  return configured || FRISCO_LOCATION_ID;
-}
 
 export function memberCredentialGap(env = process.env) {
   const creds = roleCredentialStatus('member', env);
@@ -288,6 +284,17 @@ async function cancelStaleKidBookings(client) {
     });
     if (cancelled.error) throw new Error(`cancel_booking ${row.id}: ${cancelled.error.message}`);
   }
+}
+
+/** One private-lesson slot at least 25 hours out, or a blocked reason. Does not book. */
+export async function nextOpenPrivateSlot(client) {
+  const context = await memberContext(client, 'booking');
+  if (context.blocked) return context;
+  const slots = await openSlots(client, context);
+  if (slots.length === 0) {
+    return { blocked: `BLOCKED: no open private slot for coach ${coachForLocation(context) ?? 'none'} at ${context.locationId}.` };
+  }
+  return { slot: slots[0], locationId: context.locationId, slots };
 }
 
 export async function bookOneSession(client) {
