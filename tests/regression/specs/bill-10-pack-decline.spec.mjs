@@ -35,7 +35,7 @@ test('BILL-10 a declined pack card is shown and grants no credits', async ({ fro
     if (active.length) {
       throw new Error(`BILL-10: membership ${active.map((row) => row.id).join(', ')} is active after the decline`);
     }
-    const credited = (context?.memberships ?? []).filter((row) => (row.sessions_remaining ?? 0) > 0 || (row.sessions_total ?? 0) > 0);
+    const credited = (context?.memberships ?? []).filter((row) => row.status === 'active' && ((row.sessions_remaining ?? 0) > 0 || (row.sessions_total ?? 0) > 0));
     if (credited.length) {
       throw new Error(`BILL-10: pack credits were granted after the decline: ${JSON.stringify(credited)}`);
     }

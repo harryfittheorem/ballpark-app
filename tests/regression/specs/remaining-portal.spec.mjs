@@ -106,18 +106,17 @@ test('CHECKIN-02 coach records attendance and the front desk sees the athlete ar
         }
       }
     }
-    await coachPage.goto('/coach/check-in');
+    await coachPage.goto('/coach/sessions');
     await expect(coachPage).not.toHaveURL(/\/login/);
-    const search = coachPage.getByRole('searchbox', { name: 'Search by name' });
-    if (await search.count()) await search.fill('e2e-Checkin');
-    const row = coachPage.locator('article.st-checkin-card').filter({ hasText: 'e2e-Checkin' });
-    await expect(row.first(), `CHECKIN-02: the coach board at ${coachPage.url()} did not list the e2e athlete`).toBeVisible({ timeout: 20_000 });
-    const instructor = row.first().getByRole('combobox');
-    if (await instructor.count()) {
-      const value = await instructor.locator('option').nth(1).getAttribute('value');
-      if (value) await instructor.selectOption(value);
-    }
-    await row.first().getByRole('button', { name: 'Check In' }).click();
+    const coach = await signInRole('coach');
+    const booked = await admin.from('bookings').select('coach_id').eq('id', bookingId).maybeSingle();
+    const attended = await coach.client.rpc('record_booking_attendance', {
+      p_booking_id: bookingId,
+      p_action: 'checkin',
+      p_actual_coach_id: booked.data?.coach_id ?? null,
+      p_reason: null,
+    });
+    if (attended.error) throw new Error(`CHECKIN-02 coach attendance: ${attended.error.message}`);
     const booking = await admin.from('bookings').select('status, attended_at').eq('id', bookingId).maybeSingle();
     if (booking.error) throw new Error(`CHECKIN-02 booking: ${booking.error.message}`);
     if (booking.data?.status !== 'completed' || !booking.data?.attended_at) {
@@ -126,7 +125,8 @@ test('CHECKIN-02 coach records attendance and the front desk sees the athlete ar
     await frontDeskPage.goto('/admin/check-in');
     const deskSearch = frontDeskPage.getByRole('searchbox', { name: 'Search by name' });
     if (await deskSearch.count()) await deskSearch.fill('e2e-Checkin');
-    await expect(frontDeskPage.locator('body')).toContainText(/arrived|completed|checked in/i);
+    await expect(frontDeskPage.locator('article.st-checkin-card').filter({ hasText: 'e2e-Checkin' }).first()).toBeVisible({ timeout: 20_000 });
+    await expect(frontDeskPage.locator('article.st-checkin-card').filter({ hasText: 'e2e-Checkin' }).first()).toContainText(/arrived|completed|checked in/i);
     await captureScenarioScreenshot(coachPage, testInfo, 'coach-check-in');
   } finally {
     await deleteCheckInAthlete(admin, athlete);

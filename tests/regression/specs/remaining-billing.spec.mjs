@@ -72,12 +72,15 @@ async function enrollOffering(page, { email, firstName, offering, revision, waiv
   return enrolled.payload;
 }
 
-async function confirmIntent(account, clientSecret, intentType) {
+async function confirmIntent(account, clientSecret, intentType, email, name) {
   const intentId = String(clientSecret).split('_secret_')[0];
+  const customer = await stripeTest('POST', 'customers', account, { email, name });
   const method = await stripeTest('POST', 'payment_methods', account, { type: 'card', 'card[token]': 'tok_visa' });
+  await stripeTest('POST', `payment_methods/${method.id}/attach`, account, { customer: customer.id });
   const path = intentType === 'setup' ? `setup_intents/${intentId}/confirm` : `payment_intents/${intentId}/confirm`;
   const confirmed = await stripeTest('POST', path, account, {
     payment_method: method.id,
+    customer: customer.id,
     return_url: 'https://ih.fittcoaching.ai/owner/enroll',
   });
   return { intentId, confirmed };
@@ -96,7 +99,7 @@ async function payEnrollment(page, account, enrollment, email, firstName, extra 
   if (intent.status !== 200 || !intent.payload.client_secret) {
     throw new Error(`setup-intent ${intent.status} ${intent.payload.error ?? ''}`);
   }
-  const confirmed = await confirmIntent(account, intent.payload.client_secret, intent.payload.intent_type);
+  const confirmed = await confirmIntent(account, intent.payload.client_secret, intent.payload.intent_type, email, `${firstName} Parent`);
   const attached = await api(page, '/api/owner/enroll/attach-payment', {
     method: 'POST',
     body: {
@@ -200,7 +203,7 @@ test('BILL-06 future first charge activates the membership and schedules the inv
     }).toBeGreaterThan(0);
     await fillKioskCard(frontDeskPage, 'success');
     await submitKioskPayment(frontDeskPage);
-    await expect(frontDeskPage.getByText(/First Payment Scheduled|Enrollment Complete!/i)).toBeVisible({ timeout: 45_000 });
+    await expect(frontDeskPage.getByText(/First Payment Scheduled|Enrollment Complete!/i).first()).toBeVisible({ timeout: 45_000 });
     await expect(frontDeskPage.getByText(chargeDate)).toBeVisible();
   } finally {
     await deleteEnrollmentByEmail(email);
@@ -218,6 +221,8 @@ test('BILL-07 POS sale charges a test card, updates stock, and records the ledge
       location_id: frisco.locationId,
       customer_type: 'walk_in',
       customer_name: 'e2e-POS',
+      customer_email: 'e2e-pos@ballpark.test',
+      receipt_email: 'e2e-pos@ballpark.test',
       payment_mode: 'new_card',
       items: [{ item_type: 'custom', name: 'e2e-POS item', unit_price_cents: 100, quantity: 1, category: 'retail' }],
     },
@@ -465,12 +470,21 @@ test('BILL-40 a paid test charge appears in the payments ledger', async ({ owner
 test('BILL-42 receipt resend is available for a recorded payment', async ({ ownerPage }) => {
   const admin = adminClient();
   test.skip(!admin, 'BLOCKED BILL-42: missing REGRESSION_SUPABASE_SERVICE_ROLE_KEY');
-  const latest = await admin.from('payment_events').select('id').eq('status', 'paid').not('pos_order_id', 'is', null).order('created_at', { ascending: false }).limit(1).maybeSingle();
+  const latest = await admin.from('payment_events')
+    .select('id, pos_orders!inner(customer_email, receipt_email)')
+    .eq('status', 'paid')
+    .not('pos_order_id', 'is', null)
+    .order('created_at', { ascending: false })
+    .limit(20);
   if (latest.error) throw new Error(`BILL-42 lookup: ${latest.error.message}`);
-  if (!latest.data?.id) throw new Error('BILL-42: no paid payment_events row exists to resend');
+  const receipt = (latest.data ?? []).find((row) => {
+    const order = Array.isArray(row.pos_orders) ? row.pos_orders[0] : row.pos_orders;
+    return Boolean(order?.customer_email || order?.receipt_email);
+  });
+  if (!receipt?.id) throw new Error('BILL-42: no paid POS receipt with an email address exists to resend');
   const resent = await api(ownerPage, '/api/owner/transactions/resend-receipt', {
     method: 'POST',
-    body: { transactionId: latest.data.id },
+    body: { transactionId: receipt.id },
   });
   if (resent.status !== 200) {
     throw new Error(`BILL-42 resend ${resent.status} ${resent.payload.error ?? ''}`);
