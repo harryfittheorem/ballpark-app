@@ -1,6 +1,6 @@
 # Ballpark Automated E2E Scenario Catalog
 
-These 22 scenarios are folded into the regression catalog at `tests/regression/scenarios.yaml`, which is the source of truth for ids, priority, and automation status. This file stays the narrative for the harness in `tests/e2e/`.
+These 22 scenarios are folded into the regression catalog at `tests/regression/scenarios.yaml`, which is the source of truth for ids, priority, and automation status. This file stays the narrative for the harness in `tests/e2e/`. The GitHub `regression-e2e` job executes the same ids through Playwright specs in `tests/regression/specs/` against Frisco Academy.
 Every scenario below has an automated implementation under `tests/e2e/suites/` and can be executed by an agent or developer with one command:
 
 ```bash
