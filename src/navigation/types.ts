@@ -113,6 +113,7 @@ export type CoachInboxStackParamList = {
   };
   SentVideos: undefined;
   CreateAssignment: { drillVideoId?: string } | undefined;
+  FamilyAthletePicker: undefined;
   ReviewQueue: undefined;
   ReviewAssignment: { assignmentId: string };
   CoachVideoPlayback: { playbackId: string };
@@ -179,7 +180,7 @@ export type OwnerMoneyStackParamList = {
 
 export type OwnerTabParamList = {
   Today: NavigatorScreenParams<OwnerTodayStackParamList>;
-  Messages: { threadId?: string } | undefined;
+  Messages: { threadId?: string; filter?: 'unread' | 'recent' } | undefined;
   People: NavigatorScreenParams<OwnerPeopleStackParamList>;
   Money: NavigatorScreenParams<OwnerMoneyStackParamList>;
 };

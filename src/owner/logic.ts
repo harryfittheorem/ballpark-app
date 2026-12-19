@@ -48,6 +48,13 @@ export function visibleSchedule(sessions: OwnerSession[]): OwnerSession[] {
     .sort((a, b) => new Date(a.startIso).getTime() - new Date(b.startIso).getTime());
 }
 
+/** Full location-local day, including sessions that already ended, matching the portal calendar. */
+export function todayFloorSchedule(sessions: OwnerSession[]): OwnerSession[] {
+  return sessions
+    .filter((session) => !session.cancelled)
+    .sort((a, b) => new Date(a.startIso).getTime() - new Date(b.startIso).getTime());
+}
+
 export function needsOutcomeSessions(sessions: OwnerSession[]): OwnerSession[] {
   return sessions.filter((session) => !session.cancelled && session.phase === 'needs-outcome');
 }
@@ -162,7 +169,7 @@ export interface ArrivalRow {
 /** People coming today, one row per booking, with the calendar they are on. */
 export function todayArrivals(sessions: OwnerSession[]): ArrivalRow[] {
   const rows: ArrivalRow[] = [];
-  for (const session of visibleSchedule(sessions)) {
+  for (const session of todayFloorSchedule(sessions)) {
     for (const person of session.roster) {
       if (person.status === 'cancelled') continue;
       rows.push({

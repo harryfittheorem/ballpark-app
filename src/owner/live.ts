@@ -9,10 +9,12 @@ import { supabase } from '@/lib/supabase';
 import { uuidv4 } from '@/utils/uuid';
 import { errorMessage } from '@/utils/error';
 
+import { locationDayBounds } from './dayBounds';
 import { countLabel, greetingForHour, hourInZone, initials, money } from './format';
 import { isUuid, uuidList } from './ids';
 import { groupRoster, readAgentChecklist, type RosterSourceRow } from './logic';
 import { applyLiveAttendance, buildLiveMoney, portalSend } from './moneyLive';
+import { readSnapshotThreads } from './snapshot';
 import type { AnnouncementDraft, AttentionItem, ChecklistItem, MemberProfile, MessageThread, OwnerState, TodaySnapshot } from './types';
 
 const db = supabase as unknown as SupabaseClient;
@@ -23,13 +25,8 @@ export interface LiveLoadInput {
   locationId: string | null;
 }
 
-function dayBounds(now = new Date()): { start: Date; end: Date; label: string } {
-  const start = new Date(now);
-  start.setHours(0, 0, 0, 0);
-  const end = new Date(start);
-  end.setDate(end.getDate() + 1);
-  const label = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric' }).format(now);
-  return { start, end, label };
+function dayBounds(timezone: string, now = new Date()): { start: Date; end: Date; label: string } {
+  return locationDayBounds(timezone, now);
 }
 
 function emptyToday(locationId: string, locationName: string, timezone: string): TodaySnapshot {
@@ -72,10 +69,10 @@ export async function loadLiveOwner(input: LiveLoadInput): Promise<{ state: Owne
   const active = locations.find((location) => location.id === locationId);
   const timezone = active?.timezone || 'America/Chicago';
   const now = new Date();
-  const bounds = dayBounds(now);
+  const bounds = dayBounds(timezone, now);
 
   const roster = locationId
-    ? await safe('Today’s schedule', notices, () => getTodayStaffBookings(), [])
+    ? await safe('Today’s schedule', notices, () => loadTodayRoster(locationId, timezone, bounds), [])
     : [];
   const scoped = roster.filter((row) => !locationId || row.location_id === locationId);
 
@@ -301,7 +298,7 @@ export async function loadLiveOwner(input: LiveLoadInput): Promise<{ state: Owne
       locationId,
       locationName: active?.name ?? 'Location',
       timezone,
-      greeting: greetingForHour(now.getHours()),
+      greeting: greetingForHour(hourInZone(now.toISOString(), timezone)),
       summary: `${bounds.label} · ${countLabel(sessions.length, 'session', 'sessions')} · ${here} of ${booked} checked in`,
       attention,
       checklist: checklist.items,
@@ -373,9 +370,64 @@ async function loadChecklist(
   return { items: [], shared: false };
 }
 
+async function loadTodayRoster(
+  locationId: string,
+  timezone: string,
+  bounds: { start: Date; end: Date },
+): Promise<Awaited<ReturnType<typeof getTodayStaffBookings>>> {
+  try {
+    const rows = await getTodayStaffBookings(undefined, timezone);
+    if (rows.length) return rows;
+  } catch {
+    // Fall through to the same bookings query the portal calendar uses.
+  }
+  const { data, error } = await db
+    .from('bookings')
+    .select('id, location_id, kid_id, coach_id, actual_coach_id, scheduled_start, scheduled_end, cage_number, status, attended_at, session_type_id, kids(first_name, last_name), coaches!bookings_coach_id_fkey(first_name, last_name), session_types(name, type_category)')
+    .eq('location_id', locationId)
+    .gte('scheduled_start', bounds.start.toISOString())
+    .lt('scheduled_start', bounds.end.toISOString())
+    .order('scheduled_start');
+  if (error) throw error;
+  return (data ?? []).map((row) => {
+    const kid = Array.isArray(row.kids) ? row.kids[0] : row.kids;
+    const coach = Array.isArray(row.coaches) ? row.coaches[0] : row.coaches;
+    const sessionType = Array.isArray(row.session_types) ? row.session_types[0] : row.session_types;
+    return {
+      id: row.id,
+      location_id: row.location_id,
+      actual_coach_id: row.actual_coach_id,
+      actual_coach_first_name: null,
+      actual_coach_last_name: null,
+      type_category: sessionType?.type_category ?? '',
+      can_correct_instructor: false,
+      coach_id: row.coach_id,
+      kid_id: row.kid_id,
+      scheduled_start: row.scheduled_start,
+      scheduled_end: row.scheduled_end,
+      cage_number: row.cage_number,
+      status: row.status,
+      attended_at: row.attended_at,
+      kid_first_name: kid?.first_name ?? null,
+      kid_last_name: kid?.last_name ?? null,
+      coach_first_name: coach?.first_name ?? null,
+      coach_last_name: coach?.last_name ?? null,
+      session_type_name: sessionType?.name ?? null,
+      membership_status: null,
+      pending_assignment_count: 0,
+    };
+  });
+}
+
 async function loadThreads(locationId: string, locationName: string, notices: string[]): Promise<MessageThread[]> {
   if (!isUuid(locationId)) return [];
-  const snapshot = await safe('Messages', notices, async () => {
+  const portal = await safe('Messages', notices, async () => {
+    const result = await portalSend('GET', `/api/crm?location_id=${encodeURIComponent(locationId)}`);
+    if (!result.ok) throw new Error(result.message);
+    return readSnapshotThreads(result.json, locationName);
+  }, [] as MessageThread[]);
+  if (portal.length) return portal;
+  const snapshot = await safe('Messages snapshot', notices, async () => {
     const { data, error } = await supabase.rpc('crm_snapshot', { p_location: locationId });
     if (error) throw error;
     return data;
@@ -383,41 +435,6 @@ async function loadThreads(locationId: string, locationName: string, notices: st
   const threads = readSnapshotThreads(snapshot, locationName);
   if (threads.length) return threads;
   return safe('Family messages', notices, () => loadCoachMessageThreads(locationName), []);
-}
-
-function readSnapshotThreads(snapshot: unknown, locationName: string): MessageThread[] {
-  if (!snapshot || typeof snapshot !== 'object') return [];
-  const raw = (snapshot as { threads?: unknown }).threads;
-  if (!Array.isArray(raw)) return [];
-  return raw.map((row) => {
-    const thread = row as Record<string, unknown>;
-    const events = Array.isArray(thread.events) ? thread.events as Record<string, unknown>[] : [];
-    const last = events[events.length - 1];
-    const name = typeof thread.parent === 'string' && thread.parent ? thread.parent : 'Lead';
-    const stage = typeof thread.stage === 'string' ? thread.stage : 'New inquiry';
-    const unreplied = !last || last.author === 'parent' || last.author === 'lead';
-    return {
-      id: String(thread.id ?? ''),
-      name,
-      initials: initials(name),
-      phone: typeof thread.phone === 'string' ? thread.phone : '',
-      locationLabel: locationName,
-      stage,
-      atLabel: typeof last?.at === 'string' ? last.at : '',
-      channel: 'SMS',
-      unreplied,
-      isNewLead: /new|inquiry|lead/i.test(stage),
-      revision: typeof thread.revision === 'number' ? thread.revision : 0,
-      familyId: typeof thread.family_id === 'string' ? thread.family_id : null,
-      kidId: typeof thread.kid_id === 'string' ? thread.kid_id : null,
-      messages: events.slice(-8).map((event, index) => ({
-        id: String(event.id ?? `${thread.id}-${index}`),
-        from: event.author === 'staff' ? 'us' as const : 'them' as const,
-        text: typeof event.body === 'string' ? event.body : '',
-        atLabel: typeof event.at === 'string' ? event.at : '',
-      })),
-    };
-  }).filter((thread) => thread.id);
 }
 
 async function loadCoachMessageThreads(locationName: string): Promise<MessageThread[]> {
@@ -610,6 +627,17 @@ export async function liveBook(input: {
   endIso: string;
   coachId: string | null;
 }): Promise<void> {
+  const requestId = uuidv4();
+  const portal = await portalSend('POST', '/api/owner/bookings/create', {
+    kid_id: input.kidId,
+    location_id: input.locationId,
+    session_type_id: input.sessionTypeId,
+    scheduled_start: input.startIso,
+    scheduled_end: input.endIso,
+    coach_id: input.coachId,
+    request_id: requestId,
+  });
+  if (portal.ok) return;
   const { error } = await supabase.rpc('create_staff_booking', {
     p_kid_id: input.kidId,
     p_location_id: input.locationId,
@@ -617,9 +645,37 @@ export async function liveBook(input: {
     p_scheduled_start: input.startIso,
     p_scheduled_end: input.endIso,
     p_coach_id: input.coachId ?? undefined,
-    p_request_id: uuidv4(),
+    p_request_id: requestId,
   });
-  if (error) throw error;
+  if (error) {
+    throw new Error(portal.status === 0 ? error.message : (portal.message || error.message));
+  }
+}
+
+export async function liveStartCall(locationId: string, threadId: string, revision: number): Promise<string> {
+  const result = await portalSend('POST', `/api/crm/calls?location_id=${encodeURIComponent(locationId)}`, {
+    action: 'start',
+    thread_id: threadId,
+    revision,
+    key: `owner-call-${uuidv4()}`,
+    method: 'phone',
+    mode: 'off',
+  });
+  if (!result.ok) {
+    throw new Error(result.status === 0
+      ? 'In-app calling needs the front desk portal link. The device dialer is not used.'
+      : result.message);
+  }
+  const calling = result.json?.calling as { calls?: { status?: string; id?: string }[] } | undefined;
+  const latest = calling?.calls?.[0];
+  return latest?.status ? `Call ${latest.status}` : 'Call started through the front desk.';
+}
+
+export async function liveCallStatus(locationId: string, threadId: string): Promise<string> {
+  const result = await portalSend('GET', `/api/crm/calls?location_id=${encodeURIComponent(locationId)}&thread_id=${encodeURIComponent(threadId)}`);
+  if (!result.ok) return result.message;
+  const calling = result.json?.calling as { calls?: { status?: string }[] } | undefined;
+  return calling?.calls?.[0]?.status || 'No active call';
 }
 
 export async function liveRetry(membershipId: string): Promise<string> {
@@ -662,6 +718,17 @@ export async function liveSaveCredits(membershipId: string, credits: number): Pr
 }
 
 export async function liveSendSms(locationId: string, threadId: string, revision: number, text: string): Promise<void> {
+  const portal = await portalSend('POST', `/api/crm?location_id=${encodeURIComponent(locationId)}`, {
+    location_id: locationId,
+    command: {
+      kind: 'send',
+      key: `owner-v2-${uuidv4()}`,
+      thread_id: threadId,
+      revision,
+      text,
+    },
+  });
+  if (portal.ok) return;
   const { error } = await supabase.rpc('crm_execute', {
     p_location: locationId,
     p_command: {
@@ -672,7 +739,7 @@ export async function liveSendSms(locationId: string, threadId: string, revision
       text,
     },
   });
-  if (error) throw error;
+  if (error) throw new Error(portal.status === 0 ? error.message : (portal.message || error.message));
 }
 
 export async function liveAnnounce(locationId: string, userId: string, tenantId: string, title: string, body: string): Promise<void> {

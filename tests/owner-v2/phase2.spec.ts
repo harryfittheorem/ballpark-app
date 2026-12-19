@@ -339,12 +339,8 @@ test.describe('weekly tasks and reviews', () => {
     await page.getByTestId('task-save').click();
     await expect(page.getByText('e2e-Call the front desk')).toBeVisible();
     await page.getByTestId('tab-messages').click();
-    await page.getByTestId('reviews-send').click();
-    await expect(page.getByTestId('reviews-sent')).toBeVisible();
-    await page.getByTestId('reviews-reply').click();
-    await page.getByTestId('reply-body').fill('Thanks for the kind words.');
-    await page.getByTestId('reply-send').click();
-    await expect(page.getByTestId('reviews-replied')).toBeVisible();
+    await expect(page.getByTestId('reviews-card')).toHaveCount(0);
+    await expect(page.getByText('Google reviews')).toHaveCount(0);
     await page.getByTestId('tab-money').click();
     await page.getByTestId('money-view-week').click();
     const clearance = await page.getByTestId('money-scroll-clearance').boundingBox();

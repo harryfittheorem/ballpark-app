@@ -2,7 +2,7 @@ import { useRoute } from '@react-navigation/native';
 import type { RouteProp } from '@react-navigation/native';
 import { Phone, Send, Star } from 'lucide-react-native';
 import { useEffect, useMemo, useState } from 'react';
-import { Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import type { OwnerTabParamList } from '@/navigation/types';
 import { filterThreads, newLeadThread, unrepliedSections, unrepliedThreads, type MessageFilter, type MessageSort } from '@/owner/logic';
@@ -14,8 +14,8 @@ import { fontFamilies } from '@/theme';
 
 import { ThemeToggle } from '@/theme/ownerTheme';
 
+import { CallSheet } from './CallSheet';
 import { Avatar, Notice, OwnerPage, useOwnerFrame } from './chrome';
-import { PrimaryButton, QuietButton } from './moneyUi';
 
 type Mode = 'unreplied' | 'all' | 'announce';
 
@@ -72,18 +72,17 @@ export default function MessagesScreen() {
   const owner = useOwner();
   const frame = useOwnerFrame();
   const route = useRoute<RouteProp<OwnerTabParamList, 'Messages'>>();
-  const [mode, setMode] = useState<Mode>('unreplied');
+  const [mode, setMode] = useState<Mode>('all');
   const [activeId, setActiveId] = useState(route.params?.threadId ?? owner.state.threads[0]?.id ?? '');
   const [draft, setDraft] = useState('');
   const [announceTitle, setAnnounceTitle] = useState('This week at the gym');
   const [announceBody, setAnnounceBody] = useState('');
   const [query, setQuery] = useState('');
-  const [filter, setFilter] = useState<MessageFilter>('recent');
+  const [filter, setFilter] = useState<MessageFilter>(route.params?.filter === 'unread' ? 'unread' : 'recent');
   const [sort, setSort] = useState<MessageSort>('recent');
   const [stars, setStars] = useState<Record<string, boolean>>({});
   const [callIntent, setCallIntent] = useState('');
-  const [replyOpen, setReplyOpen] = useState(false);
-  const [reply, setReply] = useState('Thanks for coming in — see you at the cages.');
+  const [callThread, setCallThread] = useState<MessageThread | null>(null);
   const lead = newLeadThread(owner.state);
   const starredThreads = useMemo(
     () => owner.state.threads.map((thread) => ({ ...thread, starred: stars[thread.id] ?? thread.starred })),
@@ -97,11 +96,13 @@ export default function MessagesScreen() {
   );
   const active = starredThreads.find((thread) => thread.id === activeId) ?? queue[0] ?? null;
   const sections = unrepliedSections(queue);
-  const desk = owner.state.money;
-
   useEffect(() => {
     if (route.params?.threadId) setActiveId(route.params.threadId);
-  }, [route.params?.threadId]);
+    if (route.params?.filter === 'unread') {
+      setFilter('unread');
+      setMode('all');
+    }
+  }, [route.params?.threadId, route.params?.filter]);
 
   return (
     <OwnerPage testID="messages-screen">
@@ -237,10 +238,8 @@ export default function MessagesScreen() {
                   accessibilityLabel="Call"
                   style={styles.round}
                   onPress={() => {
-                    const digits = (active.phone || '').replace(/[^\d+]/g, '');
-                    const url = digits ? `tel:${digits}` : '';
-                    setCallIntent(url);
-                    if (url) void Linking.openURL(url).catch(() => undefined);
+                    setCallIntent('in-app-call');
+                    setCallThread(active);
                   }}
                 >
                   <Phone color={ownerBright.success} size={18} strokeWidth={2.2} />
@@ -278,10 +277,8 @@ export default function MessagesScreen() {
                       onOpen={() => setActiveId(thread.id)}
                       onStar={() => setStars((current) => ({ ...current, [thread.id]: !current[thread.id] }))}
                       onCall={() => {
-                        const digits = thread.phone.replace(/[^\d+]/g, '');
-                        const url = digits ? `tel:${digits}` : '';
-                        setCallIntent(url);
-                        if (url) void Linking.openURL(url).catch(() => undefined);
+                        setCallIntent('in-app-call');
+                        setCallThread(thread);
                       }}
                     />
                   ))}
@@ -291,25 +288,13 @@ export default function MessagesScreen() {
             </View>
           ) : null}
 
-          <View testID="reviews-card" style={styles.reviews}>
-            <Text style={styles.threadName}>Google reviews</Text>
-            <Text testID="reviews-average" style={styles.threadMeta}>
-              {desk.reviews.average == null ? 'Not connected' : `${desk.reviews.average}★ avg`}
-            </Text>
-            <Text style={styles.threadMeta}>{desk.reviews.unrepliedCount} new reviews to answer</Text>
-            {desk.reviews.requestsSent ? <Text testID="reviews-sent" style={styles.good}>Review requests ready.</Text> : null}
-            {desk.reviews.replied ? <Text testID="reviews-replied" style={styles.good}>Replies saved.</Text> : null}
-            <View style={styles.reviewActions}>
-              <PrimaryButton testID="reviews-send" label={`Send ${desk.reviews.readyCount} ★`} onPress={() => owner.sendReviewRequests()} />
-              <QuietButton testID="reviews-reply" label="Reply" onPress={() => setReplyOpen(true)} />
-            </View>
-            {replyOpen ? (
-              <View>
-                <TextInput testID="reply-body" value={reply} onChangeText={setReply} style={styles.search} />
-                <PrimaryButton testID="reply-send" label="Save replies" onPress={() => { owner.replyReviews(); setReplyOpen(false); }} />
-              </View>
-            ) : null}
-          </View>
+          <CallSheet
+            visible={!!callThread}
+            thread={callThread}
+            name={callThread?.name ?? ''}
+            phone={callThread?.phone ?? ''}
+            onClose={() => setCallThread(null)}
+          />
           <View testID="messages-call-intent" accessibilityLabel={callIntent} />
         </View>
       </ScrollView>

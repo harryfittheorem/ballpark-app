@@ -22,7 +22,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'Choose a valid start and end time.' }, { status: 422 });
   }
   try {
-    const { client, tenantId } = await requireSchedulingLocation(location_id);
+    const { client, tenantId } = await requireSchedulingLocation(location_id, false, req);
     const targetDates = [walkIn ? new Date().toISOString() : new Date(start).toISOString()];
     const pauseGuard = await checkPausedMembershipBookingBlock(tenantId, kid_id, targetDates);
     if (pauseGuard.blocked) {

@@ -73,6 +73,8 @@ export interface OwnerApi {
   retryPayment: (attentionId: string, membershipId?: string) => void;
   pauseMember: (memberId: string) => void;
   bookMember: (sessionId: string, memberId: string) => void;
+  bookSlot: (input: { memberId: string; sessionTypeId: string; startIso: string; endIso: string; coachId: string | null }) => Promise<void>;
+  refreshLive: () => void;
   sendMessage: (threadId: string, text: string) => void;
   retryMessage: (threadId: string, messageId: string) => void;
   announce: (title: string, body: string) => void;
@@ -432,6 +434,37 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
             coachId: session.coachId,
           }) : undefined,
         );
+      },
+      bookSlot: async (input) => {
+        const member = findMember(state, input.memberId);
+        if (!member) throw new Error('That member is not on this location’s list.');
+        if (preview) return;
+        await liveBook({
+          kidId: member.kidId,
+          locationId: state.locationId,
+          sessionTypeId: input.sessionTypeId,
+          startIso: input.startIso,
+          endIso: input.endIso,
+          coachId: input.coachId,
+        });
+        if (!auth.user) return;
+        const loaded = await loadLiveOwner({
+          rawAppRole: auth.rawAppRole,
+          userId: auth.user.id,
+          locationId: state.locationId,
+        });
+        dispatch({ type: 'replace', state: loaded.state });
+        setNotice(`Session booked for ${member.name}.`);
+      },
+      refreshLive: () => {
+        if (preview || !auth.user) return;
+        void loadLiveOwner({
+          rawAppRole: auth.rawAppRole,
+          userId: auth.user.id,
+          locationId: isUuid(state.locationId) ? state.locationId : null,
+        }).then((loaded) => {
+          dispatch({ type: 'replace', state: loaded.state });
+        }).catch((error) => setNotice(errorMessage(error)));
       },
       sendMessage: (threadId, text) => {
         const thread = state.threads.find((item) => item.id === threadId);

@@ -215,7 +215,7 @@ export function Sheet({
           </Pressable>
         </View>
         <Text style={styles.sheetTitle}>{title}</Text>
-        <ScrollView keyboardShouldPersistTaps="handled" style={styles.sheetScroll}>
+        <ScrollView keyboardShouldPersistTaps="handled" style={styles.sheetScroll} contentContainerStyle={styles.sheetScrollContent}>
           {children}
         </ScrollView>
       </Pressable>
@@ -351,7 +351,8 @@ function makeStyles(ownerBright: OwnerPalette) {
       paddingHorizontal: 18,
       paddingTop: 8,
     },
-    sheetScroll: { flexGrow: 0 },
+    sheetScroll: { flexGrow: 0, maxHeight: 640 },
+    sheetScrollContent: { paddingBottom: 12, minHeight: 80 },
     sheetHead: { minHeight: 36, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
     handle: {
       width: 42,

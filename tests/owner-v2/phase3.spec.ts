@@ -6,7 +6,7 @@ import { TAP_TO_PAY_SHEET_BODY, tapToPayStatus } from '../../src/owner/tapToPay'
 import { VOICE_UNAVAILABLE, voiceInputAvailable } from '../../src/owner/voiceInput';
 
 const OWNER = '/?qa=owner';
-const SHOTS = '/cursor/stores/bc-ea92060b-d534-55d4-8dc5-d71be64f64db/artifacts/phase3-qa';
+const SHOTS = '/opt/cursor/artifacts/phase3-qa';
 const DEVELOPER_WORDS = ['stripe-terminal', 'EAS', 'entitlement', 'App Store', 'simulated', '@stripe'];
 
 async function fresh(page: Page, shot = 'today') {

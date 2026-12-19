@@ -98,8 +98,10 @@ test.describe('today', () => {
     await page.getByTestId('checklist-item-c4').click();
     await expect(page.getByText('4 of 5 done').first()).toBeVisible();
 
-    await expect(page.getByTestId('franchise-drills')).toBeVisible();
-    await expect(page.getByTestId('franchise-scan')).toBeVisible();
+    await expect(page.getByTestId('quick-assign-drill')).toBeVisible();
+    await expect(page.getByTestId('quick-scan-qr')).toBeVisible();
+    await expect(page.getByTestId('stat-unread')).toBeVisible();
+    await expect(page.getByTestId('quick-actions')).toBeVisible();
 
     await page.getByTestId('session-attendance-youth-4pm').click();
     await expect(page.getByText("Who's Here")).toBeVisible();
@@ -214,12 +216,18 @@ test.describe('people', () => {
     await page.getByTestId('profile-pause').click();
     await expect(page.getByText('Paused', { exact: true })).toBeVisible();
     await page.getByTestId('action-call').click();
-    await expect(page.getByTestId('link-intent')).toHaveAttribute('aria-label', 'tel:5125550148');
+    await expect(page.getByTestId('call-sheet')).toBeVisible();
+    await expect(page.getByTestId('link-intent')).toHaveAttribute('aria-label', 'in-app-call');
+    await page.getByTestId('call-sheet-close').click();
     await page.getByTestId('action-text').click();
-    await expect(page.getByTestId('link-intent')).toHaveAttribute('aria-label', 'sms:5125550148');
+    await expect(page.getByTestId('messages-screen')).toBeVisible();
+    await page.goto(`${OWNER}&shot=profile`);
+    await expect(page.getByTestId('profile-screen')).toBeVisible();
     await page.getByTestId('action-book').click();
     await expect(page.getByTestId('book-member-sheet')).toBeVisible();
-    await page.getByTestId('profile-book-youth-4pm').click();
+    await page.getByTestId('book-type-type-youth').click();
+    await page.locator('[data-testid^="book-slot-"]').first().click();
+    await page.getByTestId('book-confirm').click();
     await page.getByTestId('action-sell').click();
     await expect(page.getByTestId('sell-sheet')).toContainText('Take Payment');
     await expect(page.getByTestId('sell-sheet')).toContainText('Nothing was charged');
@@ -261,8 +269,11 @@ test.describe('messages', () => {
     await expect(page.getByTestId('next-jordan')).toHaveCount(0);
     await page.getByTestId('messages-search').fill('');
     await page.getByTestId('call-sam').click();
-    await expect(page.getByTestId('messages-call-intent')).toHaveAttribute('aria-label', 'tel:5125550122');
-    await expect(page.getByTestId('reviews-card')).toBeVisible();
+    await expect(page.getByTestId('call-sheet')).toBeVisible();
+    await expect(page.getByTestId('messages-call-intent')).toHaveAttribute('aria-label', 'in-app-call');
+    await page.getByTestId('call-sheet-close').click();
+    await expect(page.getByTestId('reviews-card')).toHaveCount(0);
+    await expect(page.getByText('Google reviews')).toHaveCount(0);
 
     await page.getByTestId('mode-all').click();
     await expect(page.getByTestId('thread-card')).toBeVisible();
