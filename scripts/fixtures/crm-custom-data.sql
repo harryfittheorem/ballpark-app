@@ -97,6 +97,25 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=public,pg_temp AS $$
    AND kind IN ('template','workflow','proposal','run') AND data::text LIKE '%'||p_id||'%'));
 $$;
 
+CREATE OR REPLACE FUNCTION crm_custom_location_usage(p_location uuid,p_id uuid) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=public,pg_temp AS $$
+DECLARE def crm_custom_catalog%ROWTYPE; v_key text; v_workflows jsonb; v_templates int; v_smart_lists int; v_has_value boolean;
+BEGIN
+ PERFORM crm_custom_access(p_location);
+ SELECT * INTO def FROM crm_custom_catalog WHERE location_id=p_location AND id=p_id AND kind='definition';
+ IF def.id IS NULL THEN RAISE EXCEPTION 'Custom field definition not available in this location'; END IF;
+ v_key:=COALESCE(def.data->>'key','');
+ SELECT EXISTS(SELECT 1 FROM crm_custom_values WHERE location_id=p_location AND definition_id=p_id AND subject_id=p_location::text) INTO v_has_value;
+ SELECT COALESCE(jsonb_agg(jsonb_build_object('id',r.id,'name',COALESCE(NULLIF(trim(r.data->>'name'),''),'Untitled workflow'),'status',COALESCE(NULLIF(trim(r.data->>'status'),''),'draft')) ORDER BY COALESCE(r.data->>'name','')),'[]'::jsonb)
+  INTO v_workflows FROM crm_suite_records r WHERE r.location_id=p_location AND r.kind='workflow'
+  AND (r.data::text LIKE '%'||p_id::text||'%' OR (v_key<>'' AND r.data::text LIKE '%custom.'||v_key||'%'));
+ SELECT count(*)::int INTO v_templates FROM crm_suite_records r WHERE r.location_id=p_location AND r.kind='template'
+  AND (r.data::text LIKE '%'||p_id::text||'%' OR (v_key<>'' AND r.data::text LIKE '%custom.'||v_key||'%'));
+ SELECT count(*)::int INTO v_smart_lists FROM crm_contact_lists l WHERE l.location_id=p_location AND l.filters::text LIKE '%'||p_id::text||'%';
+ RETURN jsonb_build_object('definition_id',def.id,'key',v_key,'label',COALESCE(def.data->>'label',v_key),'scope',COALESCE(def.data->>'scope',''),
+  'has_stored_value',v_has_value,'workflows',v_workflows,'templates',v_templates,'smart_lists',v_smart_lists);
+END $$;
+
 CREATE OR REPLACE FUNCTION crm_custom_execute(p_location uuid,p_command jsonb) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,pg_temp AS $$
 DECLARE k text:=p_command->>'kind'; d jsonb:=p_command->'data'; old crm_custom_catalog%ROWTYPE;
@@ -171,12 +190,31 @@ BEGIN
   INSERT INTO crm_custom_history(location_id,actor,kind,identity,before_data,after_data)
    VALUES(p_location,auth.uid(),k,rid||':'||subject,to_jsonb(prior),CASE WHEN p_command->'unset'='true' THEN NULL ELSE p_command->'value' END);
   RETURN crm_custom_snapshot(p_location,sc,subject);
+ ELSIF k='location_value_delete' THEN
+  IF NOT COALESCE(crm_suite_manager(p_location),false) THEN RAISE EXCEPTION 'Manager permission required to delete custom values'; END IF;
+  IF p_command->'confirm' IS DISTINCT FROM 'true'::jsonb THEN RAISE EXCEPTION 'Explicit confirmation is required before deleting a custom value'; END IF;
+  rid:=(p_command->>'definition_id')::uuid;
+  SELECT * INTO old FROM crm_custom_catalog WHERE location_id=p_location AND id=rid AND kind='definition';
+  IF old.id IS NULL THEN RAISE EXCEPTION 'Custom value not found in this location'; END IF;
+  IF old.data->>'scope'<>'location' THEN RAISE EXCEPTION 'Only location custom values can be deleted with this action'; END IF;
+  IF old.data->'archived'='true' THEN RAISE EXCEPTION 'Custom value is already deleted'; END IF;
+  IF old.version IS DISTINCT FROM (p_command->>'version')::int THEN RAISE EXCEPTION 'Definition changed; refresh before deleting'; END IF;
+  SELECT * INTO prior FROM crm_custom_values WHERE location_id=p_location AND definition_id=rid AND subject_id=p_location::text;
+  IF prior.definition_id IS NOT NULL THEN
+   DELETE FROM crm_custom_values WHERE location_id=p_location AND definition_id=rid AND subject_id=p_location::text;
+   INSERT INTO crm_custom_history(location_id,actor,kind,identity,before_data,after_data)
+    VALUES(p_location,auth.uid(),'value_clear_for_delete',rid||':'||p_location::text,to_jsonb(prior),NULL);
+  END IF;
+  UPDATE crm_custom_catalog SET data=old.data||jsonb_build_object('archived',true),version=version+1 WHERE location_id=p_location AND id=rid;
+  INSERT INTO crm_custom_history(location_id,actor,kind,identity,before_data,after_data)
+   VALUES(p_location,auth.uid(),'location_value_delete',rid::text,old.data,old.data||jsonb_build_object('archived',true));
+  RETURN crm_custom_snapshot(p_location);
  END IF;
  RAISE EXCEPTION 'Unsupported custom data action';
 END $$;
 REVOKE ALL ON FUNCTION crm_custom_access(uuid),crm_custom_subject(uuid,text,text),crm_custom_validate(jsonb,jsonb),
- crm_custom_dependencies(uuid,uuid),crm_custom_snapshot(uuid,text,text),crm_custom_execute(uuid,jsonb) FROM PUBLIC,anon,authenticated;
-GRANT EXECUTE ON FUNCTION crm_custom_snapshot(uuid,text,text),crm_custom_execute(uuid,jsonb) TO authenticated;
+ crm_custom_dependencies(uuid,uuid),crm_custom_location_usage(uuid,uuid),crm_custom_snapshot(uuid,text,text),crm_custom_execute(uuid,jsonb) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION crm_custom_location_usage(uuid,uuid),crm_custom_snapshot(uuid,text,text),crm_custom_execute(uuid,jsonb) TO authenticated;
 
 -- Additive adapter: preserve the existing Contacts filters and save permissions.
 DO $$ BEGIN

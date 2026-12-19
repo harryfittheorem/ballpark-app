@@ -1,6 +1,6 @@
 import type { CRMContext } from "./http";
 import { assertUUID, literal, localSQL } from "./local";
-import { resolveCustom, validateCustomDefinition, type CustomDefinition, type CustomScope, type CustomSnapshot } from "./custom-data";
+import { normalizeCustomKey, resolveCustom, validateCustomDefinition, type CustomDefinition, type CustomScope, type CustomSnapshot } from "./custom-data";
 
 export function customDataHandlers(resolve: (request: Request) => Promise<CRMContext>) {
   async function handle(request: Request, write: boolean) {
@@ -15,7 +15,7 @@ export function customDataHandlers(resolve: (request: Request) => Promise<CRMCon
       assertUUID(location);
       const rpc = async (name: string, args: Record<string, unknown>) => {
         if (ctx.preview) {
-          const sqlArgs = Object.entries(args).map(([key, value]) => `${key} => ${value == null ? "NULL" : ["p_location", "p_thread"].includes(key) ? `'${assertUUID(String(value))}'::uuid` : literal(value) + (typeof value === "string" ? "#>>'{}'" : "")}`).join(",");
+          const sqlArgs = Object.entries(args).map(([key, value]) => `${key} => ${value == null ? "NULL" : ["p_location", "p_thread", "p_id"].includes(key) ? `'${assertUUID(String(value))}'::uuid` : literal(value) + (typeof value === "string" ? "#>>'{}'" : "")}`).join(",");
           return localSQL(`SELECT to_jsonb(${name}(${sqlArgs}));`, ctx);
         }
         if (!ctx.client) throw new Error("Staff sign-in required");
@@ -29,8 +29,25 @@ export function customDataHandlers(resolve: (request: Request) => Promise<CRMCon
         { p_location: location, p_scope: scope, p_subject: subject }) as Promise<CustomSnapshot>;
       if (write) {
         const command = body?.command;
-        if (!command || !["definition_save", "folder_save", "value_save", "preview"].includes(command.kind)) throw new Error("Unsupported custom data action");
-        if (command.kind === "definition_save") validateCustomDefinition({ ...command.data, id: command.id, version: command.version } as CustomDefinition);
+        if (!command || !["definition_save", "folder_save", "value_save", "preview", "location_value_usage", "location_value_delete"].includes(command.kind)) throw new Error("Unsupported custom data action");
+        if (command.kind === "definition_save") {
+          if ((command.version ?? 0) === 0 && command.data && typeof command.data === "object") {
+            const rawKey = typeof command.data.key === "string" && command.data.key.trim()
+              ? command.data.key
+              : typeof command.data.label === "string"
+                ? command.data.label
+                : "";
+            command.data = { ...command.data, key: normalizeCustomKey(rawKey) };
+          }
+          validateCustomDefinition({ ...command.data, id: command.id, version: command.version } as CustomDefinition);
+        }
+        if (command.kind === "location_value_usage") {
+          const usage = await rpc("crm_custom_location_usage", {
+            p_location: location,
+            p_id: assertUUID(command.definition_id),
+          });
+          return Response.json({ usage }, { headers: { "Cache-Control": "no-store" } });
+        }
         if (command.kind === "preview") {
           if (typeof command.text !== "string" || command.text.length > 10000) throw new Error("Preview text required");
           const data = await snapshot("location", location);
@@ -60,7 +77,11 @@ export function customDataHandlers(resolve: (request: Request) => Promise<CRMCon
       return Response.json({ data: await snapshot(scope, subject) }, { headers: { "Cache-Control": "no-store" } });
     } catch (e) {
       const raw = e instanceof Error ? e.message : "Custom data unavailable";
-      const error = (raw.includes("ERROR:") ? raw.split("ERROR:")[1].split("\n")[0].trim() : raw).slice(0, 700);
+      let error = (raw.includes("ERROR:") ? raw.split("ERROR:")[1].split("\n")[0].trim() : raw).slice(0, 700);
+      if (/crm_custom_stable_key/i.test(error)) {
+        error =
+          "A custom field with that key already exists in this location (including archived fields). Use a different key or check 'Include archived' to restore it.";
+      }
       return Response.json({ error }, { status: /authorized|sign-in|permission/i.test(error) ? 403 : 409, headers: { "Cache-Control": "no-store" } });
     }
   }
