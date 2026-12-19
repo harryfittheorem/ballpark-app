@@ -122,11 +122,16 @@ test('CHECKIN-02 coach records attendance and the front desk sees the athlete ar
     if (booking.data?.status !== 'completed' || !booking.data?.attended_at) {
       throw new Error(`CHECKIN-02: booking was not marked attended: ${JSON.stringify(booking.data)}`);
     }
+    const origin = new URL(process.env.REGRESSION_BASE_URL).origin;
+    await frontDeskPage.context().addCookies([{ name: 'portal-location', value: FRISCO_LOCATION_ID, url: origin }]);
     await frontDeskPage.goto('/admin/check-in');
+    await expect(frontDeskPage).toHaveURL(/\/admin\/(check-in|calendar)/);
     const deskSearch = frontDeskPage.getByRole('searchbox', { name: 'Search by name' });
     if (await deskSearch.count()) await deskSearch.fill('e2e-Checkin');
-    await expect(frontDeskPage.locator('article.st-checkin-card').filter({ hasText: 'e2e-Checkin' }).first()).toBeVisible({ timeout: 20_000 });
-    await expect(frontDeskPage.locator('article.st-checkin-card').filter({ hasText: 'e2e-Checkin' }).first()).toContainText(/arrived|completed|checked in/i);
+    const deskRow = frontDeskPage.getByRole('article').filter({ hasText: 'e2e-Checkin' })
+      .or(frontDeskPage.getByRole('row').filter({ hasText: 'e2e-Checkin' }));
+    await expect(deskRow.first(), `CHECKIN-02: front desk at ${frontDeskPage.url()} did not list the checked-in athlete`).toBeVisible({ timeout: 20_000 });
+    await expect(deskRow.first()).toContainText(/arrived|completed|checked in/i);
     await captureScenarioScreenshot(coachPage, testInfo, 'coach-check-in');
   } finally {
     await deleteCheckInAthlete(admin, athlete);

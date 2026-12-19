@@ -77,10 +77,10 @@ async function confirmIntent(account, clientSecret, intentType, email, name) {
   const customer = await stripeTest('POST', 'customers', account, { email, name });
   const method = await stripeTest('POST', 'payment_methods', account, { type: 'card', 'card[token]': 'tok_visa' });
   await stripeTest('POST', `payment_methods/${method.id}/attach`, account, { customer: customer.id });
-  const path = intentType === 'setup' ? `setup_intents/${intentId}/confirm` : `payment_intents/${intentId}/confirm`;
-  const confirmed = await stripeTest('POST', path, account, {
+  const intentPath = intentType === 'setup' ? `setup_intents/${intentId}` : `payment_intents/${intentId}`;
+  await stripeTest('POST', intentPath, account, { customer: customer.id });
+  const confirmed = await stripeTest('POST', `${intentPath}/confirm`, account, {
     payment_method: method.id,
-    customer: customer.id,
     return_url: 'https://ih.fittcoaching.ai/owner/enroll',
   });
   return { intentId, confirmed };
