@@ -29,6 +29,8 @@ test('the billing checklist keeps its 42 numbers, categories, and Built/Partial/
   assert.equal(byNumber.get(1).category, 'First charges');
   assert.equal(byNumber.get(8).checklist_status, 'Partial');
   assert.equal(byNumber.get(12).checklist_status, 'Gap');
+  assert.equal(byNumber.get(18).checklist_status, 'Built');
+  assert.equal(byNumber.get(18).status, 'automated');
   assert.equal(byNumber.get(12).priority, 'P0');
   assert.equal(byNumber.get(23).priority, 'P0');
   assert.equal(byNumber.get(27).priority, 'P0');
@@ -38,7 +40,7 @@ test('the billing checklist keeps its 42 numbers, categories, and Built/Partial/
   assert.match(byNumber.get(27).notes, /critical #1/);
   const counts = { Built: 0, Partial: 0, Gap: 0 };
   for (const scenario of checklist) counts[scenario.checklist_status] += 1;
-  assert.deepEqual(counts, { Built: 24, Partial: 11, Gap: 7 });
+  assert.deepEqual(counts, { Built: 25, Partial: 11, Gap: 6 });
 });
 
 test('the existing e2e scenarios are included once and point at their suite', () => {

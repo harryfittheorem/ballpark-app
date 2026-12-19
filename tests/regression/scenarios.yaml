@@ -286,16 +286,17 @@ scenarios:
   area: payments
   role: member
   priority: P1
-  status: gap
+  status: automated
   category: Renewals and failed payments
   checklist_number: 18
-  checklist_status: Gap
+  checklist_status: Built
   source: Clubhouse Stripe Billing Test Checklist
-  preconditions: Stripe test mode on a staging Connect account. Checklist row 18. Stripe test mode only. Use the named allowlisted test card. Do not use a live key or change the Frisco location's Stripe Connect settings.
+  preconditions: Stripe test mode on a staging Connect account. Checklist row 18. An e2e- parent with a paused or payment_overdue pack and no Stripe customer. Do not use a live key or change the Frisco location's Stripe Connect settings. Allowlisted Stripe test card 4242 4242 4242 4242 is not submitted.
   steps: |-
-      Book from app. Allowlisted Stripe test card: 4242 4242 4242 4242.
-  expected: Should be blocked; no check found
+      Sign in as the e2e- parent and call check_booking_eligibility, then create_customer_booking on an open Frisco slot. Repeat for payment_overdue. Allowlisted Stripe test card: 4242 4242 4242 4242.
+  expected: The booking is rejected with membership_paused or membership_payment_overdue. No booking row, Stripe customer, or charge is created.
   test_card: 4242424242424242
+  test: tests/regression/specs/bill-18-blocked-booking.spec.mjs
 
 - id: BILL-19
   title: Recovery after new card
@@ -988,12 +989,13 @@ scenarios:
   area: enrollment
   role: front_desk
   priority: P1
-  status: gap
+  status: automated
   source: catalog
-  preconditions: Staging portal. Front desk signed in. One active plan, one inactive plan, and a waiver exist. Stripe test mode.
-  steps: Open /owner/enroll. Enter a parent email that already belongs to a family, then submit. Repeat with an inactive plan and a valid new parent.
+  preconditions: Staging portal. Front desk signed in. One active plan, one e2e- inactive plan, and a waiver exist. Stripe test mode. No card is submitted.
+  steps: Open /owner/enroll. Enter a parent email that already belongs to a family and continue. The kiosk rejects it on the family step. Repeat with an inactive e2e- plan and a valid new parent.
   expected: Duplicate email and inactive plan are rejected and create no family, no Stripe customer, and no charge. The kiosk stays on the form with an error. The happy-path charge is BILL-01, not this row.
-  notes: Server-side linking and rejection are covered by tests/staff-enrollment.test.cjs. There is no browser regression yet.
+  notes: Server-side linking and rejection are covered by tests/staff-enrollment.test.cjs. The browser spec is tests/regression/specs/enroll-01-reject.spec.mjs.
+  test: tests/regression/specs/enroll-01-reject.spec.mjs
   related_test: tests/staff-enrollment.test.cjs
 
 - id: BOOK-01
@@ -1001,11 +1003,12 @@ scenarios:
   area: booking
   role: member
   priority: P1
-  status: gap
+  status: automated
   source: catalog
   preconditions: The e2e parent at Frisco Academy has an active e2e-Test Pack membership. A coach assigned to that location has an open private lesson. Open slots come from coach_locations and coach_availability, not get_day_slot_availability. The location is REGRESSION_LOCATION_ID, which defaults to Frisco Academy. Cage rental is blocked there.
   steps: Sign in as the member through Supabase. Call create_customer_booking for a private lesson at least 25 hours out, then cancel_booking and require ok.
   expected: The booking is confirmed once and then cancelled. No portal login. No 5xx response.
+  test: tests/regression/specs/member-booking.spec.mjs
   regression_spec: tests/regression/specs/member-booking.spec.mjs
 
 - id: BOOK-02
@@ -1027,11 +1030,12 @@ scenarios:
   area: checkin
   role: front_desk
   priority: P1
-  status: gap
+  status: automated
   source: catalog
-  preconditions: Staging front desk. An athlete has a booking today at that location.
-  steps: Open the check-in board at /admin/check-in. Check the athlete in. Undo it inside five minutes, then check the athlete in again.
-  expected: The card moves to arrived. Undo inside five minutes restores the booking. After five minutes the board requires an instructor correction instead of undo. The attendance write happens once.
+  preconditions: Staging front desk. An e2e- athlete has a booking today at Frisco Academy. No card is submitted.
+  steps: Open /admin/check-in. Check the e2e- athlete in through the check-in board or the attendance action that board uses. Undo it inside five minutes, then check the athlete in again.
+  expected: The booking becomes arrived. Undo inside five minutes restores the booking and the point award. Checking in again writes attendance once. No Stripe charge is created.
+  test: tests/regression/specs/check-in.spec.mjs
   regression_spec: tests/regression/specs/check-in.spec.mjs
 
 - id: CHECKIN-02
@@ -1050,11 +1054,13 @@ scenarios:
   area: rewards
   role: member
   priority: P1
-  status: gap
+  status: automated
   source: catalog
-  preconditions: Staging athlete with a known points balance. The athlete was checked in for a completed session. The reward-store charge itself is BILL-09.
-  steps: Open the member Earn tab after the checked-in session.
-  expected: The points balance increases by the session award and the Earn tab shows the new balance. No Stripe charge is created.
+  preconditions: An e2e- athlete with a known points balance is checked in for a session. Parents cannot open the web portal. The Earn tab reads kids.points_balance. The reward-store charge itself is BILL-09. No card is submitted.
+  steps: After CHECKIN-01 marks the e2e- athlete arrived, read kids.points_balance and the weekly_visit_bonus ledger row. Undo, then check in again.
+  expected: The points balance increases by the check-in ledger award, including one weekly_visit_bonus row for that booking. Undo removes that row. Checking in again writes it once. No Stripe charge is created.
+  test: tests/regression/specs/check-in.spec.mjs
+  regression_spec: tests/regression/specs/check-in.spec.mjs
 
 - id: PACK-01
   title: Expiring pack appears on the follow-up queue
@@ -1072,11 +1078,12 @@ scenarios:
   area: reports
   role: owner
   priority: P1
-  status: gap
+  status: automated
   source: catalog
-  preconditions: Staging owner. A date range contains one known succeeded test payment and no live charges. MEM-02 only checks that the page loads.
-  steps: Open /owner/revenue-reports for that date range.
-  expected: The report total equals the payments ledger for the range. Amounts are not NaN. Missing ledger rows called out by BILL-40 stay visible as a gap rather than a silent zero.
+  preconditions: Staging owner. A date range contains one known succeeded test payment and no live charges. The spec does not create a charge. MEM-02 only checks that the page loads.
+  steps: Open /owner/revenue-reports for the UTC day of the latest paid payment_events row.
+  expected: Total Collected equals the paid payment_events sum for that day. Amounts are not NaN. Missing ledger rows called out by BILL-40 stay visible as a gap rather than a silent zero.
+  test: tests/regression/specs/report-01-revenue.spec.mjs
 
 - id: REPORT-02
   title: Coach hours report lists a completed session
@@ -1094,31 +1101,34 @@ scenarios:
   area: mcp
   role: anonymous
   priority: P1
-  status: gap
+  status: automated
   source: catalog
   preconditions: Staging portal. No cookies and no Authorization header.
   steps: POST /api/mcp with a JSON-RPC initialize body and no credentials. Then GET /api/mcp.
   expected: |-
       POST returns HTTP 401 with a JSON-RPC error and a WWW-Authenticate header whose resource_metadata URL ends in /.well-known/oauth-protected-resource. GET returns 405 with Allow: POST. No tool runs.
+  test: tests/regression/specs/mcp-01-03.spec.mjs
 
 - id: MCP-02
   title: Portal session tools propose changes and do not charge
   area: mcp
   role: owner
   priority: P1
-  status: gap
+  status: automated
   source: catalog
   preconditions: Staging owner session using a portal cookie or Supabase access token. This is not a delegated cha_ token.
-  steps: POST /api/mcp initialize, then tools/list. Call one propose_* tool with a harmless booking or member-detail proposal.
+  steps: POST /api/mcp initialize, then tools/list. Call propose_update_member_details for the e2e membership with a name that must not be saved.
   expected: The tool list is limited to that role. Payment charge, refund, and waive tools are absent. propose_* returns a proposal and does not change the member, the booking, or Stripe.
+  test: tests/regression/specs/mcp-01-03.spec.mjs
 
 - id: MCP-03
   title: Delegated MCP token is bound to this server and refresh rotates
   area: mcp
   role: owner
   priority: P1
-  status: gap
+  status: automated
   source: catalog
-  preconditions: Staging owner. A delegated agent connection whose resource is this origin's /api/mcp. Stripe test mode if a payment tool is in that role's list.
-  steps: Call tools/list with the delegated access token. Present the same token to a different host. Use the refresh token once, then use that same refresh token again.
-  expected: The token is rejected on the other host. The second refresh is rejected and the connection is revoked. A payment tool returns an operation id. The call is not a success until operation_status says succeeded.
+  preconditions: Staging owner. A delegated e2e- agent connection whose resource is this origin's /api/mcp. payment_waive is called with an id that is not a real payment, so no money moves. Stripe test mode. The e2e- client, grant, and tokens are deleted afterwards.
+  steps: Call tools/list with the delegated access token. Request a token for another resource. Read the issued token audience. Call payment_waive, then operation_status. Use the refresh token once, then use that same refresh token again.
+  expected: A token for another resource is not issued. The issued access token audience is this origin's /api/mcp. The second refresh is rejected and the connection is revoked. payment_waive returns an operation id and is not a success unless operation_status says succeeded. No payment_events row is created.
+  test: tests/regression/specs/mcp-01-03.spec.mjs

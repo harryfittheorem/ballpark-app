@@ -57,9 +57,6 @@ export async function selectRegressionLocation(page, testInfo) {
   return location;
 }
 
-/**
- * Fills the Stripe Payment Element. Throws if the card number field never appears.
- */
 export async function fillKioskCard(page, cardName) {
   const found = await paymentFrame(page);
   if (!found) {
@@ -96,7 +93,7 @@ async function chooseOffering(page, { plan = 'monthly', planName } = {}) {
   await eft.click();
 }
 
-async function fillFamily(page, { firstName, lastName, email, athlete }) {
+async function fillFamilyFields(page, { firstName, lastName, email, athlete }) {
   await expect(card(page).getByRole('heading', { name: 'Family & Athlete' })).toBeVisible();
   const addNew = card(page).getByRole('tab', { name: /Add New Contact/i });
   if (await addNew.count()) await addNew.click();
@@ -106,33 +103,6 @@ async function fillFamily(page, { firstName, lastName, email, athlete }) {
   await card(page).locator('#kid-first-name').fill(athlete);
 }
 
-/**
- * Select Offering, the configured location (Frisco Academy by default),
- * Family & Athlete, Review, the waiver, then Payment.
- * `plan` is `monthly` (EFT) or `pack` (one-time).
- */
-export async function walkKioskToPayment(page, { firstName, lastName, email, athlete, plan = 'monthly', planName }, testInfo) {
-  await page.goto('/owner/enroll');
-  await expect(page).toHaveURL(/\/owner\/enroll/);
-  await expect(card(page)).toBeVisible();
-  await selectRegressionLocation(page, testInfo ?? null);
-  await chooseOffering(page, { plan, planName });
-  await clickNamed(page, 'Continue: Family & Athlete');
-  await fillFamily(page, { firstName, lastName, email, athlete });
-  await clickNamed(page, 'Continue: Review Selection');
-  await expect(card(page).getByRole('heading', { name: 'Review Selection' })).toBeVisible();
-  await clickNamed(page, 'Continue: Agreement');
-  await signWaiver(page);
-  await clickNamed(page, /I Agree & Sign/);
-  await expect(card(page).getByRole('heading', { name: 'Payment' })).toBeVisible({ timeout: 20_000 });
-  const proceed = card(page).getByRole('button', { name: 'Proceed to Payment' });
-  if (await proceed.count()) await proceed.click();
-  await expect.poll(async () => Boolean(await paymentFrame(page)), {
-    timeout: 25_000,
-    message: 'kiosk Payment step has no Stripe card field',
-  }).toBe(true);
-}
-
 export async function fillKioskFamily(page, person, testInfo) {
   await page.goto('/owner/enroll');
   await expect(page).toHaveURL(/\/owner\/enroll/);
@@ -140,7 +110,7 @@ export async function fillKioskFamily(page, person, testInfo) {
   await selectRegressionLocation(page, testInfo ?? null);
   await chooseOffering(page, person);
   await clickNamed(page, 'Continue: Family & Athlete');
-  await fillFamily(page, person);
+  await fillFamilyFields(page, person);
 }
 
 export async function fillKioskThroughWaiver(page, person, testInfo) {
@@ -149,6 +119,18 @@ export async function fillKioskThroughWaiver(page, person, testInfo) {
   await expect(card(page).getByRole('heading', { name: 'Review Selection' })).toBeVisible();
   await clickNamed(page, 'Continue: Agreement');
   await signWaiver(page);
+}
+
+export async function walkKioskToPayment(page, person, testInfo) {
+  await fillKioskThroughWaiver(page, person, testInfo);
+  await clickNamed(page, /I Agree & Sign/);
+  await expect(card(page).getByRole('heading', { name: 'Payment' })).toBeVisible({ timeout: 20_000 });
+  const proceed = card(page).getByRole('button', { name: 'Proceed to Payment' });
+  if (await proceed.count()) await proceed.click();
+  await expect.poll(async () => Boolean(await paymentFrame(page)), {
+    timeout: 25_000,
+    message: 'kiosk Payment step has no Stripe card field',
+  }).toBe(true);
 }
 
 export async function submitKioskPayment(page) {

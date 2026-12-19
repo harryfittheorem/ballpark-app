@@ -131,7 +131,7 @@ Open slots are built from `coach_locations` and `coach_availability` at that loc
 
 Frisco has `cage_rental_enabled` false and no cage resources. Cage rental specs skip there. The suite does not add resources. BOOK-02 joins a group session, because `join_waitlist` rejects private lessons.
 
-The two specs in `tests/regression/specs/` are the scaffold: signed-out health and login redirect, and the owner dashboard. They skip when `REGRESSION_BASE_URL` and `REGRESSION_SUPABASE_URL` are unset.
+Signed-out health, the owner dashboard, and the Batch 2B specs (enrollment rejection, member booking, check-in and points, a paused or overdue booking block, the revenue ledger, and MCP auth) skip when `REGRESSION_BASE_URL` and `REGRESSION_SUPABASE_URL` are unset. Batch 2B creates only `e2e-` rows, deletes them in `finally`, and does not change Frisco's Stripe Connect fields.
 
 Do not run `scripts/post-merge.sh`, seed scripts, provision scripts, or `supabase db push` from a regression run. Do not put production URLs or live Stripe keys in the variables above.
 
