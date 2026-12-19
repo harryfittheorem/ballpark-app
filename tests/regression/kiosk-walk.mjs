@@ -1,12 +1,12 @@
 /**
- * Walks the staff kiosk from Family & Athlete through the Payment step.
- * A missing card field is a failure. The caller submits and asserts the outcome.
+ * Walks the staff kiosk from Select Offering through the Payment step.
+ * The location is the header "Application location" control. Frisco Academy
+ * is the default. A missing card field is a failure.
  */
 import { expect } from '@playwright/test';
 import { fillTestCard } from './test-cards.mjs';
-import { kioskInput } from './enroll-form.mjs';
-
-const FRISCO_NAME = 'Frisco Academy';
+import { resolveRegressionLocation } from './location.mjs';
+import { captureScenarioScreenshot } from './screenshots.mjs';
 
 function card(page) {
   return page.locator('.gx-kiosk-card').last();
@@ -40,6 +40,23 @@ async function paymentFrame(page) {
   return null;
 }
 
+export async function selectRegressionLocation(page, testInfo) {
+  const location = await resolveRegressionLocation();
+  const control = page.getByLabel('Application location');
+  await expect(control, `${location.name} is not in the header Application location list`).toBeVisible();
+  await expect(
+    control.locator('option', { hasText: location.name }),
+    `${location.name} is not in the header Application location list`,
+  ).toHaveCount(1);
+  await control.selectOption({ label: location.name });
+  await expect(control).toHaveValue(location.id);
+  await expect(control.locator('option:checked')).toHaveText(location.name);
+  if (testInfo) {
+    await captureScenarioScreenshot(page, testInfo, `location-${location.name}`);
+  }
+  return location;
+}
+
 /**
  * Fills the Stripe Payment Element. Throws if the card number field never appears.
  */
@@ -59,27 +76,51 @@ export async function fillKioskCard(page, cardName) {
   if (await postal.count()) await postal.fill('75034');
 }
 
+async function chooseOffering(page, { plan = 'monthly', planName } = {}) {
+  await expect(card(page).getByRole('heading', { name: 'Select Offering' })).toBeVisible({ timeout: 20_000 });
+  const type = card(page).locator('#offering-type');
+  await expect(type, 'Offering Type is not on the Select Offering step').toBeVisible();
+  if (plan === 'pack') {
+    await type.selectOption('package');
+    const name = planName ?? 'e2e-4-Pack';
+    const pack = card(page).getByRole('radio', { name: new RegExp(name) }).or(card(page).getByText(name, { exact: true }));
+    await expect(pack.first(), `one-time pack "${name}" is not on the kiosk`).toBeVisible();
+    await pack.first().click();
+    return;
+  }
+  await type.selectOption('membership');
+  const plans = card(page).getByRole('radiogroup', { name: 'Membership Plans' });
+  await expect(plans, 'no membership plans are on the kiosk').toBeVisible();
+  const eft = plans.getByText(/Recurring monthly|\/mo/i).first();
+  await expect(eft, 'no monthly EFT plan is on the kiosk').toBeVisible();
+  await eft.click();
+}
+
+async function fillFamily(page, { firstName, lastName, email, athlete }) {
+  await expect(card(page).getByRole('heading', { name: 'Family & Athlete' })).toBeVisible();
+  const addNew = card(page).getByRole('tab', { name: /Add New Contact/i });
+  if (await addNew.count()) await addNew.click();
+  await card(page).locator('#parent-first-name').fill(firstName);
+  await card(page).locator('#parent-last-name').fill(lastName);
+  await card(page).locator('#parent-email').fill(email);
+  await card(page).locator('#kid-first-name').fill(athlete);
+}
+
 /**
- * Family, Frisco location, an EFT plan, the waiver, then the Payment step.
- * Returns once the card field is visible. Throws otherwise.
+ * Select Offering, the configured location (Frisco Academy by default),
+ * Family & Athlete, Review, the waiver, then Payment.
  */
-export async function walkKioskToPayment(page, { firstName, lastName, email, athlete }) {
+export async function walkKioskToPayment(page, { firstName, lastName, email, athlete, plan = 'monthly', planName }, testInfo) {
   await page.goto('/owner/enroll');
   await expect(page).toHaveURL(/\/owner\/enroll/);
   await expect(card(page)).toBeVisible();
-  const location = card(page).locator('select').filter({ hasText: FRISCO_NAME });
-  await expect(location, 'Frisco Academy is not in the kiosk location list').toHaveCount(1);
-  await location.selectOption({ label: FRISCO_NAME });
-  await kioskInput(page, 'Parent / Guardian', 'Carlos').fill(firstName);
-  await kioskInput(page, 'Parent / Guardian', 'Martinez').fill(lastName);
-  await kioskInput(page, 'Parent / Guardian', 'carlos@email.com').fill(email);
-  await kioskInput(page, 'Athlete', 'Jake').fill(athlete);
-  await clickNamed(page, 'Next: Choose Plan');
-  await expect(card(page).getByRole('heading', { name: 'Choose a Plan' })).toBeVisible();
-  const eft = card(page).getByText(/\/mo\s*·\s*EFT|Monthly EFT/i).first();
-  await expect(eft, 'no monthly EFT plan is on the kiosk').toBeVisible();
-  await eft.click();
-  await clickNamed(page, 'Next: Agreement');
+  await selectRegressionLocation(page, testInfo ?? null);
+  await chooseOffering(page, { plan, planName });
+  await clickNamed(page, 'Continue: Family & Athlete');
+  await fillFamily(page, { firstName, lastName, email, athlete });
+  await clickNamed(page, 'Continue: Review Selection');
+  await expect(card(page).getByRole('heading', { name: 'Review Selection' })).toBeVisible();
+  await clickNamed(page, 'Continue: Agreement');
   await signWaiver(page);
   await clickNamed(page, /I Agree & Sign/);
   await expect(card(page).getByRole('heading', { name: 'Payment' })).toBeVisible({ timeout: 20_000 });
@@ -89,6 +130,24 @@ export async function walkKioskToPayment(page, { firstName, lastName, email, ath
     timeout: 25_000,
     message: 'kiosk Payment step has no Stripe card field',
   }).toBe(true);
+}
+
+export async function fillKioskFamily(page, person, testInfo) {
+  await page.goto('/owner/enroll');
+  await expect(page).toHaveURL(/\/owner\/enroll/);
+  await expect(card(page)).toBeVisible();
+  await selectRegressionLocation(page, testInfo ?? null);
+  await chooseOffering(page, person);
+  await clickNamed(page, 'Continue: Family & Athlete');
+  await fillFamily(page, person);
+}
+
+export async function fillKioskThroughWaiver(page, person, testInfo) {
+  await fillKioskFamily(page, person, testInfo);
+  await clickNamed(page, 'Continue: Review Selection');
+  await expect(card(page).getByRole('heading', { name: 'Review Selection' })).toBeVisible();
+  await clickNamed(page, 'Continue: Agreement');
+  await signWaiver(page);
 }
 
 export async function submitKioskPayment(page) {

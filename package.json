@@ -16,7 +16,9 @@
     "test:e2e": "node tests/e2e/run-scenarios.mjs",
     "test:regression": "node tests/regression/run.mjs",
     "test:regression:catalog": "node tests/regression/validate-catalog.mjs",
-    "test:regression:guard": "node --test tests/regression/env-guard.test.mjs tests/regression/catalog.test.mjs tests/regression/harness-guard.test.mjs tests/regression/playwright-config.test.mjs",
+    "test:regression:guard": "node --test tests/regression/env-guard.test.mjs tests/regression/catalog.test.mjs tests/regression/harness-guard.test.mjs tests/regression/playwright-config.test.mjs tests/regression/location.test.mjs tests/regression/screenshots.test.mjs",
+    "test:regression:nightly": "node tests/regression/nightly-agent.mjs",
+    "test:regression:mobile": "node tests/regression/mobile/run.mjs",
     "lint": "eslint . --ext .ts,.tsx",
     "pitch-deck:pdf": "node scripts/export-pitch-deck-pdf.mjs"
   },

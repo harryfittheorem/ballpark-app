@@ -2,6 +2,8 @@
  * Playwright fixtures for the three regression roles.
  * Each fixture refuses a production target and skips when staging
  * credentials for that role are not configured.
+ * Every role page starts on the configured regression location
+ * (Frisco Academy unless REGRESSION_LOCATION_ID is set).
  */
 import { test as base } from '@playwright/test';
 import {
@@ -10,6 +12,8 @@ import {
   roleCredentialStatus,
 } from './env-guard.mjs';
 import { cookiesForRole, ROLE_FIXTURES } from './auth.mjs';
+import { portalLocationCookie, regressionLocationId } from './location.mjs';
+import { captureScenarioScreenshot } from './screenshots.mjs';
 
 export { ROLE_FIXTURES };
 
@@ -21,9 +25,13 @@ async function pageForRole(browser, role, use, testInfo) {
   testInfo.skip(!creds.ok, `BLOCKED ${role}: missing ${creds.missing.join(', ')}`);
   const baseURL = process.env.REGRESSION_BASE_URL;
   const context = await browser.newContext();
-  await context.addCookies(await cookiesForRole(role, baseURL, process.env));
+  await context.addCookies([
+    ...(await cookiesForRole(role, baseURL, process.env)),
+    portalLocationCookie(baseURL, regressionLocationId()),
+  ]);
   const page = await context.newPage();
   await use(page);
+  await captureScenarioScreenshot(page, testInfo, `${role}-final`);
   await context.close();
 }
 
@@ -36,6 +44,16 @@ export const test = base.extend({
   },
   memberPage: async ({ browser }, use, testInfo) => {
     await pageForRole(browser, 'member', use, testInfo);
+  },
+  coachPage: async ({ browser }, use, testInfo) => {
+    await pageForRole(browser, 'coach', use, testInfo);
+  },
+  page: async ({ page, baseURL }, use, testInfo) => {
+    if (baseURL) {
+      await page.context().addCookies([portalLocationCookie(baseURL, regressionLocationId())]);
+    }
+    await use(page);
+    await captureScenarioScreenshot(page, testInfo, 'page-final');
   },
 });
 

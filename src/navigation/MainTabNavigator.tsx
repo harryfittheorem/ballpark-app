@@ -81,7 +81,7 @@ export default function MainTabNavigator() {
             backgroundColor: colors.gold,
             color: colors.dark,
             fontFamily: fontFamilies.oswaldBold,
-            fontSize: 11,
+            fontSize: fontSizes.xs,
           },
         }}
       />

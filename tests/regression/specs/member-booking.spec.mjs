@@ -3,16 +3,17 @@
  * Parents cannot use the web portal. The booking is cancelled before the
  * test returns.
  */
-import { test } from '@playwright/test';
+import { test } from '../fixtures.mjs';
 import { bookOneSession, memberClient, memberCredentialGap, regressionLocationId } from '../member-session.mjs';
 
-test('BOOK-01 member books one open Frisco session through create_customer_booking', async () => {
+test('BOOK-01 member books one open Frisco session through create_customer_booking', async ({ page }) => {
   const creds = memberCredentialGap();
   test.skip(!creds.ok, `BLOCKED BOOK-01: missing ${creds.missing.join(', ')}`);
   const client = await memberClient();
   const result = await bookOneSession(client);
   if (result.blocked) test.skip(true, result.blocked);
   if (!result.bookingId) throw new Error('BOOK-01 create_customer_booking did not return a booking id');
+  await page.goto('/api/health');
 });
 
 test('cage rental is blocked where the location has no cages', async () => {
