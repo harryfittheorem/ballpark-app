@@ -1209,9 +1209,11 @@ export type BillingData = {
   };
   packages: MembershipPackage[];
   recentTransactions: RecentTransaction[];
-  /** Paid attempts across `countsScope` (all-time history, not the last 30 days). */
+  /** Paid and failed recurring EFT membership attempts in the last FAILED_PAYMENT_WINDOW_DAYS days. */
+  autoCollectAttempts: RecentTransaction[];
+  /** Paid recurring EFT attempts across `countsScope` (last FAILED_PAYMENT_WINDOW_DAYS days). */
   paidCount: number;
-  /** Failed attempts across `countsScope`. The 30-day figure is kpis.failedPaymentsCount. */
+  /** Failed recurring EFT attempts across `countsScope` (last FAILED_PAYMENT_WINDOW_DAYS days). */
   failedCount: number;
   countsScope: string;
   fetchedAt: string;
@@ -1227,45 +1229,135 @@ export type BillingData = {
  * with `fetchLocationMrr` from `@/lib/stripe/mrrUtils` and override kpis.mrr there too.
  */
 export async function getBillingData(supabase: SupabaseClient, tenantId: string): Promise<BillingData> {
-  const [kpis, packages] = await Promise.all([
-    getOwnerKPIs(supabase, tenantId),
-    getMembershipPackages(supabase, tenantId),
-  ]);
+  const now = new Date();
+  const autoCollectCutoffMs = now.getTime() - FAILED_PAYMENT_WINDOW_DAYS * 86_400_000;
+  const autoCollectCutoffIso = new Date(autoCollectCutoffMs).toISOString();
 
-  let eventsRes = await supabase
-    .from('payment_events')
-    .select(`
-      id, amount_cents, payment_method, status, created_at, stripe_payment_intent_id,
-      revenue_category, description, customer_name, pos_order_id,
-      pos_orders(tenant_id, receipt_email, customer_email, card_brand, card_last4, pos_order_items(category)),
-      memberships(id, kid_id, tenant_id, plan_name, kids(first_name, last_name, families!inner(tenant_id, card_brand, card_last4, parent_email)))
-    `)
-    .eq('tenant_id', tenantId)
-    .eq('memberships.tenant_id', tenantId)
-    .eq('memberships.kids.families.tenant_id', tenantId)
-    .order('created_at', { ascending: false })
-    .limit(500);
-
-  if (eventsRes.error && eventsRes.error.message.includes('revenue_category')) {
-    eventsRes = await supabase
+  const fetchRecentEvents = async () => {
+    let res = await supabase
       .from('payment_events')
       .select(`
         id, amount_cents, payment_method, status, created_at, stripe_payment_intent_id,
+        revenue_category, description, customer_name, pos_order_id,
+        pos_orders(tenant_id, receipt_email, customer_email, card_brand, card_last4, pos_order_items(category)),
         memberships(id, kid_id, tenant_id, plan_name, kids(first_name, last_name, families!inner(tenant_id, card_brand, card_last4, parent_email)))
       `)
       .eq('tenant_id', tenantId)
       .eq('memberships.tenant_id', tenantId)
       .eq('memberships.kids.families.tenant_id', tenantId)
       .order('created_at', { ascending: false })
-      .limit(500) as typeof eventsRes;
-  }
+      .limit(500);
+
+    if (res.error && res.error.message.includes('revenue_category')) {
+      res = await supabase
+        .from('payment_events')
+        .select(`
+          id, amount_cents, payment_method, status, created_at, stripe_payment_intent_id,
+          memberships(id, kid_id, tenant_id, plan_name, kids(first_name, last_name, families!inner(tenant_id, card_brand, card_last4, parent_email)))
+        `)
+        .eq('tenant_id', tenantId)
+        .eq('memberships.tenant_id', tenantId)
+        .eq('memberships.kids.families.tenant_id', tenantId)
+        .order('created_at', { ascending: false })
+        .limit(500) as typeof res;
+    }
+    return res;
+  };
+
+  const fetchAutoCollectEvents = async (withCategoryCols: boolean) => {
+    const selectCols = withCategoryCols
+      ? `
+        id, amount_cents, payment_method, status, created_at, stripe_payment_intent_id,
+        revenue_category, description, customer_name, pos_order_id,
+        memberships!inner(id, kid_id, tenant_id, plan_name, plan_type, kids(first_name, last_name, families!inner(tenant_id, card_brand, card_last4, parent_email)))
+      `
+      : `
+        id, amount_cents, payment_method, status, created_at, stripe_payment_intent_id,
+        memberships!inner(id, kid_id, tenant_id, plan_name, plan_type, kids(first_name, last_name, families!inner(tenant_id, card_brand, card_last4, parent_email)))
+      `;
+    const rows: unknown[] = [];
+    for (let offset = 0; offset < 50_000; offset += 1000) {
+      const { data, error } = await supabase
+        .from('payment_events')
+        .select(selectCols)
+        .eq('tenant_id', tenantId)
+        .in('status', ['paid', 'failed'])
+        .gte('created_at', autoCollectCutoffIso)
+        .eq('memberships.tenant_id', tenantId)
+        .eq('memberships.plan_type', 'eft')
+        .eq('memberships.kids.families.tenant_id', tenantId)
+        .order('created_at', { ascending: false })
+        .range(offset, offset + 999);
+      if (error) return { rows, error };
+      const page = (data ?? []) as unknown[];
+      rows.push(...page);
+      if (page.length < 1000) break;
+    }
+    return { rows, error: null as { message: string } | null };
+  };
+
+  const [kpis, packages, eventsRes, initialAutoCollectRes] = await Promise.all([
+    getOwnerKPIs(supabase, tenantId),
+    getMembershipPackages(supabase, tenantId),
+    fetchRecentEvents(),
+    fetchAutoCollectEvents(true),
+  ]);
+
+  const autoCollectRes = initialAutoCollectRes.error && initialAutoCollectRes.error.message.includes('revenue_category')
+    ? await fetchAutoCollectEvents(false)
+    : initialAutoCollectRes;
 
   const { data: events, error: eventsError } = eventsRes;
-  if (eventsError) throw new Error('Unable to load billing history. Please retry.');
+  if (eventsError || autoCollectRes.error) throw new Error('Unable to load billing history. Please retry.');
 
-  const now = new Date();
+  type PaymentEventRow = {
+    id: string;
+    amount_cents: number;
+    payment_method: string | null;
+    status: string;
+    created_at: string;
+    stripe_payment_intent_id?: string | null;
+    revenue_category?: string | null;
+    description?: string | null;
+    customer_name?: string | null;
+    pos_order_id?: string | null;
+    pos_orders?: { tenant_id: string; receipt_email: string | null; customer_email: string | null; card_brand: string | null; card_last4: string | null; pos_order_items: { category: string }[] } | null;
+    memberships: {
+      id: string;
+      kid_id: string;
+      tenant_id: string;
+      plan_name: string;
+      plan_type?: string | null;
+      kids: {
+        first_name: string;
+        last_name: string | null;
+        families?: { card_brand?: string | null; card_last4?: string | null; parent_email?: string | null } | Array<{ card_brand?: string | null; card_last4?: string | null; parent_email?: string | null }> | null;
+      } | Array<{
+        first_name: string;
+        last_name: string | null;
+        families?: { card_brand?: string | null; card_last4?: string | null; parent_email?: string | null } | Array<{ card_brand?: string | null; card_last4?: string | null; parent_email?: string | null }> | null;
+      }> | null;
+    } | null;
+  };
+
+  // Defensive client-side guard matching the SQL scope so recurring EFT attempts
+  // are strictly paid/failed EFT membership charges within the last 30 days.
+  const autoCollectRaw = (autoCollectRes.rows as PaymentEventRow[]).filter((row) => {
+    if (row.status !== 'paid' && row.status !== 'failed') return false;
+    const createdMs = new Date(row.created_at).getTime();
+    if (Number.isNaN(createdMs) || createdMs < autoCollectCutoffMs) return false;
+    if (row.pos_order_id) return false;
+    if (row.revenue_category != null && row.revenue_category !== 'membership') return false;
+    const mem = row.memberships;
+    if (!mem || mem.tenant_id !== tenantId || mem.plan_type !== 'eft') return false;
+    return true;
+  });
+
   const monthStartIso = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
-  const eventIds = (events ?? []).map(e => (e as { id: string }).id);
+  const eventIds = Array.from(new Set([
+    ...(events ?? []).map(e => (e as { id: string }).id),
+    ...autoCollectRaw.map(e => e.id),
+  ]));
   const [txAdjustments, mtdAdjRes] = await Promise.all([
     getPaymentAdjustments(supabase, tenantId, { paymentEventIds: eventIds }),
     getPaymentAdjustments(supabase, tenantId, { startIso: monthStartIso }),
@@ -1273,35 +1365,8 @@ export async function getBillingData(supabase: SupabaseClient, tenantId: string)
 
   const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 
-  const recentTransactions: RecentTransaction[] = (events ?? []).map(e => {
-    const row = e as unknown as {
-      id: string;
-      amount_cents: number;
-      payment_method: string | null;
-      status: string;
-      created_at: string;
-      stripe_payment_intent_id?: string | null;
-      revenue_category?: string | null;
-      description?: string | null;
-      customer_name?: string | null;
-      pos_order_id?: string | null;
-      pos_orders?: { tenant_id:string; receipt_email:string|null; customer_email:string|null; card_brand:string|null; card_last4:string|null; pos_order_items:{category:string}[] } | null;
-      memberships: {
-        id: string;
-        kid_id: string;
-        tenant_id: string;
-        plan_name: string;
-        kids: {
-          first_name: string;
-          last_name: string | null;
-          families?: { card_brand?: string | null; card_last4?: string | null; parent_email?: string | null } | Array<{ card_brand?: string | null; card_last4?: string | null; parent_email?: string | null }> | null;
-        } | Array<{
-          first_name: string;
-          last_name: string | null;
-          families?: { card_brand?: string | null; card_last4?: string | null; parent_email?: string | null } | Array<{ card_brand?: string | null; card_last4?: string | null; parent_email?: string | null }> | null;
-        }> | null;
-      } | null;
-    };
+  const mapEventToTransaction = (e: unknown): RecentTransaction => {
+    const row = e as PaymentEventRow;
     const mem = row.memberships;
     // kids may be returned as an array (when the join is one-to-many) or as an
     // object (when selected via memberships→kids as a nested relation). Guard for both.
@@ -1337,10 +1402,13 @@ export async function getBillingData(supabase: SupabaseClient, tenantId: string)
       disputeState: adj?.disputeState ?? null,
       disputedAmount: adj?.disputedDollars ?? 0,
     };
-  });
+  };
 
-  const paidCount = (events ?? []).filter(e => e.status === 'paid').length;
-  const failedCount = (events ?? []).filter(e => e.status === 'failed').length;
+  const recentTransactions: RecentTransaction[] = (events ?? []).map(mapEventToTransaction);
+  const autoCollectAttempts: RecentTransaction[] = autoCollectRaw.map(mapEventToTransaction);
+
+  const paidCount = autoCollectAttempts.filter(e => e.status === 'paid').length;
+  const failedCount = autoCollectAttempts.filter(e => e.status === 'failed').length;
 
   const collectedMtd = kpis.collectedMtd;
   const refundedMtd = mtdAdjRes.totals.refundedDollars;
@@ -1357,9 +1425,10 @@ export async function getBillingData(supabase: SupabaseClient, tenantId: string)
     },
     packages,
     recentTransactions,
+    autoCollectAttempts,
     paidCount,
     failedCount,
-    countsScope: (events ?? []).length < 500 ? 'all-time' : 'all-time, most recent 500 payment events',
+    countsScope: `recurring EFT attempts, last ${FAILED_PAYMENT_WINDOW_DAYS} days`,
     fetchedAt: new Date().toISOString(),
   };
 }

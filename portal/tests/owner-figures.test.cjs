@@ -163,11 +163,63 @@ test('monthly revenue rows carry their year and a YYYY-MM key', async () => {
 test('failed-payment figures name their window', () => {
   const source = fs.readFileSync(path.join(root, 'lib/supabase/ownerQueries.ts'), 'utf8');
   assert.match(source, /failedPaymentsWindow: `last \$\{FAILED_PAYMENT_WINDOW_DAYS\} days`/);
-  assert.match(source, /countsScope:/);
+  assert.match(source, /countsScope: `recurring EFT attempts, last \$\{FAILED_PAYMENT_WINDOW_DAYS\} days`/);
   const assistant = fs.readFileSync(path.join(root, 'lib/assistant/tools.ts'), 'utf8');
   assert.match(assistant, /failedAttemptsWindow: 'all-time'/);
   const dashboard = fs.readFileSync(path.join(root, 'app/owner/DashboardContent.tsx'), 'utf8');
   assert.match(dashboard, /Failed Payments · 30d/);
+});
+
+test('getBillingData scopes autoCollectAttempts, paidCount, and failedCount to 30-day recurring EFT attempts while keeping recentTransactions intact', async () => {
+  const eftMem = {
+    id: 'mem-eft',
+    kid_id: 'kid-1',
+    tenant_id: 't1',
+    plan_name: 'Unlimited Monthly',
+    plan_type: 'eft',
+    kids: { first_name: 'Lucas', last_name: 'EFT', families: { card_brand: 'visa', card_last4: '4242', parent_email: 'p@example.com' } },
+  };
+  const otcMem = {
+    id: 'mem-otc',
+    kid_id: 'kid-2',
+    tenant_id: 't1',
+    plan_name: '8-Pack Lessons',
+    plan_type: 'otc',
+    kids: { first_name: 'Owen', last_name: 'OTC', families: { card_brand: 'visa', card_last4: '1111', parent_email: 'o@example.com' } },
+  };
+  const supabase = fakeSupabase({
+    memberships: [
+      { id: 'mem-eft', tenant_id: 't1', status: 'active', plan_name: 'Unlimited Monthly', plan_type: 'eft', amount_cents: 28000, kid_id: 'kid-1', billing_anchor_day: 1 },
+      { id: 'mem-otc', tenant_id: 't1', status: 'active', plan_name: '8-Pack Lessons', plan_type: 'otc', amount_cents: 32000, kid_id: 'kid-2', billing_anchor_day: null },
+    ],
+    payment_events: [
+      // Included: recurring EFT within 30 days (paid + failed)
+      { id: 'pe-eft-paid', tenant_id: 't1', membership_id: 'mem-eft', status: 'paid', amount_cents: 28000, payment_method: 'card', created_at: iso(3), revenue_category: 'membership', memberships: eftMem },
+      { id: 'pe-eft-failed', tenant_id: 't1', membership_id: 'mem-eft', status: 'failed', amount_cents: 28000, payment_method: 'card', created_at: iso(5), revenue_category: 'membership', memberships: eftMem },
+      // Excluded: recurring EFT older than 30 days
+      { id: 'pe-eft-old', tenant_id: 't1', membership_id: 'mem-eft', status: 'failed', amount_cents: 28000, payment_method: 'card', created_at: iso(45), revenue_category: 'membership', memberships: eftMem },
+      // Excluded: OTC membership within 30 days
+      { id: 'pe-otc-paid', tenant_id: 't1', membership_id: 'mem-otc', status: 'paid', amount_cents: 32000, payment_method: 'card', created_at: iso(2), revenue_category: 'membership', memberships: otcMem },
+      // Excluded: retail POS sale within 30 days
+      { id: 'pe-retail-paid', tenant_id: 't1', membership_id: null, pos_order_id: 'pos-1', status: 'paid', amount_cents: 2500, payment_method: 'card', created_at: iso(1), revenue_category: 'retail', description: 'IH T-Shirt', memberships: null },
+      // Excluded: refunded recurring EFT within 30 days
+      { id: 'pe-eft-refunded', tenant_id: 't1', membership_id: 'mem-eft', status: 'refunded', amount_cents: 28000, payment_method: 'card', created_at: iso(4), revenue_category: 'membership', memberships: eftMem },
+    ],
+    payment_adjustments: [],
+    bookings: [],
+    locations: [],
+  });
+
+  const data = await q.getBillingData(supabase, 't1');
+  assert.equal(data.countsScope, 'recurring EFT attempts, last 30 days');
+  assert.equal(data.paidCount, 1);
+  assert.equal(data.failedCount, 1);
+  assert.deepEqual(
+    data.autoCollectAttempts.map(tx => tx.id).sort(),
+    ['pe-eft-failed', 'pe-eft-paid'],
+  );
+  // Transaction History retains all payment events (EFT, OTC, retail, old, refunded)
+  assert.equal(data.recentTransactions.length, 6);
 });
 
 test('owner overview, follow-up list and dashboard share the at-risk flag', () => {

@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { brand, fonts, withAlpha } from '@/lib/ownerBrandTokens';
 import { KPICard, OButton, PageHeader, SectionHeader, OCard, FlashToast, OOverlay } from '@/components/owner/ui';
 import { AlertCircle, Users, TrendingUp, CreditCard, Mail, Phone, MessageCircle, Send, ShoppingBag, RefreshCw, RotateCcw, PauseCircle, CheckCircle2 } from 'lucide-react';
@@ -8,7 +9,16 @@ import type { FailedPayment } from '@/lib/supabase/ownerQueries';
 import { PlayerLink } from '@/components/owner/PlayerLink';
 import { BulkFollowUpEmailButton } from '@/components/owner/BulkFollowUpEmailButton';
 
-type Props = { payments: FailedPayment[] };
+type WindowFilter = '30d' | 'all';
+type Props = { payments: FailedPayment[]; initialWindow?: WindowFilter };
+
+const FAILED_PAYMENT_WINDOW_DAYS = 30;
+
+function isWithinLast30Days(iso: string, nowMs: number): boolean {
+  const ts = new Date(iso).getTime();
+  if (Number.isNaN(ts)) return false;
+  return ts >= nowMs - FAILED_PAYMENT_WINDOW_DAYS * 86_400_000;
+}
 
 const DEMO_PAYMENTS: FailedPayment[] = [
   { id: 'fp1', membershipId: 'mem1', member: 'Marcus Williams', parent: 'Darius Williams', amount: 280, package: 'Unlimited Monthly',   failedDate: 'May 10, 2026', failedAt: '2026-05-10T09:00:00Z', reason: 'Insufficient funds', attempts: 2, nextAttempt: 'May 13, 2026', source: 'membership', failureCount: 2, isPaused: false },
@@ -17,8 +27,34 @@ const DEMO_PAYMENTS: FailedPayment[] = [
   { id: 'fp4', membershipId: null,   member: 'Ella Johnson',    parent: 'Maya Johnson',    amount: 25,  package: 'IH T-Shirt',          failedDate: 'May 13, 2026', failedAt: '2026-05-13T16:45:00Z', reason: 'Card declined',      attempts: 1, nextAttempt: 'May 16, 2026', source: 'store_order', failureCount: 0, isPaused: false },
 ];
 
-export function FailedPaymentsContent({ payments: rawPayments }: Props) {
-  const payments = rawPayments;
+export function FailedPaymentsContent({ payments: rawPayments, initialWindow }: Props) {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const paramWindow = searchParams?.get('window') ?? null;
+  const [windowFilter, setWindowFilter] = useState<WindowFilter>(() => {
+    if (initialWindow === '30d' || initialWindow === 'all') return initialWindow;
+    return paramWindow === '30d' ? '30d' : 'all';
+  });
+
+  useEffect(() => {
+    if (paramWindow === '30d') setWindowFilter('30d');
+    else if (paramWindow === 'all') setWindowFilter('all');
+  }, [paramWindow]);
+
+  const handleWindowChange = useCallback((next: WindowFilter) => {
+    setWindowFilter(next);
+    const nextUrl = next === '30d' ? '/owner/failed-payments?window=30d' : '/owner/failed-payments';
+    if (typeof router.replace === 'function') {
+      router.replace(nextUrl);
+    }
+  }, [router]);
+
+  const recent30dPayments = useMemo(() => {
+    const nowMs = Date.now();
+    return rawPayments.filter(p => isWithinLast30Days(p.failedAt, nowMs));
+  }, [rawPayments]);
+
+  const payments = windowFilter === '30d' ? recent30dPayments : rawPayments;
   const totalAtRisk = payments.reduce((s, f) => s + f.amount, 0);
   const membershipFailures = payments.filter(p => p.source === 'membership');
   const storeFailures      = payments.filter(p => p.source === 'store_order');
@@ -49,7 +85,11 @@ export function FailedPaymentsContent({ payments: rawPayments }: Props) {
     <div>
       <PageHeader
         title="Failed Payments"
-        subtitle="Resolve these to recover revenue"
+        subtitle={
+          windowFilter === '30d'
+            ? 'Showing failed payments from the last 30 days'
+            : 'Resolve these to recover revenue'
+        }
         actions={
           <BulkFollowUpEmailButton
             category="failed_payments"
@@ -64,6 +104,52 @@ export function FailedPaymentsContent({ payments: rawPayments }: Props) {
       />
 
       <div style={{ padding: 24 }}>
+        <div
+          role="group"
+          aria-label="Failed payments time window"
+          style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, marginBottom: 16 }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            {([
+              { id: '30d', label: 'Last 30 days', count: recent30dPayments.length },
+              { id: 'all', label: 'All time',     count: rawPayments.length },
+            ] as const).map(opt => {
+              const active = windowFilter === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => handleWindowChange(opt.id)}
+                  style={{
+                    padding: '6px 12px',
+                    borderRadius: 16,
+                    fontSize: 12,
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    fontFamily: fonts.display,
+                    letterSpacing: 0.4,
+                    textTransform: 'uppercase',
+                    background: active ? brand.dark : brand.surfaceAlt,
+                    color: active ? brand.gold : brand.textMuted,
+                    border: `1px solid ${active ? brand.dark : brand.border}`,
+                  }}
+                >
+                  {opt.label} <span style={{ opacity: 0.75, marginLeft: 4 }}>{opt.count}</span>
+                </button>
+              );
+            })}
+          </div>
+          {windowFilter === '30d' && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 12, color: brand.textMuted }}>
+              <span>Filtered to last 30 days</span>
+              <OButton variant="ghost" size="sm" onClick={() => handleWindowChange('all')}>
+                View all time
+              </OButton>
+            </div>
+          )}
+        </div>
+
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 16, marginBottom: 24 }}>
           <KPICard label="Revenue at Risk"     value={`$${totalAtRisk.toLocaleString()}`} icon={AlertCircle}  color="danger"  href="/owner/billing#transaction-history" />
           <KPICard label="Accounts Affected"   value={payments.length}                    icon={Users}        color="warning" href="/owner/members" />
@@ -95,7 +181,16 @@ export function FailedPaymentsContent({ payments: rawPayments }: Props) {
 
         {payments.length === 0 && (
           <div style={{ textAlign: 'center', padding: 48, color: brand.textMuted }}>
-            No failed payments. Great work!
+            {windowFilter === '30d' && rawPayments.length > 0 ? (
+              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12 }}>
+                <div>No failed payments in the last 30 days.</div>
+                <OButton variant="secondary" size="sm" onClick={() => handleWindowChange('all')}>
+                  View all-time failed payments ({rawPayments.length})
+                </OButton>
+              </div>
+            ) : (
+              'No failed payments. Great work!'
+            )}
           </div>
         )}
       </div>
