@@ -5,6 +5,7 @@ import { useRouter, useSearchParams, usePathname } from 'next/navigation';
 import { brand, fonts, withAlpha } from '@/lib/ownerBrandTokens';
 import { OButton, SectionHeader, OCard, Chip, OOverlay } from '@/components/owner/ui';
 import { ConfirmDialog } from '@/components/ui';
+import { Tooltip } from '@/components/ui/Tooltip';
 import { PlayerLink } from '@/components/owner/PlayerLink';
 import { exportCsv } from '@/lib/exportCsv';
 import {
@@ -22,6 +23,8 @@ import {
   X,
   CreditCard,
   AlertCircle,
+  CheckCircle2,
+  MinusCircle,
   FileText,
   Printer,
 } from 'lucide-react';
@@ -125,9 +128,9 @@ export function TransactionsTable({
   const sizeParam = `${urlParamPrefix}Size`;
 
   // Initialize pagination from URL so navigating to a member and clicking Back restores the exact page.
-  const [pageSize, setPageSize] = useState<10 | 20 | 50>(() => {
+  const [pageSize, setPageSize] = useState<10 | 25 | 50>(() => {
     const raw = Number(searchParams.get(sizeParam));
-    return raw === 20 || raw === 50 ? raw : 10;
+    return raw === 25 || raw === 50 ? raw : 10;
   });
   const [page, setPage] = useState<number>(() => {
     const raw = Number(searchParams.get(pageParam));
@@ -508,6 +511,23 @@ export function TransactionsTable({
     </th>
   );
 
+  const renderStatusChip = (badge: { label: string; color: 'success' | 'danger' | 'warning' | 'default' }, key: number) => {
+    const StatusIcon =
+      badge.color === 'success'
+        ? CheckCircle2
+        : badge.color === 'danger'
+        ? AlertCircle
+        : badge.color === 'warning'
+        ? RotateCcw
+        : MinusCircle;
+    return (
+      <Chip key={key} color={badge.color}>
+        <StatusIcon size={11} strokeWidth={2.2} aria-hidden="true" />
+        <span>{badge.label}</span>
+      </Chip>
+    );
+  };
+
   return (
     <section id="transaction-history" aria-label="Transactions">
       <SectionHeader
@@ -705,14 +725,23 @@ export function TransactionsTable({
       </div>
 
       {/* Active filters bar */}
-      {activeFilterPills.length > 0 && (
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', marginBottom: 12 }}>
-          <span style={{ fontSize: 12, color: brand.textMuted, fontWeight: 600 }}>Active filters:</span>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+          <span
+            role="status"
+            aria-live="polite"
+            style={{ fontSize: 12, color: brand.textMuted, fontWeight: 600 }}
+          >
+            {activeFilterPills.length > 0
+              ? `${sorted.length} of ${transactions.length} matching`
+              : `${transactions.length} transaction${transactions.length === 1 ? '' : 's'}`}
+          </span>
           {activeFilterPills.map(pill => (
             <button
               key={pill.key}
               type="button"
               onClick={pill.clear}
+              aria-label={`Remove filter ${pill.label}`}
               style={{
                 display: 'inline-flex', alignItems: 'center', gap: 5,
                 padding: '4px 10px', borderRadius: 999, fontSize: 12, fontWeight: 600,
@@ -724,6 +753,8 @@ export function TransactionsTable({
               <X size={12} aria-hidden="true" />
             </button>
           ))}
+        </div>
+        {activeFilterPills.length > 0 && (
           <button
             type="button"
             onClick={clearAllFilters}
@@ -733,10 +764,10 @@ export function TransactionsTable({
               cursor: 'pointer',
             }}
           >
-            Clear all
+            Clear all filters
           </button>
-        </div>
-      )}
+        )}
+      </div>
 
       {/* Error state */}
       {activeError ? (
@@ -777,211 +808,178 @@ export function TransactionsTable({
           )}
         </OCard>
       ) : (
-        /* Data table with sticky header & horizontal scroll for tablet */
-        <div
-          role="region"
-          aria-label="Transactions table. Scroll horizontally to view all columns."
-          tabIndex={0}
-          className="portal-table-scroll gx-table-wrap"
-          style={{
-            maxHeight: 560,
-            overflowY: 'auto',
-            overflowX: 'auto',
-            borderRadius: 10,
-            border: `1px solid ${brand.border}`,
-            background: brand.surface,
-            opacity: isBusy ? 0.72 : 1,
-            transition: 'opacity 150ms ease',
-          }}
-        >
-          <table className="gx-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
-            <thead>
-              <tr>
-                {staticHeader('Transaction ID', 'left', 120)}
-                {sortableHeader('Date & Time', 'date', 'left', 155)}
-                {sortableHeader('Member', 'member', 'left', 165)}
-                {staticHeader('Package', 'left', 160)}
-                {staticHeader('Method', 'left', 145)}
-                {sortableHeader('Amount', 'amount', 'right', 115)}
-                {sortableHeader('Status', 'status', 'left', 105)}
-                {staticHeader('Actions', 'right', 110)}
-              </tr>
-            </thead>
-            <tbody>
-              {pagedRows.map((tx, idx) => {
-                const { datePart, timePart } = formatTransactionDateTime(tx.createdAt, tx.date);
-                const shortId = formatShortTxId(tx.id, tx.stripePaymentIntentId);
-                const displayName = toTitleCase(tx.member);
-                const card = formatCardMethod(tx.method, tx.cardBrand, tx.cardLast4);
-                const isRetail = Boolean(tx.posOrderId) || (tx.revenueCategory != null && tx.revenueCategory !== 'membership');
-                const isWaived = tx.status === 'waived';
-                const canViewMember = Boolean(tx.membershipId);
-                const canRefund = tx.status === 'paid';
-                const menuOpen = openMenuId === tx.id;
+        /* Natural page-scrolling data table (desktop/tablet) + responsive card list (mobile) */
+        <>
+          <div
+            role="region"
+            aria-label="Transactions table. Scroll horizontally to view all columns."
+            tabIndex={0}
+            className="portal-table-scroll gx-table-wrap gx-tx-desktop"
+            style={{
+              overflowX: 'auto',
+              overflowY: 'visible',
+              borderRadius: 10,
+              border: `1px solid ${brand.border}`,
+              background: brand.surface,
+              opacity: isBusy ? 0.72 : 1,
+              transition: 'opacity 150ms ease',
+            }}
+          >
+            <table className="gx-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+              <thead>
+                <tr>
+                  {staticHeader('Transaction ID', 'left', 120)}
+                  {sortableHeader('Date & Time', 'date', 'left', 155)}
+                  {sortableHeader('Member', 'member', 'left', 165)}
+                  {staticHeader('Package', 'left', 160)}
+                  {staticHeader('Method', 'left', 145)}
+                  {sortableHeader('Amount', 'amount', 'right', 115)}
+                  {sortableHeader('Status', 'status', 'left', 115)}
+                  {staticHeader('Actions', 'right', 110)}
+                </tr>
+              </thead>
+              <tbody>
+                {pagedRows.map((tx, idx) => {
+                  const { datePart, timePart } = formatTransactionDateTime(tx.createdAt, tx.date);
+                  const shortId = formatShortTxId(tx.id, tx.stripePaymentIntentId);
+                  const displayName = toTitleCase(tx.member);
+                  const card = formatCardMethod(tx.method, tx.cardBrand, tx.cardLast4);
+                  const isRetail = Boolean(tx.posOrderId) || (tx.revenueCategory != null && tx.revenueCategory !== 'membership');
+                  const isWaived = tx.status === 'waived';
+                  const canViewMember = Boolean(tx.membershipId);
+                  const canRefund = tx.status === 'paid';
+                  const menuOpen = openMenuId === tx.id;
 
-                return (
-                  <tr
-                    key={tx.id}
-                    style={{
-                      borderBottom: idx < pagedRows.length - 1 ? `1px solid ${brand.border}` : 'none',
-                    }}
-                  >
-                    <td style={{ padding: '11px 12px', fontFamily: fonts.mono, fontSize: 12, color: brand.textMuted, whiteSpace: 'nowrap' }}>
-                      <span title={tx.stripePaymentIntentId || tx.id}>{shortId}</span>
-                    </td>
-                    <td style={{ padding: '11px 12px', whiteSpace: 'nowrap' }}>
-                      <div suppressHydrationWarning style={{ fontSize: 12, fontWeight: 600, color: brand.text }}>{datePart}</div>
-                      {timePart && (
-                        <div suppressHydrationWarning style={{ fontSize: 12, color: brand.textMuted, fontFamily: fonts.mono }}>{timePart}</div>
-                      )}
-                    </td>
-                    <td style={{ padding: '11px 12px', fontWeight: 600, color: brand.text }}>
-                      {tx.kidId || tx.membershipId ? (
-                        <PlayerLink name={displayName} reference={tx} section="payment-history" />
-                      ) : (
-                        <span>{displayName}</span>
-                      )}
-                    </td>
-                    <td style={{ padding: '11px 12px', color: brand.text }}>
-                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                        {isRetail && (
-                          <Chip color="gold">{(tx.revenueCategory ?? 'retail').toUpperCase().replace('_', '-')}</Chip>
+                  return (
+                    <tr
+                      key={tx.id}
+                      style={{
+                        borderBottom: idx < pagedRows.length - 1 ? `1px solid ${brand.border}` : 'none',
+                      }}
+                    >
+                      <td style={{ padding: '12px', fontFamily: fonts.mono, fontSize: 12, color: brand.textMuted, whiteSpace: 'nowrap' }}>
+                        <span title={tx.stripePaymentIntentId || tx.id}>{shortId}</span>
+                      </td>
+                      <td style={{ padding: '12px', whiteSpace: 'nowrap' }}>
+                        <div suppressHydrationWarning style={{ fontSize: 13, fontWeight: 600, color: brand.text }}>{datePart}</div>
+                        {timePart && (
+                          <div suppressHydrationWarning style={{ fontSize: 12, color: brand.textMuted, fontFamily: fonts.mono }}>{timePart}</div>
                         )}
-                        <span style={{ fontSize: 12 }}>{tx.package}</span>
-                      </span>
-                    </td>
-                    <td style={{ padding: '11px 12px', whiteSpace: 'nowrap' }}>
-                      <div style={{ fontSize: 12, fontWeight: 600, color: brand.text }}>{card.primary}</div>
-                      {card.detail && (
-                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, color: brand.textMuted, fontFamily: fonts.mono }}>
-                          <CreditCard size={11} aria-hidden="true" />
-                          {card.detail}
-                        </div>
-                      )}
-                    </td>
-                    <td style={{ padding: '11px 12px', textAlign: 'right', fontFamily: fonts.mono, whiteSpace: 'nowrap' }}>
-                      {isWaived ? (
-                        <div>
-                          <div style={{ fontWeight: 700, color: brand.text }}>$0.00</div>
-                          {tx.amount > 0 && (
-                            <s style={{ fontSize: 12, color: brand.textMuted }}>{formatCurrency(tx.amount)}</s>
+                      </td>
+                      <td style={{ padding: '12px', fontWeight: 600, fontSize: 13, color: brand.text }}>
+                        {tx.kidId || tx.membershipId ? (
+                          <PlayerLink name={displayName} reference={tx} section="payment-history" />
+                        ) : (
+                          <span>{displayName}</span>
+                        )}
+                      </td>
+                      <td style={{ padding: '12px', color: brand.text }}>
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                          {isRetail && (
+                            <Chip color="gold">{(tx.revenueCategory ?? 'retail').toUpperCase().replace('_', '-')}</Chip>
                           )}
+                          <span style={{ fontSize: 13 }}>{tx.package}</span>
+                        </span>
+                      </td>
+                      <td style={{ padding: '12px', whiteSpace: 'nowrap' }}>
+                        <div style={{ fontSize: 12, fontWeight: 600, color: brand.text }}>{card.primary}</div>
+                        {card.detail && (
+                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, color: brand.textMuted, fontFamily: fonts.mono }}>
+                            <CreditCard size={11} aria-hidden="true" />
+                            {card.detail}
+                          </div>
+                        )}
+                      </td>
+                      <td style={{ padding: '12px', textAlign: 'right', fontFamily: fonts.mono, fontSize: 13, whiteSpace: 'nowrap' }}>
+                        {isWaived ? (
+                          <div>
+                            <div style={{ fontWeight: 700, color: brand.text }}>$0.00</div>
+                            {tx.amount > 0 && (
+                              <s style={{ fontSize: 12, color: brand.textMuted }}>{formatCurrency(tx.amount)}</s>
+                            )}
+                          </div>
+                        ) : (
+                          <span style={{ fontWeight: 700, color: brand.text }}>{formatCurrency(tx.amount)}</span>
+                        )}
+                      </td>
+                      <td style={{ padding: '12px', whiteSpace: 'nowrap' }}>
+                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
+                          {getTransactionBadges(tx).map((badge, bi) => renderStatusChip(badge, bi))}
                         </div>
-                      ) : (
-                        <span style={{ fontWeight: 700, color: brand.text }}>{formatCurrency(tx.amount)}</span>
-                      )}
-                    </td>
-                    <td style={{ padding: '11px 12px', whiteSpace: 'nowrap' }}>
-                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
-                        {getTransactionBadges(tx).map((badge, bi) => (
-                          <Chip key={bi} color={badge.color}>{badge.label}</Chip>
-                        ))}
-                      </div>
-                    </td>
-                    <td style={{ padding: '11px 12px', textAlign: 'right', position: 'relative', whiteSpace: 'nowrap' }}>
-                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                        <button
-                          type="button"
-                          aria-label={`View receipt for ${displayName}`}
-                          title="View receipt"
-                          onClick={() => setReceiptTx(tx)}
-                          style={{
-                            padding: '5px 8px', borderRadius: 6, fontSize: 12, fontWeight: 600,
-                            border: `1px solid ${brand.border}`, background: brand.surfaceAlt, color: brand.text,
-                            cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4,
-                          }}
-                        >
-                          <Receipt size={13} aria-hidden="true" />
-                        </button>
-                        <button
-                          type="button"
-                          aria-label={`More actions for ${displayName} (${shortId})`}
-                          aria-haspopup="menu"
-                          aria-expanded={menuOpen}
-                          onClick={e => {
-                            e.stopPropagation();
-                            setOpenMenuId(menuOpen ? null : tx.id);
-                          }}
-                          style={{
-                            padding: '5px 8px', borderRadius: 6, fontSize: 12,
-                            border: `1px solid ${brand.border}`, background: brand.surfaceAlt, color: brand.text,
-                            cursor: 'pointer', display: 'inline-flex', alignItems: 'center',
-                          }}
-                        >
-                          <MoreHorizontal size={14} aria-hidden="true" />
-                        </button>
-                      </div>
+                      </td>
+                      <td style={{ padding: '12px', textAlign: 'right', position: 'relative', whiteSpace: 'nowrap' }}>
+                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                          <Tooltip content="View payment receipt">
+                            <button
+                              type="button"
+                              aria-label={`View receipt for ${displayName}`}
+                              onClick={() => setReceiptTx(tx)}
+                              style={{
+                                padding: '6px 8px', borderRadius: 6, fontSize: 12, fontWeight: 600,
+                                border: `1px solid ${brand.border}`, background: brand.surfaceAlt, color: brand.text,
+                                cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4,
+                              }}
+                            >
+                              <Receipt size={13} aria-hidden="true" />
+                            </button>
+                          </Tooltip>
+                          <Tooltip content="More transaction actions">
+                            <button
+                              type="button"
+                              aria-label={`More actions for ${displayName} (${shortId})`}
+                              aria-haspopup="menu"
+                              aria-expanded={menuOpen}
+                              onClick={e => {
+                                e.stopPropagation();
+                                setOpenMenuId(menuOpen ? null : tx.id);
+                              }}
+                              style={{
+                                padding: '6px 8px', borderRadius: 6, fontSize: 12,
+                                border: `1px solid ${brand.border}`, background: brand.surfaceAlt, color: brand.text,
+                                cursor: 'pointer', display: 'inline-flex', alignItems: 'center',
+                              }}
+                            >
+                              <MoreHorizontal size={14} aria-hidden="true" />
+                            </button>
+                          </Tooltip>
+                        </div>
 
-                      {menuOpen && (
-                        <div
-                          role="menu"
-                          onClick={e => e.stopPropagation()}
-                          style={{
-                            position: 'absolute',
-                            right: 12,
-                            top: 'calc(100% - 4px)',
-                            zIndex: 20,
-                            minWidth: 175,
-                            background: brand.surface,
-                            border: `1px solid ${brand.borderStrong}`,
-                            borderRadius: 8,
-                            boxShadow: '0 10px 28px rgba(0,0,0,0.35)',
-                            padding: 4,
-                            textAlign: 'left',
-                          }}
-                        >
-                          <button
-                            type="button"
-                            role="menuitem"
-                            onClick={() => { setOpenMenuId(null); setReceiptTx(tx); }}
+                        {menuOpen && (
+                          <div
+                            role="menu"
+                            onClick={e => e.stopPropagation()}
                             style={{
-                              width: '100%', padding: '8px 10px', border: 'none', background: 'transparent',
-                              color: brand.text, fontSize: 12, fontWeight: 600, cursor: 'pointer', borderRadius: 6,
-                              display: 'flex', alignItems: 'center', gap: 8,
+                              position: 'absolute',
+                              right: 12,
+                              top: 'calc(100% - 4px)',
+                              zIndex: 20,
+                              minWidth: 175,
+                              background: brand.surface,
+                              border: `1px solid ${brand.borderStrong}`,
+                              borderRadius: 8,
+                              boxShadow: '0 10px 28px rgba(0,0,0,0.35)',
+                              padding: 4,
+                              textAlign: 'left',
                             }}
                           >
-                            <Receipt size={13} /> View receipt
-                          </button>
-                          <button
-                            type="button"
-                            role="menuitem"
-                            onClick={() => {
-                              setOpenMenuId(null);
-                              setPendingConfirm({ kind: 'resend', tx });
-                            }}
-                            style={{
-                              width: '100%', padding: '8px 10px', border: 'none', background: 'transparent',
-                              color: brand.text, fontSize: 12, fontWeight: 600, cursor: 'pointer', borderRadius: 6,
-                              display: 'flex', alignItems: 'center', gap: 8,
-                            }}
-                          >
-                            <Mail size={13} /> Resend receipt
-                          </button>
-                          {canRefund && (
                             <button
                               type="button"
                               role="menuitem"
-                              onClick={() => {
-                                setOpenMenuId(null);
-                                setRefundReason('');
-                                setPendingConfirm({ kind: 'refund', tx });
-                              }}
+                              onClick={() => { setOpenMenuId(null); setReceiptTx(tx); }}
                               style={{
                                 width: '100%', padding: '8px 10px', border: 'none', background: 'transparent',
-                                color: brand.dangerText, fontSize: 12, fontWeight: 600, cursor: 'pointer', borderRadius: 6,
+                                color: brand.text, fontSize: 12, fontWeight: 600, cursor: 'pointer', borderRadius: 6,
                                 display: 'flex', alignItems: 'center', gap: 8,
                               }}
                             >
-                              <RotateCcw size={13} /> Refund
+                              <Receipt size={13} aria-hidden="true" /> View receipt
                             </button>
-                          )}
-                          {canViewMember && (
                             <button
                               type="button"
                               role="menuitem"
                               onClick={() => {
                                 setOpenMenuId(null);
-                                router.push(`/owner/members/${tx.membershipId}`);
+                                setPendingConfirm({ kind: 'resend', tx });
                               }}
                               style={{
                                 width: '100%', padding: '8px 10px', border: 'none', background: 'transparent',
@@ -989,18 +987,130 @@ export function TransactionsTable({
                                 display: 'flex', alignItems: 'center', gap: 8,
                               }}
                             >
-                              <User size={13} /> View member
+                              <Mail size={13} aria-hidden="true" /> Resend receipt
                             </button>
-                          )}
-                        </div>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+                            {canRefund && (
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => {
+                                  setOpenMenuId(null);
+                                  setRefundReason('');
+                                  setPendingConfirm({ kind: 'refund', tx });
+                                }}
+                                style={{
+                                  width: '100%', padding: '8px 10px', border: 'none', background: 'transparent',
+                                  color: brand.dangerText, fontSize: 12, fontWeight: 600, cursor: 'pointer', borderRadius: 6,
+                                  display: 'flex', alignItems: 'center', gap: 8,
+                                }}
+                              >
+                                <RotateCcw size={13} aria-hidden="true" /> Refund
+                              </button>
+                            )}
+                            {canViewMember && (
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => {
+                                  setOpenMenuId(null);
+                                  router.push(`/owner/members/${tx.membershipId}`);
+                                }}
+                                style={{
+                                  width: '100%', padding: '8px 10px', border: 'none', background: 'transparent',
+                                  color: brand.text, fontSize: 12, fontWeight: 600, cursor: 'pointer', borderRadius: 6,
+                                  display: 'flex', alignItems: 'center', gap: 8,
+                                }}
+                              >
+                                <User size={13} aria-hidden="true" /> View member
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Mobile card list (<= 767px) */}
+          <div className="gx-tx-mobile" role="list" aria-label="Transactions mobile list">
+            {pagedRows.map((tx) => {
+              const { datePart, timePart } = formatTransactionDateTime(tx.createdAt, tx.date);
+              const shortId = formatShortTxId(tx.id, tx.stripePaymentIntentId);
+              const displayName = toTitleCase(tx.member);
+              const card = formatCardMethod(tx.method, tx.cardBrand, tx.cardLast4);
+              const isWaived = tx.status === 'waived';
+              const canViewMember = Boolean(tx.membershipId);
+              const canRefund = tx.status === 'paid';
+
+              return (
+                <article
+                  key={`mobile-${tx.id}`}
+                  role="listitem"
+                  style={{
+                    padding: 14,
+                    borderRadius: 10,
+                    border: `1px solid ${brand.border}`,
+                    background: brand.surface,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 10,
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontSize: 14, fontWeight: 700, color: brand.text }}>
+                        {tx.kidId || tx.membershipId ? (
+                          <PlayerLink name={displayName} reference={tx} section="payment-history" />
+                        ) : (
+                          displayName
+                        )}
+                      </div>
+                      <div style={{ fontSize: 12, color: brand.textMuted, marginTop: 2 }}>{tx.package}</div>
+                    </div>
+                    <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                      <div style={{ fontFamily: fonts.mono, fontSize: 15, fontWeight: 700, color: brand.text }}>
+                        {isWaived ? '$0.00' : formatCurrency(tx.amount)}
+                      </div>
+                      <div style={{ display: 'inline-flex', gap: 4, marginTop: 4, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                        {getTransactionBadges(tx).map((badge, bi) => renderStatusChip(badge, bi))}
+                      </div>
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, fontSize: 12, color: brand.textMuted, borderTop: `1px solid ${brand.border}`, paddingTop: 8 }}>
+                    <span suppressHydrationWarning>{datePart}{timePart ? ` · ${timePart}` : ''}</span>
+                    <span style={{ fontFamily: fonts.mono }}>{card.detail ? `${card.primary} (${card.detail})` : card.primary} · {shortId}</span>
+                  </div>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    <OButton variant="secondary" size="sm" icon={Receipt} onClick={() => setReceiptTx(tx)}>
+                      Receipt
+                    </OButton>
+                    <OButton variant="secondary" size="sm" icon={Mail} onClick={() => setPendingConfirm({ kind: 'resend', tx })}>
+                      Resend
+                    </OButton>
+                    {canRefund && (
+                      <OButton
+                        variant="ghost"
+                        size="sm"
+                        icon={RotateCcw}
+                        onClick={() => { setRefundReason(''); setPendingConfirm({ kind: 'refund', tx }); }}
+                      >
+                        Refund
+                      </OButton>
+                    )}
+                    {canViewMember && (
+                      <OButton variant="ghost" size="sm" icon={User} onClick={() => router.push(`/owner/members/${tx.membershipId}`)}>
+                        Member
+                      </OButton>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </>
       )}
 
       {/* Bottom pagination & rows-per-page footer */}
@@ -1027,11 +1137,11 @@ export function TransactionsTable({
             <select
               aria-label="Rows per page"
               value={pageSize}
-              onChange={e => { setPageSize(Number(e.target.value) as 10 | 20 | 50); setPage(1); }}
+              onChange={e => { setPageSize(Number(e.target.value) as 10 | 25 | 50); setPage(1); }}
               style={{ ...controlStyle, padding: '4px 8px' }}
             >
               <option value={10}>10</option>
-              <option value={20}>20</option>
+              <option value={25}>25</option>
               <option value={50}>50</option>
             </select>
           </label>
