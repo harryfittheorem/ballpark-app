@@ -9,7 +9,8 @@ import { supabase } from '@/lib/supabase';
 import { uuidv4 } from '@/utils/uuid';
 import { errorMessage } from '@/utils/error';
 
-import { greetingForHour, hourInZone, initials, money } from './format';
+import { countLabel, greetingForHour, hourInZone, initials, money } from './format';
+import { isUuid, uuidList } from './ids';
 import { groupRoster, readAgentChecklist, type RosterSourceRow } from './logic';
 import { applyLiveAttendance, buildLiveMoney, portalSend } from './moneyLive';
 import type { AnnouncementDraft, AttentionItem, ChecklistItem, MemberProfile, MessageThread, OwnerState, TodaySnapshot } from './types';
@@ -38,7 +39,7 @@ function emptyToday(locationId: string, locationName: string, timezone: string):
     locationName,
     timezone,
     greeting: greetingForHour(hourInZone(now.toISOString(), timezone)),
-    summary: `${new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: timezone }).format(now)} · 0 sessions · 0 of 0 checked in`,
+    summary: `${new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: timezone }).format(now)} · ${countLabel(0, 'session', 'sessions')} · 0 of 0 checked in`,
     attention: [],
     checklist: [],
     checklistShared: false,
@@ -64,9 +65,10 @@ export async function loadLiveOwner(input: LiveLoadInput): Promise<{ state: Owne
     coachId: null,
     includeInactive: false,
   }), []);
-  const locationId = input.locationId && locations.some((location) => location.id === input.locationId)
-    ? input.locationId
-    : locations[0]?.id ?? '';
+  const requestedLocation = isUuid(input.locationId) ? input.locationId : null;
+  const locationId = requestedLocation && locations.some((location) => location.id === requestedLocation)
+    ? requestedLocation
+    : (locations.find((location) => isUuid(location.id))?.id ?? '');
   const active = locations.find((location) => location.id === locationId);
   const timezone = active?.timezone || 'America/Chicago';
   const now = new Date();
@@ -77,7 +79,7 @@ export async function loadLiveOwner(input: LiveLoadInput): Promise<{ state: Owne
     : [];
   const scoped = roster.filter((row) => !locationId || row.location_id === locationId);
 
-  const bookingIds = scoped.map((row) => row.id);
+  const bookingIds = uuidList(scoped.map((row) => row.id));
   const extra = bookingIds.length
     ? await safe('Session details', notices, async () => {
       const { data, error } = await supabase
@@ -90,7 +92,7 @@ export async function loadLiveOwner(input: LiveLoadInput): Promise<{ state: Owne
     : [];
   const extraById = new Map(extra.map((row) => [row.id, row]));
 
-  const typeIds = Array.from(new Set(extra.map((row) => row.session_type_id).filter(Boolean)));
+  const typeIds = uuidList(extra.map((row) => row.session_type_id));
   const types = typeIds.length
     ? await safe('Session types', notices, async () => {
       const { data, error } = await supabase.from('session_types').select('id, capacity, type_category, name').in('id', typeIds);
@@ -100,7 +102,7 @@ export async function loadLiveOwner(input: LiveLoadInput): Promise<{ state: Owne
     : [];
   const typeById = new Map(types.map((row) => [row.id, row]));
 
-  const kidIds = Array.from(new Set(scoped.map((row) => row.kid_id).filter((id): id is string => !!id)));
+  const kidIds = uuidList(scoped.map((row) => row.kid_id));
   const kids = kidIds.length
     ? await safe('Athletes', notices, async () => {
       const { data, error } = await supabase.from('kids').select('id, family_id, first_name, last_name, points_balance').in('id', kidIds);
@@ -300,7 +302,7 @@ export async function loadLiveOwner(input: LiveLoadInput): Promise<{ state: Owne
       locationName: active?.name ?? 'Location',
       timezone,
       greeting: greetingForHour(now.getHours()),
-      summary: `${bounds.label} · ${sessions.length} sessions · ${here} of ${booked} checked in`,
+      summary: `${bounds.label} · ${countLabel(sessions.length, 'session', 'sessions')} · ${here} of ${booked} checked in`,
       attention,
       checklist: checklist.items,
       checklistShared: checklist.shared,
@@ -355,7 +357,7 @@ async function loadChecklist(
   notices: string[],
   attention: AttentionItem[],
 ): Promise<{ items: ChecklistItem[]; shared: boolean }> {
-  if (!locationId) return { items: [], shared: false };
+  if (!isUuid(locationId)) return { items: [], shared: false };
   const shared = await safe('GM checklist', notices, async () => {
     const result = await portalSend('GET', `/api/owner/checklist?locationId=${encodeURIComponent(locationId)}`);
     if (!result.ok) {
@@ -372,6 +374,7 @@ async function loadChecklist(
 }
 
 async function loadThreads(locationId: string, locationName: string, notices: string[]): Promise<MessageThread[]> {
+  if (!isUuid(locationId)) return [];
   const snapshot = await safe('Messages', notices, async () => {
     const { data, error } = await supabase.rpc('crm_snapshot', { p_location: locationId });
     if (error) throw error;
@@ -461,7 +464,7 @@ async function loadCoachMessageThreads(locationName: string): Promise<MessageThr
 }
 
 async function loadMembers(locationId: string, notices: string[]): Promise<MemberProfile[]> {
-  if (!locationId) return [];
+  if (!isUuid(locationId)) return [];
   return safe('People', notices, async () => {
     const { data: families, error } = await supabase
       .from('families')
@@ -469,7 +472,7 @@ async function loadMembers(locationId: string, notices: string[]): Promise<Membe
       .eq('primary_location_id', locationId)
       .limit(80);
     if (error) throw error;
-    const ids = (families ?? []).map((family) => family.id);
+    const ids = uuidList((families ?? []).map((family) => family.id));
     if (!ids.length) return [];
     const [kidsRes, membershipRes, waiverRes, payRes] = await Promise.all([
       supabase.from('kids').select('id, family_id, first_name, last_name, points_balance').in('family_id', ids),
@@ -479,7 +482,7 @@ async function loadMembers(locationId: string, notices: string[]): Promise<Membe
     ]);
     if (kidsRes.error) throw kidsRes.error;
     const kidList = kidsRes.data ?? [];
-    const kidIds = kidList.map((kid) => kid.id);
+    const kidIds = uuidList(kidList.map((kid) => kid.id));
     const visits = kidIds.length
       ? await supabase.from('bookings').select('id, kid_id, scheduled_start, status').in('kid_id', kidIds).order('scheduled_start', { ascending: false }).limit(120)
       : { data: [], error: null };
@@ -535,7 +538,7 @@ async function loadMembers(locationId: string, notices: string[]): Promise<Membe
 }
 
 async function loadAnnouncements(locationId: string, notices: string[]): Promise<AnnouncementDraft[]> {
-  if (!locationId) return [];
+  if (!isUuid(locationId)) return [];
   return safe('Announcements', notices, async () => {
     const { data, error } = await db
       .from('announcements')

@@ -35,6 +35,7 @@ import { lookupOrderByRedemptionCode, fulfillRedemption } from '@/api/earn';
 import type { OrderWithProduct } from '@/api/earn';
 import { Button } from '@/components/ui/Button';
 import type { CoachInboxStackScreenProps } from '@/navigation/types';
+import { leaveCoachTool } from '@/screens/Coach/CoachBackBar';
 import { colors, fontFamilies, fontSizes, radius, spacing, tracking } from '@/theme';
 import { errorMessage } from '@/utils/error';
 
@@ -277,8 +278,8 @@ export default function ScanRedemptionScreen({ navigation }: Props) {
       >
         <View style={styles.scanHeader}>
           <Text style={styles.scanTitle}>Scan QR Code</Text>
-          <TouchableOpacity onPress={() => navigation.goBack()} hitSlop={12}>
-            <X size={22} color={colors.textLight} />
+          <TouchableOpacity testID="header-back" accessibilityRole="button" accessibilityLabel="Back" onPress={() => leaveCoachTool(navigation)} hitSlop={12} style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 8 }}>
+            <Text style={{ color: colors.gold, fontFamily: fontFamilies.interMedium, fontSize: 16 }}>Back</Text>
           </TouchableOpacity>
         </View>
 

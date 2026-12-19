@@ -20,7 +20,7 @@ import PeopleScreen from '@/screens/Owner/PeopleScreen';
 import TodayScreen from '@/screens/Owner/TodayScreen';
 import CoachInboxStackNavigator from './CoachInboxStackNavigator';
 import { fontFamilies } from '@/theme';
-import { ownerBright } from '@/theme/ownerBright';
+import { OwnerThemeProvider, useOwnerPalette, useOwnerTheme } from '@/theme/ownerTheme';
 
 import type { OwnerMoneyStackParamList, OwnerPeopleStackParamList, OwnerTabParamList, OwnerTodayStackParamList } from './types';
 
@@ -77,8 +77,9 @@ function MoneyNavigator() {
 }
 
 function OwnerTabBar(props: BottomTabBarProps) {
+  const palette = useOwnerPalette();
   return (
-    <View style={{ backgroundColor: ownerBright.canvas }}>
+    <View style={{ backgroundColor: palette.canvas }}>
       <AskBar />
       <BottomTabBar {...props} />
     </View>
@@ -87,6 +88,8 @@ function OwnerTabBar(props: BottomTabBarProps) {
 
 function OwnerTabs() {
   const owner = useOwner();
+  const palette = useOwnerPalette();
+  const { theme } = useOwnerTheme();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const shot = readOwnerShot();
@@ -99,17 +102,17 @@ function OwnerTabs() {
   const bottomInset = insets.bottom + (phone ? 12 : 0);
   return (
     <>
-      <StatusBar style="dark" />
+      <StatusBar style={theme === 'dark' ? 'light' : 'dark'} />
       <Tab.Navigator
         initialRouteName={initial}
         tabBar={(props) => <OwnerTabBar {...props} />}
         screenOptions={{
           headerShown: false,
-          tabBarActiveTintColor: ownerBright.ink,
-          tabBarInactiveTintColor: ownerBright.muted,
+          tabBarActiveTintColor: palette.ink,
+          tabBarInactiveTintColor: palette.muted,
           tabBarStyle: {
-            backgroundColor: ownerBright.card,
-            borderTopColor: ownerBright.hairline,
+            backgroundColor: palette.card,
+            borderTopColor: palette.hairline,
             height: 64 + bottomInset,
             paddingTop: 6,
             paddingBottom: 8 + bottomInset,
@@ -143,7 +146,7 @@ function OwnerTabs() {
           options={{
             tabBarButtonTestID: 'tab-messages',
             tabBarBadge: unread > 0 ? unread : undefined,
-            tabBarBadgeStyle: { backgroundColor: ownerBright.danger, color: ownerBright.onInk },
+            tabBarBadgeStyle: { backgroundColor: palette.danger, color: palette.onInk },
             tabBarIcon: ({ color, size }) => <MessageCircle color={color} size={size} />,
           }}
         />
@@ -171,8 +174,10 @@ function OwnerTabs() {
 
 export default function OwnerTabNavigator({ preview = false }: { preview?: boolean }) {
   return (
-    <OwnerWorkspace preview={preview}>
-      <OwnerTabs />
-    </OwnerWorkspace>
+    <OwnerThemeProvider>
+      <OwnerWorkspace preview={preview}>
+        <OwnerTabs />
+      </OwnerWorkspace>
+    </OwnerThemeProvider>
   );
 }

@@ -1,15 +1,17 @@
 import { useNavigation, useRoute } from '@react-navigation/native';
 import type { RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { useEffect, useState } from 'react';
+import { useMemo, useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { OwnerMoneyStackParamList } from '@/navigation/types';
 import { customerChosen, formatCardExp, formatCardNumber, moneyExact, primaryPayLabel, quoteCheckout } from '@/owner/money';
 import { readOwnerShot } from '@/owner/qa';
 import { useOwner } from '@/owner/workspace';
 import type { CatalogCategory, PayMethod } from '@/owner/types';
-import { ownerBright, ownerHit } from '@/theme/ownerBright';
+import { ownerHit, type OwnerPalette } from '@/theme/ownerBright';
+import { useOwnerPalette } from '@/theme/ownerTheme';
 import { fontFamilies } from '@/theme';
 
 import { Avatar, BackHeader, Card, OwnerPage, Sheet, useOwnerFrame, useScrollClearance } from './chrome';
@@ -23,9 +25,12 @@ const CATEGORIES: { id: CatalogCategory; label: string }[] = [
 ];
 
 export default function TakePaymentScreen() {
+  const ownerBright = useOwnerPalette();
+  const styles = useMemo(() => makeStyles(ownerBright), [ownerBright]);
   const owner = useOwner();
   const frame = useOwnerFrame();
   const clearance = useScrollClearance();
+  const insets = useSafeAreaInsets();
   const navigation = useNavigation<NativeStackNavigationProp<OwnerMoneyStackParamList, 'TakePayment'>>();
   const route = useRoute<RouteProp<OwnerMoneyStackParamList, 'TakePayment'>>();
   const shot = readOwnerShot();
@@ -243,25 +248,30 @@ export default function TakePaymentScreen() {
         </View>
       </ScrollView>
 
-      <Sheet testID="member-sheet" visible={peopleOpen} title="Who is paying?" onClose={() => setPeopleOpen(false)}>
-        <Pressable testID="member-option-walk-in" style={styles.person} onPress={() => { owner.patchCheckout({ memberId: 'walk-in', method: 'cash' }); setPeopleOpen(false); }}>
-          <Text style={styles.itemName}>Walk-in</Text>
-        </Pressable>
-        {owner.state.members.filter((person) => person.locationId === owner.state.locationId).map((person) => (
-          <Pressable
-            key={person.id}
-            testID={`member-option-${person.id}`}
-            style={styles.person}
-            onPress={() => {
-              owner.patchCheckout({ memberId: person.id, method: person.cardLabel ? 'saved-card' : 'link' });
-              setPeopleOpen(false);
-            }}
-          >
-            <Text style={styles.itemName}>{person.name}</Text>
-            <Text style={styles.sub}>{person.cardLabel ?? 'No card on file'}</Text>
-          </Pressable>
-        ))}
-      </Sheet>
+      {peopleOpen ? (
+        <View testID="member-sheet" style={[styles.picker, { paddingBottom: insets.bottom, backgroundColor: ownerBright.canvas }]}>
+          <BackHeader backLabel="Back" title="Who is paying?" onBack={() => setPeopleOpen(false)} />
+          <ScrollView contentContainerStyle={styles.pickerList} keyboardShouldPersistTaps="handled">
+            <Pressable testID="member-option-walk-in" style={styles.personCard} onPress={() => { owner.patchCheckout({ memberId: 'walk-in', method: 'cash' }); setPeopleOpen(false); }}>
+              <Text style={styles.itemName}>Walk-in</Text>
+            </Pressable>
+            {owner.state.members.filter((person) => person.locationId === owner.state.locationId).map((person) => (
+              <Pressable
+                key={person.id}
+                testID={`member-option-${person.id}`}
+                style={styles.personCard}
+                onPress={() => {
+                  owner.patchCheckout({ memberId: person.id, method: person.cardLabel ? 'saved-card' : 'link' });
+                  setPeopleOpen(false);
+                }}
+              >
+                <Text style={styles.itemName}>{person.name}</Text>
+                <Text style={styles.sub}>{person.cardLabel ?? 'No card on file'}</Text>
+              </Pressable>
+            ))}
+          </ScrollView>
+        </View>
+      ) : null}
 
       <Sheet testID="promo-sheet" visible={promoOpen} title="Promo code" onClose={() => setPromoOpen(false)}>
         <TextInput testID="promo-code" value={promoCode} onChangeText={setPromoCode} autoCapitalize="characters" placeholder="WINTER20" placeholderTextColor={ownerBright.muted} style={styles.input} />
@@ -354,7 +364,8 @@ export default function TakePaymentScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+function makeStyles(ownerBright: OwnerPalette) {
+  return StyleSheet.create({
   scroll: { paddingBottom: 12 },
   memberRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12 },
   flex: { flex: 1 },
@@ -396,6 +407,9 @@ const styles = StyleSheet.create({
   methodWide: { flexGrow: 1, flexShrink: 1, paddingHorizontal: 8 },
   methodShort: { flexGrow: 0, flexShrink: 0, paddingHorizontal: 14 },
   person: { minHeight: ownerHit.row, justifyContent: 'center' },
+  picker: { ...StyleSheet.absoluteFillObject, zIndex: 20 },
+  pickerList: { paddingHorizontal: 16, paddingBottom: 24, gap: 8 },
+  personCard: { minHeight: ownerHit.row, justifyContent: 'center', backgroundColor: ownerBright.card, borderRadius: 16, paddingHorizontal: 14, paddingVertical: 10 },
   input: {
     minHeight: ownerHit.row,
     borderRadius: 14,
@@ -418,3 +432,4 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
 });
+}

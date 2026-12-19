@@ -290,6 +290,8 @@ export interface CheckoutDraft {
 export interface SignupDraft {
   id: string;
   name: string;
+  firstName?: string;
+  lastName?: string;
   phone: string;
   email: string;
   athlete: string;
@@ -300,12 +302,15 @@ export interface SignupDraft {
 
 export interface SignupForm {
   name: string;
+  firstName: string;
+  lastName: string;
   phone: string;
   email: string;
   athlete: string;
   planId: string;
   waiver: 'phone' | 'text' | null;
   signed: boolean;
+  signaturePaths: string[];
   status: 'editing' | 'created' | 'failed' | 'link-sent';
   error: string | null;
   memberId: string | null;

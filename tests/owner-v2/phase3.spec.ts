@@ -217,7 +217,8 @@ test.describe('tap to pay', () => {
 
   test('new member athlete label stays one line and tap does not enroll', async ({ page }) => {
     await fresh(page, 'new-member');
-    await expect(page.getByTestId('signup-name')).toHaveValue('Jordan Ellis');
+    await expect(page.getByTestId('signup-first-name')).toHaveValue('Jordan');
+    await expect(page.getByTestId('signup-last-name')).toHaveValue('Ellis');
     const label = page.getByText('Athlete · optional', { exact: true });
     const box = await label.boundingBox();
     expect(box).not.toBeNull();
@@ -274,7 +275,8 @@ test.describe('screenshots', () => {
       await page.getByTestId('tap-to-pay-close').click();
 
       await page.goto(`${OWNER}&shot=new-member`);
-      await expect(page.getByTestId('signup-name')).toHaveValue('Jordan Ellis');
+      await expect(page.getByTestId('signup-first-name')).toHaveValue('Jordan');
+    await expect(page.getByTestId('signup-last-name')).toHaveValue('Ellis');
       await page.screenshot({ path: `${SHOTS}/${label}-09-new-member.png`, fullPage: false });
       await page.getByTestId('signup-foot').scrollIntoViewIfNeeded();
       await page.screenshot({ path: `${SHOTS}/${label}-09-new-member-bottom.png`, fullPage: false });

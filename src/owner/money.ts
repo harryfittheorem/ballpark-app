@@ -232,13 +232,24 @@ export function isE2eLabel(value: string): boolean {
   return value.trim().toLowerCase().startsWith('e2e-');
 }
 
+export function signupFullName(form: Pick<SignupForm, 'firstName' | 'lastName' | 'name'>): string {
+  const joined = `${form.firstName ?? ''} ${form.lastName ?? ''}`.trim();
+  return joined || form.name.trim();
+}
+
+export function splitPersonName(value: string): { firstName: string; lastName: string } {
+  const parts = value.trim().split(/\s+/).filter(Boolean);
+  return { firstName: parts[0] ?? '', lastName: parts.slice(1).join(' ') };
+}
+
 export function validateSignup(form: SignupForm): { ok: true } | { ok: false; error: string } {
-  if (!form.name.trim() || !form.phone.trim() || !form.email.trim()) {
-    return { ok: false, error: 'Add a name, phone, and email.' };
+  const firstName = (form.firstName ?? '').trim();
+  const lastName = (form.lastName ?? '').trim();
+  if (!firstName || !lastName) {
+    return { ok: false, error: 'Add a first name and a last name.' };
   }
-  const nameParts = form.name.trim().split(/\s+/).filter(Boolean);
-  if (nameParts.length < 2) {
-    return { ok: false, error: 'Add a first and last name, the same as front-desk enrollment.' };
+  if (!form.phone.trim() || !form.email.trim()) {
+    return { ok: false, error: 'Add a phone and email.' };
   }
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) {
     return { ok: false, error: 'That email does not look right.' };
@@ -362,12 +373,15 @@ export function primaryPayLabel(method: PayMethod | null, cardLabel: string | nu
 export function blankSignup(planId: string): SignupForm {
   return {
     name: '',
+    firstName: '',
+    lastName: '',
     phone: '',
     email: '',
     athlete: '',
     planId,
     waiver: null,
     signed: false,
+    signaturePaths: [],
     status: 'editing',
     error: null,
     memberId: null,

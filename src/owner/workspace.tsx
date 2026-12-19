@@ -14,7 +14,9 @@ import { errorMessage } from '@/utils/error';
 import { uuidv4 } from '@/utils/uuid';
 
 import { readTodayCache, writeTodayCache } from './cache';
+import { createEmptyOwnerState } from './empty';
 import { createOwnerState } from './fixtures';
+import { isUuid } from './ids';
 import { currentToday, findMember, findSession } from './logic';
 import {
   liveAnnounce,
@@ -109,7 +111,7 @@ function memberIdFor(name: string): string {
 async function enrollNewMember(current: OwnerState): Promise<{ ok: true; linkSent?: boolean; message?: string } | { ok: false; error: string }> {
   const form = current.money.signup;
   if (form.waiver !== 'phone' || !form.signed) {
-    const parent = parentNames(form.name);
+    const parent = { first: form.firstName.trim() || parentNames(form.name).first, last: form.lastName.trim() || parentNames(form.name).last };
     const athlete = athleteNameAndAge(form.athlete);
     if (!parent.first || !athlete.name || !athlete.age) {
       return { ok: false, error: CHECKOUT_AGE_MISSING };
@@ -130,6 +132,8 @@ async function enrollNewMember(current: OwnerState): Promise<{ ok: true; linkSen
   const plan = current.money.catalog.find((item) => item.id === form.planId);
   const built = buildEnrollBody({
     name: form.name,
+    firstName: form.firstName,
+    lastName: form.lastName,
     phone: form.phone,
     email: form.email,
     athlete: form.athlete,
@@ -145,7 +149,7 @@ async function enrollNewMember(current: OwnerState): Promise<{ ok: true; linkSen
 
 export function OwnerWorkspace({ preview, children }: { preview: boolean; children: ReactNode }) {
   const auth = useAuth();
-  const [state, setState] = useState<OwnerState>(() => createOwnerState());
+  const [state, setState] = useState<OwnerState>(() => (preview ? createOwnerState() : createEmptyOwnerState()));
   const [loading, setLoading] = useState(!preview);
   const [hydration, setHydration] = useState<'none' | 'cache' | 'fresh'>(preview ? 'none' : 'none');
   const [notice, setNotice] = useState<string | null>(null);
@@ -222,8 +226,8 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
     let cancelled = false;
     setLoading(true);
     void (async () => {
-      const locationId = stateRef.current.locationId;
-      const cached = await readTodayCache(locationId);
+      const locationId = isUuid(stateRef.current.locationId) ? stateRef.current.locationId : '';
+      const cached = locationId ? await readTodayCache(locationId) : null;
       if (!cancelled && cached && cached.locationId === locationId) {
         dispatch({ type: 'hydrate-today', today: cached });
         setHydration('cache');
@@ -233,7 +237,7 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
         const loaded = await loadLiveOwner({
           rawAppRole: auth.rawAppRole,
           userId: user.id,
-          locationId: stateRef.current.locations.some((location) => location.id === locationId) ? locationId : null,
+          locationId: isUuid(locationId) && (stateRef.current.locations.length === 0 || stateRef.current.locations.some((location) => location.id === locationId)) ? locationId : null,
         });
         if (cancelled) return;
         dispatch({ type: 'replace', state: loaded.state });
@@ -264,7 +268,7 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
       clearNotice: () => setNotice(null),
       setLocation: (locationId) => {
         dispatch({ type: 'set-location', locationId });
-        if (preview || !auth.user) return;
+        if (preview || !auth.user || !isUuid(locationId)) return;
         void loadLiveOwner({
           rawAppRole: auth.rawAppRole,
           userId: auth.user.id,
@@ -524,9 +528,9 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
           if (planned.method === 'saved-card') {
             const item = current.money.catalog.find((row) => row.id === current.money.checkout.itemId);
             const result = await portalPost('/api/owner/pos/create-intent', {
-              location_id: current.locationId,
+              location_id: isUuid(current.locationId) ? current.locationId : null,
               customer_type: member ? 'family' : 'walk_in',
-              family_id: member?.id ?? null,
+              family_id: member && isUuid(member.id) ? member.id : null,
               payment_mode: 'saved_card',
               promo_code: current.money.checkout.promoCode,
               idempotency_key: uuidv4(),

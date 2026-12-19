@@ -81,17 +81,17 @@ export default function CoachInboxStackNavigator() {
       <Stack.Screen
         name="CreateAssignment"
         component={CreateAssignmentScreen}
-        options={{ title: 'New Drill' }}
+        options={{ title: 'New Drill', headerShown: false }}
       />
       <Stack.Screen
         name="ReviewQueue"
         component={ReviewQueueScreen}
-        options={{ title: 'Review Drills' }}
+        options={{ title: 'Review Drills', headerShown: false }}
       />
       <Stack.Screen
         name="ReviewAssignment"
         component={ReviewAssignmentScreen}
-        options={{ title: 'Review' }}
+        options={{ title: 'Review', headerShown: false }}
       />
       <Stack.Screen
         name="CoachVideoPlayback"

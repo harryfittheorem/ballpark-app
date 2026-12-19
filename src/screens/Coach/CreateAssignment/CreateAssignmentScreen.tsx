@@ -37,6 +37,7 @@ import { useStaffLocation } from '@/hooks/useStaffLocation';
 import { useTenantKids } from '@/hooks/useTenantKids';
 import type { CoachInboxStackScreenProps } from '@/navigation/types';
 import { useDraftAssignmentStore } from '@/store/draftAssignment';
+import { CoachBackBar } from '@/screens/Coach/CoachBackBar';
 import { colors, fontFamilies, fontSizes, radius, spacing, tracking } from '@/theme';
 import { errorMessage } from '@/utils/error';
 
@@ -176,7 +177,8 @@ export default function CreateAssignmentScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safe} edges={['bottom']}>
+    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
+      <CoachBackBar label="Back" title="Assign drill" />
       <KeyboardAvoidingView
         style={{ flex: 1 }}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}

@@ -5,15 +5,18 @@ import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import type { OwnerTabParamList, OwnerTodayStackParamList } from '@/navigation/types';
-import { formatClock } from '@/owner/format';
+import { countLabel, formatClock } from '@/owner/format';
 import { needsOutcomeSessions, todayArrivals, visibleSchedule } from '@/owner/logic';
 import { useOwner } from '@/owner/workspace';
-import { ownerBright, ownerHit } from '@/theme/ownerBright';
+import { ownerHit, type OwnerPalette } from '@/theme/ownerBright';
+import { useOwnerPalette } from '@/theme/ownerTheme';
 import { fontFamilies } from '@/theme';
 
 import { Notice, OwnerPage, Pill, Sheet, TopBar, useOwnerFrame, useScrollClearance } from './chrome';
 
 export default function TodayScreen() {
+  const ownerBright = useOwnerPalette();
+  const styles = useMemo(() => makeStyles(ownerBright), [ownerBright]);
   const owner = useOwner();
   const frame = useOwnerFrame();
   const navigation = useNavigation<NativeStackNavigationProp<OwnerTodayStackParamList, 'TodayHome'>>();
@@ -30,6 +33,7 @@ export default function TodayScreen() {
   const retry = today?.attention.find((item) => item.id === retryId) ?? null;
   const outcomes = needsOutcomeSessions(today?.sessions ?? []);
   const clearance = useScrollClearance();
+  const waitingForLive = !owner.preview && !today;
 
   return (
     <OwnerPage testID="today-screen">
@@ -43,7 +47,13 @@ export default function TodayScreen() {
           />
           <Notice text={owner.notice} onDismiss={owner.clearNotice} />
           <Text style={styles.greeting}>{today?.greeting ?? 'Good morning'}</Text>
-          <Text style={styles.summary}>{owner.loading && !today ? 'Loading today’s floor…' : today?.summary}</Text>
+          <Text style={styles.summary}>{waitingForLive ? 'Loading today’s floor…' : today?.summary}</Text>
+          {waitingForLive ? (
+            <View testID="today-loading" style={styles.checklistBody}>
+              <Text style={styles.empty}>Loading today’s floor…</Text>
+            </View>
+          ) : (
+          <>
 
           <Pressable testID="checklist-open" accessibilityRole="button" onPress={() => setChecklistOpen(true)} style={styles.checklist}>
             <Text style={styles.checklistIcon}>☑</Text>
@@ -66,6 +76,7 @@ export default function TodayScreen() {
                   testID={`checklist-item-${item.id}`}
                   accessibilityRole="checkbox"
                   accessibilityState={{ checked: item.done }}
+                  aria-checked={item.done}
                   accessibilityLabel={item.done ? `${item.label}, done` : item.label}
                   style={styles.checkRow}
                   onPress={() => owner.toggleChecklist(item.id)}
@@ -94,7 +105,7 @@ export default function TodayScreen() {
 
           <View style={styles.sectionRow}>
             <Text style={styles.section}>Who’s coming</Text>
-            <Text style={styles.sectionMeta}>{arrivals.length} people</Text>
+            <Text style={styles.sectionMeta}>{countLabel(arrivals.length, 'person', 'people')}</Text>
           </View>
 
           {schedule.map((session) => {
@@ -124,6 +135,8 @@ export default function TodayScreen() {
             );
           })}
           <View testID="today-scroll-clearance" style={{ height: clearance }} />
+          </>
+          )}
         </View>
       </ScrollView>
 
@@ -180,7 +193,8 @@ export default function TodayScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+function makeStyles(ownerBright: OwnerPalette) {
+  return StyleSheet.create({
   scroll: { paddingBottom: 24 },
   greeting: {
     paddingHorizontal: 20,
@@ -318,3 +332,4 @@ const styles = StyleSheet.create({
   boxMark: { color: ownerBright.onInk, fontSize: 13 },
   sheetGap: { height: 16 },
 });
+}

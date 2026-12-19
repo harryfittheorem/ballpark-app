@@ -24,6 +24,7 @@ import { useToast } from '@/components/ui';
 import { useAssignment } from '@/hooks/useAssignment';
 import { useReviewAssignment } from '@/hooks/useReviewAssignment';
 import type { CoachInboxStackScreenProps } from '@/navigation/types';
+import { CoachBackBar } from '@/screens/Coach/CoachBackBar';
 import { colors, fontFamilies, fontSizes, radius, spacing, tracking } from '@/theme';
 import { errorMessage } from '@/utils/error';
 
@@ -59,7 +60,8 @@ export default function ReviewAssignmentScreen() {
 
   if (isPending) {
     return (
-      <SafeAreaView style={styles.safe} edges={['bottom']}>
+      <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
+        <CoachBackBar label="Back" title="Review" onBack={() => navigation.goBack()} />
         <View style={styles.centered}>
           <ActivityIndicator color={colors.gold} size="large" />
         </View>
@@ -69,7 +71,8 @@ export default function ReviewAssignmentScreen() {
 
   if (!assignment) {
     return (
-      <SafeAreaView style={styles.safe} edges={['bottom']}>
+      <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
+        <CoachBackBar label="Back" title="Review" onBack={() => navigation.goBack()} />
         <View style={styles.centered}>
           <Text style={styles.errorTitle}>Drill not found</Text>
           <Button label="Back" variant="secondary" onPress={() => navigation.goBack()} />
@@ -81,7 +84,8 @@ export default function ReviewAssignmentScreen() {
   const blocked = assignment.status !== 'submitted';
 
   return (
-    <SafeAreaView style={styles.safe} edges={['bottom']}>
+    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
+      <CoachBackBar label="Back" title="Review" onBack={() => navigation.goBack()} />
       <KeyboardAvoidingView
         style={{ flex: 1 }}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}

@@ -1,11 +1,12 @@
 import { Mic } from 'lucide-react-native';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { reviewAsk, type AskCommand, type AskPreview } from '@/owner/ask';
 import { useOwner } from '@/owner/workspace';
 import { startVoiceInput, VOICE_UNAVAILABLE, voiceInputAvailable } from '@/owner/voiceInput';
-import { ownerBright, ownerHit } from '@/theme/ownerBright';
+import { ownerHit, type OwnerPalette } from '@/theme/ownerBright';
+import { useOwnerPalette } from '@/theme/ownerTheme';
 import { fontFamilies } from '@/theme';
 
 import { Sheet } from './chrome';
@@ -16,6 +17,8 @@ import { PrimaryButton, QuietButton } from './moneyUi';
  * A mutating command only runs after Confirm. Cancel and Edit change nothing.
  */
 export function AskBar() {
+  const ownerBright = useOwnerPalette();
+  const styles = useMemo(() => makeStyles(ownerBright), [ownerBright]);
   const owner = useOwner();
   const [draft, setDraft] = useState('');
   const [preview, setPreview] = useState<AskPreview | null>(null);
@@ -147,7 +150,8 @@ function runCommand(owner: ReturnType<typeof useOwner>, command: AskCommand): vo
   }
 }
 
-const styles = StyleSheet.create({
+function makeStyles(ownerBright: OwnerPalette) {
+  return StyleSheet.create({
   wrap: {
     width: '100%',
     maxWidth: 760,
@@ -217,3 +221,4 @@ const styles = StyleSheet.create({
   actions: { flexDirection: 'row', gap: 8, marginBottom: 10 },
   action: { flex: 1 },
 });
+}

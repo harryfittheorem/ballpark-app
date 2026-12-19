@@ -7,6 +7,8 @@ export function signedWaiverPng(): string {
 
 export function buildEnrollBody(input: {
   name: string;
+  firstName?: string;
+  lastName?: string;
   phone: string;
   email: string;
   athlete: string;
@@ -15,8 +17,8 @@ export function buildEnrollBody(input: {
   locationId: string;
 }): { ok: true; body: Record<string, string> } | { ok: false; error: string } {
   const parts = input.name.trim().split(/\s+/).filter(Boolean);
-  const parentFirst = parts[0] ?? '';
-  const parentLast = parts.slice(1).join(' ') || parentFirst;
+  const parentFirst = (input.firstName ?? '').trim() || parts[0] || '';
+  const parentLast = (input.lastName ?? '').trim() || parts.slice(1).join(' ') || parentFirst;
   const athleteParts = input.athlete.split('·')[0]?.trim().split(/\s+/).filter(Boolean) ?? [];
   const kidFirst = athleteParts[0] || parentFirst;
   const kidLast = athleteParts.slice(1).join(' ');

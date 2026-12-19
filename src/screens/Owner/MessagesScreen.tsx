@@ -8,8 +8,11 @@ import type { OwnerTabParamList } from '@/navigation/types';
 import { filterThreads, newLeadThread, unrepliedSections, unrepliedThreads, type MessageFilter, type MessageSort } from '@/owner/logic';
 import type { MessageThread } from '@/owner/types';
 import { useOwner } from '@/owner/workspace';
-import { ownerBright, ownerHit } from '@/theme/ownerBright';
+import { ownerHit, type OwnerPalette } from '@/theme/ownerBright';
+import { useOwnerPalette } from '@/theme/ownerTheme';
 import { fontFamilies } from '@/theme';
+
+import { ThemeToggle } from '@/theme/ownerTheme';
 
 import { Avatar, Notice, OwnerPage, useOwnerFrame } from './chrome';
 import { PrimaryButton, QuietButton } from './moneyUi';
@@ -39,6 +42,8 @@ function ThreadRow({
   onStar: () => void;
   onCall: () => void;
 }) {
+  const ownerBright = useOwnerPalette();
+  const styles = useMemo(() => makeStyles(ownerBright), [ownerBright]);
   return (
     <View testID={`next-${thread.id}`} style={styles.nextRow}>
       <Pressable onPress={onOpen} style={styles.threadCopy} accessibilityRole="button">
@@ -62,6 +67,8 @@ const CHIPS = [
 ];
 
 export default function MessagesScreen() {
+  const ownerBright = useOwnerPalette();
+  const styles = useMemo(() => makeStyles(ownerBright), [ownerBright]);
   const owner = useOwner();
   const frame = useOwnerFrame();
   const route = useRoute<RouteProp<OwnerTabParamList, 'Messages'>>();
@@ -114,7 +121,10 @@ export default function MessagesScreen() {
               </Pressable>
             </View>
           ) : null}
-          <Text style={styles.title}>Messages</Text>
+          <View style={styles.titleRow}>
+            <Text style={styles.title}>Messages</Text>
+            <ThemeToggle />
+          </View>
           <TextInput
             testID="messages-search"
             value={query}
@@ -307,7 +317,8 @@ export default function MessagesScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+function makeStyles(ownerBright: OwnerPalette) {
+  return StyleSheet.create({
   scroll: { paddingBottom: 28 },
   banner: {
     marginHorizontal: 16,
@@ -323,7 +334,8 @@ const styles = StyleSheet.create({
   bannerKicker: { color: ownerBright.gold, fontFamily: fontFamilies.interSemiBold, fontSize: 12 },
   bannerTitle: { color: ownerBright.onInk, fontFamily: fontFamilies.interSemiBold, marginTop: 2 },
   bannerOpen: { color: ownerBright.onInk, fontFamily: fontFamilies.interBold },
-  title: { paddingHorizontal: 20, marginTop: 16, fontFamily: fontFamilies.interBold, fontSize: 34, color: ownerBright.ink },
+  titleRow: { paddingHorizontal: 20, marginTop: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  title: { fontFamily: fontFamilies.interBold, fontSize: 34, color: ownerBright.ink },
   search: {
     marginHorizontal: 16,
     marginTop: 8,
@@ -384,3 +396,4 @@ const styles = StyleSheet.create({
   send: { minHeight: ownerHit.primary, borderRadius: 14, backgroundColor: ownerBright.ink, alignItems: 'center', justifyContent: 'center' },
   sendText: { color: ownerBright.onInk, fontFamily: fontFamilies.interBold },
 });
+}

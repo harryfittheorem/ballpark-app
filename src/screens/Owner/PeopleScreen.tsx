@@ -1,6 +1,6 @@
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import type { OwnerPeopleStackParamList, OwnerTabParamList } from '@/navigation/types';
@@ -8,8 +8,11 @@ import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import { memberMatches, membershipStateLabel } from '@/owner/logic';
 import type { FollowUpChip, MemberProfile } from '@/owner/types';
 import { useOwner } from '@/owner/workspace';
-import { ownerBright, ownerHit } from '@/theme/ownerBright';
+import { ownerHit, type OwnerPalette } from '@/theme/ownerBright';
+import { useOwnerPalette } from '@/theme/ownerTheme';
 import { fontFamilies } from '@/theme';
+
+import { ThemeToggle } from '@/theme/ownerTheme';
 
 import { Avatar, OwnerPage, Sheet, useOwnerFrame } from './chrome';
 import { PrimaryButton } from './moneyUi';
@@ -22,6 +25,8 @@ const CHIPS: { id: FollowUpChip; label: string }[] = [
 ];
 
 export default function PeopleScreen() {
+  const ownerBright = useOwnerPalette();
+  const styles = useMemo(() => makeStyles(ownerBright), [ownerBright]);
   const owner = useOwner();
   const frame = useOwnerFrame();
   const navigation = useNavigation<NativeStackNavigationProp<OwnerPeopleStackParamList, 'PeopleHome'>>();
@@ -68,9 +73,12 @@ export default function PeopleScreen() {
         <View style={frame.page}>
           <View style={styles.titleRow}>
             <Text style={styles.title}>People</Text>
-            <Pressable testID="people-add" accessibilityRole="button" onPress={() => setAddOpen(true)} style={styles.add}>
-              <Text style={styles.addText}>Add</Text>
-            </Pressable>
+            <View style={styles.titleActions}>
+              <ThemeToggle />
+              <Pressable testID="people-add" accessibilityRole="button" onPress={() => setAddOpen(true)} style={styles.add}>
+                <Text style={styles.addText}>Add</Text>
+              </Pressable>
+            </View>
           </View>
           <TextInput
             testID="people-search"
@@ -152,9 +160,11 @@ export default function PeopleScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+function makeStyles(ownerBright: OwnerPalette) {
+  return StyleSheet.create({
   scroll: { paddingBottom: 28 },
   titleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingRight: 16 },
+  titleActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   title: { paddingHorizontal: 20, paddingTop: 8, fontFamily: fontFamilies.interBold, fontSize: 34, color: ownerBright.ink },
   add: { minHeight: 40, paddingHorizontal: 16, borderRadius: 999, backgroundColor: ownerBright.ink, alignItems: 'center', justifyContent: 'center' },
   addText: { fontFamily: fontFamilies.interBold, color: ownerBright.onInk, fontSize: 14 },
@@ -190,3 +200,4 @@ const styles = StyleSheet.create({
   meta: { marginTop: 2, fontFamily: fontFamilies.interRegular, color: ownerBright.muted, fontSize: 13 },
   empty: { paddingVertical: 20, fontFamily: fontFamilies.interRegular, color: ownerBright.muted },
 });
+}

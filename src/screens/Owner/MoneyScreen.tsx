@@ -1,6 +1,6 @@
-import { useNavigation } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import type { OwnerMoneyStackParamList, OwnerTabParamList } from '@/navigation/types';
@@ -9,8 +9,11 @@ import { money } from '@/owner/format';
 import { locationBook, pipelineTotal, sumWeekCents, weekBooks } from '@/owner/money';
 import { readOwnerShot } from '@/owner/qa';
 import { useOwner } from '@/owner/workspace';
-import { ownerBright, ownerHit } from '@/theme/ownerBright';
+import { ownerHit, type OwnerPalette } from '@/theme/ownerBright';
+import { useOwnerPalette } from '@/theme/ownerTheme';
 import { fontFamilies } from '@/theme';
+
+import { ThemeToggle } from '@/theme/ownerTheme';
 
 import { Card, Notice, OwnerPage, Pill, Sheet, useOwnerFrame, useScrollClearance } from './chrome';
 import { PrimaryButton, QuietButton, SectionHead, Segmented } from './moneyUi';
@@ -18,6 +21,8 @@ import { PrimaryButton, QuietButton, SectionHead, Segmented } from './moneyUi';
 type MoneyView = 'today' | 'week';
 
 export default function MoneyScreen() {
+  const ownerBright = useOwnerPalette();
+  const styles = useMemo(() => makeStyles(ownerBright), [ownerBright]);
   const owner = useOwner();
   const frame = useOwnerFrame();
   const clearance = useScrollClearance();
@@ -26,6 +31,9 @@ export default function MoneyScreen() {
   const [view, setView] = useState<MoneyView>(shot === 'weekly' ? 'week' : 'today');
   const scope = owner.state.locationId;
   const [reportsOpen, setReportsOpen] = useState(shot === 'weekly');
+  useFocusEffect(useCallback(() => {
+    if (shot !== 'weekly') setReportsOpen(false);
+  }, [shot]));
   const [boardOpen, setBoardOpen] = useState(false);
   const [posQuery, setPosQuery] = useState('');
   const [posCategory, setPosCategory] = useState<'all' | CatalogCategory>('all');
@@ -78,8 +86,12 @@ export default function MoneyScreen() {
         <View style={frame.page}>
           {!reportsOpen ? (
             <>
-              <Text testID="pos-title" style={styles.posTitle}>Front-Desk Quick Sale (POS)</Text>
+              <View style={styles.posHead}>
+                <Text testID="pos-title" style={styles.posTitle}>Front-Desk Quick Sale (POS)</Text>
+                <ThemeToggle />
+              </View>
               <Text style={styles.posHelp}>Ring up retail merchandise, drop-ins, and non-membership sales.</Text>
+              <Notice text={owner.notice} onDismiss={owner.clearNotice} />
               <TextInput
                 testID="pos-search"
                 value={posQuery}
@@ -128,21 +140,23 @@ export default function MoneyScreen() {
               <Text style={styles.sectionTitle}>Customer</Text>
               <View style={styles.catRow}>
                 <Pressable testID="pos-family" accessibilityRole="button" onPress={() => { setCustomerId(''); setPosError(''); }} style={[styles.cat, customerId !== 'walk-in' && styles.catOn]}>
-                  <Text style={styles.catText}>Existing Family</Text>
+                  <Text style={[styles.catText, customerId !== 'walk-in' && styles.catTextOn]}>Existing Family</Text>
                 </Pressable>
                 <Pressable testID="pos-walk-in" accessibilityRole="button" onPress={() => { setCustomerId('walk-in'); setPosError(''); }} style={[styles.cat, customerId === 'walk-in' && styles.catOn]}>
-                  <Text style={styles.catText}>Walk-in Customer</Text>
+                  <Text style={[styles.catText, customerId === 'walk-in' && styles.catTextOn]}>Walk-in Customer</Text>
                 </Pressable>
               </View>
               {customerId !== 'walk-in' ? (
                 <>
                   <TextInput testID="pos-family-search" value={familyQuery} onChangeText={setFamilyQuery} placeholder="Search family or athlete name" placeholderTextColor={ownerBright.muted} style={styles.input} />
-                  {visibleFamilies.map((member) => (
-                    <Pressable key={member.id} testID={`pos-member-${member.id}`} accessibilityRole="button" onPress={() => { setCustomerId(member.id); setPosError(''); }} style={styles.sheetRow}>
-                      <Text style={styles.name}>{member.name}{customerId === member.id ? ' · selected' : ''}</Text>
-                      <Text style={styles.sub}>{member.cardLabel ?? 'No saved card'}</Text>
-                    </Pressable>
-                  ))}
+                  <View style={styles.familyList}>
+                    {visibleFamilies.map((member) => (
+                      <Pressable key={member.id} testID={`pos-member-${member.id}`} accessibilityRole="button" onPress={() => { setCustomerId(member.id); setPosError(''); }} style={[styles.familyRow, customerId === member.id && styles.familyRowOn]}>
+                        <Text style={styles.name}>{member.name}{customerId === member.id ? ' · selected' : ''}</Text>
+                        <Text style={styles.sub}>{member.cardLabel ?? 'No saved card'}</Text>
+                      </Pressable>
+                    ))}
+                  </View>
                 </>
               ) : <Text style={styles.posHelp}>Walk-in has no saved card. Enter the card or send a link.</Text>}
               {posError ? <Text testID="pos-error" style={styles.error}>{posError}</Text> : null}
@@ -186,7 +200,7 @@ export default function MoneyScreen() {
           <Pressable testID="pos-reports" accessibilityRole="button" onPress={() => setReportsOpen((open) => !open)} style={styles.reportLink}>
             <Text style={styles.openBoardText}>{reportsOpen ? 'Back to Quick Sale' : 'Reporting comes later'}</Text>
           </Pressable>
-          <Notice text={owner.notice} onDismiss={owner.clearNotice} />
+          {reportsOpen ? <Notice text={owner.notice} onDismiss={owner.clearNotice} /> : null}
           {reportsOpen ? (
             <>
           <Segmented
@@ -399,9 +413,11 @@ export default function MoneyScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+function makeStyles(ownerBright: OwnerPalette) {
+  return StyleSheet.create({
   scroll: { paddingBottom: 8 },
-  posTitle: { paddingHorizontal: 20, fontFamily: fontFamilies.interBold, fontSize: 28, color: ownerBright.ink },
+  posHead: { paddingHorizontal: 20, paddingTop: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  posTitle: { flex: 1, fontFamily: fontFamilies.interBold, fontSize: 28, color: ownerBright.ink },
   posHelp: { paddingHorizontal: 20, marginBottom: 8, fontFamily: fontFamilies.interRegular, fontSize: 14, color: ownerBright.secondary },
   catRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 16, marginBottom: 8 },
   cat: { minHeight: 36, paddingHorizontal: 12, borderRadius: 999, backgroundColor: ownerBright.card, alignItems: 'center', justifyContent: 'center' },
@@ -473,13 +489,20 @@ const styles = StyleSheet.create({
   sheetLine: { fontFamily: fontFamilies.interSemiBold, fontSize: 16, color: ownerBright.ink, paddingVertical: 6 },
   input: {
     minHeight: ownerHit.row,
-    borderRadius: 14,
-    backgroundColor: ownerBright.canvas,
-    paddingHorizontal: 12,
+    marginHorizontal: 16,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: ownerBright.hairline,
+    backgroundColor: ownerBright.card,
+    paddingHorizontal: 16,
     fontFamily: fontFamilies.interMedium,
     fontSize: 16,
     color: ownerBright.ink,
     marginBottom: 12,
   },
+  familyList: { marginHorizontal: 16, marginBottom: 8, backgroundColor: ownerBright.card, borderRadius: 18, overflow: 'hidden' },
+  familyRow: { minHeight: ownerHit.row, justifyContent: 'center', paddingHorizontal: 14, paddingVertical: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: ownerBright.hairline },
+  familyRowOn: { backgroundColor: ownerBright.champagne },
   replyInput: { minHeight: 88, paddingTop: 12 },
 });
+}

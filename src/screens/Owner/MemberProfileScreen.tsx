@@ -1,7 +1,7 @@
 import { useNavigation, useRoute } from '@react-navigation/native';
 import type { RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -10,7 +10,8 @@ import { formatClock, money } from '@/owner/format';
 import { memberMatches } from '@/owner/logic';
 import type { FollowUpChip } from '@/owner/types';
 import { useOwner } from '@/owner/workspace';
-import { ownerBright, ownerHit } from '@/theme/ownerBright';
+import { ownerHit, type OwnerPalette } from '@/theme/ownerBright';
+import { useOwnerPalette } from '@/theme/ownerTheme';
 import { fontFamilies } from '@/theme';
 
 import { Avatar, BackHeader, OwnerPage, Pill, Sheet, useOwnerFrame } from './chrome';
@@ -29,6 +30,8 @@ function openExternal(url: string, remember: (url: string) => void) {
 }
 
 export default function MemberProfileScreen() {
+  const ownerBright = useOwnerPalette();
+  const styles = useMemo(() => makeStyles(ownerBright), [ownerBright]);
   const owner = useOwner();
   const frame = useOwnerFrame();
   const insets = useSafeAreaInsets();
@@ -189,6 +192,8 @@ export default function MemberProfileScreen() {
 }
 
 function DockButton({ testID, label, onPress, gold, dark }: { testID: string; label: string; onPress: () => void; gold?: boolean; dark?: boolean }) {
+  const ownerBright = useOwnerPalette();
+  const styles = useMemo(() => makeStyles(ownerBright), [ownerBright]);
   return (
     <Pressable testID={testID} accessibilityRole="button" onPress={onPress} style={[styles.dockBtn, gold && styles.dockGold, dark && styles.dockDark]}>
       <Text style={[styles.dockText, gold && styles.dockTextGold, dark && styles.dockTextLight]}>{label}</Text>
@@ -202,7 +207,8 @@ function formatPhone(phone: string): string {
   return `(${digits.slice(0, 3)}) ${digits.slice(3, 6)}-${digits.slice(6)}`;
 }
 
-const styles = StyleSheet.create({
+function makeStyles(ownerBright: OwnerPalette) {
+  return StyleSheet.create({
   search: {
     marginHorizontal: 16,
     minHeight: ownerHit.row,
@@ -281,3 +287,4 @@ const styles = StyleSheet.create({
   bookRow: { minHeight: ownerHit.row, justifyContent: 'center' },
   sellNote: { marginTop: 10, fontFamily: fontFamilies.interRegular, color: ownerBright.secondary, lineHeight: 20 },
 });
+}
