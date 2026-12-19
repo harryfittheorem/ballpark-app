@@ -24,7 +24,7 @@ Nothing in this setup merges, deploys, or talks to production. There is no stagi
 
 The payments section is the Clubhouse Stripe Billing Test Checklist: all 42 rows, same numbers, same categories, same Built / Partial / Gap status. Rows 12, 23, 27, and 28 are the must-fix items and they are the only `P0` rows. `Gap` in the checklist means the product behavior is still wrong, so those rows stay `status: gap` until the product is fixed and a test can pass.
 
-The 22 scenarios in `tests/e2e/SCENARIOS.md` are in this catalog under the same ids. They are `automated` and point at `tests/e2e/suites/`.
+The 22 scenarios in `tests/e2e/SCENARIOS.md` are in this catalog under the same ids. They are `automated` and point at `tests/e2e/suites/`. The `regression-e2e` job also runs Playwright specs under `tests/regression/specs/` for those ids, including AUTH-02, AUTH-03, HOME-02, CRM-01 through CRM-06, MEM-01 through MEM-04, OPS-01 through OPS-04, and COACH-01 through COACH-02. Those specs stay on Frisco Academy unless `REGRESSION_LOCATION_ID` is set.
 
 ## Add a scenario
 

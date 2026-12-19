@@ -1239,6 +1239,7 @@ Each route redirects to /login (with reason=unauthenticated), returns zero 5xx r
 - Priority: P1
 - Status: automated
 - Test: `tests/e2e/suites/auth.mjs`
+- Regression spec: `tests/regression/specs/auth-roles.spec.mjs`
 
 **Preconditions**
 
@@ -1259,6 +1260,7 @@ Returns 200, renders Dashboard with zero 5xx/pageerrors, and hides the multi-loc
 - Priority: P1
 - Status: automated
 - Test: `tests/e2e/suites/auth.mjs`
+- Regression spec: `tests/regression/specs/auth-roles.spec.mjs`
 
 **Preconditions**
 
@@ -1321,6 +1323,7 @@ Page renders without NaN or undefined text, zero 5xx responses, zero pageerrors,
 - Priority: P1
 - Status: automated
 - Test: `tests/e2e/suites/home.mjs`
+- Regression spec: `tests/regression/specs/home-hub.spec.mjs`
 
 **Preconditions**
 
@@ -1341,6 +1344,7 @@ Both pages return 200, render headings and cards, and report zero 5xx/pageerrors
 - Priority: P1
 - Status: automated
 - Test: `tests/e2e/suites/crm.mjs`
+- Regression spec: `tests/regression/specs/crm-workspace.spec.mjs`
 
 **Preconditions**
 
@@ -1361,6 +1365,7 @@ Workspace loads for the active location. /api/crm and /api/crm/suite return 200,
 - Priority: P1
 - Status: automated
 - Test: `tests/e2e/suites/crm.mjs`
+- Regression spec: `tests/regression/specs/crm-workspace.spec.mjs`
 
 **Preconditions**
 
@@ -1381,6 +1386,7 @@ Contacts view renders. /api/crm/contacts returns 200. Zero 5xx/pageerrors.
 - Priority: P1
 - Status: automated
 - Test: `tests/e2e/suites/crm.mjs`
+- Regression spec: `tests/regression/specs/crm-workspace.spec.mjs`
 
 **Preconditions**
 
@@ -1401,6 +1407,7 @@ Every tab renders with zero 5xx responses, zero uncaught exceptions, and no stuc
 - Priority: P1
 - Status: automated
 - Test: `tests/e2e/suites/crm.mjs`
+- Regression spec: `tests/regression/specs/crm-workspace.spec.mjs`
 
 **Preconditions**
 
@@ -1421,6 +1428,7 @@ Open the Reviews tab in /owner/crm.
 - Priority: P1
 - Status: automated
 - Test: `tests/e2e/suites/crm.mjs`
+- Regression spec: `tests/regression/specs/crm-workspace.spec.mjs`
 
 **Preconditions**
 
@@ -1441,6 +1449,7 @@ Gmail and Twilio connection status panels render with zero 5xx responses and no 
 - Priority: P1
 - Status: automated
 - Test: `tests/e2e/suites/crm.mjs`
+- Regression spec: `tests/regression/specs/crm-workspace.spec.mjs`
 
 **Preconditions**
 
@@ -1461,6 +1470,7 @@ Page returns 200 and shows bookable date and time slots, or a clean empty state 
 - Priority: P1
 - Status: automated
 - Test: `tests/e2e/suites/members-billing.mjs`
+- Regression spec: `tests/regression/specs/members-pages.spec.mjs`
 
 **Preconditions**
 
@@ -1482,6 +1492,7 @@ Both pages return 200 and render member info with zero 5xx/pageerrors.
 - Status: automated
 - Stripe test card: 4242424242424242
 - Test: `tests/e2e/suites/members-billing.mjs`
+- Regression spec: `tests/regression/specs/members-pages.spec.mjs`
 
 **Preconditions**
 
@@ -1502,6 +1513,7 @@ All four routes return 200 and render tables or cards without NaN, with zero 5xx
 - Priority: P1
 - Status: automated
 - Test: `tests/e2e/suites/members-billing.mjs`
+- Regression spec: `tests/regression/specs/members-pages.spec.mjs`
 
 **Preconditions**
 
@@ -1522,6 +1534,7 @@ All four routes return 200 and render with zero 5xx/pageerrors.
 - Priority: P1
 - Status: automated
 - Test: `tests/e2e/suites/members-billing.mjs`
+- Regression spec: `tests/regression/specs/members-pages.spec.mjs`
 
 **Preconditions**
 
@@ -1542,6 +1555,7 @@ Returns 200 and renders Enroll New Member step 1 with zero 5xx/pageerrors.
 - Priority: P1
 - Status: automated
 - Test: `tests/e2e/suites/scheduling-ops.mjs`
+- Regression spec: `tests/regression/specs/ops-pages.spec.mjs`
 
 **Preconditions**
 
@@ -1562,6 +1576,7 @@ Both routes return 200 and render the calendar UI with zero 5xx/pageerrors.
 - Priority: P1
 - Status: automated
 - Test: `tests/e2e/suites/scheduling-ops.mjs`
+- Regression spec: `tests/regression/specs/ops-pages.spec.mjs`
 
 **Preconditions**
 
@@ -1582,6 +1597,7 @@ All four routes return 200 and render with zero 5xx/pageerrors.
 - Priority: P1
 - Status: automated
 - Test: `tests/e2e/suites/scheduling-ops.mjs`
+- Regression spec: `tests/regression/specs/ops-pages.spec.mjs`
 
 **Preconditions**
 
@@ -1602,6 +1618,7 @@ Returns 200 and renders the marketing reporting tabs with zero 5xx/pageerrors.
 - Priority: P1
 - Status: automated
 - Test: `tests/e2e/suites/scheduling-ops.mjs`
+- Regression spec: `tests/regression/specs/ops-pages.spec.mjs`
 
 **Preconditions**
 
@@ -1622,6 +1639,7 @@ Returns 200, /api/training succeeds, and the training overview renders with zero
 - Priority: P1
 - Status: automated
 - Test: `tests/e2e/suites/coach.mjs`
+- Regression spec: `tests/regression/specs/coach-pages.spec.mjs`
 
 **Preconditions**
 
@@ -1642,6 +1660,7 @@ All three routes return 200 and render the coach UI with zero 5xx/pageerrors.
 - Priority: P1
 - Status: automated
 - Test: `tests/e2e/suites/coach.mjs`
+- Regression spec: `tests/regression/specs/coach-pages.spec.mjs`
 
 **Preconditions**
 
