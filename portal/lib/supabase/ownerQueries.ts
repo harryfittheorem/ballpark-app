@@ -32,6 +32,7 @@ import {
   type TimelineEventStatus,
   type MemberTimelineCrmThreadEvent,
 } from '@/lib/owner/member-timeline';
+import { evaluateMemberRisk } from '@/lib/owner/riskDetails';
 
 export type {
   BookingStatus,
@@ -55,42 +56,6 @@ function relativeTime(ts: string | null): string {
   if (d === 0) return 'Today';
   if (d === 1) return '1d ago';
   return `${d}d ago`;
-}
-
-function formatDeclineCode(code: string | null | undefined): string | null {
-  if (!code) return null;
-  const labels: Record<string, string> = {
-    insufficient_funds:       'Insufficient funds',
-    card_declined:            'Card declined',
-    expired_card:             'Card expired',
-    incorrect_cvc:            'Incorrect CVC',
-    lost_card:                'Card reported lost',
-    stolen_card:              'Card reported stolen',
-    do_not_honor:             'Card declined',
-    generic_decline:          'Card declined',
-    fraudulent:               'Flagged as fraudulent',
-    pickup_card:              'Card declined',
-    restricted_card:          'Card restricted',
-    security_violation:       'Security violation',
-    service_not_allowed:      'Service not allowed',
-    stop_payment_order:       'Stop payment order',
-    transaction_not_allowed:  'Transaction not allowed',
-    card_velocity_exceeded:   'Too many recent transactions',
-    invalid_account:          'Invalid account',
-    no_checking_account:      'No checking account',
-    not_permitted:            'Not permitted',
-    authentication_required:  'Authentication required',
-    currency_not_supported:   'Currency not supported',
-    duplicate_transaction:    'Duplicate transaction',
-    invalid_amount:           'Invalid amount',
-  };
-  return labels[code] ?? code.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
-}
-
-function churnRisk(daysSinceLastSession: number): 'low' | 'medium' | 'high' {
-  if (daysSinceLastSession > 14) return 'high';
-  if (daysSinceLastSession > 7) return 'medium';
-  return 'low';
 }
 
 // ─── Shared member definitions ──────────────────────────────────────────────
@@ -172,14 +137,6 @@ export async function loadAtRiskSignals(
   };
 }
 
-function engagementScore(daysSinceLastSession: number, daysSinceAppOpen: number | null, daysSinceReeval: number): number {
-  const recency   = Math.max(0, 40 - daysSinceLastSession * 2.5);
-  const frequency = daysSinceLastSession < 7 ? 30 : daysSinceLastSession < 14 ? 20 : daysSinceLastSession < 30 ? 10 : 0;
-  const app       = daysSinceAppOpen === null ? 10 : daysSinceAppOpen < 7 ? 20 : daysSinceAppOpen < 14 ? 15 : daysSinceAppOpen < 30 ? 5 : 0;
-  const reeval    = daysSinceReeval <= 30 ? 10 : daysSinceReeval <= 60 ? 5 : 0;
-  return Math.round(Math.min(100, recency + frequency + app + reeval));
-}
-
 function nextChargeLabel(anchorDay: number | null, status: string): string {
   if (status === 'pending_enrollment') return 'Pending payment';
   if (status !== 'active' || !anchorDay) return '—';
@@ -220,6 +177,7 @@ export type OwnerMember = {
   lifetime: number;
   joinedDate: string;
   riskReason?: string;
+  riskReasons?: string[];
   /** isAtRiskMembership: the rule behind the overview count and retention follow-up. */
   atRisk?: boolean;
   cardLast4: string | null;
@@ -610,50 +568,22 @@ export async function getOwnerMembers(supabase: SupabaseClient, tenantId: string
       last_active_at: string | null;
     };
     const lastTs = lastBookingByKid[r.kid_id] ?? null;
-    const days = daysSince(lastTs);
     const hasFailedPayment = failedMembershipSet.has(r.id);
-    const isPaused = r.status === 'paused';
     const lastReevalDate = lastReevalByKid[r.kid_id] ?? null;
-    const daysSinceReeval = daysSince(lastReevalDate);
-    const noReeval = daysSinceReeval > 30;
     const reviewLeft = reviewLeftByKid[r.kid_id] ?? false;
-    const daysSinceAppOpen = daysSince(fam.last_active_at);
-    const appInactive = fam.last_active_at !== null && daysSinceAppOpen > 14;
 
     const isPendingEnrollment = r.status === 'pending_enrollment';
-    const sessionRisk = churnRisk(days);
-    // Pending-enrollment members never completed payment and must be excluded from At Risk and MRR.
-    const risk: 'low' | 'medium' | 'high' = isPendingEnrollment
-      ? 'low'
-      : (hasFailedPayment || isPaused) && sessionRisk !== 'high' ? 'high'
-      : (noReeval && sessionRisk === 'low') ? 'medium'
-      : (!reviewLeft && sessionRisk === 'low') ? 'medium'
-      : (appInactive && sessionRisk === 'low') ? 'medium'
-      : sessionRisk;
+    const riskEval = evaluateMemberRisk({
+      rawStatus: r.status,
+      lastSessionAt: lastTs,
+      hasFailedPayment,
+      failedPaymentCode: failedByMembership.get(r.id) ?? null,
+      lastReevalDate,
+      reviewLeft,
+      lastActiveAt: fam.last_active_at,
+    });
 
     const planType = r.plan_type as 'eft' | 'otc';
-    const memberStatus: OwnerMember['status'] = isPendingEnrollment
-      ? 'pending_enrollment'
-      : r.status === 'active' && risk === 'high' ? 'at-risk'
-      : (r.status as OwnerMember['status']);
-
-    let riskReason: string | undefined;
-    if (!isPendingEnrollment && (risk === 'high' || risk === 'medium')) {
-      const parts: string[] = [];
-      if (days < 9999) parts.push(`No session in ${days} day${days !== 1 ? 's' : ''}`);
-      if (hasFailedPayment) {
-        const declineLabel = formatDeclineCode(failedByMembership.get(r.id));
-        parts.push(declineLabel ? `Last payment failed — ${declineLabel}` : 'Last payment failed');
-      }
-      if (isPaused) parts.push('Account is paused');
-      if (noReeval) parts.push(`No re-evaluation in ${daysSinceReeval} days`);
-      if (!reviewLeft) parts.push('No Google review left');
-      if (appInactive) parts.push(`App not opened in ${daysSinceAppOpen} day${daysSinceAppOpen !== 1 ? 's' : ''}`);
-      if (parts.length > 0) {
-        riskReason = (parts.length ? parts.join(' · ') + '. ' : '') + (risk === 'high' ? 'Call within 48 hours.' : 'Send an engagement message.');
-      }
-    }
-
     const isInactiveStatus = isPendingEnrollment || r.status === 'cancelled' || r.status === 'paused';
     const nextChargeRaw = nextChargeLabel(r.billing_anchor_day, r.status);
     return {
@@ -666,15 +596,16 @@ export async function getOwnerMembers(supabase: SupabaseClient, tenantId: string
       parentPhone: fam.parent_phone ?? null,
       program: r.plan_name,
       planType,
-      status: memberStatus,
-      engagementScore: isPendingEnrollment ? 0 : engagementScore(days, daysSinceAppOpen > 9998 ? null : daysSinceAppOpen, daysSinceReeval),
-      churnRisk: risk,
+      status: riskEval.memberStatus,
+      engagementScore: riskEval.engagementScore,
+      churnRisk: riskEval.churnRisk,
       lastSession: lastTs ? relativeTime(lastTs) : 'Not scheduled',
       nextCharge: nextChargeRaw === '—' ? 'Not scheduled' : nextChargeRaw,
       mrr: isInactiveStatus ? 0 : r.amount_cents / 100,
       lifetime: (lifetimeByMembership[r.id] ?? 0) / 100,
       joinedDate: formatJoinDate(r.started_at),
-      riskReason,
+      riskReason: riskEval.riskReason,
+      riskReasons: riskEval.riskReasons,
       atRisk: isAtRiskMembership({
         status: r.status,
         hasRecentSession: atRiskSignals.recentSessionKids.has(r.kid_id),
@@ -693,8 +624,8 @@ export async function getOwnerMembers(supabase: SupabaseClient, tenantId: string
       sportType: kid.sport_type ?? null,
       cancelRequestedAt: (r as unknown as { cancel_requested_at?: string | null }).cancel_requested_at ?? null,
       cancelEffectiveAt: (r as unknown as { cancel_effective_at?: string | null }).cancel_effective_at ?? null,
-      noReeval,
-      daysSinceReeval: daysSinceReeval < 9999 ? daysSinceReeval : null,
+      noReeval: riskEval.noReeval,
+      daysSinceReeval: riskEval.daysSinceReeval,
       lastReevalDate,
       lastActive: fam.last_active_at ? relativeTime(fam.last_active_at) : 'Never',
     };
@@ -2077,7 +2008,7 @@ export async function getMemberDetail(
     // Payment events — up to 50 for timeline + last 3 for billing card
     supabase
       .from('payment_events')
-      .select('id, amount_cents, payment_method, status, created_at')
+      .select('id, amount_cents, payment_method, status, created_at, error_code')
       .eq('tenant_id', tenantId)
       .eq('membership_id', membershipId)
       .order('created_at', { ascending: false })
@@ -2342,20 +2273,30 @@ export async function getMemberDetail(
     };
   });
 
+  const now = Date.now();
   const lastBookingTs = lastBookingRes.data?.[0]?.scheduled_start ?? null;
-  const days = daysSince(lastBookingTs);
   const planType = mem.plan_type as 'eft' | 'otc';
   const rawStatus = mem.status as string;
   const isDetailPendingEnrollment = rawStatus === 'pending_enrollment';
-  const isDetailPaused = rawStatus === 'paused';
-  const sessionRiskDetail = churnRisk(days);
-  const risk: 'low' | 'medium' | 'high' = isDetailPendingEnrollment
-    ? 'low'
-    : isDetailPaused && sessionRiskDetail !== 'high' ? 'high' : sessionRiskDetail;
-  const memberStatus: OwnerMember['status'] = isDetailPendingEnrollment
-    ? 'pending_enrollment'
-    : rawStatus === 'active' && risk === 'high' ? 'at-risk'
-    : (rawStatus as OwnerMember['status']);
+  const failedCutoffMs = now - FAILED_PAYMENT_WINDOW_DAYS * 86_400_000;
+  type DetailPaymentRow = { status: string; created_at: string; error_code?: string | null };
+  const recentFailedPayment = ((paymentsRes.data ?? []) as DetailPaymentRow[]).find(
+    e => e.status === 'failed' && new Date(e.created_at).getTime() >= failedCutoffMs,
+  );
+  const hasFailedPayment = Boolean(recentFailedPayment);
+  const riskEval = evaluateMemberRisk({
+    rawStatus,
+    lastSessionAt: lastBookingTs,
+    hasFailedPayment,
+    failedPaymentCode: recentFailedPayment?.error_code ?? null,
+    lastReevalDate: lastMeasurementOn,
+    reviewLeft: reviewRow?.review_left ?? false,
+    lastActiveAt: fam.last_active_at,
+    now,
+  });
+  const sessionCutoffMs = now - (AT_RISK_NO_SESSION_DAYS + 1) * 86_400_000;
+  const lastBookingMs = lastBookingTs ? new Date(lastBookingTs).getTime() : NaN;
+  const hasRecentSession = !Number.isNaN(lastBookingMs) && lastBookingMs > sessionCutoffMs && lastBookingMs <= now;
 
   // Subscription billing fields (Phase 3 + Task #240 pause)
   const stripeSubscriptionId = (mem.stripe_subscription_id as string | null) ?? null;
@@ -2419,21 +2360,24 @@ export async function getMemberDetail(
     parentPhone: fam.parent_phone ?? null,
     program: mem.plan_name,
     planType,
-    status: memberStatus,
-    engagementScore: engagementScore(days, null, 9999),
-    churnRisk: risk,
+    status: riskEval.memberStatus,
+    engagementScore: riskEval.engagementScore,
+    churnRisk: riskEval.churnRisk,
     lastSession: relativeTime(lastBookingTs),
     nextCharge: resolvedNextCharge,
     mrr: isDetailPendingEnrollment ? 0 : mem.amount_cents / 100,
     lifetime,
     joinedDate: formatJoinDate(mem.started_at),
-    riskReason: (() => {
-      if (risk === 'low') return undefined;
-      const parts: string[] = [];
-      if (days < 9999) parts.push(`No session in ${days} day${days !== 1 ? 's' : ''}`);
-      if (isDetailPaused) parts.push('Account is paused');
-      return (parts.length ? parts.join(' · ') + '. ' : '') + (risk === 'high' ? 'Call within 48 hours.' : 'Send an engagement message.');
-    })(),
+    riskReason: riskEval.riskReason,
+    riskReasons: riskEval.riskReasons,
+    atRisk: isAtRiskMembership({
+      status: rawStatus,
+      hasRecentSession,
+      hasRecentFailedPayment: hasFailedPayment,
+    }),
+    noReeval: riskEval.noReeval,
+    daysSinceReeval: riskEval.daysSinceReeval,
+    lastReevalDate: lastMeasurementOn,
     bookingCount,
     hittraxSessionCount,
     pointsBalance: kid.points_balance,

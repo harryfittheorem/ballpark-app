@@ -2,7 +2,9 @@
 
 import { useState, useEffect, useRef, useMemo, useTransition } from 'react';
 import { PauseSummary } from './PauseSummary';
+import { RiskSummary } from './RiskSummary';
 import { currentPause, hasPause, type PauseDetails } from '@/lib/owner/pauseDetails';
+import { getRiskDetails } from '@/lib/owner/riskDetails';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { brand, fonts, withAlpha } from '@/lib/ownerBrandTokens';
 import { OButton, PageHeader, OPageBody, OCard, Chip, FlashToast, OOverlay } from '@/components/owner/ui';
@@ -959,6 +961,7 @@ export function MembersContent({ members: initialMembers, pauses = {}, initialEr
                   {pagedRows.map((m) => {
                     const derived = deriveMemberStatus(m);
                     const pause = hasPause(m) ? pauses?.[m.id] ?? currentPause(m, [], pauses === null) : null;
+                    const riskDetails = derived === 'at_risk' ? getRiskDetails(m, { isAtRisk: true }) : null;
                     const statusMeta = MEMBER_STATUS_META[derived];
                     const effectiveMrr = getEffectiveMemberMrr(m);
                     const isInactiveMrr = derived === 'cancelled' || derived === 'paused' || derived === 'pending';
@@ -1022,8 +1025,17 @@ export function MembersContent({ members: initialMembers, pauses = {}, initialEr
                         {visibleCols.status && (
                           <td style={{ padding: '12px' }}>
                             <div>
-                              {pause ? (
+                              {riskDetails && (
                                 <details style={{ fontSize: 12, color: brand.textMuted }}>
+                                  <summary style={{ cursor: 'pointer' }} title={riskDetails.fullText}>
+                                    <Chip color={statusMeta.chipColor} size="sm">{statusMeta.label}</Chip>
+                                    <div style={{ marginTop: 4, maxWidth: 135, whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{riskDetails.shortReason}</div>
+                                  </summary>
+                                  <div style={{ marginTop: 6, width: 195 }}><RiskSummary risk={riskDetails} /></div>
+                                </details>
+                              )}
+                              {pause ? (
+                                <details style={{ fontSize: 12, color: brand.textMuted, marginTop: riskDetails ? 6 : 0 }}>
                                   <summary style={{ cursor: 'pointer' }} title={`${pause.reason} · ${pause.start} – ${pause.end} · ${pause.by || 'Not recorded'}`}>
                                     <Chip color={pause.scheduled ? 'warning' : statusMeta.chipColor} size="sm">
                                       {pause.scheduled ? 'Pause scheduled' : statusMeta.label}
@@ -1032,7 +1044,7 @@ export function MembersContent({ members: initialMembers, pauses = {}, initialEr
                                   </summary>
                                   <div style={{ marginTop: 6, width: 195 }}><PauseSummary pause={pause} /></div>
                                 </details>
-                              ) : <Chip color={statusMeta.chipColor} size="sm">{statusMeta.label}</Chip>}
+                              ) : !riskDetails ? <Chip color={statusMeta.chipColor} size="sm">{statusMeta.label}</Chip> : null}
                               {derived === 'pending' && (
                                 <div style={{ marginTop: 6 }}>
                                   <button
