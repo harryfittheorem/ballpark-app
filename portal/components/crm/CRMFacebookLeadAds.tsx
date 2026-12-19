@@ -25,7 +25,7 @@ import {
   Zap,
 } from "lucide-react";
 import type { LeadFormRouting } from "@/lib/crm/forms-types";
-import { computeMetaFormMappingStatus } from "@/lib/crm/meta-lead-ads-mapping";
+import { computeMetaFormMappingStatus } from "@/lib/crm/meta-lead-ads-status";
 import {
   META_STANDARD_FIELD_OPTIONS,
   type MetaFieldMapping,

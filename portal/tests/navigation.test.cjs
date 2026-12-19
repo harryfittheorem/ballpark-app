@@ -322,7 +322,8 @@ test('approved portal navigation retains original owner destinations and newer s
   const items = portalDestinations('owner');
   const paths = new Set(items.map(item => item.href.split('?')[0]));
   assert.deepEqual(items.filter(item => item.section === 'Home').map(item => [item.label, item.href]), [['Dashboard', '/owner'], ['Today', '/owner/dashboard']]);
-  for (const route of ['','/members','/billing','/failed-payments','/packs','/calendar','/coaches','/revenue-reports','/coach-hours','/retention','/missing-in-action','/at-risk','/churn-analysis','/cancellations','/expiring-packs','/low-balance-packs','/marketing','/engagement','/points-rewards','/payments','/settings','/crm']) {
+  // '/coach-hours' and '/churn-analysis' are hidden from the menu for now; add them back here when restored.
+  for (const route of ['','/members','/billing','/failed-payments','/packs','/calendar','/coaches','/revenue-reports','/retention','/missing-in-action','/at-risk','/cancellations','/expiring-packs','/low-balance-packs','/marketing','/engagement','/points-rewards','/payments','/settings','/crm']) {
     assert.ok(paths.has(`/owner${route}`), `missing owner route ${route}`);
   }
   for (const route of ['/training','/admin/memberships/plans','/admin/promo-codes']) assert.ok(paths.has(route));
@@ -665,8 +666,8 @@ test('report drilldowns distinguish duplicate names and reject ambiguous joins',
   const filters = {};
   const query = {
     select() { return query; }, eq(key, value) { filters[key] = value; return query; },
-    gte() { return query; }, lt() { return query; },
-    order: async () => ({ data: rows, error: null }),
+    gte() { return query; }, lt() { return query; }, order() { return query; },
+    range: async () => ({ data: rows, error: null }),
   };
   const records = await getRevenueTransactions({ from: () => query }, tenantId, '2026-01-01', '2026-01-31');
   assert.equal(records[0].memberName, records[1].memberName);
@@ -676,7 +677,7 @@ test('report drilldowns distinguish duplicate names and reject ambiguous joins',
   assert.equal(records[3].kidId, null);
   assert.equal(filters['memberships.tenant_id'], tenantId);
   assert.equal(filters['memberships.kids.families.tenant_id'], tenantId);
-  query.order = async () => ({ data: null, error: { message: 'offline' } });
+  query.range = async () => ({ data: null, error: { message: 'offline' } });
   await assert.rejects(getRevenueTransactions({ from: () => query }, tenantId, '2026-01-01', '2026-01-31'), /Unable to load transaction history/);
 });
 

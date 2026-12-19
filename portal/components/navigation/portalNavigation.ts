@@ -60,9 +60,9 @@ export function portalDestinations(role: 'owner' | 'admin', options?: Destinatio
     { section: 'Settings', label: 'Membership Plans', href: '/admin/memberships/plans' },
     ...(role === 'owner' ? [
       page('Reports', 'Revenue Reports', '/revenue-reports'),
-      page('Reports', 'Coach Hours', '/coach-hours'),
+      // Hidden from the menu for now: page('Reports', 'Coach Hours', '/coach-hours'),
       page('Reports', 'Retention', '/retention'),
-      page('Reports', 'Churn Analysis', '/churn-analysis'),
+      // Hidden from the menu for now: page('Reports', 'Churn Analysis', '/churn-analysis'),
       page('Reports', 'Engagement', '/engagement'),
     ] : []),
     crm('Reports', 'Lead Conversion', 'reports'),

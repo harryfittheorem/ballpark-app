@@ -8,6 +8,9 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { getRetentionDataset } from '@/lib/retention/queries';
+import { REPORT_TIME_ZONE, buildRevenueTrend, type TrendPoint } from '@/lib/reports/dateRange';
+import { zonedWallTimeToUtc } from '@/lib/assistant/zonedTime';
+import { addIsoDays, formatDateInTimeZone } from '@/lib/marketing/metrics';
 import { buildRetentionReport, lastCompletedMonth } from '@/lib/retention/engine';
 import {
   computeCancellationDropOff,
@@ -209,6 +212,8 @@ export type OwnerMember = {
   engagementScore: number;
   churnRisk: 'low' | 'medium' | 'high';
   lastSession: string;
+  /** Whole days since the last completed session; null when there is none. Set by getOwnerMembers. */
+  daysSinceLastSession?: number | null;
   nextCharge: string;
   mrr: number;
   lifetime: number;
@@ -665,6 +670,7 @@ export async function getOwnerMembers(supabase: SupabaseClient, tenantId: string
       engagementScore: isPendingEnrollment ? 0 : engagementScore(days, daysSinceAppOpen > 9998 ? null : daysSinceAppOpen, daysSinceReeval),
       churnRisk: risk,
       lastSession: lastTs ? relativeTime(lastTs) : 'Not scheduled',
+      daysSinceLastSession: lastTs ? days : null,
       nextCharge: nextChargeRaw === '—' ? 'Not scheduled' : nextChargeRaw,
       mrr: isInactiveStatus ? 0 : r.amount_cents / 100,
       lifetime: (lifetimeByMembership[r.id] ?? 0) / 100,
@@ -1340,9 +1346,89 @@ export type RevenueReportsData = {
   packages: MembershipPackage[];
   programBreakdown: Array<{ name: string; count: number }>;
   cohortRetention: Array<{ cohort: string; size: number; retention: number[] }>;
+  /** Present only when a date range was requested. */
+  trend?: TrendPoint[];
 };
 
-export async function getRevenueReportsData(supabase: SupabaseClient, tenantId: string): Promise<RevenueReportsData> {
+/** Instants bounding whole report-time-zone days: `gte` from, `lt` to. */
+function reportWindow(from: string, to: string) {
+  return {
+    gte: zonedWallTimeToUtc(from, '00:00', REPORT_TIME_ZONE).toISOString(),
+    lt: zonedWallTimeToUtc(addIsoDays(to, 1), '00:00', REPORT_TIME_ZONE).toISOString(),
+  };
+}
+
+const REPORT_PAGE_SIZE = 1000;
+
+/** The database caps each response, so long ranges are read page by page. */
+async function readAllRows<T>(
+  page: (from: number, to: number) => PromiseLike<{ data: unknown; error: { message: string } | null }>,
+): Promise<{ data: T[]; error: { message: string } | null }> {
+  const rows: T[] = [];
+  for (let offset = 0; ; offset += REPORT_PAGE_SIZE) {
+    const { data, error } = await page(offset, offset + REPORT_PAGE_SIZE - 1);
+    if (error) return { data: [], error };
+    const batch = (data ?? []) as T[];
+    rows.push(...batch);
+    if (batch.length < REPORT_PAGE_SIZE) return { data: rows, error: null };
+  }
+}
+
+type RangePayment = {
+  amount_cents: number;
+  created_at: string;
+  revenue_category?: string | null;
+  pos_order_id?: string | null;
+  memberships: { plan_type: string; plan_name: string } | null;
+};
+
+/** Totals, trend and per-plan collections for paid payments inside the range. */
+async function getRangeRevenue(supabase: SupabaseClient, tenantId: string, range: { from: string; to: string }) {
+  const { gte, lt } = reportWindow(range.from, range.to);
+  const read = (columns: string) => readAllRows<RangePayment>((first, last) => supabase
+    .from('payment_events')
+    .select(columns)
+    .eq('tenant_id', tenantId)
+    .eq('status', 'paid')
+    .gte('created_at', gte)
+    .lt('created_at', lt)
+    .order('created_at')
+    .order('id')
+    .range(first, last));
+
+  let res = await read('amount_cents, created_at, revenue_category, pos_order_id, memberships(plan_type, plan_name)');
+  if (res.error?.message.includes('revenue_category')) {
+    res = await read('amount_cents, created_at, memberships(plan_type, plan_name)');
+  }
+  if (res.error) {
+    console.error('[getRangeRevenue]', res.error.message);
+    throw new Error('Revenue history is unavailable. Please retry.');
+  }
+
+  let eftTotal = 0, otcTotal = 0, retailTotal = 0, retailCount = 0;
+  const collectedByPlan: Record<string, number> = {};
+  const events = res.data.map(row => {
+    const amount = row.amount_cents / 100;
+    const planType = row.memberships?.plan_type ?? 'otc';
+    if (planType === 'eft') eftTotal += amount;
+    else otcTotal += amount;
+    if (row.pos_order_id || (row.revenue_category && row.revenue_category !== 'membership')) {
+      retailTotal += amount;
+      retailCount += 1;
+    }
+    const plan = row.memberships?.plan_name;
+    if (plan) collectedByPlan[plan] = (collectedByPlan[plan] ?? 0) + amount;
+    return { day: formatDateInTimeZone(new Date(row.created_at), REPORT_TIME_ZONE) ?? '', amount, planType };
+  });
+
+  return { eftTotal, otcTotal, retailTotal, retailCount, collectedByPlan, trend: buildRevenueTrend(events, range.from, range.to) };
+}
+
+export async function getRevenueReportsData(
+  supabase: SupabaseClient,
+  tenantId: string,
+  range?: { from: string; to: string },
+): Promise<RevenueReportsData> {
   const TYPE_LABEL: Record<string, string> = {
     private: 'Private Lessons',
     group:   'Group Classes',
@@ -1443,12 +1529,31 @@ export async function getRevenueReportsData(supabase: SupabaseClient, tenantId: 
     retention: [100, Math.round((active / total) * 100)],
   }));
 
-  return {
+  const result: RevenueReportsData = {
     eftVsOtc: { eftTotal, otcTotal, eftCount, otcCount, retailTotal, retailCount, eftMomPct, otcMomPct },
     monthly,
     packages,
     programBreakdown,
     cohortRetention,
+  };
+  if (!range) return result;
+
+  const inRange = await getRangeRevenue(supabase, tenantId, range);
+  const planTotal = Object.values(inRange.collectedByPlan).reduce((s, v) => s + v, 0);
+  return {
+    ...result,
+    eftVsOtc: {
+      ...result.eftVsOtc,
+      eftTotal: inRange.eftTotal,
+      otcTotal: inRange.otcTotal,
+      retailTotal: inRange.retailTotal,
+      retailCount: inRange.retailCount,
+    },
+    packages: packages.map(p => {
+      const collected = inRange.collectedByPlan[p.name] ?? 0;
+      return { ...p, collected, pctRevenue: planTotal > 0 ? Math.round((collected / planTotal) * 1000) / 10 : 0 };
+    }),
+    trend: inRange.trend,
   };
 }
 
@@ -2496,33 +2601,30 @@ export async function getRevenueTransactions(
   startDate: string,
   endDate: string,
 ): Promise<RevenueTransaction[]> {
-  let res = await supabase
+  const { gte, lt } = reportWindow(startDate, endDate);
+  const read = (columns: string) => readAllRows<unknown>((first, last) => supabase
     .from('payment_events')
-    .select(`
-      id, amount_cents, payment_method, status, created_at, stripe_payment_intent_id,
-      revenue_category, description, customer_name, pos_order_id,
-      memberships(id, kid_id, tenant_id, plan_name, plan_type, kids(first_name, last_name, families!inner(tenant_id, card_brand, card_last4, parent_email)))
-    `)
+    .select(columns)
     .eq('tenant_id', tenantId)
     .eq('memberships.tenant_id', tenantId)
     .eq('memberships.kids.families.tenant_id', tenantId)
-    .gte('created_at', new Date(startDate).toISOString())
-    .lt('created_at', new Date(new Date(endDate).getTime() + 86_400_000).toISOString())
-    .order('created_at', { ascending: false });
+    .gte('created_at', gte)
+    .lt('created_at', lt)
+    .order('created_at', { ascending: false })
+    .order('id')
+    .range(first, last));
+
+  let res = await read(`
+      id, amount_cents, payment_method, status, created_at, stripe_payment_intent_id,
+      revenue_category, description, customer_name, pos_order_id,
+      memberships(id, kid_id, tenant_id, plan_name, plan_type, kids(first_name, last_name, families!inner(tenant_id, card_brand, card_last4, parent_email)))
+    `);
 
   if (res.error && res.error.message.includes('revenue_category')) {
-    res = await supabase
-      .from('payment_events')
-      .select(`
+    res = await read(`
         id, amount_cents, payment_method, status, created_at, stripe_payment_intent_id,
         memberships(id, kid_id, tenant_id, plan_name, plan_type, kids(first_name, last_name, families!inner(tenant_id, card_brand, card_last4, parent_email)))
-      `)
-      .eq('tenant_id', tenantId)
-      .eq('memberships.tenant_id', tenantId)
-      .eq('memberships.kids.families.tenant_id', tenantId)
-      .gte('created_at', new Date(startDate).toISOString())
-      .lt('created_at', new Date(new Date(endDate).getTime() + 86_400_000).toISOString())
-      .order('created_at', { ascending: false }) as typeof res;
+      `);
   }
 
   const { data, error } = res;
@@ -2578,7 +2680,7 @@ export async function getRevenueTransactions(
       id:            row.id,
       membershipId: mem?.tenant_id === tenantId ? mem.id : null,
       kidId: kid && mem?.tenant_id === tenantId ? mem.kid_id : null,
-      date:          `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`,
+      date:          formatDateInTimeZone(d, REPORT_TIME_ZONE) ?? '',
       createdAt:     row.created_at,
       memberName,
       planName,
