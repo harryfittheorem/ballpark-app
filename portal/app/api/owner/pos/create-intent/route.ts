@@ -16,6 +16,14 @@ export const dynamic = 'force-dynamic';
 
 const STRIPE_VERSION = '2024-06-20';
 const STRIPE_MIN_CHARGE_CENTS = 50;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function asUuid(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.toLowerCase() === 'null' || trimmed.toLowerCase() === 'undefined') return null;
+  return UUID_RE.test(trimmed) ? trimmed : null;
+}
 
 type RequestItem =
   | { item_type: 'catalog'; product_id: string; quantity: number }
@@ -111,11 +119,15 @@ export async function POST(req: NextRequest) {
   };
   let locationRow: PosLocationRow | null = null;
 
-  if (body.location_id) {
+  const requestedLocationId = asUuid(body.location_id);
+  if (body.location_id && !requestedLocationId) {
+    return err(400, 'A valid location is required.');
+  }
+  if (requestedLocationId) {
     const { data: loc } = await supabase
       .from('locations')
       .select('id, name, stripe_account_id, stripe_onboarding_status, pos_tax_rate_bps')
-      .eq('id', body.location_id)
+      .eq('id', requestedLocationId)
       .eq('tenant_id', auth.tenantId)
       .maybeSingle();
     locationRow = (loc as PosLocationRow | null) ?? null;
@@ -150,13 +162,14 @@ export async function POST(req: NextRequest) {
   let familyPrimaryLocationId: string | null = null;
 
   if (customerType === 'family') {
-    if (!body.family_id) {
+    const familyUuid = asUuid(body.family_id);
+    if (!familyUuid) {
       return err(422, 'Select a family or switch to Walk-in Customer mode.');
     }
     const { data: fam, error: famErr } = await supabase
       .from('families')
       .select('id, parent_first_name, parent_last_name, parent_email, primary_location_id, stripe_connected_customer_id')
-      .eq('id', body.family_id)
+      .eq('id', familyUuid)
       .eq('tenant_id', auth.tenantId)
       .maybeSingle();
 

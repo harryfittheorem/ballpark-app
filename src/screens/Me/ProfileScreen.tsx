@@ -467,6 +467,13 @@ export default function ProfileScreen({ navigation }: Props) {
           subtitleTone="gold"
           onPress={() => navigation.navigate('FamilyCoaching')}
         />
+        <Row
+          icon={Camera}
+          label="HitTrax sign-in & kiosk QR"
+          subtitle="Connect the athlete and scan the cage QR"
+          subtitleTone="muted"
+          onPress={() => navigation.navigate('ConnectHitTrax')}
+        />
         {!!kid?.id && (
           <Row
             icon={Activity}

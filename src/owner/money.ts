@@ -64,6 +64,21 @@ export function digitsOnly(value: string): string {
   return value.replace(/\D/g, '');
 }
 
+export function formatCardNumber(raw: string): string {
+  const digits = digitsOnly(raw).slice(0, 16);
+  return digits.replace(/(\d{4})(?=\d)/g, '$1 ').trim();
+}
+
+export function formatCardExp(raw: string): string {
+  const digits = digitsOnly(raw).slice(0, 4);
+  if (digits.length <= 2) return digits;
+  return `${digits.slice(0, 2)} / ${digits.slice(2)}`;
+}
+
+export function customerChosen(memberId: string | 'walk-in' | '' | null | undefined): boolean {
+  return memberId === 'walk-in' || (typeof memberId === 'string' && memberId.length > 0);
+}
+
 export function classifyTestCard(pan: string): 'paid' | 'declined' | 'insufficient' | 'expired' | 'cvc' | 'refused' {
   return STRIPE_TEST_CARDS[digitsOnly(pan)] ?? 'refused';
 }
@@ -217,9 +232,24 @@ export function isE2eLabel(value: string): boolean {
   return value.trim().toLowerCase().startsWith('e2e-');
 }
 
+export function signupFullName(form: Pick<SignupForm, 'firstName' | 'lastName' | 'name'>): string {
+  const joined = `${form.firstName ?? ''} ${form.lastName ?? ''}`.trim();
+  return joined || form.name.trim();
+}
+
+export function splitPersonName(value: string): { firstName: string; lastName: string } {
+  const parts = value.trim().split(/\s+/).filter(Boolean);
+  return { firstName: parts[0] ?? '', lastName: parts.slice(1).join(' ') };
+}
+
 export function validateSignup(form: SignupForm): { ok: true } | { ok: false; error: string } {
-  if (!form.name.trim() || !form.phone.trim() || !form.email.trim()) {
-    return { ok: false, error: 'Add a name, phone, and email.' };
+  const firstName = (form.firstName ?? '').trim();
+  const lastName = (form.lastName ?? '').trim();
+  if (!firstName || !lastName) {
+    return { ok: false, error: 'Add a first name and a last name.' };
+  }
+  if (!form.phone.trim() || !form.email.trim()) {
+    return { ok: false, error: 'Add a phone and email.' };
   }
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) {
     return { ok: false, error: 'That email does not look right.' };
@@ -249,6 +279,9 @@ export function planCharge(
   const quote = quoteCheckout(desk, points);
   if (!quote.item) return { ok: false, error: 'Choose what they are buying.' };
   const checkout: CheckoutDraft = desk.checkout;
+  if (!customerChosen(checkout.memberId)) {
+    return { ok: false, error: 'Select a customer before selling. Nothing was charged.' };
+  }
   const total = quote.totalCents;
 
   if (checkout.splitOn) {
@@ -268,7 +301,7 @@ export function planCharge(
 
   if (input.method === 'saved-card') {
     if (checkout.memberId === 'walk-in' || !cardLabel) {
-      return { ok: false, error: 'No saved card on this member. Send a card link or take cash.' };
+      return { ok: false, error: 'No saved card. Enter the card instead. Nothing was charged.' };
     }
     return {
       ok: true,
@@ -340,12 +373,15 @@ export function primaryPayLabel(method: PayMethod | null, cardLabel: string | nu
 export function blankSignup(planId: string): SignupForm {
   return {
     name: '',
+    firstName: '',
+    lastName: '',
     phone: '',
     email: '',
     athlete: '',
     planId,
     waiver: null,
     signed: false,
+    signaturePaths: [],
     status: 'editing',
     error: null,
     memberId: null,

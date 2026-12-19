@@ -23,6 +23,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useCoachAssignments } from '@/hooks/useCoachAssignments';
 import type { CoachInboxStackScreenProps } from '@/navigation/types';
+import { CoachBackBar } from '@/screens/Coach/CoachBackBar';
 import { colors, fontFamilies, fontSizes, radius, spacing, tracking } from '@/theme';
 import { errorMessage } from '@/utils/error';
 
@@ -65,7 +66,8 @@ export default function ReviewQueueScreen() {
 
   if (isPending) {
     return (
-      <SafeAreaView style={styles.safe} edges={['bottom']}>
+      <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
+        <CoachBackBar label="Back" title="Review drills" />
         <View style={styles.centered}>
           <ActivityIndicator color={colors.gold} size="large" />
         </View>
@@ -75,7 +77,8 @@ export default function ReviewQueueScreen() {
 
   if (isError) {
     return (
-      <SafeAreaView style={styles.safe} edges={['bottom']}>
+      <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
+        <CoachBackBar label="Back" title="Review drills" />
         <View style={styles.centered}>
           <Text style={styles.errorTitle}>Couldn&apos;t load reviews</Text>
           <Text style={styles.muted}>{errorMessage(error)}</Text>
@@ -88,7 +91,8 @@ export default function ReviewQueueScreen() {
 
   if (rows.length === 0) {
     return (
-      <SafeAreaView style={styles.safe} edges={['bottom']}>
+      <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
+        <CoachBackBar label="Back" title="Review drills" />
         <FlatList
           data={[]}
           keyExtractor={() => 'noop'}
@@ -110,7 +114,8 @@ export default function ReviewQueueScreen() {
   }
 
   return (
-    <SafeAreaView style={styles.safe} edges={['bottom']}>
+    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
+      <CoachBackBar label="Back" title="Review drills" />
       <FlatList
         data={rows}
         keyExtractor={(item) => item.id}

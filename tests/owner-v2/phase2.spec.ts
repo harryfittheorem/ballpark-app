@@ -18,6 +18,22 @@ import { createOwnerState } from '../../src/owner/fixtures';
 
 const OWNER = '/?qa=owner';
 
+async function fillParentName(page: { getByTestId: (id: string) => { fill: (value: string) => Promise<void> } }, full: string) {
+  const parts = full.trim().split(/\s+/);
+  await page.getByTestId('signup-first-name').fill(parts[0] ?? '');
+  await page.getByTestId('signup-last-name').fill(parts.slice(1).join(' '));
+}
+
+async function drawSignature(page: { getByTestId: (id: string) => { boundingBox: () => Promise<{ x: number; y: number; width: number; height: number } | null> }; mouse: { move: (x: number, y: number) => Promise<void>; down: () => Promise<void>; up: () => Promise<void> } }) {
+  const box = await page.getByTestId('waiver-sign').boundingBox();
+  if (!box) throw new Error('Signature pad is missing.');
+  await page.mouse.move(box.x + 24, box.y + 48);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 90, box.y + 70);
+  await page.mouse.move(box.x + 140, box.y + 40);
+  await page.mouse.up();
+}
+
 test.describe('unit', () => {
   test('checkout math, test cards, split pay, and the webhook gap', () => {
     const desk = createPreviewMoney();
@@ -74,6 +90,15 @@ test.describe('money snapshot', () => {
   test('today revenue, failed charges, links, and weekly switch', async ({ page }) => {
     await page.goto(`${OWNER}&shot=money`);
     await expect(page.getByTestId('money-screen')).toBeVisible();
+    await expect(page.getByTestId('pos-title')).toHaveText('Front-Desk Quick Sale (POS)');
+    await expect(page.getByTestId('location-switcher')).toHaveCount(0);
+    await page.getByTestId('pos-product-gloves').click();
+    await expect(page.getByTestId('pos-cart')).toContainText('Batting gloves');
+    await page.getByTestId('pos-charge').click();
+    await expect(page.getByTestId('pos-error')).toContainText('Select a customer');
+    await page.getByTestId('pos-walk-in').click();
+    await expect(page.getByTestId('pos-walk-in')).toBeVisible();
+    await page.getByTestId('pos-reports').click();
     await expect(page.getByTestId('money-revenue')).toHaveText('$2,480');
     await expect(page.getByTestId('money-compare')).toContainText('18%');
     await expect(page.getByTestId('money-paid-count')).toHaveText('11 paid');
@@ -82,13 +107,6 @@ test.describe('money snapshot', () => {
     await expect(page.getByTestId('failed-charge-fail-carlos')).toContainText('Carlos Mendez');
     await expect(page.getByTestId('ledger-dispute-owen')).toContainText('Owen Vance');
     await expect(page.getByTestId('ledger-refund-hannah')).toContainText('Hannah Park');
-
-    await page.getByTestId('location-switcher').click();
-    await page.getByTestId('location-option-loc-north').click();
-    await expect(page.getByTestId('money-revenue')).toHaveText('$860');
-    await expect(page.getByTestId('failed-charge-fail-carlos')).toHaveCount(0);
-    await page.getByTestId('location-switcher').click();
-    await page.getByTestId('location-option-loc-south').click();
 
     await page.evaluate(() => {
       (window as unknown as { __ownerQa?: { failNextCharge: () => void } }).__ownerQa?.failNextCharge();
@@ -102,9 +120,9 @@ test.describe('money snapshot', () => {
     await page.getByTestId('review-dispute-owen').click();
 
     await page.getByTestId('money-view-week').click();
-    await expect(page.getByTestId('week-revenue')).toHaveText('$26,160');
+    await expect(page.getByTestId('week-revenue')).toHaveText('$14,820');
     await expect(page.getByTestId('week-location-loc-south')).toContainText('$14,820');
-    await expect(page.getByTestId('week-location-loc-north')).toContainText('$11,340');
+    await expect(page.getByTestId('week-location-loc-north')).toHaveCount(0);
     await expect(page.getByTestId('week-location-loc-south')).toContainText('91% attend');
     await expect(page.getByTestId('pipeline-new')).toContainText('9');
     await expect(page.getByTestId('pipeline-won')).toContainText('4');
@@ -112,14 +130,13 @@ test.describe('money snapshot', () => {
     await expect(page.getByTestId('pipeline-sheet')).toBeVisible();
     await page.mouse.click(20, 20);
 
-    await page.getByTestId('location-switcher').click();
-    await page.getByTestId('location-option-loc-south').click();
-    await expect(page.getByTestId('week-location-loc-north')).toHaveCount(0);
+    await expect(page.getByTestId('week-location-loc-south')).toBeVisible();
     await expect(page.getByTestId('week-revenue')).toHaveText('$14,820');
 
     await page.getByTestId('task-action-task-jordan').click();
     await expect(page.getByTestId('messages-screen')).toBeVisible();
     await page.getByTestId('tab-money').click();
+    await page.getByTestId('pos-reports').click();
     await page.getByTestId('money-view-week').click();
     await page.getByTestId('task-action-task-maya').click();
     await expect(page.getByTestId('take-payment-screen')).toBeVisible();
@@ -187,10 +204,12 @@ test.describe('take payment', () => {
     await page.getByTestId('card-cvc').fill('123');
     await page.getByTestId('card-submit').click();
     await expect(page.getByTestId('charge-error')).toContainText('Insufficient funds');
+    await page.getByTestId('card-sheet-close').click();
     await page.getByTestId('method-link').click();
     await page.getByTestId('card-pan').fill('4111111111111111');
     await page.getByTestId('card-submit').click();
     await expect(page.getByTestId('charge-error')).toContainText('Stripe test card');
+    await page.getByTestId('card-sheet-close').click();
     await page.getByTestId('method-link').click();
     await page.getByTestId('card-pan').fill('4242424242424242');
     await page.getByTestId('card-exp').fill('12/30');
@@ -223,12 +242,13 @@ test.describe('new member', () => {
     const signup = page.getByTestId('new-member-screen');
     await expect(page.getByTestId('resume-draft')).toContainText('Resume draft (1)');
     await page.getByTestId('signup-pay').click();
-    await expect(page.getByTestId('signup-error')).toContainText('name, phone, and email');
+    await expect(page.getByTestId('signup-error')).toContainText('first name and a last name');
 
     await page.getByTestId('resume-draft').click();
-    await expect(page.getByTestId('signup-name')).toHaveValue('Jordan Ellis');
+    await expect(page.getByTestId('signup-first-name')).toHaveValue('Jordan');
+    await expect(page.getByTestId('signup-last-name')).toHaveValue('Ellis');
     await expect(page.getByTestId('signup-email')).toHaveValue('jordan@example.com');
-    await page.getByTestId('signup-name').fill('e2e-Jordan Ellis');
+    await fillParentName(page, 'e2e-Jordan Ellis');
     await page.getByTestId('plan-change').click();
     await page.getByTestId('plan-option-monthly-pro').click();
     await expect(page.getByTestId('plan-change')).toContainText('Monthly Pro');
@@ -248,10 +268,11 @@ test.describe('new member', () => {
     await signup.getByTestId('header-back').click();
     await page.getByTestId('new-member').click();
     await page.getByTestId('resume-draft').click();
-    await page.getByTestId('signup-name').fill('e2e-Jordan Cash');
+    await fillParentName(page, 'e2e-Jordan Cash');
     await page.getByTestId('waiver-phone').click();
     await expect(page.getByTestId('waiver-pad')).toBeVisible();
-    await page.getByTestId('waiver-sign').click();
+    await expect(page.getByTestId('waiver-clear')).toBeVisible();
+    await drawSignature(page);
     await page.getByTestId('waiver-done').click();
     await page.getByTestId('signup-cash').click();
     await expect(page.getByTestId('signup-receipt')).toContainText('Cash');
@@ -261,7 +282,7 @@ test.describe('new member', () => {
     await signup.getByTestId('header-back').click();
     await page.getByTestId('new-member').click();
     await page.getByTestId('resume-draft').click();
-    await page.getByTestId('signup-name').fill('e2e-Jordan Card');
+    await fillParentName(page, 'e2e-Jordan Card');
     await page.getByTestId('signup-card').click();
     await page.getByTestId('signup-pan').fill('4000000000000002');
     await page.getByTestId('signup-exp').fill('12/30');
@@ -279,7 +300,7 @@ test.describe('new member', () => {
     await signup.getByTestId('header-back').click();
     await page.getByTestId('new-member').click();
     await page.getByTestId('resume-draft').click();
-    await page.getByTestId('signup-name').fill('e2e-Jordan Later');
+    await fillParentName(page, 'e2e-Jordan Later');
     await page.getByTestId('waiver-text').click();
     await page.getByTestId('signup-later').click();
     await expect(page.getByTestId('signup-receipt')).toContainText('Charge later');
@@ -289,7 +310,7 @@ test.describe('new member', () => {
     await signup.getByTestId('header-back').click();
     await page.getByTestId('new-member').click();
     await page.getByTestId('resume-draft').click();
-    await page.getByTestId('signup-name').fill('e2e-Jordan Split');
+    await fillParentName(page, 'e2e-Jordan Split');
     await page.getByTestId('waiver-text').click();
     await page.getByTestId('signup-split').click();
     await expect(page.getByTestId('signup-split-sheet')).toBeVisible();
@@ -317,13 +338,15 @@ test.describe('weekly tasks and reviews', () => {
     await page.getByTestId('task-title').fill('e2e-Call the front desk');
     await page.getByTestId('task-save').click();
     await expect(page.getByText('e2e-Call the front desk')).toBeVisible();
+    await page.getByTestId('tab-messages').click();
     await page.getByTestId('reviews-send').click();
     await expect(page.getByTestId('reviews-sent')).toBeVisible();
     await page.getByTestId('reviews-reply').click();
-    await expect(page.getByTestId('reply-sheet')).toBeVisible();
     await page.getByTestId('reply-body').fill('Thanks for the kind words.');
     await page.getByTestId('reply-send').click();
     await expect(page.getByTestId('reviews-replied')).toBeVisible();
+    await page.getByTestId('tab-money').click();
+    await page.getByTestId('money-view-week').click();
     const clearance = await page.getByTestId('money-scroll-clearance').boundingBox();
     const tab = await page.getByTestId('tab-money').boundingBox();
     expect(clearance).not.toBeNull();
@@ -347,7 +370,7 @@ test.describe('screenshots', () => {
     { file: '07-take-payment', shot: 'take-payment', ready: 'take-payment-screen' },
     { file: '07-split-pay', shot: 'split-pay', ready: 'split-sheet' },
     { file: '08-weekly-report', shot: 'weekly', ready: 'week-revenue' },
-    { file: '09-new-member', shot: 'new-member', ready: 'signup-name' },
+    { file: '09-new-member', shot: 'new-member', ready: 'signup-first-name' },
     { file: '09-waiver-pad', shot: 'waiver', ready: 'waiver-pad' },
   ];
 
@@ -358,7 +381,8 @@ test.describe('screenshots', () => {
         await page.goto(`${OWNER}&shot=${item.shot}`);
         await page.getByTestId(item.ready).waitFor();
         if (item.shot === 'new-member' || item.shot === 'waiver') {
-          await expect(page.getByTestId('signup-name')).toHaveValue('Jordan Ellis');
+          await expect(page.getByTestId('signup-first-name')).toHaveValue('Jordan');
+          await expect(page.getByTestId('signup-last-name')).toHaveValue('Ellis');
         }
         if (item.shot === 'split-pay') {
           await expect(page.getByTestId('split-summary')).toContainText('cash');
@@ -375,12 +399,15 @@ test.describe('screenshots', () => {
     await page.setViewportSize({ width: 390, height: 844 });
     const bottoms: { file: string; shot: string; anchor: string; ready?: string }[] = [
       { file: '07-take-payment-bottom', shot: 'take-payment', anchor: 'method-link' },
-      { file: '08-weekly-report-bottom', shot: 'weekly', anchor: 'reviews-reply', ready: 'week-revenue' },
+      { file: '08-weekly-report-bottom', shot: 'weekly', anchor: 'task-add', ready: 'week-revenue' },
       { file: '09-new-member-bottom', shot: 'new-member', anchor: 'signup-foot' },
     ];
     for (const item of bottoms) {
       await page.goto(`${OWNER}&shot=${item.shot}`);
-      if (item.shot === 'new-member') await expect(page.getByTestId('signup-name')).toHaveValue('Jordan Ellis');
+      if (item.shot === 'new-member') {
+        await expect(page.getByTestId('signup-first-name')).toHaveValue('Jordan');
+        await expect(page.getByTestId('signup-last-name')).toHaveValue('Ellis');
+      }
       if (item.ready) await page.getByTestId(item.ready).waitFor();
       const anchor = page.getByTestId(item.anchor);
       await anchor.scrollIntoViewIfNeeded();

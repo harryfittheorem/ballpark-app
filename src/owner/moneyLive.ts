@@ -3,6 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
 import { errorMessage } from '@/utils/error';
 
+import { isUuid, uuidList, uuidOrNull } from './ids';
 import { attendancePercent, blankCheckout, blankSignup, emptyPipeline, ledgerGapNote, percentChange, pipelineFromSnapshot } from './money';
 import type {
   CatalogItem,
@@ -113,7 +114,7 @@ export async function buildLiveMoney(input: {
     return (data ?? []) as PaymentRow[];
   });
 
-  const familyIds = Array.from(new Set((payments ?? []).map((row) => row.family_id)));
+  const familyIds = uuidList((payments ?? []).map((row) => row.family_id));
   const families = familyIds.length
     ? await safeRows(notices, 'Payment families', async () => {
       const { data, error } = await supabase
@@ -292,7 +293,7 @@ export async function buildLiveMoney(input: {
 
   let pipeline = emptyPipeline();
   let pipelineNote: string | null = 'The sales pipeline is not on this phone yet. Open the board on the front desk.';
-  const pipelineLocation = input.activeLocationId || input.locations[0]?.id;
+  const pipelineLocation = uuidOrNull(input.activeLocationId) || uuidOrNull(input.locations[0]?.id);
   if (pipelineLocation) {
     try {
       const { data, error } = await db.rpc('crm_sales_snapshot', { p_location: pipelineLocation });
@@ -308,7 +309,6 @@ export async function buildLiveMoney(input: {
   }
 
   const firstItem = catalog[0];
-  const firstMember = input.members[0];
 
   return {
     gapNote,
@@ -321,11 +321,13 @@ export async function buildLiveMoney(input: {
     pipeline,
     pipelineNote,
     tasks,
-    reviews: await readPhoneReviews(input.activeLocationId || input.locations[0]?.id),
+    reviews: await readPhoneReviews(uuidOrNull(input.activeLocationId) || uuidOrNull(input.locations[0]?.id) || undefined),
     checkout: {
-      ...blankCheckout(firstMember?.id ?? 'walk-in', firstItem?.id ?? ''),
+      ...blankCheckout('', firstItem?.id ?? ''),
       category: firstItem?.category ?? 'membership',
-      method: firstMember?.cardLabel ? 'saved-card' : 'link',
+      // A customer has to be picked on purpose. Split pay stays off.
+      method: 'saved-card',
+      splitOn: false,
     },
     drafts: [],
     signup: blankSignup(firstItem?.id ?? ''),
@@ -377,7 +379,7 @@ async function readPhoneReviews(locationId: string | undefined): Promise<MoneyDe
     requestsSent: false,
     replied: false,
   };
-  if (!locationId) return empty;
+  if (!isUuid(locationId)) return empty;
   const status = await portalSend('GET', `/api/owner/reviews?locationId=${locationId}`);
   return {
     average: null,

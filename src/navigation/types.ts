@@ -40,6 +40,8 @@ export type HomeStackParamList = {
   HomeMain: undefined;
   VideoPlayback: { messageId: string };
   AddKid: { fromMe?: boolean } | undefined;
+  ConnectHitTraxOnboarding: { kidId?: string } | undefined;
+  CreateHitTraxAccount: { kidId?: string } | undefined;
 };
 
 export type HomeStackScreenProps<T extends keyof HomeStackParamList> = CompositeScreenProps<
@@ -147,6 +149,9 @@ export type MeStackParamList = {
   AddKid: { fromMe: true };
   EditKid: { kidId: string };
   ReEvalHistory: { kidId: string };
+  ConnectHitTrax: undefined;
+  KioskScan: { kidId: string };
+  CreateHitTraxAccount: { kidId?: string } | undefined;
 };
 
 export type MeStackScreenProps<T extends keyof MeStackParamList> = CompositeScreenProps<
@@ -158,6 +163,7 @@ export type OwnerTodayStackParamList = {
   TodayHome: undefined;
   Attendance: { sessionId: string; openMemberId?: string };
   ManageSession: { sessionId: string };
+  FranchiseTools: NavigatorScreenParams<CoachInboxStackParamList> | undefined;
 };
 
 export type OwnerPeopleStackParamList = {

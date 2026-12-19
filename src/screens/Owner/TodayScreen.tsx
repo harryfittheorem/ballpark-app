@@ -5,42 +5,35 @@ import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import type { OwnerTabParamList, OwnerTodayStackParamList } from '@/navigation/types';
-import { formatClock } from '@/owner/format';
-import { needsOutcomeSessions, visibleSchedule } from '@/owner/logic';
+import { countLabel, formatClock } from '@/owner/format';
+import { needsOutcomeSessions, todayArrivals, visibleSchedule } from '@/owner/logic';
 import { useOwner } from '@/owner/workspace';
-import { ownerBright, ownerHit } from '@/theme/ownerBright';
+import { ownerHit, type OwnerPalette } from '@/theme/ownerBright';
+import { useOwnerPalette } from '@/theme/ownerTheme';
 import { fontFamilies } from '@/theme';
 
-import { Card, Notice, OwnerPage, Pill, Sheet, TopBar, useOwnerFrame, useScrollClearance } from './chrome';
+import { Notice, OwnerPage, Pill, Sheet, TopBar, useOwnerFrame, useScrollClearance } from './chrome';
 
 export default function TodayScreen() {
+  const ownerBright = useOwnerPalette();
+  const styles = useMemo(() => makeStyles(ownerBright), [ownerBright]);
   const owner = useOwner();
   const frame = useOwnerFrame();
   const navigation = useNavigation<NativeStackNavigationProp<OwnerTodayStackParamList, 'TodayHome'>>();
   const tabs = navigation.getParent<BottomTabNavigationProp<OwnerTabParamList>>();
   const [locationsOpen, setLocationsOpen] = useState(false);
-  const [coachesOpen, setCoachesOpen] = useState(false);
-  const [checklistOpen, setChecklistOpen] = useState(false);
+  const [checklistOpen, setChecklistOpen] = useState(true);
   const [outcomesOpen, setOutcomesOpen] = useState(false);
   const [retryId, setRetryId] = useState<string | null>(null);
   const today = owner.today;
-  const schedule = useMemo(() => {
-    const rows = visibleSchedule(today?.sessions ?? []);
-    if (!owner.state.coachFilterId) return rows;
-    return rows.filter((session) => session.coachId === owner.state.coachFilterId);
-  }, [owner.state.coachFilterId, today?.sessions]);
-  const coaches = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const session of today?.sessions ?? []) {
-      if (session.coachId) map.set(session.coachId, session.coachName);
-    }
-    return Array.from(map.entries());
-  }, [today?.sessions]);
+  const schedule = useMemo(() => visibleSchedule(today?.sessions ?? []), [today?.sessions]);
+  const arrivals = useMemo(() => todayArrivals(today?.sessions ?? []), [today?.sessions]);
   const done = today?.checklist.filter((item) => item.done).length ?? 0;
   const total = today?.checklist.length ?? 0;
   const retry = today?.attention.find((item) => item.id === retryId) ?? null;
   const outcomes = needsOutcomeSessions(today?.sessions ?? []);
   const clearance = useScrollClearance();
+  const waitingForLive = !owner.preview && !today;
 
   return (
     <OwnerPage testID="today-screen">
@@ -54,110 +47,96 @@ export default function TodayScreen() {
           />
           <Notice text={owner.notice} onDismiss={owner.clearNotice} />
           <Text style={styles.greeting}>{today?.greeting ?? 'Good morning'}</Text>
-          <Text style={styles.summary}>{owner.loading && !today ? 'Loading today’s floor…' : today?.summary}</Text>
-
-          <View style={styles.sectionRow}>
-            <Text style={styles.section}>Needs attention</Text>
-            <Text style={styles.sectionMeta}>{today?.attention.length ?? 0} items</Text>
-          </View>
-          <View style={styles.inset}>
-          <Card testID="attention-card">
-            {(today?.attention ?? []).map((item, index) => (
-              <View key={item.id} style={[styles.row, index > 0 && styles.rowLine]}>
-                <View style={[styles.mark, item.tone === 'danger' ? styles.markDanger : item.tone === 'neutral' ? styles.markNeutral : styles.markGold]} />
-                <View style={styles.rowCopy}>
-                  <Text style={styles.rowTitle}>{item.title}</Text>
-                  <Text style={styles.rowSub}>{item.subtitle}</Text>
-                </View>
-                <Pill
-                  testID={`attention-${item.action}`}
-                  label={item.actionLabel}
-                  tone={item.action === 'reply' ? 'ink' : item.action === 'retry' ? 'danger' : 'quiet'}
-                  onPress={() => {
-                    if (item.action === 'reply' && item.threadId) {
-                      tabs?.navigate('Messages', { threadId: item.threadId });
-                    } else if (item.action === 'retry') {
-                      setRetryId(item.id);
-                    } else if (item.action === 'promote' && item.sessionId) {
-                      navigation.navigate('Attendance', { sessionId: item.sessionId });
-                    } else if (item.action === 'mark-noshows') {
-                      setOutcomesOpen(true);
-                    }
-                  }}
-                />
-              </View>
-            ))}
-            {!today?.attention.length ? <Text style={styles.empty}>Nothing needs you right now.</Text> : null}
-          </Card>
-          </View>
+          <Text style={styles.summary}>{waitingForLive ? 'Loading today’s floor…' : today?.summary}</Text>
+          {waitingForLive ? (
+            <View testID="today-loading" style={styles.checklistBody}>
+              <Text style={styles.empty}>Loading today’s floor…</Text>
+            </View>
+          ) : (
+          <>
 
           <Pressable testID="checklist-open" accessibilityRole="button" onPress={() => setChecklistOpen(true)} style={styles.checklist}>
             <Text style={styles.checklistIcon}>☑</Text>
-            <Text style={styles.checklistTitle}>GM Checklist</Text>
-            <View style={styles.ticks}>
-              {today?.checklist.map((item) => (
-                <View key={item.id} style={[styles.tick, item.done ? styles.tickOn : styles.tickOff]} />
-              ))}
+            <View style={styles.rowCopy}>
+              <Text style={styles.checklistTitle}>GM Checklist</Text>
+              <Text style={styles.checklistMeta}>{done} of {total} done</Text>
             </View>
-            <Text style={styles.checklistMeta}>{done} of {total} done</Text>
-            <Text style={styles.checklistChevron}>›</Text>
+            <Text style={styles.checklistChevron}>▾</Text>
           </Pressable>
-
-          <View style={styles.sectionRow}>
-            <Text style={styles.section}>Today’s schedule</Text>
-            <Pressable testID="coach-filter" accessibilityRole="button" onPress={() => setCoachesOpen(true)}>
-              <Text style={styles.sectionMeta}>
-                {coaches.find(([id]) => id === owner.state.coachFilterId)?.[1] ?? 'All coaches'} ▾
+          {checklistOpen ? (
+            <View testID="checklist-sheet" style={styles.checklistBody}>
+              <Text style={styles.checklistHelp}>
+                {today?.checklistShared
+                  ? 'Everything the agent saved for today, including calls and reminders.'
+                  : 'Ask the agent to remind you of today’s calls and tasks. Failed payments are not added here on their own.'}
               </Text>
+              {(today?.checklist ?? []).map((item) => (
+                <Pressable
+                  key={item.id}
+                  testID={`checklist-item-${item.id}`}
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: item.done }}
+                  aria-checked={item.done}
+                  accessibilityLabel={item.done ? `${item.label}, done` : item.label}
+                  style={styles.checkRow}
+                  onPress={() => owner.toggleChecklist(item.id)}
+                >
+                  <View style={[styles.box, item.done && styles.boxOn]}>
+                    <Text style={styles.boxMark}>{item.done ? '✓' : ''}</Text>
+                  </View>
+                  <Text style={styles.rowTitle}>{item.label}</Text>
+                </Pressable>
+              ))}
+              {!total ? <Text style={styles.empty}>No reminders yet.</Text> : null}
+            </View>
+          ) : null}
+
+          <View style={styles.franchiseRow}>
+            <Pressable testID="franchise-drills" accessibilityRole="button" style={styles.franchiseBtn} onPress={() => navigation.navigate('FranchiseTools', { screen: 'CreateAssignment' })}>
+              <Text style={styles.franchiseText}>Assign drill</Text>
+            </Pressable>
+            <Pressable testID="franchise-review" accessibilityRole="button" style={styles.franchiseBtn} onPress={() => navigation.navigate('FranchiseTools', { screen: 'ReviewQueue' })}>
+              <Text style={styles.franchiseText}>Review drills</Text>
+            </Pressable>
+            <Pressable testID="franchise-scan" accessibilityRole="button" style={styles.franchiseBtn} onPress={() => navigation.navigate('FranchiseTools', { screen: 'ScanRedemption' })}>
+              <Text style={styles.franchiseText}>Scan QR</Text>
             </Pressable>
           </View>
 
+          <View style={styles.sectionRow}>
+            <Text style={styles.section}>Who’s coming</Text>
+            <Text style={styles.sectionMeta}>{countLabel(arrivals.length, 'person', 'people')}</Text>
+          </View>
+
           {schedule.map((session) => {
-            const here = session.roster.filter((person) => person.status === 'here').length;
-            const booked = session.roster.filter((person) => person.status !== 'cancelled').length;
-            const cap = session.capacity || booked;
-            const live = session.phase === 'live';
+            const people = arrivals.filter((row) => row.sessionId === session.id);
             return (
-              <View key={session.id} testID={`session-${session.id}`} style={[styles.session, live && styles.sessionLive]}>
-                <View style={styles.sessionTop}>
-                  {live ? (
-                    <View style={styles.livePill}>
-                      <View style={styles.dot} />
-                      <Text style={styles.liveText}>Happening now · {formatClock(session.startIso, today?.timezone)}</Text>
+              <View key={session.id} testID={`session-${session.id}`} style={styles.session}>
+                <Text style={styles.when}>{formatClock(session.startIso, today?.timezone)} · {session.title}</Text>
+                <Text style={styles.rowSub}>{session.coachName}</Text>
+                {people.map((person) => (
+                  <View key={person.bookingId} testID={`arrival-${person.bookingId}`} style={styles.arrival}>
+                    <View style={styles.rowCopy}>
+                      <Text style={styles.rowTitle}>{person.name}</Text>
+                      <Text style={styles.rowSub}>{person.calendarName} · {person.status === 'here' ? 'Checked in' : person.status === 'no-show' ? 'No-show' : 'Expected'}</Text>
                     </View>
-                  ) : (
-                    <Text style={styles.when}>
-                      {formatClock(session.startIso, today?.timezone)} · {session.kind === 'private' ? 'Private' : 'Class'}
-                    </Text>
-                  )}
-                  <Text style={styles.hereCount}>{live ? `${here} / ${cap} here` : session.waitlist.length ? `${session.waitlist.length} waitlist` : session.paidLabel ?? `${booked}/${cap}`}</Text>
-                </View>
-                <Text style={styles.sessionTitle}>{session.title}</Text>
-                <Text style={styles.sessionMeta}>{session.coachName} · {session.place}{session.paidLabel && !live ? ` · ${session.paidLabel}` : ''}</Text>
-                {live ? (
-                  <View style={styles.barTrack}>
-                    <View style={[styles.barFill, { width: `${cap ? Math.min(100, (here / cap) * 100) : 0}%` }]} />
+                    <View style={styles.arrivalActions}>
+                      <Pill testID={`arrival-checkin-${person.bookingId}`} label="Check in" tone="ink" disabled={person.status === 'here'} onPress={() => owner.checkIn(person.bookingId)} />
+                      <Pill testID={`arrival-noshow-${person.bookingId}`} label="No-show" tone="quiet" onPress={() => owner.markNoShow(person.bookingId)} />
+                      <Pill testID={`arrival-cancel-${person.bookingId}`} label="Cancel" tone="danger" onPress={() => owner.cancelSpot(person.bookingId, true)} />
+                    </View>
                   </View>
-                ) : null}
+                ))}
                 <View style={styles.sessionActions}>
-                  {live ? (
-                    <>
-                      <Pill testID={`session-attendance-${session.id}`} label="Attendance" tone="ink" onPress={() => navigation.navigate('Attendance', { sessionId: session.id })} />
-                      <Pill testID={`session-manage-${session.id}`} label="Manage" tone="quiet" onPress={() => navigation.navigate('ManageSession', { sessionId: session.id })} />
-                    </>
-                  ) : (
-                    <>
-                      <Pill testID={`session-checkin-${session.id}`} label="Check in" tone="quiet" onPress={() => navigation.navigate('Attendance', { sessionId: session.id })} />
-                      {session.waitlist.length ? (
-                        <Pill testID={`session-waitlist-${session.id}`} label={`${session.waitlist.length} waitlist`} tone="gold" onPress={() => navigation.navigate('Attendance', { sessionId: session.id })} />
-                      ) : null}
-                    </>
-                  )}
+                  <Pill testID={`session-attendance-${session.id}`} label="Full list" tone="quiet" onPress={() => navigation.navigate('Attendance', { sessionId: session.id })} />
+                  <Pill testID={`session-manage-${session.id}`} label="Manage" tone="quiet" onPress={() => navigation.navigate('ManageSession', { sessionId: session.id })} />
                 </View>
               </View>
             );
           })}
           <View testID="today-scroll-clearance" style={{ height: clearance }} />
+          </>
+          )}
         </View>
       </ScrollView>
 
@@ -175,34 +154,6 @@ export default function TodayScreen() {
           >
             <Text style={styles.rowTitle}>{location.name}</Text>
             {location.id === owner.state.locationId ? <Text style={styles.gold}>Current</Text> : null}
-          </Pressable>
-        ))}
-      </Sheet>
-
-      <Sheet testID="coach-sheet" visible={coachesOpen} title="Coaches" onClose={() => setCoachesOpen(false)}>
-        <Pressable testID="coach-option-all" style={styles.sheetRow} onPress={() => { owner.setCoachFilter(null); setCoachesOpen(false); }}>
-          <Text style={styles.rowTitle}>All coaches</Text>
-        </Pressable>
-        {coaches.map(([id, name]) => (
-          <Pressable key={id} testID={`coach-option-${id}`} style={styles.sheetRow} onPress={() => { owner.setCoachFilter(id); setCoachesOpen(false); }}>
-            <Text style={styles.rowTitle}>{name}</Text>
-          </Pressable>
-        ))}
-      </Sheet>
-
-      <Sheet testID="checklist-sheet" visible={checklistOpen} title="GM Checklist" onClose={() => setChecklistOpen(false)}>
-        <Text style={styles.rowSub}>{done} of {total} done{today?.checklistShared ? '' : ' · saved on this phone if the shared list is offline'}</Text>
-        {today?.checklist.map((item) => (
-          <Pressable
-            key={item.id}
-            testID={`checklist-item-${item.id}`}
-            accessibilityRole="checkbox"
-            accessibilityState={{ checked: item.done }}
-            style={styles.sheetRow}
-            onPress={() => owner.toggleChecklist(item.id)}
-          >
-            <View style={[styles.box, item.done && styles.boxOn]}>{item.done ? <Text style={styles.boxMark}>✓</Text> : null}</View>
-            <Text style={styles.rowTitle}>{item.label}</Text>
           </Pressable>
         ))}
       </Sheet>
@@ -242,7 +193,8 @@ export default function TodayScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+function makeStyles(ownerBright: OwnerPalette) {
+  return StyleSheet.create({
   scroll: { paddingBottom: 24 },
   greeting: {
     paddingHorizontal: 20,
@@ -304,6 +256,31 @@ const styles = StyleSheet.create({
   tickOff: { backgroundColor: ownerBright.hairline },
   checklistMeta: { fontFamily: fontFamilies.interMedium, fontSize: 13, color: ownerBright.secondary },
   checklistChevron: { color: ownerBright.muted, fontSize: 20 },
+  checklistBody: {
+    marginHorizontal: 16,
+    marginTop: 8,
+    backgroundColor: ownerBright.card,
+    borderRadius: 22,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+  },
+  checklistHelp: { fontFamily: fontFamilies.interRegular, fontSize: 13, color: ownerBright.secondary, marginBottom: 8 },
+  checkRow: { minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 12 },
+  failedTag: { fontFamily: fontFamilies.interBold, fontSize: 12, color: ownerBright.danger, textTransform: 'uppercase', letterSpacing: 0.4 },
+  doneText: { textDecorationLine: 'line-through', color: ownerBright.muted },
+  franchiseRow: { flexDirection: 'row', gap: 8, paddingHorizontal: 16, marginTop: 12 },
+  franchiseBtn: {
+    flex: 1,
+    minHeight: 44,
+    borderRadius: 14,
+    backgroundColor: ownerBright.card,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 6,
+  },
+  franchiseText: { fontFamily: fontFamilies.interSemiBold, fontSize: 13, color: ownerBright.ink, textAlign: 'center' },
+  arrival: { paddingVertical: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: ownerBright.hairline },
+  arrivalActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 },
   session: {
     marginHorizontal: 16,
     backgroundColor: ownerBright.card,
@@ -350,6 +327,9 @@ const styles = StyleSheet.create({
     marginRight: 10,
   },
   boxOn: { backgroundColor: ownerBright.ink, borderColor: ownerBright.ink },
+  boxFailed: { borderColor: ownerBright.danger, backgroundColor: '#fff' },
+  boxFailedOn: { backgroundColor: ownerBright.danger, borderColor: ownerBright.danger },
   boxMark: { color: ownerBright.onInk, fontSize: 13 },
   sheetGap: { height: 16 },
 });
+}
