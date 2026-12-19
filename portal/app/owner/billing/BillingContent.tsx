@@ -156,8 +156,6 @@ export function BillingContent({ data }: Props) {
   const scrollToTransactions = () => {
     document.getElementById('transaction-history')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
-  const paidCount = data.paidCount;
-  const failedCount = data.failedCount;
   const kpis = data.kpis;
   const mtdAdj = data.mtdAdjustments ?? {
     collected: kpis.collectedMtd,
@@ -166,9 +164,14 @@ export function BillingContent({ data }: Props) {
     net: kpis.collectedMtd,
   };
 
+  const hasScopedAttempts = Array.isArray(data.autoCollectAttempts);
+  const autoCollectAttempts = (data.autoCollectAttempts ?? []).filter(
+    tx => tx.status === 'paid' || tx.status === 'failed',
+  );
+  const paidCount      = hasScopedAttempts ? autoCollectAttempts.filter(tx => tx.status === 'paid').length : data.paidCount;
+  const failedCount    = hasScopedAttempts ? autoCollectAttempts.filter(tx => tx.status === 'failed').length : data.failedCount;
   const totalAttempted = paidCount + failedCount;
   const successRate    = totalAttempted > 0 ? Math.round((paidCount / totalAttempted) * 100) : 100;
-  const autoCollectAttempts = allTransactions.filter(tx => tx.status === 'paid' || tx.status === 'failed');
   const filteredAutoCollectAttempts = autoCollectModal === 'paid'
     ? autoCollectAttempts.filter(tx => tx.status === 'paid')
     : autoCollectModal === 'failed'
@@ -223,7 +226,7 @@ export function BillingContent({ data }: Props) {
 
       <OPageBody>
         <BillingSafetyPanel />
-        <div className="gx-kpi-grid--4">
+        <div className="gx-kpi-grid--3" aria-label="Monthly billing summary">
           <KPICard label="MRR"                  value={`$${kpis.mrr.toLocaleString()}`}             icon={DollarSign}   color="gold"    href="/owner/revenue-reports" />
           <KPICard
             label="Net MTD"
@@ -235,12 +238,16 @@ export function BillingContent({ data }: Props) {
           />
           <KPICard
             label="Refunds"
-            value="Same page"
+            value={formatCurrency(mtdAdj.refunded)}
             icon={Activity}
             color="success"
             onClick={() => { document.getElementById('billing-adjustments')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }}
           />
+        </div>
+
+        <div className="gx-kpi-grid--3">
           <KPICard label="Past Due"             value={`$${kpis.pastDue.toLocaleString()}`}           icon={AlertCircle}  color="danger"  href="/owner/failed-payments" />
+          <KPICard label="Active Members"       value={String(kpis.activeMembers)}                    icon={CheckCircle2} color="success" href="/owner/members" />
         </div>
 
         <div className="gx-two-col">
@@ -274,6 +281,7 @@ export function BillingContent({ data }: Props) {
           <div>
             <SectionHeader
               title="Auto-Collect Health"
+              subtitle="Recurring EFT attempts · Last 30 days"
               action={<OButton variant="ghost" size="sm" onClick={() => setAutoCollectModal('all')}>View attempts →</OButton>}
             />
             <div
@@ -324,14 +332,14 @@ export function BillingContent({ data }: Props) {
                     ))}
                   </div>
                 </div>
-                {kpis.failedPaymentsCount > 0 && (
+                {failedCount > 0 && (
                   <div onClick={(e) => e.stopPropagation()}>
                     <OButton
                       variant="secondary" size="sm" icon={AlertCircle}
-                      onClick={() => router.push('/owner/failed-payments')}
+                      onClick={() => router.push('/owner/failed-payments?window=30d')}
                       style={{ width: '100%', justifyContent: 'center' }}
                     >
-                      Review {kpis.failedPaymentsCount} Failed Payment{kpis.failedPaymentsCount !== 1 ? 's' : ''} →
+                      Review {failedCount} Failed Payment{failedCount !== 1 ? 's' : ''} →
                     </OButton>
                   </div>
                 )}
@@ -402,8 +410,8 @@ export function BillingContent({ data }: Props) {
                 </div>
                 <div style={{ fontSize: 12, color: brand.textMuted, marginTop: 3 }}>
                   {totalAttempted > 0
-                    ? `${successRate}% success rate · ${paidCount} charged successfully · ${failedCount} failed`
-                    : 'No payment attempts recorded yet'}
+                    ? `Recurring EFT attempts · Last 30 days · ${successRate}% success rate · ${paidCount} charged successfully · ${failedCount} failed`
+                    : 'Recurring EFT attempts · Last 30 days · No payment attempts recorded'}
                 </div>
               </div>
               <button
@@ -454,7 +462,7 @@ export function BillingContent({ data }: Props) {
                   icon={AlertCircle}
                   onClick={() => {
                     setAutoCollectModal(null);
-                    router.push('/owner/failed-payments');
+                    router.push('/owner/failed-payments?window=30d');
                   }}
                 >
                   Open Failed Payments →
@@ -471,10 +479,10 @@ export function BillingContent({ data }: Props) {
               ) : (
                 <div role="status" style={{ padding: '32px 16px', textAlign: 'center', fontSize: 13, color: brand.textMuted }}>
                   {autoCollectModal === 'failed'
-                    ? 'No failed payment attempts in recent billing history.'
+                    ? 'No failed recurring EFT attempts in the last 30 days.'
                     : autoCollectModal === 'paid'
-                    ? 'No successful payment attempts in recent billing history.'
-                    : 'No payment attempts recorded yet.'}
+                    ? 'No successful recurring EFT attempts in the last 30 days.'
+                    : 'No recurring EFT payment attempts in the last 30 days.'}
                 </div>
               )}
             </div>

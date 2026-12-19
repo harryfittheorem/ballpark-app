@@ -201,12 +201,15 @@ test('Shared owner page layout enforces 24px section spacing, responsive grids, 
 
   assert.match(ownerCss, /--gx-section-gap:\s*24px/);
   assert.match(ownerCss, /\.gx-page\s*\{[^}]*display:\s*flex;[^}]*flex-direction:\s*column;[^}]*gap:\s*var\(--gx-section-gap\)/);
+  assert.match(ownerCss, /\.gx-kpi-grid--3\s*\{[^}]*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/);
   assert.match(ownerCss, /@media \(max-width: 1024px\)/);
   assert.match(ownerCss, /@media \(max-width: 600px\)/);
   assert.match(dashCss, /\.gx-card\s*\{[^}]*overflow-wrap:\s*break-word/);
 
   assert.match(billingSrc, /<OPageBody>/);
-  assert.match(billingSrc, /className="gx-kpi-grid--4"/);
+  assert.match(billingSrc, /className="gx-kpi-grid--3"/);
+  assert.doesNotMatch(billingSrc, /className="gx-kpi-grid--4"/);
+  assert.doesNotMatch(billingSrc, /BillingSafetyPanel/);
   assert.match(billingSrc, /className="gx-two-col"/);
   assert.doesNotMatch(billingSrc, /marginBottom:\s*20/);
 

@@ -1,7 +1,10 @@
 'use client';
 
 import { PauseSummary } from '../PauseSummary';
+import { RiskSummary } from '../RiskSummary';
 import { currentPause, pauseHistory } from '@/lib/owner/pauseDetails';
+import { getRiskDetails } from '@/lib/owner/riskDetails';
+import { deriveMemberStatus } from '@/lib/memberDirectoryUtils';
 import { brand, fonts, withAlpha } from '@/lib/ownerBrandTokens';
 import { OButton, PageHeader, SectionHeader, OCard, Chip, MiniLineChart, OTable, OOverlay } from '@/components/owner/ui';
 import {
@@ -12,7 +15,7 @@ import {
 } from 'lucide-react';
 import { useState, useCallback, useRef, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import type { MemberDetail, BookingFormOptions } from '@/lib/supabase/ownerQueries';
+import type { MemberDetail, BookingFormOptions, OwnerMember } from '@/lib/supabase/ownerQueries';
 import type { DemoMemberDetail } from './demoMemberDetails';
 import { NewBookingForm } from '../../schedule/NewBookingForm';
 import { formatDisputeBadgeLabel } from '@/lib/billing/adjustments';
@@ -3153,6 +3156,30 @@ export function MemberDetailContent({ member: initialMember, waiverStatus, waive
                   <PauseSummary pause={pause} />
                 </div>
               )}
+              {(() => {
+                const isDerivedAtRisk = deriveMemberStatus({
+                  status: rawMemberStatus as OwnerMember['status'],
+                  mrr: m.mrr,
+                  engagementScore: m.engagementScore,
+                  churnRisk: m.churnRisk,
+                }) === 'at_risk';
+                const riskDetails = getRiskDetails(
+                  {
+                    status: rawMemberStatus,
+                    churnRisk: m.churnRisk,
+                    engagementScore: m.engagementScore,
+                    riskReason: m.riskReason,
+                    riskReasons: 'riskReasons' in m ? m.riskReasons : undefined,
+                  },
+                  { isAtRisk: isDerivedAtRisk || rawMemberStatus === 'at-risk' },
+                );
+                if (!riskDetails) return null;
+                return (
+                  <div style={{ paddingBottom: 10, marginBottom: 10, borderBottom: `1px solid ${brand.border}` }}>
+                    <RiskSummary risk={riskDetails} />
+                  </div>
+                );
+              })()}
               <div style={{ fontSize: 12, color: brand.textMuted, lineHeight: 1.7 }}>
                 Engagement: <strong style={{ color: brand.text }}>{m.engagementScore}/100</strong>
                 <br />Last session: <strong style={{ color: brand.text }}>{m.lastSession}</strong>

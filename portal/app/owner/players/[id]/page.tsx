@@ -8,6 +8,7 @@ import { getPaymentAdjustments, formatDisputeBadgeLabel } from '@/lib/billing/ad
 import { MemberDetailContent } from '../../members/[id]/MemberDetailContent';
 import { playerHref } from '@/lib/playerLinks';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
+import { PlayerVideosLibrary } from '@/components/player-videos/PlayerVideosLibrary';
 
 export const metadata = { title: 'Player profile — Clubhouse by Infinite Hitting' };
 
@@ -73,6 +74,7 @@ export default async function PlayerPage({ params, searchParams }: {
         <strong style={{ alignSelf: 'center' }}>{[player.kid.first_name, player.kid.last_name].filter(Boolean).join(' ')}</strong>
         <Link href="/owner/members">All members</Link>
         <a href="#player-details">Profile</a>
+        <a href="#player-videos">Videos</a>
         <a href="#lesson-history">Lesson history</a>
         <a href="#payment-history">Payment history</a>
         <a href="#package-history">Package history</a>
@@ -82,6 +84,10 @@ export default async function PlayerPage({ params, searchParams }: {
           waiverStatus={waiverStatus} waiverSignedAt={waiverSignedAt} /> :
           <h1>{[player.kid.first_name, player.kid.last_name].filter(Boolean).join(' ')} — no linked memberships</h1>}
       </section>
+      <PlayerVideosLibrary
+        playerId={id}
+        playerName={[player.kid.first_name, player.kid.last_name].filter(Boolean).join(' ')}
+      />
       <section id="lesson-history" className="owner-history-section">
         <h2>Session history</h2>
         <p>Completed, no-show, and cancelled training sessions recorded for this player. Instructor names reflect the actual recorded instructor.</p>

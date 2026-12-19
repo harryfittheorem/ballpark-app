@@ -127,8 +127,9 @@ test('MCP-03 delegated token is bound to this server and refresh reuse revokes i
   const redirectUri = 'http://127.0.0.1/e2e-callback';
   let clientId = null;
   let grantId = null;
-  const paymentsBefore = await admin.from('payment_events').select('id', { count: 'exact', head: true });
+  const paymentsBefore = await admin.from('payment_events').select('id');
   if (paymentsBefore.error) throw new Error(`MCP-03 payments: ${paymentsBefore.error.message}`);
+  const paymentIdsBefore = new Set((paymentsBefore.data ?? []).map((row) => row.id));
   try {
     const registered = await ownerPage.request.post('/api/oauth/register', {
       data: {
@@ -253,9 +254,11 @@ test('MCP-03 delegated token is bound to this server and refresh reuse revokes i
     if (afterRevoke.status !== 401) {
       throw new Error(`MCP-03: the rotated access token still works after refresh reuse (${afterRevoke.status})`);
     }
-    const paymentsAfter = await admin.from('payment_events').select('id', { count: 'exact', head: true });
-    if ((paymentsAfter.count ?? 0) !== (paymentsBefore.count ?? 0)) {
-      throw new Error('MCP-03: the delegated payment tool created a payment_events row');
+    const paymentsAfter = await admin.from('payment_events').select('id, family_id, status, created_at');
+    if (paymentsAfter.error) throw new Error(`MCP-03 payments: ${paymentsAfter.error.message}`);
+    const created = (paymentsAfter.data ?? []).filter((row) => !paymentIdsBefore.has(row.id));
+    if (created.length) {
+      throw new Error(`MCP-03: the delegated payment tool created a payment_events row: ${JSON.stringify(created)}`);
     }
   } finally {
     if (clientId) {
