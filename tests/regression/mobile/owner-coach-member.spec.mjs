@@ -56,8 +56,8 @@ test('MOBILE-MEM-01 member sign-in screen renders', async ({ page }, testInfo) =
 
 async function signIn(page, email, password) {
   await openSignIn(page);
-  await page.getByLabel('Email').fill(email);
-  await page.getByLabel('Password').fill(password);
+  await page.getByLabel('Email').filter({ visible: true }).fill(email);
+  await page.getByLabel('Password').filter({ visible: true }).fill(password);
   await page.getByTestId('signin-submit').click();
 }
 
