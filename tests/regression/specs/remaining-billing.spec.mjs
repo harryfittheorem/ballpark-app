@@ -8,7 +8,6 @@ import { TINY_PNG_DATA_URL } from '../batch-2b.mjs';
 import {
   adminClient,
   attachTestCard,
-  deleteStripeCustomer,
   insertE2eHousehold,
   readFriscoAccount,
 } from '../billing-harness.mjs';
@@ -22,6 +21,9 @@ function futureDate(days) {
 }
 
 async function api(page, path, { method = 'GET', body } = {}) {
+  if (!/^https?:/i.test(page.url())) {
+    await page.goto('/owner');
+  }
   return page.evaluate(async ({ path, method, body }) => {
     const response = await fetch(path, {
       method,
@@ -192,6 +194,10 @@ test('BILL-06 future first charge activates the membership and schedules the inv
     if ((await toggle.getAttribute('aria-checked')) !== 'true') await toggle.click();
     await frontDeskPage.locator('#first-charge-date').fill(chargeDate);
     await frontDeskPage.locator('.gx-kiosk-card').last().getByRole('button', { name: 'Proceed to Payment' }).click();
+    await expect.poll(async () => frontDeskPage.locator('.gx-kiosk-card').last().locator('iframe').count(), {
+      timeout: 25_000,
+      message: 'BILL-06: kiosk Payment step has no Stripe card field',
+    }).toBeGreaterThan(0);
     await fillKioskCard(frontDeskPage, 'success');
     await submitKioskPayment(frontDeskPage);
     await expect(frontDeskPage.getByText(/First Payment Scheduled|Enrollment Complete!/i)).toBeVisible({ timeout: 45_000 });
@@ -452,7 +458,6 @@ test('BILL-40 a paid test charge appears in the payments ledger', async ({ owner
     }
     await ownerPage.goto('/owner/payments');
   } finally {
-    if (customerId) await deleteStripeCustomer(frisco.account, customerId);
     await deleteEnrollmentByEmail(email);
   }
 });

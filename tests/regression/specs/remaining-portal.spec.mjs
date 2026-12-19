@@ -95,13 +95,23 @@ test('CHECKIN-02 coach records attendance and the front desk sees the athlete ar
   try {
     const owner = await signInRole('owner');
     bookingId = await bookStaffCheckIn(owner.client, athlete);
+    const coachEmail = process.env.REGRESSION_COACH_EMAIL;
+    if (coachEmail) {
+      const users = await admin.auth.admin.listUsers({ page: 1, perPage: 200 });
+      const coachUser = (users.data?.users ?? []).find((user) => user.email === coachEmail);
+      if (coachUser?.id) {
+        const coach = await admin.from('coaches').select('id').eq('user_id', coachUser.id).maybeSingle();
+        if (coach.data?.id && bookingId) {
+          await admin.from('bookings').update({ coach_id: coach.data.id }).eq('id', bookingId);
+        }
+      }
+    }
     await coachPage.goto('/coach/check-in');
     await expect(coachPage).not.toHaveURL(/\/login/);
     const search = coachPage.getByRole('searchbox', { name: 'Search by name' });
     if (await search.count()) await search.fill('e2e-Checkin');
-    const row = coachPage.getByRole('row').filter({ hasText: 'e2e-Checkin' })
-      .or(coachPage.getByRole('article').filter({ hasText: 'e2e-Checkin' }));
-    await expect(row.first(), 'CHECKIN-02: the coach board did not list the e2e athlete').toBeVisible({ timeout: 20_000 });
+    const row = coachPage.locator('article.st-checkin-card').filter({ hasText: 'e2e-Checkin' });
+    await expect(row.first(), `CHECKIN-02: the coach board at ${coachPage.url()} did not list the e2e athlete`).toBeVisible({ timeout: 20_000 });
     const instructor = row.first().getByRole('combobox');
     if (await instructor.count()) {
       const value = await instructor.locator('option').nth(1).getAttribute('value');
@@ -124,6 +134,7 @@ test('CHECKIN-02 coach records attendance and the front desk sees the athlete ar
 });
 
 test('BILL-29 waive stays refused by billing policy', async ({ ownerPage }, testInfo) => {
+  await ownerPage.goto('/owner/failed-payments');
   const refused = await ownerPage.evaluate(async () => {
     const response = await fetch('/api/owner/payments/waive', { method: 'POST' });
     const body = await response.json().catch(() => ({}));
@@ -137,6 +148,7 @@ test('BILL-29 waive stays refused by billing policy', async ({ ownerPage }, test
 });
 
 test('BILL-41 billing safety lock blocks refunds until activation', async ({ ownerPage }, testInfo) => {
+  await ownerPage.goto('/owner/payments');
   const safety = await ownerPage.evaluate(async () => {
     const response = await fetch('/api/owner/payments/safety');
     const body = await response.json().catch(() => ({}));

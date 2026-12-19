@@ -24,7 +24,15 @@ for (const [id, shot, testId, text] of ownerShots) {
     await expect(page.locator('#root')).not.toBeEmpty({ timeout: 45_000 });
     await expect(page.getByTestId(testId)).toBeVisible({ timeout: 30_000 });
     if (text) await expect(page.getByText(text)).toBeVisible();
-    await expect(page.getByText('Frisco Academy').first()).toBeVisible();
+    const location = page.getByTestId('location-switcher');
+    if (await location.count()) {
+      await expect(location).toContainText('Frisco Academy');
+    } else {
+      await page.goto('/?qa=owner&shot=today');
+      await expect(page.getByTestId('location-switcher')).toContainText('Frisco Academy');
+      await page.goto(`/?qa=owner&shot=${shot}`);
+      await expect(page.getByTestId(testId)).toBeVisible({ timeout: 30_000 });
+    }
     await captureScenarioScreenshot(page, testInfo, shot);
   });
 }

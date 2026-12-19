@@ -88,10 +88,10 @@ async function chooseOffering(page, { plan = 'monthly', planName } = {}) {
       await named.first().click();
       return planName;
     }
-    const paid = packages.getByRole('radio').filter({ hasNotText: /\$0\.00|Complimentary|Referral/i });
-    const choice = (await paid.count()) ? paid.first() : packages.getByRole('radio').first();
+    const cards = packages.locator('label.gx-offer-choice').filter({ hasNotText: /\$0\.00|Complimentary|Referral|No payment required/i });
+    const choice = (await cards.count()) ? cards.first() : packages.locator('label.gx-offer-choice').first();
     await expect(choice, 'no paid one-time package is on the kiosk').toBeVisible();
-    const label = (await choice.innerText()).split('\n').map((line) => line.trim()).find(Boolean) ?? '';
+    const label = (await choice.locator('.gx-offer-heading').innerText()).split('\n').map((line) => line.trim()).find(Boolean) ?? '';
     await choice.click();
     return label;
   }
