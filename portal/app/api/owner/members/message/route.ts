@@ -17,6 +17,7 @@
 
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
+import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { readAppRole, readTenantId } from '@/lib/auth';
 import { getTenantName } from '@/lib/supabase/ownerQueries';
 import { buildEmailSender, sendResendEmail } from '@/lib/email';
@@ -56,12 +57,13 @@ async function handlePost(req: Request, hold: IdempotencyHold) {
     parentEmail?: string;
     parentName?: string;
     kidName?: string;
+    membershipId?: string;
     subject?: string;
     message?: string;
     idempotencyKey?: string;
   };
 
-  const { parentEmail, parentName, kidName, subject, message } = body;
+  const { parentEmail, parentName, kidName, membershipId, subject, message } = body;
 
   if (!parentEmail || !parentName || !subject?.trim() || !message?.trim()) {
     return clientErr(400, 'parentEmail, parentName, subject, and message are required');
@@ -135,7 +137,55 @@ async function handlePost(req: Request, hold: IdempotencyHold) {
   }
 
   consumeActionLimit(dedupeKey, 1, DEDUPE_MS);
-  const payload = { ok: true };
+
+  const sentAtIso = new Date().toISOString();
+  const senderLabel = session.user.email || 'Staff';
+  let savedId = `msg:${sentAtIso}`;
+
+  if (tenantId && membershipId && /^[0-9a-f-]{36}$/i.test(membershipId)) {
+    try {
+      const serviceClient = createServiceClient();
+      const { data: mem } = await serviceClient
+        .from('memberships')
+        .select('id')
+        .eq('id', membershipId)
+        .eq('tenant_id', tenantId)
+        .maybeSingle();
+      if (mem) {
+        const { data: inserted } = await serviceClient
+          .from('membership_admin_events')
+          .insert({
+            tenant_id: tenantId,
+            membership_id: membershipId,
+            event_type: 'message_email',
+            note: JSON.stringify({
+              subject: subject.trim(),
+              body: message.trim(),
+              to: parentEmail.trim(),
+            }),
+            created_by: senderLabel,
+          })
+          .select('id')
+          .single();
+        if (inserted?.id) savedId = inserted.id as string;
+      }
+    } catch (persistErr) {
+      console.warn('[owner/members/message] message history persist skipped:', persistErr instanceof Error ? persistErr.message : String(persistErr));
+    }
+  }
+
+  const payload = {
+    ok: true,
+    messageRecord: {
+      id: savedId,
+      channel: 'email' as const,
+      dateIso: sentAtIso,
+      subject: subject.trim(),
+      body: message.trim(),
+      sender: senderLabel,
+      direction: 'out' as const,
+    },
+  };
   if (scopedIdemKey) completeIdempotencyKey(scopedIdemKey, 200, payload, TEN_MINUTES_MS);
   return NextResponse.json(payload);
 }

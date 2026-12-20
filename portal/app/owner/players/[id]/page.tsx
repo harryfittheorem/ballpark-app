@@ -5,7 +5,7 @@ import { requireOwnerContext } from '@/lib/ownerAccess';
 import { getScopedPlayer } from '@/lib/supabase/playerProfile';
 import { getMemberDetail, getBookingFormOptions, getPlayerCoachingHistory, type CoachLessonDetail } from '@/lib/supabase/ownerQueries';
 import { getPaymentAdjustments, formatDisputeBadgeLabel } from '@/lib/billing/adjustments';
-import { MemberDetailContent } from '../../members/[id]/MemberDetailContent';
+import { MemberDetailContent, ZeroMembershipPlayerView } from '../../members/[id]/MemberDetailContent';
 import { playerHref } from '@/lib/playerLinks';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { PlayerVideosLibrary } from '@/components/player-videos/PlayerVideosLibrary';
@@ -68,37 +68,90 @@ export default async function PlayerPage({ params, searchParams }: {
     waiverStatus = signed.data ? 'signed' : previous?.data ? 'outdated' : 'unsigned';
   }
 
+  const playerName = [player.kid.first_name, player.kid.last_name].filter(Boolean).join(' ');
+  const family = (player as {
+    family?: {
+      parent_first_name?: string | null;
+      parent_last_name?: string | null;
+      parent_email?: string | null;
+      parent_phone?: string | null;
+    };
+  }).family;
+
   return (
     <>
       <nav aria-label="Player history" className="owner-profile-nav">
-        <strong style={{ alignSelf: 'center' }}>{[player.kid.first_name, player.kid.last_name].filter(Boolean).join(' ')}</strong>
+        <strong style={{ alignSelf: 'center' }}>{playerName}</strong>
         <Link href="/owner/members">All members</Link>
         <a href="#player-details">Profile</a>
         <a href="#player-videos">Videos</a>
         <a href="#lesson-history">Lesson history</a>
-        <a href="#payment-history">Payment history</a>
         <a href="#package-history">Package history</a>
+        <a href="#payment-history">Payment history</a>
       </nav>
+      {player.memberships.length > 1 && (
+        <nav aria-label="Switch membership or package" className="member-package-switcher">
+          <span className="member-package-switcher__label">Packages</span>
+          {player.memberships.map(m => (
+            <Link
+              key={m.id}
+              href={playerHref({ kidId: id, membershipId: m.id })!}
+              aria-current={selected?.id === m.id ? 'true' : undefined}
+              className="member-package-switcher__link"
+            >
+              <span>{m.plan_name}</span>
+              <span className="member-package-switcher__meta">
+                · {m.status.replace(/_/g, ' ')}
+                {m.plan_type === 'otc' && m.sessions_remaining != null && m.sessions_total != null
+                  ? ` (${m.sessions_remaining}/${m.sessions_total})`
+                  : ''}
+              </span>
+            </Link>
+          ))}
+        </nav>
+      )}
       <section id="player-details">
-        {detail ? <MemberDetailContent key={detail.id} member={detail} bookingOptions={bookingOptions}
-          waiverStatus={waiverStatus} waiverSignedAt={waiverSignedAt} /> :
-          <h1>{[player.kid.first_name, player.kid.last_name].filter(Boolean).join(' ')} — no linked memberships</h1>}
+        {detail ? (
+          <MemberDetailContent
+            key={detail.id}
+            member={detail}
+            bookingOptions={bookingOptions}
+            waiverStatus={waiverStatus}
+            waiverSignedAt={waiverSignedAt}
+          />
+        ) : (
+          <ZeroMembershipPlayerView
+            kidId={id}
+            familyId={player.kid.family_id}
+            playerName={playerName}
+            ageGroup={(player.kid as { age_group?: string | null }).age_group ?? null}
+            birthday={(player.kid as { birthday?: string | null }).birthday ?? null}
+            sportType={(player.kid as { sport_type?: string | null }).sport_type ?? null}
+            competitionLevel={(player.kid as { competition_level?: string | null }).competition_level ?? null}
+            parentFirstName={family?.parent_first_name ?? ''}
+            parentLastName={family?.parent_last_name ?? null}
+            parentEmail={family?.parent_email ?? ''}
+            parentPhone={family?.parent_phone ?? null}
+            waiverStatus={waiverStatus}
+            waiverSignedAt={waiverSignedAt}
+          />
+        )}
       </section>
       <PlayerVideosLibrary
         playerId={id}
-        playerName={[player.kid.first_name, player.kid.last_name].filter(Boolean).join(' ')}
+        playerName={playerName}
       />
       <section id="lesson-history" className="owner-history-section">
         <h2>Session history</h2>
-        <p>Completed, no-show, and cancelled training sessions recorded for this player. Instructor names reflect the actual recorded instructor.</p>
+        <p>Completed, no-show, and cancelled training sessions recorded for this player. Instructor names reflect the actual recorded instructor, or the scheduled instructor when no actual instructor was recorded.</p>
         {!lessonHistory.rows.length ? <p>{lessonsPage > 1 ? 'No sessions on this page.' : 'No session history recorded for this player.'}</p> :
           <div role="region" aria-label="Player session history" tabIndex={0} className="portal-table-scroll gx-table-wrap gx-table-wrap--bare">
             <table className="gx-table" style={{ width: '100%', textAlign: 'left' }}>
-              <thead><tr><th>Player</th><th>Date &amp; time</th><th>Actual instructor</th><th>Session type</th><th>Status</th><th>Rating</th></tr></thead>
+              <thead><tr><th>Player</th><th>Date &amp; time</th><th>Instructor</th><th>Session type</th><th>Status</th><th>Rating</th></tr></thead>
               <tbody>{lessonHistory.rows.map((lesson: CoachLessonDetail) => <tr key={lesson.id}>
                 <td>{lesson.kid_name || 'Not recorded'}</td>
                 <td>{formatLessonDateTime(lesson.scheduled_start, lesson.scheduled_end)}</td>
-                <td>{lesson.actual_coach_name || 'Not recorded'}</td>
+                <td>{formatLessonInstructor(lesson)}</td>
                 <td>{lesson.type_name || 'Not recorded'}</td>
                 <td>{lessonStatusLabel(lesson.status)}</td>
                 <td>{lesson.rating == null ? 'Not rated' : `${lesson.rating}/5`}</td>
@@ -181,6 +234,12 @@ function formatLessonDateTime(start: string, end: string): string {
     ? ''
     : endsAt.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
   return endText ? `${startText} – ${endText}` : startText;
+}
+
+function formatLessonInstructor(lesson: CoachLessonDetail): string {
+  if (lesson.actual_coach_name) return lesson.actual_coach_name;
+  if (lesson.scheduled_coach_name) return `${lesson.scheduled_coach_name} (scheduled)`;
+  return 'Not recorded';
 }
 
 function lessonStatusLabel(status: string): string {

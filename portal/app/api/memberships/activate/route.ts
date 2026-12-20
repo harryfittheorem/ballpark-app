@@ -60,17 +60,20 @@ const PROMO_ERROR_MESSAGES: Record<string, string> = {
 async function cancelStripeSubscription(
   subscriptionId: string,
   stripeKey: string,
+  stripeAccountId?: string | null,
 ): Promise<void> {
   try {
+    const headers: Record<string, string> = {
+      Authorization: `Bearer ${stripeKey}`,
+      'Stripe-Version': STRIPE_VERSION,
+    };
+    if (stripeAccountId) headers['Stripe-Account'] = stripeAccountId;
+
     const res = await fetch(
-      `https://api.stripe.com/v1/subscriptions/${encodeURIComponent(subscriptionId)}/cancel`,
+      `https://api.stripe.com/v1/subscriptions/${encodeURIComponent(subscriptionId)}`,
       {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${stripeKey}`,
-          'Content-Type': 'application/x-www-form-urlencoded',
-          'Stripe-Version': STRIPE_VERSION,
-        },
+        method: 'DELETE',
+        headers,
       },
     );
     if (!res.ok) {
@@ -229,6 +232,7 @@ export async function POST(req: NextRequest) {
   let subscriptionId: string;
   let nextBillingAt: string | null;
   let stripeStatus: string | null = null;
+  let connectedAccountId: string | null = null;
   let recoveryIntent: { client_secret: string; connected_account_id: string; intent_type: 'payment'; payment_status?: string } | undefined;
 
   try {
@@ -273,6 +277,7 @@ export async function POST(req: NextRequest) {
     subscriptionId = fnData.subscription_id;
     nextBillingAt = fnData.next_billing_at ?? null;
     stripeStatus = fnData.status ?? null;
+    connectedAccountId = fnData.connected_account_id ?? null;
     if (fnData.payment_intent_client_secret && fnData.connected_account_id) {
       recoveryIntent = {
         client_secret: fnData.payment_intent_client_secret,
@@ -335,10 +340,29 @@ export async function POST(req: NextRequest) {
     } else {
       const result = consumeResult as { ok: boolean; error_code?: string };
       if (!result.ok && result.error_code === 'EXHAUSTED') {
-        // Compensate: cancel the subscription that was created with the discount
+        // Compensate: cancel the subscription on the connected account and revert the membership link
         if (stripeKey) {
-          await cancelStripeSubscription(subscriptionId, stripeKey);
+          let acctId = connectedAccountId;
+          if (!acctId && fam.primary_location_id) {
+            const { data: locRow } = await billingClient
+              .from('locations')
+              .select('stripe_account_id')
+              .eq('id', fam.primary_location_id)
+              .eq('tenant_id', tenantId)
+              .maybeSingle();
+            acctId = (locRow?.stripe_account_id as string | null) ?? null;
+          }
+          await cancelStripeSubscription(subscriptionId, stripeKey, acctId);
         }
+        await billingClient
+          .from('memberships')
+          .update({
+            status: mem.status,
+            stripe_subscription_id: mem.stripe_subscription_id,
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', membership_id)
+          .eq('tenant_id', tenantId);
         return err(
           422,
           'This promo code was just fully redeemed by another activation. ' +
