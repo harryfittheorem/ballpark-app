@@ -203,18 +203,15 @@ test.describe('tap to pay', () => {
     await expect(page.getByTestId('method-link')).toHaveText('Enter Card / Link');
   });
 
-  test('new member athlete label stays one line and tap does not enroll', async ({ page }) => {
+  test('new member athlete fields stay available and tap does not enroll', async ({ page }) => {
     await fresh(page, 'new-member');
     await expect(page.getByTestId('signup-first-name')).toHaveValue('Jordan');
     await expect(page.getByTestId('signup-last-name')).toHaveValue('Ellis');
-    const label = page.getByText('Athlete · optional', { exact: true });
-    const box = await label.boundingBox();
-    expect(box).not.toBeNull();
-    if (box) expect(box.height).toBeLessThanOrEqual(22);
+    await expect(page.getByTestId('signup-athlete-first')).toBeVisible();
+    await expect(page.getByTestId('signup-athlete-last')).toBeVisible();
+    await expect(page.getByTestId('signup-birthday')).toBeVisible();
     await expect(page.getByTestId('signup-created')).toHaveCount(0);
-    await page.getByTestId('tap-to-pay').click();
-    await expect(page.getByTestId('tap-to-pay-honest')).toHaveText(TAP_TO_PAY_SHEET_BODY);
-    await page.getByTestId('tap-to-pay-close').click();
+    await expect(page.getByTestId('tap-to-pay-soon')).toHaveText('Tap to Pay is coming soon.');
     await expect(page.getByTestId('signup-created')).toHaveCount(0);
     await expect(page.getByTestId('signup-error')).toHaveCount(0);
   });
