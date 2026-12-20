@@ -28,7 +28,7 @@
 // =============================================================================
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { familyMerchant, provider, ready } from '../_shared/billing-safety.ts';
+import { familyMerchantIfSchemaReady, provider, ready } from '../_shared/billing-safety.ts';
 
 const STRIPE_API_VERSION = '2024-06-20';
 
@@ -184,7 +184,8 @@ async function handleRequest(req: Request): Promise<Response> {
   }
 
   if (Deno.env.get('BILLING_SAFETY_ENABLED') === 'true') {
-    const a = await familyMerchant(supabase, family.id);
+    const a = await familyMerchantIfSchemaReady(supabase, family.id);
+    if (a) {
     await ready(provider(stripeKey), a.stripe_account_id);
     const ephemeral = await stripePost('ephemeral_keys', stripeKey, { customer: a.stripe_customer_id }, a.stripe_account_id);
     const setup = await stripePost('setup_intents', stripeKey, {
@@ -193,6 +194,7 @@ async function handleRequest(req: Request): Promise<Response> {
     }, a.stripe_account_id);
     return json({ setup_intent_client_secret: setup.client_secret, customer_id: a.stripe_customer_id,
       ephemeral_key_secret: ephemeral.secret, stripe_account_id: a.stripe_account_id });
+    }
   }
 
   const { data: location } = await supabase

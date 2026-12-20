@@ -20,7 +20,7 @@ import { type NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { readAppRole, readTenantId } from '@/lib/auth';
-import { agreement, billingSafetyEnabled } from '@/lib/stripe/billingSafety';
+import { agreementIfSchemaReady, billingSafetyEnabled } from '@/lib/stripe/billingSafety';
 import { AGENT_CEILING_HEADER, ceilingDenial } from '@/lib/agent/ceiling';
 
 export const runtime = 'nodejs';
@@ -160,7 +160,8 @@ export async function POST(
 
     if (billingSafetyEnabled()) {
       try {
-        connectedAccountId = (await agreement(supabase, membershipId, tenantId)).stripe_account_id;
+        const bound = await agreementIfSchemaReady(supabase, membershipId, tenantId);
+        if (bound) connectedAccountId = bound.stripe_account_id;
       } catch {
         return clientErr(
           409,

@@ -48,7 +48,7 @@ import {
   sendResendEmail,
   type EmailTheme,
 } from '@/lib/email';
-import { agreement, billingSafetyEnabled, checked, provider, ready, recordCollection } from '@/lib/stripe/billingSafety';
+import { agreementIfSchemaReady, billingSafetyEnabled, checked, provider, ready, recordCollection } from '@/lib/stripe/billingSafety';
 import { validateFutureChargeDate } from '@/lib/futureChargeDate';
 import { getRevenueCategoryForOfferingType } from '@/lib/enrollmentCatalog';
 import { parseCrmContactId } from '@/lib/enrollmentContacts';
@@ -581,12 +581,14 @@ export async function POST(req: NextRequest) {
     .single();
   const businessName = (tenantRow as { name?: string } | null)?.name ?? 'Your facility';
 
-  let boundMerchant: Awaited<ReturnType<typeof agreement>> | null = null;
+  let boundMerchant: Awaited<ReturnType<typeof agreementIfSchemaReady>> = null;
   if (billingSafetyEnabled()) {
     try {
-      boundMerchant = await agreement(serviceClient, membership_id, tenantId);
-      connectedAccountId = boundMerchant.stripe_account_id;
-      await ready(provider(resolvedStripeKey), connectedAccountId);
+      boundMerchant = await agreementIfSchemaReady(serviceClient, membership_id, tenantId);
+      if (boundMerchant) {
+        connectedAccountId = boundMerchant.stripe_account_id;
+        await ready(provider(resolvedStripeKey), connectedAccountId);
+      }
     } catch (e) { return err(409, e instanceof Error ? e.message : 'Merchant ownership could not be verified'); }
   }
   if (!connectedAccountId) {

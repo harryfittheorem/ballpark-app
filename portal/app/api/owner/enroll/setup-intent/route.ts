@@ -36,7 +36,7 @@ import { type NextRequest, NextResponse } from 'next/server';
 import { enrollmentAuth, isMobileEnrollment } from '@/lib/enrollmentAuth';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { readAppRole, readTenantId } from '@/lib/auth';
-import { agreement, billingSafetyEnabled, provider, ready, durableCreate, ensureCustomer } from '@/lib/stripe/billingSafety';
+import { agreementIfSchemaReady, billingSafetyEnabled, provider, ready, durableCreate, ensureCustomer } from '@/lib/stripe/billingSafety';
 import { validateFutureChargeDate } from '@/lib/futureChargeDate';
 import {
   buildStatementDescriptorSuffix,
@@ -212,12 +212,20 @@ export async function POST(req: NextRequest) {
     return err(422, 'Stripe account not configured for this location. Complete Stripe Connect onboarding before enrolling members.');
   }
 
+  let safetyOn = false;
+  let boundMerchant: Awaited<ReturnType<typeof agreementIfSchemaReady>> = null;
   if (billingSafetyEnabled()) {
     try {
-      const bound = await agreement(serviceClient, membership_id, tenantId);
-      connectedAccountId = bound.stripe_account_id;
-      await ready(provider(stripeKey), connectedAccountId);
+      boundMerchant = await agreementIfSchemaReady(serviceClient, membership_id, tenantId);
+      if (boundMerchant) {
+        safetyOn = true;
+        connectedAccountId = boundMerchant.stripe_account_id;
+        await ready(provider(stripeKey), connectedAccountId);
+      }
     } catch (e) { return err(409, e instanceof Error ? e.message : 'Merchant ownership could not be verified'); }
+  }
+  if (!connectedAccountId) {
+    return err(422, 'Stripe account not configured for this location. Complete Stripe Connect onboarding before enrolling members.');
   }
 
   // Destination Charges: intents are created on the PLATFORM account (NO Stripe-Account header).
@@ -226,7 +234,7 @@ export async function POST(req: NextRequest) {
     'Content-Type': 'application/x-www-form-urlencoded',
     'Stripe-Version': STRIPE_VERSION,
   };
-  if (isMobileEnrollment(req) || billingSafetyEnabled()) stripeHeaders['Idempotency-Key'] = `mobile-enroll-intent-${membership_id}`;
+  if (isMobileEnrollment(req) || safetyOn) stripeHeaders['Idempotency-Key'] = `mobile-enroll-intent-${membership_id}`;
 
   let clientSecret: string;
   // Deferred OTC uses a SetupIntent (vault only, charge fires later via cron)
@@ -242,7 +250,6 @@ export async function POST(req: NextRequest) {
     const applicationFeeCents = calculateOneOffApplicationFeeCents(chargeAmount, feeConfig);
     const statementSuffix = buildStatementDescriptorSuffix(locationName);
 
-    const safetyOn = billingSafetyEnabled();
     const params = new URLSearchParams({
       amount: String(chargeAmount),
       currency: 'usd',
@@ -270,10 +277,10 @@ export async function POST(req: NextRequest) {
     if (customer_email) params.append('metadata[customer_email]', customer_email);
     if (customer_name) params.append('metadata[customer_name]', customer_name);
 
-    if (billingSafetyEnabled()) params.set('metadata[tenant_id]', tenantId);
-    if (billingSafetyEnabled()) params.set('customer', await ensureCustomer(serviceClient, provider(stripeKey), await agreement(serviceClient, membership_id, tenantId)));
-    const piRes = billingSafetyEnabled()
-      ? Response.json(await durableCreate(serviceClient, provider(stripeKey), await agreement(serviceClient, membership_id, tenantId),
+    if (safetyOn) params.set('metadata[tenant_id]', tenantId);
+    if (safetyOn && boundMerchant) params.set('customer', await ensureCustomer(serviceClient, provider(stripeKey), boundMerchant));
+    const piRes = safetyOn && boundMerchant
+      ? Response.json(await durableCreate(serviceClient, provider(stripeKey), boundMerchant,
         'payment_intents', Object.fromEntries(params)))
       : await fetch('https://api.stripe.com/v1/payment_intents', {
       method: 'POST',
@@ -306,10 +313,10 @@ export async function POST(req: NextRequest) {
     if (customer_email) params.append('metadata[customer_email]', customer_email);
     if (customer_name) params.append('metadata[customer_name]', customer_name);
 
-    if (billingSafetyEnabled()) params.set('metadata[tenant_id]', tenantId);
-    if (billingSafetyEnabled()) params.set('customer', await ensureCustomer(serviceClient, provider(stripeKey), await agreement(serviceClient, membership_id, tenantId)));
-    const siRes = billingSafetyEnabled()
-      ? Response.json(await durableCreate(serviceClient, provider(stripeKey), await agreement(serviceClient, membership_id, tenantId),
+    if (safetyOn) params.set('metadata[tenant_id]', tenantId);
+    if (safetyOn && boundMerchant) params.set('customer', await ensureCustomer(serviceClient, provider(stripeKey), boundMerchant));
+    const siRes = safetyOn && boundMerchant
+      ? Response.json(await durableCreate(serviceClient, provider(stripeKey), boundMerchant,
         'setup_intents', Object.fromEntries(params)))
       : await fetch('https://api.stripe.com/v1/setup_intents', {
       method: 'POST',
@@ -329,7 +336,7 @@ export async function POST(req: NextRequest) {
   return NextResponse.json({
     client_secret: clientSecret,
     intent_type: intentType,
-    connected_account_id: billingSafetyEnabled() ? connectedAccountId : null,
+    connected_account_id: safetyOn ? connectedAccountId : null,
     destination_account_id: connectedAccountId,
     is_split: isSplit,
     split_balance_cents: splitBalanceCents,

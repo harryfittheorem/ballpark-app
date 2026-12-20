@@ -41,7 +41,7 @@ import {
   sendResendEmail as sendBrandedEmail,
   type EmailBranding,
 } from '../_shared/email.ts';
-import { provider, runCollection } from '../_shared/billing-safety.ts';
+import { missingBillingSafetySchema, provider, runCollection } from '../_shared/billing-safety.ts';
 import {
   buildStatementDescriptorSuffix,
   calculateOneOffApplicationFeeCents,
@@ -258,7 +258,13 @@ Deno.serve(async (req) => {
     if (liveKey) return json({ error: liveKey }, 403);
   } else if (Deno.env.get('BILLING_SAFETY_ENABLED') === 'true') {
     try { return json({ ok: true, ...await runCollection(supabase, provider(stripeKey)) }); }
-    catch { return json({ error: 'Billing claim failed; collection was not started' }, 503); }
+    catch (error) {
+      // The approval-gated billing claim functions are absent until
+      // billing-safety.sql is applied. Keep today's destination-charge collector.
+      if (!missingBillingSafetySchema(error)) {
+        return json({ error: 'Billing claim failed; collection was not started' }, 503);
+      }
+    }
   }
 
   const today = new Date().toISOString().slice(0, 10); // YYYY-MM-DD

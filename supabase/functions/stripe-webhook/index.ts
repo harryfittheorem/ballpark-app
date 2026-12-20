@@ -552,8 +552,11 @@ Deno.serve(async (req) => {
       return json({ ok: true });
     } catch (error) {
       console.error('[stripe-webhook] adjustment was not recorded:', error instanceof Error ? error.message : 'unknown');
-      // Retry delivery; never acknowledge an unpersisted adjustment.
-      return json({ error: { code: 'billing_reconciliation_required', message: 'Billing event was not safely reconciled' } }, 503);
+      // billing-safety.sql is not on the shared database. Keep today's refund
+      // and dispute recorder instead of failing closed on the missing schema.
+      if (!missingBillingSafetyTable(error)) {
+        return json({ error: { code: 'billing_reconciliation_required', message: 'Billing event was not safely reconciled' } }, 503);
+      }
     }
   }
 
@@ -572,8 +575,10 @@ Deno.serve(async (req) => {
         return json({ error: { code: 'billing_reconciliation_required', message: 'Billing event was not safely reconciled' } }, 503);
       }
     }
-  } else if (isAdjustmentWebhookEvent(event.type)) {
-    // Always record Stripe refunds and chargebacks even while the rest of Billing Safety is off.
+  }
+  if (isAdjustmentWebhookEvent(event.type)) {
+    // Record Stripe refunds and chargebacks when Billing Safety is off, or when
+    // the approval-gated billing safety tables are not on this database.
     try {
       const key = Deno.env.get('STRIPE_SECRET_KEY');
       if (!key) throw new Error('Billing provider not configured');
