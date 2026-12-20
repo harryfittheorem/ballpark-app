@@ -139,7 +139,7 @@ async function handlePost(req: NextRequest, hold: IdempotencyHold) {
   // ── 1. Load membership (tenant-scoped, include plan_name for promo plan check) ──
   const { data: mem, error: memErr } = await supabase
     .from('memberships')
-    .select('id, plan_name, plan_type, status, stripe_subscription_id, family_id, tenant_id, families!inner(stripe_connected_customer_id, primary_location_id)')
+    .select('id, plan_name, plan_type, status, stripe_subscription_id, family_id, tenant_id, families!inner(stripe_customer_id, stripe_connected_customer_id, primary_location_id)')
     .eq('id', membership_id)
     .eq('tenant_id', tenantId)
     .single();
@@ -153,7 +153,11 @@ async function handlePost(req: NextRequest, hold: IdempotencyHold) {
   // perform narrowly tenant-scoped writes exclusively on the server.
   const billingClient = createServiceClient();
 
-  const fam = mem.families as unknown as { stripe_connected_customer_id: string | null; primary_location_id: string };
+  const fam = mem.families as unknown as {
+    stripe_customer_id: string | null;
+    stripe_connected_customer_id: string | null;
+    primary_location_id: string;
+  };
   const noCard = () => NextResponse.json({ ok: false, notPerformed: true, status: 'needs_payment_method',
     error: 'No saved payment method. Ask the family to add a card before activation.' }, { status: 422 });
   if (mem.status === 'cancelled') {
@@ -165,7 +169,7 @@ async function handlePost(req: NextRequest, hold: IdempotencyHold) {
     return NextResponse.json({ ok: false, notPerformed: true,
       error: 'This membership is already active. Nothing was charged.' }, { status: 422 });
   }
-  if (!fam.stripe_connected_customer_id) return noCard();
+  if (!fam.stripe_customer_id && !fam.stripe_connected_customer_id) return noCard();
   const planName = (mem.plan_name as string | null) ?? null;
 
   // Deterministic idempotency guard against double-clicks / concurrent retries
@@ -227,9 +231,19 @@ async function handlePost(req: NextRequest, hold: IdempotencyHold) {
       .eq('id', fam.primary_location_id).eq('tenant_id', tenantId).maybeSingle();
     const account = location?.stripe_account_id;
     if (!account || !process.env.STRIPE_SECRET_KEY) return err(422, 'Cannot verify saved cards for this location.');
-    const response = await fetch(`https://api.stripe.com/v1/customers/${encodeURIComponent(fam.stripe_connected_customer_id)}/payment_methods?type=card&limit=1`, {
-      cache:'no-store', headers:{ Authorization:`Bearer ${process.env.STRIPE_SECRET_KEY}`, 'Stripe-Account':account },
-    });
+    const usePlatformCustomer = Boolean(fam.stripe_customer_id);
+    const activeCustomerId = fam.stripe_customer_id ?? fam.stripe_connected_customer_id;
+    if (!activeCustomerId) return noCard();
+    const response = await fetch(
+      `https://api.stripe.com/v1/customers/${encodeURIComponent(activeCustomerId)}/payment_methods?type=card&limit=1`,
+      {
+        cache: 'no-store',
+        headers: {
+          Authorization: `Bearer ${process.env.STRIPE_SECRET_KEY}`,
+          ...(!usePlatformCustomer ? { 'Stripe-Account': account } : {}),
+        },
+      },
+    );
     const cards = await response.json();
     if (!response.ok || !Array.isArray(cards.data)) return err(502, 'Unable to verify the saved card.');
     if (!cards.data.length) return noCard();
@@ -271,7 +285,7 @@ async function handlePost(req: NextRequest, hold: IdempotencyHold) {
   let nextBillingAt: string | null;
   let stripeStatus: string | null = null;
   let connectedAccountId: string | null = null;
-  let recoveryIntent: { client_secret: string; connected_account_id: string; intent_type: 'payment'; payment_status?: string } | undefined;
+  let recoveryIntent: { client_secret: string; connected_account_id: string | null; intent_type: 'payment'; payment_status?: string } | undefined;
 
   const stripeIdempotencyKey = isLinkingActiveEft
     ? `link-subscription-${membership_id}`
@@ -325,10 +339,10 @@ async function handlePost(req: NextRequest, hold: IdempotencyHold) {
     nextBillingAt = fnData.next_billing_at ?? null;
     stripeStatus = fnData.status ?? null;
     connectedAccountId = fnData.connected_account_id ?? null;
-    if (fnData.payment_intent_client_secret && fnData.connected_account_id) {
+    if (fnData.payment_intent_client_secret) {
       recoveryIntent = {
         client_secret: fnData.payment_intent_client_secret,
-        connected_account_id: fnData.connected_account_id,
+        connected_account_id: fnData.connected_account_id ?? null,
         intent_type: 'payment',
         payment_status: fnData.payment_intent_status,
       };

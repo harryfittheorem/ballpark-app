@@ -43,6 +43,11 @@ import {
 } from '../_shared/email.ts';
 import { provider, runCollection } from '../_shared/billing-safety.ts';
 import {
+  buildStatementDescriptorSuffix,
+  calculateOneOffApplicationFeeCents,
+  loadTenantProcessingFeeConfig,
+} from '../_shared/processing-fees.ts';
+import {
   isE2eScheduledChargeFamily,
   liveStripeKeyRefusal,
   selectionFromRequest,
@@ -303,6 +308,7 @@ Deno.serve(async (req) => {
     parent_email: string;
     parent_first_name: string;
     parent_last_name: string | null;
+    stripe_customer_id: string | null;
     stripe_connected_customer_id: string | null;
     primary_location_id: string | null;
   };
@@ -330,7 +336,7 @@ Deno.serve(async (req) => {
       .select(`
         id, amount_cents, charge_date, membership_id, family_id, tenant_id,
         stripe_payment_intent_id, attempt_count, max_attempts, claim_token,
-        families!inner(parent_email, parent_first_name, parent_last_name, stripe_connected_customer_id, primary_location_id),
+        families!inner(parent_email, parent_first_name, parent_last_name, stripe_customer_id, stripe_connected_customer_id, primary_location_id),
         memberships!inner(plan_name)
       `)
       .eq('status', 'pending')
@@ -389,7 +395,7 @@ Deno.serve(async (req) => {
       const [{ data: famRow }, { data: memRow }] = await Promise.all([
         supabase
           .from('families')
-          .select('parent_email, parent_first_name, parent_last_name, stripe_connected_customer_id, primary_location_id')
+          .select('parent_email, parent_first_name, parent_last_name, stripe_customer_id, stripe_connected_customer_id, primary_location_id')
           .eq('id', charge.family_id)
           .single(),
         supabase
@@ -545,22 +551,29 @@ Deno.serve(async (req) => {
       console.log(`[collect-scheduled-charges] charge=${charge.id} failed attempt=${attemptNum}/${maxAttempts} nextRetry=${nextRetryAt ?? 'none'}: ${reason}`);
     }
 
-    if (!fam.stripe_connected_customer_id) {
+    // Destination Charges: prefer platform Stripe customer (`stripe_customer_id`).
+    // Fall back to legacy connected-account customer only for pre-migration families
+    // whose card was vaulted directly on the connected account.
+    const usePlatformDestination = Boolean(fam.stripe_customer_id);
+    const activeCustomerId = fam.stripe_customer_id ?? fam.stripe_connected_customer_id;
+    if (!activeCustomerId) {
       await failCharge('No Stripe customer on file — card was not saved at enrollment');
       continue;
     }
 
-    // Get connected account for location
+    // Get connected account and name for location (destination for Destination Charge)
     let connectedAccountId: string | null = null;
+    let locationName: string | null = null;
     if (fam.primary_location_id) {
       const { data: loc } = await supabase
         .from('locations')
-        .select('stripe_account_id, stripe_onboarding_status')
+        .select('name, stripe_account_id, stripe_onboarding_status')
         .eq('id', fam.primary_location_id)
         .single();
-      const locRow = loc as { stripe_account_id?: string; stripe_onboarding_status?: string } | null;
+      const locRow = loc as { name?: string | null; stripe_account_id?: string; stripe_onboarding_status?: string } | null;
       if (locRow?.stripe_onboarding_status === 'connected') {
         connectedAccountId = locRow.stripe_account_id ?? null;
+        locationName = locRow.name ?? null;
       }
     }
 
@@ -569,11 +582,13 @@ Deno.serve(async (req) => {
       continue;
     }
 
+    // Platform headers (NO Stripe-Account header for Destination Charges);
+    // legacy pre-migration connected customers still pass Stripe-Account.
     const stripeHeaders: Record<string, string> = {
       Authorization: `Bearer ${stripeKey}`,
       'Content-Type': 'application/x-www-form-urlencoded',
       'Stripe-Version': STRIPE_VERSION,
-      'Stripe-Account': connectedAccountId,
+      ...(!usePlatformDestination ? { 'Stripe-Account': connectedAccountId } : {}),
     };
 
     // Reconcile any previously recorded PaymentIntent before creating a new one
@@ -590,7 +605,6 @@ Deno.serve(async (req) => {
           continue;
         }
         if (prevPi.status === 'processing') {
-          // Still settling asynchronously at Stripe — do not create a second PaymentIntent.
           results.skipped++;
           continue;
         }
@@ -599,7 +613,7 @@ Deno.serve(async (req) => {
 
     // Get customer's default payment method
     const custRes = await fetch(
-      `https://api.stripe.com/v1/customers/${encodeURIComponent(fam.stripe_connected_customer_id)}`,
+      `https://api.stripe.com/v1/customers/${encodeURIComponent(activeCustomerId)}`,
       { headers: stripeHeaders },
     );
     const custData = await custRes.json() as {
@@ -618,19 +632,33 @@ Deno.serve(async (req) => {
       continue;
     }
 
+    const feeConfig = await loadTenantProcessingFeeConfig(supabase, charge.tenant_id);
+    const applicationFeeCents = calculateOneOffApplicationFeeCents(charge.amount_cents, feeConfig);
+    const statementSuffix = buildStatementDescriptorSuffix(locationName);
+
     // Create and immediately confirm a PaymentIntent with a deterministic
-    // per-attempt Idempotency-Key so retries/interruptions never double-charge.
+    // per-attempt Idempotency-Key. Destination Charges add on_behalf_of,
+    // transfer_data[destination], application_fee_amount, and location suffix.
     const piParams = new URLSearchParams({
       amount: String(charge.amount_cents),
       currency: 'usd',
-      customer: fam.stripe_connected_customer_id,
+      customer: activeCustomerId,
       payment_method: paymentMethod,
       confirm: 'true',
       off_session: 'true',
+      application_fee_amount: String(applicationFeeCents),
       'metadata[scheduled_charge_id]': charge.id,
       'metadata[membership_id]': charge.membership_id,
+      'metadata[tenant_id]': charge.tenant_id,
       'metadata[attempt_number]': String(attemptNum),
     });
+    if (usePlatformDestination) {
+      piParams.set('on_behalf_of', connectedAccountId);
+      piParams.set('transfer_data[destination]', connectedAccountId);
+    }
+    if (statementSuffix) {
+      piParams.set('statement_descriptor_suffix', statementSuffix);
+    }
 
     const piRes = await fetch('https://api.stripe.com/v1/payment_intents', {
       method: 'POST',

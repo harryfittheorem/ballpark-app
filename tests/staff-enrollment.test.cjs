@@ -207,10 +207,14 @@ async function fakeFetch(url, init = {}) {
   if (!url.startsWith('https://api.stripe.com/v1/')) throw new Error(`Unexpected HTTP ${url}`);
   const route = new URL(url).pathname.replace('/v1/', '');
   const headers = new Headers(init.headers);
-  assert.equal(headers.get('Stripe-Account'), 'acct_fixture', 'payment must remain on selected location');
+  assert.equal(headers.get('Stripe-Account'), null, 'Destination Charges must run on the platform account');
   const key = headers.get('Idempotency-Key');
   if (key && idempotency.has(key)) return json(idempotency.get(key));
   const form = new URLSearchParams(init.body);
+  if ((route === 'payment_intents' || route === 'subscriptions') && method === 'POST') {
+    assert.equal(form.get('on_behalf_of'), 'acct_fixture', 'payment must route to selected location via on_behalf_of');
+    assert.equal(form.get('transfer_data[destination]'), 'acct_fixture', 'payment must route to selected location via transfer_data[destination]');
+  }
   let result;
   if (['setup_intents', 'payment_intents'].includes(route) && method === 'POST') {
     const id = `${route === 'setup_intents' ? 'seti' : 'pi'}_${randomUUID().replaceAll('-', '')}`;

@@ -12,13 +12,15 @@ import {
   sanitizeEmailUrl,
   type EmailTheme,
 } from '@/lib/emailTheme';
-import { Settings, Globe, Percent, CheckCircle2, Save, Megaphone, Mail } from 'lucide-react';
+import { Settings, Globe, Percent, CheckCircle2, Save, Megaphone, Mail, CreditCard } from 'lucide-react';
+import type { ProcessingFeeConfig } from '@/lib/stripe/processingFees';
 
 interface Tenant {
   id: string;
   name: string;
   slug: string;
   royaltyRate: number;
+  processingFeeConfig: ProcessingFeeConfig;
 }
 
 interface HQSettingsData {
@@ -70,6 +72,67 @@ export function HQSettingsContent({ settings, tenants }: Props) {
   const [royaltySaving, setRoyaltySaving] = useState<string | null>(null);
   const [royaltySaved, setRoyaltySaved] = useState<string | null>(null);
   const [royaltyError, setRoyaltyError] = useState<Record<string, string>>({});
+
+  const [feeInputs, setFeeInputs] = useState<Record<string, {
+    oneOffPercent: string;
+    oneOffFixedDollars: string;
+    recurringPercent: string;
+  }>>(
+    Object.fromEntries(
+      tenants.map(t => [
+        t.id,
+        {
+          oneOffPercent: t.processingFeeConfig.one_off_percent.toFixed(2),
+          oneOffFixedDollars: (t.processingFeeConfig.one_off_fixed_cents / 100).toFixed(2),
+          recurringPercent: t.processingFeeConfig.recurring_percent.toFixed(2),
+        },
+      ]),
+    ),
+  );
+  const [feeSaving, setFeeSaving] = useState<string | null>(null);
+  const [feeSaved, setFeeSaved] = useState<string | null>(null);
+  const [feeError, setFeeError] = useState<Record<string, string>>({});
+
+  async function saveProcessingFees(tenantId: string) {
+    const entry = feeInputs[tenantId];
+    if (!entry) return;
+    const oneOffPercent = parseFloat(entry.oneOffPercent);
+    const oneOffFixedCents = Math.round(parseFloat(entry.oneOffFixedDollars) * 100);
+    const recurringPercent = parseFloat(entry.recurringPercent);
+    if (
+      isNaN(oneOffPercent) || oneOffPercent < 0 || oneOffPercent > 25 ||
+      isNaN(oneOffFixedCents) || oneOffFixedCents < 0 || oneOffFixedCents > 500 ||
+      isNaN(recurringPercent) || recurringPercent < 0 || recurringPercent > 25
+    ) {
+      setFeeError(prev => ({ ...prev, [tenantId]: 'Enter valid rates (0–25%, fixed $0.00–$5.00)' }));
+      return;
+    }
+    setFeeSaving(tenantId);
+    setFeeError(prev => ({ ...prev, [tenantId]: '' }));
+    setFeeSaved(null);
+    try {
+      const res = await fetch('/api/hq/settings', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          type: 'processing_fees',
+          tenantId,
+          oneOffPercent,
+          oneOffFixedCents,
+          recurringPercent,
+        }),
+      });
+      const body = await res.json();
+      if (!res.ok) throw new Error(body.error ?? 'Failed to save processing rates');
+      setFeeSaved(tenantId);
+      router.refresh();
+      setTimeout(() => setFeeSaved(null), 3000);
+    } catch (err) {
+      setFeeError(prev => ({ ...prev, [tenantId]: err instanceof Error ? err.message : 'Unknown error' }));
+    } finally {
+      setFeeSaving(null);
+    }
+  }
 
   async function saveBranding(e: React.FormEvent) {
     e.preventDefault();
@@ -346,6 +409,116 @@ export function HQSettingsContent({ settings, tenants }: Props) {
 
       <SectionCard title="Ad accounts" icon={Megaphone}>
         <HqAdAccountPanel />
+      </SectionCard>
+
+      {/* Blended Processing Rates (Clubhouse Payments) */}
+      <SectionCard title="Clubhouse Payments — Blended Processing Rates" icon={CreditCard}>
+        <p className="m-0 mb-5 text-[13px]" style={{ color: 'var(--ui-text-2)' }}>
+          Option A blended card processing rates collected as platform application fees on Destination Charges (defaults: 3.49% + $0.30 one-off, 3.50% recurring).
+        </p>
+
+        {tenants.length === 0 ? (
+          <p className="text-[13px]" style={{ color: 'var(--ui-text-2)' }}>No franchises found.</p>
+        ) : (
+          <Table caption="Blended processing rates per franchise">
+            <thead>
+              <tr>
+                {['Franchise', 'One-Off Card (%)', 'One-Off Fixed ($)', 'Recurring (%)'].map(h => <Th key={h}>{h}</Th>)}
+                <Th><span className="sr-only">Actions</span></Th>
+              </tr>
+            </thead>
+            <tbody>
+              {tenants.map(t => {
+                const entry = feeInputs[t.id] ?? {
+                  oneOffPercent: '3.49',
+                  oneOffFixedDollars: '0.30',
+                  recurringPercent: '3.50',
+                };
+                return (
+                  <Tr key={t.id}>
+                    <Td>
+                      <div className="font-semibold" style={{ color: 'var(--ui-text)' }}>{t.name}</div>
+                      <div className="text-xs" style={{ color: 'var(--ui-text-2)' }}>{t.slug}</div>
+                      {feeError[t.id] && (
+                        <div className="ui-error mt-1" role="alert">{feeError[t.id]}</div>
+                      )}
+                    </Td>
+                    <Td>
+                      <div className="flex items-center gap-1">
+                        <input
+                          className="ui-input w-20 text-right"
+                          aria-label={`One-off card rate for ${t.name}`}
+                          type="number"
+                          min="0"
+                          max="25"
+                          step="0.01"
+                          value={entry.oneOffPercent}
+                          onChange={e => setFeeInputs(prev => ({
+                            ...prev,
+                            [t.id]: { ...entry, oneOffPercent: e.target.value },
+                          }))}
+                        />
+                        <span className="text-[13px]" style={{ color: 'var(--ui-text-2)' }}>%</span>
+                      </div>
+                    </Td>
+                    <Td>
+                      <div className="flex items-center gap-1">
+                        <span className="text-[13px]" style={{ color: 'var(--ui-text-2)' }}>$</span>
+                        <input
+                          className="ui-input w-20 text-right"
+                          aria-label={`One-off fixed fee for ${t.name}`}
+                          type="number"
+                          min="0"
+                          max="5"
+                          step="0.01"
+                          value={entry.oneOffFixedDollars}
+                          onChange={e => setFeeInputs(prev => ({
+                            ...prev,
+                            [t.id]: { ...entry, oneOffFixedDollars: e.target.value },
+                          }))}
+                        />
+                      </div>
+                    </Td>
+                    <Td>
+                      <div className="flex items-center gap-1">
+                        <input
+                          className="ui-input w-20 text-right"
+                          aria-label={`Recurring subscription rate for ${t.name}`}
+                          type="number"
+                          min="0"
+                          max="25"
+                          step="0.01"
+                          value={entry.recurringPercent}
+                          onChange={e => setFeeInputs(prev => ({
+                            ...prev,
+                            [t.id]: { ...entry, recurringPercent: e.target.value },
+                          }))}
+                        />
+                        <span className="text-[13px]" style={{ color: 'var(--ui-text-2)' }}>%</span>
+                      </div>
+                    </Td>
+                    <Td>
+                      <div className="flex items-center gap-2">
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          loading={feeSaving === t.id}
+                          icon={<Save size={11} />}
+                          onClick={() => saveProcessingFees(t.id)}
+                        >
+                          Save
+                        </Button>
+                        {feeSaved === t.id && (
+                          <CheckCircle2 size={14} aria-label="Saved" style={{ color: 'var(--ui-success)' }} />
+                        )}
+                      </div>
+                    </Td>
+                  </Tr>
+                );
+              })}
+            </tbody>
+          </Table>
+        )}
       </SectionCard>
 
       {/* Royalty Rates */}

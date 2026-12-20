@@ -360,13 +360,33 @@ Deno.serve(async (req) => {
   }
   if (!connectedAccountId) return json({ error: { code: 'merchant_unverified', message: 'Originating merchant required' } }, 409);
 
+  // Destination Charges: subscriptions live on the PLATFORM account (no
+  // Stripe-Account header). Fall back to the connected account if Stripe
+  // returns resource_missing for a legacy direct-charge subscription.
+  // When BILLING_SAFETY_ENABLED is true, preserve the bound-merchant path.
+  const safetyBound = Deno.env.get('BILLING_SAFETY_ENABLED') === 'true';
+  const runPlatformWithLegacyFallback = async <T,>(
+    fn: (account?: string) => Promise<T>,
+  ): Promise<T> => {
+    if (safetyBound && connectedAccountId) {
+      return await fn(connectedAccountId);
+    }
+    try {
+      return await fn(undefined);
+    } catch (e) {
+      const err = e as Error & { code?: string };
+      if (err.code === 'resource_missing' && connectedAccountId) {
+        return await fn(connectedAccountId);
+      }
+      throw e;
+    }
+  };
+
   try {
     if (isImmediate) {
       // Cancel immediately on Stripe
-      await stripeDelete(
-        `subscriptions/${mem.stripe_subscription_id}`,
-        stripeKey,
-        connectedAccountId ?? undefined,
+      await runPlatformWithLegacyFallback((acct) =>
+        stripeDelete(`subscriptions/${mem.stripe_subscription_id}`, stripeKey, acct),
       );
 
       const { error: saveError } = await supabase
@@ -396,11 +416,13 @@ Deno.serve(async (req) => {
 
     if (futureCancelAtUnix && futureCancelIso) {
       // Schedule Stripe subscription cancellation for the explicit cancellation date
-      const cancelled = await stripePost(
-        `subscriptions/${mem.stripe_subscription_id}`,
-        stripeKey,
-        { cancel_at: futureCancelAtUnix },
-        connectedAccountId ?? undefined,
+      const cancelled = await runPlatformWithLegacyFallback((acct) =>
+        stripePost(
+          `subscriptions/${mem.stripe_subscription_id}`,
+          stripeKey,
+          { cancel_at: futureCancelAtUnix },
+          acct,
+        ),
       );
 
       const cancelAt = cancelled.cancel_at
@@ -432,11 +454,13 @@ Deno.serve(async (req) => {
     }
 
     // Legacy fallback when no cancel_date was supplied: cancel at period end
-    const cancelled = await stripePost(
-      `subscriptions/${mem.stripe_subscription_id}`,
-      stripeKey,
-      { cancel_at_period_end: 'true' },
-      connectedAccountId ?? undefined,
+    const cancelled = await runPlatformWithLegacyFallback((acct) =>
+      stripePost(
+        `subscriptions/${mem.stripe_subscription_id}`,
+        stripeKey,
+        { cancel_at_period_end: 'true' },
+        acct,
+      ),
     );
 
     const periodEnd = cancelled.cancel_at ?? cancelled.current_period_end;

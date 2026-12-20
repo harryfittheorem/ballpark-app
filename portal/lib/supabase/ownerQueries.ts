@@ -2988,6 +2988,14 @@ export type LocationStripeStatus = {
   stripe_onboarding_status: 'not_connected' | 'pending' | 'connected' | 'restricted';
   stripe_account_name: string | null;
   stripe_payout_interval: string | null;
+  stripe_account_controller_mode?: string | null;
+  stripe_payout_alert_status?: 'none' | 'payout_failed' | 'dispute_open' | 'action_required' | null;
+  stripe_payout_alert_message?: string | null;
+  stripe_payout_alert_at?: string | null;
+  stripe_last_payout_status?: string | null;
+  stripe_last_payout_amount_cents?: number | null;
+  stripe_last_payout_at?: string | null;
+  stripe_open_dispute_count?: number;
 };
 
 export async function getLocationsStripeStatus(
@@ -2995,22 +3003,45 @@ export async function getLocationsStripeStatus(
   tenantId: string,
 ): Promise<LocationStripeStatus[]> {
   if (!tenantId) return [];
-  const { data, error } = await supabase
+  const fullSelect =
+    'id, name, stripe_account_id, stripe_onboarding_status, stripe_account_name, stripe_payout_interval, ' +
+    'stripe_account_controller_mode, stripe_payout_alert_status, stripe_payout_alert_message, ' +
+    'stripe_payout_alert_at, stripe_last_payout_status, stripe_last_payout_amount_cents, ' +
+    'stripe_last_payout_at, stripe_open_dispute_count';
+
+  let res = await supabase
     .from('locations')
-    .select('id, name, stripe_account_id, stripe_onboarding_status, stripe_account_name, stripe_payout_interval')
+    .select(fullSelect)
     .eq('tenant_id', tenantId)
     .order('name');
 
-  if (error) throw new Error('Unable to load payment connection status. Please retry.');
-  if (!data) return [];
+  if (res.error) {
+    // Graceful fallback if the Task #923 migration columns have not been applied yet
+    res = await supabase
+      .from('locations')
+      .select('id, name, stripe_account_id, stripe_onboarding_status, stripe_account_name, stripe_payout_interval')
+      .eq('tenant_id', tenantId)
+      .order('name') as typeof res;
+  }
 
-  return data.map(row => ({
+  if (res.error) throw new Error('Unable to load payment connection status. Please retry.');
+  const rows = (res.data ?? []) as unknown as Array<Record<string, unknown>>;
+
+  return rows.map(row => ({
     id: row.id as string,
     name: row.name as string,
     stripe_account_id: (row.stripe_account_id as string | null) ?? null,
     stripe_onboarding_status: ((row.stripe_onboarding_status as string | null) ?? 'not_connected') as LocationStripeStatus['stripe_onboarding_status'],
     stripe_account_name: (row.stripe_account_name as string | null) ?? null,
     stripe_payout_interval: (row.stripe_payout_interval as string | null) ?? null,
+    stripe_account_controller_mode: (row.stripe_account_controller_mode as string | null) ?? null,
+    stripe_payout_alert_status: ((row.stripe_payout_alert_status as string | null) ?? null) as LocationStripeStatus['stripe_payout_alert_status'],
+    stripe_payout_alert_message: (row.stripe_payout_alert_message as string | null) ?? null,
+    stripe_payout_alert_at: (row.stripe_payout_alert_at as string | null) ?? null,
+    stripe_last_payout_status: (row.stripe_last_payout_status as string | null) ?? null,
+    stripe_last_payout_amount_cents: typeof row.stripe_last_payout_amount_cents === 'number' ? row.stripe_last_payout_amount_cents : null,
+    stripe_last_payout_at: (row.stripe_last_payout_at as string | null) ?? null,
+    stripe_open_dispute_count: typeof row.stripe_open_dispute_count === 'number' ? row.stripe_open_dispute_count : 0,
   }));
 }
 

@@ -450,7 +450,7 @@ export default function StaffEnrollmentScreen({ navigation }: Props) {
   if (paymentReady && draft?.intent && !draft.paid) {
     if (Platform.OS === 'web') return <SafeAreaView style={styles.safe}><View style={styles.content}><Text style={styles.title}>Native build required</Text><Text style={styles.muted}>Secure payment is not supported on web. Open this enrollment in the Clubhouse iOS or Android app.</Text><Pressable onPress={() => setPaymentReady(false)} style={styles.secondaryButton}><Text style={styles.secondaryText}>Return to enrollment</Text></Pressable></View></SafeAreaView>;
     const sheetIntent = draft.billingIntent ?? draft.intent;
-    return <SafeAreaView style={styles.safe}><StripeProvider publishableKey={options?.stripe_publishable_key ?? ''} stripeAccountId={sheetIntent.connected_account_id} urlScheme="ballpark"><SheetPresenter draft={draft} onSuccess={onPaymentSuccess} onCancel={onCancel} onFailure={onPaymentError} /></StripeProvider></SafeAreaView>;
+    return <SafeAreaView style={styles.safe}><StripeProvider publishableKey={options?.stripe_publishable_key ?? ''} stripeAccountId={sheetIntent.connected_account_id || undefined} urlScheme="ballpark"><SheetPresenter draft={draft} onSuccess={onPaymentSuccess} onCancel={onCancel} onFailure={onPaymentError} /></StripeProvider></SafeAreaView>;
   }
 
   const selectOptions = (kind: 'plans' | 'locations') => {

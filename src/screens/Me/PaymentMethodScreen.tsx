@@ -365,7 +365,7 @@ export default function PaymentMethodScreen({ navigation }: Props) {
       <SafeAreaView style={styles.safe} edges={['bottom']}>
         <StripeProvider
           publishableKey={STRIPE_PUBLISHABLE_KEY}
-          stripeAccountId={setupData.stripeAccountId}
+          stripeAccountId={setupData.stripeAccountId || undefined}
         >
           <PaymentSheetPresenter
             setup={setupData}

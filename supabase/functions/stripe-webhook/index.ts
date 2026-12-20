@@ -544,6 +544,11 @@ Deno.serve(async (req) => {
       if (!handled) {
         return json({ error: { code: 'billing_reconciliation_required', message: 'Billing event was not safely reconciled' } }, 503);
       }
+      if (event.type.startsWith('charge.dispute.')) {
+        await syncLocationDisputeAlert(supabase, event).catch((e) => {
+          console.warn('[stripe-webhook] dispute alert sync skipped:', e instanceof Error ? e.message : e);
+        });
+      }
       return json({ ok: true });
     } catch (error) {
       console.error('[stripe-webhook] adjustment was not recorded:', error instanceof Error ? error.message : 'unknown');
@@ -573,6 +578,12 @@ Deno.serve(async (req) => {
       const key = Deno.env.get('STRIPE_SECRET_KEY');
       if (!key) throw new Error('Billing provider not configured');
       await handleAdjustmentWebhook(supabase, provider(key), event);
+      // Best-effort: update location dispute alert state for Owner Payments & HQ banners.
+      if (event.type.startsWith('charge.dispute.')) {
+        await syncLocationDisputeAlert(supabase, event).catch((e) => {
+          console.warn('[stripe-webhook] dispute alert sync skipped:', e instanceof Error ? e.message : e);
+        });
+      }
       return json({ ok: true });
     } catch (err) {
       console.error(`[stripe-webhook] adjustment recording failed (${event.type}):`, err instanceof Error ? err.message : err);
@@ -596,7 +607,11 @@ Deno.serve(async (req) => {
         payouts?: { schedule?: { interval?: string; monthly_anchor?: number; weekly_anchor?: string } };
       };
       email?: string;
-      requirements?: { disabled_reason?: string | null };
+      requirements?: {
+        disabled_reason?: string | null;
+        past_due?: string[];
+        currently_due?: string[];
+      };
     };
 
     const status = deriveOnboardingStatus(account);
@@ -615,9 +630,10 @@ Deno.serve(async (req) => {
       else payoutInterval = schedule.interval;
     }
 
+    const nowIso = new Date().toISOString();
     const updates: Record<string, string | null> = {
       stripe_onboarding_status: status,
-      updated_at: new Date().toISOString(),
+      updated_at: nowIso,
     };
     if (accountName) updates.stripe_account_name = accountName;
     if (payoutInterval) updates.stripe_payout_interval = payoutInterval;
@@ -632,7 +648,109 @@ Deno.serve(async (req) => {
       return json({ error: { code: 'db_error', message: dbErr.message } }, 500);
     }
 
+    // Best-effort sync of action_required alert banner state on locations
+    const hasPastDue = (account.requirements?.past_due?.length ?? 0) > 0;
+    const disabledReason = account.requirements?.disabled_reason ?? null;
+    if (status === 'restricted' || disabledReason || hasPastDue) {
+      const msg = disabledReason
+        ? `Account verification required (${disabledReason.replace(/_/g, ' ')}). Resolve directly in Clubhouse Payments.`
+        : 'Stripe requires updated verification details to keep payouts active.';
+      await supabase
+        .from('locations')
+        .update({
+          stripe_payout_alert_status: 'action_required',
+          stripe_payout_alert_message: msg,
+          stripe_payout_alert_at: nowIso,
+        })
+        .eq('stripe_account_id', account.id);
+    } else if (status === 'connected') {
+      await supabase
+        .from('locations')
+        .update({
+          stripe_payout_alert_status: 'none',
+          stripe_payout_alert_message: null,
+          stripe_payout_alert_at: null,
+        })
+        .eq('stripe_account_id', account.id)
+        .eq('stripe_payout_alert_status', 'action_required');
+    }
+
     console.log(`[stripe-webhook] account.updated → ${account.id} status=${status}`);
+    return json({ ok: true });
+  }
+
+  // ── payout.paid / payout.failed ───────────────────────────────────────────
+  if (event.type === 'payout.paid' || event.type === 'payout.failed') {
+    const payout = event.data.object as {
+      id: string;
+      amount?: number;
+      currency?: string;
+      status?: string;
+      arrival_date?: number;
+      created?: number;
+      failure_code?: string | null;
+      failure_message?: string | null;
+      metadata?: Record<string, string>;
+    };
+    const accountId = (event.account as string | undefined) ?? payout.metadata?.stripe_account_id ?? null;
+    if (!accountId) {
+      console.log(`[stripe-webhook] ${event.type} without connected account id (platform payout), ignoring`);
+      return json({ ok: true, ignored: true, reason: 'Platform payout without connected account' });
+    }
+
+    const nowIso = new Date().toISOString();
+    const amountCents = typeof payout.amount === 'number' ? payout.amount : null;
+    const payoutAtIso =
+      typeof payout.arrival_date === 'number'
+        ? new Date(payout.arrival_date * 1000).toISOString()
+        : typeof payout.created === 'number'
+          ? new Date(payout.created * 1000).toISOString()
+          : nowIso;
+
+    if (event.type === 'payout.paid') {
+      await supabase
+        .from('locations')
+        .update({
+          stripe_last_payout_status: 'paid',
+          stripe_last_payout_amount_cents: amountCents,
+          stripe_last_payout_at: payoutAtIso,
+          updated_at: nowIso,
+        })
+        .eq('stripe_account_id', accountId);
+
+      // Clear any previous payout_failed alert once a payout succeeds
+      await supabase
+        .from('locations')
+        .update({
+          stripe_payout_alert_status: 'none',
+          stripe_payout_alert_message: null,
+          stripe_payout_alert_at: null,
+        })
+        .eq('stripe_account_id', accountId)
+        .eq('stripe_payout_alert_status', 'payout_failed');
+
+      console.log(`[stripe-webhook] payout.paid → ${accountId} amount=${amountCents}`);
+      return json({ ok: true });
+    }
+
+    const dollars = amountCents !== null ? `$${(amountCents / 100).toFixed(2)}` : 'recent';
+    const detail = payout.failure_message || payout.failure_code?.replace(/_/g, ' ') || 'Check bank account details in Clubhouse Payments';
+    const alertMsg = `Payout (${dollars}) failed: ${detail}. Update your bank details in Clubhouse Payments.`;
+
+    await supabase
+      .from('locations')
+      .update({
+        stripe_last_payout_status: 'failed',
+        stripe_last_payout_amount_cents: amountCents,
+        stripe_last_payout_at: nowIso,
+        stripe_payout_alert_status: 'payout_failed',
+        stripe_payout_alert_message: alertMsg,
+        stripe_payout_alert_at: nowIso,
+        updated_at: nowIso,
+      })
+      .eq('stripe_account_id', accountId);
+
+    console.log(`[stripe-webhook] payout.failed → ${accountId} amount=${amountCents} reason=${detail}`);
     return json({ ok: true });
   }
 
@@ -1155,16 +1273,12 @@ Deno.serve(async (req) => {
       try {
         const stripeKey = Deno.env.get('STRIPE_SECRET_KEY');
         if (stripeKey) {
-          const famSucc2 = mem.families as unknown as { primary_location_id: string };
-          const { data: locSucc2 } = await supabase
-            .from('locations')
-            .select('stripe_account_id')
-            .eq('id', famSucc2.primary_location_id)
-            .maybeSingle();
+          // Scope by eventAccount: undefined for platform Destination Charge
+          // subscriptions, or the connected account id for legacy subscriptions.
           await stripeRemovePause(
             mem.stripe_subscription_id as string,
             stripeKey,
-            Deno.env.get('BILLING_SAFETY_ENABLED') === 'true' ? eventAccount! : (locSucc2?.stripe_account_id as string | null) ?? undefined,
+            eventAccount ?? undefined,
           );
           console.log(`[stripe-webhook] invoice.payment_succeeded: removed Stripe pause for membership=${mem.id}`);
         }
@@ -1217,18 +1331,13 @@ Deno.serve(async (req) => {
 
       if (pendingChange) {
         const stripeKey = Deno.env.get('STRIPE_SECRET_KEY');
-        const famRevert = mem.families as unknown as { primary_location_id: string };
-        const { data: locRevert } = await supabase
-          .from('locations')
-          .select('stripe_account_id')
-          .eq('id', famRevert.primary_location_id)
-          .maybeSingle();
-
         // stripe_subscription_id is now on mem directly (no second fetch needed)
         const subId = mem.stripe_subscription_id as string | null;
 
-        const revertAccount = Deno.env.get('BILLING_SAFETY_ENABLED') === 'true' ? eventAccount : locRevert?.stripe_account_id;
-        if (stripeKey && revertAccount && subId) {
+        // Scope by eventAccount: undefined for platform Destination Charge
+        // subscriptions, or the connected account id for legacy subscriptions.
+        const revertAccount = eventAccount ?? undefined;
+        if (stripeKey && subId) {
           const oldDay = pendingChange.old_anchor_day as number;
           const now = new Date();
           const revertDate = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), oldDay));
@@ -1252,7 +1361,7 @@ Deno.serve(async (req) => {
                 Authorization: `Bearer ${stripeKey}`,
                 'Content-Type': 'application/x-www-form-urlencoded',
                 'Stripe-Version': '2024-06-20',
-                'Stripe-Account': revertAccount as string,
+                ...(revertAccount ? { 'Stripe-Account': revertAccount } : {}),
               },
               body: enc('trial_end', revertTs),
             },
@@ -1632,3 +1741,76 @@ Deno.serve(async (req) => {
   console.log(`[stripe-webhook] ignored event type=${event.type}`);
   return json({ ok: true, ignored: true, reason: `Unhandled event type: ${event.type}` });
 });
+
+async function syncLocationDisputeAlert(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  supabase: { from: (table: string) => any },
+  event: { type: string; account?: string; data: { object: Record<string, unknown> } },
+): Promise<void> {
+  const dispute = event.data.object as {
+    id?: string;
+    amount?: number;
+    status?: string;
+    reason?: string;
+    metadata?: Record<string, string>;
+  };
+
+  let accountId: string | null = (event.account as string | undefined) ?? null;
+  if (!accountId && dispute.id) {
+    const { data: adj } = await supabase
+      .from('billing_adjustments')
+      .select('stripe_account_id')
+      .eq('stripe_object_id', dispute.id)
+      .eq('kind', 'dispute')
+      .maybeSingle();
+    accountId = (adj as { stripe_account_id?: string | null } | null)?.stripe_account_id ?? null;
+  }
+  if (!accountId) return;
+
+  // Count currently open disputes for this location's Stripe account
+  const openStates = ['needs_response', 'warning_needs_response', 'under_review', 'warning_under_review'];
+  const { count } = await supabase
+    .from('billing_adjustments')
+    .select('id', { count: 'exact', head: true })
+    .eq('stripe_account_id', accountId)
+    .eq('kind', 'dispute')
+    .in('state', openStates);
+
+  const openCount = typeof count === 'number'
+    ? count
+    : (event.type === 'charge.dispute.closed' ? 0 : 1);
+
+  const nowIso = new Date().toISOString();
+  if (openCount > 0) {
+    const amountDollars = typeof dispute.amount === 'number' ? ` ($${(dispute.amount / 100).toFixed(2)})` : '';
+    const reasonText = dispute.reason ? ` — ${dispute.reason.replace(/_/g, ' ')}` : '';
+    await supabase
+      .from('locations')
+      .update({
+        stripe_open_dispute_count: openCount,
+        stripe_payout_alert_status: 'dispute_open',
+        stripe_payout_alert_message: `${openCount} open card dispute${openCount === 1 ? '' : 's'}${amountDollars}${reasonText}. Review in Clubhouse Payments.`,
+        stripe_payout_alert_at: nowIso,
+        updated_at: nowIso,
+      })
+      .eq('stripe_account_id', accountId);
+  } else {
+    await supabase
+      .from('locations')
+      .update({
+        stripe_open_dispute_count: 0,
+        updated_at: nowIso,
+      })
+      .eq('stripe_account_id', accountId);
+
+    await supabase
+      .from('locations')
+      .update({
+        stripe_payout_alert_status: 'none',
+        stripe_payout_alert_message: null,
+        stripe_payout_alert_at: null,
+      })
+      .eq('stripe_account_id', accountId)
+      .eq('stripe_payout_alert_status', 'dispute_open');
+  }
+}

@@ -3,6 +3,10 @@ import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { readAppRole } from '@/lib/auth';
 import { normalizeEmailTheme, type EmailTheme } from '@/lib/emailTheme';
+import {
+  normalizeProcessingFeeConfig,
+  validateProcessingFeeConfigInput,
+} from '@/lib/stripe/processingFees';
 
 const HQ_PRIMARY_TENANT_ID = '00000000-0000-0000-0000-000000000001';
 
@@ -21,10 +25,25 @@ export async function GET() {
 
   const service = createServiceClient();
 
-  const [tenantsRes, configsResWithTheme] = await Promise.all([
-    service.from('tenants').select('id, name, slug, royalty_config').order('name'),
+  const [tenantsResWithFees, configsResWithTheme] = await Promise.all([
+    service.from('tenants').select('id, name, slug, royalty_config, processing_fee_config').order('name'),
     service.from('tenant_config').select('tenant_id, royalty_rate_override, network_logo_url, network_favicon_url, email_theme'),
   ]);
+
+  let tenantRows: Array<{
+    id: string;
+    name: string;
+    slug: string;
+    royalty_config?: unknown;
+    processing_fee_config?: unknown;
+  }> = [];
+
+  if (tenantsResWithFees.error) {
+    const fallbackTenants = await service.from('tenants').select('id, name, slug, royalty_config').order('name');
+    tenantRows = (fallbackTenants.data ?? []) as typeof tenantRows;
+  } else {
+    tenantRows = (tenantsResWithFees.data ?? []) as typeof tenantRows;
+  }
 
   let configRows: Array<{
     tenant_id: string;
@@ -58,7 +77,7 @@ export async function GET() {
     });
   }
 
-  const tenants = (tenantsRes.data ?? []).map(t => {
+  const tenants = tenantRows.map(t => {
     const cfg = configByTenantId.get(t.id);
     const defaultRate = (t.royalty_config as { rate?: number } | null)?.rate ?? 0.025;
     return {
@@ -66,6 +85,7 @@ export async function GET() {
       name: t.name,
       slug: t.slug,
       royaltyRate: cfg?.royalty_rate_override ?? defaultRate,
+      processingFeeConfig: normalizeProcessingFeeConfig(t.processing_fee_config),
     };
   });
 
@@ -84,12 +104,15 @@ export async function PATCH(req: Request) {
   if (!user) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
 
   const body = await req.json() as {
-    type: 'branding' | 'royalty';
+    type: 'branding' | 'royalty' | 'processing_fees';
     networkLogoUrl?: string | null;
     networkFaviconUrl?: string | null;
     emailTheme?: string | null;
     tenantId?: string;
     rate?: number;
+    oneOffPercent?: number;
+    oneOffFixedCents?: number;
+    recurringPercent?: number;
   };
 
   const service = createServiceClient();
@@ -130,6 +153,26 @@ export async function PATCH(req: Request) {
       );
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
     return NextResponse.json({ success: true });
+  }
+
+  if (body.type === 'processing_fees') {
+    if (!body.tenantId) {
+      return NextResponse.json({ error: 'tenantId is required' }, { status: 400 });
+    }
+    const validated = validateProcessingFeeConfigInput({
+      one_off_percent: body.oneOffPercent,
+      one_off_fixed_cents: body.oneOffFixedCents,
+      recurring_percent: body.recurringPercent,
+    });
+    if (!validated.ok) {
+      return NextResponse.json({ error: validated.error }, { status: 400 });
+    }
+    const { error } = await service
+      .from('tenants')
+      .update({ processing_fee_config: validated.config })
+      .eq('id', body.tenantId);
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({ success: true, processingFeeConfig: validated.config });
   }
 
   return NextResponse.json({ error: 'Invalid type' }, { status: 400 });

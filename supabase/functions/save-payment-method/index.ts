@@ -188,36 +188,36 @@ async function handleRequest(req: Request): Promise<Response> {
   }
   const merchant = Deno.env.get('BILLING_SAFETY_ENABLED') === 'true' ? await familyMerchant(supabase, family.id) : null;
 
-  // Load location to determine connected vs platform account
+  // Load location to verify connected payout account
   const { data: location } = await supabase
     .from('locations')
     .select('stripe_account_id, stripe_onboarding_status')
     .eq('id', family.primary_location_id)
     .single();
 
-  const useConnected = !!(
+  const isLocationConnected = !!(
     location?.stripe_account_id &&
     location?.stripe_onboarding_status === 'connected'
   );
-  const connectedAccountId: string | undefined = merchant?.stripe_account_id ?? (useConnected
-    ? (location!.stripe_account_id as string)
-    : undefined);
-  if (!connectedAccountId) return json({ error: { code: 'merchant_unavailable', message: 'Originating merchant is required. No card was changed.' } }, 409);
+  if (!merchant && !isLocationConnected) {
+    return json({ error: { code: 'merchant_unavailable', message: 'Originating merchant is required. No card was changed.' } }, 409);
+  }
 
+  // Destination Charges: customer and payment methods live on the PLATFORM account
   const familyAny = family as unknown as Record<string, unknown>;
-  const customerId = merchant?.stripe_customer_id ?? (useConnected
-    ? (familyAny.stripe_connected_customer_id as string | null ?? null)
-    : (familyAny.stripe_customer_id as string | null ?? null));
+  const customerId = merchant?.stripe_customer_id ?? (familyAny.stripe_customer_id as string | null ?? null);
 
   if (!customerId) {
     return json({ error: { code: 'no_customer', message: 'No Stripe customer on file — complete the card setup first' } }, 422);
   }
 
-  // List the customer's cards on the connected account, newest first
+  // List the customer's cards (platform for Destination Charges; connected
+  // account when BILLING_SAFETY_ENABLED binds an explicit merchant).
+  const stripeScopeAccount = merchant?.stripe_account_id;
   const pmList = await stripeGet(
     `payment_methods?customer=${encodeURIComponent(customerId)}&type=card&limit=10`,
     stripeKey,
-    connectedAccountId,
+    stripeScopeAccount,
   );
 
   const pmData = pmList.data as Array<Record<string, unknown>>;
@@ -242,7 +242,7 @@ async function handleRequest(req: Request): Promise<Response> {
   // Set this card as the customer's default payment method
   await stripePost(`customers/${customerId}`, stripeKey, {
     'invoice_settings[default_payment_method]': pmId,
-  }, connectedAccountId);
+  }, stripeScopeAccount);
 
   // Update shadow columns on families
   const { error: updateErr } = await supabase

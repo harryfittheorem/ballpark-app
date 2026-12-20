@@ -550,7 +550,7 @@ export async function POST(req: NextRequest) {
 
   const { data: familyRow } = await serviceClient
     .from('families')
-    .select('id, parent_user_id, parent_first_name, parent_last_name, parent_email, primary_location_id, stripe_connected_customer_id, card_last4')
+    .select('id, parent_user_id, parent_first_name, parent_last_name, parent_email, primary_location_id, stripe_customer_id, stripe_connected_customer_id, card_last4')
     .eq('id', family_id)
     .eq('tenant_id', tenantId)
     .single();
@@ -599,11 +599,15 @@ export async function POST(req: NextRequest) {
     .eq('id', (membership as { kid_id: string }).kid_id)
     .single();
 
+  // Destination Charges: SetupIntents, PaymentIntents, and Customers live on
+  // the PLATFORM Stripe account (NO Stripe-Account header). When
+  // BILLING_SAFETY_ENABLED is true (`boundMerchant` is set), keep the
+  // connected-account scope matching `durableCreate`.
   const stripeHeaders: Record<string, string> = {
     Authorization: `Bearer ${resolvedStripeKey}`,
     'Stripe-Version': STRIPE_VERSION,
+    ...(boundMerchant ? { 'Stripe-Account': boundMerchant.stripe_account_id } : {}),
   };
-  if (connectedAccountId) stripeHeaders['Stripe-Account'] = connectedAccountId;
 
   // ── Derive expected intent type from DB plan_type (authoritative) ─────────
   // Deferred OTC uses a SetupIntent (card vault only, charge fires via cron later)
@@ -676,7 +680,7 @@ export async function POST(req: NextRequest) {
     custParams.append('metadata[membership_id]', membership_id);
 
     const savedCustomer = boundMerchant ? boundMerchant.stripe_customer_id
-      : (familyRow.stripe_connected_customer_id as string | null) ?? null;
+      : (familyRow.stripe_customer_id as string | null) ?? null;
     const custRes = savedCustomer ? null : await fetch('https://api.stripe.com/v1/customers', {
       method: 'POST',
       headers: {
@@ -726,11 +730,11 @@ export async function POST(req: NextRequest) {
     });
     if (!defaultRes.ok) return err(502, 'Could not save the default card. Retry confirmation.');
 
-    // Save card details + customer id to families row
+    // Save card details + platform customer id to families row
     const { error: familyUpdateError } = await serviceClient
       .from('families')
       .update({
-        stripe_connected_customer_id: customerId,
+        stripe_customer_id: customerId,
         card_last4: cardDetails?.last4 ?? null,
         card_brand: cardDetails?.brand ?? null,
         card_exp_month: cardDetails?.exp_month ?? null,
@@ -889,7 +893,7 @@ export async function POST(req: NextRequest) {
       (familyRow as { parent_last_name: string }).parent_last_name,
     ].filter(Boolean).join(' ');
 
-    const existingFamilyCustomerId = (familyRow.stripe_connected_customer_id as string | null) ?? null;
+    const existingFamilyCustomerId = (familyRow.stripe_customer_id as string | null) ?? null;
     const existingSavedCardLast4 = ((familyRow as { card_last4?: string | null }).card_last4) ?? null;
     const savedOtcCustomer = boundMerchant?.stripe_customer_id ?? existingFamilyCustomerId;
 
@@ -994,7 +998,7 @@ export async function POST(req: NextRequest) {
       otcFamilyUpdate.card_exp_year = cardDetails?.exp_year ?? null;
     }
     if (otcCustomerId && !existingFamilyCustomerId) {
-      otcFamilyUpdate.stripe_connected_customer_id = otcCustomerId;
+      otcFamilyUpdate.stripe_customer_id = otcCustomerId;
     }
 
     if (Object.keys(otcFamilyUpdate).length > 0) {

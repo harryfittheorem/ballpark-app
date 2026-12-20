@@ -7,12 +7,19 @@ import { brand, fonts } from '@/lib/ownerBrandTokens';
 import { PageHeader, SectionHeader, OCard, OButton, Chip, KPICard } from '@/components/owner/ui';
 import {
   CreditCard, CheckCircle2, AlertCircle, Link2, Link2Off,
-  ExternalLink, Info, Clock, RefreshCw,
+  Info, Clock, RefreshCw, ShieldAlert, ChevronDown, ChevronUp,
 } from 'lucide-react';
 import type { LocationStripeStatus } from '@/lib/supabase/ownerQueries';
+import {
+  DEFAULT_PROCESSING_FEE_CONFIG,
+  formatProcessingFeeSummary,
+  type ProcessingFeeConfig,
+} from '@/lib/stripe/processingFees';
+import { EmbeddedConnectWorkspace } from './EmbeddedConnectWorkspace';
 
 type Props = {
   locations: LocationStripeStatus[];
+  processingFeeConfig?: ProcessingFeeConfig;
 };
 
 type ConnectingState = Record<string, boolean>;
@@ -32,19 +39,32 @@ function statusIcon(status: LocationStripeStatus['stripe_onboarding_status']) {
 }
 
 function statusText(status: LocationStripeStatus['stripe_onboarding_status']) {
-  if (status === 'connected')   return 'Card payments are enabled. Payouts go to your connected bank account.';
-  if (status === 'pending')     return 'Stripe is verifying your account. Card payments enable once complete.';
-  if (status === 'restricted')  return 'Your account has an outstanding requirement. Open the Stripe Dashboard to resolve.';
-  return 'No Stripe account connected. Card payments are disabled for this location.';
+  if (status === 'connected')   return 'Card payments are enabled via Clubhouse Payments. Manage balances, payouts, bank details, and tax documents below.';
+  if (status === 'pending')     return 'Verification is in progress. Resume onboarding below to finish activating card payments and payouts.';
+  if (status === 'restricted')  return 'Your account has an outstanding verification requirement. Resolve it directly below to keep payouts active.';
+  return 'No payout account connected yet. Complete embedded setup below to start accepting card payments.';
 }
 
-export function PaymentsContent({ locations }: Props) {
+export function PaymentsContent({
+  locations,
+  processingFeeConfig = DEFAULT_PROCESSING_FEE_CONFIG,
+}: Props) {
   const searchParams = useSearchParams();
   const router = useRouter();
-  const [connecting, setConnecting] = useState<ConnectingState>({});
   const [disconnecting, setDisconnecting] = useState<ConnectingState>({});
   const [syncing, setSyncing] = useState<ConnectingState>({});
-  const [flash, setFlash] = useState<{ type: 'success' | 'error'; text: string; errorType?: string; locationId?: string } | null>(null);
+  const [expandedWorkspaces, setExpandedWorkspaces] = useState<Record<string, 'onboarding' | 'dashboard'>>(() => {
+    // Auto-open the embedded dashboard for the first connected location
+    const firstConnected = locations.find(l => l.stripe_onboarding_status === 'connected');
+    if (firstConnected) return { [firstConnected.id]: 'dashboard' };
+    return {};
+  });
+  const [flash, setFlash] = useState<{
+    type: 'success' | 'error';
+    text: string;
+    errorType?: string;
+    locationId?: string;
+  } | null>(null);
 
   useEffect(() => {
     if (searchParams.get('connected') === '1') {
@@ -59,13 +79,13 @@ export function PaymentsContent({ locations }: Props) {
         setFlash({
           type: alreadyConnected ? 'success' : 'error',
           text: alreadyConnected
-            ? 'Stripe account connected and verified! Card payments are now enabled.'
-            : 'The return link could not confirm a connected account. Check the location status below or sync from Stripe.',
+            ? 'Clubhouse Payments connected and verified! Card payments are now enabled.'
+            : 'Could not confirm a connected account. Check the location status below or sync status.',
         });
         return;
       }
 
-      setFlash({ type: 'success', text: 'Syncing your Stripe account status…' });
+      setFlash({ type: 'success', text: 'Syncing your Clubhouse Payments status…' });
 
       Promise.all(
         pendingLocations.map(loc =>
@@ -79,23 +99,20 @@ export function PaymentsContent({ locations }: Props) {
         ),
       ).then(results => {
         if (results.some(r => !r.ok || !r.status)) {
-          setFlash({ type: 'error', text: 'Could not confirm every Stripe account status. Use Sync from Stripe to retry.' });
+          setFlash({ type: 'error', text: 'Could not confirm every account status. Use Sync Status to retry.' });
           return;
         }
         const statuses = results.map(r => r.status);
-        const anyConnected = statuses.some(s => s === 'connected');
         const allConnected = statuses.every(s => s === 'connected');
-
-        if (allConnected) {
-          setFlash({ type: 'success', text: 'Stripe account connected and verified! Card payments are now enabled.' });
-        } else if (anyConnected) {
-          setFlash({ type: 'success', text: 'Stripe account connected! Some locations are still being verified by Stripe.' });
-        } else {
-          setFlash({ type: 'success', text: 'Stripe account connected! Stripe is verifying your details — status will update automatically via webhook.' });
-        }
+        setFlash({
+          type: 'success',
+          text: allConnected
+            ? 'Clubhouse Payments connected and verified! Card payments are now enabled.'
+            : 'Verification details submitted! Status updates automatically as checks complete.',
+        });
         router.refresh();
       }).catch(() => {
-        setFlash({ type: 'error', text: 'Unable to verify the connection. Use Sync from Stripe to retry.' });
+        setFlash({ type: 'error', text: 'Unable to verify connection. Use Sync Status to retry.' });
       });
     }
 
@@ -107,48 +124,55 @@ export function PaymentsContent({ locations }: Props) {
   }, [searchParams]);
 
   const anyNotConnected = locations.some(l => l.stripe_onboarding_status === 'not_connected');
+  const locationsWithAlerts = locations.filter(
+    l =>
+      (l.stripe_payout_alert_status && l.stripe_payout_alert_status !== 'none') ||
+      (l.stripe_open_dispute_count ?? 0) > 0,
+  );
 
-  async function handleConnect(locationId: string) {
-    setConnecting(prev => ({ ...prev, [locationId]: true }));
+  function openEmbedded(locationId: string, mode: 'onboarding' | 'dashboard') {
     setFlash(null);
-    try {
-      const res = await fetch('/api/stripe/connect/start', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ location_id: locationId }),
-      });
-      const data = await res.json() as { url?: string; error?: { message?: string } | string };
-      if (!res.ok || !data.url) {
-        const msg = typeof data.error === 'string' ? data.error : (data.error?.message ?? 'Failed to start Stripe connection.');
-        setFlash({ type: 'error', text: msg });
-        setConnecting(prev => ({ ...prev, [locationId]: false }));
-        return;
-      }
-      // Open in a new tab — Stripe OAuth should not navigate away from the portal
-      window.open(data.url, '_blank', 'noopener,noreferrer');
-    } catch (e) {
-      setFlash({ type: 'error', text: e instanceof Error ? e.message : 'Network error' });
-    } finally {
-      setConnecting(prev => ({ ...prev, [locationId]: false }));
-    }
+    setExpandedWorkspaces(prev => ({ ...prev, [locationId]: mode }));
   }
 
-  async function handleDisconnect(locationId: string) {
-    if (!window.confirm('Disconnect this Stripe account? Card payments will be disabled for this location until you reconnect.')) return;
+  function closeEmbedded(locationId: string) {
+    setExpandedWorkspaces(prev => {
+      const next = { ...prev };
+      delete next[locationId];
+      return next;
+    });
+  }
+
+  async function handleDisconnect(locationId: string, recreate = false) {
+    const prompt = recreate
+      ? 'Disconnect and recreate a fresh embedded Clubhouse Payments account for this location? (Test mode only)'
+      : 'Disconnect this payment account? Card payments will be disabled for this location until you reconnect.';
+    if (!window.confirm(prompt)) return;
+
     setDisconnecting(prev => ({ ...prev, [locationId]: true }));
     setFlash(null);
     try {
       const res = await fetch('/api/stripe/connect/disconnect', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ location_id: locationId }),
+        body: JSON.stringify({ location_id: locationId, recreate }),
       });
-      const data = await res.json() as { ok?: boolean; error?: string };
+      const data = await res.json() as { ok?: boolean; recreated?: boolean; error?: string };
       if (!res.ok || !data.ok) {
         setFlash({ type: 'error', text: data.error ?? 'Failed to disconnect.' });
       } else {
-        setFlash({ type: 'success', text: 'Stripe account disconnected.' });
-        window.location.reload();
+        setFlash({
+          type: 'success',
+          text: data.recreated
+            ? 'Created a fresh embedded Clubhouse Payments account. Complete onboarding below.'
+            : 'Payment account disconnected.',
+        });
+        if (data.recreated) {
+          setExpandedWorkspaces(prev => ({ ...prev, [locationId]: 'onboarding' }));
+        } else {
+          closeEmbedded(locationId);
+        }
+        router.refresh();
       }
     } catch (e) {
       setFlash({ type: 'error', text: e instanceof Error ? e.message : 'Network error' });
@@ -170,12 +194,15 @@ export function PaymentsContent({ locations }: Props) {
       if (!res.ok || !data.ok) {
         setFlash({
           type: 'error',
-          text: data.error ?? 'Failed to sync status from Stripe.',
+          text: data.error ?? 'Failed to sync status.',
           errorType: data.error_type,
           locationId,
         });
       } else {
-        setFlash({ type: 'success', text: `Status synced from Stripe: ${data.status ?? 'updated'}.` });
+        setFlash({ type: 'success', text: `Status synced: ${data.status ?? 'updated'}.` });
+        if (data.status === 'connected') {
+          setExpandedWorkspaces(prev => ({ ...prev, [locationId]: 'dashboard' }));
+        }
         router.refresh();
       }
     } catch (e) {
@@ -187,7 +214,9 @@ export function PaymentsContent({ locations }: Props) {
 
   const connectedCount = locations.filter(l => l.stripe_onboarding_status === 'connected').length;
   const totalCount = locations.length;
-  const pendingCount = locations.filter(l => l.stripe_onboarding_status === 'not_connected' || l.stripe_onboarding_status === 'pending').length;
+  const pendingCount = locations.filter(
+    l => l.stripe_onboarding_status === 'not_connected' || l.stripe_onboarding_status === 'pending' || l.stripe_onboarding_status === 'restricted',
+  ).length;
   const connectedLocations = locations.filter(l => l.stripe_onboarding_status === 'connected' && l.stripe_payout_interval);
   const payoutInterval = connectedLocations.length > 0
     ? connectedLocations[0].stripe_payout_interval ?? '—'
@@ -196,8 +225,8 @@ export function PaymentsContent({ locations }: Props) {
   return (
     <div>
       <PageHeader
-        title="Payments"
-        subtitle="Clubhouse by Infinite Hitting · Payment setup and existing billing tools"
+        title="Clubhouse Payments"
+        subtitle="Clubhouse by Infinite Hitting · Embedded payouts, bank onboarding, and billing tools"
       />
 
       <div style={{ padding: 24 }}>
@@ -211,7 +240,7 @@ export function PaymentsContent({ locations }: Props) {
             onClick={() => document.getElementById('payment-connections')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
           />
           <KPICard
-            label="Pending Setup"
+            label="Needs Setup / Action"
             value={String(pendingCount)}
             icon={AlertCircle}
             color={pendingCount > 0 ? 'warning' : 'default'}
@@ -233,8 +262,44 @@ export function PaymentsContent({ locations }: Props) {
           <Link href="/owner/failed-payments"><OButton variant="ghost" size="sm">Failed Payments</OButton></Link>
           <Link href="/owner/members"><OButton variant="ghost" size="sm">Player Billing</OButton></Link>
           <Link href="/owner/revenue-reports"><OButton variant="ghost" size="sm">Transaction Reports</OButton></Link>
-          <a href="#payment-connections"><OButton variant="ghost" size="sm">Connection Settings</OButton></a>
+          <a href="#payment-connections"><OButton variant="ghost" size="sm">Payouts &amp; Bank Settings</OButton></a>
         </div>
+
+        {/* Payout / dispute / compliance alert banner */}
+        {locationsWithAlerts.length > 0 && (
+          <div
+            role="alert"
+            style={{
+              marginBottom: 20,
+              padding: '14px 16px',
+              borderRadius: 10,
+              background: brand.dangerBg,
+              border: `1px solid ${brand.danger}`,
+              display: 'flex',
+              gap: 12,
+              alignItems: 'flex-start',
+            }}
+          >
+            <ShieldAlert size={18} color={brand.danger} style={{ flexShrink: 0, marginTop: 1 }} />
+            <div style={{ flex: 1 }}>
+              <div style={{ fontSize: 13, fontWeight: 700, color: brand.danger }}>
+                Payment &amp; payout attention required ({locationsWithAlerts.length} location{locationsWithAlerts.length === 1 ? '' : 's'})
+              </div>
+              <div style={{ fontSize: 12, color: brand.text, marginTop: 4, lineHeight: 1.5 }}>
+                {locationsWithAlerts.map((loc) => (
+                  <div key={loc.id}>
+                    <strong>{loc.name}:</strong>{' '}
+                    {loc.stripe_payout_alert_message ||
+                      ((loc.stripe_open_dispute_count ?? 0) > 0
+                        ? `${loc.stripe_open_dispute_count} open card dispute${loc.stripe_open_dispute_count === 1 ? '' : 's'}.`
+                        : 'Action required on your payout account.')}
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Flash message */}
         {flash && (
           <div role={flash.type === 'error' ? 'alert' : 'status'} style={{
@@ -261,9 +326,9 @@ export function PaymentsContent({ locations }: Props) {
                   <OButton
                     variant="gold"
                     icon={Link2Off}
-                    onClick={() => flash.locationId && handleDisconnect(flash.locationId)}
+                    onClick={() => flash.locationId && handleDisconnect(flash.locationId, true)}
                   >
-                    Disconnect &amp; Reconnect
+                    Disconnect &amp; Recreate
                   </OButton>
                 </div>
               )}
@@ -287,7 +352,7 @@ export function PaymentsContent({ locations }: Props) {
             <div>
               <div style={{ fontSize: 13, fontWeight: 700, color: brand.warning }}>Card payments disabled for some locations</div>
               <div style={{ fontSize: 12, color: brand.textMuted, marginTop: 4, lineHeight: 1.5 }}>
-                Connect a Stripe Express account for each location below. Parents cannot pay by card at any unconnected location.
+                Complete embedded Clubhouse Payments onboarding for each location below. Parents cannot pay by card at any unconnected location.
               </div>
             </div>
           </div>
@@ -295,7 +360,7 @@ export function PaymentsContent({ locations }: Props) {
 
         {/* Per-location cards */}
         <div id="payment-connections">
-          <SectionHeader title="Payment Connections" />
+          <SectionHeader title="Location Payout Accounts" />
         </div>
         {locations.length === 0 && (
           <OCard>
@@ -306,13 +371,16 @@ export function PaymentsContent({ locations }: Props) {
         )}
 
         {locations.map((loc) => {
-          const isConnected   = loc.stripe_onboarding_status === 'connected';
-          const isPending     = loc.stripe_onboarding_status === 'pending';
-          const isRestricted  = loc.stripe_onboarding_status === 'restricted';
+          const isConnected    = loc.stripe_onboarding_status === 'connected';
+          const isPending      = loc.stripe_onboarding_status === 'pending';
+          const isRestricted   = loc.stripe_onboarding_status === 'restricted';
           const isNotConnected = loc.stripe_onboarding_status === 'not_connected';
-          const isConnecting   = !!connecting[loc.id];
           const isDisconnecting = !!disconnecting[loc.id];
           const isSyncing      = !!syncing[loc.id];
+          const activeWorkspaceMode = expandedWorkspaces[loc.id] ?? null;
+          const hasAlert =
+            (loc.stripe_payout_alert_status && loc.stripe_payout_alert_status !== 'none') ||
+            (loc.stripe_open_dispute_count ?? 0) > 0;
 
           return (
             <OCard key={loc.id} style={{ marginBottom: 16 }}>
@@ -321,11 +389,16 @@ export function PaymentsContent({ locations }: Props) {
                   <CreditCard size={20} color={isConnected ? brand.success : brand.goldDeep} strokeWidth={2} />
                 </div>
 
-                <div style={{ flex: 1 }}>
+                <div style={{ flex: 1, minWidth: 0 }}>
                   {/* Header row */}
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 6, flexWrap: 'wrap' }}>
                     <div style={{ fontSize: 15, fontWeight: 700, fontFamily: fonts.display }}>{loc.name}</div>
                     {statusChip(loc.stripe_onboarding_status)}
+                    {(loc.stripe_open_dispute_count ?? 0) > 0 && (
+                      <Chip color="danger">
+                        {loc.stripe_open_dispute_count} OPEN DISPUTE{loc.stripe_open_dispute_count === 1 ? '' : 'S'}
+                      </Chip>
+                    )}
                   </div>
 
                   {/* Connected account details */}
@@ -333,7 +406,7 @@ export function PaymentsContent({ locations }: Props) {
                     <div style={{ marginBottom: 10 }}>
                       {loc.stripe_account_name && (
                         <div style={{ fontSize: 12, color: brand.textMuted, marginBottom: 2 }}>
-                          Account: <strong style={{ color: brand.text }}>{loc.stripe_account_name}</strong>
+                          Merchant: <strong style={{ color: brand.text }}>{loc.stripe_account_name}</strong>
                         </div>
                       )}
                       {loc.stripe_account_id && (
@@ -341,7 +414,6 @@ export function PaymentsContent({ locations }: Props) {
                           {loc.stripe_account_id}
                         </div>
                       )}
-                      {!loc.stripe_account_name && <p style={{ fontSize: 12 }}>Merchant name unavailable — verify in Stripe.</p>}
                       {isConnected && loc.stripe_payout_interval && (
                         <div style={{ fontSize: 12, color: brand.textMuted }}>
                           Payout schedule: <strong style={{ color: brand.text }}>{loc.stripe_payout_interval}</strong>
@@ -358,7 +430,29 @@ export function PaymentsContent({ locations }: Props) {
                     </span>
                   </div>
 
-                  {/* Inline account_not_found alert — visible even when the top banner is dismissed */}
+                  {/* Per-location payout/dispute alert */}
+                  {hasAlert && (
+                    <div style={{
+                      marginBottom: 12,
+                      padding: '10px 12px',
+                      borderRadius: 6,
+                      background: brand.dangerBg,
+                      border: `1px solid ${brand.danger}`,
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 8,
+                      fontSize: 12,
+                      color: brand.danger,
+                    }}>
+                      <ShieldAlert size={14} style={{ flexShrink: 0 }} />
+                      <span>
+                        {loc.stripe_payout_alert_message ||
+                          `${loc.stripe_open_dispute_count} open dispute(s) require attention.`}
+                      </span>
+                    </div>
+                  )}
+
+                  {/* Inline account_not_found alert */}
                   {flash?.errorType === 'account_not_found' && flash.locationId === loc.id && (
                     <div style={{
                       marginBottom: 12,
@@ -373,31 +467,38 @@ export function PaymentsContent({ locations }: Props) {
                       color: brand.danger,
                     }}>
                       <AlertCircle size={14} style={{ flexShrink: 0 }} />
-                      <span>Stripe account not found — this account ID is no longer valid. Disconnect and start over.</span>
+                      <span>Connected account not found — this account ID is no longer valid. Disconnect and recreate to start over.</span>
                     </div>
                   )}
 
-                  {/* Action buttons */}
+                  {/* Action buttons — 100% embedded, zero external Stripe redirects */}
                   <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
                     {isNotConnected && (
                       <OButton
                         variant="gold"
                         icon={Link2}
-                        onClick={isConnecting ? undefined : () => handleConnect(loc.id)}
-                        style={isConnecting ? { opacity: 0.6, pointerEvents: 'none' } : undefined}
+                        onClick={() => openEmbedded(loc.id, 'onboarding')}
                       >
-                        {isConnecting ? 'Opening Stripe…' : 'Connect Stripe Account'}
+                        {activeWorkspaceMode === 'onboarding' ? 'Onboarding Open Below' : 'Set Up Clubhouse Payments'}
                       </OButton>
                     )}
 
                     {(isPending || isRestricted) && (
                       <>
                         <OButton
-                          variant={isRestricted ? 'gold' : 'secondary'}
-                          icon={ExternalLink}
-                          onClick={() => window.open('https://dashboard.stripe.com', '_blank', 'noopener,noreferrer')}
+                          variant="gold"
+                          icon={activeWorkspaceMode === 'onboarding' ? ChevronUp : Link2}
+                          onClick={() =>
+                            activeWorkspaceMode === 'onboarding'
+                              ? closeEmbedded(loc.id)
+                              : openEmbedded(loc.id, 'onboarding')
+                          }
                         >
-                          {isRestricted ? 'Resolve in Stripe Dashboard' : 'Open Stripe Dashboard'}
+                          {activeWorkspaceMode === 'onboarding'
+                            ? 'Hide Onboarding'
+                            : isRestricted
+                              ? 'Resolve Verification Requirements'
+                              : 'Resume Verification'}
                         </OButton>
                         <OButton
                           variant="secondary"
@@ -405,15 +506,15 @@ export function PaymentsContent({ locations }: Props) {
                           onClick={isSyncing ? undefined : () => handleSync(loc.id)}
                           style={isSyncing ? { opacity: 0.6, pointerEvents: 'none' } : undefined}
                         >
-                          {isSyncing ? 'Syncing…' : 'Sync from Stripe'}
+                          {isSyncing ? 'Syncing…' : 'Sync Status'}
                         </OButton>
                         <OButton
                           variant={flash?.errorType === 'account_not_found' && flash.locationId === loc.id ? 'gold' : 'ghost'}
                           icon={Link2Off}
-                          onClick={isDisconnecting ? undefined : () => handleDisconnect(loc.id)}
+                          onClick={isDisconnecting ? undefined : () => handleDisconnect(loc.id, true)}
                           style={isDisconnecting ? { opacity: 0.6, pointerEvents: 'none' } : undefined}
                         >
-                          {isDisconnecting ? 'Disconnecting…' : 'Disconnect & Restart'}
+                          {isDisconnecting ? 'Resetting…' : 'Disconnect & Recreate'}
                         </OButton>
                       </>
                     )}
@@ -421,11 +522,15 @@ export function PaymentsContent({ locations }: Props) {
                     {isConnected && (
                       <>
                         <OButton
-                          variant="secondary"
-                          icon={ExternalLink}
-                          onClick={() => window.open('https://dashboard.stripe.com', '_blank', 'noopener,noreferrer')}
+                          variant={activeWorkspaceMode === 'dashboard' ? 'secondary' : 'gold'}
+                          icon={activeWorkspaceMode === 'dashboard' ? ChevronUp : ChevronDown}
+                          onClick={() =>
+                            activeWorkspaceMode === 'dashboard'
+                              ? closeEmbedded(loc.id)
+                              : openEmbedded(loc.id, 'dashboard')
+                          }
                         >
-                          Stripe Dashboard
+                          {activeWorkspaceMode === 'dashboard' ? 'Hide Payouts & Settings' : 'View Balances & Payouts'}
                         </OButton>
                         <OButton
                           variant="secondary"
@@ -433,12 +538,12 @@ export function PaymentsContent({ locations }: Props) {
                           onClick={isSyncing ? undefined : () => handleSync(loc.id)}
                           style={isSyncing ? { opacity: 0.6, pointerEvents: 'none' } : undefined}
                         >
-                          {isSyncing ? 'Syncing…' : 'Sync from Stripe'}
+                          {isSyncing ? 'Syncing…' : 'Sync Status'}
                         </OButton>
                         <OButton
                           variant="ghost"
                           icon={Link2Off}
-                          onClick={isDisconnecting ? undefined : () => handleDisconnect(loc.id)}
+                          onClick={isDisconnecting ? undefined : () => handleDisconnect(loc.id, false)}
                           style={isDisconnecting ? { opacity: 0.6, pointerEvents: 'none' } : undefined}
                         >
                           {isDisconnecting ? 'Disconnecting…' : 'Disconnect'}
@@ -446,6 +551,18 @@ export function PaymentsContent({ locations }: Props) {
                       </>
                     )}
                   </div>
+
+                  {/* Embedded Stripe Connect Components Workspace */}
+                  {activeWorkspaceMode && (
+                    <EmbeddedConnectWorkspace
+                      locationId={loc.id}
+                      locationName={loc.name}
+                      mode={activeWorkspaceMode}
+                      onOnboardingExit={() => {
+                        handleSync(loc.id);
+                      }}
+                    />
+                  )}
                 </div>
               </div>
             </OCard>
@@ -457,7 +574,8 @@ export function PaymentsContent({ locations }: Props) {
             <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
               <Info size={15} color={brand.info} style={{ flexShrink: 0, marginTop: 1 }} />
               <div style={{ fontSize: 12, color: brand.textMuted, lineHeight: 1.6 }}>
-                <strong style={{ color: brand.text }}>Fees and payouts:</strong> Check the connected account’s Stripe records and your agreement for actual platform fees, processing fees and payout amounts. This setup page does not calculate net proceeds or initiate charges.
+                <strong style={{ color: brand.text }}>Clubhouse Payments blended processing rate:</strong>{' '}
+                {formatProcessingFeeSummary(processingFeeConfig)}. Processing fees are deducted automatically per card transaction; net proceeds are deposited to your connected bank account on your configured payout schedule.
               </div>
             </div>
           </OCard>

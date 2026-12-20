@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { HQPageHeader } from '@/components/hq/HQPageHeader';
 import { Button } from '@/components/ui';
 import { brand, fonts, withAlpha } from '@/lib/ownerBrandTokens';
-import { DollarSign, MapPin, TrendingUp, AlertCircle, CheckCircle2, Clock, XCircle, Download, ArrowUpRight } from 'lucide-react';
+import { DollarSign, MapPin, TrendingUp, AlertCircle, CheckCircle2, Clock, XCircle, Download, ArrowUpRight, ShieldAlert } from 'lucide-react';
 import type { HQNetworkKPIs, HQLocationRevenue, HQRecentTransaction } from '@/lib/supabase/hqQueries';
 import { exportCsv } from '@/lib/exportCsv';
 
@@ -95,6 +95,9 @@ function KPICard({ label, value, sub, icon: Icon, accent = brand.goldDeep, href,
 
 export function HQRevenueContent({ kpis, locationRevenue, recentTransactions }: Props) {
   const [stripePendingOnly, setStripePendingOnly] = useState(false);
+  const alertedLocations = locationRevenue.filter(
+    l => (l.payoutAlertStatus && l.payoutAlertStatus !== 'none') || (l.openDisputeCount ?? 0) > 0 || l.stripeStatus === 'restricted',
+  );
   const visibleLocations = stripePendingOnly
     ? locationRevenue.filter(l => l.stripeStatus !== 'connected')
     : locationRevenue;
@@ -127,6 +130,41 @@ export function HQRevenueContent({ kpis, locationRevenue, recentTransactions }: 
         subtitle="Cross-location financial overview · 30-day window"
         actions={<Button variant="secondary" icon={<Download size={14} />} onClick={handleExportCsv}>Export CSV</Button>}
       />
+
+      {/* Payout & Dispute Alerts */}
+      {alertedLocations.length > 0 && (
+        <div
+          role="alert"
+          style={{
+            marginBottom: 20,
+            padding: '14px 18px',
+            borderRadius: 12,
+            background: brand.dangerBg,
+            border: `1px solid ${withAlpha(brand.danger, '40')}`,
+            display: 'flex',
+            alignItems: 'flex-start',
+            gap: 12,
+          }}
+        >
+          <ShieldAlert size={18} color={brand.danger} style={{ flexShrink: 0, marginTop: 1 }} />
+          <div style={{ flex: 1 }}>
+            <div style={{ fontWeight: 700, color: brand.danger, fontSize: 13 }}>
+              Payout &amp; Dispute Alerts ({alertedLocations.length} location{alertedLocations.length === 1 ? '' : 's'})
+            </div>
+            <div style={{ fontSize: 12, color: brand.text, marginTop: 4, lineHeight: 1.5 }}>
+              {alertedLocations.map(loc => (
+                <div key={loc.locationId}>
+                  <strong>{loc.locationName}:</strong>{' '}
+                  {loc.payoutAlertMessage ||
+                    ((loc.openDisputeCount ?? 0) > 0
+                      ? `${loc.openDisputeCount} open card dispute${loc.openDisputeCount === 1 ? '' : 's'}.`
+                      : 'Stripe verification or payout action required.')}
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* KPI Grid */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 16, marginBottom: 28 }}>
@@ -202,7 +240,16 @@ export function HQRevenueContent({ kpis, locationRevenue, recentTransactions }: 
                       <td style={{ padding: '10px 14px', fontWeight: 700, color: brand.text }}>{fmt(loc.mrr)}</td>
                       <td style={{ padding: '10px 14px', color: brand.textMuted }}>{loc.memberCount}</td>
                       <td style={{ padding: '10px 14px', color: brand.success, fontWeight: 600 }}>{fmtSmall(loc.royalty)}</td>
-                      <td style={{ padding: '10px 14px' }}>{stripeIcon(loc.stripeStatus)}</td>
+                      <td style={{ padding: '10px 14px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          {stripeIcon(loc.stripeStatus)}
+                          {((loc.payoutAlertStatus && loc.payoutAlertStatus !== 'none') || (loc.openDisputeCount ?? 0) > 0) && (
+                            <span title={loc.payoutAlertMessage ?? 'Payout or dispute alert'}>
+                              <ShieldAlert size={13} color={brand.danger} />
+                            </span>
+                          )}
+                        </div>
+                      </td>
                     </tr>
                   ))
                 )}
