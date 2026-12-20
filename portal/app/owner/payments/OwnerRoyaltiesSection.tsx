@@ -283,9 +283,9 @@ export function OwnerRoyaltiesSection({
                             : ''}
                         </>
                       ) : status === 'pending' ? (
-                        'Bank verification is pending. Once verified, Infinite Hitting HQ can collect monthly royalties via ACH.'
+                        'Bank verification is pending. Once verified, Infinite Hitting HQ can collect the 6% monthly franchisor royalty via ACH.'
                       ) : (
-                        'Link a checking or savings account via Stripe Financial Connections to authorize monthly franchisor royalty ACH billing (no per-transaction royalty deductions).'
+                        'Link a checking or savings account via Stripe Financial Connections to authorize 6% monthly franchisor royalty ACH billing (no per-transaction royalty deductions).'
                       )}
                     </div>
                   </div>

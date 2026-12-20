@@ -564,3 +564,171 @@ mtime_ms = 1797029819323
 storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/066fb533-7103-48c4-9927-d928eaf069a2/7f23fe92-34bd-4e4b-95d9-e634f9815dd0"
 storage_version_token = "1797029843107700"
 content_type = "image/jpeg"
+
+[[outputs]]
+id = "mt5-b43Z7bjOFR89d5oZl"
+uri = "file://attached_assets/testing_screenshot/wk3ae1.jpg"
+type = "image"
+title = "Scenario 1: HQ Settings — Blended Processing Fees (#923)"
+description = "Option A blended processing rates (3.49% + $0.30 one-off, 3.50% recurring, 6.00% royalty) verified with edit, save, reload persistence, and restore."
+logical_id = "dbb0efc8-3b9c-42a8-954c-f54e0b44aeff"
+content_hash = "sha256:37de11507bd0a4b5f3324463b143b1d6bc58c2711868ee4573a2b8273ef7d28a"
+size = 104414
+mtime_ms = 1797791687529
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/dbb0efc8-3b9c-42a8-954c-f54e0b44aeff/ff3b91ff-7595-4333-8f60-e03ea09f191d"
+storage_version_token = "1797791849785163"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "j4EZcBkUoA4HTu6gZRCqA"
+uri = "file://attached_assets/testing_screenshot/qw7y8i.jpg"
+type = "image"
+title = "Scenario 2a: HQ Locations — Connect Status & Payout Alerts (#923)"
+description = "HQ Locations table showing Clubhouse Payments connection statuses and payout/verification alert banner."
+logical_id = "7082ea21-24ea-4d63-84d4-31229dd7d3d5"
+content_hash = "sha256:28a0107bf009e52ede366515518c2757145b0f35d7348b0f2e458e05a4e0974b"
+size = 131858
+mtime_ms = 1797791687537
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/7082ea21-24ea-4d63-84d4-31229dd7d3d5/381d27e7-24be-459a-8e96-1cb312f0aeef"
+storage_version_token = "1797791850387656"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "YxW9JF7b4_anb9x8w5z4M"
+uri = "file://attached_assets/testing_screenshot/egdqv3.jpg"
+type = "image"
+title = "Scenario 2b: HQ New Location — One-Step Launch Modal (#923)"
+description = "One-step location creation modal with Option A blended rates, pre-created Stripe connected account toggle, and optional owner invite fields."
+logical_id = "18cc52c0-5132-469d-b27e-b50d6a879957"
+content_hash = "sha256:f31571e5e17997901c167f9e1dd41d463f86c6235b3f93308512679ff4929f46"
+size = 71544
+mtime_ms = 1797791687537
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/18cc52c0-5132-469d-b27e-b50d6a879957/abb2010b-3742-42d3-a060-7dc0e587737e"
+storage_version_token = "1797791850957906"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "aVUnQ_kJ4FVsmVbFSkxMo"
+uri = "file://attached_assets/testing_screenshot/b2ep83.jpg"
+type = "image"
+title = "Scenario 3: HQ Revenue — Payout Alerts & Royalty Link (#923/#924)"
+description = "HQ Revenue KPIs, payout/dispute monitoring banner, per-location revenue breakdown, and Monthly Royalties navigation."
+logical_id = "26fa99c7-88db-48a4-a425-12c2f0898451"
+content_hash = "sha256:b5e3de295f9439f4fd35c8fd5137e6f9fb187d5cbf571dc3972739b70fd223ca"
+size = 128564
+mtime_ms = 1797791687538
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/26fa99c7-88db-48a4-a425-12c2f0898451/aa8c3233-d68f-4d34-8461-38ed53b9ecc8"
+storage_version_token = "1797791851503761"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "C_6_mbFmFRXrxsy5XRUvS"
+uri = "file://attached_assets/testing_screenshot/57l6r9.jpg"
+type = "image"
+title = "Scenario 4a: HQ Monthly Royalties — Closed Month 2026-11 (#924)"
+description = "Default closed billing month (2026-11) showing KPIs ($647.00 net eligible, $38.82 due at 6%), franchisor receiving account banner, and location statements."
+logical_id = "bd3fca9a-0246-4b86-b9e4-c136f7bb497b"
+content_hash = "sha256:b6a289a8ad838715d33a5d870ac2a5e4d24b5fda3b3b307bad52e79e6c811802"
+size = 133666
+mtime_ms = 1797791687539
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/bd3fca9a-0246-4b86-b9e4-c136f7bb497b/3c6a08ca-8f2c-46ef-b334-61cf18884b4e"
+storage_version_token = "1797791852152871"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "GA-b2k1wyRP_I8jBxOj4f"
+uri = "file://attached_assets/testing_screenshot/3atn2p.jpg"
+type = "image"
+title = "Scenario 4b: HQ Monthly Royalties — Recalculated 2026-12 (#924)"
+description = "Month switcher to 2026-12 recalculating Net Eligible ($12,016.00 after $9,636.00 refunds) and 6% Total Due ($720.96)."
+logical_id = "b8ebebb3-4616-41b5-ad07-d10a01b3462e"
+content_hash = "sha256:b83000bbc8b4cee813af73348cf1c3da2c826f29f743bf570ded4bef370ceaba"
+size = 132933
+mtime_ms = 1797791687540
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/b8ebebb3-4616-41b5-ad07-d10a01b3462e/c45d9aed-7726-4d00-a0c7-a1612b1637bf"
+storage_version_token = "1797791853061712"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "bwZgTrmR95skhE6wqQLmN"
+uri = "file://attached_assets/testing_screenshot/zo9bfg.jpg"
+type = "image"
+title = "Scenario 4c: HQ Royalty Adjustment — -$5.00 Credit Saved (#924)"
+description = "Manual credit adjustment (-$5.00) applied to Frisco Academy draft statement, recalculating Total Due from $38.82 to $33.82."
+logical_id = "49a5ddcb-d786-454f-876b-006d09cc73c4"
+content_hash = "sha256:82038557efd591688c1d76fdd5c0ad0b96d4e3bc36993f703cae48a7149ff96f"
+size = 134662
+mtime_ms = 1797791687540
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/49a5ddcb-d786-454f-876b-006d09cc73c4/ee9e5c2e-6733-45f6-a563-fb72b86c1812"
+storage_version_token = "1797791853622881"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "fbOnQYoDODDWULkkf2VIn"
+uri = "file://attached_assets/testing_screenshot/kshnwt.jpg"
+type = "image"
+title = "Scenario 4d: HQ Royalty Adjustment — +$5.00 Reversal & Guardrail (#924)"
+description = "Offsetting +$5.00 debit restores Total Due to $38.82, with Charge Royalty disabled until the franchisor receiving account is connected."
+logical_id = "c3ea2b82-b402-4bc5-9623-c3ea6c0edab9"
+content_hash = "sha256:ee58f4780f67bd2237323418efc525eb3e3ad00722bdcb38e94e8e88df1ee789"
+size = 134631
+mtime_ms = 1797791687542
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/c3ea2b82-b402-4bc5-9623-c3ea6c0edab9/99c6f0c5-2850-4c2d-afe1-e53ed4ee1750"
+storage_version_token = "1797791854213315"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "Acmh-amah1XAOseayuHB2"
+uri = "file://attached_assets/testing_screenshot/7xxqfb.jpg"
+type = "image"
+title = "Scenario 5a: Owner Payments — Embedded Clubhouse Payments (#923)"
+description = "Live Stripe Connect Embedded Components (Notification Banner, Balances & Payouts) on /owner/payments with zero external Stripe dashboard links."
+logical_id = "98008fa7-3e74-4c8a-93a0-d7bd8dfcfe7b"
+content_hash = "sha256:efe05b34ddbf943c808fa9be25eb645cc0613d0dbb7e08bfabaf6c25c2412847"
+size = 127824
+mtime_ms = 1797791581853
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/98008fa7-3e74-4c8a-93a0-d7bd8dfcfe7b/b1340066-de5a-4069-8878-7f08258f57bc"
+storage_version_token = "1797791854781880"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "h6AafuUSAxeAaWkrzYvzF"
+uri = "file://attached_assets/testing_screenshot/5xm16t.jpg"
+type = "image"
+title = "Scenario 5b: Owner Payments — Sync Status Verified (#923)"
+description = "Clicking Sync Status calls POST /api/stripe/connect/sync-status (200) and displays the live status confirmation banner."
+logical_id = "45e4f131-9622-4e0a-96a4-2907727ddbf7"
+content_hash = "sha256:ad5ac261a649626456269e46498a898c03cd8f30228b656beb38b787167a3832"
+size = 127738
+mtime_ms = 1797791581853
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/45e4f131-9622-4e0a-96a4-2907727ddbf7/29c795ca-0835-47ac-abe7-77670401910f"
+storage_version_token = "1797791855345736"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "dv-oSF-d8XIf9qYdBmFyV"
+uri = "file://attached_assets/testing_screenshot/0cne18.jpg"
+type = "image"
+title = "Scenario 6a: Owner ACH Setup — Stripe Financial Connections Modal (#924)"
+description = "Clicking Authorize ACH Bank Account calls POST /api/owner/royalties/ach-setup (200) and opens the live Stripe Financial Connections institution selector."
+logical_id = "b82ffb51-81a7-4756-a831-95dcd375e9e2"
+content_hash = "sha256:67a7b8bd0f594c52eae635e9a570b016f808e7804dd2075a28fabe8105c3b16f"
+size = 86370
+mtime_ms = 1797791581849
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/b82ffb51-81a7-4756-a831-95dcd375e9e2/41460731-e42c-48f5-b8d9-ba6470f3bb23"
+storage_version_token = "1797791855877800"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "jkmj9Vwu2TKE_Ed4dpy5h"
+uri = "file://attached_assets/testing_screenshot/siy3zn.jpg"
+type = "image"
+title = "Scenario 6b: Owner Royalty Billing & Statements History (Post-Fix) (#924)"
+description = "Updated Franchisor Monthly Royalty Billing section displaying 6% monthly ACH copy and populated read-only Royalty Statements History for 2026-11 and 2026-12."
+logical_id = "908ce216-8c7c-4586-b74c-987f2362202f"
+content_hash = "sha256:2a203974c0f83f44c7e01a615b903653888a62b6f7223a7f0c3ca46477344c08"
+size = 147457
+mtime_ms = 1797791798225
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/908ce216-8c7c-4586-b74c-987f2362202f/3c29a243-e68b-4563-87e0-29eecc5a3188"
+storage_version_token = "1797791856412824"
+content_type = "image/jpeg"
