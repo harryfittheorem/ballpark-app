@@ -3,19 +3,20 @@
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { brand, fonts, withAlpha } from '@/lib/ownerBrandTokens';
-import { PageHeader, SectionHeader, OCard, KPICard, Chip, OTable } from '@/components/owner/ui';
+import { PageHeader, KPICard, Chip, OTable } from '@/components/owner/ui';
 import type { TableColumn } from '@/components/owner/ui';
-import { Activity, AlertTriangle, Users, TrendingUp } from 'lucide-react';
+import { Activity, AlertTriangle, Users } from 'lucide-react';
 import type { OwnerMember } from '@/lib/supabase/ownerQueries';
 import { playerHref } from '@/lib/playerLinks';
 
 type InactivityBucket = 'active' | 'warn7' | 'warn14' | 'warn30' | 'inactive';
 
-function getBucket(score: number): InactivityBucket {
-  if (score >= 72) return 'active';    // last session ≤ 7 days
-  if (score >= 44) return 'warn7';     // 7–14 days
-  if (score >= 16) return 'warn14';    // 14–21 days
-  if (score >= 0)  return 'warn30';    // 21–25 days
+function getBucket(days: number | null): InactivityBucket {
+  if (days === null) return 'inactive';
+  if (days <= 7) return 'active';
+  if (days <= 14) return 'warn7';
+  if (days <= 21) return 'warn14';
+  if (days <= 25) return 'warn30';
   return 'inactive';
 }
 
@@ -24,7 +25,7 @@ const BUCKET_LABEL: Record<InactivityBucket, string> = {
   warn7:  'Warning (7–14d)',
   warn14: 'Alert (14–21d)',
   warn30: 'At Risk (21–25d)',
-  inactive: 'Inactive (25d+)',
+  inactive: 'Inactive (25d+ or none)',
 };
 
 const BUCKET_COLOR: Record<InactivityBucket, 'success' | 'warning' | 'danger' | 'default'> = {
@@ -35,7 +36,9 @@ const BUCKET_COLOR: Record<InactivityBucket, 'success' | 'warning' | 'danger' | 
   inactive: 'danger',
 };
 
-type Filter = 'all' | InactivityBucket;
+type Filter = 'all' | 'outreach' | InactivityBucket;
+
+const OUTREACH: InactivityBucket[] = ['warn14', 'warn30', 'inactive'];
 
 type Row = {
   id: string;
@@ -63,7 +66,7 @@ export function EngagementContent({ members }: { members: OwnerMember[] }) {
         lastSession: m.lastSession,
         lastActive: m.lastActive,
         status: m.status,
-        bucket: getBucket(m.engagementScore),
+        bucket: getBucket(m.daysSinceLastSession ?? null),
         href: playerHref({ kidId: m.kidId }),
       })),
     [members],
@@ -75,12 +78,13 @@ export function EngagementContent({ members }: { members: OwnerMember[] }) {
     return c;
   }, [rows]);
 
-  const filtered = filter === 'all' ? rows : rows.filter(r => r.bucket === filter);
+  const filtered = filter === 'all' ? rows
+    : rows.filter(r => filter === 'outreach' ? OUTREACH.includes(r.bucket) : r.bucket === filter);
   const avgEngagement = rows.length > 0
     ? Math.round(rows.reduce((s, r) => s + r.engagement, 0) / rows.length)
     : 0;
   const inactiveCount = counts.warn14 + counts.warn30 + counts.inactive;
-  const alertCount = counts.warn30 + counts.inactive;
+  // const alertCount = counts.warn30 + counts.inactive; // used by the hidden alert
 
   const columns: TableColumn<Row>[] = [
     {
@@ -123,43 +127,45 @@ export function EngagementContent({ members }: { members: OwnerMember[] }) {
 
   return (
     <div>
-      <PageHeader title="App Activity & Engagement" subtitle="Member activity levels and inactivity alerts" />
+      <PageHeader title="App Activity & Engagement" subtitle="Members grouped by days since their last completed session" />
 
       <div style={{ padding: '0 24px 24px' }}>
-        {/* Engagement score definition */}
+        {/* Hidden for now: engagement definition box (the page subtitle covers it).
         <OCard style={{ marginBottom: 20, padding: '12px 16px', background: 'rgba(180,148,42,0.07)', borderLeft: `4px solid ${brand.gold}` }}>
-          <div style={{ fontSize: 12, color: brand.textMuted, lineHeight: 1.6 }}>
-            <strong style={{ color: brand.gold, fontSize: 13 }}>How engagement is measured</strong><br />
-            Each member receives a score (0–100) based on days since their last session:&nbsp;
+          <details style={{ fontSize: 12, color: brand.textMuted, lineHeight: 1.6 }}>
+            <summary style={{ color: brand.gold, fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>How engagement is measured</summary>
+            Status is based on days since the last completed session:&nbsp;
             <strong style={{ color: brand.success }}>Active</strong> (≤7 days) ·&nbsp;
-            <strong style={{ color: brand.textMuted }}>Warning</strong> (7–14 days) ·&nbsp;
-            <strong style={{ color: brand.warning }}>Alert</strong> (14–21 days) ·&nbsp;
-            <strong style={{ color: brand.danger }}>At Risk</strong> (21–25 days) ·&nbsp;
-            <strong style={{ color: brand.danger }}>Inactive</strong> (25+ days).
-            Members at Alert or At Risk are flagged for outreach.
-          </div>
+            <strong style={{ color: brand.textMuted }}>Warning</strong> (8–14) ·&nbsp;
+            <strong style={{ color: brand.warning }}>Alert</strong> (15–21) ·&nbsp;
+            <strong style={{ color: brand.danger }}>At Risk</strong> (22–25) ·&nbsp;
+            <strong style={{ color: brand.danger }}>Inactive</strong> (over 25, or no session yet).
+            Alert, At Risk and Inactive members are flagged for outreach. The 0–100 score also weighs app opens and re-evaluations.
+          </details>
         </OCard>
+        */}
 
         {/* KPI row */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 16, marginBottom: 24 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 16, marginBottom: 24 }}>
           <KPICard label="Avg Engagement" value={`${avgEngagement}/100`} icon={Activity} color={avgEngagement >= 70 ? 'success' : avgEngagement >= 50 ? 'warning' : 'danger'} />
           <KPICard label="Active (≤7d)" value={String(counts.active)} icon={Users} color="success" active={filter === 'active'} onClick={() => setFilter(filter === 'active' ? 'all' : 'active')} />
-          <KPICard label="Needs Outreach" value={String(inactiveCount)} icon={AlertTriangle} color={inactiveCount > 0 ? 'warning' : 'default'} active={filter === 'warn14'} onClick={() => setFilter(filter === 'warn14' ? 'all' : 'warn14')} />
-          <KPICard label="Urgent Alerts" value={String(alertCount)} icon={TrendingUp} color={alertCount > 0 ? 'danger' : 'default'} href="/owner/at-risk" />
+          <KPICard label="Needs Outreach" value={String(inactiveCount)} icon={AlertTriangle} color={inactiveCount > 0 ? 'warning' : 'default'} active={filter === 'outreach'} onClick={() => setFilter(filter === 'outreach' ? 'all' : 'outreach')} />
+          {/* Hidden for now (repeats the alert below; restore TrendingUp import too): <KPICard label="Urgent Alerts" value={String(alertCount)} icon={TrendingUp} color={alertCount > 0 ? 'danger' : 'default'} href="/owner/at-risk" /> */}
         </div>
 
-        {/* Inactivity alert callout */}
+        {/* Hidden for now: inactivity alert (repeats the Needs Outreach card).
         {alertCount > 0 && (
           <OCard style={{ marginBottom: 20, borderLeft: `4px solid ${brand.danger}`, padding: '12px 16px' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
               <AlertTriangle size={16} color={brand.danger} />
               <div style={{ flex: 1, fontSize: 13, color: brand.text }}>
-                <strong style={{ color: brand.danger }}>{alertCount} member{alertCount !== 1 ? 's' : ''}</strong> {alertCount === 1 ? 'has' : 'have'} not been seen in 21+ days. Consider a personal call or re-engagement message.
+                <strong style={{ color: brand.danger }}>{alertCount} member{alertCount !== 1 ? 's' : ''}</strong> {alertCount === 1 ? 'has' : 'have'} no session in more than 21 days, or none recorded. Consider a personal call or re-engagement message.
               </div>
               <a href="/owner/at-risk" style={{ color: brand.goldDeep, fontSize: 12, fontWeight: 700, textDecoration: 'underline', textUnderlineOffset: 3 }}>View At-Risk →</a>
             </div>
           </OCard>
         )}
+        */}
 
         {/* Filter tabs */}
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 16 }}>
@@ -185,7 +191,6 @@ export function EngagementContent({ members }: { members: OwnerMember[] }) {
           ))}
         </div>
 
-        <SectionHeader title={`Member Engagement (${filtered.length})`} />
         <OTable
           columns={columns}
           rows={filtered}
