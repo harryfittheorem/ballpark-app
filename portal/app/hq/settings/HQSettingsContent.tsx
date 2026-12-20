@@ -5,7 +5,14 @@ import { useRouter } from 'next/navigation';
 import { Button, Card, Input, Table, Td, Th, Tr } from '@/components/ui';
 import { HQPageHeader } from '@/components/hq/HQPageHeader';
 import { HqAdAccountPanel } from '@/components/marketing/AdAccountSettings';
-import { Settings, Globe, Percent, CheckCircle2, Save, Megaphone } from 'lucide-react';
+import {
+  EMAIL_THEME_OPTIONS,
+  getEmailPalette,
+  normalizeEmailTheme,
+  sanitizeEmailUrl,
+  type EmailTheme,
+} from '@/lib/emailTheme';
+import { Settings, Globe, Percent, CheckCircle2, Save, Megaphone, Mail } from 'lucide-react';
 
 interface Tenant {
   id: string;
@@ -17,6 +24,7 @@ interface Tenant {
 interface HQSettingsData {
   network_logo_url: string | null;
   network_favicon_url: string | null;
+  email_theme: EmailTheme;
 }
 
 interface Props {
@@ -49,7 +57,9 @@ export function HQSettingsContent({ settings, tenants }: Props) {
   const [branding, setBranding] = useState({
     networkLogoUrl: settings.network_logo_url ?? '',
     networkFaviconUrl: settings.network_favicon_url ?? '',
+    emailTheme: normalizeEmailTheme(settings.email_theme),
   });
+  const [logoPreviewFailed, setLogoPreviewFailed] = useState(false);
   const [brandingSaving, setBrandingSaving] = useState(false);
   const [brandingSaved, setBrandingSaved] = useState(false);
   const [brandingError, setBrandingError] = useState<string | null>(null);
@@ -74,6 +84,7 @@ export function HQSettingsContent({ settings, tenants }: Props) {
           type: 'branding',
           networkLogoUrl: branding.networkLogoUrl || null,
           networkFaviconUrl: branding.networkFaviconUrl || null,
+          emailTheme: branding.emailTheme,
         }),
       });
       const body = await res.json();
@@ -126,7 +137,7 @@ export function HQSettingsContent({ settings, tenants }: Props) {
 
       {/* Network Branding */}
       <SectionCard title="Network Branding" icon={Globe}>
-        <form onSubmit={saveBranding} className="grid gap-4">
+        <form onSubmit={saveBranding} className="grid gap-5">
           <Input
             id="hq-network-logo"
             label="Network Logo URL"
@@ -134,7 +145,10 @@ export function HQSettingsContent({ settings, tenants }: Props) {
             placeholder="https://example.com/logo.png"
             helper="Full URL to the network-wide logo image (PNG or SVG, recommended 200×60px)."
             value={branding.networkLogoUrl}
-            onChange={e => setBranding(prev => ({ ...prev, networkLogoUrl: e.target.value }))}
+            onChange={e => {
+              setLogoPreviewFailed(false);
+              setBranding(prev => ({ ...prev, networkLogoUrl: e.target.value }));
+            }}
           />
           <Input
             id="hq-network-favicon"
@@ -145,6 +159,177 @@ export function HQSettingsContent({ settings, tenants }: Props) {
             value={branding.networkFaviconUrl}
             onChange={e => setBranding(prev => ({ ...prev, networkFaviconUrl: e.target.value }))}
           />
+
+          {/* Email Theme Selector */}
+          <fieldset className="m-0 border-0 p-0">
+            <legend className="mb-1.5 flex items-center gap-1.5 text-sm font-medium" style={{ color: 'var(--ui-text)' }}>
+              <Mail size={14} style={{ color: 'var(--ui-accent)' }} />
+              Email Theme
+            </legend>
+            <p className="m-0 mb-3 text-[13px]" style={{ color: 'var(--ui-text-2)' }}>
+              Choose the Obsidian &amp; Gold theme used for all outbound transactional emails across the portal and backend notifications.
+            </p>
+            <div className="grid gap-3 sm:grid-cols-2" role="radiogroup" aria-label="Email Theme">
+              {EMAIL_THEME_OPTIONS.map((option) => {
+                const selected = branding.emailTheme === option.value;
+                const pal = getEmailPalette(option.value);
+                return (
+                  <label
+                    key={option.value}
+                    className="flex cursor-pointer items-start gap-3 rounded-xl border p-3.5 transition-colors"
+                    style={{
+                      borderColor: selected ? 'var(--ui-accent)' : 'var(--ui-border)',
+                      background: selected ? 'var(--ui-surface-2)' : 'var(--ui-surface-1)',
+                    }}
+                  >
+                    <input
+                      type="radio"
+                      name="hq-email-theme"
+                      value={option.value}
+                      checked={selected}
+                      onChange={() => setBranding(prev => ({ ...prev, emailTheme: option.value }))}
+                      className="mt-1"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-sm font-semibold" style={{ color: 'var(--ui-text)' }}>
+                          {option.label}
+                        </span>
+                        <span className="flex items-center gap-1" aria-hidden="true">
+                          <span className="inline-block h-3.5 w-3.5 rounded-full border" style={{ background: pal.canvas, borderColor: pal.borderStrong }} />
+                          <span className="inline-block h-3.5 w-3.5 rounded-full border" style={{ background: pal.headerBg, borderColor: pal.headerBorder }} />
+                          <span className="inline-block h-3.5 w-3.5 rounded-full border" style={{ background: pal.ctaBg, borderColor: pal.ctaBorder }} />
+                        </span>
+                      </div>
+                      <p className="m-0 mt-1 text-xs leading-relaxed" style={{ color: 'var(--ui-text-2)' }}>
+                        {option.description}
+                      </p>
+                    </div>
+                  </label>
+                );
+              })}
+            </div>
+          </fieldset>
+
+          {/* Live Outbound Email Preview */}
+          {(() => {
+            const previewPalette = getEmailPalette(branding.emailTheme);
+            const previewLogo = !logoPreviewFailed ? sanitizeEmailUrl(branding.networkLogoUrl) : null;
+            const sampleBusiness = tenants[0]?.name || 'Infinite Hitting';
+            return (
+              <div
+                data-email-preview-theme={branding.emailTheme}
+                className="overflow-hidden rounded-xl border"
+                style={{ borderColor: 'var(--ui-border)' }}
+              >
+                <div
+                  className="flex items-center justify-between border-b px-4 py-2.5 text-xs font-semibold"
+                  style={{
+                    borderColor: 'var(--ui-border)',
+                    background: 'var(--ui-surface-2)',
+                    color: 'var(--ui-text-2)',
+                  }}
+                >
+                  <span>Live Email Preview</span>
+                  <span style={{ color: 'var(--ui-accent)' }}>
+                    {branding.emailTheme === 'dark' ? 'Obsidian & Gold (Dark)' : 'Obsidian & Gold (Light)'}
+                  </span>
+                </div>
+                <div className="p-5" style={{ background: previewPalette.canvas }}>
+                  <div
+                    className="mx-auto max-w-[480px] overflow-hidden rounded-[14px] border"
+                    style={{
+                      background: previewPalette.surface,
+                      borderColor: previewPalette.border,
+                    }}
+                  >
+                    <div
+                      className="px-6 py-5 text-center"
+                      style={{
+                        background: previewPalette.headerBg,
+                        borderBottom: `2px solid ${previewPalette.headerBorder}`,
+                      }}
+                    >
+                      {previewLogo ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={previewLogo}
+                          alt={sampleBusiness}
+                          onError={() => setLogoPreviewFailed(true)}
+                          className="mx-auto block max-h-9 max-w-[180px] object-contain"
+                        />
+                      ) : (
+                        <div
+                          className="text-base font-extrabold uppercase tracking-[0.12em]"
+                          style={{ color: previewPalette.headerGold }}
+                        >
+                          {sampleBusiness}
+                        </div>
+                      )}
+                    </div>
+                    <div className="p-6" style={{ color: previewPalette.text }}>
+                      <div
+                        className="mb-1.5 text-xs font-bold uppercase tracking-[0.08em]"
+                        style={{ color: previewPalette.accent }}
+                      >
+                        Booking Confirmed
+                      </div>
+                      <div
+                        className="mb-2 text-lg font-bold"
+                        style={{ color: previewPalette.textBright }}
+                      >
+                        You&apos;re all set, Jordan!
+                      </div>
+                      <p className="m-0 mb-4 text-sm leading-relaxed" style={{ color: previewPalette.textMuted }}>
+                        Your training session has been confirmed. Here are your upcoming details:
+                      </p>
+                      <div
+                        className="mb-4 rounded-[10px] border px-4 py-2.5 text-[13px]"
+                        style={{
+                          background: previewPalette.surface2,
+                          borderColor: previewPalette.border,
+                        }}
+                      >
+                        <div
+                          className="flex items-center justify-between border-b py-1.5"
+                          style={{ borderColor: previewPalette.border }}
+                        >
+                          <span style={{ color: previewPalette.textMuted }}>Athlete</span>
+                          <strong style={{ color: previewPalette.textBright }}>Alex Rivera</strong>
+                        </div>
+                        <div className="flex items-center justify-between py-1.5">
+                          <span style={{ color: previewPalette.textMuted }}>Session</span>
+                          <strong style={{ color: previewPalette.accent }}>Hitting Assessment · Thu 4:30 PM</strong>
+                        </div>
+                      </div>
+                      <div className="text-center">
+                        <span
+                          className="inline-block rounded-[9px] px-5 py-2.5 text-sm font-bold"
+                          style={{
+                            background: previewPalette.ctaBg,
+                            color: previewPalette.ctaText,
+                            border: `1px solid ${previewPalette.ctaBorder}`,
+                          }}
+                        >
+                          View Session Details
+                        </span>
+                      </div>
+                    </div>
+                    <div
+                      className="border-t px-6 py-3 text-center text-xs"
+                      style={{
+                        background: previewPalette.surface2,
+                        borderColor: previewPalette.border,
+                        color: previewPalette.textSubtle,
+                      }}
+                    >
+                      Sent by {sampleBusiness}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
 
           {brandingError && <div role="alert" className={errorBoxClass} style={errorBoxStyle}>{brandingError}</div>}
 

@@ -44,7 +44,13 @@
 // =============================================================================
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { buildEmailSender, sendResendEmail as sendBrandedEmail } from '../_shared/email.ts';
+import {
+  buildEmailSender,
+  renderEmailLayout,
+  resolveEmailBranding,
+  sendResendEmail as sendBrandedEmail,
+  type EmailBranding,
+} from '../_shared/email.ts';
 import { billingWebhook, handleAdjustmentWebhook, isAdjustmentWebhookEvent, missingBillingSafetyTable, recordKnownAdjustments } from '../_shared/billing-reconciliation.ts';
 import { provider } from '../_shared/billing-safety.ts';
 
@@ -195,11 +201,9 @@ async function sendDunningEmail(opts: {
   parentName: string;
   planName: string;
   amountCents: number;
-  businessName?: string | null;
-  replyToEmail?: string | null;
+  branding: EmailBranding;
 }) {
   const amountStr = `$${(opts.amountCents / 100).toFixed(2)}`;
-  // Deep link opens the Payment Method screen directly in the Ballpark app
   const appDeepLink = 'ballpark://me/payment-method';
 
   const plainText = [
@@ -208,56 +212,43 @@ async function sendDunningEmail(opts: {
     `We were unable to process your ${opts.planName} membership payment of ${amountStr}.`,
     '',
     'Please update your payment method to keep your membership active:',
-    `Open the Ballpark app → Me → Payment Method`,
+    `Open the mobile app → Me → Payment Method`,
     '',
     `Or tap this link on your phone: ${appDeepLink}`,
     '',
     'Stripe will automatically retry the charge once your card is updated.',
     'If payment is not resolved within 7 days, your membership may be paused.',
     '',
-    'Questions? Reply to this email or contact your facility directly.',
+    `Questions? Reply to this email or contact ${opts.branding.businessName} directly.`,
   ].join('\n');
 
-  const sender = buildEmailSender({ businessName: opts.businessName, replyToEmail: opts.replyToEmail });
-  const html = `
-      <div style="font-family: sans-serif; max-width: 520px; margin: 0 auto; color: #1a1a1a;">
-        <div style="background: #1a1a1a; padding: 24px; border-radius: 8px 8px 0 0;">
-          <h1 style="color: #d4a843; font-size: 22px; margin: 0; font-weight: 700; letter-spacing: 1px;">
-            BALLPARK SPORTS
-          </h1>
-        </div>
-        <div style="padding: 32px; background: #fff; border: 1px solid #e5e5e5; border-top: none; border-radius: 0 0 8px 8px;">
-          <h2 style="font-size: 18px; margin-bottom: 12px; color: #c0392b;">
-            Payment failed — action needed
-          </h2>
-          <p>Hi ${opts.parentName},</p>
-          <p>We were unable to process your <strong>${opts.planName}</strong> membership payment of
-          <strong>${amountStr}</strong>.</p>
-          <p style="margin: 20px 0;">
-            <strong>Fix it in 30 seconds:</strong> Tap the button below to open the Ballpark app
-            and update your payment card in <strong>Me → Payment Method</strong>.
-          </p>
-          <div style="text-align: center; margin: 24px 0;">
-            <a href="${appDeepLink}"
-               style="display: inline-block; background: #d4a843; color: #1a1a1a;
-                      font-weight: 700; font-size: 15px; padding: 14px 28px;
-                      border-radius: 8px; text-decoration: none; letter-spacing: 0.5px;">
-              Update Payment Method →
-            </a>
-          </div>
-          <p style="color: #666; font-size: 13px;">
-            If the button above doesn't open the app, open Ballpark and go to
-            <strong>Me → Payment Method</strong> to add a new card. Stripe will automatically
-            retry the charge. If payment is not resolved within 7 days, your membership
-            may be paused.
-          </p>
-          <hr style="border: none; border-top: 1px solid #e5e5e5; margin: 24px 0;" />
-          <p style="color: #888; font-size: 12px;">
-            Questions? Reply to this email or contact your facility directly.
-          </p>
-        </div>
-      </div>
-    `;
+  const sender = buildEmailSender({
+    businessName: opts.branding.businessName,
+    replyToEmail: opts.branding.replyToEmail,
+  });
+  const html = renderEmailLayout({
+    theme: opts.branding.theme,
+    businessName: opts.branding.businessName,
+    logoUrl: opts.branding.logoUrl,
+    locationName: opts.branding.locationName,
+    eyebrow: 'Payment Failed',
+    heading: 'Action needed — update your payment method',
+    paragraphs: [
+      `Hi ${opts.parentName},`,
+      `We were unable to process your ${opts.planName} membership payment of ${amountStr}.`,
+      'Fix it in 30 seconds: tap the button below to open the mobile app and update your card in Me → Payment Method.',
+    ],
+    details: [
+      { label: 'Plan', value: opts.planName },
+      { label: 'Amount Due', value: amountStr, emphasize: true, tone: 'danger' },
+    ],
+    cta: { label: 'Update Payment Method →', url: appDeepLink },
+    callout: {
+      text: 'Stripe will automatically retry the charge once your card is updated. If payment is not resolved within 7 days, your membership may be paused.',
+      tone: 'warning',
+    },
+    footerNote: `Questions? Reply to this email or contact ${opts.branding.businessName} directly.`,
+  });
 
   const result = await sendBrandedEmail({
     to: opts.toEmail,
@@ -277,19 +268,11 @@ async function resolveSender(
   supabase: ReturnType<typeof createClient>,
   tenantId: string | null | undefined,
   locationId: string | null | undefined,
-): Promise<{ businessName: string | null; replyToEmail: string | null }> {
-  const [tenantRes, locationRes] = await Promise.all([
-    tenantId
-      ? supabase.from('tenants').select('name').eq('id', tenantId).maybeSingle()
-      : Promise.resolve({ data: null }),
-    locationId
-      ? supabase.from('locations').select('email').eq('id', locationId).maybeSingle()
-      : Promise.resolve({ data: null }),
-  ]);
-  return {
-    businessName: (tenantRes.data as { name: string } | null)?.name ?? null,
-    replyToEmail: (locationRes.data as { email: string | null } | null)?.email ?? null,
-  };
+): Promise<EmailBranding> {
+  return resolveEmailBranding(supabase, {
+    tenantId: tenantId ?? null,
+    locationId: locationId ?? null,
+  });
 }
 
 // ─── Escalation email (failure #2) via Resend ────────────────────────────────
@@ -299,8 +282,7 @@ async function sendEscalationEmail(opts: {
   parentName: string;
   planName: string;
   amountCents: number;
-  businessName?: string | null;
-  replyToEmail?: string | null;
+  branding: EmailBranding;
 }) {
   const amountStr = `$${(opts.amountCents / 100).toFixed(2)}`;
   const appDeepLink = 'ballpark://me/payment-method';
@@ -311,50 +293,40 @@ async function sendEscalationEmail(opts: {
     `This is your second failed payment for your ${opts.planName} membership (${amountStr}).`,
     '',
     'Please update your payment method within 7 days or your membership will be paused.',
-    `Open the Ballpark app → Me → Payment Method`,
+    `Open the mobile app → Me → Payment Method`,
     '',
     `Or tap this link on your phone: ${appDeepLink}`,
     '',
-    'Questions? Reply to this email or contact your facility directly.',
+    `Questions? Reply to this email or contact ${opts.branding.businessName} directly.`,
   ].join('\n');
 
-  const sender = buildEmailSender({ businessName: opts.businessName, replyToEmail: opts.replyToEmail });
-  const html = `
-      <div style="font-family: sans-serif; max-width: 520px; margin: 0 auto; color: #1a1a1a;">
-        <div style="background: #1a1a1a; padding: 24px; border-radius: 8px 8px 0 0;">
-          <h1 style="color: #d4a843; font-size: 22px; margin: 0; font-weight: 700; letter-spacing: 1px;">
-            BALLPARK SPORTS
-          </h1>
-        </div>
-        <div style="padding: 32px; background: #fff; border: 1px solid #e5e5e5; border-top: none; border-radius: 0 0 8px 8px;">
-          <h2 style="font-size: 18px; margin-bottom: 12px; color: #c0392b;">
-            Second failed payment — action needed
-          </h2>
-          <p>Hi ${opts.parentName},</p>
-          <p>This is your <strong>second failed payment</strong> for your <strong>${opts.planName}</strong>
-          membership (<strong>${amountStr}</strong>).</p>
-          <p style="background: #fff3cd; border: 1px solid #ffc107; border-radius: 6px; padding: 12px 16px; margin: 16px 0;">
-            ⚠️ Please update your payment method within <strong>7 days</strong> or your membership will be <strong>paused</strong>.
-          </p>
-          <div style="text-align: center; margin: 24px 0;">
-            <a href="${appDeepLink}"
-               style="display: inline-block; background: #d4a843; color: #1a1a1a;
-                      font-weight: 700; font-size: 15px; padding: 14px 28px;
-                      border-radius: 8px; text-decoration: none; letter-spacing: 0.5px;">
-              Update Payment Method →
-            </a>
-          </div>
-          <p style="color: #666; font-size: 13px;">
-            If the button above doesn't open the app, go to <strong>Me → Payment Method</strong>.
-            Stripe will automatically retry once your card is updated.
-          </p>
-          <hr style="border: none; border-top: 1px solid #e5e5e5; margin: 24px 0;" />
-          <p style="color: #888; font-size: 12px;">
-            Questions? Reply to this email or contact your facility directly.
-          </p>
-        </div>
-      </div>
-    `;
+  const sender = buildEmailSender({
+    businessName: opts.branding.businessName,
+    replyToEmail: opts.branding.replyToEmail,
+  });
+  const html = renderEmailLayout({
+    theme: opts.branding.theme,
+    businessName: opts.branding.businessName,
+    logoUrl: opts.branding.logoUrl,
+    locationName: opts.branding.locationName,
+    eyebrow: 'Second Failed Payment',
+    heading: 'Update your card within 7 days',
+    paragraphs: [
+      `Hi ${opts.parentName},`,
+      `This is your second failed payment for your ${opts.planName} membership (${amountStr}).`,
+    ],
+    details: [
+      { label: 'Plan', value: opts.planName },
+      { label: 'Amount Due', value: amountStr, emphasize: true, tone: 'danger' },
+    ],
+    callout: {
+      title: 'Pause Warning',
+      text: 'Please update your payment method within 7 days or your membership will be paused.',
+      tone: 'warning',
+    },
+    cta: { label: 'Update Payment Method →', url: appDeepLink },
+    footerNote: `Questions? Reply to this email or contact ${opts.branding.businessName} directly.`,
+  });
 
   const result = await sendBrandedEmail({
     to: opts.toEmail,
@@ -377,8 +349,7 @@ async function sendFinalNoticeEmail(opts: {
   parentName: string;
   planName: string;
   amountCents: number;
-  businessName?: string | null;
-  replyToEmail?: string | null;
+  branding: EmailBranding;
 }) {
   const amountStr = `$${(opts.amountCents / 100).toFixed(2)}`;
   const appDeepLink = 'ballpark://me/payment-method';
@@ -389,51 +360,41 @@ async function sendFinalNoticeEmail(opts: {
     `This is your third failed payment for your ${opts.planName} membership (${amountStr}).`,
     '',
     'Your membership will be paused in 24 hours if payment is not resolved.',
-    `Update now: Open the Ballpark app → Me → Payment Method`,
+    `Update now: Open the mobile app → Me → Payment Method`,
     '',
     `Or tap this link on your phone: ${appDeepLink}`,
     '',
-    'Questions? Reply to this email or contact your facility directly.',
+    `Questions? Reply to this email or contact ${opts.branding.businessName} directly.`,
   ].join('\n');
 
-  const sender = buildEmailSender({ businessName: opts.businessName, replyToEmail: opts.replyToEmail });
-  const html = `
-      <div style="font-family: sans-serif; max-width: 520px; margin: 0 auto; color: #1a1a1a;">
-        <div style="background: #1a1a1a; padding: 24px; border-radius: 8px 8px 0 0;">
-          <h1 style="color: #d4a843; font-size: 22px; margin: 0; font-weight: 700; letter-spacing: 1px;">
-            BALLPARK SPORTS
-          </h1>
-        </div>
-        <div style="padding: 32px; background: #fff; border: 1px solid #e5e5e5; border-top: none; border-radius: 0 0 8px 8px;">
-          <h2 style="font-size: 18px; margin-bottom: 12px; color: #c0392b;">
-            Final notice — membership pausing in 24 hours
-          </h2>
-          <p>Hi ${opts.parentName},</p>
-          <p>This is your <strong>third failed payment</strong> for your <strong>${opts.planName}</strong>
-          membership (<strong>${amountStr}</strong>).</p>
-          <p style="background: #fde8e8; border: 1px solid #e74c3c; border-radius: 6px; padding: 12px 16px; margin: 16px 0; color: #c0392b; font-weight: 600;">
-            🚨 Your membership will be <strong>paused in 24 hours</strong> if payment is not resolved.
-          </p>
-          <p>Update your payment method now to keep your access uninterrupted:</p>
-          <div style="text-align: center; margin: 24px 0;">
-            <a href="${appDeepLink}"
-               style="display: inline-block; background: #c0392b; color: #fff;
-                      font-weight: 700; font-size: 15px; padding: 14px 28px;
-                      border-radius: 8px; text-decoration: none; letter-spacing: 0.5px;">
-              Update Payment Now →
-            </a>
-          </div>
-          <p style="color: #666; font-size: 13px;">
-            Once your card is updated, Stripe will retry automatically. If your membership is paused,
-            it will reactivate as soon as payment succeeds.
-          </p>
-          <hr style="border: none; border-top: 1px solid #e5e5e5; margin: 24px 0;" />
-          <p style="color: #888; font-size: 12px;">
-            Questions? Reply to this email or contact your facility directly.
-          </p>
-        </div>
-      </div>
-    `;
+  const sender = buildEmailSender({
+    businessName: opts.branding.businessName,
+    replyToEmail: opts.branding.replyToEmail,
+  });
+  const html = renderEmailLayout({
+    theme: opts.branding.theme,
+    businessName: opts.branding.businessName,
+    logoUrl: opts.branding.logoUrl,
+    locationName: opts.branding.locationName,
+    eyebrow: 'Final Notice',
+    heading: 'Membership pausing in 24 hours',
+    paragraphs: [
+      `Hi ${opts.parentName},`,
+      `This is your third failed payment for your ${opts.planName} membership (${amountStr}).`,
+      'Update your payment method now to keep your access uninterrupted. Once your card is updated, Stripe will retry automatically.',
+    ],
+    details: [
+      { label: 'Plan', value: opts.planName },
+      { label: 'Amount Due', value: amountStr, emphasize: true, tone: 'danger' },
+    ],
+    callout: {
+      title: 'Immediate Action Required',
+      text: 'Your membership will be paused in 24 hours if payment is not resolved. If paused, it will reactivate as soon as payment succeeds.',
+      tone: 'danger',
+    },
+    cta: { label: 'Update Payment Now →', url: appDeepLink },
+    footerNote: `Questions? Reply to this email or contact ${opts.branding.businessName} directly.`,
+  });
 
   const result = await sendBrandedEmail({
     to: opts.toEmail,
@@ -455,41 +416,36 @@ async function sendReactivationEmail(opts: {
   toEmail: string;
   parentName: string;
   planName: string;
-  businessName?: string | null;
-  replyToEmail?: string | null;
+  branding: EmailBranding;
 }) {
-  const sender = buildEmailSender({ businessName: opts.businessName, replyToEmail: opts.replyToEmail });
-  const html = `
-    <div style="font-family: sans-serif; max-width: 520px; margin: 0 auto; color: #1a1a1a;">
-      <div style="background: #1a1a1a; padding: 24px; border-radius: 8px 8px 0 0;">
-        <h1 style="color: #d4a843; font-size: 22px; margin: 0; font-weight: 700; letter-spacing: 1px;">
-          BALLPARK SPORTS
-        </h1>
-      </div>
-      <div style="padding: 32px; background: #fff; border: 1px solid #e5e5e5; border-top: none; border-radius: 0 0 8px 8px;">
-        <h2 style="font-size: 18px; margin-bottom: 12px; color: #27ae60;">
-          ✓ Membership reactivated
-        </h2>
-        <p>Hi ${opts.parentName},</p>
-        <p>Great news — your <strong>${opts.planName}</strong> membership has been
-        <strong style="color: #27ae60;">reactivated</strong>. Payment was received successfully
-        and your membership is now active.</p>
-        <p style="color: #666; font-size: 13px;">
-          Your regular billing cycle resumes on your next billing date. Welcome back!
-        </p>
-        <hr style="border: none; border-top: 1px solid #e5e5e5; margin: 24px 0;" />
-        <p style="color: #888; font-size: 12px;">
-          Questions? Reply to this email or contact your facility directly.
-        </p>
-      </div>
-    </div>
-  `;
+  const sender = buildEmailSender({
+    businessName: opts.branding.businessName,
+    replyToEmail: opts.branding.replyToEmail,
+  });
+  const html = renderEmailLayout({
+    theme: opts.branding.theme,
+    businessName: opts.branding.businessName,
+    logoUrl: opts.branding.logoUrl,
+    locationName: opts.branding.locationName,
+    eyebrow: 'Membership Reactivated',
+    heading: `Your ${opts.planName} is active again`,
+    paragraphs: [
+      `Hi ${opts.parentName},`,
+      `Great news — your ${opts.planName} membership has been reactivated. Payment was received successfully and your membership is now active.`,
+      'Your regular billing cycle resumes on your next billing date. Welcome back!',
+    ],
+    details: [
+      { label: 'Plan', value: opts.planName },
+      { label: 'Status', value: 'Active', emphasize: true, tone: 'success' },
+    ],
+    footerNote: `Questions? Reply to this email or contact ${opts.branding.businessName} directly.`,
+  });
 
   const result = await sendBrandedEmail({
     to: opts.toEmail,
     subject: `Your ${opts.planName} has been reactivated`,
     html,
-    text: `Your ${opts.planName} membership has been reactivated. Payment was received successfully.`,
+    text: `Hi ${opts.parentName}, your ${opts.planName} membership has been reactivated. Payment was received successfully.`,
     ...sender,
   });
   if (!result.ok) {
@@ -1341,14 +1297,13 @@ Deno.serve(async (req) => {
       const reactPromises: Promise<unknown>[] = [];
       if (famReact?.parent_email) {
         const memLocationId = (mem as unknown as { families?: { primary_location_id?: string } }).families?.primary_location_id;
-        const sender = await resolveSender(supabase, mem.tenant_id as string | undefined, memLocationId);
+        const branding = await resolveSender(supabase, mem.tenant_id as string | undefined, memLocationId);
         reactPromises.push(
           sendReactivationEmail({
             toEmail: famReact.parent_email,
             parentName: famReact.parent_first_name ?? 'there',
             planName: (mem as unknown as { plan_name: string }).plan_name,
-            businessName: sender.businessName,
-            replyToEmail: sender.replyToEmail,
+            branding,
           }).catch(err => console.error('[stripe-webhook] sendReactivationEmail error:', err)),
         );
       }
@@ -1509,7 +1464,7 @@ Deno.serve(async (req) => {
 
       // Fan-out: push + email — best-effort via Promise.allSettled, never fail the webhook
       const failLocationId = (mem.families as unknown as { primary_location_id?: string } | undefined)?.primary_location_id;
-      const failSender = await resolveSender(supabase, mem.tenant_id as string | undefined, failLocationId);
+      const failBranding = await resolveSender(supabase, mem.tenant_id as string | undefined, failLocationId);
 
       const { data: family } = await supabase
         .from('families')
@@ -1547,8 +1502,7 @@ Deno.serve(async (req) => {
           parentName: family.parent_first_name ?? 'there',
           planName: mem.plan_name,
           amountCents: invoice.amount_due,
-          businessName: failSender.businessName,
-          replyToEmail: failSender.replyToEmail,
+          branding: failBranding,
         };
         if (newCount === 1) {
           fanOutPromises.push(

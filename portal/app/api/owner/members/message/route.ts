@@ -20,7 +20,7 @@ import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { readAppRole, readTenantId } from '@/lib/auth';
 import { getTenantName } from '@/lib/supabase/ownerQueries';
-import { buildEmailSender, sendResendEmail } from '@/lib/email';
+import { buildEmailSender, renderEmailLayout, resolveEmailBranding, sendResendEmail } from '@/lib/email';
 import {
   claimIdempotencyKey,
   completeIdempotencyKey,
@@ -105,22 +105,28 @@ async function handlePost(req: Request, hold: IdempotencyHold) {
 
   const tenantId = readTenantId(session);
   const businessName = tenantId ? await getTenantName(supabase, tenantId) : 'Your facility';
+  const branding = await resolveEmailBranding(createServiceClient(), {
+    tenantId,
+    businessNameOverride: businessName,
+  });
 
-  const html = `
-    <div style="font-family:sans-serif;max-width:600px;margin:0 auto;color:#2D2B2A">
-      <div style="background:#2D2B2A;padding:24px;text-align:center">
-        <span style="color:#F1E5AD;font-size:20px;font-weight:700">&#9971; Infinite Hitting</span>
-      </div>
-      <div style="padding:32px">
-        <p>Hi ${parentName},</p>
-        <p style="white-space:pre-wrap">${message.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</p>
-        <p>— The ${kidName ? `Infinite Hitting Coaching Team (re: ${kidName})` : 'Infinite Hitting Coaching Team'}</p>
-      </div>
-      <div style="background:#F6F4F1;padding:16px;text-align:center;font-size:12px;color:#888">
-        Infinite Hitting Performance &middot; You're receiving this because you're a member.
-      </div>
-    </div>
-  `;
+  const signOff = kidName
+    ? `— The ${branding.businessName} Coaching Team (re: ${kidName})`
+    : `— The ${branding.businessName} Coaching Team`;
+
+  const html = renderEmailLayout({
+    theme: branding.theme,
+    businessName: branding.businessName,
+    logoUrl: branding.logoUrl,
+    eyebrow: 'Message from Your Coaching Team',
+    heading: subject.trim(),
+    paragraphs: [
+      `Hi ${parentName},`,
+      message.trim(),
+      signOff,
+    ],
+    footerNote: `${branding.businessName} · You're receiving this because you're a member.`,
+  });
 
   const sender = buildEmailSender({ businessName });
   const result = await sendResendEmail({

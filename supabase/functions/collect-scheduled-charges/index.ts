@@ -34,7 +34,13 @@
 // =============================================================================
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { buildEmailSender, sendResendEmail as sendBrandedEmail } from '../_shared/email.ts';
+import {
+  buildEmailSender,
+  renderEmailLayout,
+  resolveEmailBranding,
+  sendResendEmail as sendBrandedEmail,
+  type EmailBranding,
+} from '../_shared/email.ts';
 import { provider, runCollection } from '../_shared/billing-safety.ts';
 import {
   isE2eScheduledChargeFamily,
@@ -75,19 +81,12 @@ async function resolveSender(
   supabase: ReturnType<typeof createClient>,
   tenantId: string | null | undefined,
   locationId: string | null | undefined,
-): Promise<{ businessName: string | null; replyToEmail: string | null }> {
-  const [tenantRes, locationRes] = await Promise.all([
-    tenantId
-      ? supabase.from('tenants').select('name').eq('id', tenantId).maybeSingle()
-      : Promise.resolve({ data: null }),
-    locationId
-      ? supabase.from('locations').select('email').eq('id', locationId).maybeSingle()
-      : Promise.resolve({ data: null }),
-  ]);
-  return {
-    businessName: (tenantRes.data as { name: string } | null)?.name ?? null,
-    replyToEmail: (locationRes.data as { email: string | null } | null)?.email ?? null,
-  };
+): Promise<EmailBranding> {
+  return resolveEmailBranding(supabase, {
+    tenantId,
+    locationId,
+    fallbackBusinessName: 'Clubhouse',
+  });
 }
 
 function receiptEmailHtml(opts: {
@@ -95,28 +94,25 @@ function receiptEmailHtml(opts: {
   amountCents: number;
   planName: string;
   chargeDate: string;
+  branding: EmailBranding;
 }) {
   const amount = `$${(opts.amountCents / 100).toFixed(2)}`;
-  return `
-    <div style="font-family:Inter,sans-serif;max-width:520px;margin:0 auto;background:#1C1B1A;color:#FAF6E8;border-radius:10px;padding:32px;">
-      <div style="text-align:center;margin-bottom:24px;">
-        <span style="font-size:28px;font-weight:900;letter-spacing:3px;color:#F1E5AD;font-family:Oswald,Impact,sans-serif;">BALLPARK</span>
-      </div>
-      <h1 style="font-size:20px;font-weight:700;color:#F1E5AD;margin:0 0 8px;">Payment received — ${amount}</h1>
-      <p style="color:#B0ABA8;margin:0 0 20px;">Hi ${opts.parentName}, your balance payment for <strong style="color:#FAF6E8;">${opts.planName}</strong> has been collected successfully.</p>
-      <div style="background:#2D2B2A;border-radius:8px;padding:16px;margin-bottom:20px;">
-        <div style="margin-bottom:8px;">
-          <span style="color:#A8A3A0;font-size:12px;">AMOUNT</span><br/>
-          <strong style="font-size:18px;">${amount}</strong>
-        </div>
-        <div>
-          <span style="color:#A8A3A0;font-size:12px;">DATE</span><br/>
-          <strong style="font-size:15px;">${opts.chargeDate}</strong>
-        </div>
-      </div>
-      <p style="color:#A8A3A0;font-size:11px;margin:24px 0 0;text-align:center;">Infinite Hitting Baseball Academy</p>
-    </div>
-  `;
+  return renderEmailLayout({
+    theme: opts.branding.theme,
+    businessName: opts.branding.businessName,
+    logoUrl: opts.branding.logoUrl,
+    locationName: opts.branding.locationName,
+    eyebrow: 'Payment Receipt',
+    heading: `Payment received — ${amount}`,
+    paragraphs: [
+      `Hi ${opts.parentName}, your balance payment for ${opts.planName} has been collected successfully.`,
+    ],
+    details: [
+      { label: 'Plan', value: opts.planName },
+      { label: 'Amount Paid', value: amount, emphasize: true, tone: 'success' },
+      { label: 'Date', value: opts.chargeDate },
+    ],
+  });
 }
 
 function reminderEmailHtml(opts: {
@@ -124,29 +120,29 @@ function reminderEmailHtml(opts: {
   amountCents: number;
   planName: string;
   chargeDate: string;
+  branding: EmailBranding;
 }) {
   const amount = `$${(opts.amountCents / 100).toFixed(2)}`;
-  return `
-    <div style="font-family:Inter,sans-serif;max-width:520px;margin:0 auto;background:#1C1B1A;color:#FAF6E8;border-radius:10px;padding:32px;">
-      <div style="text-align:center;margin-bottom:24px;">
-        <span style="font-size:28px;font-weight:900;letter-spacing:3px;color:#F1E5AD;font-family:Oswald,Impact,sans-serif;">BALLPARK</span>
-      </div>
-      <h1 style="font-size:20px;font-weight:700;color:#F1E5AD;margin:0 0 8px;">Balance payment due in 2 days</h1>
-      <p style="color:#B0ABA8;margin:0 0 20px;">Hi ${opts.parentName}, a reminder that your balance payment for <strong style="color:#FAF6E8;">${opts.planName}</strong> will be collected in 2 days.</p>
-      <div style="background:#2D2B2A;border-radius:8px;padding:16px;margin-bottom:20px;">
-        <div style="margin-bottom:8px;">
-          <span style="color:#A8A3A0;font-size:12px;">AMOUNT DUE</span><br/>
-          <strong style="font-size:18px;">${amount}</strong>
-        </div>
-        <div>
-          <span style="color:#A8A3A0;font-size:12px;">CHARGE DATE</span><br/>
-          <strong style="font-size:15px;">${opts.chargeDate}</strong>
-        </div>
-      </div>
-      <p style="color:#B0ABA8;font-size:13px;">Please ensure your payment card on file is up to date. Open the Ballpark app → Me → Payment Method to update your card.</p>
-      <p style="color:#A8A3A0;font-size:11px;margin:24px 0 0;text-align:center;">Infinite Hitting Baseball Academy</p>
-    </div>
-  `;
+  return renderEmailLayout({
+    theme: opts.branding.theme,
+    businessName: opts.branding.businessName,
+    logoUrl: opts.branding.logoUrl,
+    locationName: opts.branding.locationName,
+    eyebrow: 'Upcoming Payment',
+    heading: 'Balance payment due in 2 days',
+    paragraphs: [
+      `Hi ${opts.parentName}, a reminder that your balance payment for ${opts.planName} will be collected in 2 days.`,
+    ],
+    details: [
+      { label: 'Plan', value: opts.planName },
+      { label: 'Amount Due', value: amount, emphasize: true, tone: 'accent' },
+      { label: 'Charge Date', value: opts.chargeDate },
+    ],
+    callout: {
+      text: 'Please ensure your payment card on file is up to date. Open the mobile app → Me → Payment Method to update your card.',
+      tone: 'info',
+    },
+  });
 }
 
 function failedEmailHtml(opts: {
@@ -155,26 +151,29 @@ function failedEmailHtml(opts: {
   planName: string;
   failureReason: string;
   retryDays?: number | null;
+  branding: EmailBranding;
 }) {
   const amount = `$${(opts.amountCents / 100).toFixed(2)}`;
   const retryCopy = opts.retryDays
-    ? `Please update your payment method in the Ballpark app (Me → Payment Method). We will automatically retry this payment in ${opts.retryDays} day${opts.retryDays === 1 ? '' : 's'}.`
-    : `Please update your payment method in the Ballpark app (Me → Payment Method) and contact us to reschedule your balance payment.`;
-  return `
-    <div style="font-family:Inter,sans-serif;max-width:520px;margin:0 auto;background:#1C1B1A;color:#FAF6E8;border-radius:10px;padding:32px;">
-      <div style="text-align:center;margin-bottom:24px;">
-        <span style="font-size:28px;font-weight:900;letter-spacing:3px;color:#F1E5AD;font-family:Oswald,Impact,sans-serif;">BALLPARK</span>
-      </div>
-      <h1 style="font-size:20px;font-weight:700;color:#e74c3c;margin:0 0 8px;">Balance payment failed</h1>
-      <p style="color:#B0ABA8;margin:0 0 20px;">Hi ${opts.parentName}, we were unable to collect your balance payment of <strong style="color:#FAF6E8;">${amount}</strong> for <strong style="color:#FAF6E8;">${opts.planName}</strong>.</p>
-      <div style="background:#2D1A1A;border-radius:8px;padding:16px;margin-bottom:20px;border:1px solid #e74c3c44;">
-        <span style="color:#A8A3A0;font-size:12px;">REASON</span><br/>
-        <strong style="font-size:14px;color:#e74c3c;">${opts.failureReason}</strong>
-      </div>
-      <p style="color:#B0ABA8;font-size:13px;">${retryCopy}</p>
-      <p style="color:#A8A3A0;font-size:11px;margin:24px 0 0;text-align:center;">Infinite Hitting Baseball Academy</p>
-    </div>
-  `;
+    ? `Please update your payment method in the mobile app (Me → Payment Method). We will automatically retry this payment in ${opts.retryDays} day${opts.retryDays === 1 ? '' : 's'}.`
+    : `Please update your payment method in the mobile app (Me → Payment Method) and contact us to reschedule your balance payment.`;
+  return renderEmailLayout({
+    theme: opts.branding.theme,
+    businessName: opts.branding.businessName,
+    logoUrl: opts.branding.logoUrl,
+    locationName: opts.branding.locationName,
+    eyebrow: 'Action Required',
+    heading: 'Balance payment failed',
+    paragraphs: [
+      `Hi ${opts.parentName}, we were unable to collect your balance payment of ${amount} for ${opts.planName}.`,
+    ],
+    callout: {
+      title: 'Reason',
+      text: opts.failureReason,
+      tone: 'danger',
+    },
+    bodyHtml: `<p style="font-size:14px;line-height:1.6;margin:0 0 12px;">${retryCopy}</p>`,
+  });
 }
 
 // Retry backoff in days after attempt 1, 2, 3 fail; attempt 4+ stops retrying.
@@ -281,7 +280,7 @@ Deno.serve(async (req) => {
       };
       const mem = charge.memberships as unknown as { plan_name: string };
       const parentName = [fam.parent_first_name, fam.parent_last_name].filter(Boolean).join(' ');
-      const { businessName, replyToEmail } = await resolveSender(supabase, charge.tenant_id, fam.primary_location_id);
+      const branding = await resolveSender(supabase, charge.tenant_id, fam.primary_location_id);
 
       await sendEmail({
         to: fam.parent_email,
@@ -291,9 +290,10 @@ Deno.serve(async (req) => {
           amountCents: charge.amount_cents,
           planName: mem.plan_name,
           chargeDate: charge.charge_date,
+          branding,
         }),
-        businessName,
-        replyToEmail,
+        businessName: branding.businessName,
+        replyToEmail: branding.replyToEmail,
       });
     }
   }
@@ -466,7 +466,7 @@ Deno.serve(async (req) => {
       }
 
       if (resendKey && !existingEvent) {
-        const { businessName, replyToEmail } = await resolveSender(supabase, charge.tenant_id, fam!.primary_location_id);
+        const branding = await resolveSender(supabase, charge.tenant_id, fam!.primary_location_id);
         await sendEmail({
           to: fam!.parent_email,
           subject: `Payment received — $${(charge.amount_cents / 100).toFixed(2)}`,
@@ -475,9 +475,10 @@ Deno.serve(async (req) => {
             amountCents: charge.amount_cents,
             planName: mem!.plan_name,
             chargeDate: charge.charge_date,
+            branding,
           }),
-          businessName,
-          replyToEmail,
+          businessName: branding.businessName,
+          replyToEmail: branding.replyToEmail,
         });
       }
 
@@ -523,7 +524,7 @@ Deno.serve(async (req) => {
       }
 
       if (resendKey) {
-        const { businessName, replyToEmail } = await resolveSender(supabase, charge.tenant_id, fam!.primary_location_id);
+        const branding = await resolveSender(supabase, charge.tenant_id, fam!.primary_location_id);
         await sendEmail({
           to: fam!.parent_email,
           subject: `Balance payment failed — action required`,
@@ -533,9 +534,10 @@ Deno.serve(async (req) => {
             planName: mem!.plan_name,
             failureReason: reason,
             retryDays,
+            branding,
           }),
-          businessName,
-          replyToEmail,
+          businessName: branding.businessName,
+          replyToEmail: branding.replyToEmail,
         });
       }
 

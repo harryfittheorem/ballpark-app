@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { readAppRole } from '@/lib/auth';
-import { buildEmailSender, sendResendEmail } from '@/lib/email';
+import { buildEmailSender, renderEmailLayout, resolveEmailBranding, sendResendEmail } from '@/lib/email';
 import {
   claimIdempotencyKey,
   completeIdempotencyKey,
@@ -185,20 +185,42 @@ async function handlePost(req: Request, hold: IdempotencyHold) {
     }
 
     const roleLabel = role === 'coach' ? 'Coach' : role === 'admin' ? 'Admin' : 'Owner';
-    const inviteSubject = `You've been invited to Ballpark — ${tenant.name}`;
-    const inviteHtml = `
-          <p>Hi ${firstName},</p>
-          <p>You've been invited to join <strong>${tenant.name}</strong> on Ballpark as a <strong>${roleLabel}</strong>.</p>
-          <p>Click the link below to set your password and activate your account:</p>
-          <p><a href="${inviteLink}" style="background:#F1E5AD;color:#2D2B2A;padding:12px 24px;border-radius:8px;text-decoration:none;font-weight:700;display:inline-block;">Accept Invitation</a></p>
-          <p>This link expires in 24 hours.</p>
-          <p>— The Ballpark Team</p>
-        `;
+    const branding = await resolveEmailBranding(serviceClient, {
+      tenantId: tenant.id,
+      locationId: locationId ?? null,
+      businessNameOverride: tenant.name,
+    });
+    const inviteSubject = `You've been invited to ${branding.businessName}`;
+    const inviteText = [
+      `Hi ${firstName},`,
+      `You've been invited to join ${branding.businessName} as a ${roleLabel}.`,
+      `Set your password and activate your account: ${inviteLink}`,
+      'This link expires in 24 hours.',
+    ].join('\n\n');
+    const inviteHtml = renderEmailLayout({
+      theme: branding.theme,
+      businessName: branding.businessName,
+      logoUrl: branding.logoUrl,
+      locationName: branding.locationName,
+      eyebrow: 'Team Invitation',
+      heading: `Welcome to ${branding.businessName}`,
+      paragraphs: [
+        `Hi ${firstName},`,
+        `You've been invited to join ${branding.businessName} as a ${roleLabel}.`,
+        'Click the button below to set your password and activate your account.',
+      ],
+      details: [
+        { label: 'Organization', value: branding.businessName },
+        { label: 'Role', value: roleLabel, tone: 'accent' },
+        { label: 'Link Expires', value: '24 hours' },
+      ],
+      cta: { label: 'Accept Invitation', url: inviteLink },
+    });
     const sender = buildEmailSender({ businessName: tenant.name });
     const sendResult = await sendResendEmail({
       to: email,
       subject: inviteSubject,
-      text: inviteSubject,
+      text: inviteText,
       html: inviteHtml,
       ...sender,
     });

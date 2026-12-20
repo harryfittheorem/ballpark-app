@@ -138,7 +138,21 @@ function load(relative) {
     if (name === '@/lib/supabase/serviceClient') return { createServiceClient: () => service };
     if (name === '@/lib/supabase/server') return { createClient: async () => callerClient() };
     if (name === '@/lib/supabase') return { supabase: callerClient() };
-    if (name === '@/lib/email') return { buildEmailSender: () => ({}), sendResendEmail: async args => { calls.emails.push(args); return { ok: true }; } };
+    if (name === '@/lib/email') return {
+      buildEmailSender: () => ({}),
+      sendResendEmail: async args => { calls.emails.push(args); return { ok: true }; },
+      resolveEmailBranding: async (_sb, opts = {}) => ({
+        theme: 'light',
+        businessName: opts.businessNameOverride || opts.fallbackBusinessName || 'Clubhouse',
+        logoUrl: null,
+        locationName: null,
+        replyToEmail: opts.replyToEmailOverride || null,
+      }),
+      renderEmailLayout: (opts = {}) =>
+        `<html><body><h1>${opts.heading || ''}</h1>${opts.cta ? `<a href="${opts.cta.url}">${opts.cta.label}</a>` : ''}${opts.afterCtaHtml || ''}</body></html>`,
+      escapeEmailHtml: (s) => String(s),
+      getEmailPalette: () => ({ accent: '#8a5f14', text: '#181614', textMuted: '#524e4a', textSubtle: '#57534e', border: '#ddd9ce' }),
+    };
     if (name.startsWith('@/')) return load(`portal/${name.slice(2)}.ts`);
     if (name.startsWith('.')) {
       const resolved = path.resolve(path.dirname(file), name.endsWith('.ts') ? name : `${name}.ts`);

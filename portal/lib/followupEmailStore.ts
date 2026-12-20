@@ -6,6 +6,8 @@
  *    and actual Resend delivery across all 6 Follow-up screens.
  */
 
+import { renderEmailLayout, type EmailTheme } from './emailTheme';
+
 export type FollowUpCategory =
   | 'failed_payments'
   | 'at_risk'
@@ -185,14 +187,6 @@ export function partitionBulkRecipients(
   return { eligible, skippedRecent, skippedNoEmail };
 }
 
-function escapeHtml(s: string): string {
-  return s
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
-
 export function buildFollowUpEmailTemplate(
   category: FollowUpCategory,
   recipient: {
@@ -203,6 +197,7 @@ export function buildFollowUpEmailTemplate(
     detail?: string;
   },
   facilityName: string,
+  branding?: { theme?: EmailTheme | null; logoUrl?: string | null },
 ): CategoryTemplate {
   const parent = recipient.parentName || 'Parent';
   const athlete = recipient.memberName || 'your athlete';
@@ -272,11 +267,15 @@ export function buildFollowUpEmailTemplate(
   }
 
   const previewText = bodyParagraphs.join('\n\n');
-  const html = `
-    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #1c1b18; max-width: 560px; margin: 0 auto; line-height: 1.6;">
-      ${bodyParagraphs.map((p) => `<p style="margin: 0 0 14px;">${escapeHtml(p).replace(/\n/g, '<br/>')}</p>`).join('')}
-    </div>
-  `.trim();
+  const html = renderEmailLayout({
+    theme: branding?.theme,
+    businessName: facilityName,
+    logoUrl: branding?.logoUrl,
+    eyebrow: FOLLOW_UP_CATEGORY_LABELS[category],
+    heading: subject,
+    paragraphs: bodyParagraphs,
+    footerNote: `Sent by ${facilityName} · Reply directly to this email with any questions`,
+  });
 
   return { subject, previewText, html };
 }

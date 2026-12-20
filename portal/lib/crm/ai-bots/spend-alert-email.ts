@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { renderEmailLayout, type EmailTheme } from '../../emailTheme';
 import type { SmsRpc } from './channels/sms-twilio';
 
 /**
@@ -32,11 +33,11 @@ export type SendAlertEmail = (email: AlertEmail) => Promise<{ ok: boolean }>;
 export interface AlertEmailDeps {
   rpc: SmsRpc;
   send: SendAlertEmail;
+  branding?: { theme?: EmailTheme | null; businessName?: string | null; logoUrl?: string | null };
   log?: (event: { scope: 'ai-bots-alert-email'; alertId: string; outcome: string }) => void;
 }
 
 const money = (n: number) => `$${Number(n).toFixed(2)}`;
-const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
 
 function parseAlert(raw: unknown): ClaimedAlert | null {
   if (!raw || typeof raw !== 'object') return null;
@@ -54,7 +55,10 @@ function parseAlert(raw: unknown): ClaimedAlert | null {
 }
 
 /** Subject and body for one alert. */
-export function alertEmailContent(alert: ClaimedAlert): { subject: string; text: string; html: string } {
+export function alertEmailContent(
+  alert: ClaimedAlert,
+  branding?: { theme?: EmailTheme | null; businessName?: string | null; logoUrl?: string | null },
+): { subject: string; text: string; html: string } {
   const period = alert.period === 'day' ? 'daily' : 'monthly';
   const whose = alert.scope === 'bot'
     ? `The AI bot "${alert.bot_name ?? 'AI bot'}"${alert.location_name ? ` at ${alert.location_name}` : ''}`
@@ -62,19 +66,42 @@ export function alertEmailContent(alert: ClaimedAlert): { subject: string; text:
   const amounts = `${money(alert.spent_usd)} of the ${period} limit of ${money(alert.limit_usd)}`;
   let subject: string;
   let what: string;
+  let tone: 'warning' | 'danger' | 'info' = 'warning';
   if (alert.kind === 'warning') {
     subject = `AI bot spending: ${alert.scope === 'bot' ? alert.bot_name ?? 'a bot' : 'your account'} is near its ${period} limit`;
     what = `${whose} has used ${amounts}. Nothing has changed yet.`;
+    tone = 'warning';
   } else if (alert.kind === 'blocked' || alert.on_cap === 'pause_handoff') {
     subject = `AI bot paused: ${period} spending limit reached`;
     what = `${whose} reached ${amounts}. The bot has stopped replying and conversations went to your team. It starts again when the ${alert.period === 'day' ? 'day' : 'month'} resets, or sooner if you raise the limit.`;
+    tone = 'danger';
   } else {
     subject = `AI bot spending: over the ${period} limit (alert only)`;
     what = `${whose} is at ${amounts}. This limit is set to alert only, so the bot keeps replying.`;
+    tone = 'warning';
   }
   const where = 'You can change limits in the portal: Settings > Automations > AI Bots, then the bot\'s Usage tab.';
   const text = `${what}\n\n${where}\n`;
-  const html = `<p>${escapeHtml(what)}</p><p>${escapeHtml(where)}</p>`;
+  const html = renderEmailLayout({
+    theme: branding?.theme,
+    businessName: branding?.businessName?.trim() || 'AI Bots',
+    logoUrl: branding?.logoUrl,
+    locationName: alert.location_name,
+    eyebrow: 'AI Bot Spending Alert',
+    heading: subject,
+    callout: {
+      title: alert.kind === 'warning' ? 'Approaching Limit' : 'Limit Reached',
+      text: what,
+      tone,
+    },
+    details: [
+      { label: 'Scope', value: alert.scope === 'bot' ? (alert.bot_name ?? 'AI bot') : 'Account-wide' },
+      { label: 'Period', value: period === 'daily' ? 'Daily' : 'Monthly' },
+      { label: 'Spent', value: money(alert.spent_usd), emphasize: true, tone },
+      { label: 'Limit', value: money(alert.limit_usd) },
+    ],
+    paragraphs: [where],
+  });
   return { subject, text, html };
 }
 
@@ -95,7 +122,7 @@ export async function sendSpendAlertEmails(deps: AlertEmailDeps, limit = 10): Pr
     if (!alert || alert.recipients.length === 0) {
       result = 'skipped';
     } else {
-      const content = alertEmailContent(alert);
+      const content = alertEmailContent(alert, deps.branding);
       let allOk = true;
       for (const to of alert.recipients) {
         try {

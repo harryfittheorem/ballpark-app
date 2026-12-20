@@ -15,7 +15,12 @@
 // =============================================================================
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { buildEmailSender, sendResendEmail as sendBrandedEmail } from '../_shared/email.ts';
+import {
+  buildEmailSender,
+  renderEmailLayout,
+  resolveEmailBranding,
+  sendResendEmail as sendBrandedEmail,
+} from '../_shared/email.ts';
 
 const RESEND_API_KEY = Deno.env.get('RESEND_API_KEY') ?? '';
 
@@ -158,17 +163,33 @@ Deno.serve(async (req) => {
 
   // ── Send email to tenant admin ─────────────────────────────────────────────
   if (RESEND_API_KEY && adminEmail) {
+    const branding = await resolveEmailBranding(supabase, {
+      tenantId: mem.tenant_id as string,
+      businessNameOverride: tenantName,
+    });
     const sender = buildEmailSender({ businessName: tenantName, replyToEmail: parentEmail !== '(email not on file)' ? parentEmail : null });
-    const html = `
-<p>Hi ${tenantName} team,</p>
-<p><strong>${parentName}</strong> (${parentEmail}) has submitted a membership upgrade request through the Ballpark app.</p>
-<table cellpadding="8" cellspacing="0" style="border-collapse:collapse;font-family:sans-serif;font-size:14px;">
-  <tr><td style="color:#666;padding-right:16px;">Current plan</td><td><strong>${currentPlan}</strong></td></tr>
-  <tr><td style="color:#666;padding-right:16px;">Requested plan</td><td><strong>${requestedPlan}</strong> (${requestedAmt})</td></tr>
-</table>
-<p>Please reach out to the family to confirm availability and process the change in your billing system.</p>
-<p style="color:#999;font-size:12px;">This request was generated automatically by the Ballpark app.</p>
-    `.trim();
+    const html = renderEmailLayout({
+      theme: branding.theme,
+      businessName: branding.businessName,
+      logoUrl: branding.logoUrl,
+      eyebrow: 'Membership Upgrade Request',
+      heading: `${parentName} requested a plan upgrade`,
+      paragraphs: [
+        `Hi ${branding.businessName} team,`,
+        `${parentName} (${parentEmail}) has submitted a membership upgrade request through the mobile app.`,
+      ],
+      details: [
+        { label: 'Parent', value: parentName },
+        { label: 'Email', value: parentEmail },
+        { label: 'Current Plan', value: currentPlan },
+        { label: 'Requested Plan', value: `${requestedPlan} (${requestedAmt})`, emphasize: true, tone: 'accent' },
+      ],
+      callout: {
+        text: 'Please reach out to the family to confirm availability and process the change in your billing system.',
+        tone: 'info',
+      },
+      footerNote: `Generated automatically for ${branding.businessName}.`,
+    });
     const result = await sendBrandedEmail({
       to: adminEmail,
       subject: `Membership upgrade request — ${parentName}`,

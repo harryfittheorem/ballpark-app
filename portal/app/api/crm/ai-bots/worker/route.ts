@@ -1,7 +1,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import { sweep } from '@/lib/crm/ai-bots/pipeline';
-import { aiBotsEnabled, createAlertEmailSender, createServerPipeline } from '@/lib/crm/ai-bots/server';
+import { aiBotsEnabled, createAlertEmailSender, createServerPipeline, resolveAlertEmailBranding } from '@/lib/crm/ai-bots/server';
 import { sendSpendAlertEmails } from '@/lib/crm/ai-bots/spend-alert-email';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 
@@ -43,12 +43,14 @@ export async function POST(request: Request) {
     let emails: { sent: number; retry: number; skipped: number } | 'not_configured' = 'not_configured';
     if (send) {
       const db = createServiceClient();
+      const branding = await resolveAlertEmailBranding().catch(() => undefined);
       emails = await sendSpendAlertEmails({
         rpc: async (fn, args) => {
           const { data, error } = await db.rpc(fn, args);
           return { data, error };
         },
         send,
+        branding,
         log: (event) => console.info(JSON.stringify(event)),
       }).catch(() => ({ sent: 0, retry: 0, skipped: 0 }));
     }

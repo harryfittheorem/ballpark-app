@@ -39,7 +39,15 @@ import { enrollmentAuth, isMobileEnrollment } from '@/lib/enrollmentAuth';
 import { POST as activateMembership } from '@/app/api/memberships/activate/route';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { readAppRole, readTenantId } from '@/lib/auth';
-import { buildEmailSender, sendResendEmail } from '@/lib/email';
+import {
+  buildEmailSender,
+  escapeEmailHtml,
+  getEmailPalette,
+  renderEmailLayout,
+  resolveEmailBranding,
+  sendResendEmail,
+  type EmailTheme,
+} from '@/lib/email';
 import { agreement, billingSafetyEnabled, checked, provider, ready, recordCollection } from '@/lib/stripe/billingSafety';
 import { validateFutureChargeDate } from '@/lib/futureChargeDate';
 import { getRevenueCategoryForOfferingType } from '@/lib/enrollmentCatalog';
@@ -75,60 +83,44 @@ async function sendPaymentScheduledEmail(opts: {
   cardLast4: string | null;
   businessName: string;
   replyToEmail: string | null;
+  theme?: EmailTheme | null;
+  logoUrl?: string | null;
+  locationName?: string | null;
 }) {
   const resendKey = process.env.RESEND_API_KEY;
   if (!resendKey) return;
 
   const amountLabel = `$${(opts.amountCents / 100).toFixed(2)}`;
+  const athleteName = `${opts.kidFirstName}${opts.kidLastName ? ' ' + opts.kidLastName : ''}`;
   const cardNote = opts.cardBrand && opts.cardLast4
-    ? `<span style="color:#A8A3A0;font-size:12px;">${opts.cardBrand.toUpperCase()} ending ···· ${opts.cardLast4}</span>`
+    ? ` (${opts.cardBrand.toUpperCase()} ending ···· ${opts.cardLast4})`
     : '';
 
-  const emailHtml = `
-    <div style="font-family:Inter,sans-serif;max-width:520px;margin:0 auto;background:#1C1B1A;color:#FAF6E8;border-radius:10px;padding:32px;">
-      <div style="text-align:center;margin-bottom:24px;">
-        <span style="font-size:28px;font-weight:900;letter-spacing:3px;color:#F1E5AD;font-family:Oswald,Impact,sans-serif;">BALLPARK</span>
-      </div>
-      <h1 style="font-size:22px;font-weight:700;color:#F1E5AD;margin:0 0 8px;">Payment Scheduled, ${opts.parentFirstName}!</h1>
-      <p style="color:#B0ABA8;margin:0 0 20px;">Your card has been saved. Here's a summary of your upcoming charge:</p>
-      <div style="background:#2D2B2A;border-radius:8px;padding:16px;margin-bottom:16px;">
-        <div style="margin-bottom:12px;">
-          <span style="color:#A8A3A0;font-size:12px;">ATHLETE</span><br/>
-          <strong style="font-size:15px;">${opts.kidFirstName}${opts.kidLastName ? ' ' + opts.kidLastName : ''}</strong>
-        </div>
-        <div style="margin-bottom:12px;">
-          <span style="color:#A8A3A0;font-size:12px;">PLAN</span><br/>
-          <strong style="font-size:15px;">${opts.planName}</strong>
-        </div>
-        <div style="display:flex;justify-content:space-between;align-items:center;">
-          <div>
-            <span style="color:#A8A3A0;font-size:12px;">AMOUNT DUE</span><br/>
-            <strong style="font-size:18px;color:#F1E5AD;">${amountLabel}</strong>
-          </div>
-          <div style="text-align:right;">
-            <span style="color:#A8A3A0;font-size:12px;">CHARGE DATE</span><br/>
-            <strong style="font-size:15px;">${opts.chargeDate}</strong>
-          </div>
-        </div>
-      </div>
-      <div style="background:#1A2820;border:1px solid #2A5040;border-radius:8px;padding:14px;margin-bottom:20px;">
-        <div style="display:flex;align-items:center;gap:8px;">
-          <span style="font-size:16px;">💳</span>
-          <div>
-            <span style="color:#4CAF8A;font-size:12px;font-weight:700;">CARD SAVED</span><br/>
-            <span style="color:#FAF6E8;font-size:13px;">Your card will be charged automatically on ${opts.chargeDate}.</span>
-            ${cardNote ? `<br/>${cardNote}` : ''}
-          </div>
-        </div>
-      </div>
-      <p style="color:#B0ABA8;font-size:13px;margin:0 0 20px;">Download the Ballpark app to track progress, book sessions, and stay connected with coaches.</p>
-      <div style="margin:0 0 16px;text-align:center;">
-        <a href="https://apps.apple.com/app/ballpark" style="background:#F1E5AD;color:#2D2B2A;padding:12px 28px;border-radius:8px;text-decoration:none;font-weight:700;display:inline-block;margin:0 6px 12px;">Download on iOS</a>
-        <a href="https://play.google.com/store/apps/ballpark" style="background:#F1E5AD;color:#2D2B2A;padding:12px 28px;border-radius:8px;text-decoration:none;font-weight:700;display:inline-block;margin:0 6px 12px;">Get on Android</a>
-      </div>
-      <p style="color:#A8A3A0;font-size:11px;margin:24px 0 0;text-align:center;">Infinite Hitting Baseball Academy</p>
-    </div>
-  `;
+  const emailHtml = renderEmailLayout({
+    theme: opts.theme,
+    businessName: opts.businessName,
+    logoUrl: opts.logoUrl,
+    locationName: opts.locationName,
+    eyebrow: 'Payment Scheduled',
+    heading: `Payment Scheduled, ${opts.parentFirstName}!`,
+    subtitle: "Your card has been saved. Here's a summary of your upcoming charge:",
+    details: [
+      { label: 'Athlete', value: athleteName },
+      { label: 'Plan', value: opts.planName },
+      { label: 'Amount Due', value: amountLabel, emphasize: true, tone: 'accent' },
+      { label: 'Charge Date', value: opts.chargeDate },
+    ],
+    callout: {
+      title: 'Card Saved',
+      text: `Your card will be charged automatically on ${opts.chargeDate}${cardNote}.`,
+      tone: 'success',
+    },
+    paragraphs: [
+      'Download the mobile app to track progress, book sessions, and stay connected with your coaches.',
+    ],
+    cta: { label: 'Download on iOS', url: 'https://apps.apple.com/app/ballpark' },
+    secondaryCta: { label: 'Get on Android', url: 'https://play.google.com/store/apps/ballpark' },
+  });
 
   const sender = buildEmailSender({ businessName: opts.businessName, replyToEmail: opts.replyToEmail });
   const result = await sendResendEmail({
@@ -158,12 +150,16 @@ async function sendWelcomeEmail(opts: {
   cardLast4?: string | null;
   businessName: string;
   replyToEmail: string | null;
+  theme?: EmailTheme | null;
+  logoUrl?: string | null;
+  locationName?: string | null;
 }) {
   const resendKey = process.env.RESEND_API_KEY;
   if (!resendKey) return;
 
   const isFutureEft = opts.planType === 'eft' && Boolean(opts.firstChargeDate);
   const monthlyLabel = `$${(opts.amountCents / 100).toFixed(2)}/month`;
+  const athleteName = `${opts.kidFirstName}${opts.kidLastName ? ' ' + opts.kidLastName : ''}${opts.ageGroup ? ` (${opts.ageGroup})` : ''}`;
 
   const depositPaid = isFutureEft
     ? `${monthlyLabel} · first charge ${opts.firstChargeDate}`
@@ -174,54 +170,49 @@ async function sendWelcomeEmail(opts: {
     : 'Complimentary';
 
   const cardNote = opts.cardBrand && opts.cardLast4
-    ? `<br/><span style="color:#A8A3A0;font-size:12px;">${opts.cardBrand.toUpperCase()} ending ···· ${opts.cardLast4}</span>`
+    ? ` (${opts.cardBrand.toUpperCase()} ending ···· ${opts.cardLast4})`
     : '';
 
-  const futureEftNote = isFutureEft
-    ? `<div style="background:#1A2820;border:1px solid #2A5040;border-radius:8px;padding:14px;margin-bottom:16px;">
-        <span style="color:#4CAF8A;font-size:12px;font-weight:700;">MEMBERSHIP ACTIVE TODAY · FIRST CHARGE SCHEDULED</span><br/>
-        <span style="color:#FAF6E8;font-size:13px;">Your athlete can begin booking sessions immediately. Your saved card will be billed <strong>${monthlyLabel}</strong> automatically starting on <strong>${opts.firstChargeDate}</strong> (no proration).</span>${cardNote}
-      </div>`
+  const details: Array<{ label: string; value: string; emphasize?: boolean; tone?: 'default' | 'accent' }> = [
+    { label: 'Athlete', value: athleteName },
+    { label: 'Plan', value: opts.planName },
+    { label: 'Billing', value: depositPaid, emphasize: true, tone: 'accent' },
+  ];
+  if (opts.splitBalanceCents != null && opts.splitDueDate) {
+    details.push({
+      label: 'Balance Due',
+      value: `$${(opts.splitBalanceCents / 100).toFixed(2)} due ${opts.splitDueDate}`,
+    });
+  }
+
+  const palette = getEmailPalette(opts.theme);
+  const resetHtml = opts.resetLink
+    ? `<p style="font-size:14px;color:${palette.textMuted};margin:0 0 8px;text-align:center;">Set your password to sign in to the app:</p><p style="text-align:center;margin:0;"><a href="${escapeEmailHtml(opts.resetLink)}" style="color:${palette.accent};font-weight:700;text-decoration:underline;">Set My Password &rarr;</a></p>`
     : '';
 
-  const splitNote = opts.splitBalanceCents != null && opts.splitDueDate
-    ? `<div style="background:#2D2B2A;border-radius:8px;padding:14px;margin-bottom:16px;border-left:3px solid #F1E5AD;">
-        <span style="color:#A8A3A0;font-size:12px;">BALANCE DUE</span><br/>
-        <strong style="font-size:15px;">$${(opts.splitBalanceCents / 100).toFixed(2)}</strong>
-        <span style="color:#A8A3A0;font-size:12px;margin-left:8px;">due ${opts.splitDueDate}</span>
-      </div>`
-    : '';
-
-  const emailHtml = `
-    <div style="font-family:Inter,sans-serif;max-width:520px;margin:0 auto;background:#1C1B1A;color:#FAF6E8;border-radius:10px;padding:32px;">
-      <div style="text-align:center;margin-bottom:24px;">
-        <span style="font-size:28px;font-weight:900;letter-spacing:3px;color:#F1E5AD;font-family:Oswald,Impact,sans-serif;">BALLPARK</span>
-      </div>
-      <h1 style="font-size:22px;font-weight:700;color:#F1E5AD;margin:0 0 8px;">Welcome to ${opts.businessName}, ${opts.parentFirstName}!</h1>
-      <p style="color:#B0ABA8;margin:0 0 20px;">Your enrollment is complete. Here's a summary:</p>
-      <div style="background:#2D2B2A;border-radius:8px;padding:16px;margin-bottom:16px;">
-        <div style="margin-bottom:8px;">
-          <span style="color:#A8A3A0;font-size:12px;">ATHLETE</span><br/>
-          <strong style="font-size:15px;">${opts.kidFirstName}${opts.kidLastName ? ' ' + opts.kidLastName : ''}</strong>
-          ${opts.ageGroup ? `<span style="color:#A8A3A0;font-size:12px;margin-left:8px;">${opts.ageGroup}</span>` : ''}
-        </div>
-        <div>
-          <span style="color:#A8A3A0;font-size:12px;">PLAN</span><br/>
-          <strong style="font-size:15px;">${opts.planName}</strong>
-          <span style="color:#A8A3A0;font-size:12px;margin-left:8px;">${depositPaid}</span>
-        </div>
-      </div>
-      ${futureEftNote}
-      ${splitNote}
-      <p style="color:#B0ABA8;margin:0 0 8px;">Your signed agreement is on file. Download the Ballpark app to track progress, book sessions, and stay connected with coaches.</p>
-      <div style="margin:24px 0;text-align:center;">
-        <a href="https://apps.apple.com/app/ballpark" style="background:#F1E5AD;color:#2D2B2A;padding:12px 28px;border-radius:8px;text-decoration:none;font-weight:700;display:inline-block;margin:0 6px 12px;">Download on iOS</a>
-        <a href="https://play.google.com/store/apps/ballpark" style="background:#F1E5AD;color:#2D2B2A;padding:12px 28px;border-radius:8px;text-decoration:none;font-weight:700;display:inline-block;margin:0 6px 12px;">Get on Android</a>
-      </div>
-      ${opts.resetLink ? `<p style="color:#B0ABA8;font-size:13px;margin:0 0 6px;">Set your password to sign in to the app:</p><p style="text-align:center;"><a href="${opts.resetLink}" style="color:#F1E5AD;font-weight:700;">Set My Password →</a></p>` : ''}
-      <p style="color:#A8A3A0;font-size:11px;margin:24px 0 0;text-align:center;">${opts.businessName}</p>
-    </div>
-  `;
+  const emailHtml = renderEmailLayout({
+    theme: opts.theme,
+    businessName: opts.businessName,
+    logoUrl: opts.logoUrl,
+    locationName: opts.locationName,
+    eyebrow: 'Enrollment Complete',
+    heading: `Welcome to ${opts.businessName}, ${opts.parentFirstName}!`,
+    subtitle: "Your enrollment is complete. Here's a summary:",
+    details,
+    callout: isFutureEft
+      ? {
+          title: 'Membership Active Today · First Charge Scheduled',
+          text: `Your athlete can begin booking sessions immediately. Your saved card${cardNote} will be billed ${monthlyLabel} automatically starting on ${opts.firstChargeDate} (no proration).`,
+          tone: 'success',
+        }
+      : null,
+    paragraphs: [
+      'Your signed agreement is on file. Download the mobile app to track progress, book sessions, and stay connected with your coaches.',
+    ],
+    cta: { label: 'Download on iOS', url: 'https://apps.apple.com/app/ballpark' },
+    secondaryCta: { label: 'Get on Android', url: 'https://play.google.com/store/apps/ballpark' },
+    afterCtaHtml: resetHtml,
+  });
 
   const subject = isFutureEft
     ? `Welcome to ${opts.businessName}, ${opts.parentFirstName}! First payment scheduled for ${opts.firstChargeDate}`
@@ -488,6 +479,13 @@ export async function POST(req: NextRequest) {
       capturedCents: 0,
     });
 
+    const freeBranding = await resolveEmailBranding(serviceClient, {
+      tenantId,
+      locationId: freeLocId,
+      businessNameOverride: (freeTenantRow as { name?: string } | null)?.name ?? 'Your facility',
+      replyToEmailOverride: freeReplyTo,
+    });
+
     await sendWelcomeEmail({
       parentEmail: (freeFamilyRow as { parent_email: string }).parent_email ?? '',
       parentFirstName: (freeFamilyRow as { parent_first_name: string }).parent_first_name ?? '',
@@ -498,8 +496,11 @@ export async function POST(req: NextRequest) {
       planType,
       amountCents: 0,
       resetLink: null,
-      businessName: (freeTenantRow as { name?: string } | null)?.name ?? 'Your facility',
+      businessName: freeBranding.businessName,
       replyToEmail: freeReplyTo,
+      theme: freeBranding.theme,
+      logoUrl: freeBranding.logoUrl,
+      locationName: freeBranding.locationName,
     });
 
     return NextResponse.json({ ok: true, activated: true, free_completion: true });
@@ -755,6 +756,13 @@ export async function POST(req: NextRequest) {
       }
       console.log(`[enroll/attach-payment] deferred OTC activation + scheduled_charges — amount=${amountCents} due=${deferred_charge_date}`);
 
+      const deferredBranding = await resolveEmailBranding(serviceClient, {
+        tenantId,
+        locationId: primaryLocationId,
+        businessNameOverride: businessName,
+        replyToEmailOverride: locationReplyToEmail,
+      });
+
       // Send "Payment scheduled" email (not welcome email) and return early
       await sendPaymentScheduledEmail({
         parentEmail: (familyRow as { parent_email: string }).parent_email ?? '',
@@ -766,8 +774,11 @@ export async function POST(req: NextRequest) {
         chargeDate: deferred_charge_date,
         cardBrand: cardDetails?.brand ?? null,
         cardLast4: cardDetails?.last4 ?? null,
-        businessName,
+        businessName: deferredBranding.businessName,
         replyToEmail: locationReplyToEmail,
+        theme: deferredBranding.theme,
+        logoUrl: deferredBranding.logoUrl,
+        locationName: deferredBranding.locationName,
       });
 
       return NextResponse.json({ ok: true, activated: true });
@@ -1115,6 +1126,13 @@ export async function POST(req: NextRequest) {
     // reset link is best-effort; email still sends
   }
 
+  const welcomeBranding = await resolveEmailBranding(serviceClient, {
+    tenantId,
+    locationId: primaryLocationId,
+    businessNameOverride: businessName,
+    replyToEmailOverride: locationReplyToEmail,
+  });
+
   await sendWelcomeEmail({
     parentEmail: (familyRow as { parent_email: string }).parent_email ?? '',
     parentFirstName: (familyRow as { parent_first_name: string }).parent_first_name ?? '',
@@ -1130,8 +1148,11 @@ export async function POST(req: NextRequest) {
     firstChargeDate: validatedFirstChargeDate,
     cardBrand: cardDetails?.brand ?? null,
     cardLast4: cardDetails?.last4 ?? null,
-    businessName,
+    businessName: welcomeBranding.businessName,
     replyToEmail: locationReplyToEmail,
+    theme: welcomeBranding.theme,
+    logoUrl: welcomeBranding.logoUrl,
+    locationName: welcomeBranding.locationName,
   });
 
   return NextResponse.json({ ok: true, activated: true });

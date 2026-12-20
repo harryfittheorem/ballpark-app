@@ -18,8 +18,15 @@ function loadTs(relPath) {
     fileName: fullPath,
   }).outputText;
   const mod = { exports: {} };
+  const localRequire = (spec) => {
+    if (spec.startsWith('.')) {
+      const candidate = path.resolve(path.dirname(fullPath), spec);
+      if (fs.existsSync(`${candidate}.ts`)) return loadTs(path.relative(root, `${candidate}.ts`));
+    }
+    return require(spec);
+  };
   const fn = new Function('require', 'module', 'exports', transpiled);
-  fn(require, mod, mod.exports);
+  fn(localRequire, mod, mod.exports);
   return mod.exports;
 }
 
