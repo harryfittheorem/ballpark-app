@@ -1,11 +1,30 @@
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useMemo, useEffect, useState, type ReactNode } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import type { OwnerMoneyStackParamList } from '@/navigation/types';
-import { moneyExact, primaryPayLabel, quoteCheckout } from '@/owner/money';
+import { AGE_GROUP_OPTIONS, deriveAgeGroupFromBirthday, SPORT_OPTIONS, validateAthleteBirthday } from '@/owner/athleteProfile';
+import {
+  clearSelectedContact,
+  contactsSearchPath,
+  prefillSignupFromContact,
+  readEnrollContacts,
+  searchPreviewContacts,
+  type EnrollContactAthlete,
+  type EnrollContactOption,
+} from '@/owner/enrollContacts';
+import { moneyExact, quoteCheckout } from '@/owner/money';
+import { portalSend } from '@/owner/moneyLive';
 import { readOwnerShot } from '@/owner/qa';
+import {
+  PAYMENT_SHEET_WEB_UNAVAILABLE,
+  SIGNUP_CASH_LABEL,
+  SIGNUP_LATER_LABEL,
+  SIGNUP_PRIMARY_PAY_LABEL,
+  SIGNUP_SPLIT_LABEL,
+  SIGNUP_TEXT_LINK_LABEL,
+} from '@/owner/signupPayOptions';
 import { useOwner } from '@/owner/workspace';
 import type { PayMethod } from '@/owner/types';
 import { ownerHit, type OwnerPalette } from '@/theme/ownerBright';
@@ -15,7 +34,7 @@ import { fontFamilies } from '@/theme';
 import { BackHeader, Card, OwnerPage, Sheet, useOwnerFrame, useScrollClearance } from './chrome';
 import { PrimaryButton, QuietButton } from './moneyUi';
 import { SignaturePad, SignaturePreview } from './SignaturePad';
-import { TapToPayControl } from './TapToPay';
+import { SignupPaymentSheet } from './SignupPaymentSheet';
 
 export default function NewMemberScreen() {
   const ownerBright = useOwnerPalette();
@@ -32,15 +51,16 @@ export default function NewMemberScreen() {
   const [plansOpen, setPlansOpen] = useState(false);
   const [padOpen, setPadOpen] = useState(shot === 'waiver');
   const [splitOpen, setSplitOpen] = useState(false);
-  const [cardOpen, setCardOpen] = useState(false);
-  const [pan, setPan] = useState('');
-  const [exp, setExp] = useState('');
-  const [cvc, setCvc] = useState('');
+  const [query, setQuery] = useState('');
+  const [results, setResults] = useState<EnrollContactOption[]>([]);
+  const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const [picked, setPicked] = useState<EnrollContactOption | null>(null);
   const paths = form.signaturePaths ?? [];
+  const amount = plan?.priceCents ?? quote.totalCents;
+  const existingMode = form.customerMode === 'existing';
 
   useEffect(() => {
-    // Preview hydration replaces the desk after first paint. Wait until that
-    // fresh state is in, then resume the design draft for screenshot routes.
     if (owner.preview && owner.hydration !== 'fresh') return;
     if (shot !== 'new-member' && shot !== 'waiver') return;
     const draft = owner.state.money.drafts[0];
@@ -48,12 +68,59 @@ export default function NewMemberScreen() {
     owner.resumeDraft(draft.id);
   }, [owner, shot]);
 
+  useEffect(() => {
+    if (!existingMode || form.crmContactId) return;
+    const trimmed = query.trim();
+    if (!trimmed) {
+      setResults([]);
+      setSearching(false);
+      setSearchError(null);
+      return;
+    }
+    let cancelled = false;
+    setSearching(true);
+    setSearchError(null);
+    const timer = setTimeout(() => {
+      void (async () => {
+        if (owner.preview) {
+          if (!cancelled) {
+            setResults(searchPreviewContacts(trimmed, owner.state.members, owner.state.threads));
+            setSearching(false);
+          }
+          return;
+        }
+        const result = await portalSend('GET', contactsSearchPath(trimmed, owner.state.locationId));
+        if (cancelled) return;
+        if (!result.ok) {
+          setResults([]);
+          setSearchError(result.status === 0 ? 'Could not search contacts. Check the connection.' : result.message);
+        } else {
+          setResults(readEnrollContacts(result.json));
+        }
+        setSearching(false);
+      })();
+    }, 220);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [existingMode, form.crmContactId, owner.preview, owner.state.locationId, owner.state.members, owner.state.threads, query]);
+
   const submit = (method: PayMethod | 'later') => {
+    if (method === 'card' && Platform.OS === 'web' && !owner.preview) {
+      owner.patchSignup({ status: 'failed', error: PAYMENT_SHEET_WEB_UNAVAILABLE });
+      return;
+    }
     if (method === 'later') {
       owner.submitSignup({ method: 'later' });
       return;
     }
-    owner.submitSignup({ method, pan, exp, cvc });
+    owner.submitSignup({ method });
+  };
+
+  const chooseContact = (contact: EnrollContactOption, athlete: EnrollContactAthlete | null) => {
+    setPicked(contact);
+    owner.patchSignup(prefillSignupFromContact(contact, athlete ?? contact.athletes[0] ?? null));
   };
 
   return (
@@ -66,12 +133,33 @@ export default function NewMemberScreen() {
             onBack={() => (navigation.canGoBack() ? navigation.goBack() : navigation.navigate('TakePayment'))}
           />
           <View style={styles.switcher}>
-            <Pressable testID="signup-existing" accessibilityRole="button" onPress={() => (navigation.canGoBack() ? navigation.goBack() : navigation.navigate('TakePayment'))} style={styles.switchOff}>
-              <Text style={styles.switchOffText}>Existing Member</Text>
+            <Pressable
+              testID="signup-existing"
+              accessibilityRole="button"
+              onPress={() => owner.patchSignup({ customerMode: 'existing' })}
+              style={existingMode ? styles.switchOn : styles.switchOff}
+            >
+              <Text style={existingMode ? styles.switchOnText : styles.switchOffText}>Existing Member</Text>
             </Pressable>
-            <View testID="signup-new" style={styles.switchOn}>
-              <Text style={styles.switchOnText}>+ New Member</Text>
-            </View>
+            <Pressable
+              testID="signup-new"
+              accessibilityRole="button"
+              onPress={() => {
+                setPicked(null);
+                setQuery('');
+                setResults([]);
+                owner.patchSignup({
+                  customerMode: 'new',
+                  crmContactId: null,
+                  existingFamilyId: null,
+                  existingKidId: null,
+                  selectedContactName: '',
+                });
+              }}
+              style={!existingMode ? styles.switchOn : styles.switchOff}
+            >
+              <Text style={!existingMode ? styles.switchOnText : styles.switchOffText}>+ New Member</Text>
+            </Pressable>
           </View>
 
           <View testID="signup-steps" style={styles.steps}>
@@ -87,6 +175,76 @@ export default function NewMemberScreen() {
               </Pressable>
             ) : null}
           </View>
+
+          {existingMode ? (
+            <Card>
+              {form.crmContactId ? (
+                <View testID="signup-selected-contact" style={styles.selectedContact}>
+                  <Text style={styles.planName}>{form.selectedContactName || `${form.firstName} ${form.lastName}`.trim()}</Text>
+                  <Text style={styles.kicker}>{form.email || 'No email'}{form.phone ? ` · ${form.phone}` : ''}</Text>
+                  {(picked?.athletes ?? []).length > 0 ? (
+                    <View style={styles.chips}>
+                      {(picked?.athletes ?? []).map((athlete) => (
+                        <Pressable
+                          key={athlete.id}
+                          testID={`signup-athlete-option-${athlete.id}`}
+                          onPress={() => picked && chooseContact(picked, athlete)}
+                          style={[styles.chip, form.existingKidId === athlete.id && styles.chipOn]}
+                        >
+                          <Text style={[styles.chipText, form.existingKidId === athlete.id && styles.chipTextOn]}>
+                            {athlete.full_name}{athlete.age_group ? ` · ${athlete.age_group}` : ''}
+                          </Text>
+                        </Pressable>
+                      ))}
+                    </View>
+                  ) : (
+                    <Text style={styles.kicker}>No linked athlete yet. Enter the athlete details below.</Text>
+                  )}
+                  <QuietButton
+                    testID="signup-change-contact"
+                    label="Change contact"
+                    onPress={() => {
+                      setPicked(null);
+                      setQuery('');
+                      owner.patchSignup(clearSelectedContact());
+                    }}
+                  />
+                </View>
+              ) : (
+                <View testID="signup-contact-search">
+                  <Text style={styles.kicker}>Search by name, email, or phone</Text>
+                  <TextInput
+                    testID="signup-contact-query"
+                    value={query}
+                    onChangeText={setQuery}
+                    placeholder="Search contacts"
+                    placeholderTextColor={ownerBright.muted}
+                    autoCapitalize="none"
+                    style={styles.searchInput}
+                  />
+                  {searching ? <Text testID="signup-contact-searching" style={styles.kicker}>Searching contacts…</Text> : null}
+                  {searchError ? <Text testID="signup-contact-error" style={styles.error}>{searchError}</Text> : null}
+                  {!searching && query.trim() && results.length === 0 && !searchError ? (
+                    <Text testID="signup-contact-empty" style={styles.kicker}>No contacts matched “{query.trim()}”.</Text>
+                  ) : null}
+                  {results.map((contact) => (
+                    <Pressable
+                      key={contact.contact_id}
+                      testID={`signup-contact-${contact.contact_id}`}
+                      onPress={() => chooseContact(contact, contact.athletes[0] ?? null)}
+                      style={styles.contactRow}
+                    >
+                      <Text style={styles.planName}>{contact.full_name}</Text>
+                      <Text style={styles.kicker}>{contact.status_label} · {contact.email || 'No email'}{contact.phone ? ` · ${contact.phone}` : ''}</Text>
+                      {contact.athletes.length ? (
+                        <Text style={styles.kicker}>Athlete: {contact.athletes.map((athlete) => athlete.full_name).join(', ')}</Text>
+                      ) : null}
+                    </Pressable>
+                  ))}
+                </View>
+              )}
+            </Card>
+          ) : null}
 
           <Card>
             <Row label="First name">
@@ -104,9 +262,57 @@ export default function NewMemberScreen() {
             <Row label="Email">
               <TextInput testID="signup-email" value={form.email} onChangeText={(email) => owner.patchSignup({ email })} autoCapitalize="none" keyboardType="email-address" placeholder="name@email.com" placeholderTextColor={ownerBright.muted} style={styles.input} />
             </Row>
-            <Row label="Athlete · optional">
-              <TextInput testID="signup-athlete" value={form.athlete} onChangeText={(athlete) => owner.patchSignup({ athlete })} placeholder="Name · age group" placeholderTextColor={ownerBright.muted} style={styles.input} />
+          </Card>
+
+          <Text style={styles.section}>Athlete</Text>
+          <Card>
+            <Row label="First name">
+              <TextInput testID="signup-athlete-first" value={form.athleteFirstName} onChangeText={(athleteFirstName) => owner.patchSignup({ athleteFirstName, athlete: `${athleteFirstName} ${form.athleteLastName}`.trim() })} placeholder="Athlete first name" placeholderTextColor={ownerBright.muted} autoCapitalize="words" style={styles.input} />
             </Row>
+            <Row label="Last name">
+              <TextInput testID="signup-athlete-last" value={form.athleteLastName} onChangeText={(athleteLastName) => owner.patchSignup({ athleteLastName, athlete: `${form.athleteFirstName} ${athleteLastName}`.trim() })} placeholder="Athlete last name" placeholderTextColor={ownerBright.muted} autoCapitalize="words" style={styles.input} />
+            </Row>
+            <Row label="Birthday">
+              <TextInput
+                testID="signup-birthday"
+                value={form.birthday}
+                onChangeText={(birthday) => {
+                  const checked = validateAthleteBirthday(birthday);
+                  const derived = checked.ok && checked.value ? deriveAgeGroupFromBirthday(checked.value) : null;
+                  owner.patchSignup({ birthday, ...(derived ? { ageGroup: derived } : {}) });
+                }}
+                placeholder="YYYY-MM-DD"
+                placeholderTextColor={ownerBright.muted}
+                autoCapitalize="none"
+                style={styles.input}
+              />
+            </Row>
+            <Text style={styles.kicker}>Sport</Text>
+            <View style={styles.chips}>
+              {SPORT_OPTIONS.map((option) => (
+                <Pressable
+                  key={option.value}
+                  testID={`signup-sport-${option.value}`}
+                  onPress={() => owner.patchSignup({ sportType: option.value })}
+                  style={[styles.chip, form.sportType === option.value && styles.chipOn]}
+                >
+                  <Text style={[styles.chipText, form.sportType === option.value && styles.chipTextOn]}>{option.label}</Text>
+                </Pressable>
+              ))}
+            </View>
+            <Text style={styles.kicker}>Age group</Text>
+            <View testID="signup-age-group" style={styles.chips}>
+              {AGE_GROUP_OPTIONS.map((group) => (
+                <Pressable
+                  key={group}
+                  testID={`signup-age-${group}`}
+                  onPress={() => owner.patchSignup({ ageGroup: group })}
+                  style={[styles.chip, form.ageGroup === group && styles.chipOn]}
+                >
+                  <Text style={[styles.chipText, form.ageGroup === group && styles.chipTextOn]}>{group}</Text>
+                </Pressable>
+              ))}
+            </View>
           </Card>
 
           <Pressable testID="plan-change" accessibilityRole="button" onPress={() => setPlansOpen(true)} style={styles.plan}>
@@ -151,31 +357,47 @@ export default function NewMemberScreen() {
             </View>
           </Pressable>
 
-          <View style={styles.pay}>
-            <TapToPayControl totalCents={plan?.priceCents ?? quote.totalCents} />
+          <View testID="signup-pay-options" style={styles.pay}>
             <PrimaryButton
               testID="signup-pay"
-              label={primaryPayLabel('link', null, plan?.priceCents ?? quote.totalCents, desk.checkout.splitOn)}
-              onPress={() => submit(desk.checkout.splitOn ? 'cash' : 'link')}
+              label={desk.checkout.splitOn ? `Charge split · ${moneyExact(amount)}` : `${SIGNUP_PRIMARY_PAY_LABEL} · ${moneyExact(amount)}`}
+              onPress={() => submit(desk.checkout.splitOn ? 'cash' : 'card')}
+            />
+            <QuietButton
+              testID="signup-text-link"
+              label={SIGNUP_TEXT_LINK_LABEL}
+              onPress={() => {
+                owner.patchSignup({ waiver: 'text', signed: false });
+                submit('link');
+              }}
             />
             {form.error ? <Text testID="signup-error" style={styles.error}>{form.error}</Text> : null}
             {form.status === 'link-sent' ? <Text testID="signup-link-sent" style={styles.good}>Checkout link sent. They sign on their phone. The waiver is not signed yet.</Text> : null}
             {form.status === 'created' ? <Text testID="signup-created" style={styles.good}>Profile created. Membership is active on this phone.</Text> : null}
             {desk.checkout.receipt && form.status === 'created' ? <Text testID="signup-receipt" style={styles.good}>{desk.checkout.receipt}</Text> : null}
-            {form.status === 'failed' ? <QuietButton testID="signup-retry" label="Retry" onPress={() => submit('link')} /> : null}
+            {form.status === 'failed' ? <QuietButton testID="signup-retry" label="Retry" onPress={() => submit('card')} /> : null}
             <View style={styles.row}>
-              <QuietButton testID="signup-split" label="Split Pay" onPress={() => setSplitOpen(true)} />
-              <QuietButton testID="signup-later" label="Charge Later" onPress={() => submit('later')} />
+              <QuietButton testID="signup-split" label={SIGNUP_SPLIT_LABEL} onPress={() => setSplitOpen(true)} />
+              <QuietButton testID="signup-later" label={SIGNUP_LATER_LABEL} onPress={() => submit('later')} />
             </View>
             <View style={styles.row}>
-              <QuietButton testID="signup-cash" label="Cash" onPress={() => submit('cash')} />
-              <QuietButton testID="signup-card" label="Enter Card / Link" onPress={() => setCardOpen(true)} />
+              <QuietButton testID="signup-cash" label={SIGNUP_CASH_LABEL} onPress={() => submit('cash')} />
             </View>
+            <Text testID="tap-to-pay-soon" style={styles.foot}>Tap to Pay is coming soon.</Text>
             <Text testID="signup-foot" style={styles.foot}>{form.waiver === 'text' ? 'Texts a checkout link. The waiver stays unsigned until they sign it.' : 'Creates the profile, activates the membership, and prompts to book the first session.'}</Text>
           </View>
           <View testID="signup-scroll-clearance" style={{ height: clearance }} />
         </View>
       </ScrollView>
+
+      {owner.signupPayment ? (
+        <SignupPaymentSheet
+          intent={owner.signupPayment}
+          onSuccess={() => owner.finishSignupPayment()}
+          onCancel={() => owner.cancelSignupPayment()}
+          onFailure={(message) => owner.failSignupPayment(message)}
+        />
+      ) : null}
 
       <Sheet testID="plan-sheet" visible={plansOpen} title="Membership" onClose={() => setPlansOpen(false)}>
         {desk.catalog.filter((item) => item.category === 'membership').map((item) => (
@@ -221,15 +443,6 @@ export default function NewMemberScreen() {
             setSplitOpen(false);
           }}
         />
-      </Sheet>
-
-      <Sheet testID="signup-card-sheet" visible={cardOpen} title="Enter card or send a link" onClose={() => setCardOpen(false)}>
-        <TextInput testID="signup-pan" value={pan} onChangeText={setPan} keyboardType="number-pad" placeholder="4242 4242 4242 4242" placeholderTextColor={ownerBright.muted} style={styles.field} />
-        <TextInput testID="signup-exp" value={exp} onChangeText={setExp} placeholder="12 / 30" placeholderTextColor={ownerBright.muted} style={styles.field} />
-        <TextInput testID="signup-cvc" value={cvc} onChangeText={setCvc} placeholder="CVC" placeholderTextColor={ownerBright.muted} style={styles.field} />
-        <PrimaryButton testID="signup-card-submit" label="Charge test card" onPress={() => { setCardOpen(false); submit('card'); }} />
-        <View style={styles.spacer} />
-        <QuietButton testID="signup-link" label="Text card link" onPress={() => { setCardOpen(false); submit('link'); }} />
       </Sheet>
 
       <Sheet testID="book-prompt" visible={form.bookOpen} title="Book the first session" onClose={() => owner.closeBookPrompt()}>
@@ -281,6 +494,14 @@ function makeStyles(ownerBright: OwnerPalette) {
   detailRow: { minHeight: 56, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, borderTopWidth: 1, borderTopColor: ownerBright.hairline },
   detailLabel: { flexShrink: 0, fontFamily: fontFamilies.interMedium, fontSize: 14, lineHeight: 18, color: ownerBright.secondary },
   input: { flex: 1, minWidth: 0, minHeight: ownerHit.min, textAlign: 'right', fontFamily: fontFamilies.interSemiBold, fontSize: 15, color: ownerBright.ink },
+  searchInput: { minHeight: ownerHit.row, borderRadius: 14, backgroundColor: ownerBright.canvas, paddingHorizontal: 12, marginTop: 8, marginBottom: 8, fontFamily: fontFamilies.interMedium, color: ownerBright.ink },
+  selectedContact: { gap: 8, paddingVertical: 8 },
+  contactRow: { paddingVertical: 10, borderTopWidth: 1, borderTopColor: ownerBright.hairline },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingVertical: 8 },
+  chip: { minHeight: 36, borderRadius: 999, paddingHorizontal: 12, justifyContent: 'center', backgroundColor: ownerBright.canvas, borderWidth: 1, borderColor: ownerBright.hairline },
+  chipOn: { backgroundColor: ownerBright.ink, borderColor: ownerBright.ink },
+  chipText: { fontFamily: fontFamilies.interSemiBold, color: ownerBright.ink, fontSize: 13 },
+  chipTextOn: { color: ownerBright.onInk },
   plan: { marginHorizontal: 16, marginTop: 12, backgroundColor: ownerBright.champagne, borderRadius: 18, paddingHorizontal: 12, paddingVertical: 12, flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 72 },
   planCopy: { flex: 1, minWidth: 0 },
   planMeta: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 0 },
@@ -301,8 +522,6 @@ function makeStyles(ownerBright: OwnerPalette) {
   error: { fontFamily: fontFamilies.interMedium, color: ownerBright.danger },
   good: { fontFamily: fontFamilies.interMedium, color: ownerBright.success },
   planOption: { minHeight: ownerHit.row, justifyContent: 'center' },
-  pad: { height: 140, borderRadius: 16, borderWidth: 1, borderColor: ownerBright.hairline, backgroundColor: ownerBright.canvas, alignItems: 'center', justifyContent: 'center', marginVertical: 12 },
-  field: { minHeight: ownerHit.row, borderRadius: 14, backgroundColor: ownerBright.canvas, paddingHorizontal: 12, marginBottom: 8, fontFamily: fontFamilies.interMedium, color: ownerBright.ink },
   spacer: { height: 8 },
 });
 }

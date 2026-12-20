@@ -310,6 +310,9 @@ export function validateSignup(form: SignupForm): { ok: true } | { ok: false; er
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) {
     return { ok: false, error: 'That email does not look right.' };
   }
+  if (!(form.athleteFirstName ?? '').trim()) {
+    return { ok: false, error: 'Add the athlete’s first name.' };
+  }
   if (!form.planId) return { ok: false, error: 'Choose a membership.' };
   if (!form.waiver) return { ok: false, error: 'Choose how the waiver gets signed.' };
   if (form.waiver === 'phone' && !form.signed) {
@@ -434,6 +437,16 @@ export function blankSignup(planId: string): SignupForm {
     phone: '',
     email: '',
     athlete: '',
+    athleteFirstName: '',
+    athleteLastName: '',
+    birthday: '',
+    ageGroup: '',
+    sportType: '',
+    customerMode: 'new',
+    crmContactId: null,
+    existingFamilyId: null,
+    existingKidId: null,
+    selectedContactName: '',
     planId,
     waiver: null,
     signed: false,

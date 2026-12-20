@@ -14,6 +14,7 @@ import { countLabel, greetingForHour, hourInZone, initials, money } from './form
 import { isUuid, uuidList } from './ids';
 import { groupRoster, readAgentChecklist, type RosterSourceRow } from './logic';
 import { applyLiveAttendance, buildLiveMoney, portalSend } from './moneyLive';
+import { waitlistLoadError } from './waitlistCopy';
 import { readSnapshotThreads } from './snapshot';
 import type { AnnouncementDraft, AttentionItem, ChecklistItem, MemberProfile, MessageThread, OwnerState, TodaySnapshot } from './types';
 
@@ -228,14 +229,25 @@ export async function loadLiveOwner(input: LiveLoadInput): Promise<{ state: Owne
 
   const waitlist = locationId
     ? await safe('Waitlist', notices, async () => {
-      const result = await portalSend(
-        'GET',
-        `/api/owner/waitlist?locationId=${encodeURIComponent(locationId)}&start=${encodeURIComponent(bounds.start.toISOString())}&end=${encodeURIComponent(bounds.end.toISOString())}`,
-      );
+      const portalUrl = process.env.EXPO_PUBLIC_PORTAL_URL?.replace(/\/$/, '') ?? '';
+      if (!portalUrl) {
+        throw new Error(waitlistLoadError({ portalUrl }));
+      }
+      let result: Awaited<ReturnType<typeof portalSend>>;
+      try {
+        result = await portalSend(
+          'GET',
+          `/api/owner/waitlist?locationId=${encodeURIComponent(locationId)}&start=${encodeURIComponent(bounds.start.toISOString())}&end=${encodeURIComponent(bounds.end.toISOString())}`,
+        );
+      } catch {
+        throw new Error(waitlistLoadError({ portalUrl, threw: true }));
+      }
       if (!result.ok) {
-        throw new Error(result.status === 0
-          ? 'Owners cannot read the waitlist from this phone. The database policy leaves owners out, and the portal link is not set.'
-          : result.message);
+        throw new Error(waitlistLoadError({
+          portalUrl,
+          status: result.status,
+          message: result.message,
+        }));
       }
       const rows = result.json?.waitlist;
       return Array.isArray(rows) ? rows as {

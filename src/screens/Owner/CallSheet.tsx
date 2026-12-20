@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
+import { CALL_SHEET_HELP } from '@/owner/callCopy';
 import { liveCallStatus, liveStartCall } from '@/owner/live';
 import type { MessageThread } from '@/owner/types';
 import { useOwner } from '@/owner/workspace';
@@ -65,8 +66,8 @@ export function CallSheet({
       <Text style={styles.name}>{name}</Text>
       <Text style={styles.meta}>{phone || 'No phone on file'}</Text>
       <Text testID="call-status" style={styles.status}>{status}</Text>
-      <Text style={styles.help}>
-        The call is started by the front desk Twilio bridge. Expo Go cannot host the browser Voice SDK, so this phone asks the backend to place the call and logs the outcome here.
+      <Text testID="call-help" style={styles.help}>
+        {CALL_SHEET_HELP}
       </Text>
       <View style={styles.actions}>
         <Pill testID="call-start" label={busy ? 'Starting…' : 'Start call'} tone="ink" disabled={busy} onPress={() => { void start(); }} />

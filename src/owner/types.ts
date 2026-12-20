@@ -308,6 +308,11 @@ export interface SignupDraft {
   phone: string;
   email: string;
   athlete: string;
+  athleteFirstName?: string;
+  athleteLastName?: string;
+  birthday?: string;
+  ageGroup?: string;
+  sportType?: string;
   planId: string;
   waiver: 'phone' | 'text' | null;
   signed: boolean;
@@ -320,6 +325,16 @@ export interface SignupForm {
   phone: string;
   email: string;
   athlete: string;
+  athleteFirstName: string;
+  athleteLastName: string;
+  birthday: string;
+  ageGroup: string;
+  sportType: string;
+  customerMode: 'new' | 'existing';
+  crmContactId: string | null;
+  existingFamilyId: string | null;
+  existingKidId: string | null;
+  selectedContactName: string;
   planId: string;
   waiver: 'phone' | 'text' | null;
   signed: boolean;

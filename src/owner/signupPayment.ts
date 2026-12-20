@@ -1,0 +1,63 @@
+import { uuidv4 } from '@/utils/uuid';
+
+import type { EnrollBody } from './enrollPayload';
+import { portalSend } from './moneyLive';
+
+export interface SignupPaymentIntent {
+  client_secret: string;
+  intent_type: 'setup' | 'payment';
+  connected_account_id: string | null;
+  membership_id: string;
+  family_id: string;
+  payment_confirmed?: boolean;
+}
+
+export async function createMobileSignupEnrollment(
+  body: EnrollBody,
+  requestId: string = uuidv4(),
+): Promise<{ ok: true; membershipId: string; familyId: string } | { ok: false; error: string }> {
+  const result = await portalSend('POST', '/api/mobile/enroll', {
+    ...body,
+    request_id: requestId,
+    reuse_existing_customer: Boolean(body.reuse_existing_customer),
+  });
+  if (!result.ok) return { ok: false, error: result.message };
+  const membershipId = typeof result.json?.membership_id === 'string' ? result.json.membership_id : '';
+  const familyId = typeof result.json?.family_id === 'string' ? result.json.family_id : '';
+  if (!membershipId || !familyId) {
+    return { ok: false, error: 'The membership was not created. Nothing was charged.' };
+  }
+  return { ok: true, membershipId, familyId };
+}
+
+export async function fetchMobileSetupIntent(
+  membershipId: string,
+  familyId: string,
+): Promise<{ ok: true; intent: SignupPaymentIntent } | { ok: false; error: string }> {
+  const result = await portalSend('POST', '/api/mobile/enroll/setup-intent', { membership_id: membershipId });
+  if (!result.ok) return { ok: false, error: result.message };
+  const clientSecret = typeof result.json?.client_secret === 'string' ? result.json.client_secret : '';
+  const intentType = result.json?.intent_type === 'payment' ? 'payment' : 'setup';
+  if (!clientSecret) return { ok: false, error: 'Secure card entry could not start. Nothing was charged.' };
+  return {
+    ok: true,
+    intent: {
+      client_secret: clientSecret,
+      intent_type: intentType,
+      connected_account_id: typeof result.json?.connected_account_id === 'string' ? result.json.connected_account_id : null,
+      membership_id: membershipId,
+      family_id: familyId,
+      payment_confirmed: result.json?.payment_confirmed === true,
+    },
+  };
+}
+
+export async function attachMobileSignupPayment(intent: SignupPaymentIntent): Promise<{ ok: true } | { ok: false; error: string }> {
+  const result = await portalSend('POST', '/api/mobile/enroll/attach-payment', {
+    membership_id: intent.membership_id,
+    family_id: intent.family_id,
+    stripe_intent_id: intent.client_secret.split('_secret_')[0],
+  });
+  if (!result.ok) return { ok: false, error: result.message };
+  return { ok: true };
+}
