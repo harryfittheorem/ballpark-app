@@ -680,7 +680,9 @@ export async function POST(req: NextRequest) {
     custParams.append('metadata[membership_id]', membership_id);
 
     const savedCustomer = boundMerchant ? boundMerchant.stripe_customer_id
-      : (familyRow.stripe_customer_id as string | null) ?? null;
+      : (familyRow.stripe_customer_id as string | null)
+        ?? (familyRow.stripe_connected_customer_id as string | null)
+        ?? null;
     const custRes = savedCustomer ? null : await fetch('https://api.stripe.com/v1/customers', {
       method: 'POST',
       headers: {
@@ -893,7 +895,9 @@ export async function POST(req: NextRequest) {
       (familyRow as { parent_last_name: string }).parent_last_name,
     ].filter(Boolean).join(' ');
 
-    const existingFamilyCustomerId = (familyRow.stripe_customer_id as string | null) ?? null;
+    const existingFamilyCustomerId = (familyRow.stripe_customer_id as string | null)
+      ?? (familyRow.stripe_connected_customer_id as string | null)
+      ?? null;
     const existingSavedCardLast4 = ((familyRow as { card_last4?: string | null }).card_last4) ?? null;
     const savedOtcCustomer = boundMerchant?.stripe_customer_id ?? existingFamilyCustomerId;
 

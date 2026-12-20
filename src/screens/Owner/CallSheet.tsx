@@ -3,14 +3,14 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import { loadCallRecap, type CallRecap } from '@/owner/callRecap';
 import { CALL_SHEET_HELP } from '@/owner/callCopy';
+import { liveStartCall } from '@/owner/live';
 import { portalSend } from '@/owner/moneyLive';
+import { errorMessage } from '@/utils/error';
 import type { MessageThread } from '@/owner/types';
 import { useOwner } from '@/owner/workspace';
 import { type OwnerPalette } from '@/theme/ownerBright';
 import { useOwnerPalette } from '@/theme/ownerTheme';
 import { fontFamilies } from '@/theme';
-import { uuidv4 } from '@/utils/uuid';
-
 import { Sheet } from './chrome';
 import { PrimaryButton, QuietButton } from './moneyUi';
 
@@ -58,22 +58,14 @@ export function CallSheet({
     }
     setBusy(true);
     try {
-      const result = await portalSend('POST', `/api/crm/calls?location_id=${encodeURIComponent(owner.state.locationId)}`, {
-        action: 'start',
-        thread_id: thread.id,
-        key: `gm-call-${uuidv4()}`,
-        revision: thread.revision,
-        method: 'phone',
-        mode: 'off',
-      });
-      if (!result.ok) {
-        setStatus(result.message);
-        return;
-      }
+      const locationId = owner.today?.locationId ?? owner.state.locationId;
+      await liveStartCall(locationId, thread.id, thread.revision);
+      const result = await portalSend('GET', `/api/crm/calls?location_id=${encodeURIComponent(locationId)}&thread_id=${encodeURIComponent(thread.id)}`);
       const calling = result.json?.calling as { calls?: Array<{ id?: string }> } | undefined;
-      const started = calling?.calls?.[0]?.id ?? null;
-      setCallId(started);
-      setStatus('We’ll call your phone first, then connect you to the contact.');
+      setCallId(calling?.calls?.[0]?.id ?? null);
+      setStatus(CALL_SHEET_HELP);
+    } catch (error) {
+      setStatus(errorMessage(error));
     } finally {
       setBusy(false);
     }

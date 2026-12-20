@@ -473,7 +473,7 @@ test('Cancel Membership and Reactivate Membership are available across non-Strip
       bookingOptions: { coaches: [], sessionTypes: [], locations: [] },
     }),
   );
-  assert.match(cancelledHtml, />Reactivate Membership</);
+  assert.match(cancelledHtml, />Reinstate Membership</);
   assert.doesNotMatch(cancelledHtml, />Cancel Membership</);
 
   // 4. Paused membership -> still renders Subscription section with Cancel Membership

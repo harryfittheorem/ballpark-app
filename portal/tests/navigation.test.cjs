@@ -689,8 +689,10 @@ test('report drilldowns distinguish duplicate names and reject ambiguous joins',
   const filters = {};
   const query = {
     select() { return query; }, eq(key, value) { filters[key] = value; return query; },
+    in() { return query; },
     gte() { return query; }, lt() { return query; }, order() { return query; },
     range: async () => ({ data: rows, error: null }),
+    then(resolve) { resolve({ data: [], error: null }); },
   };
   const records = await getRevenueTransactions({ from: () => query }, tenantId, '2026-01-01', '2026-01-31');
   assert.equal(records[0].memberName, records[1].memberName);

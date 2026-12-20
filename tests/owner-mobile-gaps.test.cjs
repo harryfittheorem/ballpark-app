@@ -44,7 +44,14 @@ function loadSrc(file) {
   }).outputText;
   const mod = { exports: {} };
   vm.runInThisContext(`(function(require,module,exports){${source}\n})`, { filename })(
-    () => { throw new Error('src module should not import'); },
+    (id) => {
+      if (id.startsWith('./')) {
+        const resolved = path.join(path.dirname(filename), id);
+        const withTs = resolved.endsWith('.ts') ? resolved : `${resolved}.ts`;
+        return loadSrc(path.relative(repo, withTs));
+      }
+      throw new Error('src module should not import');
+    },
     mod,
     mod.exports,
   );

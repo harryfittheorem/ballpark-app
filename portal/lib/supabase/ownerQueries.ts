@@ -574,6 +574,7 @@ export async function getOwnerMembers(supabase: SupabaseClient, tenantId: string
       last_active_at: string | null;
     };
     const lastTs = lastBookingByKid[r.kid_id] ?? null;
+    const days = daysSince(lastTs);
     const hasFailedPayment = failedMembershipSet.has(r.id);
     const lastReevalDate = lastReevalByKid[r.kid_id] ?? null;
     const reviewLeft = reviewLeftByKid[r.kid_id] ?? false;

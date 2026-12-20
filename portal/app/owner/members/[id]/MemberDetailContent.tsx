@@ -2779,7 +2779,7 @@ function SubscriptionSection({
               letterSpacing: 0.5,
             }}
           >
-            {reinstating ? 'Reactivating…' : 'Reactivate Membership'}
+            {reinstating ? 'Reinstating…' : 'Reinstate Membership'}
           </button>
         )}
 
