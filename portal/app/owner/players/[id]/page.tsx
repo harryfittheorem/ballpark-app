@@ -9,7 +9,8 @@ import { MemberDetailContent, ZeroMembershipPlayerView } from '../../members/[id
 import { playerHref } from '@/lib/playerLinks';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { PlayerVideosLibrary } from '@/components/player-videos/PlayerVideosLibrary';
-import { PlayerDetailTabs, resolvePlayerTabFromSearchParams } from './PlayerDetailTabs';
+import { PlayerDetailTabs } from './PlayerDetailTabs';
+import { resolvePlayerTabFromSearchParams } from './playerTabUtils';
 
 export const metadata = { title: 'Player profile — Clubhouse by Infinite Hitting' };
 
