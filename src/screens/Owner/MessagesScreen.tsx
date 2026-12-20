@@ -6,6 +6,7 @@ import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-
 
 import type { OwnerTabParamList } from '@/navigation/types';
 import { filterThreads, newLeadThread, unrepliedSections, unrepliedThreads, type MessageFilter, type MessageSort } from '@/owner/logic';
+import { draftSuggestedReply } from '@/owner/suggestedReply';
 import type { MessageThread } from '@/owner/types';
 import { useOwner } from '@/owner/workspace';
 import { ownerHit, type OwnerPalette } from '@/theme/ownerBright';
@@ -83,6 +84,8 @@ export default function MessagesScreen() {
   const [stars, setStars] = useState<Record<string, boolean>>({});
   const [callIntent, setCallIntent] = useState('');
   const [callThread, setCallThread] = useState<MessageThread | null>(null);
+  const [suggesting, setSuggesting] = useState(false);
+  const [suggestError, setSuggestError] = useState<string | null>(null);
   const lead = newLeadThread(owner.state);
   const starredThreads = useMemo(
     () => owner.state.threads.map((thread) => ({ ...thread, starred: stars[thread.id] ?? thread.starred })),
@@ -102,7 +105,8 @@ export default function MessagesScreen() {
       setFilter('unread');
       setMode('all');
     }
-  }, [route.params?.threadId, route.params?.filter]);
+    if (route.params?.draft) setDraft(route.params.draft);
+  }, [route.params?.threadId, route.params?.filter, route.params?.draft]);
 
   return (
     <OwnerPage testID="messages-screen">
@@ -217,12 +221,32 @@ export default function MessagesScreen() {
                 </View>
               ))}
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
+                <Pressable
+                  testID="suggest-reply"
+                  style={styles.chip}
+                  onPress={() => {
+                    setSuggesting(true);
+                    setSuggestError(null);
+                    void draftSuggestedReply({ thread: active, preview: owner.preview, state: owner.state }).then((result) => {
+                      setSuggesting(false);
+                      if (!result.ok) {
+                        setSuggestError(result.error);
+                        return;
+                      }
+                      setDraft(result.text);
+                    });
+                  }}
+                >
+                  <Text style={styles.chipText}>{suggesting ? 'Drafting…' : 'Suggest reply'}</Text>
+                </Pressable>
                 {CHIPS.map((chip) => (
                   <Pressable key={chip.id} testID={`chip-${chip.id}`} style={styles.chip} onPress={() => setDraft(chip.text)}>
                     <Text style={styles.chipText}>{chip.label}</Text>
                   </Pressable>
                 ))}
               </ScrollView>
+              {suggestError ? <Text testID="suggest-reply-error" style={styles.retry}>{suggestError}</Text> : null}
+              <Text testID="suggest-reply-note" style={styles.threadMeta}>Suggested replies stay in the box until you press Send.</Text>
               <View style={styles.composer}>
                 <TextInput
                   testID="message-input"
@@ -294,6 +318,7 @@ export default function MessagesScreen() {
             name={callThread?.name ?? ''}
             phone={callThread?.phone ?? ''}
             onClose={() => setCallThread(null)}
+            onFollowUp={(text) => setDraft(text)}
           />
           <View testID="messages-call-intent" accessibilityLabel={callIntent} />
         </View>
