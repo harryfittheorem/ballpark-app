@@ -325,6 +325,81 @@ main[id="portal-main"] { scroll-padding-top: calc(var(--portal-page-header-heigh
   position: sticky;
   top: 0;
   z-index: 25;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 20px;
+}
+.owner-profile-nav__meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+.owner-profile-nav__back {
+  font-size: 13px;
+}
+.owner-profile-tabs {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.owner-profile-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--gx-line);
+  background: transparent;
+  color: var(--gx-text-2, var(--gx-text));
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+.owner-profile-tab:hover {
+  border-color: rgb(var(--ui-gold-rgb) / 0.55);
+  color: var(--gx-text);
+}
+.owner-profile-tab--active,
+.owner-profile-tab[aria-selected="true"] {
+  background: rgb(var(--ui-gold-rgb) / 0.16);
+  border-color: var(--gx-gold);
+  color: var(--gx-gold);
+}
+.owner-profile-tab__count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgb(var(--ui-gold-rgb) / 0.12);
+  color: inherit;
+  font-size: 11px;
+  font-weight: 700;
+}
+.owner-profile-tabpanel[hidden] {
+  display: none !important;
+}
+.activity-timeline-ledger-links {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.activity-timeline-ledger-link {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--gx-gold);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.activity-timeline-ledger-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 .owner-profile-nav a, .owner-payment-tools a {
   display: inline-flex;

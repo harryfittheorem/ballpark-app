@@ -235,7 +235,7 @@ test('PlayerPage renders top-level package switcher, unique #lesson-history anch
         ],
       }),
     },
-    '@/components/player-videos/PlayerVideosLibrary': { PlayerVideosLibrary: () => React.createElement('div', { id: 'player-videos' }) },
+    '@/components/player-videos/PlayerVideosLibrary': { PlayerVideosLibrary: () => React.createElement('div', null, 'Videos library') },
     '../../members/[id]/MemberDetailContent': detailModule,
   });
 
@@ -244,8 +244,17 @@ test('PlayerPage renders top-level package switcher, unique #lesson-history anch
     searchParams: Promise.resolve({ membership: memA }),
   }));
 
-  // Exactly one id="lesson-history" on the whole page
+  // Exactly one anchor ID per section on the whole page
+  assert.equal((multiHtml.match(/id="player-details"/g) ?? []).length, 1);
+  assert.equal((multiHtml.match(/id="player-videos"/g) ?? []).length, 1);
   assert.equal((multiHtml.match(/id="lesson-history"/g) ?? []).length, 1);
+  assert.equal((multiHtml.match(/id="package-history"/g) ?? []).length, 1);
+  assert.equal((multiHtml.match(/id="payment-history"/g) ?? []).length, 1);
+  // Top-level tablist semantics
+  assert.match(multiHtml, /role="tablist"[^>]*aria-label="Player detail sections"/);
+  assert.match(multiHtml, /role="tab"[^>]*aria-selected="true"[^>]*aria-controls="player-details"[^>]*><span>Profile<\/span>/);
+  assert.match(multiHtml, /role="tab"[^>]*aria-selected="false"[^>]*aria-controls="lesson-history"[^>]*><span>Session history<\/span>/);
+  assert.match(multiHtml, /id="lesson-history"[^>]*role="tabpanel"[^>]*hidden=""/);
   // Top-level package switcher present
   assert.match(multiHtml, /aria-label="Switch membership or package"/);
   assert.match(multiHtml, /10-Pack Lessons/);
@@ -253,6 +262,20 @@ test('PlayerPage renders top-level package switcher, unique #lesson-history anch
   assert.match(multiHtml, />Coach Actual</);
   assert.match(multiHtml, />Coach Fallback \(scheduled\)</);
   assert.match(multiHtml, />Not recorded</);
+
+  // Pagination & ?section= SSR tab activation
+  const sessionsPageHtml = renderToStaticMarkup(await PlayerPageMulti({
+    params: Promise.resolve({ id: kidId }),
+    searchParams: Promise.resolve({ membership: memA, lessonsPage: '2' }),
+  }));
+  assert.match(sessionsPageHtml, /role="tab"[^>]*aria-selected="true"[^>]*aria-controls="lesson-history"/);
+  assert.match(sessionsPageHtml, /id="player-details"[^>]*role="tabpanel"[^>]*hidden=""/);
+
+  const paymentsSectionHtml = renderToStaticMarkup(await PlayerPageMulti({
+    params: Promise.resolve({ id: kidId }),
+    searchParams: Promise.resolve({ membership: memA, section: 'payment-history' }),
+  }));
+  assert.match(paymentsSectionHtml, /role="tab"[^>]*aria-selected="true"[^>]*aria-controls="payment-history"/);
 
   // Case B: Zero linked memberships still renders Contact, Edit, Message, Athlete Profile, and Waiver cards
   const { default: PlayerPageZero } = load('app/owner/players/[id]/page.tsx', {
@@ -271,7 +294,7 @@ test('PlayerPage renders top-level package switcher, unique #lesson-history anch
       getBookingFormOptions: async () => ({ coaches: [], sessionTypes: [], locations: [] }),
       getPlayerCoachingHistory: async () => ({ total: 0, rows: [] }),
     },
-    '@/components/player-videos/PlayerVideosLibrary': { PlayerVideosLibrary: () => React.createElement('div', { id: 'player-videos' }) },
+    '@/components/player-videos/PlayerVideosLibrary': { PlayerVideosLibrary: () => React.createElement('div', null, 'Videos library') },
     '../../members/[id]/MemberDetailContent': detailModule,
   });
 
@@ -467,4 +490,137 @@ test('EnrollContent View Member routes via playerHref(kidId, membershipId) and n
   const enrollSrc = fs.readFileSync(path.join(ROOT, 'app/(kiosk)/owner/enroll/EnrollContent.tsx'), 'utf8');
   assert.doesNotMatch(enrollSrc, /\/owner\/members\/\$\{enrollmentIds\.familyId\}/);
   assert.match(enrollSrc, /playerHref\(\{\s*kidId:\s*enrollmentIds\?\.kidId,\s*membershipId:\s*enrollmentIds\?\.membershipId,/);
+});
+
+test('Activity Timeline frames recent highlights with tighter default limit and direct ledger links', () => {
+  const { MemberDetailContent } = load('app/owner/members/[id]/MemberDetailContent.tsx', nextMocks);
+  const timeline = Array.from({ length: 10 }, (_, idx) => ({
+    id: `evt-${idx + 1}`,
+    kind: idx % 2 === 0 ? 'booking' : 'payment',
+    category: idx % 2 === 0 ? 'booking' : 'payment',
+    dateIso: `2026-12-${String(20 - idx).padStart(2, '0')}T15:00:00Z`,
+    dateLabel: `Dec ${20 - idx}, 2026`,
+    title: `Activity Item ${idx + 1}`,
+    subtitle: 'Recorded highlight',
+    status: idx % 2 === 0 ? 'completed' : 'paid',
+  }));
+  const html = renderToStaticMarkup(React.createElement(MemberDetailContent, {
+    member: makeMember({ timeline }),
+    bookingOptions: { coaches: [], sessionTypes: [], locations: [] },
+  }));
+
+  assert.match(html, /Recent cross-channel highlights across sessions, payments, membership changes, and CRM\./);
+  assert.match(html, /href="#lesson-history"[^>]*>Full session history/);
+  assert.match(html, /href="#payment-history"[^>]*>Full payment history/);
+  assert.match(html, /Activity Item 6/);
+  assert.doesNotMatch(html, /Activity Item 7/);
+  assert.match(html, /Show more \(4 remaining\)/);
+});
+
+test('PlayerDetailTabs resolves hashes/search params and switches tabs via clicks, hashchange, and in-page anchor links', async () => {
+  const { JSDOM } = require('jsdom');
+  const { createRoot } = require('react-dom/client');
+  const { act } = React;
+  const {
+    PlayerDetailTabs,
+    resolvePlayerTabFromHash,
+    resolvePlayerTabFromSearchParams,
+  } = load('app/owner/players/[id]/PlayerDetailTabs.tsx', nextMocks);
+
+  assert.equal(resolvePlayerTabFromHash('#player-details'), 'profile');
+  assert.equal(resolvePlayerTabFromHash('#player-videos'), 'videos');
+  assert.equal(resolvePlayerTabFromHash('#lesson-history'), 'sessions');
+  assert.equal(resolvePlayerTabFromHash('#package-history'), 'packages');
+  assert.equal(resolvePlayerTabFromHash('#payment-history'), 'payments');
+  assert.equal(resolvePlayerTabFromHash('#unknown'), null);
+
+  assert.equal(resolvePlayerTabFromSearchParams({ section: 'package-history' }), 'packages');
+  assert.equal(resolvePlayerTabFromSearchParams({ lessonsPage: '2' }), 'sessions');
+  assert.equal(resolvePlayerTabFromSearchParams({ paymentsPage: '3' }), 'payments');
+  assert.equal(resolvePlayerTabFromSearchParams({}), 'profile');
+
+  const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
+    url: 'http://localhost/owner/players/11111111-1111-4111-8111-111111111111#payment-history',
+  });
+  const globals = ['window', 'document', 'HTMLElement', 'Node', 'Event', 'HashChangeEvent', 'MouseEvent', 'KeyboardEvent', 'IS_REACT_ACT_ENVIRONMENT'];
+  const prior = {};
+  for (const key of globals) prior[key] = Object.getOwnPropertyDescriptor(globalThis, key);
+
+  let root = null;
+  try {
+    globalThis.window = dom.window;
+    globalThis.document = dom.window.document;
+    globalThis.HTMLElement = dom.window.HTMLElement;
+    globalThis.Node = dom.window.Node;
+    globalThis.Event = dom.window.Event;
+    globalThis.HashChangeEvent = dom.window.HashChangeEvent;
+    globalThis.MouseEvent = dom.window.MouseEvent;
+    globalThis.KeyboardEvent = dom.window.KeyboardEvent;
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    dom.window.scrollTo = () => {};
+
+    root = createRoot(dom.window.document.getElementById('root'));
+    await act(async () => {
+      root.render(React.createElement(PlayerDetailTabs, {
+        playerName: 'Alex Rivera',
+        initialTab: 'profile',
+        counts: { sessions: 12, packages: 2, payments: 5 },
+        panels: {
+          profile: React.createElement('div', null,
+            React.createElement('a', { href: '#lesson-history', id: 'kpi-sessions-link' }, 'Sessions Done'),
+            React.createElement('a', { href: '#payment-history', id: 'timeline-payments-link' }, 'Full payment history'),
+          ),
+          videos: React.createElement('div', null, 'Videos content'),
+          sessions: React.createElement('div', null, 'Sessions content'),
+          packages: React.createElement('div', null, 'Packages content'),
+          payments: React.createElement('div', null, 'Payments content'),
+        },
+      }));
+    });
+
+    const tab = id => dom.window.document.getElementById(id);
+    const panel = id => dom.window.document.getElementById(id);
+
+    // 1. Initial mount honors #payment-history hash
+    assert.equal(tab('player-tab-payments').getAttribute('aria-selected'), 'true');
+    assert.equal(panel('payment-history').hidden, false);
+    assert.equal(panel('player-details').hidden, true);
+
+    // 2. Clicking Profile tab activates Profile panel and updates hash
+    await act(async () => { tab('player-tab-profile').click(); });
+    assert.equal(tab('player-tab-profile').getAttribute('aria-selected'), 'true');
+    assert.equal(panel('player-details').hidden, false);
+    assert.equal(panel('payment-history').hidden, true);
+    assert.equal(dom.window.location.hash, '#player-details');
+
+    // 3. Clicking the Sessions Done KPI link inside Profile switches to Session history tab
+    await act(async () => { dom.window.document.getElementById('kpi-sessions-link').click(); });
+    assert.equal(tab('player-tab-sessions').getAttribute('aria-selected'), 'true');
+    assert.equal(panel('lesson-history').hidden, false);
+    assert.equal(panel('player-details').hidden, true);
+    assert.equal(dom.window.location.hash, '#lesson-history');
+
+    // 4. External hashchange event to #package-history activates Package history tab
+    await act(async () => {
+      dom.window.location.hash = '#package-history';
+      dom.window.dispatchEvent(new dom.window.HashChangeEvent('hashchange'));
+    });
+    assert.equal(tab('player-tab-packages').getAttribute('aria-selected'), 'true');
+    assert.equal(panel('package-history').hidden, false);
+    assert.equal(panel('lesson-history').hidden, true);
+
+    // 5. Clicking back to Profile then clicking Activity Timeline's payment link switches to Payment history
+    await act(async () => { tab('player-tab-profile').click(); });
+    await act(async () => { dom.window.document.getElementById('timeline-payments-link').click(); });
+    assert.equal(tab('player-tab-payments').getAttribute('aria-selected'), 'true');
+    assert.equal(panel('payment-history').hidden, false);
+    assert.equal(dom.window.location.hash, '#payment-history');
+  } finally {
+    if (root) await act(async () => root.unmount());
+    dom.window.close();
+    for (const [key, descriptor] of Object.entries(prior)) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+      else delete globalThis[key];
+    }
+  }
 });

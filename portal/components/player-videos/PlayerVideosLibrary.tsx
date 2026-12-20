@@ -23,6 +23,7 @@ import './player-videos.css';
 interface PlayerVideosLibraryProps {
   playerId: string;
   playerName: string;
+  sectionId?: string | null;
 }
 
 function formatDuration(seconds: number | null): string {
@@ -39,7 +40,7 @@ function formatDate(value: string | null, fallback: string): string {
   return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
-export function PlayerVideosLibrary({ playerId, playerName }: PlayerVideosLibraryProps) {
+export function PlayerVideosLibrary({ playerId, playerName, sectionId = 'player-videos' }: PlayerVideosLibraryProps) {
   const [videos, setVideos] = useState<PlayerVideoRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -139,7 +140,7 @@ export function PlayerVideosLibrary({ playerId, playerName }: PlayerVideosLibrar
   }
 
   return (
-    <section id="player-videos" className="owner-history-section">
+    <section id={sectionId ?? undefined} className="owner-history-section">
       <div className="pv-library-toolbar">
         <div>
           <h2>Videos</h2>

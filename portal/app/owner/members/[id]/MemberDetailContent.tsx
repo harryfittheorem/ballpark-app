@@ -3047,16 +3047,18 @@ function AthleteProfileSection({
   );
 }
 
+const DEFAULT_TIMELINE_LIMIT = 6;
+
 export function MemberDetailContent({ member: initialMember, waiverStatus, waiverSignedAt }: Props) {
   const [m, setM] = useState(initialMember);
   const [activeModal, setActiveModal] = useState<'message' | 'edit' | 'book' | null>(null);
   const [msgTab, setMsgTab] = useState<'Email' | 'SMS'>('Email');
   const [timelineFilter, setTimelineFilter] = useState<'all' | 'booking' | 'payment' | 'membership' | 'crm'>('all');
-  const [timelineLimit, setTimelineLimit] = useState(10);
+  const [timelineLimit, setTimelineLimit] = useState(DEFAULT_TIMELINE_LIMIT);
 
   useEffect(() => {
     setM(initialMember);
-    setTimelineLimit(10);
+    setTimelineLimit(DEFAULT_TIMELINE_LIMIT);
   }, [initialMember]);
 
   const demo = isDemo(m) ? m : null;
@@ -3326,7 +3328,20 @@ export function MemberDetailContent({ member: initialMember, waiverStatus, waive
 
           {/* Activity Timeline */}
           <div id="activity-timeline" />
-          <SectionHeader title="Activity Timeline" />
+          <SectionHeader
+            title="Activity Timeline"
+            subtitle="Recent cross-channel highlights across sessions, payments, membership changes, and CRM."
+            action={
+              <div className="activity-timeline-ledger-links">
+                <a href="#lesson-history" className="activity-timeline-ledger-link">
+                  Full session history →
+                </a>
+                <a href="#payment-history" className="activity-timeline-ledger-link">
+                  Full payment history →
+                </a>
+              </div>
+            }
+          />
           {(() => {
             const filterOptions: Array<{ key: 'all' | 'booking' | 'payment' | 'membership' | 'crm'; label: string }> = [
               { key: 'all', label: 'All' },
@@ -3407,7 +3422,7 @@ export function MemberDetailContent({ member: initialMember, waiverStatus, waive
                         aria-controls="activity-timeline-panel"
                         onClick={() => {
                           setTimelineFilter(opt.key);
-                          setTimelineLimit(10);
+                          setTimelineLimit(DEFAULT_TIMELINE_LIMIT);
                         }}
                         style={{
                           padding: '4px 10px',
@@ -3529,24 +3544,44 @@ export function MemberDetailContent({ member: initialMember, waiverStatus, waive
                         </div>
                       );
                     })}
-                    {remainingCount > 0 && (
-                      <div style={{ padding: '10px 16px', textAlign: 'center' }}>
-                        <button
-                          type="button"
-                          onClick={() => setTimelineLimit(limit => limit + 15)}
-                          style={{
-                            padding: '6px 14px',
-                            borderRadius: 7,
-                            border: `1px solid ${brand.border}`,
-                            background: brand.surfaceAlt,
-                            color: brand.text,
-                            fontSize: 12,
-                            fontWeight: 600,
-                            cursor: 'pointer',
-                          }}
-                        >
-                          Show more ({remainingCount} remaining)
-                        </button>
+                    {(remainingCount > 0 || timelineFilter === 'booking' || timelineFilter === 'payment') && (
+                      <div style={{
+                        padding: '10px 16px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: 12,
+                        flexWrap: 'wrap',
+                        borderTop: `1px solid ${brand.border}`,
+                      }}>
+                        {remainingCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setTimelineLimit(limit => limit + 10)}
+                            style={{
+                              padding: '6px 14px',
+                              borderRadius: 7,
+                              border: `1px solid ${brand.border}`,
+                              background: brand.surfaceAlt,
+                              color: brand.text,
+                              fontSize: 12,
+                              fontWeight: 600,
+                              cursor: 'pointer',
+                            }}
+                          >
+                            Show more ({remainingCount} remaining)
+                          </button>
+                        )}
+                        {timelineFilter === 'booking' && (
+                          <a href="#lesson-history" className="activity-timeline-ledger-link">
+                            Open full Session history →
+                          </a>
+                        )}
+                        {timelineFilter === 'payment' && (
+                          <a href="#payment-history" className="activity-timeline-ledger-link">
+                            Open full Payment history →
+                          </a>
+                        )}
                       </div>
                     )}
                   </>
