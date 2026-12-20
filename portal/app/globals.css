@@ -60,6 +60,9 @@
   --color-line-strong: var(--ui-line-gold-strong);
   --color-edge: var(--ui-edge);
   --color-focus: var(--ui-focus);
+  --color-rail: var(--ui-rail);
+  --color-topbar: var(--ui-topbar);
+  --color-featured: var(--ui-featured-bg);
 
   --font-display: var(--font-display-var), "Oswald", ui-sans-serif, system-ui,
     sans-serif;
