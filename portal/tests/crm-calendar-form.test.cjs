@@ -14,7 +14,7 @@ const snapshot = {
   services: [{ id: 'assessment', duration: 45 }], resources: [{ cage: 'Cage A' }],
 };
 const complete = () => ({
-  ...blankCalendar(snapshot.timezone), active: true, name: 'Morning assessments', hosts: ['coach-a'],
+  ...blankCalendar(snapshot.timezone), mode: 'Personal', active: true, name: 'Morning assessments', hosts: ['coach-a'],
   service_id: 'assessment', duration: '45', cage: 'Cage A',
   before: '0', after: '0', notice: '0', horizon: '30',
   weekly: Array.from({ length: 7 }, (_, day) => ({ day, windows: day === 1 ? [{ start: '09:00', end: '12:00' }] : [] })),
@@ -22,6 +22,8 @@ const complete = () => ({
 test('new calendar uses the configured timezone but assumes no booking policy', () => {
   const form = blankCalendar(snapshot.timezone);
   assert.equal(form.active, false);
+  assert.equal(form.mode, 'Calendar only');
+  assert.deepEqual(form.hosts, []);
   assert.equal(form.timezone, snapshot.timezone);
   for (const key of ['before', 'after', 'notice', 'horizon']) assert.equal(form[key], '');
   assert.equal(calendarDetailsErrors(form, snapshot).timezone, undefined);
@@ -36,6 +38,8 @@ test('valid details accept any duration and one or more staff without a resource
   assert.equal(calendarDetailsErrors({ ...form, duration: '30' }, snapshot).service_id, undefined);
   assert.match(calendarDetailsErrors({ ...form, hosts: ['coach-a', 'coach-b'] }, snapshot).hosts, /one staff member/);
   assert.equal(calendarDetailsErrors({ ...form, mode: 'Shared pool', hosts: ['coach-a', 'coach-b'] }, snapshot).hosts, undefined);
+  assert.equal(calendarDetailsErrors({ ...form, mode: 'Calendar only', hosts: [] }, snapshot).hosts, undefined);
+  assert.match(calendarDetailsErrors({ ...form, mode: 'Calendar only', hosts: ['coach-a'] }, snapshot).hosts, /must not assign staff/);
   assert.ok(calendarDetailsErrors({ ...form, hosts: ['other-location'] }, snapshot).hosts);
   assert.equal(calendarDetailsErrors({ ...form, cage: 'unavailable' }, snapshot).cage, undefined);
   assert.equal(calendarDetailsErrors({ ...form, cage: '' }, { ...snapshot, services: [], resources: [] }).cage, undefined);

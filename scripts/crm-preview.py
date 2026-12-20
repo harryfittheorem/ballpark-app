@@ -30,6 +30,7 @@ CALENDAR_UPGRADES = [
     ('20261129000005_crm_lead_resource_buffers.sql', "to_regprocedure('public.is_scheduling_resource_free_without_lead_buffers(uuid,uuid,text,timestamptz,timestamptz,uuid,uuid)')"),
     ('20261129000006_crm_calendar_configuration_lock.sql', "obj_description('public.crm_lead_execute(text,jsonb,text)'::regprocedure,'pg_proc')"),
     ('20261129000007_crm_lead_management_duration.sql', "obj_description('public.crm_lead_summary(uuid)'::regprocedure,'pg_proc')"),
+    ('20270104000000_coachless_lead_calendars.sql', "obj_description('public.crm_calendar_save(uuid,jsonb)'::regprocedure,'pg_proc')"),
 ]
 
 def run(*args, **kwargs):

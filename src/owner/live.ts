@@ -132,7 +132,12 @@ export async function loadLiveOwner(input: LiveLoadInput): Promise<{ state: Owne
     const kid = row.kid_id ? kidById.get(row.kid_id) : undefined;
     const membership = membershipForKid(row.kid_id);
     const coachName = [row.coach_first_name, row.coach_last_name].filter(Boolean).join(' ') || 'Unassigned';
-    const kidName = [row.kid_first_name, row.kid_last_name].filter(Boolean).join(' ') || 'Member';
+    const isLead = row.is_lead === true || !!row.lead_appointment_id || !!row.crm_prospect_id;
+    const leadParent = row.lead_parent_name?.trim() || '';
+    const leadAthlete = row.lead_athlete_name?.trim() || '';
+    const kidName = isLead
+      ? leadAthlete || leadParent || 'Lead'
+      : [row.kid_first_name, row.kid_last_name].filter(Boolean).join(' ') || 'Member';
     return {
       id: row.id,
       locationId: row.location_id,
@@ -144,6 +149,8 @@ export async function loadLiveOwner(input: LiveLoadInput): Promise<{ state: Owne
       place: row.cage_number ? `Cage ${row.cage_number}` : 'Floor',
       kidId: row.kid_id ?? '',
       kidName,
+      personKind: isLead ? 'lead' : 'member',
+      parentName: isLead && leadParent && leadAthlete ? leadParent : undefined,
       memberId: kid?.family_id ?? row.kid_id ?? row.id,
       status: row.status,
       attendedAt: row.attended_at,
@@ -403,6 +410,7 @@ async function loadTodayRoster(
       can_correct_instructor: false,
       coach_id: row.coach_id,
       kid_id: row.kid_id,
+      is_lead: row.kid_id == null,
       scheduled_start: row.scheduled_start,
       scheduled_end: row.scheduled_end,
       cage_number: row.cage_number,

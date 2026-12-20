@@ -51,6 +51,8 @@ export interface RosterPerson {
   kidId: string;
   name: string;
   initials: string;
+  personKind?: 'member' | 'lead';
+  parentName?: string;
   packName: string;
   credits: number | null;
   status: 'here' | 'expected' | 'no-show' | 'cancelled';

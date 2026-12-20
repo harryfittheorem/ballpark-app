@@ -160,6 +160,8 @@ export interface ArrivalRow {
   memberId: string;
   name: string;
   initials: string;
+  personKind?: 'member' | 'lead';
+  parentName?: string;
   status: RosterPerson['status'];
   calendarName: string;
   sessionId: string;
@@ -177,6 +179,8 @@ export function todayArrivals(sessions: OwnerSession[]): ArrivalRow[] {
         memberId: person.memberId,
         name: person.name,
         initials: person.initials,
+        personKind: person.personKind ?? 'member',
+        parentName: person.parentName,
         status: person.status,
         calendarName: session.title,
         sessionId: session.id,
@@ -214,6 +218,8 @@ export interface RosterSourceRow {
   place: string;
   kidId: string;
   kidName: string;
+  personKind?: 'member' | 'lead';
+  parentName?: string;
   memberId: string;
   status: string;
   attendedAt: string | null;
@@ -271,6 +277,8 @@ export function groupRoster(rows: RosterSourceRow[]): OwnerSession[] {
       kidId: row.kidId,
       name: row.kidName,
       initials: row.kidName.split(' ').map((part) => part[0] ?? '').join('').slice(0, 2).toUpperCase(),
+      personKind: row.personKind ?? 'member',
+      parentName: row.parentName,
       packName: row.packName,
       credits: row.credits,
       status: rosterStatus(row.status),

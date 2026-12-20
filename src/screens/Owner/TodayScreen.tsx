@@ -188,7 +188,8 @@ export default function TodayScreen() {
                   <View key={person.bookingId} testID={`arrival-${person.bookingId}`} style={styles.arrival}>
                     <View style={styles.rowCopy}>
                       <Text style={styles.rowTitle}>{person.name}</Text>
-                      <Text style={styles.rowSub}>{person.calendarName} · {person.status === 'here' ? 'Checked in' : person.status === 'no-show' ? 'No-show' : 'Expected'}</Text>
+                      <Text style={styles.rowSub}>{person.personKind === 'lead' ? 'Lead' : 'Member'} · {person.calendarName} · {person.status === 'here' ? 'Checked in' : person.status === 'no-show' ? 'No-show' : 'Expected'}</Text>
+                      {person.parentName ? <Text style={styles.rowSub}>Parent: {person.parentName}</Text> : null}
                     </View>
                     <View style={styles.arrivalActions}>
                       <Pill testID={`arrival-checkin-${person.bookingId}`} label="Check in" tone="ink" disabled={person.status === 'here'} onPress={() => owner.checkIn(person.bookingId)} />
