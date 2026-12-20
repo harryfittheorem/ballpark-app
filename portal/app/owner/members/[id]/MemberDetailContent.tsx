@@ -34,7 +34,9 @@ import {
   validateAthleteSport,
 } from '@/lib/athleteProfile';
 import {
+  RENEWAL_DURATION_PRESET_MONTHS,
   calculatePauseSchedule,
+  calculateRenewalEndDate,
   extractIsoDate,
   formatIsoDateLong,
   parseDollarInputToCents,
@@ -730,6 +732,25 @@ function formatDateShort(isoDate: string | null): string {
   return `${months[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`;
 }
 
+function formatMembershipEndSummary(expiresAt: string | null | undefined): {
+  label: string;
+  isExpired: boolean;
+  isoDate: string | null;
+} {
+  const isoDate = extractIsoDate(expiresAt);
+  if (!isoDate) {
+    return { label: 'No end date', isExpired: false, isoDate: null };
+  }
+  const parsedMs = expiresAt ? Date.parse(expiresAt) : NaN;
+  const isExpired = !Number.isNaN(parsedMs) ? parsedMs <= Date.now() : isoDate < toLocalIsoDate();
+  const formatted = formatDateShort(isoDate);
+  return {
+    label: isExpired ? `Expired · ${formatted}` : formatted,
+    isExpired,
+    isoDate,
+  };
+}
+
 function PauseSection({ member, scheduled = false }: { member: MemberDetail; scheduled?: boolean }) {
   const [resuming, setResuming] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -868,6 +889,10 @@ function SessionsOverrideSection({ member }: { member: MemberDetail }) {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [currentRemaining, setCurrentRemaining] = useState<number | null>(member.sessionsRemaining);
+
+  useEffect(() => {
+    setCurrentRemaining(member.sessionsRemaining);
+  }, [member.sessionsRemaining]);
 
   const sessionsTotal = member.sessionsTotal ?? 0;
 
@@ -1296,9 +1321,15 @@ function ChangeBillingDateSection({ member }: { member: MemberDetail }) {
 function SubscriptionSection({
   member,
   onPriceChanged,
+  onRenewed,
 }: {
   member: MemberDetail;
   onPriceChanged?: (newMrr: number) => void;
+  onRenewed?: (updates: {
+    expiresAt: string;
+    sessionsRemaining?: number | null;
+    sessionsTotal?: number | null;
+  }) => void;
 }) {
   const router = useRouter();
   const [cancelling, setCancelling] = useState(false);
@@ -1328,6 +1359,19 @@ function SubscriptionSection({
   const [priceErr, setPriceErr] = useState<string | null>(null);
   const [priceSuccess, setPriceSuccess] = useState<string | null>(null);
 
+  // ── Internal membership renewal modal state ────────────────────────────────
+  const [renewModalOpen, setRenewModalOpen] = useState(false);
+  const [renewMode, setRenewMode] = useState<'preset' | 'custom'>('preset');
+  const [renewMonths, setRenewMonths] = useState<number>(1);
+  const [renewCustomDate, setRenewCustomDate] = useState('');
+  const [renewAddSessions, setRenewAddSessions] = useState('');
+  const [renewPaymentAmount, setRenewPaymentAmount] = useState('');
+  const [renewPaymentMethod, setRenewPaymentMethod] = useState<'cash' | 'card' | 'eft'>('cash');
+  const [renewNote, setRenewNote] = useState('');
+  const [renewSaving, setRenewSaving] = useState(false);
+  const [renewErr, setRenewErr] = useState<string | null>(null);
+  const [renewSuccess, setRenewSuccess] = useState<string | null>(null);
+
   // ── Promo code state ───────────────────────────────────────────────────────
   const [promoInput, setPromoInput] = useState('');
   const [promoValidating, setPromoValidating] = useState(false);
@@ -1348,6 +1392,126 @@ function SubscriptionSection({
     setPriceErr(null);
     setPriceModalOpen(true);
   }, [member.mrr]);
+
+  const openRenewModal = useCallback(() => {
+    setRenewMode('preset');
+    setRenewMonths(1);
+    setRenewCustomDate('');
+    setRenewAddSessions('');
+    setRenewPaymentAmount('');
+    setRenewPaymentMethod('cash');
+    setRenewNote('');
+    setRenewErr(null);
+    setRenewModalOpen(true);
+  }, []);
+
+  const renewPreview = calculateRenewalEndDate({
+    currentExpiresAt: member.expiresAt ?? null,
+    todayIso,
+    durationMonths: renewMode === 'preset' ? renewMonths : undefined,
+    customEndDate: renewMode === 'custom' ? renewCustomDate : undefined,
+  });
+
+  const parsedRenewSessions = renewAddSessions.trim() === ''
+    ? 0
+    : /^\d+$/.test(renewAddSessions.trim())
+      ? Number(renewAddSessions.trim())
+      : NaN;
+
+  const parsedRenewPaymentCents = renewPaymentAmount.trim() === ''
+    ? null
+    : parseDollarInputToCents(renewPaymentAmount);
+
+  const renewHasPendingCancel = Boolean(
+    member.cancelAt || member.cancelRequestedAt || member.cancelEffectiveAt || cancelDone,
+  );
+
+  const handleConfirmRenew = useCallback(async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (renewSaving) return;
+
+    if (!renewPreview.ok) {
+      setRenewErr(renewPreview.error);
+      return;
+    }
+    if (member.planType === 'otc' && renewAddSessions.trim() !== '') {
+      if (!Number.isInteger(parsedRenewSessions) || parsedRenewSessions < 0 || parsedRenewSessions > 500) {
+        setRenewErr('Added sessions must be a whole number between 0 and 500.');
+        return;
+      }
+    }
+    if (renewPaymentAmount.trim() !== '' && parsedRenewPaymentCents === null) {
+      setRenewErr('Enter a valid positive dollar amount for the internal payment (e.g. 150.00).');
+      return;
+    }
+
+    setRenewSaving(true);
+    setRenewErr(null);
+    try {
+      const payload: Record<string, unknown> = {
+        ...(renewMode === 'preset'
+          ? { duration_months: renewMonths }
+          : { new_end_date: renewCustomDate }),
+        ...(member.planType === 'otc' && parsedRenewSessions > 0 ? { add_sessions: parsedRenewSessions } : {}),
+        ...(parsedRenewPaymentCents !== null
+          ? { payment_amount_cents: parsedRenewPaymentCents, payment_method: renewPaymentMethod }
+          : {}),
+        ...(renewNote.trim() ? { note: renewNote.trim() } : {}),
+      };
+
+      const res = await fetch(`/api/owner/memberships/${member.id}/renew`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        expires_at?: string;
+        new_end_date?: string;
+        sessions_remaining?: number | null;
+        sessions_total?: number | null;
+        error?: string;
+      };
+      if (!res.ok || !data.ok) {
+        setRenewErr(data.error ?? `Error ${res.status}`);
+      } else {
+        setCancelDone(null);
+        if (data.expires_at) {
+          onRenewed?.({
+            expiresAt: data.expires_at,
+            sessionsRemaining: data.sessions_remaining,
+            sessionsTotal: data.sessions_total,
+          });
+        }
+        const endLabel = data.new_end_date
+          ? formatIsoDateLong(data.new_end_date)
+          : formatIsoDateLong(renewPreview.value.newEndDate);
+        setRenewSuccess(`Membership renewed through ${endLabel}.`);
+        setRenewModalOpen(false);
+        router.refresh();
+      }
+    } catch (err) {
+      setRenewErr(err instanceof Error ? err.message : 'Unknown error');
+    } finally {
+      setRenewSaving(false);
+    }
+  }, [
+    renewSaving,
+    renewPreview,
+    member.id,
+    member.planType,
+    renewAddSessions,
+    parsedRenewSessions,
+    renewPaymentAmount,
+    parsedRenewPaymentCents,
+    renewMode,
+    renewMonths,
+    renewCustomDate,
+    renewPaymentMethod,
+    renewNote,
+    onRenewed,
+    router,
+  ]);
 
   const currentAmountCents = Math.round(member.mrr * 100);
   const parsedNewPriceCents = parseDollarInputToCents(priceInput);
@@ -1620,6 +1784,235 @@ function SubscriptionSection({
   const effectiveCancelDone = cancelDone ?? persistedCancelLabel;
 
   const canChangePrice = member.planType === 'eft' && subscriptionStatus !== 'cancelled';
+  const endSummary = formatMembershipEndSummary(member.expiresAt);
+  const canRenew = (
+    member.status === 'active'
+    || member.status === 'at-risk'
+    || member.status === 'paused'
+  ) && !cancelledNow && subscriptionStatus !== 'cancelled';
+
+  const renewModal = renewModalOpen ? (
+    <ModalShell title="Renew Membership" onClose={() => { if (!renewSaving) setRenewModalOpen(false); }} maxWidth={500}>
+      <form onSubmit={handleConfirmRenew}>
+        <div style={{
+          padding: '9px 12px',
+          borderRadius: 8,
+          background: brand.surfaceAlt,
+          border: `1px solid ${brand.border}`,
+          marginBottom: 14,
+          fontSize: 12,
+          color: brand.textMuted,
+          lineHeight: 1.5,
+        }}>
+          Internal facility renewal for <strong style={{ color: brand.text }}>{member.name}</strong> ({member.program}). Extends coverage directly in this portal without charging or calling Stripe.
+        </div>
+
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+          <span style={{ fontSize: 12, fontWeight: 700, color: brand.textMuted, textTransform: 'uppercase', letterSpacing: 0.5 }}>
+            Current End Date
+          </span>
+          <span style={{ fontSize: 13, fontWeight: 700, color: endSummary.isExpired ? brand.danger : brand.text }}>
+            {endSummary.isoDate ? `${endSummary.isExpired ? 'Expired · ' : ''}${formatIsoDateLong(endSummary.isoDate)}` : 'No end date set'}
+          </span>
+        </div>
+
+        <div style={{ marginBottom: 14 }}>
+          <div style={modalLabelStyle}>Renewal Term</div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+            {RENEWAL_DURATION_PRESET_MONTHS.map(months => {
+              const selected = renewMode === 'preset' && renewMonths === months;
+              return (
+                <button
+                  key={months}
+                  type="button"
+                  onClick={() => { setRenewMode('preset'); setRenewMonths(months); setRenewErr(null); }}
+                  style={{
+                    padding: '6px 12px',
+                    borderRadius: 6,
+                    border: `1px solid ${selected ? brand.gold : brand.border}`,
+                    background: selected ? withAlpha(brand.gold, '16') : brand.surfaceAlt,
+                    color: brand.text,
+                    fontSize: 12,
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                  }}
+                >
+                  +{months} {months === 1 ? 'Month' : 'Months'}
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => { setRenewMode('custom'); setRenewErr(null); }}
+              style={{
+                padding: '6px 12px',
+                borderRadius: 6,
+                border: `1px solid ${renewMode === 'custom' ? brand.gold : brand.border}`,
+                background: renewMode === 'custom' ? withAlpha(brand.gold, '16') : brand.surfaceAlt,
+                color: brand.text,
+                fontSize: 12,
+                fontWeight: 700,
+                cursor: 'pointer',
+              }}
+            >
+              Custom Date
+            </button>
+          </div>
+        </div>
+
+        {renewMode === 'custom' && (
+          <div style={{ marginBottom: 14 }}>
+            <label htmlFor="renew-custom-end-date" style={modalLabelStyle}>New End Date</label>
+            <input
+              id="renew-custom-end-date"
+              type="date"
+              required
+              min={endSummary.isoDate && endSummary.isoDate > todayIso ? endSummary.isoDate : todayIso}
+              value={renewCustomDate}
+              onChange={e => { setRenewCustomDate(e.target.value); setRenewErr(null); }}
+              style={modalInputStyle}
+            />
+          </div>
+        )}
+
+        {renewPreview.ok ? (
+          <div style={{
+            padding: '10px 12px',
+            borderRadius: 8,
+            background: withAlpha(brand.success, '0d'),
+            border: `1px solid ${withAlpha(brand.success, '40')}`,
+            marginBottom: 14,
+            fontSize: 12,
+            color: brand.text,
+            lineHeight: 1.5,
+          }}>
+            <div style={{ fontWeight: 700, color: brand.success, marginBottom: 3 }}>
+              {renewPreview.value.previousEndDate
+                ? `${formatIsoDateLong(renewPreview.value.previousEndDate)} → ${formatIsoDateLong(renewPreview.value.newEndDate)}`
+                : `No end date → ${formatIsoDateLong(renewPreview.value.newEndDate)}`}
+            </div>
+            <div style={{ color: brand.textMuted }}>
+              {renewPreview.value.extendedFrom === 'current_end_date'
+                ? `Extends from the current end date (+${renewPreview.value.addedDays} days) so all remaining days are preserved.`
+                : `Extends from today (+${renewPreview.value.addedDays} days).`}
+              {renewHasPendingCancel ? ' Pending cancellation will be cleared.' : ''}
+            </div>
+          </div>
+        ) : renewMode === 'custom' && renewCustomDate ? (
+          <div style={{
+            padding: '8px 10px',
+            borderRadius: 6,
+            background: brand.dangerBg,
+            marginBottom: 14,
+            fontSize: 12,
+            color: brand.danger,
+          }}>
+            {renewPreview.error}
+          </div>
+        ) : null}
+
+        {member.planType === 'otc' && (
+          <div style={{ marginBottom: 14 }}>
+            <label htmlFor="renew-add-sessions" style={modalLabelStyle}>
+              Add Session Credits (Optional)
+            </label>
+            <input
+              id="renew-add-sessions"
+              type="number"
+              min="0"
+              max="500"
+              step="1"
+              placeholder="e.g. 4"
+              value={renewAddSessions}
+              onChange={e => { setRenewAddSessions(e.target.value); setRenewErr(null); }}
+              style={modalInputStyle}
+            />
+            <div style={{ fontSize: 11, color: brand.textMuted, marginTop: 4 }}>
+              Current balance: {member.sessionsRemaining ?? 0} of {member.sessionsTotal ?? 0} sessions
+              {Number.isInteger(parsedRenewSessions) && parsedRenewSessions > 0
+                ? ` → ${(member.sessionsRemaining ?? 0) + parsedRenewSessions} of ${(member.sessionsTotal ?? 0) + parsedRenewSessions} sessions`
+                : ''}
+            </div>
+          </div>
+        )}
+
+        <div className="member-modal-grid-2" style={{ marginBottom: 14 }}>
+          <div>
+            <label htmlFor="renew-payment-amount" style={modalLabelStyle}>
+              Internal Payment (Optional, USD)
+            </label>
+            <input
+              id="renew-payment-amount"
+              type="number"
+              step="0.01"
+              min="0.01"
+              max="100000"
+              placeholder="e.g. 150.00"
+              value={renewPaymentAmount}
+              onChange={e => { setRenewPaymentAmount(e.target.value); setRenewErr(null); }}
+              style={modalInputStyle}
+            />
+          </div>
+          <div>
+            <label htmlFor="renew-payment-method" style={modalLabelStyle}>
+              Payment Method
+            </label>
+            <select
+              id="renew-payment-method"
+              value={renewPaymentMethod}
+              onChange={e => setRenewPaymentMethod(e.target.value as 'cash' | 'card' | 'eft')}
+              disabled={!renewPaymentAmount.trim()}
+              style={{ ...modalInputStyle, appearance: 'auto', opacity: renewPaymentAmount.trim() ? 1 : 0.6 }}
+            >
+              <option value="cash">Cash</option>
+              <option value="card">Card (External / Terminal)</option>
+              <option value="eft">EFT / Bank</option>
+            </select>
+          </div>
+        </div>
+
+        <div style={{ marginBottom: 14 }}>
+          <label htmlFor="renew-note" style={modalLabelStyle}>Staff Note (Optional)</label>
+          <input
+            id="renew-note"
+            type="text"
+            maxLength={300}
+            placeholder="e.g. Early 3-month renewal paid at front desk"
+            value={renewNote}
+            onChange={e => setRenewNote(e.target.value)}
+            style={modalInputStyle}
+          />
+        </div>
+
+        {renewErr && (
+          <div role="alert" style={{
+            padding: '8px 10px',
+            background: brand.dangerBg,
+            borderRadius: 6,
+            fontSize: 12,
+            color: brand.danger,
+            marginBottom: 12,
+          }}>
+            {renewErr}
+          </div>
+        )}
+
+        <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
+          <OButton type="button" variant="secondary" size="sm" onClick={() => setRenewModalOpen(false)} disabled={renewSaving}>
+            Cancel
+          </OButton>
+          <OButton
+            type="submit"
+            variant="gold"
+            size="sm"
+            disabled={renewSaving || !renewPreview.ok}
+          >
+            {renewSaving ? 'Renewing…' : 'Confirm Renewal'}
+          </OButton>
+        </div>
+      </form>
+    </ModalShell>
+  ) : null;
 
   const changePriceModal = priceModalOpen ? (
     <ModalShell title="Change Recurring Billing Price" onClose={() => { if (!priceSaving) setPriceModalOpen(false); }}>
@@ -1849,6 +2242,27 @@ function SubscriptionSection({
             </div>
           )}
 
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+            <span style={{ fontSize: 12, color: brand.textMuted }}>Membership ends</span>
+            <span style={{ fontSize: 12, fontWeight: 700, color: endSummary.isExpired ? brand.danger : brand.text }}>
+              {endSummary.label}
+            </span>
+          </div>
+
+          {renewSuccess && (
+            <div style={{
+              padding: '8px 10px',
+              background: brand.successBg,
+              borderRadius: 6,
+              fontSize: 12,
+              color: brand.success,
+              fontWeight: 600,
+              marginBottom: 10,
+            }}>
+              {renewSuccess}
+            </div>
+          )}
+
           {canChangePrice && (
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
               <span style={{ fontSize: 12, color: brand.textMuted }}>
@@ -1994,6 +2408,18 @@ function SubscriptionSection({
             </>
           )}
 
+          {canRenew && (
+            <OButton
+              variant="secondary"
+              size="sm"
+              icon={Calendar}
+              onClick={openRenewModal}
+              style={{ width: '100%', justifyContent: 'center', marginBottom: !effectiveCancelDone ? 8 : 0 }}
+            >
+              Renew Membership
+            </OButton>
+          )}
+
           {!effectiveCancelDone && (
             <button
               type="button"
@@ -2018,6 +2444,7 @@ function SubscriptionSection({
           )}
         </OCard>
         {changePriceModal}
+        {renewModal}
         {cancelModal}
         <ConfirmDialog
           open={confirmAction === 'activate'}
@@ -2157,6 +2584,12 @@ function SubscriptionSection({
             </div>
           )}
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span style={{ fontSize: 12, color: brand.textMuted }}>Membership ends</span>
+            <span style={{ fontSize: 12, fontWeight: 700, color: endSummary.isExpired ? brand.danger : brand.text }}>
+              {endSummary.label}
+            </span>
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span style={{ fontSize: 12, color: brand.textMuted }}>Stripe sub</span>
             <span style={{
               fontSize: 12,
@@ -2232,6 +2665,20 @@ function SubscriptionSection({
             marginBottom: 8,
           }}>
             {priceSuccess}
+          </div>
+        )}
+
+        {renewSuccess && (
+          <div style={{
+            padding: '8px 10px',
+            background: brand.successBg,
+            borderRadius: 6,
+            fontSize: 12,
+            color: brand.success,
+            fontWeight: 600,
+            marginBottom: 8,
+          }}>
+            {renewSuccess}
           </div>
         )}
 
@@ -2336,6 +2783,18 @@ function SubscriptionSection({
           </button>
         )}
 
+        {canRenew && (
+          <OButton
+            variant="secondary"
+            size="sm"
+            icon={Calendar}
+            onClick={openRenewModal}
+            style={{ width: '100%', justifyContent: 'center', marginBottom: canCancel ? 8 : 0 }}
+          >
+            Renew Membership
+          </OButton>
+        )}
+
         {canCancel && (
           <button
             type="button"
@@ -2360,6 +2819,7 @@ function SubscriptionSection({
         )}
       </OCard>
       {changePriceModal}
+      {renewModal}
       {cancelModal}
       <ConfirmDialog
         open={confirmAction === 'retry'}
@@ -4023,17 +4483,20 @@ export function MemberDetailContent({ member: initialMember, waiverStatus, waive
                     ?? ((!demo && (m as MemberDetail).cardBrand && (m as MemberDetail).cardLast4)
                       ? `${(m as MemberDetail).cardBrand!.toUpperCase()} ···· ${(m as MemberDetail).cardLast4}`
                       : '—');
-                  return [
-                    { label: isFutureEft ? 'First charge' : 'Next charge', value: m.nextCharge, highlightGold: isFutureEft },
-                    { label: 'Method', value: cardLabel, highlightGold: false },
-                    { label: 'Auto-pay', value: m.planType === 'eft' ? 'ON' : '—', highlightGold: false },
+                  const billingEndSummary = !demo ? formatMembershipEndSummary((m as MemberDetail).expiresAt) : null;
+                  const rows = [
+                    { label: isFutureEft ? 'First charge' : 'Next charge', value: m.nextCharge, highlightGold: isFutureEft, isDanger: false },
+                    ...(!demo && billingEndSummary ? [{ label: 'Membership ends', value: billingEndSummary.label, highlightGold: false, isDanger: billingEndSummary.isExpired }] : []),
+                    { label: 'Method', value: cardLabel, highlightGold: false, isDanger: false },
+                    { label: 'Auto-pay', value: m.planType === 'eft' ? 'ON' : '—', highlightGold: false, isDanger: false },
                   ];
-                })().map((row, i) => (
-                  <div key={i} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: i < 2 ? 8 : 0 }}>
+                  return rows;
+                })().map((row, i, arr) => (
+                  <div key={i} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: i < arr.length - 1 ? 8 : 0 }}>
                     <div style={{ fontSize: 12, color: brand.textMuted }}>{row.label}</div>
                     <div style={{
                       fontSize: 12, fontWeight: 700,
-                      color: row.value === 'Overdue' ? brand.danger : row.value === 'ON' ? brand.success : row.highlightGold ? brand.gold : brand.text,
+                      color: row.isDanger || row.value === 'Overdue' ? brand.danger : row.value === 'ON' ? brand.success : row.highlightGold ? brand.gold : brand.text,
                     }}>
                       {row.value === 'ON' ? (
                         <span style={{ background: brand.successBg, color: brand.success, padding: '2px 8px', borderRadius: 4, fontSize: 12 }}>ON</span>
@@ -4142,6 +4605,18 @@ export function MemberDetailContent({ member: initialMember, waiverStatus, waive
             <SubscriptionSection
               member={m as MemberDetail}
               onPriceChanged={newMrr => setM(prev => ({ ...prev, mrr: newMrr }))}
+              onRenewed={updates => setM(prev => {
+                if (isDemo(prev)) return prev;
+                return {
+                  ...prev,
+                  expiresAt: updates.expiresAt,
+                  cancelAt: null,
+                  cancelRequestedAt: null,
+                  cancelEffectiveAt: null,
+                  ...(updates.sessionsRemaining !== undefined ? { sessionsRemaining: updates.sessionsRemaining } : {}),
+                  ...(updates.sessionsTotal !== undefined ? { sessionsTotal: updates.sessionsTotal } : {}),
+                };
+              })}
             />
           )}
 
