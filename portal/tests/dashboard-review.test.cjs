@@ -63,26 +63,17 @@ test('copy uses the external browser origin and shows expiry even if clipboard i
   }
 });
 
-test('the owner account menu links to the style guide and closes on selection', () => {
+test('the account menu keeps Theme selection and omits Dashboard theme previews', () => {
   const React = require('react');
   const { renderToStaticMarkup } = require('react-dom/server');
-  let open = true;
   const { UserMenu } = load('../components/navigation/UserMenu.tsx', {
     'react/jsx-runtime': require('react/jsx-runtime'),
-    react: { ...React, useState: () => [open, value => { open = value; }] },
-    'next/link': { default: props => React.createElement('a', { href: props.href }, props.children) },
+    react: { ...React, useState: () => [true, () => {}] },
     'lucide-react': require('lucide-react'),
-    '@/components/theme/ThemeToggle': { ThemeToggle: () => null },
+    '@/components/theme/ThemeToggle': { ThemeToggle: () => React.createElement('div', { 'data-testid': 'theme-toggle' }) },
   });
-  let link;
-  function Menu({ enabled }) {
-    const tree = UserMenu({ displayName: 'Test', showDashboardPreviews: enabled });
-    link = tree.props.children[1]?.props.children.find(child => child?.props?.href);
-    return tree;
-  }
-  const render = enabled => renderToStaticMarkup(React.createElement(Menu, { enabled }));
-  assert.doesNotMatch(render(false), /style-guide/);
-  assert.match(render(true), /href="\/owner\/style-guide">Dashboard theme previews/);
-  link.props.onClick();
-  assert.equal(open, false);
+  const html = renderToStaticMarkup(React.createElement(UserMenu, { displayName: 'Test', roleLabel: 'Owner', signOut: null }));
+  assert.match(html, /data-testid="theme-toggle"/);
+  assert.doesNotMatch(html, /style-guide/);
+  assert.doesNotMatch(html, /Dashboard theme previews/);
 });

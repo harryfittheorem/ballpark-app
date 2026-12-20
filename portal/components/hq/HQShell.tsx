@@ -7,7 +7,6 @@ import type { GlassItem, GlassSector } from '@/components/navigation/GlassNaviga
 import { GlassShellFrame, type Crumb } from '@/components/navigation/GlassShellFrame';
 import { AskOrJump, type JumpDestination } from '@/components/navigation/AskOrJump';
 import { UserMenu } from '@/components/navigation/UserMenu';
-import { ThemeToggle } from '@/components/theme/ThemeToggle';
 
 // The HQ console's existing destinations, unchanged.
 const HQ_SECTORS: GlassSector[] = [
@@ -71,8 +70,7 @@ export function HQShell({ children, email }: HQShellProps) {
       footerLabel="INFINITE HITTING HQ"
       breadcrumbs={breadcrumbs}
       contextLabel="Infinite Hitting HQ"
-      topbarEnd={<>
-        <span className="hidden sm:block"><ThemeToggle compact /></span>
+      topbarEnd={(
         <UserMenu
           displayName={email || 'Super admin'}
           email={email}
@@ -84,7 +82,7 @@ export function HQShell({ children, email }: HQShellProps) {
             </a>
           )}
         />
-      </>}
+      )}
       palette={({ open, onClose, onNavigate, recentHrefs }) => (
         <AskOrJump
           open={open}

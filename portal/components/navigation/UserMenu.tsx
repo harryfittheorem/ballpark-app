@@ -1,16 +1,14 @@
 'use client';
 
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { ChevronDown, Palette } from 'lucide-react';
-import Link from 'next/link';
+import { ChevronDown } from 'lucide-react';
 import { ThemeToggle } from '@/components/theme/ThemeToggle';
 
 /**
  * Top-bar account menu: who is signed in, where, the theme choice and sign-out.
  * `signOut` is supplied by the shell so each area keeps its existing sign-out path.
  */
-export function UserMenu({ displayName, email, locationName, roleLabel, signOut, showDashboardPreviews }: {
-  showDashboardPreviews?: boolean;
+export function UserMenu({ displayName, email, locationName, roleLabel, signOut }: {
   displayName: string;
   email?: string | null;
   locationName?: string;
@@ -66,11 +64,6 @@ export function UserMenu({ displayName, email, locationName, roleLabel, signOut,
             <span>Theme</span>
             <ThemeToggle compact />
           </div>
-          {showDashboardPreviews && (
-            <Link href="/owner/style-guide" prefetch={false} className="gx-usermenu-row hover:underline" onClick={() => setOpen(false)}>
-              Dashboard theme previews <Palette size={16} aria-hidden="true" />
-            </Link>
-          )}
           <div className="gx-usermenu-foot">{signOut}</div>
         </div>
       )}

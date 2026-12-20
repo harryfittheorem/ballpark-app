@@ -17,7 +17,6 @@ import type { GlassItem, GlassSector } from './navigation/GlassNavigation';
 import { AskOrJump, type JumpDestination } from './navigation/AskOrJump';
 import { GlassShellFrame, type Crumb } from './navigation/GlassShellFrame';
 import { UserMenu } from './navigation/UserMenu';
-import { ThemeToggle } from './theme/ThemeToggle';
 import { LocationSwitcher } from './navigation/LocationSwitcher';
 import type { PortalLocation } from '@/lib/portalLocation';
 
@@ -254,10 +253,8 @@ export function PortalShell({
       breadcrumbs={breadcrumbs}
       contextLabel={placeName}
       navigateRef={navigateRef}
-      topbarEnd={<>
-        <span className="hidden sm:block"><ThemeToggle compact /></span>
+      topbarEnd={(
         <UserMenu
-          showDashboardPreviews={role === 'owner'}
           displayName={displayName}
           email={email}
           locationName={placeName}
@@ -271,7 +268,7 @@ export function PortalShell({
             </form>
           )}
         />
-      </>}
+      )}
       beforeContent={groupedNavigation ? <PortalFollowupNavigation role={role as 'owner' | 'admin'} /> : undefined}
       palette={({ open, onClose, onNavigate, recentHrefs }) => (
         <AskOrJump
