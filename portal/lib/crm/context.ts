@@ -1,3 +1,4 @@
+import { createClient as createSupabaseClient } from '@supabase/supabase-js';
 import { getRequestAuth } from '@/lib/supabase/requestAuth';
 import { readAppRole, readTenantId } from '@/lib/auth';
 import { assertUUID, fixtureLocation, fixtureTenant, literal, localSQL, previewReady } from './local';
@@ -19,10 +20,33 @@ async function approvedPreviewScope(): Promise<{ location_id: string; operator_i
   } catch { throw new Error('Approved rehearsal scope is invalid'); }
 }
 
-/** Cookie identity only. No service role can act as the caller. */
+async function crmRequestAuth(request: Request) {
+  const authorization = request.headers.get('authorization');
+  if (authorization !== null) {
+    const token = authorization.match(/^Bearer ([^\s]+)$/i)?.[1];
+    const client = createSupabaseClient(
+      process.env.NEXT_PUBLIC_SUPABASE_URL!,
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+      {
+        auth: { persistSession: false, autoRefreshToken: false },
+        global: { headers: { Authorization: `Bearer ${token ?? ''}` } },
+      },
+    );
+    if (!token) return { client, user: null, session: null };
+    const { data, error } = await client.auth.getUser(token);
+    return {
+      client,
+      user: error || !data.user ? null : data.user,
+      session: error || !data.user ? null : { access_token: token, user: data.user },
+    };
+  }
+  return getRequestAuth();
+}
+
+/** Cookie identity, or the phone's Bearer access token. No service role can act as the caller. */
 export async function crmContext(request: Request): Promise<CRMContext> {
-  const { client, user, session } = await getRequestAuth();
-  const role = readAppRole(session), tenantId = readTenantId(session);
+  const { client, user, session } = await crmRequestAuth(request);
+  const role = readAppRole(session as Parameters<typeof readAppRole>[0]), tenantId = readTenantId(session as Parameters<typeof readTenantId>[0]);
   // A Supabase session id survives token refresh, but changes on a new login.
   // getRequestAuth verifies the token via getUser(); an arbitrary browser cookie is not identity.
   let sessionId: string | undefined;

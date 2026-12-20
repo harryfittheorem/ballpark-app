@@ -6,10 +6,12 @@ import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-
 
 import type { OwnerTabParamList } from '@/navigation/types';
 import { newLeadThread, unrepliedThreads } from '@/owner/logic';
+import { draftSuggestedReply } from '@/owner/suggestedReply';
 import { useOwner } from '@/owner/workspace';
 import { ownerBright, ownerHit } from '@/theme/ownerBright';
 import { fontFamilies } from '@/theme';
 
+import { CallSheet } from './CallSheet';
 import { Avatar, Notice, OwnerPage, useOwnerFrame } from './chrome';
 
 type Mode = 'unreplied' | 'all' | 'announce';
@@ -39,6 +41,9 @@ export default function MessagesScreen() {
   const [draft, setDraft] = useState('');
   const [announceTitle, setAnnounceTitle] = useState('This week at the gym');
   const [announceBody, setAnnounceBody] = useState('');
+  const [suggesting, setSuggesting] = useState(false);
+  const [suggestError, setSuggestError] = useState<string | null>(null);
+  const [callOpen, setCallOpen] = useState(false);
   const lead = newLeadThread(owner.state);
   const queue = mode === 'all' ? owner.state.threads : unrepliedThreads(owner.state);
   const active = owner.state.threads.find((thread) => thread.id === activeId) ?? queue[0] ?? null;
@@ -46,7 +51,8 @@ export default function MessagesScreen() {
 
   useEffect(() => {
     if (route.params?.threadId) setActiveId(route.params.threadId);
-  }, [route.params?.threadId]);
+    if (route.params?.draft) setDraft(route.params.draft);
+  }, [route.params?.threadId, route.params?.draft]);
 
   return (
     <OwnerPage testID="messages-screen">
@@ -135,12 +141,32 @@ export default function MessagesScreen() {
                 </View>
               ))}
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
+                <Pressable
+                  testID="suggest-reply"
+                  style={styles.chip}
+                  onPress={() => {
+                    setSuggesting(true);
+                    setSuggestError(null);
+                    void draftSuggestedReply({ thread: active, preview: owner.preview, state: owner.state }).then((result) => {
+                      setSuggesting(false);
+                      if (!result.ok) {
+                        setSuggestError(result.error);
+                        return;
+                      }
+                      setDraft(result.text);
+                    });
+                  }}
+                >
+                  <Text style={styles.chipText}>{suggesting ? 'Drafting…' : 'Suggest reply'}</Text>
+                </Pressable>
                 {CHIPS.map((chip) => (
                   <Pressable key={chip.id} testID={`chip-${chip.id}`} style={styles.chip} onPress={() => setDraft(chip.text)}>
                     <Text style={styles.chipText}>{chip.label}</Text>
                   </Pressable>
                 ))}
               </ScrollView>
+              {suggestError ? <Text testID="suggest-reply-error" style={styles.retry}>{suggestError}</Text> : null}
+              <Text testID="suggest-reply-note" style={styles.threadMeta}>Suggested replies stay in the box until you press Send.</Text>
               <View style={styles.composer}>
                 <TextInput
                   testID="message-input"
@@ -150,7 +176,7 @@ export default function MessagesScreen() {
                   placeholderTextColor={ownerBright.muted}
                   style={styles.composerInput}
                 />
-                <Pressable testID="message-call" accessibilityRole="button" accessibilityLabel="Call" style={styles.round} onPress={() => setDraft((value) => value || 'Calling now.')}>
+                <Pressable testID="message-call" accessibilityRole="button" accessibilityLabel="Call" style={styles.round} onPress={() => setCallOpen(true)}>
                   <Phone color={ownerBright.success} size={18} strokeWidth={2.2} />
                 </Pressable>
                 <Pressable
@@ -167,6 +193,14 @@ export default function MessagesScreen() {
               </View>
             </View>
           ) : <Text style={styles.empty}>No messages waiting.</Text>}
+          <CallSheet
+            visible={callOpen}
+            thread={active}
+            name={active?.name ?? ''}
+            phone={active?.phone ?? ''}
+            onClose={() => setCallOpen(false)}
+            onFollowUp={(text) => setDraft(text)}
+          />
 
           {mode !== 'announce' ? (
             <View testID="next-unreplied">

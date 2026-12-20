@@ -12,6 +12,8 @@ import { errorMessage } from '@/utils/error';
 import { greetingForHour, hourInZone, initials, money } from './format';
 import { groupRoster, type RosterSourceRow } from './logic';
 import { applyLiveAttendance, buildLiveMoney, portalSend } from './moneyLive';
+import { leadFromThread, threadIsLead } from './people';
+import { waitlistLoadError } from './waitlistCopy';
 import type { AnnouncementDraft, AttentionItem, ChecklistItem, MemberProfile, MessageThread, OwnerState, TodaySnapshot } from './types';
 
 const db = supabase as unknown as SupabaseClient;
@@ -229,14 +231,25 @@ export async function loadLiveOwner(input: LiveLoadInput): Promise<{ state: Owne
 
   const waitlist = locationId
     ? await safe('Waitlist', notices, async () => {
-      const result = await portalSend(
-        'GET',
-        `/api/owner/waitlist?locationId=${encodeURIComponent(locationId)}&start=${encodeURIComponent(bounds.start.toISOString())}&end=${encodeURIComponent(bounds.end.toISOString())}`,
-      );
+      const portalUrl = process.env.EXPO_PUBLIC_PORTAL_URL?.replace(/\/$/, '') ?? '';
+      if (!portalUrl) {
+        throw new Error(waitlistLoadError({ portalUrl }));
+      }
+      let result: Awaited<ReturnType<typeof portalSend>>;
+      try {
+        result = await portalSend(
+          'GET',
+          `/api/owner/waitlist?locationId=${encodeURIComponent(locationId)}&start=${encodeURIComponent(bounds.start.toISOString())}&end=${encodeURIComponent(bounds.end.toISOString())}`,
+        );
+      } catch {
+        throw new Error(waitlistLoadError({ portalUrl, threw: true }));
+      }
       if (!result.ok) {
-        throw new Error(result.status === 0
-          ? 'Owners cannot read the waitlist from this phone. The database policy leaves owners out, and the portal link is not set.'
-          : result.message);
+        throw new Error(waitlistLoadError({
+          portalUrl,
+          status: result.status,
+          message: result.message,
+        }));
       }
       const rows = result.json?.waitlist;
       return Array.isArray(rows) ? rows as {
@@ -310,6 +323,10 @@ export async function loadLiveOwner(input: LiveLoadInput): Promise<{ state: Owne
     : emptyToday('none', 'No location', timezone);
 
   const members = await loadMembers(locationId, notices);
+  const leads = threads
+    .filter((thread) => threadIsLead(thread, members))
+    .map((thread) => leadFromThread(thread, locationId));
+  const people = [...members, ...leads];
   const announcements = await loadAnnouncements(locationId, notices);
   const moneyDesk = applyLiveAttendance(await buildLiveMoney({
     locations: locations.map((location) => ({
@@ -341,10 +358,11 @@ export async function loadLiveOwner(input: LiveLoadInput): Promise<{ state: Owne
       locationId: locationId || 'none',
       coachFilterId: null,
       todayByLocation,
-      members,
+      members: people,
       threads,
       announcements,
       money: moneyDesk,
+      callRecaps: [],
       nowIso: null,
     },
   };
@@ -478,19 +496,35 @@ async function loadCoachMessageThreads(locationName: string): Promise<MessageThr
 async function loadMembers(locationId: string, notices: string[]): Promise<MemberProfile[]> {
   if (!locationId) return [];
   return safe('People', notices, async () => {
-    const { data: families, error } = await supabase
-      .from('families')
-      .select('id, parent_first_name, parent_last_name, parent_phone, parent_email, card_brand, card_last4, last_active_at, primary_location_id')
-      .eq('primary_location_id', locationId)
-      .limit(80);
-    if (error) throw error;
-    const ids = (families ?? []).map((family) => family.id);
+    const families: Array<{
+      id: string;
+      parent_first_name: string | null;
+      parent_last_name: string | null;
+      parent_phone: string | null;
+      parent_email: string | null;
+      card_brand: string | null;
+      card_last4: string | null;
+      last_active_at: string | null;
+      primary_location_id: string | null;
+    }> = [];
+    for (let from = 0; from < 5000; from += 500) {
+      const page = await supabase
+        .from('families')
+        .select('id, parent_first_name, parent_last_name, parent_phone, parent_email, card_brand, card_last4, last_active_at, primary_location_id')
+        .eq('primary_location_id', locationId)
+        .range(from, from + 499);
+      if (page.error) throw page.error;
+      const rows = page.data ?? [];
+      families.push(...rows);
+      if (rows.length < 500) break;
+    }
+    const ids = families.map((family) => family.id);
     if (!ids.length) return [];
     const [kidsRes, membershipRes, waiverRes, payRes] = await Promise.all([
       supabase.from('kids').select('id, family_id, first_name, last_name, points_balance').in('family_id', ids),
       supabase.from('memberships').select('id, family_id, kid_id, plan_name, status, sessions_remaining, expires_at, cancel_requested_at, payment_failed_at').in('family_id', ids),
       supabase.from('family_waivers').select('family_id, signed_at').in('family_id', ids),
-      supabase.from('payment_events').select('id, family_id, amount_cents, created_at, status').in('family_id', ids).eq('status', 'paid').order('created_at', { ascending: false }).limit(80),
+      supabase.from('payment_events').select('id, family_id, amount_cents, created_at, status').in('family_id', ids).eq('status', 'paid').order('created_at', { ascending: false }).limit(400),
     ]);
     if (kidsRes.error) throw kidsRes.error;
     const kidList = kidsRes.data ?? [];
@@ -502,7 +536,7 @@ async function loadMembers(locationId: string, notices: string[]): Promise<Membe
     const signed = new Set((waiverRes.data ?? []).map((row) => row.family_id));
     const now = Date.now();
     return kidList.map((kid) => {
-      const family = (families ?? []).find((item) => item.id === kid.family_id);
+      const family = families.find((item) => item.id === kid.family_id);
       const membership = (membershipRes.data ?? []).find((item) => item.kid_id === kid.id) ?? null;
       const parentName = family ? [family.parent_first_name, family.parent_last_name].filter(Boolean).join(' ') : 'Parent';
       const name = [kid.first_name, kid.last_name].filter(Boolean).join(' ');
@@ -510,8 +544,10 @@ async function loadMembers(locationId: string, notices: string[]): Promise<Membe
       const lastActive = family?.last_active_at ? new Date(family.last_active_at).getTime() : null;
       const credits = membership?.sessions_remaining ?? null;
       return {
-        id: kid.family_id,
+        id: kid.id,
         kidId: kid.id,
+        familyId: kid.family_id,
+        contactKind: 'member' as const,
         name,
         initials: initials(name),
         status: membership?.status === 'paused' ? 'paused' : membership?.status === 'cancelled' ? 'cancelled' : 'active',

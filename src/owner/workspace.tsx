@@ -44,8 +44,11 @@ import { happyReviewThreadIds } from './reviewRecipients';
 import { isE2eLabel, planCharge, validateSignup, type ChargeInput } from './money';
 import { liveValidatePromo, portalPost, portalSend } from './moneyLive';
 import { holdFreshOnLoad, publishQaBridge } from './qa';
+import { leadFromThread, peopleDirectory } from './people';
+import { leadCreateBody, validateLeadDraft } from './saveLead';
 import { ownerReducer, type OwnerAction } from './reducer';
 import type { CheckoutDraft, MemberProfile, MessageThread, OwnerSession, OwnerState, SignupForm, TodaySnapshot } from './types';
+import type { CallRecap } from './callRecap';
 
 export interface OwnerApi {
   preview: boolean;
@@ -93,6 +96,9 @@ export interface OwnerApi {
   member: (memberId: string) => MemberProfile | null;
   thread: (threadId: string) => MessageThread | null;
   nowMs: () => number;
+  addPerson: (person: { name: string; phone: string; email: string }) => Promise<{ ok: true } | { ok: false; error: string }>;
+  refreshPeople: () => Promise<void>;
+  rememberCallRecap: (recap: OwnerState['callRecaps'][number]) => void;
 }
 
 const OwnerContext = createContext<OwnerApi | null>(null);
@@ -798,9 +804,72 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
         });
       },
       session: (sessionId) => findSession(state, sessionId),
-      member: (memberId) => findMember(state, memberId),
+      member: (memberId) => peopleDirectory(state).find((person) => person.id === memberId || person.kidId === memberId) ?? findMember(state, memberId),
       thread: (threadId) => state.threads.find((item) => item.id === threadId) ?? null,
       nowMs: () => (state.nowIso ? new Date(state.nowIso).getTime() : Date.now()),
+      addPerson: async ({ name, phone, email }) => {
+        const valid = validateLeadDraft({ name, phone, email });
+        if (!valid.ok) return valid;
+        if (preview) {
+          const threadId = `lead-${uuidv4()}`;
+          const thread: MessageThread = {
+            id: threadId,
+            name: valid.name,
+            initials: valid.name.split(' ').map((part) => part[0] ?? '').join('').slice(0, 2).toUpperCase(),
+            phone: valid.phone,
+            locationLabel: today?.locationName ?? 'Location',
+            stage: 'New Lead',
+            atLabel: nowLabel(),
+            channel: 'App',
+            unreplied: false,
+            isNewLead: true,
+            revision: 0,
+            familyId: null,
+            kidId: null,
+            messages: [],
+          };
+          dispatch({ type: 'replace', state: { ...stateRef.current, threads: [thread, ...stateRef.current.threads], members: [leadFromThread(thread, stateRef.current.locationId), ...stateRef.current.members] } });
+          setNotice(`${valid.name} was saved as a lead.`);
+          return { ok: true };
+        }
+        const saved = await portalSend('POST', '/api/owner/leads', leadCreateBody(stateRef.current.locationId, valid));
+        if (!saved.ok) return { ok: false, error: saved.message };
+        const threadId = typeof saved.json?.thread_id === 'string' ? saved.json.thread_id : uuidv4();
+        const thread: MessageThread = {
+          id: threadId,
+          name: valid.name,
+          initials: valid.name.split(' ').map((part) => part[0] ?? '').join('').slice(0, 2).toUpperCase(),
+          phone: valid.phone,
+          locationLabel: today?.locationName ?? 'Location',
+          stage: 'New Lead',
+          atLabel: nowLabel(),
+          channel: 'App',
+          unreplied: false,
+          isNewLead: true,
+          revision: 0,
+          familyId: null,
+          kidId: null,
+          messages: [],
+        };
+        dispatch({ type: 'replace', state: { ...stateRef.current, threads: [thread, ...stateRef.current.threads], members: [leadFromThread(thread, stateRef.current.locationId), ...stateRef.current.members] } });
+        setNotice(`${valid.name} was saved to the CRM.`);
+        return { ok: true };
+      },
+      rememberCallRecap: (recap: CallRecap) => {
+        const current = stateRef.current;
+        const existing = current.callRecaps ?? [];
+        dispatch({ type: 'replace', state: { ...current, callRecaps: [recap, ...existing.filter((item) => item.callId !== recap.callId)] } });
+      },
+      refreshPeople: async () => {
+        if (preview || !auth.user) return;
+        const loaded = await loadLiveOwner({
+          rawAppRole: auth.rawAppRole,
+          userId: auth.user.id,
+          locationId: stateRef.current.locationId,
+        });
+        dispatch({ type: 'replace', state: loaded.state });
+        setNotice(loaded.notices.find((item) => item.startsWith('People:')) ?? loaded.notices[0] ?? null);
+      },
     };
   }, [auth.rawAppRole, auth.tenantId, auth.user, dispatch, hydration, loading, notice, preview, run, state]);
 

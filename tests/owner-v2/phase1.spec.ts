@@ -188,9 +188,31 @@ test.describe('manage session', () => {
 test.describe('people', () => {
   test('search, filters, profile, and the bottom actions', async ({ page }) => {
     await page.goto(`${OWNER}&shot=people`);
+    await expect(page.getByTestId('people-idle')).toBeVisible();
+    await expect(page.getByTestId('person-maya')).toHaveCount(0);
+    await page.getByTestId('people-add').click();
+    await page.getByTestId('lead-name').fill('Pat Lee');
+    await page.getByTestId('lead-phone').fill('5125550199');
+    await page.getByTestId('lead-email').fill('pat.lee@example.com');
+    await page.getByTestId('lead-save').click();
+    await expect(page.getByTestId('add-person-sheet')).toHaveCount(0);
+    await page.getByTestId('people-search').fill('Pat Lee');
+    await expect(page.getByText('Pat Lee', { exact: true })).toBeVisible();
+    await page.getByTestId('people-search').fill('');
     await page.getByTestId('people-search').fill('Maya');
     await expect(page.getByTestId('person-maya')).toBeVisible();
     await expect(page.getByTestId('person-carlos')).toHaveCount(0);
+    await page.getByTestId('people-search').fill('Chen');
+    await expect(page.getByTestId('person-maya')).toBeVisible();
+    await expect(page.getByTestId('person-leo')).toBeVisible();
+    await page.getByTestId('people-search').fill('David Chen');
+    await expect(page.getByTestId('person-lead:david-chen')).toHaveCount(0);
+    await page.getByTestId('people-search').fill('Jordan');
+    await expect(page.getByTestId('person-lead:jordan')).toBeVisible();
+    await page.getByTestId('person-lead:jordan').click();
+    await expect(page.getByTestId('profile-screen')).toBeVisible();
+    await expect(page.getByTestId('profile-missing')).toHaveCount(0);
+    await page.getByTestId('header-back').click();
     await page.getByTestId('people-search').fill('');
     await page.getByTestId('chip-at-risk').click();
     await expect(page.getByTestId('person-carlos')).toBeVisible();
@@ -208,6 +230,7 @@ test.describe('people', () => {
     await expect(page.getByTestId('waiver-badge')).toHaveText('Waiver Signed ✓');
     await expect(page.getByTestId('points')).toHaveText('★ 450 pts');
     await expect(page.getByTestId('profile-credits')).toHaveText('1 credit left');
+    await expect(page.getByTestId('profile-timeline')).toBeVisible();
     await expect(page.getByTestId('visit-v1')).toBeVisible();
     await expect(page.getByTestId('purchase-p1')).toBeVisible();
     await page.getByTestId('profile-credit-plus').click();
@@ -216,15 +239,22 @@ test.describe('people', () => {
     await page.getByTestId('profile-pause').click();
     await expect(page.getByText('Paused', { exact: true })).toBeVisible();
     await page.getByTestId('action-call').click();
-    await expect(page.getByTestId('link-intent')).toHaveAttribute('aria-label', 'tel:5125550148');
+    await expect(page.getByTestId('call-sheet')).toBeVisible();
+    await page.getByTestId('call-start').click();
+    await expect(page.getByTestId('call-status')).toContainText('No customer was called');
+    await page.getByTestId('call-done').click();
+    await expect(page.getByTestId('call-recap-summary')).toBeVisible();
+    await expect(page.getByTestId('call-recap-followup')).toBeVisible();
+    await page.getByTestId('call-close').click();
+    await expect(page.getByTestId('profile-timeline')).toContainText('Call recap');
     await page.getByTestId('action-text').click();
     await expect(page.getByTestId('link-intent')).toHaveAttribute('aria-label', 'sms:5125550148');
     await page.getByTestId('action-book').click();
     await expect(page.getByTestId('book-member-sheet')).toBeVisible();
     await page.getByTestId('profile-book-youth-4pm').click();
     await page.getByTestId('action-sell').click();
-    await expect(page.getByTestId('sell-sheet')).toContainText('Take Payment');
-    await expect(page.getByTestId('sell-sheet')).toContainText('Nothing was charged');
+    await expect(page.getByTestId('take-payment-screen')).toBeVisible();
+    await expect(page.getByTestId('checkout-member')).toContainText('Maya Chen');
   });
 });
 
@@ -235,6 +265,9 @@ test.describe('messages', () => {
     await page.getByTestId('lead-open').click();
     await expect(page.getByTestId('stage-pill')).toHaveText('New Lead');
     await expect(page.getByTestId('mode-unreplied')).toContainText('Unreplied (4)');
+    await page.getByTestId('suggest-reply').click();
+    await expect(page.getByTestId('message-input')).not.toHaveValue('');
+    await expect(page.getByTestId('suggest-reply-note')).toContainText('until you press Send');
     await page.getByTestId('chip-eval').click();
     await expect(page.getByTestId('message-input')).toHaveValue(/Saturday hitting eval/);
     await page.getByTestId('chip-book').click();

@@ -173,7 +173,7 @@ export type OwnerMoneyStackParamList = {
 
 export type OwnerTabParamList = {
   Today: NavigatorScreenParams<OwnerTodayStackParamList>;
-  Messages: { threadId?: string } | undefined;
+  Messages: { threadId?: string; draft?: string } | undefined;
   People: NavigatorScreenParams<OwnerPeopleStackParamList>;
   Money: NavigatorScreenParams<OwnerMoneyStackParamList>;
 };

@@ -6,7 +6,7 @@
  *         signed-in person. Executed changes come back with their ledger status.
  */
 import { createHash } from 'node:crypto';
-import { assistantContextFromCookies, type AssistantContext } from '@/lib/assistant/context';
+import { AssistantAccessError, assistantContextFromBearer, assistantContextFromCookies, type AssistantContext } from '@/lib/assistant/context';
 import { askAssistant, assistantConfigured, AssistantUnavailableError, type AskTurn, type AskResult, type ExecutedAction } from '@/lib/assistant/agent';
 import { approvedKnowledge, canReview } from '@/lib/assistant/knowledge';
 import { checkRateLimit } from '@/lib/rateLimit';
@@ -23,6 +23,16 @@ function temporaryScope(ctx: AssistantContext) {
   return createHash('sha256').update(JSON.stringify([ctx.userId, ctx.tenantId, ctx.role, ctx.coachId, ctx.isStaff])).digest('hex');
 }
 
+async function assistantContextFromRequest(request: Request): Promise<AssistantContext> {
+  const authorization = request.headers.get('authorization');
+  if (authorization !== null) {
+    const token = authorization.match(/^Bearer ([^\s]+)$/i)?.[1];
+    if (!token) throw new AssistantAccessError(401, 'Please sign in again.');
+    return assistantContextFromBearer(token);
+  }
+  return assistantContextFromCookies();
+}
+
 function taskError(status: number) {
   return json({ error: status === 409 ? 'This request was already submitted or the task has changed. Reopen it to check the result.'
     : 'This task is unavailable with your current access.' }, status);
@@ -30,7 +40,7 @@ function taskError(status: number) {
 
 export async function GET(request: Request) {
   try {
-    const ctx = await assistantContextFromCookies();
+    const ctx = await assistantContextFromRequest(request);
     const params = new URL(request.url).searchParams;
     if (params.has('history')) {
       const thread = params.get('thread');
@@ -47,13 +57,22 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    const ctx = await assistantContextFromCookies();
+    const ctx = await assistantContextFromRequest(request);
     const limit = checkRateLimit(`assistant:${ctx.userId}`, 20, 5 * 60_000);
     if (!limit.allowed) return json({ error: `Too many questions. Try again in ${limit.retryAfterSec} seconds.` }, 429);
     const body = await request.json().catch(() => ({})) as Record<string, unknown>;
     const question = typeof body.question === 'string' ? body.question.trim() : '';
     if (!question) return json({ error: 'Type a question.' }, 400);
     if (question.length > 1000) return json({ error: 'Please keep questions under 1,000 characters.' }, 400);
+    if (body.client === 'mobile') {
+      if (!assistantConfigured()) return json({ error: 'The assistant is not configured.' }, 503);
+      const holdWrites = body.confirmed !== true;
+      const result = await askAssistant(ctx, question, [], publicOrigin(request), { holdWrites });
+      return json({
+        ...result,
+        pending_actions: result.pendingActions ?? [],
+      });
+    }
     const { thread, request: id, scope, version } = body;
     if ((thread != null && (typeof thread !== 'string' || !uuid.test(thread))) || typeof id !== 'string' || !uuid.test(id)
       || !Number.isSafeInteger(version) || typeof scope !== 'string') return taskError(400);
