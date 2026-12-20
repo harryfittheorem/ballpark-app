@@ -170,7 +170,7 @@ export async function POST(req: NextRequest, _ctx?: unknown, deps?: { session?: 
     }
   }
 
-  const allowReuse = !isMobile && Boolean(offering_id || reuse_existing_customer);
+  const allowReuse = Boolean(reuse_existing_customer) || (!isMobile && Boolean(offering_id));
 
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY!;

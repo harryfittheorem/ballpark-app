@@ -1,6 +1,7 @@
 import { creditDetail } from './format';
 import { isUndoAvailable } from './logic';
 import { reduceMoney, type MoneyAction } from './moneyReducer';
+import { preserveSignupOnReplace } from './signupPreserve';
 import type { MemberProfile, OwnerSession, OwnerState, RosterPerson, TodaySnapshot } from './types';
 
 export type OwnerAction =
@@ -74,7 +75,14 @@ function findPerson(state: OwnerState, bookingId: string): { today: TodaySnapsho
 export function ownerReducer(state: OwnerState, action: OwnerAction): OwnerState {
   switch (action.type) {
     case 'replace':
-      return action.state;
+      return {
+        ...action.state,
+        money: {
+          ...action.state.money,
+          signup: preserveSignupOnReplace(state.money.signup, action.state.money.signup),
+          drafts: state.money.drafts.length ? state.money.drafts : action.state.money.drafts,
+        },
+      };
     case 'hydrate-today': {
       const next = clone(state);
       next.todayByLocation[action.today.locationId] = action.today;

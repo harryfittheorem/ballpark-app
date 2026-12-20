@@ -52,7 +52,11 @@ export async function POST(req: NextRequest) {
   try {
     const existing = await findEnrollment(staff, id);
     if (existing) return NextResponse.json(existing);
-    return await enroll(enrollmentRequest(req, body));
+    const forwarded = {
+      ...body,
+      reuse_existing_customer: body.reuse_existing_customer === 'true',
+    };
+    return await enroll(enrollmentRequest(req, forwarded));
   } catch (error) {
     console.error('[mobile-enroll] create failed', error);
     return enrollmentError(500, 'Could not confirm enrollment. Retry this enrollment; do not start a duplicate.');

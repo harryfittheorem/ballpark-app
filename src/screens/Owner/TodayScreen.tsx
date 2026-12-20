@@ -18,6 +18,7 @@ import type { OwnerTabParamList, OwnerTodayStackParamList } from '@/navigation/t
 import type { CallDueItem } from '@/owner/comms';
 import { countLabel, formatClock } from '@/owner/format';
 import { todayArrivals, todayFloorSchedule, unrepliedThreads } from '@/owner/logic';
+import { isWaitlistNotice } from '@/owner/waitlistCopy';
 import type { MemberProfile } from '@/owner/types';
 import { useOwner } from '@/owner/workspace';
 import { ownerHit, type OwnerPalette } from '@/theme/ownerBright';
@@ -85,6 +86,11 @@ export default function TodayScreen() {
             onSearch={() => tabs?.navigate('People', { screen: 'PeopleHome' })}
           />
           <Notice text={owner.notice} onDismiss={owner.clearNotice} />
+          {isWaitlistNotice(owner.notice) ? (
+            <Pressable testID="waitlist-retry" accessibilityRole="button" onPress={() => owner.refreshLive()} style={styles.retryWaitlist}>
+              <Text style={styles.retryWaitlistText}>Retry waitlist</Text>
+            </Pressable>
+          ) : null}
           <Text style={styles.greeting}>{today?.greeting ?? 'Good morning'}</Text>
           <Text style={styles.summary}>{waitingForLive ? 'Loading today’s floor…' : today?.summary}</Text>
           {waitingForLive ? (
@@ -423,5 +429,7 @@ function makeStyles(ownerBright: OwnerPalette) {
     boxMark: { color: ownerBright.onInk, fontSize: 13 },
     callRow: { minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: 8 },
     when: { fontFamily: fontFamilies.interSemiBold, color: ownerBright.secondary, fontSize: 14 },
+    retryWaitlist: { marginHorizontal: 16, marginBottom: 8, minHeight: 44, justifyContent: 'center' },
+    retryWaitlistText: { fontFamily: fontFamilies.interBold, color: ownerBright.gold, fontSize: 14 },
   });
 }

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { loadCallRecap, type CallRecap } from '@/owner/callRecap';
+import { CALL_SHEET_HELP } from '@/owner/callCopy';
 import { portalSend } from '@/owner/moneyLive';
 import type { MessageThread } from '@/owner/types';
 import { useOwner } from '@/owner/workspace';
@@ -103,7 +104,7 @@ export function CallSheet({
       {!recap ? (
         <>
           <Text testID="call-status" style={styles.status}>{status}</Text>
-          <Text style={styles.help}>We’ll call your phone first, then connect you to the contact. After the call ends, the recap and follow-up draft appear here. Nothing is sent automatically.</Text>
+          <Text testID="call-help" style={styles.help}>{CALL_SHEET_HELP} After the call ends, the recap and follow-up draft appear here. Nothing is sent automatically.</Text>
           <PrimaryButton testID="call-start" label={busy ? 'Starting…' : 'Start call'} onPress={() => { void start(); }} />
           <View style={styles.gap} />
           <QuietButton testID="call-done" label="Call ended" onPress={() => { void finish(); }} />
