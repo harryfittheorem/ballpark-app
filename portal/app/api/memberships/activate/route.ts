@@ -35,11 +35,20 @@ import { readAppRole, readTenantId } from '@/lib/auth';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { AGENT_CEILING_HEADER } from '@/lib/agent/ceiling';
 import { validateFutureChargeDate } from '@/lib/futureChargeDate';
+import {
+  claimIdempotencyKey,
+  completeIdempotencyKey,
+  readIdempotencyKey,
+  releaseIdempotencyKey,
+  withIdempotencyHold,
+  type IdempotencyHold,
+} from '@/lib/actionGuard';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 const STRIPE_VERSION = '2024-06-20';
+const ACTIVATE_IDEM_TTL_MS = 10 * 60_000;
 
 function err(status: number, message: string) {
   return NextResponse.json({ error: message }, { status });
@@ -92,7 +101,7 @@ async function cancelStripeSubscription(
   }
 }
 
-export async function POST(req: NextRequest) {
+async function handlePost(req: NextRequest, hold: IdempotencyHold) {
   const { supabase, session } = await enrollmentAuth(req);
   if (!session) return err(401, 'Unauthorized');
 
@@ -102,7 +111,13 @@ export async function POST(req: NextRequest) {
   const tenantId = readTenantId(session);
   if (!tenantId) return err(401, 'No tenant in session');
 
-  let body: { membership_id?: string; promo_code?: string; first_charge_date?: string };
+  let body: {
+    membership_id?: string;
+    promo_code?: string;
+    first_charge_date?: string;
+    idempotencyKey?: string;
+    link_only?: boolean;
+  };
   try {
     body = await req.json();
   } catch {
@@ -141,10 +156,31 @@ export async function POST(req: NextRequest) {
   const fam = mem.families as unknown as { stripe_connected_customer_id: string | null; primary_location_id: string };
   const noCard = () => NextResponse.json({ ok: false, notPerformed: true, status: 'needs_payment_method',
     error: 'No saved payment method. Ask the family to add a card before activation.' }, { status: 422 });
-  if (mem.status === 'active' || mem.status === 'cancelled') return NextResponse.json({ ok: false, notPerformed: true,
-    error: `This membership is already ${mem.status}. Nothing was charged.` }, { status: 422 });
+  if (mem.status === 'cancelled') {
+    return NextResponse.json({ ok: false, notPerformed: true,
+      error: 'This membership is already cancelled. Nothing was charged.' }, { status: 422 });
+  }
+  const isLinkingActiveEft = mem.status === 'active' && mem.plan_type === 'eft' && !mem.stripe_subscription_id;
+  if (mem.status === 'active' && !isLinkingActiveEft) {
+    return NextResponse.json({ ok: false, notPerformed: true,
+      error: 'This membership is already active. Nothing was charged.' }, { status: 422 });
+  }
   if (!fam.stripe_connected_customer_id) return noCard();
   const planName = (mem.plan_name as string | null) ?? null;
+
+  // Deterministic idempotency guard against double-clicks / concurrent retries
+  const rawIdemKey = readIdempotencyKey(req, body);
+  const deterministicKey = rawIdemKey
+    ? `membership-activate:${tenantId}:${membership_id}:${rawIdemKey}`
+    : `membership-activate:${tenantId}:${membership_id}:${isLinkingActiveEft ? 'link' : 'activate'}:${trimmedPromoCode ?? 'none'}`;
+  const claim = claimIdempotencyKey(deterministicKey, ACTIVATE_IDEM_TTL_MS);
+  if (claim.state === 'in_flight') {
+    return err(409, 'Billing setup is already in progress for this membership.');
+  }
+  if (claim.state === 'replay') {
+    return NextResponse.json(claim.responseBody, { status: claim.responseStatus });
+  }
+  hold.key = deterministicKey;
 
   // ── 2. Validate promo code (read-only — get stripe_promotion_code_id) ─────────
   // Passes plan_name so PLAN_MISMATCH fires when applicable_plan_names is non-empty
@@ -209,11 +245,13 @@ export async function POST(req: NextRequest) {
       if (updateErr) return err(500, `DB error: ${updateErr.message}`);
     }
 
-    return NextResponse.json({
+    const otcPayload = {
       ok: true,
       stripe_skipped: true,
       reason: 'not_eft_plan',
-    });
+    };
+    completeIdempotencyKey(deterministicKey, 200, otcPayload, ACTIVATE_IDEM_TTL_MS);
+    return NextResponse.json(otcPayload);
   }
 
   // ── 4. EFT + payment method: create Stripe subscription ─────────────────────
@@ -235,8 +273,15 @@ export async function POST(req: NextRequest) {
   let connectedAccountId: string | null = null;
   let recoveryIntent: { client_secret: string; connected_account_id: string; intent_type: 'payment'; payment_status?: string } | undefined;
 
+  const stripeIdempotencyKey = isLinkingActiveEft
+    ? `link-subscription-${membership_id}`
+    : `activate-subscription-${membership_id}`;
+
   try {
-    const fnBody: Record<string, unknown> = { membership_id };
+    const fnBody: Record<string, unknown> = {
+      membership_id,
+      idempotency_key: stripeIdempotencyKey,
+    };
     if (stripePromotionCodeId) fnBody.stripe_promotion_code_id = stripePromotionCodeId;
     if (validatedFirstChargeDate) fnBody.first_charge_date = validatedFirstChargeDate;
 
@@ -267,8 +312,10 @@ export async function POST(req: NextRequest) {
       console.error('[memberships/activate] stripe-create-subscription failed:', msg);
       return NextResponse.json(
         {
-          error: `Could not start Stripe billing: ${msg}. Membership was not activated. ` +
-            `Please ensure the family has saved a payment card, then try again.`,
+          error: isLinkingActiveEft
+            ? `Could not start Stripe billing: ${msg}. Please ensure the family has saved a payment card, then try again.`
+            : `Could not start Stripe billing: ${msg}. Membership was not activated. ` +
+              `Please ensure the family has saved a payment card, then try again.`,
         },
         { status: 502 },
       );
@@ -291,7 +338,9 @@ export async function POST(req: NextRequest) {
     console.error('[memberships/activate] fetch error:', msg);
     return NextResponse.json(
       {
-        error: `Could not reach Stripe billing service: ${msg}. Membership was not activated.`,
+        error: isLinkingActiveEft
+          ? `Could not reach Stripe billing service: ${msg}.`
+          : `Could not reach Stripe billing service: ${msg}. Membership was not activated.`,
       },
       { status: 502 },
     );
@@ -379,11 +428,23 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  return NextResponse.json({
+  const successPayload = {
     ok: true,
     subscription_id: subscriptionId,
     next_billing_at: nextBillingAt,
     subscription_status: stripeStatus,
+    ...(isLinkingActiveEft ? { linked_existing_active: true } : {}),
     ...(recoveryIntent ? { recovery_intent: recoveryIntent } : {}),
-  });
+  };
+  // Only cache replay when Stripe confirmed the subscription active/trialing.
+  // If the initial invoice is incomplete/requires recovery, release the hold so
+  // recovery retries re-query Stripe after the family updates their card.
+  if (stripeConfirmedActive) {
+    completeIdempotencyKey(deterministicKey, 200, successPayload, ACTIVATE_IDEM_TTL_MS);
+  }
+  return NextResponse.json(successPayload);
+}
+
+export async function POST(req: NextRequest) {
+  return withIdempotencyHold((hold) => handlePost(req, hold));
 }

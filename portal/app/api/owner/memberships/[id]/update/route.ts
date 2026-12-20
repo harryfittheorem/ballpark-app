@@ -53,6 +53,8 @@ export async function PATCH(
   if (!tenantId) return clientErr(403, 'No tenant in token — re-authenticate');
 
   const body = await req.json().catch(() => ({})) as {
+    kid_first_name?: unknown;
+    kid_last_name?: unknown;
     parent_first_name?: unknown;
     parent_last_name?: unknown;
     parent_email?: unknown;
@@ -80,14 +82,30 @@ export async function PATCH(
   }).families;
   const currentFamily = Array.isArray(rawFam) ? rawFam[0] : rawFam;
 
+  // ── Validate all fields BEFORE performing any database writes ───────────────
   const familyUpdate: Record<string, string | null> = {};
-  if (typeof body.parent_first_name === 'string' && body.parent_first_name.trim()) {
-    familyUpdate.parent_first_name = body.parent_first_name.trim();
+  if (body.parent_first_name !== undefined) {
+    if (typeof body.parent_first_name !== 'string' || !body.parent_first_name.trim()) {
+      return clientErr(422, 'Parent first name is required.', 'parent_first_name');
+    }
+    const trimmed = body.parent_first_name.trim();
+    if (trimmed.length > 100) {
+      return clientErr(422, 'Parent first name must be 100 characters or fewer.', 'parent_first_name');
+    }
+    familyUpdate.parent_first_name = trimmed;
   }
-  if (typeof body.parent_last_name === 'string' || body.parent_last_name === null) {
-    familyUpdate.parent_last_name = typeof body.parent_last_name === 'string'
-      ? body.parent_last_name.trim() || null
-      : null;
+  if (body.parent_last_name !== undefined) {
+    if (body.parent_last_name === null) {
+      familyUpdate.parent_last_name = null;
+    } else if (typeof body.parent_last_name === 'string') {
+      const trimmed = body.parent_last_name.trim();
+      if (trimmed.length > 100) {
+        return clientErr(422, 'Parent last name must be 100 characters or fewer.', 'parent_last_name');
+      }
+      familyUpdate.parent_last_name = trimmed || null;
+    } else {
+      return clientErr(422, 'Invalid parent last name.', 'parent_last_name');
+    }
   }
   if (body.parent_email !== undefined) {
     const emailCheck = await checkMemberEmailAvailability({
@@ -103,22 +121,41 @@ export async function PATCH(
     }
     familyUpdate.parent_email = emailCheck.normalized;
   }
-  if (typeof body.parent_phone === 'string' || body.parent_phone === null) {
-    familyUpdate.parent_phone = typeof body.parent_phone === 'string'
-      ? body.parent_phone.trim() || null
-      : null;
-  }
-
-  if (Object.keys(familyUpdate).length > 0) {
-    const { error: famErr } = await supabase
-      .from('families')
-      .update(familyUpdate)
-      .eq('id', mem.family_id)
-      .eq('tenant_id', tenantId);
-    if (famErr) return clientErr(500, `Failed to update contact info: ${famErr.message}`);
+  if (body.parent_phone !== undefined) {
+    if (body.parent_phone === null) {
+      familyUpdate.parent_phone = null;
+    } else if (typeof body.parent_phone === 'string') {
+      familyUpdate.parent_phone = body.parent_phone.trim() || null;
+    } else {
+      return clientErr(422, 'Invalid phone number.', 'parent_phone');
+    }
   }
 
   const kidUpdate: Record<string, string | null> = {};
+  if (body.kid_first_name !== undefined) {
+    if (typeof body.kid_first_name !== 'string' || !body.kid_first_name.trim()) {
+      return clientErr(422, 'Athlete first name is required.', 'kid_first_name');
+    }
+    const trimmed = body.kid_first_name.trim();
+    if (trimmed.length > 100) {
+      return clientErr(422, 'Athlete first name must be 100 characters or fewer.', 'kid_first_name');
+    }
+    kidUpdate.first_name = trimmed;
+  }
+  if (body.kid_last_name !== undefined) {
+    if (body.kid_last_name === null) {
+      kidUpdate.last_name = null;
+    } else if (typeof body.kid_last_name === 'string') {
+      const trimmed = body.kid_last_name.trim();
+      if (trimmed.length > 100) {
+        return clientErr(422, 'Athlete last name must be 100 characters or fewer.', 'kid_last_name');
+      }
+      kidUpdate.last_name = trimmed || null;
+    } else {
+      return clientErr(422, 'Invalid athlete last name.', 'kid_last_name');
+    }
+  }
+
   let parsedBirthdayValue: string | null | undefined = undefined;
   if (body.birthday !== undefined) {
     const bdayCheck = validateAthleteBirthday(body.birthday);
@@ -136,10 +173,33 @@ export async function PATCH(
       kidUpdate.age_group = null;
     } else if (typeof body.age_group === 'string') {
       kidUpdate.age_group = body.age_group.trim() || null;
+    } else {
+      return clientErr(422, 'Invalid age group.', 'age_group');
     }
   } else if (parsedBirthdayValue) {
     const derived = deriveAgeGroupFromBirthday(parsedBirthdayValue);
     if (derived) kidUpdate.age_group = derived;
+  }
+
+  let nextPlanName: string | null = null;
+  if (body.plan_name !== undefined) {
+    if (typeof body.plan_name !== 'string' || !body.plan_name.trim()) {
+      return clientErr(422, 'Program name is required.', 'plan_name');
+    }
+    const trimmed = body.plan_name.trim();
+    if (trimmed !== mem.plan_name) {
+      nextPlanName = trimmed;
+    }
+  }
+
+  // ── Apply validated writes ──────────────────────────────────────────────────
+  if (Object.keys(familyUpdate).length > 0) {
+    const { error: famErr } = await supabase
+      .from('families')
+      .update(familyUpdate)
+      .eq('id', mem.family_id)
+      .eq('tenant_id', tenantId);
+    if (famErr) return clientErr(500, `Failed to update contact info: ${famErr.message}`);
   }
 
   if (Object.keys(kidUpdate).length > 0 && mem.kid_id) {
@@ -151,10 +211,10 @@ export async function PATCH(
     if (kidErr) return clientErr(500, `Failed to update athlete info: ${kidErr.message}`);
   }
 
-  if (typeof body.plan_name === 'string' && body.plan_name.trim() && body.plan_name.trim() !== mem.plan_name) {
+  if (nextPlanName) {
     const { error: planErr } = await supabase
       .from('memberships')
-      .update({ plan_name: body.plan_name.trim(), updated_at: new Date().toISOString() })
+      .update({ plan_name: nextPlanName, updated_at: new Date().toISOString() })
       .eq('id', membershipId)
       .eq('tenant_id', tenantId);
     if (planErr) return clientErr(500, `Failed to update program: ${planErr.message}`);
@@ -162,6 +222,8 @@ export async function PATCH(
 
   return NextResponse.json({
     ok: true,
+    ...(kidUpdate.first_name !== undefined ? { kid_first_name: kidUpdate.first_name } : {}),
+    ...(kidUpdate.last_name !== undefined ? { kid_last_name: kidUpdate.last_name } : {}),
     ...(kidUpdate.age_group !== undefined ? { age_group: kidUpdate.age_group } : {}),
   });
 }

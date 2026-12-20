@@ -1861,8 +1861,17 @@ export type MemberMessageRecord = {
   direction: 'in' | 'out';
 };
 
+export type MemberSibling = {
+  kidId: string;
+  name: string;
+  ageGroup: string | null;
+};
+
 export type MemberDetail = OwnerMember & {
   familyId: string;
+  kidFirstName?: string;
+  kidLastName?: string | null;
+  siblings?: MemberSibling[];
   parentFirstName: string;
   parentLastName: string | null;
   bookingCount: number;
@@ -2000,7 +2009,7 @@ export async function getMemberDetail(
     return `${months[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`;
   };
 
-  const [bookingCountRes, sessionsRes, recentBookingsRes, paymentsRes, lastBookingRes, reviewRes, referralRes, adminEventsRes, measurementsRes, crmThreadsRes, assignmentsRes] = await Promise.all([
+  const [bookingCountRes, sessionsRes, recentBookingsRes, paymentsRes, lastBookingRes, reviewRes, referralRes, adminEventsRes, measurementsRes, crmThreadsRes, assignmentsRes, siblingsRes] = await Promise.all([
     // Exact completed-booking count — no row limit so all completed bookings are counted
     supabase
       .from('bookings')
@@ -2080,6 +2089,13 @@ export async function getMemberDetail(
       .select('status')
       .eq('tenant_id', tenantId)
       .eq('kid_id', kid.id),
+    // Sibling athletes in the same family (soft-fail if unavailable)
+    supabase
+      .from('kids')
+      .select('id, first_name, last_name, age_group')
+      .eq('family_id', mem.family_id)
+      .neq('id', kid.id)
+      .order('first_name', { ascending: true }),
   ]);
 
   const bookingCount = bookingCountRes.count ?? 0;
@@ -2466,9 +2482,19 @@ export async function getMemberDetail(
     return nextChargeLabel(mem.billing_anchor_day, mem.status);
   })();
 
+  const siblings: MemberSibling[] = (!siblingsRes.error ? (siblingsRes.data ?? []) : [])
+    .map((s: { id: string; first_name: string | null; last_name: string | null; age_group: string | null }) => ({
+      kidId: s.id,
+      name: [s.first_name, s.last_name].filter(Boolean).join(' ') || 'Sibling',
+      ageGroup: s.age_group ?? null,
+    }));
+
   return {
     id: mem.id,
     kidId: kid.id,
+    kidFirstName: kid.first_name,
+    kidLastName: kid.last_name ?? null,
+    siblings,
     familyId: mem.family_id as string,
     parentFirstName: fam.parent_first_name,
     parentLastName: fam.parent_last_name ?? null,

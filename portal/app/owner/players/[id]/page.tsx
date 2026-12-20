@@ -34,7 +34,7 @@ export default async function PlayerPage({ params, searchParams }: {
   const lessonsPage = Number.isSafeInteger(requestedLessonsPage) && requestedLessonsPage > 0 ? requestedLessonsPage : 1;
   const pageSize = 50;
 
-  const [detail, bookingOptions, lessonHistory, payments] = await Promise.all([
+  const [detail, bookingOptions, lessonHistory, payments, siblingsRes] = await Promise.all([
     selected ? getMemberDetail(historyClient, tenantId, selected.id, true) : Promise.resolve(null),
     getBookingFormOptions(historyClient, tenantId),
     getPlayerCoachingHistory(client, id, lessonsPage),
@@ -43,7 +43,25 @@ export default async function PlayerPage({ params, searchParams }: {
       .eq('tenant_id', tenantId).in('membership_id', player.memberships.map(m => m.id))
       .order('created_at', { ascending: false }).order('id')
       .range((paymentsPage - 1) * pageSize, paymentsPage * pageSize - 1) : Promise.resolve({ data: [], error: null, count: 0 }),
+    !selected
+      ? Promise.resolve(
+          historyClient
+            .from('kids')
+            .select('id, first_name, last_name, age_group')
+            .eq('family_id', player.kid.family_id)
+            .order('first_name', { ascending: true }),
+        ).catch(() => ({ data: [], error: null }))
+      : Promise.resolve({ data: [], error: null }),
   ]);
+  const zeroMembershipSiblings = Array.isArray(siblingsRes?.data)
+    ? (siblingsRes.data as Array<{ id: string; first_name: string | null; last_name: string | null; age_group: string | null }>)
+        .filter(s => s.id !== id)
+        .map(s => ({
+          kidId: s.id,
+          name: [s.first_name, s.last_name].filter(Boolean).join(' ') || 'Sibling',
+          ageGroup: s.age_group ?? null,
+        }))
+    : [];
   if (payments.error) throw new Error('Unable to load payment history. Please retry.');
   if (selected && !detail) throw new Error('Unable to load membership details. Please retry.');
   const paymentIds = (payments.data ?? []).map(p => p.id as string);
@@ -123,7 +141,10 @@ export default async function PlayerPage({ params, searchParams }: {
           <ZeroMembershipPlayerView
             kidId={id}
             familyId={player.kid.family_id}
+            kidFirstName={player.kid.first_name ?? ''}
+            kidLastName={player.kid.last_name ?? null}
             playerName={playerName}
+            siblings={zeroMembershipSiblings}
             ageGroup={(player.kid as { age_group?: string | null }).age_group ?? null}
             birthday={(player.kid as { birthday?: string | null }).birthday ?? null}
             sportType={(player.kid as { sport_type?: string | null }).sport_type ?? null}

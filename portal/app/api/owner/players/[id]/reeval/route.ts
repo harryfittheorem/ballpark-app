@@ -44,6 +44,8 @@ export async function POST(
     recorded_on?: unknown;
     average_ev?: unknown;
     peak_ev?: unknown;
+    unit?: unknown;
+    source?: unknown;
     max_distance_ft?: unknown;
     notes?: unknown;
   };
@@ -61,18 +63,31 @@ export async function POST(
     return clientErr(422, 'Re-evaluation date cannot be in the future.', 'recorded_on');
   }
 
+  const unit = body.unit === undefined || body.unit === null || body.unit === '' ? 'mph' : body.unit;
+  if (unit !== 'mph' && unit !== 'km/h') {
+    return clientErr(422, 'Unit must be mph or km/h.', 'unit');
+  }
+
+  const source = body.source === undefined || body.source === null || body.source === '' ? 'manual' : body.source;
+  if (source !== 'manual') {
+    return clientErr(422, 'Source must be manual.', 'source');
+  }
+
+  const maxVelo = unit === 'km/h' ? 320 : 200;
   const avgEv = typeof body.average_ev === 'number' ? body.average_ev : Number(body.average_ev);
-  if (!Number.isFinite(avgEv) || avgEv <= 0 || avgEv > 200) {
-    return clientErr(422, 'Average EV must be between 1 and 200 mph.', 'average_ev');
+  if (!Number.isFinite(avgEv) || avgEv <= 0 || avgEv > maxVelo) {
+    return clientErr(422, `Average EV must be between 1 and ${maxVelo} ${unit}.`, 'average_ev');
   }
 
   const peakEv = typeof body.peak_ev === 'number' ? body.peak_ev : Number(body.peak_ev);
-  if (!Number.isFinite(peakEv) || peakEv <= 0 || peakEv > 200) {
-    return clientErr(422, 'Peak EV must be between 1 and 200 mph.', 'peak_ev');
+  if (!Number.isFinite(peakEv) || peakEv <= 0 || peakEv > maxVelo) {
+    return clientErr(422, `Peak EV must be between 1 and ${maxVelo} ${unit}.`, 'peak_ev');
   }
   if (peakEv < avgEv) {
     return clientErr(422, 'Peak EV cannot be less than Average EV.', 'peak_ev');
   }
+
+  const toMph = (v: number) => (unit === 'km/h' ? v / 1.60934 : v);
 
   let maxDistanceFt: number | null = null;
   if (body.max_distance_ft !== undefined && body.max_distance_ft !== null && body.max_distance_ft !== '') {
@@ -102,8 +117,8 @@ export async function POST(
     return clientErr(404, 'Player not found or access denied');
   }
 
-  const roundedAvg = Math.round(avgEv * 10) / 10;
-  const roundedPeak = Math.round(peakEv * 10) / 10;
+  const roundedAvg = Math.round(toMph(avgEv) * 10) / 10;
+  const roundedPeak = Math.round(toMph(peakEv) * 10) / 10;
 
   const { data: inserted, error: insertErr } = await supabase
     .from('sessions')

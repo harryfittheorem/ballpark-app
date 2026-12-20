@@ -3,14 +3,26 @@ import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { requireOwnerContext } from '@/lib/ownerAccess';
 
 const LEVELS = ['Rec', 'Travel', 'Both'] as const;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function POST(req: NextRequest) {
   try {
     const { tenantId } = await requireOwnerContext();
-    const { kidId, level } = await req.json() as { kidId: string; level: string | null };
+    let body: unknown;
+    try {
+      body = await req.json();
+    } catch {
+      return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
+    }
+    if (!body || typeof body !== 'object') {
+      return NextResponse.json({ error: 'Invalid request body' }, { status: 400 });
+    }
+    const { kidId, level } = body as Record<string, unknown>;
 
-    if (!kidId) return NextResponse.json({ error: 'Missing kidId' }, { status: 400 });
-    if (level !== null && !LEVELS.includes(level as typeof LEVELS[number])) {
+    if (typeof kidId !== 'string' || !UUID_RE.test(kidId)) {
+      return NextResponse.json({ error: 'Invalid kidId' }, { status: 400 });
+    }
+    if (level !== null && (typeof level !== 'string' || !LEVELS.includes(level as typeof LEVELS[number]))) {
       return NextResponse.json({ error: 'Invalid level' }, { status: 400 });
     }
 

@@ -414,15 +414,24 @@ test('Stripe activation compensating cancel uses DELETE /v1/subscriptions/:id wi
 test('Cancel Membership and Reactivate Membership are available across non-Stripe, OTC, paused, and cancelled states', () => {
   const { MemberDetailContent } = load('app/owner/members/[id]/MemberDetailContent.tsx', nextMocks);
 
-  // 1. Active membership with no Stripe subscription yet -> shows both Activate & Start Billing and Cancel Membership
+  // 1. Active EFT membership with no Stripe subscription yet -> shows Start & Link Recurring Billing and Cancel Membership
   const noStripeHtml = renderToStaticMarkup(
     React.createElement(MemberDetailContent, {
       member: makeMember({ status: 'active', planType: 'eft', stripeSubscriptionId: null, subscriptionStatus: 'none' }),
       bookingOptions: { coaches: [], sessionTypes: [], locations: [] },
     }),
   );
-  assert.match(noStripeHtml, />Activate &amp; Start Billing</);
+  assert.match(noStripeHtml, />Start &amp; Link Recurring Billing</);
   assert.match(noStripeHtml, />Cancel Membership</);
+
+  // 1b. Pending EFT membership -> shows Activate & Start Billing
+  const pendingEftHtml = renderToStaticMarkup(
+    React.createElement(MemberDetailContent, {
+      member: makeMember({ status: 'pending_enrollment', planType: 'eft', stripeSubscriptionId: null, subscriptionStatus: 'none' }),
+      bookingOptions: { coaches: [], sessionTypes: [], locations: [] },
+    }),
+  );
+  assert.match(pendingEftHtml, />Activate &amp; Start Billing</);
 
   // 2. Active OTC pack -> shows Cancel Membership (without EFT Activate & Start Billing)
   const otcHtml = renderToStaticMarkup(

@@ -169,14 +169,19 @@ async function handleRequest(req: Request): Promise<Response> {
     return json({ error: { code: 'forbidden', message: 'No tenant in token — re-authenticate' } }, 403);
   }
 
-  let body: { membership_id?: string; stripe_promotion_code_id?: string; first_charge_date?: string };
+  let body: {
+    membership_id?: string;
+    stripe_promotion_code_id?: string;
+    first_charge_date?: string;
+    idempotency_key?: string;
+  };
   try {
     body = await req.json();
   } catch {
     return json({ error: { code: 'bad_json', message: 'Invalid request body' } }, 400);
   }
 
-  const { membership_id, stripe_promotion_code_id, first_charge_date } = body;
+  const { membership_id, stripe_promotion_code_id, first_charge_date, idempotency_key } = body;
   if (!membership_id) {
     return json({ error: { code: 'missing_param', message: 'membership_id required' } }, 422);
   }
@@ -489,12 +494,18 @@ async function handleRequest(req: Request): Promise<Response> {
       );
     }
   }
+  const stripeIdempotencyKey = typeof idempotency_key === 'string' && idempotency_key.trim()
+    ? idempotency_key.trim().slice(0, 255)
+    : mem.staff_enrollment_request_id || merchant
+      ? `mobile-enroll-subscription-${mem.id}`
+      : `subscription-create-${mem.id}`;
+
   let subscription = recoveredSubscription ?? (merchant
     ? await durableCreate(supabase, provider(stripeKey), merchant, 'subscriptions',
       Object.fromEntries(new URLSearchParams(encodeFormBody(subParams))))
     : await stripePost(
     'subscriptions', stripeKey, subParams, connectedAccountId,
-    mem.staff_enrollment_request_id || merchant ? `mobile-enroll-subscription-${mem.id}` : undefined,
+    stripeIdempotencyKey,
   ));
 
   // ── Confirm the first invoice's PaymentIntent (off-session) ────────────────

@@ -15,10 +15,12 @@ import {
   CheckSquare, Square, MessageSquare, Award, GitBranch,
 } from 'lucide-react';
 import { useState, useCallback, useRef, useEffect } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import type { MemberDetail, BookingFormOptions, OwnerMember, MemberMessageRecord } from '@/lib/supabase/ownerQueries';
+import type { MemberDetail, BookingFormOptions, OwnerMember, MemberMessageRecord, MemberSibling } from '@/lib/supabase/ownerQueries';
 import type { DemoMemberDetail } from './demoMemberDetails';
 import { NewBookingForm } from '../../schedule/NewBookingForm';
+import { playerHref } from '@/lib/playerLinks';
 import { formatDisputeBadgeLabel } from '@/lib/billing/adjustments';
 import { validateMemberEmailFormat } from '@/lib/emailFormat';
 import {
@@ -118,6 +120,7 @@ function MessageModal({
   onClose: () => void;
   onMessageSent?: (record: MemberMessageRecord) => void;
 }) {
+  const router = useRouter();
   const [subject, setSubject] = useState(`A message from Infinite Hitting about ${member.name}`);
   const [messageText, setMessageText] = useState('');
   const [sending, setSending] = useState(false);
@@ -129,11 +132,14 @@ function MessageModal({
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
     if (inFlightRef.current || sending || !messageText.trim()) return;
+    const liveMember = !isDemo(member) ? (member as MemberDetail) : null;
     const payload = {
       parentEmail: member.parentEmail,
       parentName: member.parent,
       kidName: member.name,
-      ...(!isDemo(member) && member.id !== member.kidId ? { membershipId: member.id } : {}),
+      ...(liveMember && liveMember.id !== liveMember.kidId ? { membershipId: liveMember.id } : {}),
+      ...(liveMember?.familyId ? { familyId: liveMember.familyId } : {}),
+      ...(liveMember?.kidId ? { kidId: liveMember.kidId } : {}),
       subject,
       message: messageText,
     };
@@ -174,6 +180,7 @@ function MessageModal({
           onMessageSent({ ...data.messageRecord, date });
         }
         setSent(true);
+        router.refresh();
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unknown error');
@@ -249,6 +256,8 @@ function EditMemberModal({
   member: MemberDetail | DemoMemberDetail;
   onClose: () => void;
   onSaved: (updates: {
+    kidFirstName: string;
+    kidLastName: string | null;
     parentFirstName: string;
     parentLastName: string | null;
     parentEmail: string;
@@ -262,12 +271,20 @@ function EditMemberModal({
   showProgram?: boolean;
 }) {
   const nameParts = member.parent.split(' ');
+  const kidNameParts = member.name.trim().split(/\s+/);
   const isDemoMember = isDemo(member);
-  const initialBirthday = !isDemoMember ? ((member as MemberDetail).birthday ?? '') : '';
-  const initialSport = !isDemoMember ? ((member as MemberDetail).sportType ?? '') : '';
+  const liveMember = !isDemoMember ? (member as MemberDetail) : null;
+  const initialKidFirstName = liveMember?.kidFirstName ?? kidNameParts[0] ?? '';
+  const initialKidLastName = liveMember && liveMember.kidLastName !== undefined
+    ? (liveMember.kidLastName ?? '')
+    : kidNameParts.slice(1).join(' ');
+  const initialBirthday = liveMember ? (liveMember.birthday ?? '') : '';
+  const initialSport = liveMember ? (liveMember.sportType ?? '') : '';
   const initialAgeGroup = member.age && member.age !== '—' ? member.age : '';
   const todayIso = getTodayIsoDate();
 
+  const [kidFirstName, setKidFirstName] = useState(initialKidFirstName);
+  const [kidLastName, setKidLastName] = useState(initialKidLastName);
   const [firstName, setFirstName] = useState(member.parentFirstName ?? nameParts[0] ?? '');
   const [lastName, setLastName] = useState(member.parentLastName ?? nameParts.slice(1).join(' ') ?? '');
   const [email, setEmail] = useState(member.parentEmail ?? '');
@@ -278,22 +295,39 @@ function EditMemberModal({
   const [ageGroup, setAgeGroup] = useState(initialAgeGroup);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [kidFirstNameError, setKidFirstNameError] = useState<string | null>(null);
+  const [parentFirstNameError, setParentFirstNameError] = useState<string | null>(null);
   const [emailError, setEmailError] = useState<string | null>(null);
   const [birthdayError, setBirthdayError] = useState<string | null>(null);
   const [sportError, setSportError] = useState<string | null>(null);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving) return;
     setError(null);
+    setKidFirstNameError(null);
+    setParentFirstNameError(null);
     setEmailError(null);
     setBirthdayError(null);
     setSportError(null);
 
+    const trimmedKidFirst = kidFirstName.trim();
+    const trimmedKidLast = kidLastName.trim() || null;
+    const trimmedParentFirst = firstName.trim();
+    const trimmedParentLast = lastName.trim() || null;
     const parsedEmail = validateMemberEmailFormat(email);
     const parsedBirthday = validateAthleteBirthday(birthday);
     const parsedSport = validateAthleteSport(sport);
 
     let hasValidationError = false;
+    if (!trimmedKidFirst) {
+      setKidFirstNameError('Athlete first name is required.');
+      hasValidationError = true;
+    }
+    if (!trimmedParentFirst) {
+      setParentFirstNameError('Parent first name is required.');
+      hasValidationError = true;
+    }
     if (!parsedEmail.ok) {
       setEmailError(parsedEmail.error);
       hasValidationError = true;
@@ -316,10 +350,12 @@ function EditMemberModal({
 
     if (isDemoMember) {
       onSaved({
-        parentFirstName: firstName,
-        parentLastName: lastName || null,
+        kidFirstName: trimmedKidFirst,
+        kidLastName: trimmedKidLast,
+        parentFirstName: trimmedParentFirst,
+        parentLastName: trimmedParentLast,
         parentEmail: parsedEmail.normalized,
-        parentPhone: phone || null,
+        parentPhone: phone.trim() || null,
         program,
         birthday: parsedBirthday.value,
         sportType: parsedSport.value,
@@ -335,10 +371,12 @@ function EditMemberModal({
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          parent_first_name: firstName,
-          parent_last_name: lastName || null,
+          kid_first_name: trimmedKidFirst,
+          kid_last_name: trimmedKidLast,
+          parent_first_name: trimmedParentFirst,
+          parent_last_name: trimmedParentLast,
           parent_email: parsedEmail.email,
-          parent_phone: phone || null,
+          parent_phone: phone.trim() || null,
           ...(showProgram ? { plan_name: program } : {}),
           birthday: parsedBirthday.value,
           sport_type: parsedSport.value,
@@ -348,7 +386,11 @@ function EditMemberModal({
       const data = await res.json() as { ok?: boolean; error?: string; field?: string };
       if (!res.ok || !data.ok) {
         const msg = data.error ?? `Error ${res.status}`;
-        if (data.field === 'parent_email' || res.status === 409) {
+        if (data.field === 'kid_first_name') {
+          setKidFirstNameError(msg);
+        } else if (data.field === 'parent_first_name') {
+          setParentFirstNameError(msg);
+        } else if (data.field === 'parent_email' || res.status === 409) {
           setEmailError(msg);
         } else if (data.field === 'birthday') {
           setBirthdayError(msg);
@@ -359,10 +401,12 @@ function EditMemberModal({
         }
       } else {
         onSaved({
-          parentFirstName: firstName,
-          parentLastName: lastName || null,
+          kidFirstName: trimmedKidFirst,
+          kidLastName: trimmedKidLast,
+          parentFirstName: trimmedParentFirst,
+          parentLastName: trimmedParentLast,
           parentEmail: parsedEmail.normalized,
-          parentPhone: phone || null,
+          parentPhone: phone.trim() || null,
           program,
           birthday: parsedBirthday.value,
           sportType: parsedSport.value,
@@ -386,12 +430,54 @@ function EditMemberModal({
         )}
         <div className="member-modal-grid-2">
           <div>
+            <label htmlFor="edit-athlete-first-name" style={modalLabelStyle}>Athlete First Name</label>
+            <input
+              id="edit-athlete-first-name"
+              required
+              maxLength={100}
+              aria-invalid={!!kidFirstNameError}
+              style={{ ...modalInputStyle, borderColor: kidFirstNameError ? brand.danger : brand.border }}
+              value={kidFirstName}
+              onChange={e => { setKidFirstName(e.target.value); if (kidFirstNameError) setKidFirstNameError(null); }}
+            />
+            {kidFirstNameError && (
+              <div role="alert" style={{ fontSize: 12, color: brand.dangerText, marginTop: 6 }}>
+                {kidFirstNameError}
+              </div>
+            )}
+          </div>
+          <div>
+            <label htmlFor="edit-athlete-last-name" style={modalLabelStyle}>Athlete Last Name</label>
+            <input
+              id="edit-athlete-last-name"
+              maxLength={100}
+              style={modalInputStyle}
+              value={kidLastName}
+              onChange={e => setKidLastName(e.target.value)}
+            />
+          </div>
+        </div>
+        <div className="member-modal-grid-2">
+          <div>
             <label htmlFor="edit-parent-first-name" style={modalLabelStyle}>Parent First Name</label>
-            <input id="edit-parent-first-name" required style={modalInputStyle} value={firstName} onChange={e => setFirstName(e.target.value)} />
+            <input
+              id="edit-parent-first-name"
+              required
+              maxLength={100}
+              aria-invalid={!!parentFirstNameError}
+              style={{ ...modalInputStyle, borderColor: parentFirstNameError ? brand.danger : brand.border }}
+              value={firstName}
+              onChange={e => { setFirstName(e.target.value); if (parentFirstNameError) setParentFirstNameError(null); }}
+            />
+            {parentFirstNameError && (
+              <div role="alert" style={{ fontSize: 12, color: brand.dangerText, marginTop: 6 }}>
+                {parentFirstNameError}
+              </div>
+            )}
           </div>
           <div>
             <label htmlFor="edit-parent-last-name" style={modalLabelStyle}>Parent Last Name</label>
-            <input id="edit-parent-last-name" style={modalInputStyle} value={lastName} onChange={e => setLastName(e.target.value)} />
+            <input id="edit-parent-last-name" maxLength={100} style={modalInputStyle} value={lastName} onChange={e => setLastName(e.target.value)} />
           </div>
         </div>
         <div style={{ marginBottom: 16 }}>
@@ -1463,22 +1549,27 @@ function SubscriptionSection({
     }
   }, [member.id, member.planType, cancelDate, todayIso, router]);
 
+  const isLinkingActiveEft = member.status === 'active' && member.planType === 'eft' && !member.stripeSubscriptionId;
+
   const handleActivate = useCallback(async () => {
+    if (activating) return;
     setActivating(true);
     setActivateErr(null);
     try {
-      // POST /api/memberships/activate — combined endpoint that:
-      //   1. Validates promo code if provided
-      //   2. Marks membership active
-      //   3. Automatically creates Stripe Subscription if family has stripe_customer_id
-      // This eliminates the need for a separate manual "link billing" step.
-      const reqBody: Record<string, unknown> = { membership_id: member.id };
+      const reqBody: Record<string, unknown> = {
+        membership_id: member.id,
+        ...(isLinkingActiveEft ? { link_only: true } : {}),
+      };
       if (promoValid) reqBody.promo_code = promoValid.code;
+      const idemKey = `${isLinkingActiveEft ? 'link' : 'activate'}:${member.id}:${promoValid?.code ?? 'none'}`;
 
       const res = await fetch('/api/memberships/activate', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(reqBody),
+        headers: {
+          'Content-Type': 'application/json',
+          'Idempotency-Key': idemKey,
+        },
+        body: JSON.stringify({ ...reqBody, idempotencyKey: idemKey }),
       });
       const data = await res.json() as {
         ok?: boolean;
@@ -1512,7 +1603,7 @@ function SubscriptionSection({
     } finally {
       setActivating(false);
     }
-  }, [member.id, promoValid]);
+  }, [activating, isLinkingActiveEft, member.id, promoValid, router]);
 
   const { subscriptionStatus, nextBillingAt, stripeSubscriptionId, cancelAt: persistedCancelAt,
           cancelRequestedAt, cancelEffectiveAt } = member;
@@ -1748,9 +1839,9 @@ function SubscriptionSection({
         <OCard style={{ padding: 14 }}>
           {showActivateBilling ? (
             <div style={{ fontSize: 12, color: brand.textMuted, marginBottom: 12 }}>
-              No Stripe subscription linked yet. Activating will mark the membership active
-              and automatically start recurring billing on Stripe — provided the family has
-              saved a payment card in Clubhouse by Infinite Hitting (Me → Payment Method).
+              {isLinkingActiveEft
+                ? 'This membership is active, but no recurring Stripe subscription is linked yet. Start and link recurring billing on Stripe — provided the family has saved a payment card in Clubhouse by Infinite Hitting (Me → Payment Method).'
+                : 'No Stripe subscription linked yet. Activating will mark the membership active and automatically start recurring billing on Stripe — provided the family has saved a payment card in Clubhouse by Infinite Hitting (Me → Payment Method).'}
             </div>
           ) : (
             <div style={{ fontSize: 12, color: brand.textMuted, marginBottom: 12 }}>
@@ -1894,7 +1985,11 @@ function SubscriptionSection({
                 disabled={activating}
                 style={{ width: '100%', justifyContent: 'center', marginBottom: 8 }}
               >
-                {activating ? 'Activating…' : promoValid ? `Activate with ${promoValid.code}` : 'Activate & Start Billing'}
+                {activating
+                  ? (isLinkingActiveEft ? 'Linking Billing…' : 'Activating…')
+                  : promoValid
+                    ? (isLinkingActiveEft ? `Start Billing with ${promoValid.code}` : `Activate with ${promoValid.code}`)
+                    : (isLinkingActiveEft ? 'Start & Link Recurring Billing' : 'Activate & Start Billing')}
               </OButton>
             </>
           )}
@@ -1928,9 +2023,17 @@ function SubscriptionSection({
           open={confirmAction === 'activate'}
           onClose={() => { if (!activating) setConfirmAction(null); }}
           onConfirm={handleActivate}
-          title="Activate membership & start billing?"
-          description={`Activate this membership${promoValid ? ` with promo code ${promoValid.code}` : ''} and start automated Stripe billing? If the family has a saved payment card, Stripe will be set up automatically.`}
-          confirmLabel={promoValid ? `Activate with ${promoValid.code}` : 'Activate & Start Billing'}
+          title={isLinkingActiveEft ? 'Start & link recurring Stripe billing?' : 'Activate membership & start billing?'}
+          description={
+            isLinkingActiveEft
+              ? `Create and link a recurring Stripe subscription for this active membership${promoValid ? ` with promo code ${promoValid.code}` : ''}? The family's saved payment card will be billed automatically.`
+              : `Activate this membership${promoValid ? ` with promo code ${promoValid.code}` : ''} and start automated Stripe billing? If the family has a saved payment card, Stripe will be set up automatically.`
+          }
+          confirmLabel={
+            promoValid
+              ? (isLinkingActiveEft ? `Start Billing with ${promoValid.code}` : `Activate with ${promoValid.code}`)
+              : (isLinkingActiveEft ? 'Start & Link Recurring Billing' : 'Activate & Start Billing')
+          }
           loading={activating}
         />
       </div>
@@ -2285,17 +2388,36 @@ function ReviewReferralSection({ member }: { member: MemberDetail }) {
   const [reviewLeft, setReviewLeft]       = useState(member.reviewLeft);
   const [referralAsked, setReferralAsked] = useState(member.referralAsked);
   const [referralGiven, setReferralGiven] = useState(member.referralGiven);
+  const [savingKey, setSavingKey]         = useState<string | null>(null);
+  const [errorMsg, setErrorMsg]           = useState<string | null>(null);
 
   async function toggle(type: 'review' | 'referral', field: 'asked' | 'left' | 'given', value: boolean) {
+    const key = `${type}:${field}`;
+    if (savingKey !== null) return;
     const setFn = type === 'review'
       ? (field === 'asked' ? setReviewAsked : setReviewLeft)
       : (field === 'asked' ? setReferralAsked : setReferralGiven);
+    const previousValue = !value;
+    setSavingKey(key);
+    setErrorMsg(null);
     setFn(value);
-    await fetch('/api/owner/engagement-tracking', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ kidId: member.kidId, type, field, value }),
-    });
+    try {
+      const res = await fetch('/api/owner/engagement-tracking', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ kidId: member.kidId, type, field, value }),
+      });
+      const data = await res.json().catch(() => ({})) as { ok?: boolean; error?: string };
+      if (!res.ok || !data.ok) {
+        setFn(previousValue);
+        setErrorMsg(data.error ?? `Unable to update tracking (${res.status}).`);
+      }
+    } catch (err) {
+      setFn(previousValue);
+      setErrorMsg(err instanceof Error ? err.message : 'Network error updating tracking.');
+    } finally {
+      setSavingKey(null);
+    }
   }
 
   const rows: Array<{ label: string; note: string; checked: boolean; type: 'review' | 'referral'; field: 'asked' | 'left' | 'given' }> = [
@@ -2309,32 +2431,42 @@ function ReviewReferralSection({ member }: { member: MemberDetail }) {
     <div style={{ marginTop: 20 }}>
       <SectionHeader title="Reviews & Referrals" />
       <OCard style={{ padding: 0 }}>
-        {rows.map((row, i) => (
-          <button
-            key={row.field + row.type}
-            type="button"
-            role="checkbox"
-            aria-checked={row.checked}
-            onClick={() => toggle(row.type, row.field, !row.checked)}
-            style={{
-              width: '100%', display: 'flex', alignItems: 'flex-start', gap: 10,
-              padding: '11px 16px', background: row.checked ? `${withAlpha(brand.success, '09')}` : 'transparent',
-              cursor: 'pointer', textAlign: 'left', border: 'none',
-              borderBottom: i < rows.length - 1 ? `1px solid ${brand.border}` : 'none',
-            }}
-          >
-            {row.checked
-              ? <CheckSquare size={15} color={brand.success} aria-hidden="true" style={{ flexShrink: 0, marginTop: 1 }} />
-              : <Square size={15} color={brand.textMuted} aria-hidden="true" style={{ flexShrink: 0, marginTop: 1 }} />
-            }
-            <div>
-              <div style={{ fontSize: 12, fontWeight: 700, color: row.checked ? brand.textMuted : brand.text, textDecoration: row.checked ? 'line-through' : 'none' }}>
-                {row.label}
+        {errorMsg && (
+          <div role="alert" style={{ padding: '8px 14px', background: brand.dangerBg, color: brand.danger, fontSize: 12, borderBottom: `1px solid ${brand.border}` }}>
+            {errorMsg}
+          </div>
+        )}
+        {rows.map((row, i) => {
+          const isSaving = savingKey !== null;
+          return (
+            <button
+              key={row.field + row.type}
+              type="button"
+              role="checkbox"
+              aria-checked={row.checked}
+              disabled={isSaving}
+              onClick={() => void toggle(row.type, row.field, !row.checked)}
+              style={{
+                width: '100%', display: 'flex', alignItems: 'flex-start', gap: 10,
+                padding: '11px 16px', background: row.checked ? `${withAlpha(brand.success, '09')}` : 'transparent',
+                cursor: isSaving ? 'not-allowed' : 'pointer', opacity: isSaving ? 0.6 : 1,
+                textAlign: 'left', border: 'none',
+                borderBottom: i < rows.length - 1 ? `1px solid ${brand.border}` : 'none',
+              }}
+            >
+              {row.checked
+                ? <CheckSquare size={15} color={brand.success} aria-hidden="true" style={{ flexShrink: 0, marginTop: 1 }} />
+                : <Square size={15} color={brand.textMuted} aria-hidden="true" style={{ flexShrink: 0, marginTop: 1 }} />
+              }
+              <div>
+                <div style={{ fontSize: 12, fontWeight: 700, color: row.checked ? brand.textMuted : brand.text, textDecoration: row.checked ? 'line-through' : 'none' }}>
+                  {row.label}
+                </div>
+                <div style={{ fontSize: 12, color: brand.textMuted, marginTop: 1 }}>{row.note}</div>
               </div>
-              <div style={{ fontSize: 12, color: brand.textMuted, marginTop: 1 }}>{row.note}</div>
-            </div>
-          </button>
-        ))}
+            </button>
+          );
+        })}
       </OCard>
     </div>
   );
@@ -2504,6 +2636,8 @@ function ReEvalSection({
   const [recordedOn, setRecordedOn] = useState(() => toLocalIsoDate());
   const [averageEv, setAverageEv] = useState('');
   const [peakEv, setPeakEv] = useState('');
+  const [unit, setUnit] = useState<'mph' | 'km/h'>('mph');
+  const [source] = useState<'manual'>('manual');
   const [maxDistanceFt, setMaxDistanceFt] = useState('');
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
@@ -2511,7 +2645,8 @@ function ReEvalSection({
 
   const bestPeakEv = measurements.reduce<number | null>((best, m) => {
     if (m.peakEv == null) return best;
-    return best == null || m.peakEv > best ? m.peakEv : best;
+    const mph = m.unit === 'km/h' ? Math.round((m.peakEv / 1.60934) * 10) / 10 : m.peakEv;
+    return best == null || mph > best ? mph : best;
   }, null);
   const bestDistanceFt = measurements.reduce<number | null>((best, m) => {
     if (m.avgDistanceFt == null) return best;
@@ -2524,6 +2659,7 @@ function ReEvalSection({
     setRecordedOn(toLocalIsoDate());
     setAverageEv('');
     setPeakEv('');
+    setUnit('mph');
     setMaxDistanceFt('');
     setNotes('');
     setError(null);
@@ -2543,6 +2679,8 @@ function ReEvalSection({
           recorded_on: recordedOn,
           average_ev: Number(averageEv),
           peak_ev: Number(peakEv),
+          unit,
+          source,
           max_distance_ft: maxDistanceFt.trim() ? Number(maxDistanceFt) : null,
           notes: notes.trim() || null,
         }),
@@ -2595,33 +2733,57 @@ function ReEvalSection({
             </div>
             <div className="member-modal-grid-2">
               <div>
-                <label htmlFor="reeval-avg-ev" style={modalLabelStyle}>Avg Exit Velo (mph)</label>
+                <label htmlFor="reeval-avg-ev" style={modalLabelStyle}>Avg Exit Velo ({unit})</label>
                 <input
                   id="reeval-avg-ev"
                   type="number"
                   step="0.1"
                   min="1"
-                  max="200"
+                  max={unit === 'km/h' ? '320' : '200'}
                   required
-                  placeholder="e.g. 68.5"
+                  placeholder={unit === 'km/h' ? 'e.g. 110.2' : 'e.g. 68.5'}
                   value={averageEv}
                   onChange={e => setAverageEv(e.target.value)}
                   style={modalInputStyle}
                 />
               </div>
               <div>
-                <label htmlFor="reeval-peak-ev" style={modalLabelStyle}>Peak Exit Velo (mph)</label>
+                <label htmlFor="reeval-peak-ev" style={modalLabelStyle}>Peak Exit Velo ({unit})</label>
                 <input
                   id="reeval-peak-ev"
                   type="number"
                   step="0.1"
                   min="1"
-                  max="200"
+                  max={unit === 'km/h' ? '320' : '200'}
                   required
-                  placeholder="e.g. 76.2"
+                  placeholder={unit === 'km/h' ? 'e.g. 122.6' : 'e.g. 76.2'}
                   value={peakEv}
                   onChange={e => setPeakEv(e.target.value)}
                   style={modalInputStyle}
+                />
+              </div>
+            </div>
+            <div className="member-modal-grid-2">
+              <div>
+                <label htmlFor="reeval-unit" style={modalLabelStyle}>Unit</label>
+                <select
+                  id="reeval-unit"
+                  value={unit}
+                  onChange={e => setUnit(e.target.value === 'km/h' ? 'km/h' : 'mph')}
+                  style={{ ...modalInputStyle, appearance: 'auto' }}
+                >
+                  <option value="mph">mph</option>
+                  <option value="km/h">km/h</option>
+                </select>
+              </div>
+              <div>
+                <label htmlFor="reeval-source" style={modalLabelStyle}>Source</label>
+                <input
+                  id="reeval-source"
+                  type="text"
+                  readOnly
+                  value="Manual"
+                  style={{ ...modalInputStyle, background: brand.surfaceAlt, color: brand.textMuted }}
                 />
               </div>
             </div>
@@ -2702,14 +2864,17 @@ function ReEvalSection({
               { key: 'distanceFt', label: 'Distance' },
               { key: 'source', label: 'Source' },
             ]}
-            rows={measurements.map(m => ({
-              id: m.id,
-              date: new Date(m.recordedOn).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
-              avgEv: m.averageEv != null ? `${m.averageEv} ${m.unit}` : '—',
-              peakEv: m.peakEv != null ? `${m.peakEv} ${m.unit}` : '—',
-              distanceFt: m.avgDistanceFt != null ? `${m.avgDistanceFt} ft` : '—',
-              source: m.source === 'hittrax' ? 'HitTrax' : 'Manual',
-            }))}
+            rows={measurements.map(m => {
+              const safeDate = m.recordedOn.includes('T') ? m.recordedOn : `${m.recordedOn}T12:00:00Z`;
+              return {
+                id: m.id,
+                date: new Date(safeDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
+                avgEv: m.averageEv != null ? `${m.averageEv} ${m.unit}` : '—',
+                peakEv: m.peakEv != null ? `${m.peakEv} ${m.unit}` : '—',
+                distanceFt: m.avgDistanceFt != null ? `${m.avgDistanceFt} ft` : '—',
+                source: m.source === 'hittrax' ? 'HitTrax' : 'Manual',
+              };
+            })}
           />
         </>
       )}
@@ -2721,17 +2886,32 @@ function ExitInterviewSection({ member }: { member: MemberDetail }) {
   const [exitReq, setExitReq] = useState(member.exitInterviewRequested);
   const [waiver, setWaiver] = useState(member.waiverAuthorized);
   const [saving, setSaving] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   async function toggle(field: 'exit_interview_requested' | 'waiver_authorized', value: boolean) {
+    if (saving) return;
+    const setFn = field === 'exit_interview_requested' ? setExitReq : setWaiver;
+    const previousValue = !value;
     setSaving(true);
-    if (field === 'exit_interview_requested') setExitReq(value);
-    else setWaiver(value);
-    await fetch('/api/owner/members/exit-interview', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ membershipId: member.id, field, value }),
-    });
-    setSaving(false);
+    setErrorMsg(null);
+    setFn(value);
+    try {
+      const res = await fetch('/api/owner/members/exit-interview', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ membershipId: member.id, field, value }),
+      });
+      const data = await res.json().catch(() => ({})) as { ok?: boolean; error?: string };
+      if (!res.ok || !data.ok) {
+        setFn(previousValue);
+        setErrorMsg(data.error ?? `Unable to save change (${res.status}).`);
+      }
+    } catch (err) {
+      setFn(previousValue);
+      setErrorMsg(err instanceof Error ? err.message : 'Network error saving change.');
+    } finally {
+      setSaving(false);
+    }
   }
 
   return (
@@ -2741,6 +2921,11 @@ function ExitInterviewSection({ member }: { member: MemberDetail }) {
         <div style={{ fontSize: 12, color: brand.textMuted, marginBottom: 12, lineHeight: 1.6 }}>
           Per policy, members must give {30}-day notice. After an in-person exit interview, staff may authorize a fee waiver.
         </div>
+        {errorMsg && (
+          <div role="alert" style={{ padding: '8px 10px', background: brand.dangerBg, borderRadius: 6, fontSize: 12, color: brand.danger, marginBottom: 10 }}>
+            {errorMsg}
+          </div>
+        )}
         {[
           { label: 'Exit interview requested', checked: exitReq, field: 'exit_interview_requested' as const },
           { label: 'Waiver authorized by staff', checked: waiver, field: 'waiver_authorized' as const },
@@ -2788,23 +2973,43 @@ function AthleteProfileSection({
 }) {
   const [level, setLevel] = useState<CompetitionLevel | null>(initialCompetitionLevel as CompetitionLevel | null);
   const [saving, setSaving] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   async function handleChange(value: string) {
+    if (saving) return;
+    const previous = level;
     const next = value ? (value as CompetitionLevel) : null;
     setLevel(next);
     setSaving(true);
-    await fetch('/api/owner/members/competition-level', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ kidId, level: next }),
-    });
-    setSaving(false);
+    setErrorMsg(null);
+    try {
+      const res = await fetch('/api/owner/members/competition-level', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ kidId, level: next }),
+      });
+      const data = await res.json().catch(() => ({})) as { ok?: boolean; error?: string };
+      if (!res.ok || !data.ok) {
+        setLevel(previous);
+        setErrorMsg(data.error ?? `Unable to update competition level (${res.status}).`);
+      }
+    } catch (err) {
+      setLevel(previous);
+      setErrorMsg(err instanceof Error ? err.message : 'Network error updating competition level.');
+    } finally {
+      setSaving(false);
+    }
   }
 
   return (
     <div>
       <SectionHeader title="Athlete Profile" />
       <OCard style={{ padding: 14 }}>
+        {errorMsg && (
+          <div role="alert" style={{ padding: '8px 10px', background: brand.dangerBg, borderRadius: 6, fontSize: 12, color: brand.danger, marginBottom: 10 }}>
+            {errorMsg}
+          </div>
+        )}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span style={{ fontSize: 12, color: brand.textMuted }}>Age group</span>
@@ -2989,6 +3194,7 @@ export function MemberDetailContent({ member: initialMember, waiverStatus, waive
           onSaved={updates => {
             setM(prev => ({
               ...prev,
+              name: [updates.kidFirstName, updates.kidLastName].filter(Boolean).join(' '),
               parent: [updates.parentFirstName, updates.parentLastName].filter(Boolean).join(' '),
               parentFirstName: updates.parentFirstName,
               parentLastName: updates.parentLastName,
@@ -2997,10 +3203,16 @@ export function MemberDetailContent({ member: initialMember, waiverStatus, waive
               program: updates.program,
               age: updates.ageGroup ?? '—',
               ...(!isDemo(prev)
-                ? { birthday: updates.birthday, sportType: updates.sportType }
+                ? {
+                    kidFirstName: updates.kidFirstName,
+                    kidLastName: updates.kidLastName,
+                    birthday: updates.birthday,
+                    sportType: updates.sportType,
+                  }
                 : {}),
             }));
             setActiveModal(null);
+            if (!isDemo(m)) router.refresh();
           }}
         />
       )}
@@ -3462,6 +3674,40 @@ export function MemberDetailContent({ member: initialMember, waiverStatus, waive
                     <div style={{ fontSize: 13, color: brand.textMuted }}>No phone on file</div>
                   )}
                 </div>
+                {!demo && ((m as MemberDetail).siblings?.length ?? 0) > 0 && (
+                  <div style={{ paddingTop: 10, borderTop: `1px solid ${brand.border}` }}>
+                    <div style={{ fontSize: 12, color: brand.textMuted, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase', marginBottom: 6 }}>
+                      Siblings
+                    </div>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                      {((m as MemberDetail).siblings ?? []).map(sib => {
+                        const href = playerHref({ kidId: sib.kidId });
+                        if (!href) return null;
+                        return (
+                          <Link
+                            key={sib.kidId}
+                            href={href}
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              gap: 8,
+                              fontSize: 13,
+                              color: brand.gold,
+                              textDecoration: 'none',
+                              fontWeight: 600,
+                            }}
+                          >
+                            <span>{sib.name}</span>
+                            {sib.ageGroup && (
+                              <span style={{ fontSize: 12, color: brand.textMuted, fontWeight: 500 }}>{sib.ageGroup}</span>
+                            )}
+                          </Link>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
             </OCard>
           </div>
@@ -4181,7 +4427,10 @@ function ScheduledChargesSection({ charges }: { charges: import('@/lib/supabase/
 export type ZeroMembershipPlayerProps = {
   kidId: string;
   familyId: string;
+  kidFirstName?: string;
+  kidLastName?: string | null;
   playerName: string;
+  siblings?: MemberSibling[];
   ageGroup: string | null;
   birthday: string | null;
   sportType: string | null;
@@ -4197,7 +4446,10 @@ export type ZeroMembershipPlayerProps = {
 export function ZeroMembershipPlayerView(props: ZeroMembershipPlayerProps) {
   const router = useRouter();
   const [activeModal, setActiveModal] = useState<'message' | 'edit' | null>(null);
+  const initialNameParts = props.playerName.trim().split(/\s+/);
   const [profile, setProfile] = useState({
+    kidFirstName: props.kidFirstName ?? initialNameParts[0] ?? '',
+    kidLastName: props.kidLastName !== undefined ? props.kidLastName : (initialNameParts.slice(1).join(' ') || null),
     parentFirstName: props.parentFirstName,
     parentLastName: props.parentLastName,
     parentEmail: props.parentEmail,
@@ -4207,14 +4459,17 @@ export function ZeroMembershipPlayerView(props: ZeroMembershipPlayerProps) {
     sportType: props.sportType,
   });
 
+  const athleteFullName = [profile.kidFirstName, profile.kidLastName].filter(Boolean).join(' ') || props.playerName;
   const parentFullName = [profile.parentFirstName, profile.parentLastName].filter(Boolean).join(' ') || 'Family Contact';
 
   // Synthetic MemberDetail adapter so MessageModal and EditMemberModal work seamlessly.
   const modalMember = {
     id: props.kidId,
     kidId: props.kidId,
+    kidFirstName: profile.kidFirstName,
+    kidLastName: profile.kidLastName,
     familyId: props.familyId,
-    name: props.playerName,
+    name: athleteFullName,
     age: profile.ageGroup,
     parent: parentFullName,
     parentFirstName: profile.parentFirstName,
@@ -4229,8 +4484,8 @@ export function ZeroMembershipPlayerView(props: ZeroMembershipPlayerProps) {
   return (
     <div>
       <PageHeader
-        breadcrumb={`Members → ${props.playerName}`}
-        title={props.playerName}
+        breadcrumb={`Members → ${athleteFullName}`}
+        title={athleteFullName}
         subtitle={`${profile.ageGroup} · No linked memberships`}
         actions={
           <>
@@ -4252,6 +4507,8 @@ export function ZeroMembershipPlayerView(props: ZeroMembershipPlayerProps) {
           onClose={() => setActiveModal(null)}
           onSaved={updates => {
             setProfile({
+              kidFirstName: updates.kidFirstName,
+              kidLastName: updates.kidLastName,
               parentFirstName: updates.parentFirstName,
               parentLastName: updates.parentLastName,
               parentEmail: updates.parentEmail,
@@ -4331,6 +4588,40 @@ export function ZeroMembershipPlayerView(props: ZeroMembershipPlayerProps) {
                     <div style={{ fontSize: 13, color: brand.textMuted }}>No phone on file</div>
                   )}
                 </div>
+                {(props.siblings?.length ?? 0) > 0 && (
+                  <div style={{ paddingTop: 10, borderTop: `1px solid ${brand.border}` }}>
+                    <div style={{ fontSize: 12, color: brand.textMuted, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase', marginBottom: 6 }}>
+                      Siblings
+                    </div>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                      {(props.siblings ?? []).map(sib => {
+                        const href = playerHref({ kidId: sib.kidId });
+                        if (!href) return null;
+                        return (
+                          <Link
+                            key={sib.kidId}
+                            href={href}
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              gap: 8,
+                              fontSize: 13,
+                              color: brand.gold,
+                              textDecoration: 'none',
+                              fontWeight: 600,
+                            }}
+                          >
+                            <span>{sib.name}</span>
+                            {sib.ageGroup && (
+                              <span style={{ fontSize: 12, color: brand.textMuted, fontWeight: 500 }}>{sib.ageGroup}</span>
+                            )}
+                          </Link>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
             </OCard>
           </div>
