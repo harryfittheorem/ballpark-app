@@ -522,9 +522,9 @@ export function HQSettingsContent({ settings, tenants }: Props) {
       </SectionCard>
 
       {/* Royalty Rates */}
-      <SectionCard title="Royalty Rates per Franchise" icon={Percent}>
+      <SectionCard title="Monthly Franchisor Royalty Rates per Franchise" icon={Percent}>
         <p className="m-0 mb-5 text-[13px]" style={{ color: 'var(--ui-text-2)' }}>
-          Set the royalty rate (%) applied to each franchise&apos;s transaction volume. Changes take effect on the next billing cycle.
+          Set the monthly franchisor royalty rate (%) applied to each franchise&apos;s monthly net eligible revenue (default 6.00%). Royalties are reviewed and collected monthly from the HQ Monthly Royalties console — never deducted per transaction.
         </p>
 
         {tenants.length === 0 ? (

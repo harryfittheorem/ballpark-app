@@ -176,12 +176,12 @@ export function HQRevenueContent({ kpis, locationRevenue, recentTransactions }: 
           onClick={() => { setStripePendingOnly(false); document.getElementById('hq-location-mrr')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }}
         />
         <KPICard
-          label="Royalties (30d)"
+          label="Monthly Royalties"
           value={fmtSmall(kpis.royaltiesCollected)}
-          sub="2.5% of transactions"
+          sub="Open Monthly Royalties console →"
           icon={DollarSign}
           accent={brand.success}
-          onClick={() => document.getElementById('hq-recent-transactions')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+          href="/hq/royalties"
         />
         <KPICard label="Locations" value={String(kpis.totalLocations)} sub={`${kpis.locationsNotConnected} not connected`} icon={MapPin} accent={brand.info} href="/hq/locations" />
         {kpis.locationsNotConnected > 0 && (

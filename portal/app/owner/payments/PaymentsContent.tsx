@@ -16,10 +16,20 @@ import {
   type ProcessingFeeConfig,
 } from '@/lib/stripe/processingFees';
 import { EmbeddedConnectWorkspace } from './EmbeddedConnectWorkspace';
+import { OwnerRoyaltiesSection } from './OwnerRoyaltiesSection';
+import type {
+  LocationAchMandate,
+  OwnerRoyaltyStatementRow,
+} from '@/lib/royalties/service';
 
 type Props = {
   locations: LocationStripeStatus[];
   processingFeeConfig?: ProcessingFeeConfig;
+  royaltyOverview?: {
+    schemaReady: boolean;
+    mandates: LocationAchMandate[];
+    statements: OwnerRoyaltyStatementRow[];
+  };
 };
 
 type ConnectingState = Record<string, boolean>;
@@ -48,6 +58,7 @@ function statusText(status: LocationStripeStatus['stripe_onboarding_status']) {
 export function PaymentsContent({
   locations,
   processingFeeConfig = DEFAULT_PROCESSING_FEE_CONFIG,
+  royaltyOverview,
 }: Props) {
   const searchParams = useSearchParams();
   const router = useRouter();
@@ -580,6 +591,15 @@ export function PaymentsContent({
             </div>
           </OCard>
         </div>
+
+        {royaltyOverview && (
+          <OwnerRoyaltiesSection
+            locations={locations}
+            mandates={royaltyOverview.mandates}
+            statements={royaltyOverview.statements}
+            schemaReady={royaltyOverview.schemaReady}
+          />
+        )}
       </div>
     </div>
   );

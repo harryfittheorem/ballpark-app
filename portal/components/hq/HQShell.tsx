@@ -18,6 +18,7 @@ const HQ_SECTORS: GlassSector[] = [
       { label: 'Locations', href: '/hq/locations' },
       { label: 'Team', href: '/hq/team' },
       { label: 'Revenue', href: '/hq/revenue' },
+      { label: 'Monthly Royalties', href: '/hq/royalties' },
       { label: 'Network Churn & LTV', href: '/hq/churn-analysis' },
       { label: 'Leaderboards', href: '/hq/leaderboards' },
       { label: 'Owner Profiles', href: '/hq/owners' },
@@ -40,6 +41,7 @@ const HQ_SECTORS: GlassSector[] = [
 const HQ_DESTINATIONS: JumpDestination[] = HQ_SECTORS.flatMap(sector => sector.items.map(item => ({ label: item.label, href: item.href, section: sector.label })));
 
 const HQ_QUICK_ACTIONS: JumpDestination[] = [
+  { label: 'Run monthly royalties', href: '/hq/royalties', section: 'Network' },
   { label: 'Review network revenue', href: '/hq/revenue', section: 'Network' },
   { label: 'Open location list', href: '/hq/locations', section: 'Network' },
   { label: 'Manage HQ team', href: '/hq/team', section: 'Network' },

@@ -7,6 +7,7 @@ import {
   normalizeProcessingFeeConfig,
   validateProcessingFeeConfigInput,
 } from '@/lib/stripe/processingFees';
+import { resolveRoyaltyRate } from '@/lib/royalties/calculations';
 
 const HQ_PRIMARY_TENANT_ID = '00000000-0000-0000-0000-000000000001';
 
@@ -79,12 +80,14 @@ export async function GET() {
 
   const tenants = tenantRows.map(t => {
     const cfg = configByTenantId.get(t.id);
-    const defaultRate = (t.royalty_config as { rate?: number } | null)?.rate ?? 0.025;
     return {
       id: t.id,
       name: t.name,
       slug: t.slug,
-      royaltyRate: cfg?.royalty_rate_override ?? defaultRate,
+      royaltyRate: resolveRoyaltyRate({
+        overrideRate: cfg?.royalty_rate_override ?? null,
+        tenantRoyaltyConfig: t.royalty_config,
+      }),
       processingFeeConfig: normalizeProcessingFeeConfig(t.processing_fee_config),
     };
   });

@@ -675,6 +675,23 @@ Deno.serve(async (req) => {
         .eq('stripe_payout_alert_status', 'action_required');
     }
 
+    // Best-effort sync for HQ franchisor royalty receiving account (Task #924)
+    const franchisorStatus =
+      account.payouts_enabled &&
+      (account.capabilities?.transfers === 'active' || account.capabilities?.card_payments === 'active')
+        ? 'connected'
+        : account.requirements?.disabled_reason
+          ? 'restricted'
+          : 'pending';
+    await supabase
+      .from('hq_royalty_config')
+      .update({
+        franchisor_account_status: franchisorStatus,
+        ...(accountName ? { franchisor_account_name: accountName } : {}),
+        updated_at: nowIso,
+      })
+      .eq('franchisor_stripe_account_id', account.id);
+
     console.log(`[stripe-webhook] account.updated → ${account.id} status=${status}`);
     return json({ ok: true });
   }
@@ -762,9 +779,16 @@ Deno.serve(async (req) => {
       currency: string;
       amount_received?: number;
       metadata?: Record<string, string>;
+      charges?: { data?: Array<{ receipt_url?: string | null }> };
     };
 
     const amountCents = pi.amount_received ?? pi.amount;
+
+    // HQ Monthly Franchisor Royalty ACH settlement (Task #924)
+    if (pi.metadata?.type === 'franchisor_royalty_ach') {
+      const handled = await handleRoyaltyPaymentIntentEvent(supabase, 'succeeded', pi);
+      return json({ ok: true, royalty: handled });
+    }
 
     // Camp checkout fulfillment fallback (idempotent with /api/mobile/camps/confirm)
     if (pi.metadata?.type === 'camp_purchase') {
@@ -877,6 +901,11 @@ Deno.serve(async (req) => {
     }
 
     if (!order) {
+      // Fallback: check if this PaymentIntent belongs to a monthly royalty statement
+      const royaltyHandled = await handleRoyaltyPaymentIntentEvent(supabase, 'succeeded', pi);
+      if (royaltyHandled.matched) {
+        return json({ ok: true, royalty: royaltyHandled });
+      }
       console.log(`[stripe-webhook] payment_intent.succeeded: no order for pi=${pi.id}, ignoring`);
       return json({ ok: true, ignored: true, reason: 'No order found for this PaymentIntent' });
     }
@@ -923,12 +952,19 @@ Deno.serve(async (req) => {
   if (event.type === 'payment_intent.payment_failed') {
     const pi = event.data.object as {
       id: string;
+      amount?: number;
+      metadata?: Record<string, string>;
       last_payment_error?: {
         code?: string;
         message?: string;
         decline_code?: string;
       };
     };
+
+    if (pi.metadata?.type === 'franchisor_royalty_ach') {
+      const handled = await handleRoyaltyPaymentIntentEvent(supabase, 'failed', pi);
+      return json({ ok: true, royalty: handled });
+    }
 
     const failureReason =
       pi.last_payment_error?.message ??
@@ -947,6 +983,10 @@ Deno.serve(async (req) => {
     }
 
     if (!order) {
+      const royaltyHandled = await handleRoyaltyPaymentIntentEvent(supabase, 'failed', pi);
+      if (royaltyHandled.matched) {
+        return json({ ok: true, royalty: royaltyHandled });
+      }
       console.log(`[stripe-webhook] payment_intent.payment_failed: no order for pi=${pi.id}, ignoring`);
       return json({ ok: true, ignored: true, reason: 'No order found for this PaymentIntent' });
     }
@@ -992,7 +1032,16 @@ Deno.serve(async (req) => {
 
   // ── payment_intent.canceled ───────────────────────────────────────────────
   if (event.type === 'payment_intent.canceled') {
-    const pi = event.data.object as { id: string };
+    const pi = event.data.object as {
+      id: string;
+      amount?: number;
+      metadata?: Record<string, string>;
+    };
+
+    if (pi.metadata?.type === 'franchisor_royalty_ach') {
+      const handled = await handleRoyaltyPaymentIntentEvent(supabase, 'canceled', pi);
+      return json({ ok: true, royalty: handled });
+    }
 
     const { data: order, error: findErr } = await supabase
       .from('orders')
@@ -1006,6 +1055,10 @@ Deno.serve(async (req) => {
     }
 
     if (!order) {
+      const royaltyHandled = await handleRoyaltyPaymentIntentEvent(supabase, 'canceled', pi);
+      if (royaltyHandled.matched) {
+        return json({ ok: true, royalty: royaltyHandled });
+      }
       console.log(`[stripe-webhook] payment_intent.canceled: no order for pi=${pi.id}, ignoring`);
       return json({ ok: true, ignored: true, reason: 'No order found for this PaymentIntent' });
     }
@@ -1737,6 +1790,36 @@ Deno.serve(async (req) => {
     return json({ ok: true });
   }
 
+  // ── setup_intent.succeeded / setup_intent.setup_failed (Royalty ACH) ─────
+  if (event.type === 'setup_intent.succeeded' || event.type === 'setup_intent.setup_failed') {
+    const si = event.data.object as {
+      id: string;
+      status?: string;
+      customer?: string;
+      payment_method?: string | { id?: string };
+      mandate?: string | { id?: string };
+      metadata?: Record<string, string>;
+    };
+    if (si.metadata?.purpose === 'franchisor_royalty_ach') {
+      const pmId = typeof si.payment_method === 'string' ? si.payment_method : (si.payment_method?.id ?? null);
+      const mandateId = typeof si.mandate === 'string' ? si.mandate : (si.mandate?.id ?? null);
+      const nowIso = new Date().toISOString();
+      const nextStatus = event.type === 'setup_intent.succeeded' ? 'active' : 'failed';
+      await supabase
+        .from('location_royalty_payment_methods')
+        .update({
+          ...(pmId ? { stripe_payment_method_id: pmId } : {}),
+          ...(mandateId ? { stripe_mandate_id: mandateId } : {}),
+          mandate_status: nextStatus,
+          ...(nextStatus === 'active' ? { authorized_at: nowIso } : {}),
+          updated_at: nowIso,
+        })
+        .eq('stripe_setup_intent_id', si.id);
+      console.log(`[stripe-webhook] ${event.type} → royalty ACH setup_intent=${si.id} status=${nextStatus}`);
+      return json({ ok: true });
+    }
+  }
+
   // ── All other events — acknowledge so Stripe stops retrying ───────────────
   console.log(`[stripe-webhook] ignored event type=${event.type}`);
   return json({ ok: true, ignored: true, reason: `Unhandled event type: ${event.type}` });
@@ -1812,5 +1895,240 @@ async function syncLocationDisputeAlert(
       })
       .eq('stripe_account_id', accountId)
       .eq('stripe_payout_alert_status', 'dispute_open');
+  }
+}
+
+// ─── HQ Monthly Franchisor Royalty ACH Reconciliation (Task #924) ────────────
+
+async function handleRoyaltyPaymentIntentEvent(
+  supabase: ReturnType<typeof createClient>,
+  outcome: 'succeeded' | 'failed' | 'canceled',
+  pi: {
+    id: string;
+    amount?: number;
+    amount_received?: number;
+    metadata?: Record<string, string>;
+    charges?: { data?: Array<{ receipt_url?: string | null }> };
+    last_payment_error?: { code?: string; message?: string; decline_code?: string };
+  },
+): Promise<{ matched: boolean; statementId?: string; status?: string }> {
+  const statementIdMeta = pi.metadata?.statement_id ?? null;
+
+  let query = supabase
+    .from('royalty_statements')
+    .select('id, tenant_id, location_id, billing_month, total_due_cents, status, stripe_payment_intent_id, receipt_url');
+
+  if (statementIdMeta) {
+    query = query.eq('id', statementIdMeta);
+  } else {
+    query = query.eq('stripe_payment_intent_id', pi.id);
+  }
+
+  const { data: stmt, error: findErr } = await query.maybeSingle();
+  if (findErr || !stmt) {
+    return { matched: false };
+  }
+
+  const nowIso = new Date().toISOString();
+  const receiptUrl = pi.charges?.data?.[0]?.receipt_url ?? stmt.receipt_url ?? null;
+
+  if (outcome === 'succeeded') {
+    if (stmt.status === 'paid') {
+      return { matched: true, statementId: stmt.id, status: 'paid' };
+    }
+
+    await Promise.all([
+      supabase
+        .from('royalty_statements')
+        .update({
+          status: 'paid',
+          stripe_payment_intent_id: pi.id,
+          paid_at: nowIso,
+          failure_reason: null,
+          receipt_url: receiptUrl,
+          updated_at: nowIso,
+        })
+        .eq('id', stmt.id),
+      supabase
+        .from('royalty_collection_attempts')
+        .update({
+          status: 'paid',
+          settled_at: nowIso,
+          failure_code: null,
+          failure_reason: null,
+          updated_at: nowIso,
+        })
+        .eq('statement_id', stmt.id)
+        .eq('stripe_payment_intent_id', pi.id),
+    ]);
+
+    await sendRoyaltyStatusEmail(supabase, {
+      statementId: stmt.id,
+      tenantId: stmt.tenant_id,
+      locationId: stmt.location_id,
+      billingMonth: stmt.billing_month,
+      amountCents: Number(stmt.total_due_cents ?? pi.amount_received ?? pi.amount ?? 0),
+      outcome: 'paid',
+      receiptUrl,
+    }).catch((err) => {
+      console.error('[stripe-webhook] royalty paid email failed:', err instanceof Error ? err.message : err);
+    });
+
+    console.log(`[stripe-webhook] royalty ACH succeeded → statement=${stmt.id} pi=${pi.id}`);
+    return { matched: true, statementId: stmt.id, status: 'paid' };
+  }
+
+  const failureCode =
+    outcome === 'canceled'
+      ? 'canceled'
+      : (pi.last_payment_error?.decline_code ?? pi.last_payment_error?.code ?? 'ach_failed');
+  const failureReason =
+    outcome === 'canceled'
+      ? 'ACH royalty payment was canceled.'
+      : (pi.last_payment_error?.message ?? 'ACH bank debit failed. Please verify the authorized bank account.');
+
+  // Never downgrade an already-paid statement
+  if (stmt.status === 'paid') {
+    return { matched: true, statementId: stmt.id, status: 'paid' };
+  }
+
+  await Promise.all([
+    supabase
+      .from('royalty_statements')
+      .update({
+        status: 'failed',
+        failed_at: nowIso,
+        failure_reason: failureReason,
+        updated_at: nowIso,
+      })
+      .eq('id', stmt.id),
+    supabase
+      .from('royalty_collection_attempts')
+      .update({
+        status: outcome === 'canceled' ? 'canceled' : 'failed',
+        failure_code: failureCode,
+        failure_reason: failureReason,
+        updated_at: nowIso,
+      })
+      .eq('statement_id', stmt.id)
+      .eq('stripe_payment_intent_id', pi.id),
+  ]);
+
+  await sendRoyaltyStatusEmail(supabase, {
+    statementId: stmt.id,
+    tenantId: stmt.tenant_id,
+    locationId: stmt.location_id,
+    billingMonth: stmt.billing_month,
+    amountCents: Number(stmt.total_due_cents ?? pi.amount ?? 0),
+    outcome: 'failed',
+    failureReason,
+  }).catch((err) => {
+    console.error('[stripe-webhook] royalty failure email failed:', err instanceof Error ? err.message : err);
+  });
+
+  console.log(`[stripe-webhook] royalty ACH ${outcome} → statement=${stmt.id} pi=${pi.id} reason="${failureReason}"`);
+  return { matched: true, statementId: stmt.id, status: 'failed' };
+}
+
+async function sendRoyaltyStatusEmail(
+  supabase: ReturnType<typeof createClient>,
+  opts: {
+    statementId: string;
+    tenantId: string;
+    locationId: string;
+    billingMonth: string;
+    amountCents: number;
+    outcome: 'paid' | 'failed';
+    failureReason?: string | null;
+    receiptUrl?: string | null;
+  },
+): Promise<void> {
+  const [locRes, mandateRes, hqCfgRes, superAdminsRes, branding] = await Promise.all([
+    supabase.from('locations').select('name, email').eq('id', opts.locationId).maybeSingle(),
+    supabase
+      .from('location_royalty_payment_methods')
+      .select('authorized_email, bank_name, bank_last4')
+      .eq('location_id', opts.locationId)
+      .maybeSingle(),
+    supabase
+      .from('hq_royalty_config')
+      .select('notification_email')
+      .limit(1)
+      .maybeSingle(),
+    supabase.from('super_admins').select('email').limit(5),
+    resolveSender(supabase, opts.tenantId, opts.locationId),
+  ]);
+
+  const locationName = (locRes.data as { name?: string } | null)?.name ?? 'Franchise Location';
+  const ownerEmail =
+    (locRes.data as { email?: string | null } | null)?.email ??
+    (mandateRes.data as { authorized_email?: string | null } | null)?.authorized_email ??
+    null;
+  const hqEmail =
+    (hqCfgRes.data as { notification_email?: string | null } | null)?.notification_email ??
+    ((superAdminsRes.data ?? [])[0] as { email?: string } | undefined)?.email ??
+    null;
+
+  const recipients = [...new Set([ownerEmail, hqEmail].filter((e): e is string => Boolean(e && e.trim())))];
+  if (recipients.length === 0) return;
+
+  const amountStr = `$${(opts.amountCents / 100).toFixed(2)}`;
+  const bankInfo = mandateRes.data as { bank_name?: string | null; bank_last4?: string | null } | null;
+  const bankLabel = bankInfo?.bank_last4
+    ? `${bankInfo.bank_name ?? 'Bank'} ••••${bankInfo.bank_last4}`
+    : 'ACH Bank Account';
+
+  const isPaid = opts.outcome === 'paid';
+  const subject = isPaid
+    ? `Royalty Payment Confirmed — ${locationName} (${opts.billingMonth})`
+    : `Action Required: Royalty ACH Failed — ${locationName} (${opts.billingMonth})`;
+
+  const sender = buildEmailSender({
+    businessName: 'Infinite Hitting HQ',
+    replyToEmail: hqEmail ?? branding.replyToEmail,
+  });
+
+  const html = renderEmailLayout({
+    theme: branding.theme,
+    businessName: 'Infinite Hitting HQ',
+    logoUrl: branding.logoUrl,
+    locationName,
+    eyebrow: isPaid ? 'Royalty Receipt' : 'Royalty Collection Failed',
+    heading: isPaid
+      ? `Monthly royalty payment settled (${opts.billingMonth})`
+      : `Monthly royalty ACH debit failed (${opts.billingMonth})`,
+    paragraphs: isPaid
+      ? [
+          `The monthly franchisor royalty ACH payment for ${locationName} (${opts.billingMonth}) has settled successfully.`,
+          'You can view the full statement breakdown at any time in the Clubhouse portal.',
+        ]
+      : [
+          `The monthly franchisor royalty ACH debit for ${locationName} (${opts.billingMonth}) could not be completed.`,
+          'Please verify the authorized bank account and available funds so HQ can retry collection.',
+        ],
+    details: [
+      { label: 'Location', value: locationName },
+      { label: 'Billing Month', value: opts.billingMonth },
+      { label: 'Payment Method', value: bankLabel },
+      {
+        label: isPaid ? 'Amount Paid' : 'Amount Due',
+        value: amountStr,
+        emphasize: true,
+        tone: isPaid ? 'success' : 'danger',
+      },
+      ...(!isPaid && opts.failureReason
+        ? [{ label: 'Failure Reason', value: opts.failureReason, tone: 'danger' as const }]
+        : []),
+    ],
+    ...(opts.receiptUrl ? { cta: { label: 'View Stripe Receipt →', url: opts.receiptUrl } } : {}),
+    footerNote: 'Infinite Hitting HQ · Monthly Franchisor Royalty Billing',
+  });
+
+  const text = isPaid
+    ? `Monthly franchisor royalty payment settled for ${locationName} (${opts.billingMonth}): ${amountStr} via ${bankLabel}.`
+    : `Monthly franchisor royalty ACH failed for ${locationName} (${opts.billingMonth}): ${amountStr}. Reason: ${opts.failureReason ?? 'ACH debit failed'}.`;
+
+  for (const to of recipients) {
+    await sendBrandedEmail({ to, subject, html, text, ...sender });
   }
 }
