@@ -48,7 +48,7 @@ import {
   sendResendEmail,
   type EmailTheme,
 } from '@/lib/email';
-import { agreement, billingSafetyEnabled, checked, provider, ready, recordCollection } from '@/lib/stripe/billingSafety';
+import { agreementIfSchemaReady, billingSafetyEnabled, checked, provider, ready, recordCollection } from '@/lib/stripe/billingSafety';
 import { validateFutureChargeDate } from '@/lib/futureChargeDate';
 import { getRevenueCategoryForOfferingType } from '@/lib/enrollmentCatalog';
 import { parseCrmContactId } from '@/lib/enrollmentContacts';
@@ -581,12 +581,14 @@ export async function POST(req: NextRequest) {
     .single();
   const businessName = (tenantRow as { name?: string } | null)?.name ?? 'Your facility';
 
-  let boundMerchant: Awaited<ReturnType<typeof agreement>> | null = null;
+  let boundMerchant: Awaited<ReturnType<typeof agreementIfSchemaReady>> = null;
   if (billingSafetyEnabled()) {
     try {
-      boundMerchant = await agreement(serviceClient, membership_id, tenantId);
-      connectedAccountId = boundMerchant.stripe_account_id;
-      await ready(provider(resolvedStripeKey), connectedAccountId);
+      boundMerchant = await agreementIfSchemaReady(serviceClient, membership_id, tenantId);
+      if (boundMerchant) {
+        connectedAccountId = boundMerchant.stripe_account_id;
+        await ready(provider(resolvedStripeKey), connectedAccountId);
+      }
     } catch (e) { return err(409, e instanceof Error ? e.message : 'Merchant ownership could not be verified'); }
   }
   if (!connectedAccountId) {
@@ -680,7 +682,7 @@ export async function POST(req: NextRequest) {
     custParams.append('metadata[membership_id]', membership_id);
 
     const savedCustomer = boundMerchant ? boundMerchant.stripe_customer_id
-      : (familyRow.stripe_customer_id as string | null) ?? null;
+      : (familyRow.stripe_customer_id as string | null) ?? (familyRow.stripe_connected_customer_id as string | null) ?? null;
     const custRes = savedCustomer ? null : await fetch('https://api.stripe.com/v1/customers', {
       method: 'POST',
       headers: {
@@ -893,7 +895,7 @@ export async function POST(req: NextRequest) {
       (familyRow as { parent_last_name: string }).parent_last_name,
     ].filter(Boolean).join(' ');
 
-    const existingFamilyCustomerId = (familyRow.stripe_customer_id as string | null) ?? null;
+    const existingFamilyCustomerId = (familyRow.stripe_customer_id as string | null) ?? (familyRow.stripe_connected_customer_id as string | null) ?? null;
     const existingSavedCardLast4 = ((familyRow as { card_last4?: string | null }).card_last4) ?? null;
     const savedOtcCustomer = boundMerchant?.stripe_customer_id ?? existingFamilyCustomerId;
 
