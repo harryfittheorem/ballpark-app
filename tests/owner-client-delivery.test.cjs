@@ -248,5 +248,34 @@ test('portalSend preserves 403 server errors and signup waiver gating blocks tex
   assert.match(screenSource, /form\.waiver === 'text'/);
   assert.match(screenSource, /rasterizeSignaturePaths\(paths\)/);
   assert.match(screenSource, /submittingCard/);
+  assert.match(screenSource, /sendingLink/);
+  assert.match(screenSource, /lastMethod/);
+  assert.match(screenSource, /onPress=\{retryLast\}/);
+  assert.doesNotMatch(screenSource, /testID="signup-retry"[^>]*onPress=\{\(\) => submit\('card'\)\}/);
   assert.match(workspaceSource, /path\.path === 'text'/);
+
+  const textCheckout = loadSrc('portal/lib/textCheckout.ts', {
+    '@/lib/email': {
+      buildEmailSender: () => ({}),
+      renderEmailLayout: () => '<html></html>',
+      sendResendEmail: async () => ({ ok: true }),
+    },
+  });
+  const rejected = await textCheckout.startTextCheckout({
+    body: {
+      tenantId: 't1',
+      email: 'real.parent@gmail.com',
+      phone: '8134120100',
+      parentFirst: 'Real',
+      kidFirst: 'Kid',
+      planId: 'p1',
+      waiverId: 'w1',
+      origin: 'https://ih.fittcoaching.ai',
+    },
+    store: {},
+    text: async () => ({ status: 'accepted' }),
+  });
+  assert.equal(rejected.ok, false);
+  assert.equal(rejected.status, 422);
+  assert.match(rejected.message, /555|example\.com/i);
 });

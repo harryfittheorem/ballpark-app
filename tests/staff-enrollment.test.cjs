@@ -43,7 +43,7 @@ function relation(row, table, selection) {
   const result = { ...row };
   if (table === 'memberships' && selection.includes('families')) {
     result.families = db.families.find(f => f.id === row.family_id);
-    if (selection.includes('kids(')) result.kids = db.kids.find(k => k.id === row.kid_id);
+    if (selection.includes('kids(') || selection.includes('kids!inner(')) result.kids = db.kids.find(k => k.id === row.kid_id);
   }
   return result;
 }
@@ -232,15 +232,27 @@ async function fakeFetch(url, init = {}) {
     const id = route.split('/')[1];
     const intent = intents.get(id);
     if (!intent) return json({ error: { message: 'Intent missing' } }, 404);
+    if (form.get('off_session') === 'true' && intent.setup_future_usage) {
+      return json({
+        error: {
+          type: 'invalid_request_error',
+          code: 'parameter_invalid_empty',
+          message: 'You cannot confirm this PaymentIntent with `off_session=true` because `setup_future_usage` is already set.',
+        },
+      }, 400);
+    }
     const pm = form.get('payment_method');
-    calls.confirmedIntents = [...(calls.confirmedIntents ?? []), { id, pm, stripeAccount: headers.get('Stripe-Account') }];
+    calls.confirmedIntents = [...(calls.confirmedIntents ?? []), { id, pm, offSession: form.get('off_session'), stripeAccount: headers.get('Stripe-Account') }];
     if (pm === 'pm_card_chargeDeclined') {
-      return json({ error: { message: 'Your card was declined.' } }, 402);
+      return json({ error: { type: 'card_error', code: 'card_declined', message: 'Your card was declined.' } }, 402);
     }
     intent.status = 'succeeded';
     intent.payment_method = { id: pm || 'pm_card_visa', card: { brand: 'visa', last4: '4242', exp_month: 12, exp_year: 2030 } };
     for (const sub of subscriptions.values()) {
-      if (sub.latest_invoice?.payment_intent?.id === id) sub.status = 'active';
+      if (sub.latest_invoice?.payment_intent?.id === id) {
+        sub.status = 'active';
+        sub.latest_invoice.status = 'paid';
+      }
     }
     result = intent;
   } else if (/^(setup_intents|payment_intents)\/[^/]+$/.test(route)) {
@@ -256,17 +268,27 @@ async function fakeFetch(url, init = {}) {
   } else if (route.startsWith('prices/')) result = prices.get(route.split('/')[1]);
   else if (route === 'subscriptions' && method === 'GET') result = { data: [...subscriptions.values()] };
   else if (route === 'subscriptions' && method === 'POST') {
+    assert.equal(form.get('payment_settings[payment_method_types][0]'), 'card', 'subscriptions must restrict invoice payment methods to card');
     const invoiceIntentId = `pi_invoice_${subscriptions.size + 1}`;
+    const invoiceStatus = calls.invoiceStatus ?? 'succeeded';
     const invoiceIntent = {
       id: invoiceIntentId, client_secret: `${invoiceIntentId}_secret_fixture`,
-      status: calls.invoiceStatus ?? 'succeeded',
+      status: invoiceStatus,
+      ...(form.get('payment_settings[save_default_payment_method]') === 'on_subscription'
+        ? { setup_future_usage: 'off_session' }
+        : {}),
       payment_method: { id: 'pm_fixture', card: { brand: 'visa', last4: '4242', exp_month: 12, exp_year: 2030 } },
     };
     intents.set(invoiceIntentId, invoiceIntent);
     result = { id: `sub_${subscriptions.size + 1}`, status: calls.subscriptionStatus ?? 'active',
       current_period_end: Math.floor(Date.now() / 1000) + 86400 * 30,
       metadata: { membership_id: form.get('metadata[membership_id]') },
-      latest_invoice: { id: 'in_fixture', payment_intent: invoiceIntent } };
+      latest_invoice: {
+        id: `in_fixture_${subscriptions.size + 1}`,
+        status: invoiceStatus === 'succeeded' ? 'paid' : 'open',
+        hosted_invoice_url: `https://invoice.stripe.com/i/acct_fixture/test_${subscriptions.size + 1}`,
+        payment_intent: invoiceIntent,
+      } };
     subscriptions.set(result.id, result);
   } else if (route.startsWith('subscriptions/')) result = subscriptions.get(route.split('/')[1]);
   else throw new Error(`Unexpected Stripe route ${route}`);
@@ -1015,4 +1037,123 @@ test('charge-test-card forwards Stripe-Account header when setup-intent returns 
   assert.equal(res.status, 200, await res.clone().text());
   assert.equal(calls.confirmedIntents.length, 1);
   assert.equal(calls.confirmedIntents[0].stripeAccount, 'acct_connected_123');
+});
+
+test('mobile EFT requires_confirmation with save_default_payment_method confirms without off_session conflict', async () => {
+  env.STRIPE_SECRET_KEY = 'sk_test_fixture';
+  db.membership_plans[0].plan_type = 'eft';
+  calls.subscriptionStatus = 'incomplete';
+  calls.invoiceStatus = 'requires_confirmation';
+
+  const enrollRes = await mobile('', payload());
+  assert.equal(enrollRes.status, 200, await enrollRes.clone().text());
+  const enrolled = await enrollRes.json();
+
+  const chargeRes = await mobile('/charge-test-card', {
+    membership_id: enrolled.membership_id,
+    family_id: enrolled.family_id,
+    pan: '4242 4242 4242 4242',
+    exp: '12 / 30',
+    cvc: '123',
+  });
+  assert.equal(chargeRes.status, 200, await chargeRes.clone().text());
+  assert.equal(db.memberships[0].status, 'active');
+  assert.equal(db.staff_enrollment_requests[0].completed, true);
+  assert.equal(subscriptions.size, 1);
+  const sub = [...subscriptions.values()][0];
+  assert.equal(sub.status, 'active');
+  const invoiceConfirm = calls.confirmedIntents.find(c => c.id.startsWith('pi_invoice_'));
+  assert.ok(invoiceConfirm, 'expected initial invoice PaymentIntent confirm call');
+  assert.equal(invoiceConfirm.offSession, null, 'must not send off_session=true when setup_future_usage is set');
+});
+
+test('mobile EFT charge-test-card recovers a failed initial invoice via billing_recovery_intent without duplicates', async () => {
+  env.STRIPE_SECRET_KEY = 'sk_test_fixture';
+  db.membership_plans[0].plan_type = 'eft';
+  calls.subscriptionStatus = 'incomplete';
+  calls.invoiceStatus = 'requires_payment_method';
+
+  const enrollRes = await mobile('', payload());
+  assert.equal(enrollRes.status, 200);
+  const enrolled = await enrollRes.json();
+
+  // First attempt: SetupIntent succeeds, subscription invoice needs payment -> 402 + billing_intent saved
+  const firstAttempt = await mobile('/charge-test-card', {
+    membership_id: enrolled.membership_id,
+    family_id: enrolled.family_id,
+    pan: '4242 4242 4242 4242',
+    exp: '12 / 30',
+    cvc: '123',
+  });
+  assert.equal(firstAttempt.status, 402);
+  assert.equal(db.memberships[0].status, 'payment_overdue');
+  assert.ok(db.staff_enrollment_requests[0].billing_intent?.client_secret);
+
+  // Second attempt: charge-test-card confirms billing_recovery_intent and activates the same subscription
+  const recovered = await mobile('/charge-test-card', {
+    membership_id: enrolled.membership_id,
+    family_id: enrolled.family_id,
+    pan: '4242 4242 4242 4242',
+    exp: '12 / 30',
+    cvc: '123',
+  });
+  assert.equal(recovered.status, 200, await recovered.clone().text());
+  assert.equal(db.memberships[0].status, 'active');
+  assert.equal(db.staff_enrollment_requests[0].completed, true);
+  assert.equal(db.families.length, 1);
+  assert.equal(subscriptions.size, 1);
+});
+
+test('resend-link validates before rate-limiting and allows payment_overdue initial enrollments with hosted invoice link', async () => {
+  env.STRIPE_SECRET_KEY = 'sk_test_fixture';
+  db.membership_plans[0].plan_type = 'eft';
+  calls.subscriptionStatus = 'incomplete';
+  calls.invoiceStatus = 'requires_payment_method';
+
+  const { resetActionGuardState } = load('portal/lib/actionGuard.ts');
+  resetActionGuardState();
+  const resendRoute = load('portal/app/api/owner/enroll/resend-link/route.ts');
+  const resend = (membershipId) => resendRoute.POST(new NextRequest('https://portal.fixture/api/owner/enroll/resend-link', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token()}` },
+    body: JSON.stringify({ membership_id: membershipId }),
+  }));
+
+  // 1. Missing membership (404) must not burn rate limit
+  assert.equal((await resend(randomUUID())).status, 404);
+
+  // 2. Create EFT enrollment whose first invoice failed -> status = payment_overdue
+  const enrollRes = await mobile('', payload());
+  const enrolled = await enrollRes.json();
+  const firstCharge = await mobile('/charge-test-card', {
+    membership_id: enrolled.membership_id,
+    family_id: enrolled.family_id,
+    pan: '4242 4242 4242 4242',
+    exp: '12 / 30',
+    cvc: '123',
+  });
+  assert.equal(firstCharge.status, 402);
+  assert.equal(db.memberships[0].status, 'payment_overdue');
+
+  // 3. Resend link on payment_overdue initial enrollment succeeds and includes hosted invoice URL
+  const sent = await resend(enrolled.membership_id);
+  assert.equal(sent.status, 200, await sent.clone().text());
+  const sentBody = await sent.json();
+  assert.equal(sentBody.ok, true);
+  assert.equal(sentBody.emailSent, true);
+  assert.equal(sentBody.channel, 'email');
+  assert.match(sentBody.paymentLink, /^https:\/\/invoice\.stripe\.com\//);
+  assert.equal(calls.emails.length, 1);
+  assert.match(calls.emails[0].html, /https:\/\/invoice\.stripe\.com\//);
+
+  // 4. Immediate second send for the same member IS rate-limited (429)
+  const limited = await resend(enrolled.membership_id);
+  assert.equal(limited.status, 429);
+
+  // 5. A payment_overdue membership with a prior paid payment_events row is rejected (409) without burning rate limit
+  resetActionGuardState();
+  db.payment_events.push({ id: randomUUID(), membership_id: enrolled.membership_id, status: 'paid', amount_cents: 12000 });
+  assert.equal((await resend(enrolled.membership_id)).status, 409);
+  // Repeating the 409 still returns 409 (not 429) because validation runs before rate limiting
+  assert.equal((await resend(enrolled.membership_id)).status, 409);
 });

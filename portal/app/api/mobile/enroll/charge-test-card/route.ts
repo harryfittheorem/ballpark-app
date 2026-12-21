@@ -104,14 +104,22 @@ export async function POST(req: NextRequest) {
     if (connectedAccountId) {
       confirmHeaders['Stripe-Account'] = connectedAccountId;
     }
+    const confirmBody = new URLSearchParams({ payment_method: paymentMethod });
+    if (recovery && targetIntentType === 'payment_intents') {
+      const origin = (process.env.NEXT_PUBLIC_PORTAL_URL ?? 'https://ih.fittcoaching.ai').replace(/\/$/, '');
+      confirmBody.set('return_url', `${origin}/owner/enroll`);
+    }
     const confirm = await fetch(`https://api.stripe.com/v1/${targetIntentType}/${encodeURIComponent(targetIntentId)}/confirm`, {
       method: 'POST',
       headers: confirmHeaders,
-      body: new URLSearchParams({ payment_method: paymentMethod }).toString(),
+      body: confirmBody.toString(),
     });
     const confirmed = await confirm.json().catch(() => null) as { status?: string; error?: { message?: string } } | null;
     if (!confirm.ok || (confirmed?.status !== 'succeeded' && confirmed?.status !== 'requires_capture')) {
-      const message = confirmed?.error?.message || 'The test card was declined. Nothing was charged.';
+      const message = confirmed?.error?.message
+        || (confirmed?.status === 'requires_action'
+          ? 'This test card requires additional authentication. Use 4242 4242 4242 4242 to complete test payment.'
+          : 'The test card was declined. Nothing was charged.');
       return enrollmentError(402, message);
     }
   }

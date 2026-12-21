@@ -136,7 +136,12 @@ export async function startTextCheckout(input: {
   const textPhone = isTestRecipient(phone);
   const textEmail = isTestRecipient(email);
   if (!textPhone && !textEmail) {
-    return { ok: false, status: 422, sent: false, message: TEXT_CHECKOUT_NOT_DELIVERED };
+    return {
+      ok: false,
+      status: 422,
+      sent: false,
+      message: 'Test mode only sends payment + waiver links to a 555 phone number or an @example.com / @ballpark.test email. Nothing was enrolled.',
+    };
   }
   if ((!email && !phone) || !input.body.planId || !input.body.waiverId || !input.body.parentFirst || !input.body.kidFirst) {
     return { ok: false, status: 422, sent: false, message: 'Name, a test phone or email, plan, and waiver are required. Nothing was enrolled.' };

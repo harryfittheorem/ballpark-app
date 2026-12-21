@@ -54,6 +54,8 @@ export default function NewMemberScreen() {
   const [drawing, setDrawing] = useState(false);
   const [cardOpen, setCardOpen] = useState(false);
   const [submittingCard, setSubmittingCard] = useState(false);
+  const [sendingLink, setSendingLink] = useState<'card-link' | 'text-link' | null>(null);
+  const [lastMethod, setLastMethod] = useState<PayMethod | 'later'>('card');
   const [pan, setPan] = useState('');
   const [exp, setExp] = useState('');
   const [cvc, setCvc] = useState('');
@@ -114,6 +116,7 @@ export default function NewMemberScreen() {
   }, [existingMode, form.crmContactId, owner.preview, owner.state.locationId, owner.state.members, owner.state.threads, query]);
 
   const submit = async (method: PayMethod | 'later', card?: { pan: string; exp: string; cvc: string }): Promise<boolean> => {
+    setLastMethod(method);
     if (method === 'card' && !desk.checkout.splitOn && !card) {
       const valid = validateSignup(form);
       if (!valid.ok) {
@@ -135,6 +138,31 @@ export default function NewMemberScreen() {
       return owner.submitSignup({ method: 'later' });
     }
     return owner.submitSignup({ method, ...card });
+  };
+
+  const sendLink = async (kind: 'card-link' | 'text-link'): Promise<boolean> => {
+    if (submittingCard || sendingLink) return false;
+    setSendingLink(kind);
+    setLastMethod('link');
+    owner.patchSignup({ error: null, ...(kind === 'text-link' ? { waiver: 'text', signed: false } : {}) });
+    try {
+      const ok = await submit('link');
+      if (ok && kind === 'card-link') {
+        setCardOpen(false);
+      }
+      return ok;
+    } finally {
+      setSendingLink(null);
+    }
+  };
+
+  const retryLast = () => {
+    if (submittingCard || sendingLink) return;
+    if (lastMethod === 'link') {
+      void sendLink(form.waiver === 'text' ? 'text-link' : 'card-link');
+      return;
+    }
+    void submit(lastMethod);
   };
 
   const chooseContact = (contact: EnrollContactOption, athlete: EnrollContactAthlete | null) => {
@@ -388,17 +416,17 @@ export default function NewMemberScreen() {
             />
             <QuietButton
               testID="signup-text-link"
-              label={SIGNUP_TEXT_LINK_LABEL}
+              label={sendingLink === 'text-link' ? 'Sending payment + waiver link…' : SIGNUP_TEXT_LINK_LABEL}
+              disabled={submittingCard || sendingLink !== null}
               onPress={() => {
-                owner.patchSignup({ waiver: 'text', signed: false });
-                submit('link');
+                void sendLink('text-link');
               }}
             />
             {form.error ? <Text testID="signup-error" style={styles.error}>{form.error}</Text> : null}
-            {form.status === 'link-sent' ? <Text testID="signup-link-sent" style={styles.good}>Checkout link sent. They sign on their phone. The waiver is not signed yet.</Text> : null}
+            {form.status === 'link-sent' ? <Text testID="signup-link-sent" style={styles.good}>{owner.notice || 'Checkout link sent. They sign on their phone. The waiver is not signed yet.'}</Text> : null}
             {form.status === 'created' ? <Text testID="signup-created" style={styles.good}>Profile created.</Text> : null}
             {desk.checkout.receipt && form.status === 'created' ? <Text testID="signup-receipt" style={styles.good}>{desk.checkout.receipt}</Text> : null}
-            {form.status === 'failed' ? <QuietButton testID="signup-retry" label="Retry" onPress={() => submit('card')} /> : null}
+            {form.status === 'failed' ? <QuietButton testID="signup-retry" label="Retry" disabled={submittingCard || sendingLink !== null} onPress={retryLast} /> : null}
             <View style={styles.row}>
               <QuietButton testID="signup-split" label={SIGNUP_SPLIT_LABEL} onPress={() => setSplitOpen(true)} />
               <QuietButton testID="signup-later" label={SIGNUP_LATER_LABEL} onPress={() => submit('later')} />
@@ -462,7 +490,7 @@ export default function NewMemberScreen() {
         visible={cardOpen}
         title="Enter card or send a link"
         onClose={() => {
-          if (!submittingCard) setCardOpen(false);
+          if (!submittingCard && sendingLink === null) setCardOpen(false);
         }}
       >
         <Text style={styles.kicker}>Stripe test cards only. 4242 4242 4242 4242 succeeds. A real card number is refused, and nothing is charged.</Text>
@@ -482,9 +510,9 @@ export default function NewMemberScreen() {
         <PrimaryButton
           testID="signup-card-submit"
           label={submittingCard ? 'Charging test card…' : `Charge test card · ${moneyExact(amount)}`}
-          disabled={submittingCard}
+          disabled={submittingCard || sendingLink !== null}
           onPress={() => {
-            if (submittingCard) return;
+            if (submittingCard || sendingLink !== null) return;
             void (async () => {
               setSubmittingCard(true);
               owner.patchSignup({ error: null });
@@ -505,12 +533,10 @@ export default function NewMemberScreen() {
         <View style={styles.spacer} />
         <QuietButton
           testID="signup-card-link"
-          label="Text card link"
-          disabled={submittingCard}
+          label={sendingLink === 'card-link' ? 'Sending card link…' : 'Text card link'}
+          disabled={submittingCard || sendingLink !== null}
           onPress={() => {
-            if (submittingCard) return;
-            setCardOpen(false);
-            void submit('link');
+            void sendLink('card-link');
           }}
         />
       </Sheet>

@@ -111,7 +111,9 @@ export async function settleMobileSignupDesk(input: {
   return { ok: true, message };
 }
 
-export async function sendMobileSignupCardLink(membershipId: string): Promise<{ ok: true } | { ok: false; error: string }> {
+export async function sendMobileSignupCardLink(
+  membershipId: string,
+): Promise<{ ok: true; message?: string } | { ok: false; error: string }> {
   const result = await portalSend(
     'POST',
     '/api/owner/enroll/resend-link',
@@ -119,7 +121,8 @@ export async function sendMobileSignupCardLink(membershipId: string): Promise<{ 
     PORTAL_ENROLL_TIMEOUT_MS,
   );
   if (!result.ok) return { ok: false, error: result.message };
-  return { ok: true };
+  const message = typeof result.json?.message === 'string' ? result.json.message : undefined;
+  return { ok: true, message };
 }
 
 export async function attachMobileSignupPayment(intent: SignupPaymentIntent): Promise<{ ok: true } | { ok: false; error: string }> {

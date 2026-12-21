@@ -1012,14 +1012,16 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
               dispatch({ type: 'signup-patch', patch: { status: 'failed', error: sent.error } });
               return false;
             }
+            const receipt = sent.message || 'Card link sent. Membership stays pending until they pay. Nothing was charged yet.';
             dispatch({ type: 'signup-patch', patch: { status: 'created', error: null } });
             dispatch({
               type: 'complete-charge',
               status: 'link-sent',
-              receipt: `Card link sent. Membership stays pending until they pay. Nothing was charged yet.`,
+              receipt,
               last4: null,
               totalCents: planned.totalCents,
             });
+            setNotice(receipt);
             dispatch({
               type: 'create-member',
               memberId: created.kidId || created.familyId,

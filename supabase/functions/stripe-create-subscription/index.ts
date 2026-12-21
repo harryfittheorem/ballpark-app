@@ -76,8 +76,16 @@ async function stripePost(
 
   const data = await res.json() as Record<string, unknown>;
   if (!res.ok) {
-    const err = data.error as { message?: string } | undefined;
-    throw new Error(err?.message ?? `Stripe error ${res.status}`);
+    const err = data.error as { message?: string; type?: string; code?: string } | undefined;
+    const error = new Error(err?.message ?? `Stripe error ${res.status}`) as Error & {
+      stripeType?: string;
+      stripeCode?: string;
+      status?: number;
+    };
+    error.stripeType = err?.type;
+    error.stripeCode = err?.code;
+    error.status = res.status;
+    throw error;
   }
   return data;
 }
@@ -330,6 +338,9 @@ async function handleRequest(req: Request): Promise<Response> {
           subscription_id: existing.id,
           status: subStatus,
           current_period_end: existing.current_period_end,
+          next_billing_at: typeof existing.current_period_end === 'number'
+            ? new Date(existing.current_period_end * 1000).toISOString()
+            : null,
         });
       }
       if (subStatus === 'incomplete' || subStatus === 'past_due' || mem.staff_enrollment_request_id || merchant) {
@@ -422,6 +433,7 @@ async function handleRequest(req: Request): Promise<Response> {
     'items[0][price]': canonicalPriceId,
     'off_session': 'true',
     'payment_behavior': 'default_incomplete',
+    'payment_settings[payment_method_types][0]': 'card',
     'application_fee_percent': applicationFeePct,
     ...(!merchant ? {
       'on_behalf_of': connectedAccountId,
@@ -513,7 +525,7 @@ async function handleRequest(req: Request): Promise<Response> {
   // further, exactly as documented below for post-creation states.
   const latestInvoice = subscription.latest_invoice as {
     id: string;
-    payment_intent?: { id: string; status: string } | string | null;
+    payment_intent?: { id: string; status: string; setup_future_usage?: string | null } | string | null;
   } | undefined;
   const latestInvoicePaymentIntent = latestInvoice?.payment_intent;
   const paymentIntentId = typeof latestInvoicePaymentIntent === 'string'
@@ -522,21 +534,39 @@ async function handleRequest(req: Request): Promise<Response> {
   const paymentIntentStatus = typeof latestInvoicePaymentIntent === 'object'
     ? latestInvoicePaymentIntent?.status
     : undefined;
+  const paymentIntentSetupFutureUsage = typeof latestInvoicePaymentIntent === 'object'
+    ? latestInvoicePaymentIntent?.setup_future_usage
+    : undefined;
 
   if (paymentIntentId && paymentIntentStatus === 'requires_confirmation') {
     // No `payment_method` param — Stripe uses the invoice's default payment
     // method, which falls back to the customer's `invoice_settings.default_payment_method`
     // (the card saved during the SetupIntent step). Same resolution Stripe uses
     // for automatic renewal charges, so this mirrors real renewal behavior.
+    //
+    // Stripe rejects `off_session=true` when `setup_future_usage` is already set
+    // on the PaymentIntent (which Stripe sets automatically when
+    // `payment_settings[save_default_payment_method] = 'on_subscription'`).
+    const confirmParams: Record<string, unknown> = {};
+    if (!paymentIntentSetupFutureUsage && !mem.staff_enrollment_request_id) {
+      confirmParams.off_session = 'true';
+    }
     try {
       await stripePost(
         `payment_intents/${paymentIntentId}/confirm`,
         stripeKey,
-        { off_session: 'true' },
+        confirmParams,
         stripeScopeAccount,
       );
     } catch (confirmErr) {
-      console.log(`[stripe-create-subscription] initial confirm failed (expected for declines): ${(confirmErr as Error).message}`);
+      const err = confirmErr as Error & { stripeType?: string; stripeCode?: string; status?: number };
+      if (err.stripeType === 'card_error') {
+        console.log(`[stripe-create-subscription] initial confirm card_error (${err.stripeCode ?? 'decline'}): ${err.message}`);
+      } else {
+        console.error(
+          `[stripe-create-subscription] initial confirm Stripe error (type=${err.stripeType ?? 'unknown'} code=${err.stripeCode ?? 'none'} status=${err.status ?? 'unknown'}): ${err.message}`,
+        );
+      }
     }
 
     // Re-fetch the subscription to get post-confirm status.

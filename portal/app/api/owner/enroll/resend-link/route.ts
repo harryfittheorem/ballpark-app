@@ -14,6 +14,7 @@ import {
   claimIdempotencyKey,
   completeIdempotencyKey,
   consumeActionLimit,
+  inspectActionLimit,
   rateLimitResponse,
   readIdempotencyKey,
   releaseIdempotencyKey,
@@ -64,18 +65,6 @@ async function handlePost(req: NextRequest, hold: IdempotencyHold) {
     hold.key = idemKey;
   }
 
-  const tenantLimit = consumeActionLimit(`enroll-resend-link:${tenantId}`, 15, 10 * 60_000);
-  if (!tenantLimit.allowed) {
-    if (idemKey) releaseIdempotencyKey(idemKey);
-    return rateLimitResponse(tenantLimit, 'Resend enrollment link');
-  }
-
-  const perMemberLimit = consumeActionLimit(`enroll-resend-link:${tenantId}:${membershipId}`, 1, 2 * 60_000);
-  if (!perMemberLimit.allowed) {
-    if (idemKey) releaseIdempotencyKey(idemKey);
-    return rateLimitResponse(perMemberLimit, 'Resend enrollment link for this member');
-  }
-
   const serviceClient = createServiceClient();
   const { data: mem, error: memErr } = await serviceClient
     .from('memberships')
@@ -85,6 +74,7 @@ async function handlePost(req: NextRequest, hold: IdempotencyHold) {
       plan_name,
       plan_type,
       amount_cents,
+      stripe_subscription_id,
       kids!inner(first_name, last_name),
       families!inner(parent_first_name, parent_last_name, parent_email, primary_location_id)
     `)
@@ -97,9 +87,21 @@ async function handlePost(req: NextRequest, hold: IdempotencyHold) {
     return err(404, 'Membership not found');
   }
 
+  let isOverdueInitialEnrollment = false;
   if (mem.status !== 'pending_enrollment') {
-    if (idemKey) releaseIdempotencyKey(idemKey);
-    return err(409, 'This membership is no longer pending enrollment.');
+    if (mem.status === 'payment_overdue') {
+      const { data: paidEvents } = await serviceClient
+        .from('payment_events')
+        .select('id')
+        .eq('membership_id', membershipId)
+        .eq('status', 'paid')
+        .limit(1);
+      isOverdueInitialEnrollment = !paidEvents || paidEvents.length === 0;
+    }
+    if (!isOverdueInitialEnrollment) {
+      if (idemKey) releaseIdempotencyKey(idemKey);
+      return err(409, 'This membership is no longer pending enrollment.');
+    }
   }
 
   const kid = mem.kids as unknown as { first_name: string; last_name: string | null };
@@ -113,6 +115,22 @@ async function handlePost(req: NextRequest, hold: IdempotencyHold) {
   if (!parentEmail) {
     if (idemKey) releaseIdempotencyKey(idemKey);
     return err(422, 'No parent email address is on file for this enrollment.');
+  }
+
+  // Inspect rate limits AFTER validating membership, eligibility, and contact so
+  // invalid or failed requests never burn the per-member cooldown window.
+  const tenantLimitKey = `enroll-resend-link:${tenantId}`;
+  const perMemberLimitKey = `enroll-resend-link:${tenantId}:${membershipId}`;
+  const tenantLimit = inspectActionLimit(tenantLimitKey, 15, 10 * 60_000);
+  if (!tenantLimit.allowed) {
+    if (idemKey) releaseIdempotencyKey(idemKey);
+    return rateLimitResponse(tenantLimit, 'Resend enrollment link');
+  }
+
+  const perMemberLimit = inspectActionLimit(perMemberLimitKey, 1, 2 * 60_000);
+  if (!perMemberLimit.allowed) {
+    if (idemKey) releaseIdempotencyKey(idemKey);
+    return rateLimitResponse(perMemberLimit, 'Resend enrollment link for this member');
   }
 
   const [{ data: tenantRow }, { data: locationRow }] = await Promise.all([
@@ -129,6 +147,35 @@ async function handlePost(req: NextRequest, hold: IdempotencyHold) {
   const kidFullName = [kid.first_name, kid.last_name].filter(Boolean).join(' ');
   const amountLabel = `$${((mem.amount_cents ?? 0) / 100).toFixed(2)}${mem.plan_type === 'eft' ? '/mo' : ' one-time'}`;
   const resumePath = `/owner/enroll?resume=${encodeURIComponent(membershipId)}`;
+
+  // For payment_overdue initial enrollments with an open Stripe invoice, include
+  // Stripe's hosted invoice payment link so the parent can pay directly.
+  let paymentLink: string | null = null;
+  const stripeSubId = (mem as { stripe_subscription_id?: string | null }).stripe_subscription_id ?? null;
+  const stripeKey = process.env.STRIPE_SECRET_KEY;
+  if (isOverdueInitialEnrollment && stripeSubId && stripeKey) {
+    try {
+      const subRes = await fetch(
+        `https://api.stripe.com/v1/subscriptions/${encodeURIComponent(stripeSubId)}?expand[]=latest_invoice`,
+        {
+          headers: {
+            Authorization: `Bearer ${stripeKey}`,
+            'Stripe-Version': '2024-06-20',
+          },
+        },
+      );
+      if (subRes.ok) {
+        const subData = await subRes.json() as {
+          latest_invoice?: { status?: string; hosted_invoice_url?: string | null };
+        };
+        if (subData.latest_invoice?.status === 'open' && typeof subData.latest_invoice.hosted_invoice_url === 'string') {
+          paymentLink = subData.latest_invoice.hosted_invoice_url;
+        }
+      }
+    } catch {
+      // Best-effort hosted invoice link lookup
+    }
+  }
 
   // Generate a fresh password-setup link so the parent can access their account
   let setupLink: string | null = null;
@@ -160,6 +207,15 @@ async function handlePost(req: NextRequest, hold: IdempotencyHold) {
     }
   }
 
+  const primaryCta = paymentLink
+    ? { label: 'Complete Payment & Activate Membership', url: paymentLink }
+    : setupLink
+      ? { label: 'Access Your Account & Complete Setup', url: setupLink }
+      : null;
+  const secondaryCta = paymentLink && setupLink
+    ? { label: 'Set Up Your Account Password', url: setupLink }
+    : null;
+
   let emailSent = false;
   if (process.env.RESEND_API_KEY) {
     const branding = await resolveEmailBranding(serviceClient, {
@@ -174,7 +230,7 @@ async function handlePost(req: NextRequest, hold: IdempotencyHold) {
       businessName: branding.businessName,
       logoUrl: branding.logoUrl,
       locationName: branding.locationName,
-      eyebrow: 'Enrollment Pending',
+      eyebrow: isOverdueInitialEnrollment ? 'Payment Needed' : 'Enrollment Pending',
       heading: `Finish Your Enrollment, ${fam.parent_first_name}!`,
       subtitle: `Your agreement is signed and saved — only payment is left to activate ${kidFullName}'s membership.`,
       details: [
@@ -182,16 +238,22 @@ async function handlePost(req: NextRequest, hold: IdempotencyHold) {
         { label: 'Plan', value: mem.plan_name },
         { label: 'Rate', value: amountLabel, emphasize: true, tone: 'accent' },
       ],
-      cta: setupLink ? { label: 'Access Your Account & Complete Setup', url: setupLink } : null,
+      cta: primaryCta,
+      secondaryCta,
       paragraphs: [
         `Reply to this email or stop by the front desk at ${branding.businessName} to finish adding your payment method and activate ${kidFullName}'s membership.`,
       ],
     });
 
+    const plainLinks = [
+      paymentLink ? ` Complete payment: ${paymentLink}` : '',
+      setupLink ? ` Set up your account: ${setupLink}` : '',
+    ].join('');
+
     const sendResult = await sendResendEmail({
       to: parentEmail,
       subject: `Complete your enrollment for ${kidFullName} — ${mem.plan_name}`,
-      text: `Hi ${fam.parent_first_name}, your agreement is signed and saved for ${kidFullName} (${mem.plan_name}, ${amountLabel}). Complete payment with ${businessName} to activate the membership.${setupLink ? ` Set up your account: ${setupLink}` : ''}`,
+      text: `Hi ${fam.parent_first_name}, your agreement is signed and saved for ${kidFullName} (${mem.plan_name}, ${amountLabel}). Complete payment with ${businessName} to activate the membership.${plainLinks}`,
       html,
       ...sender,
     }).catch(e => ({ ok: false, error: e instanceof Error ? e.message : String(e) }));
@@ -203,11 +265,19 @@ async function handlePost(req: NextRequest, hold: IdempotencyHold) {
     emailSent = true;
   }
 
+  consumeActionLimit(tenantLimitKey, 15, 10 * 60_000);
+  consumeActionLimit(perMemberLimitKey, 1, 2 * 60_000);
+
   const responseBody = {
     ok: true,
     emailSent,
+    channel: emailSent ? 'email' : 'none',
     parentEmail,
     resumePath,
+    ...(paymentLink ? { paymentLink } : {}),
+    message: emailSent
+      ? `Payment link emailed to ${parentEmail}. Membership stays pending until they pay.`
+      : `Enrollment link ready for ${parentEmail} (email delivery is not configured).`,
   };
   if (idemKey) completeIdempotencyKey(idemKey, 200, responseBody);
   return NextResponse.json(responseBody);
