@@ -8,6 +8,7 @@ import { KPICard, OButton, PageHeader, SectionHeader, OTable } from '@/component
 import type { TableColumn } from '@/components/owner/ui';
 import { Clock, AlertCircle, AlertTriangle, DollarSign, Download, Send, Phone, Mail, MessageCircle, CheckCircle2 } from 'lucide-react';
 import type { MiaGroups, OwnerMember } from '@/lib/supabase/ownerQueries';
+import { getRecurringMemberMrr } from '@/lib/memberDirectoryUtils';
 
 type Props = { groups: MiaGroups };
 
@@ -70,7 +71,7 @@ const columns: TableColumn<OwnerMember & Record<string, unknown>>[] = [
     render: (r) => (
       <div>
         <div style={{ fontSize: 12, fontWeight: 600 }}>{r.program as string}</div>
-        <div style={{ fontSize: 12, color: brand.textMuted }}>${r.mrr as number}/mo</div>
+        <div style={{ fontSize: 12, color: brand.textMuted }}>{r.planType === 'eft' ? `$${r.mrr as number}/mo` : 'one-time pack'}</div>
       </div>
     ),
   },
@@ -120,7 +121,7 @@ export function MissingInActionContent({ groups: rawGroups }: Props) {
 
   const totalRevenueAtRisk = [
     ...groups.sevenDay, ...groups.fourteenDay, ...groups.thirtyDay,
-  ].reduce((s, m) => s + m.mrr, 0);
+  ].reduce((s, m) => s + getRecurringMemberMrr(m), 0);
 
   const tabDefs = [
     { id: '7'  as const, label: '7+ Days',  count: groups.sevenDay.length,    color: brand.warning },
@@ -151,7 +152,7 @@ export function MissingInActionContent({ groups: rawGroups }: Props) {
                 detail: m.lastSession,
               }))}
               metricLabel="Group MRR at risk"
-              metricValue={`$${current.reduce((s, m) => s + m.mrr, 0).toLocaleString()}`}
+              metricValue={`$${current.reduce((s, m) => s + getRecurringMemberMrr(m), 0).toLocaleString()}`}
             />
           </>
         }

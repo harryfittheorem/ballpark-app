@@ -105,6 +105,14 @@ export function getEffectiveMemberMrr(member: Pick<OwnerMember, 'status' | 'mrr'
 }
 
 /**
+ * Recurring monthly revenue only. A one-time pack (OTC) is paid up front, so it is never monthly revenue,
+ * even though `mrr` carries its price for the price-change screens.
+ */
+export function getRecurringMemberMrr(member: Pick<OwnerMember, 'status' | 'mrr' | 'planType'>): number {
+  return member.planType === 'eft' ? getEffectiveMemberMrr(member) : 0;
+}
+
+/**
  * Single source of truth for derived member status:
  *  - Pending: pending_enrollment
  *  - Cancelled: cancelled

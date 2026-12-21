@@ -495,19 +495,29 @@ export async function getOwnerMembers(supabase: SupabaseClient, tenantId: string
   const kidIds = [...new Set(rows.map(r => r.kid_id))];
   const membershipIds = rows.map(r => r.id);
 
+  // The database returns at most 1000 rows per response. Read every page so a busy tenant's
+  // last-session dates and lifetime totals are not silently cut off.
+  const allPages = async <T,>(build: (from: number, to: number) => PromiseLike<{ data: unknown; error: unknown }>) => {
+    const res = await pagedRows<T>(build);
+    return { data: res.rows, error: res.error ? { message: 'Could not read every page.' } : null };
+  };
   const [memberReads, atRiskSignals] = await Promise.all([Promise.all([
-    supabase
+    allPages<{ kid_id: string; scheduled_start: string }>((from, to) => supabase
       .from('bookings')
       .select('kid_id, scheduled_start')
       .eq('tenant_id', tenantId)
       .eq('status', 'completed')
       .in('kid_id', kidIds)
-      .order('scheduled_start', { ascending: false }),
-    supabase
+      .order('scheduled_start', { ascending: false })
+      .order('id')
+      .range(from, to)),
+    allPages<{ membership_id: string | null; amount_cents: number; status: string }>((from, to) => supabase
       .from('payment_events')
       .select('membership_id, amount_cents, status')
       .eq('tenant_id', tenantId)
-      .eq('status', 'paid'),
+      .eq('status', 'paid')
+      .order('id')
+      .range(from, to)),
     supabase
       .from('payment_events')
       .select('membership_id, error_code')
@@ -980,13 +990,16 @@ export async function getPaymentPausedCount(supabase: SupabaseClient, tenantId: 
 // ─── Monthly Revenue ─────────────────────────────────────────────────────────
 
 export async function getMonthlyRevenue(supabase: SupabaseClient, tenantId: string, strict = false): Promise<RevenueMonth[]> {
-  const { data, error } = await supabase
+  // Read every page: one response is capped at 1000 rows, which would drop the newest payments.
+  const { data, error } = await readAllRows<{ amount_cents: number; created_at: string; memberships: unknown }>((from, to) => supabase
     .from('payment_events')
     .select('amount_cents, status, created_at, memberships(plan_type)')
     .eq('tenant_id', tenantId)
     .eq('status', 'paid')
     .gte('created_at', new Date(Date.now() - 365 * 86_400_000).toISOString())
-    .order('created_at');
+    .order('created_at')
+    .order('id')
+    .range(from, to));
 
   if (error || !data) {
     if (strict) throw new Error('Revenue history is unavailable. Please retry.');
@@ -997,14 +1010,16 @@ export async function getMonthlyRevenue(supabase: SupabaseClient, tenantId: stri
   const monthLabels = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 
   for (const e of data) {
-    const d = new Date(e.created_at);
-    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2,'0')}`;
+    // Month buckets follow the facility's Central calendar, not the server's clock.
+    const day = formatDateInTimeZone(new Date(e.created_at), REPORT_TIME_ZONE) ?? e.created_at.slice(0, 10);
+    const [year, monthNumber] = day.split('-').map(Number);
+    const key = `${year}-${String(monthNumber).padStart(2,'0')}`;
     if (!byMonth[key]) {
       byMonth[key] = {
-        month: monthLabels[d.getMonth()],
-        year: d.getFullYear(),
+        month: monthLabels[monthNumber - 1],
+        year,
         key,
-        label: `${monthLabels[d.getMonth()]} ${d.getFullYear()}`,
+        label: `${monthLabels[monthNumber - 1]} ${year}`,
         eft: 0, otc: 0, total: 0,
       };
     }
@@ -1029,11 +1044,13 @@ export async function getMembershipPackages(supabase: SupabaseClient, tenantId: 
       .from('memberships')
       .select('id, plan_name, plan_type, amount_cents, status, started_at')
       .eq('tenant_id', tenantId),
-    supabase
+    readAllRows<{ membership_id: string | null; amount_cents: number }>((from, to) => supabase
       .from('payment_events')
       .select('membership_id, amount_cents')
       .eq('tenant_id', tenantId)
-      .eq('status', 'paid'),
+      .eq('status', 'paid')
+      .order('id')
+      .range(from, to)),
   ]);
 
   if (strict && (membershipsRes.error || paymentsRes.error || !membershipsRes.data)) throw new Error('Program revenue is unavailable. Please retry.');
@@ -1488,7 +1505,7 @@ export async function getRevenueReportsData(
     getMembershipPackages(supabase, tenantId),
     supabase
       .from('bookings')
-      .select('type_category')
+      .select('session_types(type_category)')
       .eq('tenant_id', tenantId)
       .gte('scheduled_start', new Date(Date.now() - 365 * 86_400_000).toISOString()),
     supabase
@@ -1548,8 +1565,9 @@ export async function getRevenueReportsData(
   const otcCount = packages.filter(p => p.planType === 'otc').reduce((s, p) => s + p.activeCount, 0);
 
   const countByType: Record<string, number> = {};
-  for (const b of (bookingsRes.data ?? [])) {
-    const label = TYPE_LABEL[b.type_category as string] ?? b.type_category ?? 'Other';
+  for (const b of ((bookingsRes.data ?? []) as unknown as Array<{ session_types: { type_category: string | null } | null }>)) {
+    const category = b.session_types?.type_category ?? null;
+    const label = (category && TYPE_LABEL[category]) || category || 'Other';
     countByType[label] = (countByType[label] ?? 0) + 1;
   }
   const programBreakdown = Object.entries(countByType)
@@ -2742,9 +2760,9 @@ export function countActiveAthletes(active: { kid_id: string | null }[]) {
 
 export async function getLTVData(supabase: SupabaseClient, tenantId: string): Promise<LTVData> {
   const [activeRes, cancelledRes, paymentsRes] = await Promise.all([
-    pagedRows<{ amount_cents: number; kid_id: string | null }>((from, to) => supabase
+    pagedRows<{ amount_cents: number; kid_id: string | null; plan_type?: string | null }>((from, to) => supabase
       .from('memberships')
-      .select('amount_cents, kid_id')
+      .select('amount_cents, kid_id, plan_type')
       .eq('tenant_id', tenantId)
       .eq('status', 'active')
       .order('id')
@@ -2777,8 +2795,11 @@ export async function getLTVData(supabase: SupabaseClient, tenantId: string): Pr
   const paymentRows = paymentsRes.rows;
 
   const activeMemberCount = countActiveAthletes(activeRows);
-  const avgMrrCents = activeMemberCount > 0
-    ? Math.round(activeRows.reduce((s, r) => s + (r.amount_cents ?? 0), 0) / activeMemberCount)
+  // Average MONTHLY revenue: recurring plans only. A one-time pack is not a monthly charge.
+  const recurringRows = activeRows.filter(r => r.plan_type !== 'otc');
+  const recurringCount = countActiveAthletes(recurringRows);
+  const avgMrrCents = recurringCount > 0
+    ? Math.round(recurringRows.reduce((s, r) => s + (r.amount_cents ?? 0), 0) / recurringCount)
     : 0;
 
   const tenures = cancelledRows
@@ -3630,9 +3651,9 @@ export async function getPauseAnalytics(
   const currentlyPaused = all.filter(r => r.status === 'paused').length;
 
   // group pauses by calendar month
-  const monthMap = new Map<string, { pauses: number; cancels: number; durations: number[] }>();
+  const monthMap = new Map<string, { pauses: number; cancels: number; stillPaused: number; durations: number[] }>();
   const getOrCreate = (m: string) => {
-    if (!monthMap.has(m)) monthMap.set(m, { pauses: 0, cancels: 0, durations: [] });
+    if (!monthMap.has(m)) monthMap.set(m, { pauses: 0, cancels: 0, stillPaused: 0, durations: [] });
     return monthMap.get(m)!;
   };
 
@@ -3641,6 +3662,7 @@ export async function getPauseAnalytics(
       const month = r.paused_at.slice(0, 7); // 'YYYY-MM'
       const bucket = getOrCreate(month);
       bucket.pauses += 1;
+      if (r.status === 'paused') bucket.stillPaused += 1;
       if (r.pause_start && r.pause_end) {
         const days = Math.round((new Date(r.pause_end).getTime() - new Date(r.pause_start).getTime()) / 86_400_000);
         if (days > 0) bucket.durations.push(days);
@@ -3661,7 +3683,8 @@ export async function getPauseAnalytics(
     return {
       month: new Date(m + '-01').toLocaleDateString('en-US', { month: 'short', year: 'numeric' }),
       newPauses: b.pauses,
-      reactivated: Math.max(0, b.pauses - b.cancels),
+      // Back in service: paused in this month, and neither cancelled nor still paused.
+      reactivated: Math.max(0, b.pauses - b.cancels - b.stillPaused),
       convertedToCancel: b.cancels,
       avgDurationDays: avgDuration,
     };
@@ -3669,6 +3692,7 @@ export async function getPauseAnalytics(
 
   const totalPauses = analyticsRows.reduce((s, r) => s + r.newPauses, 0);
   const totalCancels = analyticsRows.reduce((s, r) => s + r.convertedToCancel, 0);
+  const totalReactivated = analyticsRows.reduce((s, r) => s + r.reactivated, 0);
   const allDurations = [...monthMap.values()].flatMap(b => b.durations);
   const avgPauseDuration = allDurations.length > 0
     ? Math.round(allDurations.reduce((s, d) => s + d, 0) / allDurations.length)
@@ -3679,7 +3703,7 @@ export async function getPauseAnalytics(
       currentlyPaused,
       pauseToCancelRate: totalPauses > 0 ? Math.round((totalCancels / totalPauses) * 100) : null,
       avgPauseDurationDays: avgPauseDuration,
-      reactivationRate: totalPauses > 0 ? Math.round(((totalPauses - totalCancels) / totalPauses) * 100) : null,
+      reactivationRate: totalPauses > 0 ? Math.round((totalReactivated / totalPauses) * 100) : null,
     },
     rows: analyticsRows,
   };
