@@ -490,6 +490,13 @@ async function loadCoachMessageThreads(locationId: string, locationName: string)
   return buildAppMessageThreads((data ?? []) as unknown as AppMessageRow[], locationId, locationName);
 }
 
+export function mapMembershipStatus(status: string | null | undefined): MemberProfile['status'] {
+  if (status === 'paused') return 'paused';
+  if (status === 'cancelled') return 'cancelled';
+  if (status === 'payment_overdue') return 'payment_overdue';
+  return 'active';
+}
+
 async function loadMembers(locationId: string, notices: string[]): Promise<MemberProfile[]> {
   if (!isUuid(locationId)) return [];
   return safe('People', notices, async () => {
@@ -534,7 +541,10 @@ async function loadMembers(locationId: string, notices: string[]): Promise<Membe
     const now = Date.now();
     return kidList.map((kid) => {
       const family = families.find((item) => item.id === kid.family_id);
-      const membership = (membershipRes.data ?? []).find((item) => item.kid_id === kid.id) ?? null;
+      const membership =
+        (membershipRes.data ?? []).find((item) => item.kid_id === kid.id && item.status !== 'cancelled')
+        ?? (membershipRes.data ?? []).find((item) => item.kid_id === kid.id)
+        ?? null;
       const parentName = family ? [family.parent_first_name, family.parent_last_name].filter(Boolean).join(' ') : 'Parent';
       const name = [kid.first_name, kid.last_name].filter(Boolean).join(' ');
       const expires = membership?.expires_at ? new Date(membership.expires_at).getTime() : null;
@@ -547,7 +557,7 @@ async function loadMembers(locationId: string, notices: string[]): Promise<Membe
         contactKind: 'member' as const,
         name,
         initials: initials(name),
-        status: membership?.status === 'paused' ? 'paused' : membership?.status === 'cancelled' ? 'cancelled' : 'active',
+        status: mapMembershipStatus(membership?.status),
         waiverSigned: signed.has(kid.family_id),
         parentName,
         phone: family?.parent_phone ?? null,
@@ -557,7 +567,7 @@ async function loadMembers(locationId: string, notices: string[]): Promise<Membe
         credits,
         autoRenews: membership?.status === 'active' && credits != null,
         membershipId: membership?.id ?? null,
-        atRisk: membership?.status === 'paused' || !!membership?.payment_failed_at || (lastActive != null && now - lastActive > 21 * 86400000),
+        atRisk: membership?.status === 'paused' || membership?.status === 'payment_overdue' || !!membership?.payment_failed_at || (lastActive != null && now - lastActive > 21 * 86400000),
         cancelling: !!membership?.cancel_requested_at || membership?.status === 'cancelled',
         expiringPack: expires != null && expires - now < 14 * 86400000 && expires > now,
         lowCredits: credits != null && credits <= 2,

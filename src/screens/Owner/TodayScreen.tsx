@@ -243,7 +243,15 @@ export default function TodayScreen() {
               <Text style={styles.rowTitle}>{item.name}</Text>
               <Text style={styles.rowSub}>{item.reason}</Text>
             </View>
-            <Pill testID={`call-due-call-${item.id}`} label="Call" tone="ink" onPress={() => setCallItem(item)} />
+            <Pill
+              testID={`call-due-call-${item.id}`}
+              label="Call"
+              tone="ink"
+              onPress={() => {
+                setCallsOpen(false);
+                setCallItem(item);
+              }}
+            />
             <Pill
               testID={`call-due-done-${item.id}`}
               label="Done"
@@ -256,20 +264,32 @@ export default function TodayScreen() {
       </Sheet>
 
       <Sheet testID="book-pick-sheet" visible={bookPickOpen} title="Book Session" onClose={() => setBookPickOpen(false)}>
-        {owner.state.members.filter((member) => member.locationId === owner.state.locationId).map((member) => (
-          <Pressable
-            key={member.kidId}
-            testID={`book-pick-${member.kidId}`}
-            style={styles.sheetRow}
-            onPress={() => {
-              setBookMember(member);
-              setBookPickOpen(false);
-            }}
-          >
-            <Text style={styles.rowTitle}>{member.name}</Text>
-            <Text style={styles.rowSub}>{member.parentName}</Text>
-          </Pressable>
-        ))}
+        {(() => {
+          const locationMembers = owner.state.members.filter((member) => member.locationId === owner.state.locationId);
+          if (!locationMembers.length && !owner.preview && owner.loading) {
+            return <Text testID="book-pick-loading" style={styles.empty}>Loading members…</Text>;
+          }
+          if (!locationMembers.length) {
+            return <Text style={styles.empty}>No members at this location yet.</Text>;
+          }
+          return locationMembers.map((member) => (
+            <Pressable
+              key={member.kidId}
+              testID={`book-pick-${member.kidId}`}
+              style={styles.sheetRow}
+              onPress={() => {
+                setBookPickOpen(false);
+                setBookMember(member);
+              }}
+            >
+              <Text style={styles.rowTitle}>{member.name}</Text>
+              <Text style={styles.rowSub}>
+                {member.parentName}
+                {member.status === 'payment_overdue' ? ' · Past due' : ''}
+              </Text>
+            </Pressable>
+          ));
+        })()}
       </Sheet>
 
       <BookSessionSheet visible={!!bookMember} member={bookMember} onClose={() => setBookMember(null)} />

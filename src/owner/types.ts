@@ -144,7 +144,7 @@ export interface MemberProfile {
   kidId: string;
   name: string;
   initials: string;
-  status: 'active' | 'paused' | 'cancelled';
+  status: 'active' | 'paused' | 'cancelled' | 'payment_overdue';
   waiverSigned: boolean;
   parentName: string;
   phone: string | null;

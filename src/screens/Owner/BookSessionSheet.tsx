@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import {
@@ -12,6 +12,7 @@ import {
 } from '@/api/bookings';
 import { locationDayKey, zonedWallTimeToUtc } from '@/owner/dayBounds';
 import { formatClock } from '@/owner/format';
+import { isUuid } from '@/owner/ids';
 import type { MemberProfile } from '@/owner/types';
 import { useOwner } from '@/owner/workspace';
 import { ownerHit, type OwnerPalette } from '@/theme/ownerBright';
@@ -39,7 +40,14 @@ function uniqueBy<T>(rows: T[], key: (row: T) => string): T[] {
   return next;
 }
 
-function slotTimes(day: string, timeZone: string, durationMin: number, windows: { start_time: string; end_time: string }[]): { startIso: string; endIso: string; label: string }[] {
+export function slotTimes(
+  day: string,
+  timeZone: string,
+  durationMin: number,
+  windows: { start_time: string; end_time: string }[],
+  now: Date = new Date(),
+): { startIso: string; endIso: string; label: string }[] {
+  const nowMs = now.getTime();
   const slots: { startIso: string; endIso: string; label: string }[] = [];
   for (const window of windows) {
     const startMin = toMinutes(window.start_time);
@@ -48,6 +56,7 @@ function slotTimes(day: string, timeZone: string, durationMin: number, windows: 
       const hh = String(Math.floor(minute / 60)).padStart(2, '0');
       const mm = String(minute % 60).padStart(2, '0');
       const start = zonedWallTimeToUtc(day, `${hh}:${mm}`, timeZone);
+      if (start.getTime() <= nowMs) continue;
       const end = new Date(start.getTime() + durationMin * 60_000);
       slots.push({
         startIso: start.toISOString(),
@@ -71,6 +80,10 @@ function needsCage(type: SessionType | null): boolean {
 
 export function isCampOnlySessionType(type: Pick<SessionType, 'type_category' | 'name'>): boolean {
   return type.type_category === 'group' && /\b(camp|clinic)\b/i.test(type.name);
+}
+
+export function shouldFetchLiveBookingOptions(preview: boolean, locationId: string | null | undefined): boolean {
+  return !preview && isUuid(locationId);
 }
 
 export function BookSessionSheet({
@@ -99,20 +112,46 @@ export function BookSessionSheet({
   const [slots, setSlots] = useState<{ startIso: string; endIso: string; label: string }[]>([]);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [loadingOptions, setLoadingOptions] = useState(false);
+  const [loadingSlots, setLoadingSlots] = useState(false);
   const [pickingTime, setPickingTime] = useState(false);
+  const wasOpenRef = useRef(false);
+  const previewSessionsRef = useRef(owner.today?.sessions ?? []);
+  previewSessionsRef.current = owner.today?.sessions ?? [];
+
   const selectedType = types.find((row) => row.id === typeId) ?? null;
+  const selectedTypeId = selectedType?.id ?? null;
+  const selectedDurationMin = selectedType?.duration_minutes || 60;
   const selectedSlot = slots.find((row) => row.startIso === startIso) ?? null;
   const cageRequired = needsCage(selectedType);
+  const isPastDue = member?.status === 'payment_overdue';
+  const waitingForLocation = !owner.preview && !isUuid(locationId);
+
+  useEffect(() => {
+    if (!visible) {
+      wasOpenRef.current = false;
+      return;
+    }
+    if (!wasOpenRef.current) {
+      wasOpenRef.current = true;
+      setError('');
+      setStartIso(null);
+      setPickingTime(false);
+      setDay(todayKey);
+    }
+  }, [visible, todayKey]);
 
   useEffect(() => {
     if (!visible) return;
     setError('');
-    setStartIso(null);
-    setPickingTime(false);
-    setDay(todayKey);
+  }, [visible, member?.id]);
+
+  useEffect(() => {
+    if (!visible) return;
     if (owner.preview) {
+      setLoadingOptions(false);
       const seen = new Set<string>();
-      const previewTypes = (owner.today?.sessions ?? []).flatMap((session) => {
+      const previewTypes = previewSessionsRef.current.flatMap((session) => {
         const id = session.sessionTypeId || session.id;
         if (seen.has(id)) return [];
         seen.add(id);
@@ -123,20 +162,29 @@ export function BookSessionSheet({
           type_category: /cage/i.test(session.title) ? 'cage' : 'private',
         }];
       }) as SessionType[];
-      setTypes(uniqueBy(previewTypes, (row) => row.id));
-      setTypeId(previewTypes[0]?.id ?? null);
+      const nextTypes = uniqueBy(previewTypes, (row) => row.id);
+      setTypes(nextTypes);
+      setTypeId((current) => (current && nextTypes.some((row) => row.id === current) ? current : (nextTypes[0]?.id ?? null)));
       setCages([
         { id: 'preview-cage-1', cage_number: '1', purpose: 'both' },
         { id: 'preview-cage-2', cage_number: '2', purpose: 'both' },
       ]);
-      setCageNumber('1');
+      setCageNumber((current) => current ?? '1');
       return;
     }
+    if (!shouldFetchLiveBookingOptions(owner.preview, locationId)) {
+      setLoadingOptions(true);
+      return;
+    }
+    let cancelled = false;
+    setLoadingOptions(true);
+    setError('');
     void Promise.all([
       listSessionTypes(),
       listCoaches(locationId),
       listLocationCages(locationId).catch(() => [] as LocationCage[]),
     ]).then(([sessionTypes, coachRows, cageRows]) => {
+      if (cancelled) return;
       const nextTypes = uniqueBy(
         sessionTypes.filter((row) => !isCampOnlySessionType(row)),
         (row) => row.id,
@@ -146,17 +194,25 @@ export function BookSessionSheet({
       setTypes(nextTypes);
       setCoaches(nextCoaches);
       setCages(nextCages);
-      setTypeId(nextTypes[0]?.id ?? null);
-      setCoachId(nextCoaches[0]?.id ?? null);
-      setCageNumber(nextCages[0]?.cage_number ?? null);
-    }).catch((err) => setError(errorMessage(err)));
-  }, [visible, locationId, owner.preview, owner.today?.sessions, todayKey]);
+      setTypeId((current) => (current && nextTypes.some((row) => row.id === current) ? current : (nextTypes[0]?.id ?? null)));
+      setCoachId((current) => (current && nextCoaches.some((row) => row.id === current) ? current : (nextCoaches[0]?.id ?? null)));
+      setCageNumber((current) => (current && nextCages.some((row) => row.cage_number === current) ? current : (nextCages[0]?.cage_number ?? null)));
+    }).catch((err) => {
+      if (!cancelled) setError(errorMessage(err));
+    }).finally(() => {
+      if (!cancelled) setLoadingOptions(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [visible, locationId, owner.preview]);
 
   useEffect(() => {
-    if (!visible || !selectedType) return;
+    if (!visible || !selectedTypeId) return;
     if (owner.preview) {
+      setLoadingSlots(false);
       const previewSlots = uniqueBy(
-        (owner.today?.sessions ?? [])
+        previewSessionsRef.current
           .filter((session) => !session.cancelled)
           .map((session) => ({
             startIso: session.startIso,
@@ -168,15 +224,31 @@ export function BookSessionSheet({
       setSlots(previewSlots);
       return;
     }
+    if (!shouldFetchLiveBookingOptions(owner.preview, locationId)) return;
+    let cancelled = false;
+    setLoadingSlots(true);
     const weekday = new Date(`${day}T12:00:00Z`).getUTCDay();
     void listCoachAvailability(locationId).then((rows) => {
+      if (cancelled) return;
       const windows = rows
         .filter((row) => row.day_of_week === weekday && (!coachId || row.coach_id === coachId))
         .map((row) => ({ start_time: String(row.start_time).slice(0, 5), end_time: String(row.end_time).slice(0, 5) }));
-      const next = slotTimes(day, timezone, selectedType.duration_minutes || 60, windows.length ? windows : [{ start_time: '09:00', end_time: '17:00' }]);
+      const next = slotTimes(
+        day,
+        timezone,
+        selectedDurationMin,
+        windows.length ? windows : [{ start_time: '09:00', end_time: '17:00' }],
+      );
       setSlots(next);
-    }).catch((err) => setError(errorMessage(err)));
-  }, [visible, selectedType, day, coachId, locationId, timezone, owner.preview, owner.today?.sessions]);
+    }).catch((err) => {
+      if (!cancelled) setError(errorMessage(err));
+    }).finally(() => {
+      if (!cancelled) setLoadingSlots(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [visible, selectedTypeId, selectedDurationMin, day, coachId, locationId, timezone, owner.preview]);
 
   useEffect(() => {
     if (!cageRequired) return;
@@ -185,6 +257,10 @@ export function BookSessionSheet({
   }, [cageRequired, cageNumber, cages]);
 
   const confirm = async () => {
+    if (isPastDue) {
+      setError('Cannot book: membership payment is past due.');
+      return;
+    }
     if (!member || !selectedType || !startIso) {
       setError('Pick a session type, day, and time.');
       return;
@@ -220,6 +296,7 @@ export function BookSessionSheet({
   };
 
   const days = Array.from({ length: 7 }, (_, index) => addDays(todayKey, index));
+  const showingLoading = waitingForLocation || (loadingOptions && types.length === 0);
 
   return (
     <Sheet
@@ -230,7 +307,13 @@ export function BookSessionSheet({
       footer={pickingTime ? (
         <Pill testID="book-time-back" label="Back to booking" tone="quiet" onPress={() => setPickingTime(false)} />
       ) : (
-        <Pill testID="book-confirm" label={busy ? 'Booking…' : 'Confirm booking'} tone="ink" disabled={busy} onPress={() => { void confirm(); }} />
+        <Pill
+          testID="book-confirm"
+          label={busy ? 'Booking…' : 'Confirm booking'}
+          tone="ink"
+          disabled={busy || isPastDue || showingLoading}
+          onPress={() => { void confirm(); }}
+        />
       )}
     >
       {pickingTime ? (
@@ -249,71 +332,87 @@ export function BookSessionSheet({
               <Text style={[styles.chipText, startIso === slot.startIso && styles.chipTextOn]}>{slot.label}</Text>
             </Pressable>
           ))}
-          {!slots.length ? <Text style={styles.meta}>No open times for that day.</Text> : null}
+          {!slots.length ? <Text style={styles.meta}>{loadingSlots ? 'Loading open times…' : 'No open times left for that day.'}</Text> : null}
         </View>
       ) : (
         <>
           <Text style={styles.meta}>{member ? member.name : 'Pick a member first'}</Text>
-          <Text style={styles.label}>Session type</Text>
-          <View style={styles.wrap}>
-            {types.map((row) => (
-              <Pressable
-                key={`type-${row.id}`}
-                testID={`book-type-${row.id}`}
-                onPress={() => {
-                  setTypeId(row.id);
-                  setStartIso(null);
-                }}
-                style={[styles.chip, typeId === row.id && styles.chipOn]}
-              >
-                <Text style={[styles.chipText, typeId === row.id && styles.chipTextOn]}>{row.name}</Text>
-              </Pressable>
-            ))}
-            {!types.length ? <Text style={styles.meta}>No session types are available yet.</Text> : null}
-          </View>
-          <Text style={styles.label}>Day</Text>
-          <View style={styles.wrap}>
-            {days.map((value) => (
-              <Pressable key={`day-${value}`} testID={`book-day-${value}`} onPress={() => { setDay(value); setStartIso(null); }} style={[styles.chip, day === value && styles.chipOn]}>
-                <Text style={[styles.chipText, day === value && styles.chipTextOn]}>{value.slice(5)}</Text>
-              </Pressable>
-            ))}
-          </View>
-          {coaches.length ? (
+          {isPastDue ? (
+            <View testID="book-past-due-warning" style={styles.warningBox}>
+              <Text style={styles.warningTitle}>Membership payment is past due</Text>
+              <Text style={styles.warningBody}>
+                Booking is blocked until the overdue membership payment is resolved.
+              </Text>
+            </View>
+          ) : null}
+          {showingLoading ? (
+            <Text testID="book-loading" style={styles.meta}>Loading session options…</Text>
+          ) : (
             <>
-              <Text style={styles.label}>Coach</Text>
+              <Text style={styles.label}>Session type</Text>
               <View style={styles.wrap}>
-                {coaches.map((coach) => (
-                  <Pressable key={`coach-${coach.id}`} testID={`book-coach-${coach.id}`} onPress={() => { setCoachId(coach.id); setStartIso(null); }} style={[styles.chip, coachId === coach.id && styles.chipOn]}>
-                    <Text style={[styles.chipText, coachId === coach.id && styles.chipTextOn]}>{coach.first_name}</Text>
-                  </Pressable>
-                ))}
-              </View>
-            </>
-          ) : null}
-          {cageRequired ? (
-            <>
-              <Text style={styles.label}>Cage</Text>
-              <View testID="book-cage-picker" style={styles.wrap}>
-                {cages.map((cage) => (
+                {types.map((row) => (
                   <Pressable
-                    key={`cage-${cage.cage_number}`}
-                    testID={`book-cage-${cage.cage_number}`}
-                    onPress={() => setCageNumber(cage.cage_number)}
-                    style={[styles.chip, cageNumber === cage.cage_number && styles.chipOn]}
+                    key={`type-${row.id}`}
+                    testID={`book-type-${row.id}`}
+                    onPress={() => {
+                      setTypeId(row.id);
+                      setStartIso(null);
+                    }}
+                    style={[styles.chip, typeId === row.id && styles.chipOn]}
                   >
-                    <Text style={[styles.chipText, cageNumber === cage.cage_number && styles.chipTextOn]}>Cage {cage.cage_number}</Text>
+                    <Text style={[styles.chipText, typeId === row.id && styles.chipTextOn]}>{row.name}</Text>
                   </Pressable>
                 ))}
-                {!cages.length ? <Text style={styles.meta}>No rental cages are set up for this location.</Text> : null}
+                {!types.length ? <Text style={styles.meta}>No session types are available yet.</Text> : null}
               </View>
+              <Text style={styles.label}>Day</Text>
+              <View style={styles.wrap}>
+                {days.map((value) => (
+                  <Pressable key={`day-${value}`} testID={`book-day-${value}`} onPress={() => { setDay(value); setStartIso(null); }} style={[styles.chip, day === value && styles.chipOn]}>
+                    <Text style={[styles.chipText, day === value && styles.chipTextOn]}>{value.slice(5)}</Text>
+                  </Pressable>
+                ))}
+              </View>
+              {coaches.length ? (
+                <>
+                  <Text style={styles.label}>Coach</Text>
+                  <View style={styles.wrap}>
+                    {coaches.map((coach) => (
+                      <Pressable key={`coach-${coach.id}`} testID={`book-coach-${coach.id}`} onPress={() => { setCoachId(coach.id); setStartIso(null); }} style={[styles.chip, coachId === coach.id && styles.chipOn]}>
+                        <Text style={[styles.chipText, coachId === coach.id && styles.chipTextOn]}>{coach.first_name}</Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                </>
+              ) : null}
+              {cageRequired ? (
+                <>
+                  <Text style={styles.label}>Cage</Text>
+                  <View testID="book-cage-picker" style={styles.wrap}>
+                    {cages.map((cage) => (
+                      <Pressable
+                        key={`cage-${cage.cage_number}`}
+                        testID={`book-cage-${cage.cage_number}`}
+                        onPress={() => setCageNumber(cage.cage_number)}
+                        style={[styles.chip, cageNumber === cage.cage_number && styles.chipOn]}
+                      >
+                        <Text style={[styles.chipText, cageNumber === cage.cage_number && styles.chipTextOn]}>Cage {cage.cage_number}</Text>
+                      </Pressable>
+                    ))}
+                    {!cages.length ? <Text style={styles.meta}>No rental cages are set up for this location.</Text> : null}
+                  </View>
+                </>
+              ) : null}
+              <Text style={styles.label}>Time</Text>
+              <Pressable testID="book-time-open" onPress={() => setPickingTime(true)} style={styles.timeRow}>
+                <Text style={styles.timeValue}>{selectedSlot ? selectedSlot.label : 'Choose a time'}</Text>
+                <Text style={styles.timeHint}>
+                  {loadingSlots ? 'Loading…' : slots.length ? `${slots.length} open` : 'None open'}
+                </Text>
+              </Pressable>
             </>
-          ) : null}
-          <Text style={styles.label}>Time</Text>
-          <Pressable testID="book-time-open" onPress={() => setPickingTime(true)} style={styles.timeRow}>
-            <Text style={styles.timeValue}>{selectedSlot ? selectedSlot.label : 'Choose a time'}</Text>
-            <Text style={styles.timeHint}>{slots.length ? `${slots.length} open` : 'None open'}</Text>
-          </Pressable>
+          )}
           {error ? <Text testID="book-error" style={styles.error}>{error}</Text> : null}
         </>
       )}
@@ -325,6 +424,15 @@ function makeStyles(palette: OwnerPalette) {
   return StyleSheet.create({
     label: { marginTop: 12, marginBottom: 6, fontFamily: fontFamilies.interSemiBold, color: palette.secondary, fontSize: 13 },
     meta: { fontFamily: fontFamilies.interRegular, color: palette.muted, marginBottom: 6, fontSize: 13 },
+    warningBox: {
+      marginTop: 4,
+      marginBottom: 8,
+      padding: 12,
+      borderRadius: 14,
+      backgroundColor: palette.dangerBg,
+    },
+    warningTitle: { fontFamily: fontFamilies.interSemiBold, color: palette.danger, fontSize: 14 },
+    warningBody: { marginTop: 2, fontFamily: fontFamilies.interRegular, color: palette.danger, fontSize: 13 },
     wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
     chip: { minHeight: ownerHit.min, paddingHorizontal: 12, borderRadius: 999, backgroundColor: palette.quiet, justifyContent: 'center' },
     chipOn: { backgroundColor: palette.ink },

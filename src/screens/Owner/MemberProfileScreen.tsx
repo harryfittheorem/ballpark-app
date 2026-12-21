@@ -85,7 +85,22 @@ export default function MemberProfileScreen() {
             backLabel="People"
             title={lead ? 'Lead' : 'Member'}
             onBack={() => navigation.goBack()}
-            right={member ? <Text style={styles.active}>{lead ? 'Lead' : member.status === 'active' ? 'Active' : member.status === 'paused' ? 'Paused' : 'Cancelled'}</Text> : null}
+            right={member ? (
+              <Text
+                testID="profile-status-badge"
+                style={[styles.active, !lead && member.status === 'payment_overdue' && styles.pastDue]}
+              >
+                {lead
+                  ? 'Lead'
+                  : member.status === 'payment_overdue'
+                    ? 'Past due'
+                    : member.status === 'active'
+                      ? 'Active'
+                      : member.status === 'paused'
+                        ? 'Paused'
+                        : 'Cancelled'}
+              </Text>
+            ) : null}
           />
           <Notice text={owner.notice} onDismiss={owner.clearNotice} />
 
@@ -307,6 +322,7 @@ function makeStyles(ownerBright: OwnerPalette) {
     kind: { color: ownerBright.muted, fontFamily: fontFamilies.interSemiBold, fontSize: 12, textTransform: 'capitalize' },
     amount: { fontFamily: fontFamilies.interBold, fontSize: 16, color: ownerBright.ink },
     active: { color: ownerBright.success, backgroundColor: ownerBright.successBg, overflow: 'hidden', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 6, fontFamily: fontFamilies.interSemiBold },
+    pastDue: { color: ownerBright.danger, backgroundColor: ownerBright.dangerBg },
     dock: {
       position: 'absolute',
       left: 0,

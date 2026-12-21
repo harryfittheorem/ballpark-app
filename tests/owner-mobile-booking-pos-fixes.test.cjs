@@ -10,7 +10,13 @@ const repo = path.resolve(__dirname, '..');
 function loadSrc(file, requireMap = {}) {
   const filename = path.join(repo, file);
   const source = ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
+    compilerOptions: {
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2022,
+      jsx: ts.JsxEmit.React,
+      esModuleInterop: true,
+    },
+    fileName: filename,
   }).outputText;
   const mod = { exports: {} };
   vm.runInThisContext(`(function(require,module,exports){${source}\n})`, { filename })(
@@ -200,4 +206,165 @@ test('Split pay plans $100 cash + $49 saved card accurately, highlights selectio
   assert.match(screenSource, /selected=\{checkout\.splitFirst === 'cash'\}/);
   assert.match(screenSource, /selected=\{checkout\.splitSecond === 'saved-card'\}/);
   assert.match(screenSource, /if \(checkout\.splitOn\)\s*\{\s*charge\(checkout\.splitFirst \?\? 'cash'\);\s*return;\s*\}/);
+});
+
+test('Native modal sheet coordinator queues handoffs until closing modal dismisses and keeps web synchronous', () => {
+  const { createSheetCoordinator } = loadSrc('src/utils/sheetCoordinator.ts');
+  const coord = createSheetCoordinator();
+
+  // Open first sheet (e.g., Book Session member picker)
+  coord.requestOpen('book-pick');
+  assert.equal(coord.getPhase('book-pick'), 'open');
+  assert.equal(coord.getPhase('book-session'), 'hidden');
+
+  // Same-tick handoff: close first sheet and open second sheet
+  coord.requestClose('book-pick');
+  coord.requestOpen('book-session');
+  assert.equal(coord.getPhase('book-pick'), 'closing');
+  assert.equal(coord.getPhase('book-session'), 'queued');
+
+  // Once first sheet finishes native dismissal, second sheet becomes open
+  coord.notifyDismissed('book-pick');
+  assert.equal(coord.getPhase('book-pick'), 'hidden');
+  assert.equal(coord.getPhase('book-session'), 'open');
+
+  // Closing a queued sheet removes it without disturbing active sheet
+  coord.requestOpen('call-sheet');
+  assert.equal(coord.getPhase('call-sheet'), 'queued');
+  coord.requestClose('call-sheet');
+  assert.equal(coord.getPhase('call-sheet'), 'hidden');
+  assert.equal(coord.getPhase('book-session'), 'open');
+
+  // Re-opening a closing sheet cancels dismissal cleanly
+  coord.requestClose('book-session');
+  assert.equal(coord.getPhase('book-session'), 'closing');
+  coord.requestOpen('book-session');
+  assert.equal(coord.getPhase('book-session'), 'open');
+
+  // Releasing an active sheet on unmount promotes next queued sheet
+  coord.requestOpen('next-sheet');
+  coord.release('book-session');
+  assert.equal(coord.getPhase('book-session'), 'hidden');
+  assert.equal(coord.getPhase('next-sheet'), 'open');
+
+  // Verify chrome.tsx wires coordinator on native with onDismiss + fallback timer and keeps web portal synchronous
+  const chromeSource = fs.readFileSync(path.join(repo, 'src/screens/Owner/chrome.tsx'), 'utf8');
+  assert.match(chromeSource, /nativeSheetCoordinator\.requestOpen\(sheetId\)/);
+  assert.match(chromeSource, /nativeSheetCoordinator\.requestClose\(sheetId\)/);
+  assert.match(chromeSource, /onDismiss=\{\(\) => nativeSheetCoordinator\.notifyDismissed\(sheetId\)\}/);
+  assert.match(chromeSource, /ANDROID_DISMISS_FALLBACK_MS/);
+  assert.match(chromeSource, /if \(isWeb && typeof document !== 'undefined'\)\s*\{\s*return createPortal\(layer, document\.body\);/);
+
+  // Verify TodayScreen closes Calls Due before opening CallSheet and shows loading state at app start
+  const todaySource = fs.readFileSync(path.join(repo, 'src/screens/Owner/TodayScreen.tsx'), 'utf8');
+  assert.match(todaySource, /testID=\{`call-due-call-\$\{item\.id\}`\}[\s\S]*setCallsOpen\(false\);\s*setCallItem\(item\);/);
+  assert.match(todaySource, /testID="book-pick-loading"/);
+});
+
+test('BookSessionSheet guards non-UUID locationId, filters past slots on today, and avoids background selection resets', () => {
+  const reactStub = {
+    useEffect: () => {},
+    useMemo: (fn) => fn(),
+    useRef: (v) => ({ current: v }),
+    useState: (v) => [v, () => {}],
+  };
+  const rnStub = {
+    Pressable: 'Pressable',
+    StyleSheet: { create: (s) => s, hairlineWidth: 1 },
+    Text: 'Text',
+    View: 'View',
+  };
+  const dayBounds = loadSrc('src/owner/dayBounds.ts');
+  const format = loadSrc('src/owner/format.ts');
+  const ids = loadSrc('src/owner/ids.ts');
+  const bookSheet = loadSrc('src/screens/Owner/BookSessionSheet.tsx', {
+    react: reactStub,
+    'react-native': rnStub,
+    '@/api/bookings': {},
+    '@/owner/dayBounds': dayBounds,
+    '@/owner/format': format,
+    '@/owner/ids': ids,
+    '@/owner/workspace': { useOwner: () => ({}) },
+    '@/theme/ownerBright': { ownerHit: { min: 44, row: 52, primary: 52 } },
+    '@/theme/ownerTheme': { useOwnerPalette: () => ({}) },
+    '@/theme': { fontFamilies: {} },
+    '@/utils/error': { errorMessage: (e) => String(e) },
+    './chrome': { Pill: 'Pill', Sheet: 'Sheet' },
+  });
+
+  // App-start non-UUID locationId guard
+  assert.equal(bookSheet.shouldFetchLiveBookingOptions(false, ''), false);
+  assert.equal(bookSheet.shouldFetchLiveBookingOptions(false, 'loc-south'), false);
+  assert.equal(bookSheet.shouldFetchLiveBookingOptions(false, null), false);
+  assert.equal(bookSheet.shouldFetchLiveBookingOptions(false, '44444444-4444-4444-8444-444444444444'), true);
+  assert.equal(bookSheet.shouldFetchLiveBookingOptions(true, '44444444-4444-4444-8444-444444444444'), false);
+
+  // Camp-only session type filter allows regular Group Class and hides Camp/Clinic types
+  assert.equal(bookSheet.isCampOnlySessionType({ type_category: 'group', name: 'Group Class' }), false);
+  assert.equal(bookSheet.isCampOnlySessionType({ type_category: 'group', name: 'Summer Baseball Camp' }), true);
+  assert.equal(bookSheet.isCampOnlySessionType({ type_category: 'group', name: 'Pitching Clinic' }), true);
+  assert.equal(bookSheet.isCampOnlySessionType({ type_category: 'private', name: 'Private Lesson' }), false);
+
+  // Past time slot filtering on today's date (2026-12-21 12:15 PM America/Chicago = 18:15Z)
+  const now = new Date('2026-12-21T18:15:00Z');
+  const todaySlots = bookSheet.slotTimes(
+    '2026-12-21',
+    'America/Chicago',
+    60,
+    [{ start_time: '09:00', end_time: '17:00' }],
+    now,
+  );
+  assert.ok(todaySlots.length > 0);
+  assert.equal(todaySlots[0].startIso, '2026-12-21T18:30:00.000Z');
+  assert.equal(todaySlots[todaySlots.length - 1].startIso, '2026-12-21T22:00:00.000Z');
+  assert.ok(todaySlots.every((slot) => new Date(slot.startIso).getTime() > now.getTime()));
+
+  // Future day retains all slots starting from 09:00 AM Chicago (15:00Z)
+  const tomorrowSlots = bookSheet.slotTimes(
+    '2026-12-22',
+    'America/Chicago',
+    60,
+    [{ start_time: '09:00', end_time: '17:00' }],
+    now,
+  );
+  assert.equal(tomorrowSlots[0].startIso, '2026-12-22T15:00:00.000Z');
+  assert.equal(tomorrowSlots.length, 15);
+
+  // Background floor refreshes (owner.today?.sessions) must not be in BookSessionSheet effect dependency arrays
+  const bookSheetSource = fs.readFileSync(path.join(repo, 'src/screens/Owner/BookSessionSheet.tsx'), 'utf8');
+  assert.match(bookSheetSource, /testID="book-loading"/);
+  assert.match(bookSheetSource, /testID="book-past-due-warning"/);
+  assert.doesNotMatch(bookSheetSource, /\[visible,[^\]]*owner\.today\?\.sessions/);
+});
+
+test('Past-due membership status is preserved and surfaced on Member Profile and BookSessionSheet', () => {
+  const liveSource = fs.readFileSync(path.join(repo, 'src/owner/live.ts'), 'utf8');
+  assert.match(liveSource, /export function mapMembershipStatus/);
+  assert.match(liveSource, /if \(status === 'payment_overdue'\) return 'payment_overdue';/);
+  assert.match(liveSource, /status:\s*mapMembershipStatus\(membership\?\.status\)/);
+
+  const logic = loadSrc('src/owner/logic.ts', {
+    './dayBounds': loadSrc('src/owner/dayBounds.ts'),
+    './format': loadSrc('src/owner/format.ts'),
+  });
+  assert.equal(
+    logic.membershipStateLabel({
+      status: 'payment_overdue',
+      cancelling: false,
+      expiringPack: false,
+      packName: 'Unlimited',
+      autoRenews: false,
+      contactKind: 'member',
+    }),
+    'Past due',
+  );
+
+  const profileSource = fs.readFileSync(path.join(repo, 'src/screens/Owner/MemberProfileScreen.tsx'), 'utf8');
+  assert.match(profileSource, /testID="profile-status-badge"/);
+  assert.match(profileSource, /member\.status === 'payment_overdue'\s*\?\s*'Past due'/);
+  assert.match(profileSource, /styles\.pastDue/);
+
+  const bookSheetSource = fs.readFileSync(path.join(repo, 'src/screens/Owner/BookSessionSheet.tsx'), 'utf8');
+  assert.match(bookSheetSource, /const isPastDue = member\?\.status === 'payment_overdue'/);
+  assert.match(bookSheetSource, /disabled=\{busy \|\| isPastDue \|\| showingLoading\}/);
 });

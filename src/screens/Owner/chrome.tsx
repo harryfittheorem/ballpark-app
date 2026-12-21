@@ -1,5 +1,5 @@
 import { ChevronLeft, LogOut, Search, User } from 'lucide-react-native';
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Keyboard,
@@ -25,6 +25,11 @@ import { ownerHit, type OwnerPalette } from '@/theme/ownerBright';
 import { ThemeToggle, useOwnerPalette } from '@/theme/ownerTheme';
 import { fontFamilies } from '@/theme';
 import { errorMessage } from '@/utils/error';
+import {
+  ANDROID_DISMISS_FALLBACK_MS,
+  IOS_DISMISS_FALLBACK_MS,
+  nativeSheetCoordinator,
+} from '@/utils/sheetCoordinator';
 import { computeSheetKeyboardLayout } from '@/utils/sheetKeyboard';
 
 /** Extra room so the last card can scroll fully clear of the bottom tab bar. */
@@ -313,9 +318,46 @@ export function Sheet({
   const frame = useOwnerFrame();
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
-  const keyboardHeight = useKeyboardHeight(visible);
+  const sheetId = useId();
+  const isWeb = Platform.OS === 'web';
+  const phase = useSyncExternalStore(
+    nativeSheetCoordinator.subscribe,
+    () => (isWeb ? (visible ? 'open' : 'hidden') : nativeSheetCoordinator.getPhase(sheetId)),
+    () => (visible ? 'open' : 'hidden'),
+  );
+
+  useEffect(() => {
+    if (isWeb) return;
+    if (visible) {
+      nativeSheetCoordinator.requestOpen(sheetId);
+    } else {
+      nativeSheetCoordinator.requestClose(sheetId);
+    }
+  }, [isWeb, sheetId, visible]);
+
+  useEffect(() => {
+    if (isWeb) return;
+    return () => {
+      nativeSheetCoordinator.release(sheetId);
+    };
+  }, [isWeb, sheetId]);
+
+  useEffect(() => {
+    if (isWeb || phase !== 'closing') return;
+    const delayMs = Platform.OS === 'android' ? ANDROID_DISMISS_FALLBACK_MS : IOS_DISMISS_FALLBACK_MS;
+    const timer = setTimeout(() => {
+      nativeSheetCoordinator.notifyDismissed(sheetId);
+    }, delayMs);
+    return () => clearTimeout(timer);
+  }, [isWeb, phase, sheetId]);
+
+  const keyboardHeight = useKeyboardHeight(isWeb ? visible : phase === 'open');
   const { styles } = useChromeStyles();
-  if (!visible) return null;
+  if (isWeb) {
+    if (!visible) return null;
+  } else if (phase !== 'open' && phase !== 'closing') {
+    return null;
+  }
   const iosModalAvoidance = Platform.OS === 'ios';
   const layout = computeSheetKeyboardLayout({
     windowHeight: height,
@@ -360,11 +402,17 @@ export function Sheet({
       </View>
     </View>
   );
-  if (Platform.OS === 'web' && typeof document !== 'undefined') {
+  if (isWeb && typeof document !== 'undefined') {
     return createPortal(layer, document.body);
   }
   return (
-    <Modal visible transparent animationType="slide" onRequestClose={handleClose}>
+    <Modal
+      visible={phase === 'open'}
+      transparent
+      animationType="slide"
+      onRequestClose={handleClose}
+      onDismiss={() => nativeSheetCoordinator.notifyDismissed(sheetId)}
+    >
       <KeyboardAvoidingView
         style={styles.keyboardHost}
         behavior="padding"
