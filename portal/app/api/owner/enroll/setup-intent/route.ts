@@ -224,7 +224,6 @@ export async function POST(req: NextRequest) {
       }
     } catch (e) { return err(409, e instanceof Error ? e.message : 'Merchant ownership could not be verified'); }
   }
-
   if (!connectedAccountId) {
     return err(422, 'Stripe account not configured for this location. Complete Stripe Connect onboarding before enrolling members.');
   }
@@ -278,7 +277,7 @@ export async function POST(req: NextRequest) {
     if (customer_email) params.append('metadata[customer_email]', customer_email);
     if (customer_name) params.append('metadata[customer_name]', customer_name);
 
-    if (safetyOn && boundMerchant) params.set('metadata[tenant_id]', tenantId);
+    if (safetyOn) params.set('metadata[tenant_id]', tenantId);
     if (safetyOn && boundMerchant) params.set('customer', await ensureCustomer(serviceClient, provider(stripeKey), boundMerchant));
     const piRes = safetyOn && boundMerchant
       ? Response.json(await durableCreate(serviceClient, provider(stripeKey), boundMerchant,
@@ -314,7 +313,7 @@ export async function POST(req: NextRequest) {
     if (customer_email) params.append('metadata[customer_email]', customer_email);
     if (customer_name) params.append('metadata[customer_name]', customer_name);
 
-    if (safetyOn && boundMerchant) params.set('metadata[tenant_id]', tenantId);
+    if (safetyOn) params.set('metadata[tenant_id]', tenantId);
     if (safetyOn && boundMerchant) params.set('customer', await ensureCustomer(serviceClient, provider(stripeKey), boundMerchant));
     const siRes = safetyOn && boundMerchant
       ? Response.json(await durableCreate(serviceClient, provider(stripeKey), boundMerchant,

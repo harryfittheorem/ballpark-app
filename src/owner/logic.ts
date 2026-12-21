@@ -65,12 +65,16 @@ export function memberMatches(member: MemberProfile, query: string, chip: Follow
     const haystack = [member.name, member.parentName, member.phone ?? '', member.email ?? '']
       .join(' ')
       .toLowerCase();
-    if (!haystack.includes(needle)) return false;
+    const digits = needle.replace(/\D/g, '');
+    const phoneDigits = (member.phone ?? '').replace(/\D/g, '');
+    const phoneHit = digits.length >= 3 && phoneDigits.includes(digits);
+    if (!haystack.includes(needle) && !phoneHit) return false;
   }
   if (chip === 'at-risk') return member.atRisk;
   if (chip === 'cancellations') return member.cancelling;
   if (chip === 'expiring-packs') return member.expiringPack;
   if (chip === 'low-credits') return member.lowCredits;
+  if (chip === 'recently-active') return member.contactKind !== 'lead' && !!member.threadId;
   return true;
 }
 
@@ -84,7 +88,7 @@ export function findSession(state: OwnerState, sessionId: string): OwnerSession 
 }
 
 export function findMember(state: OwnerState, memberId: string): MemberProfile | null {
-  return state.members.find((member) => member.id === memberId) ?? null;
+  return state.members.find((member) => member.id === memberId || member.kidId === memberId) ?? null;
 }
 
 export function unrepliedThreads(state: OwnerState) {

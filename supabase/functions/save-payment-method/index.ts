@@ -32,7 +32,7 @@
 // =============================================================================
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { familyMerchant } from '../_shared/billing-safety.ts';
+import { familyMerchantIfSchemaReady } from '../_shared/billing-safety.ts';
 
 const STRIPE_API_VERSION = '2024-06-20';
 
@@ -186,7 +186,7 @@ async function handleRequest(req: Request): Promise<Response> {
     console.error('[save-payment-method] family lookup failed:', famErr?.message, 'user_id:', user.id);
     return json({ error: { code: 'family_not_found', message: 'Family record not found' } }, 404);
   }
-  const merchant = Deno.env.get('BILLING_SAFETY_ENABLED') === 'true' ? await familyMerchant(supabase, family.id) : null;
+  const merchant = Deno.env.get('BILLING_SAFETY_ENABLED') === 'true' ? await familyMerchantIfSchemaReady(supabase, family.id) : null;
 
   // Load location to verify connected payout account
   const { data: location } = await supabase

@@ -50,7 +50,7 @@ const OWNER_NAV: NavSection[] = [
       { label: 'Session Packs', href: '/owner/packs', icon: Package },
       { label: 'Appointments', href: '/owner/appointments', icon: CalendarClock },
       { label: 'Revenue Reports', href: '/owner/revenue-reports', icon: BarChart3 },
-      { label: 'Coach Hours', href: '/owner/coach-hours', icon: ClipboardList },
+      // Hidden from the menu for now: { label: 'Coach Hours', href: '/owner/coach-hours', icon: ClipboardList },
     ],
   },
   {
@@ -60,7 +60,7 @@ const OWNER_NAV: NavSection[] = [
       { label: 'Missing in Action', href: '/owner/missing-in-action', icon: Clock },
       { label: 'At-Risk', href: '/owner/at-risk', icon: AlertTriangle },
       { label: 'Evaluations Due', href: '/owner/evaluations', icon: FileSearch },
-      { label: 'Churn Analysis', href: '/owner/churn-analysis', icon: TrendingDown },
+      // Hidden from the menu for now: { label: 'Churn Analysis', href: '/owner/churn-analysis', icon: TrendingDown },
       { label: 'Cancellations', href: '/owner/cancellations', icon: XCircle },
       { label: 'Expiring Packs', href: '/owner/expiring-packs', icon: Clock },
       { label: 'Low Balance Packs', href: '/owner/low-balance-packs', icon: Battery },

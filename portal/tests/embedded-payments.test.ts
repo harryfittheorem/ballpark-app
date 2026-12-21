@@ -127,6 +127,7 @@ test('structural invariants: no external Stripe dashboard links, Destination Cha
   assert.match(createSub, /getRecurringApplicationFeePercent/);
   assert.match(createSub, /'on_behalf_of': connectedAccountId/);
   assert.match(createSub, /'transfer_data\[destination\]': connectedAccountId/);
+  assert.match(createSub, /agreementIfSchemaReady/);
   assert.doesNotMatch(createSub, /fee_percent.*6/);
 
   const webhook = fs.readFileSync(

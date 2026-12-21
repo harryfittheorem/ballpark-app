@@ -20,7 +20,7 @@
 // =============================================================================
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { agreement, ready, provider, durableCreate, type Merchant } from '../_shared/billing-safety.ts';
+import { agreementIfSchemaReady, ready, provider, durableCreate, type Merchant } from '../_shared/billing-safety.ts';
 import {
   getRecurringApplicationFeePercent,
   loadTenantProcessingFeeConfig,
@@ -258,10 +258,12 @@ async function handleRequest(req: Request): Promise<Response> {
   const kid = mem.kids as unknown as { first_name: string; last_name: string | null };
   let merchant: Merchant | null = null;
   if (Deno.env.get('BILLING_SAFETY_ENABLED') === 'true') {
-    merchant = await agreement(supabase, membership_id, callerTenantId);
-    fam.primary_location_id = merchant.location_id;
-    fam.stripe_customer_id = merchant.stripe_customer_id;
-    await ready(provider(stripeKey), merchant.stripe_account_id);
+    merchant = await agreementIfSchemaReady(supabase, membership_id, callerTenantId);
+    if (merchant) {
+      fam.primary_location_id = merchant.location_id;
+      fam.stripe_customer_id = merchant.stripe_customer_id ?? fam.stripe_customer_id;
+      await ready(provider(stripeKey), merchant.stripe_account_id);
+    }
   }
 
   const platformCustomerId = fam.stripe_customer_id;

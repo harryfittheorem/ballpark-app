@@ -6,7 +6,22 @@ export type AttentionAction = 'reply' | 'retry' | 'promote' | 'mark-noshows';
 
 export type SessionPhase = 'live' | 'upcoming' | 'needs-outcome' | 'done';
 
-export type FollowUpChip = 'at-risk' | 'cancellations' | 'expiring-packs' | 'low-credits';
+export type FollowUpChip = 'at-risk' | 'cancellations' | 'expiring-packs' | 'low-credits' | 'recently-active';
+
+export type PeopleFilter = FollowUpChip | 'leads' | 'members';
+
+export type ContactKind = 'member' | 'lead';
+
+export type TimelineKind = 'message' | 'call' | 'visit' | 'payment' | 'drill' | 'note' | 'video';
+
+export interface TimelineEvent {
+  id: string;
+  kind: TimelineKind;
+  title: string;
+  detail: string;
+  atLabel: string;
+  atMs: number;
+}
 
 export interface OwnerLocation {
   id: string;
@@ -149,7 +164,12 @@ export interface MemberProfile {
   cardLabel: string | null;
   locationId: string;
   /** Leads and walk-ins live on People with members. */
-  contactKind?: 'member' | 'lead';
+  contactKind?: ContactKind;
+  /** Household id. Profile identity is `id`, which is unique per athlete or lead. */
+  familyId?: string | null;
+  threadId?: string | null;
+  timeline?: TimelineEvent[];
+  summary?: string | null;
 }
 
 export interface ThreadMessage {
@@ -310,6 +330,11 @@ export interface SignupDraft {
   phone: string;
   email: string;
   athlete: string;
+  athleteFirstName?: string;
+  athleteLastName?: string;
+  birthday?: string;
+  ageGroup?: string;
+  sportType?: string;
   planId: string;
   waiver: 'phone' | 'text' | null;
   signed: boolean;
@@ -322,6 +347,16 @@ export interface SignupForm {
   phone: string;
   email: string;
   athlete: string;
+  athleteFirstName: string;
+  athleteLastName: string;
+  birthday: string;
+  ageGroup: string;
+  sportType: string;
+  customerMode: 'new' | 'existing';
+  crmContactId: string | null;
+  existingFamilyId: string | null;
+  existingKidId: string | null;
+  selectedContactName: string;
   planId: string;
   waiver: 'phone' | 'text' | null;
   signed: boolean;
@@ -356,6 +391,16 @@ export interface MoneyDesk {
   waiverId: string | null;
 }
 
+export interface CallRecapRecord {
+  callId: string;
+  threadId: string;
+  personName: string;
+  summary: string;
+  outcome: string;
+  followUp: string;
+  atLabel: string;
+}
+
 export interface OwnerState {
   locations: OwnerLocation[];
   locationId: string;
@@ -365,6 +410,7 @@ export interface OwnerState {
   threads: MessageThread[];
   announcements: AnnouncementDraft[];
   money: MoneyDesk;
+  callRecaps: CallRecapRecord[];
   /** Preview clock. Live mode uses the device clock and stores null. */
   nowIso: string | null;
 }

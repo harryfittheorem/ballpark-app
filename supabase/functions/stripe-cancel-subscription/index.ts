@@ -13,7 +13,7 @@
 // =============================================================================
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { agreement } from '../_shared/billing-safety.ts';
+import { agreementIfSchemaReady } from '../_shared/billing-safety.ts';
 
 const STRIPE_API_VERSION = '2024-06-20';
 
@@ -354,17 +354,24 @@ Deno.serve(async (req) => {
     .single();
 
   let connectedAccountId = location?.stripe_account_id as string | null;
+  let safetyBound = false;
   if (Deno.env.get('BILLING_SAFETY_ENABLED') === 'true') {
-    try { connectedAccountId = (await agreement(supabase, membership_id, callerTenantId)).stripe_account_id; }
-    catch { return json({ error: { code: 'merchant_unverified', message: 'Cancellation needs verified original merchant ownership. No subscription was changed.' } }, 409); }
+    try {
+      const bound = await agreementIfSchemaReady(supabase, membership_id, callerTenantId);
+      if (bound) {
+        connectedAccountId = bound.stripe_account_id;
+        safetyBound = true;
+      }
+    } catch {
+      return json({ error: { code: 'merchant_unverified', message: 'Cancellation needs verified original merchant ownership. No subscription was changed.' } }, 409);
+    }
   }
   if (!connectedAccountId) return json({ error: { code: 'merchant_unverified', message: 'Originating merchant required' } }, 409);
 
   // Destination Charges: subscriptions live on the PLATFORM account (no
   // Stripe-Account header). Fall back to the connected account if Stripe
   // returns resource_missing for a legacy direct-charge subscription.
-  // When BILLING_SAFETY_ENABLED is true, preserve the bound-merchant path.
-  const safetyBound = Deno.env.get('BILLING_SAFETY_ENABLED') === 'true';
+  // When billing safety schema is present, preserve the bound-merchant path.
   const runPlatformWithLegacyFallback = async <T,>(
     fn: (account?: string) => Promise<T>,
   ): Promise<T> => {
@@ -493,7 +500,7 @@ Deno.serve(async (req) => {
     const e = err as Error & { code?: string };
     if (e.code === 'resource_missing') {
       if (!isImmediate) return json({ok:false, notPerformed:true, error:{code:'missing_subscription',message:'Subscription missing. Cancellation was not scheduled.'}},422);
-      if (Deno.env.get('BILLING_SAFETY_ENABLED') === 'true') return json({ error: { code: 'reconcile_required', message: 'Stripe subscription missing on the bound merchant. Reconcile before changing local status.' } }, 409);
+      if (safetyBound) return json({ error: { code: 'reconcile_required', message: 'Stripe subscription missing on the bound merchant. Reconcile before changing local status.' } }, 409);
       // Subscription already gone — clean up DB (tenant-scoped)
       const { error: saveError } = await supabase
         .from('memberships')

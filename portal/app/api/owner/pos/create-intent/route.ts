@@ -173,7 +173,7 @@ export async function POST(req: NextRequest) {
     }
     const { data: fam, error: famErr } = await supabase
       .from('families')
-      .select('id, parent_first_name, parent_last_name, parent_email, primary_location_id, stripe_customer_id')
+      .select('id, parent_first_name, parent_last_name, parent_email, primary_location_id, stripe_customer_id, stripe_connected_customer_id')
       .eq('id', familyUuid)
       .eq('tenant_id', auth.tenantId)
       .maybeSingle();
@@ -189,11 +189,12 @@ export async function POST(req: NextRequest) {
       parent_email: string | null;
       primary_location_id: string | null;
       stripe_customer_id: string | null;
+      stripe_connected_customer_id: string | null;
     };
     familyId = f.id;
     customerName = customerName || [f.parent_first_name, f.parent_last_name].filter(Boolean).join(' ').trim() || 'Family';
     customerEmail = paymentMode === 'saved_card' ? f.parent_email?.trim() || null : customerEmail || f.parent_email || null;
-    stripePlatformCustomerId = f.stripe_customer_id;
+    stripePlatformCustomerId = f.stripe_customer_id || f.stripe_connected_customer_id;
 
     if (paymentMode === 'saved_card' && !stripePlatformCustomerId) {
       return err(422, 'This family does not have a saved card on file. Use "New Card" instead.');

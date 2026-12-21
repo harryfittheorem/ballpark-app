@@ -18,10 +18,14 @@ import { createOwnerState } from '../../src/owner/fixtures';
 
 const OWNER = '/?qa=owner';
 
-async function fillParentName(page: { getByTestId: (id: string) => { fill: (value: string) => Promise<void> } }, full: string) {
+async function fillParentName(page: { getByTestId: (id: string) => { fill: (value: string) => Promise<void>; click: () => Promise<void> } }, full: string) {
   const parts = full.trim().split(/\s+/);
   await page.getByTestId('signup-first-name').fill(parts[0] ?? '');
   await page.getByTestId('signup-last-name').fill(parts.slice(1).join(' '));
+  await page.getByTestId('signup-athlete-first').fill('Lucas');
+  await page.getByTestId('signup-athlete-last').fill('Ellis');
+  await page.getByTestId('signup-birthday').fill('2016-06-15');
+  await page.getByTestId('signup-sport-baseball').click();
 }
 
 async function drawSignature(page: { getByTestId: (id: string) => { boundingBox: () => Promise<{ x: number; y: number; width: number; height: number } | null> }; mouse: { move: (x: number, y: number) => Promise<void>; down: () => Promise<void>; up: () => Promise<void> } }) {
@@ -353,18 +357,16 @@ test.describe('new member', () => {
     await page.getByTestId('new-member').click();
     await page.getByTestId('resume-draft').click();
     await fillParentName(page, 'e2e-Jordan Card');
-    await page.getByTestId('signup-card').click();
-    await page.getByTestId('signup-pan').fill('4000000000000002');
-    await page.getByTestId('signup-exp').fill('12/30');
-    await page.getByTestId('signup-cvc').fill('123');
-    await page.getByTestId('signup-card-submit').click();
-    await expect(page.getByTestId('signup-error')).toContainText('declined');
-    await page.getByTestId('signup-card').click();
-    await page.getByTestId('signup-pan').fill('4242424242424242');
-    await page.getByTestId('signup-exp').fill('12/30');
-    await page.getByTestId('signup-cvc').fill('123');
-    await page.getByTestId('signup-card-submit').click();
+    await expect(page.getByTestId('signup-pay')).toContainText('Enter card on this phone');
+    await expect(page.getByTestId('signup-text-link')).toContainText('Text payment + waiver link');
+    await expect(signup.getByTestId('tap-to-pay')).toHaveCount(0);
+    await expect(signup.getByTestId('tap-to-pay-soon')).toContainText('coming soon');
+    await page.getByTestId('waiver-phone').click();
+    await drawSignature(page);
+    await page.getByTestId('waiver-done').click();
+    await page.getByTestId('signup-pay').click();
     await expect(page.getByTestId('signup-created')).toBeVisible();
+    await expect(page.getByTestId('signup-receipt')).toContainText('Nothing was charged');
     await page.mouse.click(16, 16);
 
     await signup.getByTestId('header-back').click();
@@ -390,12 +392,21 @@ test.describe('new member', () => {
     await page.mouse.click(16, 16);
     await expect(page.getByTestId('book-prompt')).toHaveCount(0);
 
+    await signup.getByTestId('header-back').click();
+    await page.getByTestId('new-member').click();
     await page.getByTestId('signup-existing').click();
-    await expect(page.getByTestId('take-payment-screen')).toBeVisible();
+    await expect(page.getByTestId('new-member-screen')).toBeVisible();
+    await expect(page.getByTestId('signup-contact-search')).toBeVisible();
+    await page.getByTestId('signup-contact-query').fill('Maya');
+    await expect(page.getByTestId('signup-contact-family:maya')).toBeVisible();
+    await page.getByTestId('signup-contact-family:maya').click();
+    await expect(page.getByTestId('signup-first-name')).toHaveValue('David');
+    await expect(page.getByTestId('signup-athlete-first')).toHaveValue('Maya');
 
     await page.evaluate(() => {
       (window as unknown as { __ownerQa?: { purgeE2e: () => void } }).__ownerQa?.purgeE2e();
     });
+    await signup.getByTestId('header-back').click();
     await page.getByTestId('checkout-change').click();
     await expect(page.getByText(/e2e-Jordan/)).toHaveCount(0);
   });

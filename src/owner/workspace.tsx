@@ -39,15 +39,26 @@ import {
 import { cancelSmsSummary, textsForCancelledSession } from './cancelSms';
 import { buildEnrollBody } from './enrollPayload';
 import { GROUP_PROMOTE_MESSAGE, phoneCanBookCategory } from './groupPromote';
-import { athleteNameAndAge, CHECKOUT_AGE_MISSING, parentNames, textCheckoutOutcome } from './checkoutPeople';
+import { parentNames, textCheckoutOutcome } from './checkoutPeople';
+import { signupEnrollPath, textCheckoutReady } from './signupEnroll';
+import {
+  attachMobileSignupPayment,
+  createMobileSignupEnrollment,
+  fetchMobileSetupIntent,
+  type SignupPaymentIntent,
+} from './signupPayment';
+import { PAYMENT_SHEET_PREVIEW_RECEIPT } from './signupPayOptions';
 import { finishPhonePromote, phoneGroupPromoteBody } from './promoteFallback';
 import { REVIEWS_NOT_CONNECTED } from './reviewsCopy';
 import { happyReviewThreadIds } from './reviewRecipients';
 import { cartChargeSummary, isE2eLabel, planCharge, posIntentItems, validateSignup, type ChargeInput } from './money';
 import { liveValidatePromo, portalPost, portalSend } from './moneyLive';
 import { holdFreshOnLoad, publishQaBridge } from './qa';
+import { leadFromThread, peopleDirectory } from './people';
+import { leadCreateBody, validateLeadDraft } from './saveLead';
 import { ownerReducer, type OwnerAction } from './reducer';
 import type { CheckoutDraft, MemberProfile, MessageThread, OwnerSession, OwnerState, SignupForm, TodaySnapshot } from './types';
+import type { CallRecap } from './callRecap';
 
 export interface OwnerApi {
   preview: boolean;
@@ -90,14 +101,20 @@ export interface OwnerApi {
   saveDraft: () => void;
   resumeDraft: (id: string) => void;
   patchSignup: (patch: Partial<SignupForm>) => void;
-  addPerson: (person: { name: string; phone: string; email: string }) => void;
   submitSignup: (input: ChargeInput | { method: 'later' }) => void;
+  signupPayment: SignupPaymentIntent | null;
+  finishSignupPayment: () => void;
+  cancelSignupPayment: () => void;
+  failSignupPayment: (message: string) => void;
   closeBookPrompt: () => void;
   saveCoachHours: (coachId: string, start: string, end: string) => void;
   session: (sessionId: string) => OwnerSession | null;
   member: (memberId: string) => MemberProfile | null;
   thread: (threadId: string) => MessageThread | null;
   nowMs: () => number;
+  addPerson: (person: { name: string; phone: string; email: string }) => Promise<{ ok: true } | { ok: false; error: string }>;
+  refreshPeople: () => Promise<void>;
+  rememberCallRecap: (recap: OwnerState['callRecaps'][number]) => void;
 }
 
 const OwnerContext = createContext<OwnerApi | null>(null);
@@ -110,39 +127,52 @@ function memberIdFor(name: string): string {
   return isE2eLabel(name) ? `e2e-${uuidv4()}` : `member-${uuidv4()}`;
 }
 
-async function enrollNewMember(current: OwnerState): Promise<{ ok: true; linkSent?: boolean; message?: string } | { ok: false; error: string }> {
+function enrollBodyFromState(current: OwnerState) {
   const form = current.money.signup;
-  if (form.waiver !== 'phone' || !form.signed) {
-    const parent = { first: form.firstName.trim() || parentNames(form.name).first, last: form.lastName.trim() || parentNames(form.name).last };
-    const athlete = athleteNameAndAge(form.athlete);
-    if (!parent.first || !athlete.name || !athlete.age) {
-      return { ok: false, error: CHECKOUT_AGE_MISSING };
-    }
-    const sent = await portalSend('POST', '/api/owner/enroll/text-link', {
-      parent_email: form.email,
-      parent_phone: form.phone,
-      parent_first_name: parent.first,
-      parent_last_name: parent.last,
-      kid_first_name: athlete.name.split(/\s+/)[0] ?? '',
-      kid_age: athlete.age,
-      plan_id: current.money.catalog.find((item) => item.id === form.planId)?.planId ?? form.planId,
-      waiver_id: current.money.waiverId ?? '',
-      location_id: current.locationId,
-    });
-    return textCheckoutOutcome(sent);
-  }
   const plan = current.money.catalog.find((item) => item.id === form.planId);
-  const built = buildEnrollBody({
+  return buildEnrollBody({
     name: form.name,
     firstName: form.firstName,
     lastName: form.lastName,
     phone: form.phone,
     email: form.email,
     athlete: form.athlete,
+    athleteFirstName: form.athleteFirstName,
+    athleteLastName: form.athleteLastName,
+    birthday: form.birthday,
+    ageGroup: form.ageGroup,
+    sportType: form.sportType,
+    crmContactId: form.crmContactId,
+    existingFamilyId: form.existingFamilyId,
+    existingKidId: form.existingKidId,
     planId: plan?.planId ?? form.planId,
     waiverId: current.money.waiverId ?? '',
     locationId: current.locationId,
   });
+}
+
+async function enrollNewMember(current: OwnerState): Promise<{ ok: true; linkSent?: boolean; message?: string } | { ok: false; error: string }> {
+  const form = current.money.signup;
+  const path = signupEnrollPath(form);
+  if (path.path === 'blocked') return { ok: false, error: path.error };
+  if (path.path === 'text') {
+    const parent = { first: form.firstName.trim() || parentNames(form.name).first, last: form.lastName.trim() || parentNames(form.name).last };
+    const ready = textCheckoutReady(form);
+    if (!ready.ok) return ready;
+    const sent = await portalSend('POST', '/api/owner/enroll/text-link', {
+      parent_email: form.email,
+      parent_phone: form.phone,
+      parent_first_name: parent.first,
+      parent_last_name: parent.last,
+      kid_first_name: ready.name.split(/\s+/)[0] ?? '',
+      kid_age: ready.age,
+      plan_id: current.money.catalog.find((item) => item.id === form.planId)?.planId ?? form.planId,
+      waiver_id: current.money.waiverId ?? '',
+      location_id: current.locationId,
+    });
+    return textCheckoutOutcome(sent);
+  }
+  const built = enrollBodyFromState(current);
   if (!built.ok) return built;
   const result = await portalSend('POST', '/api/owner/enroll', built.body);
   if (!result.ok) return { ok: false, error: result.message };
@@ -155,6 +185,7 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
   const [loading, setLoading] = useState(!preview);
   const [hydration, setHydration] = useState<'none' | 'cache' | 'fresh'>(preview ? 'none' : 'none');
   const [notice, setNotice] = useState<string | null>(null);
+  const [signupPayment, setSignupPayment] = useState<SignupPaymentIntent | null>(null);
   const failNext = useRef(false);
   const failCharge = useRef(false);
   const releaseFresh = useRef<(() => void) | null>(null);
@@ -222,9 +253,12 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
     };
   }, [dispatch, preview]);
 
+  const signedInUserId = auth.user?.id ?? null;
+  const rawAppRoleRef = useRef(auth.rawAppRole);
+  rawAppRoleRef.current = auth.rawAppRole;
+
   useEffect(() => {
-    const user = auth.user;
-    if (preview || !user) return;
+    if (preview || !signedInUserId) return;
     let cancelled = false;
     setLoading(true);
     void (async () => {
@@ -237,8 +271,8 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
       }
       try {
         const loaded = await loadLiveOwner({
-          rawAppRole: auth.rawAppRole,
-          userId: user.id,
+          rawAppRole: rawAppRoleRef.current,
+          userId: signedInUserId,
           locationId: isUuid(locationId) && (stateRef.current.locations.length === 0 || stateRef.current.locations.some((location) => location.id === locationId)) ? locationId : null,
         });
         if (cancelled) return;
@@ -256,7 +290,7 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
     return () => {
       cancelled = true;
     };
-  }, [auth.rawAppRole, auth.user, dispatch, preview]);
+  }, [dispatch, preview, signedInUserId]);
 
   const api = useMemo<OwnerApi>(() => {
     const today = currentToday(state);
@@ -717,42 +751,6 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
       saveDraft: () => dispatch({ type: 'save-draft' }),
       resumeDraft: (id) => dispatch({ type: 'resume-draft', id }),
       patchSignup: (patch) => dispatch({ type: 'signup-patch', patch }),
-      addPerson: ({ name, phone, email }) => {
-        const trimmed = name.trim();
-        if (!trimmed) return;
-        const id = `lead-${trimmed.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
-        const parts = trimmed.split(/\s+/);
-        dispatch({
-          type: 'add-person',
-          person: {
-            id,
-            kidId: id,
-            name: trimmed,
-            initials: parts.map((part) => part[0] ?? '').join('').slice(0, 2).toUpperCase(),
-            status: 'active',
-            waiverSigned: false,
-            parentName: trimmed,
-            phone: phone.trim() || null,
-            email: email.trim() || null,
-            points: 0,
-            packName: 'Lead',
-            credits: null,
-            autoRenews: false,
-            membershipId: null,
-            atRisk: false,
-            cancelling: false,
-            expiringPack: false,
-            lowCredits: false,
-            visits: [],
-            purchases: [],
-            lifetimeCents: 0,
-            cardLabel: null,
-            locationId: state.locationId,
-            contactKind: 'lead',
-          },
-        });
-        setNotice(`${trimmed} added. Nothing was charged.`);
-      },
       submitSignup: async (input) => {
         const current = stateRef.current;
         const valid = validateSignup(current.money.signup);
@@ -816,8 +814,34 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
             return;
           }
         }
-        if (!preview && input.method === 'card') {
-          dispatch({ type: 'signup-patch', patch: { status: 'failed', error: 'Card numbers stay off this phone. Text the waiver and card link instead.' } });
+        if (input.method === 'card') {
+          if (preview) {
+            dispatch({
+              type: 'complete-charge',
+              status: 'paid',
+              receipt: PAYMENT_SHEET_PREVIEW_RECEIPT,
+              last4: null,
+              totalCents: current.money.catalog.find((item) => item.id === current.money.signup.planId)?.priceCents ?? 0,
+            });
+            dispatch({ type: 'create-member', memberId: memberIdFor(current.money.signup.name) });
+            return;
+          }
+          const built = enrollBodyFromState(current);
+          if (!built.ok) {
+            dispatch({ type: 'signup-patch', patch: { status: 'failed', error: built.error } });
+            return;
+          }
+          const created = await createMobileSignupEnrollment(built.body);
+          if (!created.ok) {
+            dispatch({ type: 'signup-patch', patch: { status: 'failed', error: created.error } });
+            return;
+          }
+          const intent = await fetchMobileSetupIntent(created.membershipId, created.familyId);
+          if (!intent.ok) {
+            dispatch({ type: 'signup-patch', patch: { status: 'failed', error: intent.error } });
+            return;
+          }
+          setSignupPayment(intent.intent);
           return;
         }
         const planned = planCharge(desk, 0, null, input, current.nowIso ? new Date(current.nowIso) : new Date());
@@ -850,6 +874,36 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
         dispatch({ type: 'complete-charge', status: planned.status, receipt: planned.receipt, last4: planned.last4, totalCents: planned.totalCents });
         dispatch({ type: 'create-member', memberId: memberIdFor(current.money.signup.name) });
       },
+      signupPayment,
+      finishSignupPayment: () => {
+        const intent = signupPayment;
+        const current = stateRef.current;
+        if (!intent) return;
+        void (async () => {
+          const attached = await attachMobileSignupPayment(intent);
+          setSignupPayment(null);
+          if (!attached.ok) {
+            dispatch({ type: 'signup-patch', patch: { status: 'failed', error: attached.error } });
+            return;
+          }
+          dispatch({
+            type: 'complete-charge',
+            status: 'paid',
+            receipt: 'Card saved. Membership is active.',
+            last4: null,
+            totalCents: current.money.catalog.find((item) => item.id === current.money.signup.planId)?.priceCents ?? 0,
+          });
+          dispatch({ type: 'create-member', memberId: memberIdFor(current.money.signup.name) });
+        })();
+      },
+      cancelSignupPayment: () => {
+        setSignupPayment(null);
+        dispatch({ type: 'signup-patch', patch: { status: 'failed', error: 'Card entry was cancelled. Nothing was charged.' } });
+      },
+      failSignupPayment: (message: string) => {
+        setSignupPayment(null);
+        dispatch({ type: 'signup-patch', patch: { status: 'failed', error: message } });
+      },
       closeBookPrompt: () => dispatch({ type: 'close-book-prompt' }),
       saveCoachHours: (coachId: string, start: string, end: string) => {
         const locationId = state.locationId;
@@ -873,11 +927,74 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
         });
       },
       session: (sessionId) => findSession(state, sessionId),
-      member: (memberId) => findMember(state, memberId),
+      member: (memberId) => peopleDirectory(state).find((person) => person.id === memberId || person.kidId === memberId) ?? findMember(state, memberId),
       thread: (threadId) => state.threads.find((item) => item.id === threadId) ?? null,
       nowMs: () => (state.nowIso ? new Date(state.nowIso).getTime() : Date.now()),
+      addPerson: async ({ name, phone, email }) => {
+        const valid = validateLeadDraft({ name, phone, email });
+        if (!valid.ok) return valid;
+        if (preview) {
+          const threadId = `lead-${uuidv4()}`;
+          const thread: MessageThread = {
+            id: threadId,
+            name: valid.name,
+            initials: valid.name.split(' ').map((part) => part[0] ?? '').join('').slice(0, 2).toUpperCase(),
+            phone: valid.phone,
+            locationLabel: today?.locationName ?? 'Location',
+            stage: 'New Lead',
+            atLabel: nowLabel(),
+            channel: 'App',
+            unreplied: false,
+            isNewLead: true,
+            revision: 0,
+            familyId: null,
+            kidId: null,
+            messages: [],
+          };
+          dispatch({ type: 'replace', state: { ...stateRef.current, threads: [thread, ...stateRef.current.threads], members: [leadFromThread(thread, stateRef.current.locationId), ...stateRef.current.members] } });
+          setNotice(`${valid.name} was saved as a lead.`);
+          return { ok: true };
+        }
+        const saved = await portalSend('POST', '/api/owner/leads', leadCreateBody(stateRef.current.locationId, valid));
+        if (!saved.ok) return { ok: false, error: saved.message };
+        const threadId = typeof saved.json?.thread_id === 'string' ? saved.json.thread_id : uuidv4();
+        const thread: MessageThread = {
+          id: threadId,
+          name: valid.name,
+          initials: valid.name.split(' ').map((part) => part[0] ?? '').join('').slice(0, 2).toUpperCase(),
+          phone: valid.phone,
+          locationLabel: today?.locationName ?? 'Location',
+          stage: 'New Lead',
+          atLabel: nowLabel(),
+          channel: 'App',
+          unreplied: false,
+          isNewLead: true,
+          revision: 0,
+          familyId: null,
+          kidId: null,
+          messages: [],
+        };
+        dispatch({ type: 'replace', state: { ...stateRef.current, threads: [thread, ...stateRef.current.threads], members: [leadFromThread(thread, stateRef.current.locationId), ...stateRef.current.members] } });
+        setNotice(`${valid.name} was saved to the CRM.`);
+        return { ok: true };
+      },
+      rememberCallRecap: (recap: CallRecap) => {
+        const current = stateRef.current;
+        const existing = current.callRecaps ?? [];
+        dispatch({ type: 'replace', state: { ...current, callRecaps: [recap, ...existing.filter((item) => item.callId !== recap.callId)] } });
+      },
+      refreshPeople: async () => {
+        if (preview || !auth.user) return;
+        const loaded = await loadLiveOwner({
+          rawAppRole: auth.rawAppRole,
+          userId: auth.user.id,
+          locationId: stateRef.current.locationId,
+        });
+        dispatch({ type: 'replace', state: loaded.state });
+        setNotice(loaded.notices.find((item) => item.startsWith('People:')) ?? loaded.notices[0] ?? null);
+      },
     };
-  }, [auth.rawAppRole, auth.tenantId, auth.user, dispatch, hydration, loading, notice, preview, run, state]);
+  }, [auth.rawAppRole, auth.tenantId, auth.user, dispatch, hydration, loading, notice, preview, run, signupPayment, state]);
 
   return <OwnerContext.Provider value={api}>{children}</OwnerContext.Provider>;
 }

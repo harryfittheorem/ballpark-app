@@ -88,7 +88,7 @@ test('per-member price route enforces auth, tenant isolation, billing safety, no
   assert.match(src, /role !== 'owner' && role !== 'admin'/);
   assert.match(src, /\.eq\('id', membershipId\)\s*\.eq\('tenant_id', tenantId\)/);
   assert.match(src, /billingSafetyEnabled\(\)/);
-  assert.match(src, /agreement\(supabase, membershipId, tenantId\)/);
+  assert.match(src, /agreementIfSchemaReady\(supabase, membershipId, tenantId\)/);
   assert.match(src, /proration_behavior:\s*'none'/);
   assert.match(src, /amount_cents:\s*amountCents/);
   assert.match(src, /event_type:\s*'billing_price_changed'/);

@@ -80,7 +80,6 @@ export async function familyMerchantIfSchemaReady(db: DB, family: string): Promi
     throw error;
   }
 }
-
 export async function ready(stripe: Provider, account: string) {
   if (!account?.startsWith('acct_')) throw new Error('An originating merchant account is required');
   const a = await stripe(`accounts/${encodeURIComponent(account)}`);
