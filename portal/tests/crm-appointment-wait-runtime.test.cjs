@@ -8,8 +8,9 @@ const { execFileSync, spawnSync } = require("node:child_process");
 const ROOT = path.resolve(__dirname, "../..");
 const MIGRATION = path.join(ROOT, "supabase/migrations/20270110000000_crm_appointment_wait_before.sql");
 
-function hasPsql() {
-  return spawnSync("psql", ["--version"], { encoding: "utf8" }).status === 0;
+function hasPostgres() {
+  if (spawnSync("psql", ["--version"], { encoding: "utf8" }).status !== 0) return false;
+  return spawnSync("psql", ["-XqAt", "-d", "postgres", "-c", "SELECT 1"], { encoding: "utf8" }).status === 0;
 }
 
 function sql(db, query) {
@@ -35,7 +36,7 @@ test("appointment reminder migration restores wait handling and booking-insert e
   assert.doesNotMatch(replyTimeout, /wait_mode/);
 });
 
-test("isolated postgres covers wait offsets, already-passed, reschedule, cancel, and timezone", { skip: !hasPsql() }, () => {
+test("isolated postgres covers wait offsets, already-passed, reschedule, cancel, and timezone", { skip: !hasPostgres() }, () => {
   const db = `appt_wait_${process.pid}`;
   execFileSync("psql", ["-Xq", "-d", "postgres", "-c", `DROP DATABASE IF EXISTS ${db};`]);
   execFileSync("psql", ["-Xq", "-d", "postgres", "-c", `CREATE DATABASE ${db};`]);
