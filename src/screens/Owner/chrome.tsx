@@ -189,12 +189,16 @@ export function Sheet({
   onClose,
   children,
   testID,
+  footer,
+  scrollEnabled = true,
 }: {
   visible: boolean;
   title: string;
   onClose: () => void;
   children: ReactNode;
   testID: string;
+  footer?: ReactNode;
+  scrollEnabled?: boolean;
 }) {
   const frame = useOwnerFrame();
   const insets = useSafeAreaInsets();
@@ -215,9 +219,15 @@ export function Sheet({
           </Pressable>
         </View>
         <Text style={styles.sheetTitle}>{title}</Text>
-        <ScrollView keyboardShouldPersistTaps="handled" style={styles.sheetScroll} contentContainerStyle={styles.sheetScrollContent}>
+        <ScrollView
+          keyboardShouldPersistTaps="handled"
+          scrollEnabled={scrollEnabled}
+          style={styles.sheetScroll}
+          contentContainerStyle={styles.sheetScrollContent}
+        >
           {children}
         </ScrollView>
+        {footer ? <View testID={`${testID}-footer`} style={styles.sheetFooter}>{footer}</View> : null}
       </Pressable>
     </Pressable>
   );
@@ -353,6 +363,7 @@ function makeStyles(ownerBright: OwnerPalette) {
     },
     sheetScroll: { flexGrow: 0, maxHeight: 640 },
     sheetScrollContent: { paddingBottom: 12, minHeight: 80 },
+    sheetFooter: { paddingTop: 8 },
     sheetHead: { minHeight: 36, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
     handle: {
       width: 42,

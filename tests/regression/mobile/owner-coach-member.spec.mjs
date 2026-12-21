@@ -37,6 +37,35 @@ for (const [id, shot, testId, text] of ownerShots) {
   });
 }
 
+test('MOBILE-OWN-09 signature preview, card limits, booking time step, and call sheet', async ({ page }, testInfo) => {
+  await page.goto('/?qa=owner&shot=new-member');
+  await expect(page.getByTestId('new-member-screen')).toBeVisible({ timeout: 30_000 });
+  await page.getByTestId('waiver-phone').click();
+  const box = await page.getByTestId('waiver-sign').boundingBox();
+  if (!box) throw new Error('Signature pad is missing.');
+  await page.mouse.move(box.x + 20, box.y + 36);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 80, box.y + 90);
+  await page.mouse.move(box.x + 140, box.y + 40);
+  await page.mouse.up();
+  await page.getByTestId('waiver-done').click();
+  await expect(page.getByTestId('waiver-preview').locator('svg')).toBeVisible();
+  await page.getByTestId('signup-pay').click();
+  await expect(page.getByTestId('signup-card-pan')).toHaveAttribute('maxlength', '19');
+  await captureScenarioScreenshot(page, testInfo, 'owner-card-limits');
+
+  await page.goto('/?qa=owner&shot=profile');
+  await page.getByTestId('action-book').click();
+  await expect(page.getByTestId('book-time-open')).toBeVisible();
+  await expect(page.getByTestId('book-confirm')).toBeVisible();
+  await captureScenarioScreenshot(page, testInfo, 'owner-book-session');
+
+  await page.goto('/?qa=owner&shot=profile');
+  await page.getByTestId('action-call').click();
+  await expect(page.getByTestId('call-sheet')).toBeVisible();
+  await captureScenarioScreenshot(page, testInfo, 'owner-call-sheet');
+});
+
 test('MOBILE-GM-01 GM checklist opens from Owner Today', async ({ page }, testInfo) => {
   await page.goto('/?qa=owner&shot=today');
   await expect(page.locator('#root')).not.toBeEmpty({ timeout: 45_000 });

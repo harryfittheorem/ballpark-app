@@ -71,7 +71,9 @@ export default function MemberProfileScreen() {
       state: owner.state,
       fallback: previewSummary(member),
     }).then((text) => setSummary(text));
-  }, [member, owner.preview, owner.state]);
+    // Reload when the person or location changes. owner.state is read for the summary fallback.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [member?.id, owner.preview, owner.state.locationId]);
 
   return (
     <OwnerPage testID="profile-screen">

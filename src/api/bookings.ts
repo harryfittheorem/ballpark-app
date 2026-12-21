@@ -31,6 +31,25 @@ export async function listSessionTypes(): Promise<SessionType[]> {
   return data ?? [];
 }
 
+export interface LocationCage {
+  id: string;
+  cage_number: string;
+  purpose: string;
+}
+
+export async function listLocationCages(locationId: string): Promise<LocationCage[]> {
+  const { data, error } = await supabase
+    .from('scheduling_resources')
+    .select('id, cage_number, purpose, is_active')
+    .eq('location_id', locationId)
+    .eq('is_active', true)
+    .order('cage_number', { ascending: true });
+  if (error) throw error;
+  return (data ?? [])
+    .filter((row) => row.purpose === 'rental' || row.purpose === 'both')
+    .map((row) => ({ id: row.id, cage_number: row.cage_number, purpose: row.purpose }));
+}
+
 /**
  * Fetch coach_availability rows the caller can see (RLS scopes by tenant).
  * Returns recurring weekly windows; one row per coach + day_of_week.

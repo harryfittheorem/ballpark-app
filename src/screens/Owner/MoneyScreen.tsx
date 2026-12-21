@@ -6,7 +6,7 @@ import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-
 import type { OwnerMoneyStackParamList, OwnerTabParamList } from '@/navigation/types';
 import type { CatalogCategory } from '@/owner/types';
 import { money } from '@/owner/format';
-import { formatCardExp, formatCardNumber, locationBook, moneyExact, pipelineTotal, quoteCheckout, sumWeekCents, taxPercentLabel, weekBooks } from '@/owner/money';
+import { locationBook, moneyExact, pipelineTotal, quoteCheckout, sumWeekCents, taxPercentLabel, weekBooks } from '@/owner/money';
 import { readOwnerShot } from '@/owner/qa';
 import { useOwner } from '@/owner/workspace';
 import { ownerHit, type OwnerPalette } from '@/theme/ownerBright';
@@ -15,6 +15,7 @@ import { fontFamilies } from '@/theme';
 
 import { ThemeToggle } from '@/theme/ownerTheme';
 
+import { CardFields } from './CardFields';
 import { Card, Notice, OwnerPage, Pill, Sheet, useOwnerFrame, useScrollClearance } from './chrome';
 import { PrimaryButton, QuietButton, SectionHead, Segmented, SwitchToggle } from './moneyUi';
 
@@ -606,26 +607,17 @@ export default function MoneyScreen() {
           <Text key={line.id} style={styles.sheetLine}>{line.item.name} ×{line.qty} · {moneyExact(line.item.priceCents * line.qty)}</Text>
         ))}
         <Text testID="pos-card-total" style={styles.name}>Total due today · {moneyExact(quote.totalCents)}</Text>
-        <Text style={styles.fieldLabel}>Card number</Text>
-        <TextInput
-          testID="pos-card-pan"
-          value={pan}
-          onChangeText={(value) => setPan(formatCardNumber(value))}
-          keyboardType="number-pad"
-          placeholder="4242 4242 4242 4242"
-          placeholderTextColor={ownerBright.muted}
-          style={styles.sheetInput}
+        <CardFields
+          pan={pan}
+          exp={exp}
+          cvc={cvc}
+          onPan={setPan}
+          onExp={setExp}
+          onCvc={setCvc}
+          panTestID="pos-card-pan"
+          expTestID="pos-card-exp"
+          cvcTestID="pos-card-cvc"
         />
-        <View style={styles.cardPair}>
-          <View style={styles.flex}>
-            <Text style={styles.fieldLabel}>Expiry</Text>
-            <TextInput testID="pos-card-exp" value={exp} onChangeText={(value) => setExp(formatCardExp(value))} placeholder="12 / 30" placeholderTextColor={ownerBright.muted} style={styles.sheetInput} />
-          </View>
-          <View style={styles.flex}>
-            <Text style={styles.fieldLabel}>CVC</Text>
-            <TextInput testID="pos-card-cvc" value={cvc} onChangeText={setCvc} placeholder="123" placeholderTextColor={ownerBright.muted} style={styles.sheetInput} keyboardType="number-pad" />
-          </View>
-        </View>
         {desk.checkout.error ? <Text testID="pos-card-error" style={styles.error}>{desk.checkout.error}</Text> : null}
         <PrimaryButton
           testID="pos-card-submit"

@@ -14,6 +14,19 @@ import { fontFamilies } from '@/theme';
 import { Sheet } from './chrome';
 import { PrimaryButton, QuietButton } from './moneyUi';
 
+const CALL_TIMEOUT_MS = 10_000;
+
+function callingHelp(message: string): string {
+  const lower = message.toLowerCase();
+  if (lower.includes('handset') || lower.includes('staff phone') || lower.includes('your phone')) {
+    return `${message} Add the staff handset in front-desk calling settings, then try again.`;
+  }
+  if (lower.includes('twilio') || lower.includes('not connected') || lower.includes('calling')) {
+    return `${message} Check Twilio and the location calling setup on the front desk.`;
+  }
+  return message;
+}
+
 export function CallSheet({
   visible,
   thread,
@@ -43,12 +56,24 @@ export function CallSheet({
       setBusy(false);
       setCallId(null);
       setRecap(null);
+      return;
     }
-  }, [visible]);
+    if (!thread) {
+      setStatus('Open this person’s conversation first so the call can be logged.');
+      return;
+    }
+    if (!phone.trim()) {
+      setStatus('No phone number is on file for this person. Add a number before calling.');
+    }
+  }, [visible, thread, phone]);
 
   const start = async () => {
     if (!thread) {
       setStatus('Open this person’s conversation first so the call can be logged.');
+      return;
+    }
+    if (!phone.trim()) {
+      setStatus('No phone number is on file for this person. Add a number before calling.');
       return;
     }
     if (owner.preview) {
@@ -57,15 +82,30 @@ export function CallSheet({
       return;
     }
     setBusy(true);
+    setStatus('Starting the call…');
     try {
       const locationId = owner.today?.locationId ?? owner.state.locationId;
-      await liveStartCall(locationId, thread.id, thread.revision);
-      const result = await portalSend('GET', `/api/crm/calls?location_id=${encodeURIComponent(locationId)}&thread_id=${encodeURIComponent(thread.id)}`);
+      await Promise.race([
+        liveStartCall(locationId, thread.id, thread.revision),
+        new Promise<never>((_, reject) => {
+          setTimeout(() => reject(new Error('The call did not start in time. Check the staff handset and Twilio setup.')), CALL_TIMEOUT_MS);
+        }),
+      ]);
+      const result = await portalSend(
+        'GET',
+        `/api/crm/calls?location_id=${encodeURIComponent(locationId)}&thread_id=${encodeURIComponent(thread.id)}`,
+        undefined,
+        CALL_TIMEOUT_MS,
+      );
+      if (!result.ok) {
+        setStatus(callingHelp(result.message));
+        return;
+      }
       const calling = result.json?.calling as { calls?: Array<{ id?: string }> } | undefined;
       setCallId(calling?.calls?.[0]?.id ?? null);
       setStatus(CALL_SHEET_HELP);
     } catch (error) {
-      setStatus(errorMessage(error));
+      setStatus(callingHelp(errorMessage(error)));
     } finally {
       setBusy(false);
     }
@@ -77,16 +117,32 @@ export function CallSheet({
       return;
     }
     setBusy(true);
-    const next = await loadCallRecap({
-      preview: owner.preview,
-      locationId: owner.state.locationId,
-      threadId: thread.id,
-      callId,
-      personName: name,
-    });
-    owner.rememberCallRecap(next);
-    setRecap(next);
-    setBusy(false);
+    try {
+      const next = await Promise.race([
+        loadCallRecap({
+          preview: owner.preview,
+          locationId: owner.state.locationId,
+          threadId: thread.id,
+          callId,
+          personName: name,
+        }),
+        new Promise<CallRecap>((resolve) => {
+          setTimeout(() => resolve({
+            callId: callId ?? '',
+            threadId: thread.id,
+            personName: name,
+            summary: 'The call recap took too long to load. Nothing was sent.',
+            outcome: 'Call ended',
+            followUp: 'Draft a follow-up in Messages if you want to reply.',
+            atLabel: 'Just now',
+          }), CALL_TIMEOUT_MS);
+        }),
+      ]);
+      owner.rememberCallRecap(next);
+      setRecap(next);
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
@@ -97,7 +153,7 @@ export function CallSheet({
         <>
           <Text testID="call-status" style={styles.status}>{status}</Text>
           <Text testID="call-help" style={styles.help}>{CALL_SHEET_HELP} After the call ends, the recap and follow-up draft appear here. Nothing is sent automatically.</Text>
-          <PrimaryButton testID="call-start" label={busy ? 'Starting…' : 'Start call'} onPress={() => { void start(); }} />
+          <PrimaryButton testID="call-start" label={busy ? 'Starting…' : 'Start call'} disabled={busy} onPress={() => { void start(); }} />
           <View style={styles.gap} />
           <QuietButton testID="call-done" label="Call ended" onPress={() => { void finish(); }} />
         </>
@@ -126,9 +182,9 @@ export function CallSheet({
 function makeStyles(palette: OwnerPalette) {
   return StyleSheet.create({
     name: { fontFamily: fontFamilies.interBold, fontSize: 20, color: palette.ink },
-    meta: { marginTop: 4, fontFamily: fontFamilies.interRegular, color: palette.secondary },
-    status: { marginTop: 12, fontFamily: fontFamilies.interSemiBold, color: palette.ink },
-    help: { marginTop: 8, marginBottom: 12, fontFamily: fontFamilies.interRegular, color: palette.muted, lineHeight: 20 },
+    meta: { marginTop: 4, fontFamily: fontFamilies.interRegular, fontSize: 14, color: palette.secondary },
+    status: { marginTop: 12, fontFamily: fontFamilies.interSemiBold, fontSize: 15, color: palette.ink },
+    help: { marginTop: 8, marginBottom: 12, fontFamily: fontFamilies.interRegular, fontSize: 14, color: palette.muted, lineHeight: 20 },
     gap: { height: 8 },
   });
 }

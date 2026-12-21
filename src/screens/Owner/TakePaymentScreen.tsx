@@ -6,7 +6,7 @@ import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { OwnerMoneyStackParamList } from '@/navigation/types';
-import { customerChosen, formatCardExp, formatCardNumber, moneyExact, primaryPayLabel, quoteCheckout, taxPercentLabel } from '@/owner/money';
+import { customerChosen, moneyExact, primaryPayLabel, quoteCheckout, taxPercentLabel } from '@/owner/money';
 import { readOwnerShot } from '@/owner/qa';
 import { useOwner } from '@/owner/workspace';
 import type { CatalogCategory, PayMethod } from '@/owner/types';
@@ -16,6 +16,7 @@ import { fontFamilies } from '@/theme';
 
 import { Avatar, BackHeader, Card, OwnerPage, Sheet, useOwnerFrame, useScrollClearance } from './chrome';
 import { Field, PrimaryButton, QuietButton, Segmented, SwitchToggle } from './moneyUi';
+import { CardFields } from './CardFields';
 import { TapToPayControl } from './TapToPay';
 
 const CATEGORIES: { id: CatalogCategory; label: string }[] = [
@@ -361,26 +362,17 @@ export default function TakePaymentScreen() {
 
       <Sheet testID="card-sheet" visible={cardOpen} title="Card" onClose={() => setCardOpen(false)}>
         <Text style={styles.sub}>Stripe test cards only. 4242 4242 4242 4242 succeeds. A real card number is refused, and nothing is charged.</Text>
-        <Text style={styles.fieldLabel}>Card number</Text>
-        <TextInput
-          testID="card-pan"
-          value={pan}
-          onChangeText={(value) => setPan(formatCardNumber(value))}
-          keyboardType="number-pad"
-          placeholder="4242 4242 4242 4242"
-          placeholderTextColor={ownerBright.muted}
-          style={styles.input}
+        <CardFields
+          pan={pan}
+          exp={exp}
+          cvc={cvc}
+          onPan={setPan}
+          onExp={setExp}
+          onCvc={setCvc}
+          panTestID="card-pan"
+          expTestID="card-exp"
+          cvcTestID="card-cvc"
         />
-        <View style={styles.methods}>
-          <View style={styles.flex}>
-            <Text style={styles.fieldLabel}>Expiry</Text>
-            <TextInput testID="card-exp" value={exp} onChangeText={(value) => setExp(formatCardExp(value))} placeholder="12 / 30" placeholderTextColor={ownerBright.muted} style={styles.input} />
-          </View>
-          <View style={styles.flex}>
-            <Text style={styles.fieldLabel}>CVC</Text>
-            <TextInput testID="card-cvc" value={cvc} onChangeText={setCvc} placeholder="123" placeholderTextColor={ownerBright.muted} style={styles.input} keyboardType="number-pad" />
-          </View>
-        </View>
         {checkout.error ? <Text style={styles.error}>{checkout.error}</Text> : null}
         {checkout.receipt ? <Text style={styles.good}>{checkout.receipt}</Text> : null}
         <PrimaryButton
