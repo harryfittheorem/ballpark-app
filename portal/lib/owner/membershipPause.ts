@@ -82,14 +82,25 @@ export async function pauseStripeCollection(opts: {
     'Content-Type': 'application/x-www-form-urlencoded',
     'Stripe-Version': STRIPE_API_VERSION,
   };
-  if (opts.connectedAccountId) headers['Stripe-Account'] = opts.connectedAccountId;
   const body = new URLSearchParams({ 'pause_collection[behavior]': 'void' });
   if (opts.resumeDate) body.set('pause_collection[resumes_at]', String(Math.floor(new Date(`${opts.resumeDate}T00:00:00Z`).getTime() / 1000)));
-  const res = await fetch(`https://api.stripe.com/v1/subscriptions/${encodeURIComponent(opts.subscriptionId)}`, {
-    method: 'POST',
-    headers,
-    body: body.toString(),
-  });
+  const post = (stripeAccount?: string | null) => {
+    const nextHeaders = { ...headers };
+    if (stripeAccount) nextHeaders['Stripe-Account'] = stripeAccount;
+    else delete nextHeaders['Stripe-Account'];
+    return fetch(`https://api.stripe.com/v1/subscriptions/${encodeURIComponent(opts.subscriptionId)}`, {
+      method: 'POST',
+      headers: nextHeaders,
+      body: body.toString(),
+    });
+  };
+  // Destination-charge subscriptions live on the platform account. Legacy
+  // direct-charge subscriptions still live on the connected account.
+  let res = await post(null);
+  if (!res.ok && opts.connectedAccountId) {
+    const missing = res.status === 404;
+    if (missing) res = await post(opts.connectedAccountId);
+  }
   if (!res.ok) {
     const data = await res.json().catch(() => ({})) as { error?: { message?: string } };
     throw new Error(data.error?.message ?? `Stripe error ${res.status}`);
