@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { exportCsv } from '@/lib/exportCsv';
 import type { OwnerKPIs, OwnerMember, RevenueMonth, MembershipPackage } from '@/lib/supabase/ownerQueries';
+import { getRecurringMemberMrr } from '@/lib/memberDirectoryUtils';
 import { stripeStatusLabel, type StripeBanner } from '@/lib/stripeLocationBanner';
 
 type Props = {
@@ -42,7 +43,7 @@ export function DashboardContent({ kpis: rawKpis, members: rawMembers, revenueMo
   const atRisk    = members.filter(m => m.atRisk === true);
   // getOwnerMembers already reports paused, cancelled and pending rows at $0 MRR;
   // active at-risk rows have status 'at-risk', so do not filter on 'active'.
-  const atRiskMrr = atRisk.reduce((s, m) => s + m.mrr, 0);
+  const atRiskMrr = atRisk.reduce((s, m) => s + getRecurringMemberMrr(m), 0);
   const totalMrr  = kpis.mrr;
   const facilityMonth = new Intl.DateTimeFormat('en', { month: 'long' }).format(new Date()).toUpperCase();
 
