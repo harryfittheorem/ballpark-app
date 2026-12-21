@@ -25,6 +25,7 @@ import {
   MapPin,
 } from 'lucide-react';
 import { setPortalLocation } from '@/app/location/actions';
+import { playerHref } from '@/lib/playerLinks';
 import type SignatureCanvasType from 'react-signature-canvas';
 import type { Stripe } from '@stripe/stripe-js';
 import {
@@ -2435,8 +2436,14 @@ export function EnrollContent({
   };
 
   const handleViewMember = () => {
-    if (enrollmentIds?.familyId) {
-      router.push(`/owner/members/${enrollmentIds.familyId}`);
+    const href = playerHref({
+      kidId: enrollmentIds?.kidId,
+      membershipId: enrollmentIds?.membershipId,
+    });
+    if (href) {
+      router.push(href);
+    } else if (enrollmentIds?.membershipId) {
+      router.push(`/owner/members/${enrollmentIds.membershipId}`);
     } else {
       router.push('/owner/members');
     }
@@ -2674,7 +2681,7 @@ export function EnrollContent({
               <ConfirmationScreen
                 form={form}
                 summary={paymentSummary}
-                memberId={enrollmentIds?.familyId ?? null}
+                memberId={enrollmentIds?.kidId ?? enrollmentIds?.membershipId ?? null}
                 deferredCharge={deferredCharge}
                 onEnrollAnother={handleEnrollAnother}
                 onViewMember={handleViewMember}

@@ -86,7 +86,7 @@ async function confirmIntent(account, clientSecret, intentType, email, name) {
   return { intentId, confirmed, customerId: customer.id };
 }
 
-async function payEnrollment(page, account, enrollment, email, firstName, extra = {}) {
+async function payEnrollment(page, enrollment, email, firstName, extra = {}) {
   const intent = await api(page, '/api/owner/enroll/setup-intent', {
     method: 'POST',
     body: {
@@ -99,11 +99,14 @@ async function payEnrollment(page, account, enrollment, email, firstName, extra 
   if (intent.status !== 200 || !intent.payload.client_secret) {
     throw new Error(`setup-intent ${intent.status} ${intent.payload.error ?? ''}`);
   }
-  const confirmed = await confirmIntent(account, intent.payload.client_secret, intent.payload.intent_type, email, `${firstName} Parent`);
+  const chargeAccount = intent.payload.connected_account_id || null;
+  const confirmed = await confirmIntent(chargeAccount, intent.payload.client_secret, intent.payload.intent_type, email, `${firstName} Parent`);
   const admin = adminClient();
   if (admin) {
     const saved = await admin.from('families').update({
-      stripe_connected_customer_id: confirmed.customerId,
+      ...(chargeAccount
+        ? { stripe_connected_customer_id: confirmed.customerId }
+        : { stripe_customer_id: confirmed.customerId }),
       card_last4: '4242',
       card_brand: 'visa',
     }).eq('id', enrollment.family_id);
@@ -140,7 +143,7 @@ test('BILL-04 split deposit charges now and schedules the balance', async ({ fro
     });
     const deposit = Math.max(50, Math.floor(pack.amountCents / 2));
     if (deposit >= pack.amountCents) throw new Error('BILL-04: package price is too small to split');
-    await payEnrollment(frontDeskPage, frisco.account, enrollment, email, stamp, {
+    await payEnrollment(frontDeskPage, enrollment, email, stamp, {
       split_deposit_cents: deposit,
       split_due_date: futureDate(7),
     });
@@ -167,7 +170,7 @@ test('BILL-05 deferred charge saves the card and schedules the full amount', asy
       email, firstName: stamp, offering: pack, revision, waiver, locationId: regressionLocationId(),
     });
     const chargeDate = futureDate(5);
-    await payEnrollment(frontDeskPage, frisco.account, enrollment, email, stamp, {
+    await payEnrollment(frontDeskPage, enrollment, email, stamp, {
       deferred: true,
       deferred_charge_date: chargeDate,
     });
@@ -239,8 +242,9 @@ test('BILL-07 POS sale charges a test card, updates stock, and records the ledge
   if (created.status !== 200 || !created.payload.payment_intent_id) {
     throw new Error(`BILL-07 create-intent ${created.status} ${created.payload.error ?? ''}`);
   }
-  await stripeTest('POST', `payment_intents/${created.payload.payment_intent_id}/confirm`, frisco.account, {
-    payment_method: (await stripeTest('POST', 'payment_methods', frisco.account, { type: 'card', 'card[token]': 'tok_visa' })).id,
+  const posAccount = created.payload.connected_account_id || null;
+  await stripeTest('POST', `payment_intents/${created.payload.payment_intent_id}/confirm`, posAccount, {
+    payment_method: (await stripeTest('POST', 'payment_methods', posAccount, { type: 'card', 'card[token]': 'tok_visa' })).id,
     return_url: 'https://ih.fittcoaching.ai/owner/pos',
   });
   const confirmed = await api(ownerPage, '/api/owner/pos/confirm', {
@@ -327,7 +331,7 @@ test('BILL-30 pause stops collection and resume restores the membership', async 
     const enrollment = await enrollOffering(ownerPage, {
       email, firstName: stamp, offering: monthly, revision, waiver, locationId: regressionLocationId(),
     });
-    await payEnrollment(ownerPage, frisco.account, enrollment, email, stamp);
+    await payEnrollment(ownerPage, enrollment, email, stamp);
     const paused = await api(ownerPage, '/api/owner/memberships/pause', {
       method: 'POST',
       body: {
@@ -361,7 +365,7 @@ test('BILL-31 owner cancel now ends the subscription without a refund', async ({
     const enrollment = await enrollOffering(ownerPage, {
       email, firstName: stamp, offering: monthly, revision, waiver, locationId: regressionLocationId(),
     });
-    await payEnrollment(ownerPage, frisco.account, enrollment, email, stamp);
+    await payEnrollment(ownerPage, enrollment, email, stamp);
     const cancelled = await api(ownerPage, '/api/stripe/subscription/cancel', {
       method: 'POST',
       body: { membership_id: enrollment.membership_id, immediate: true },
@@ -387,7 +391,7 @@ test('BILL-34 owner can change the billing anchor day', async ({ ownerPage }) =>
     const enrollment = await enrollOffering(ownerPage, {
       email, firstName: stamp, offering: monthly, revision, waiver, locationId: regressionLocationId(),
     });
-    await payEnrollment(ownerPage, frisco.account, enrollment, email, stamp);
+    await payEnrollment(ownerPage, enrollment, email, stamp);
     const changed = await api(ownerPage, `/api/owner/memberships/${enrollment.membership_id}/billing-date`, {
       method: 'POST',
       body: { new_anchor_day: 15, change_type: 'permanent' },

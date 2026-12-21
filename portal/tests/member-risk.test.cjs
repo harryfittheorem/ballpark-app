@@ -363,6 +363,7 @@ test('getOwnerMembers and getMemberDetail compute identical risk, engagement, an
         const builder = {
           select() { return builder; },
           eq(col, val) { filters[col] = val; return builder; },
+          neq() { return builder; },
           in() { return builder; },
           is() { return builder; },
           or() { return builder; },

@@ -176,7 +176,7 @@ export function CalendarHub({
       if (known.has(appointment.id)) continue;
       const when = new Date(appointment.starts_at).getTime();
       if (when < start || when > end) continue;
-      rows.push(appointmentToEvent(appointment, roleBase));
+      rows.push(appointmentToEvent({ ...appointment, host: appointment.host ?? '' }, roleBase));
     }
     return rows.filter(event => eventMatches(event, calendarKey ? calendarKey.split(',') : [], staffName));
   }, [bookings, snapshot?.appointments, rangeKey, roleBase, calendarKey, staffName, locationId, allMembers]);
@@ -329,7 +329,7 @@ function bookableCalendars(calendars: LeadCalendar[], staff: StaffChoice[]): Boo
       name: calendar.name,
       kind: 'lead' as const,
       slug: calendar.slug,
-      mode: calendar.mode,
+      mode: calendar.mode === 'Personal' ? ('Personal' as const) : ('Shared pool' as const),
       hosts: calendar.hosts.flatMap(id => {
         const person = byId.get(id);
         return person ? [person] : [];

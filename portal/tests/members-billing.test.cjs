@@ -302,12 +302,12 @@ test('MembersContent filters by Baseball/Softball, respects ?filter= URL param, 
   });
 });
 
-test('BillingContent renders balanced 3-column KPI rows and aligns Auto-Collect Health card, modal, and Review button to 30-day recurring EFT attempts', async () => {
+test('BillingContent renders 4-card KPI row, contextual drawers, separated Top 5 packages, and compact Auto-Collect Health bar', async () => {
   const pushedUrls = [];
   const { BillingContent } = load('app/owner/billing/BillingContent.tsx', {
     'next/navigation': {
       usePathname: () => '/owner/billing',
-      useRouter: () => ({ push: url => pushedUrls.push(url), replace() {} }),
+      useRouter: () => ({ push: url => pushedUrls.push(url), replace() {}, refresh() {} }),
       useSearchParams: () => new URLSearchParams(),
     },
     'next/link': link,
@@ -342,22 +342,72 @@ test('BillingContent renders balanced 3-column KPI rows and aligns Auto-Collect 
     },
   ];
 
+  const packages = [
+    { name: 'Unlimited Monthly', planType: 'eft', price: 280, activeCount: 15, mrr: 4200, collected: 12000, pctRevenue: 40, ltv: 3000 },
+    { name: 'Team Training', planType: 'eft', price: 450, activeCount: 6, mrr: 2700, collected: 8000, pctRevenue: 20, ltv: 4500 },
+    { name: 'Pitching Lab', planType: 'eft', price: 200, activeCount: 8, mrr: 1600, collected: 4000, pctRevenue: 10, ltv: 1200 },
+    { name: 'Hitting Club', planType: 'eft', price: 150, activeCount: 6, mrr: 900, collected: 2500, pctRevenue: 8, ltv: 900 },
+    { name: 'Cage Monthly', planType: 'eft', price: 120, activeCount: 5, mrr: 600, collected: 1800, pctRevenue: 6, ltv: 720 },
+    { name: 'Sixth Recurring Plan', planType: 'eft', price: 90, activeCount: 2, mrr: 180, collected: 540, pctRevenue: 2, ltv: 540 },
+    { name: '8-Pack Lessons', planType: 'otc', price: 320, activeCount: 12, mrr: 0, collected: 6400, pctRevenue: 10, ltv: 960 },
+    { name: '4-Pack Lessons', planType: 'otc', price: 180, activeCount: 10, mrr: 0, collected: 3600, pctRevenue: 4, ltv: 540 },
+  ];
+
+  const failedPayments = [
+    {
+      id: 'fp-1',
+      kidId: kidB,
+      membershipId: memB,
+      member: 'Maya Fastpitch',
+      parent: 'Elena Fastpitch',
+      parentEmail: 'elena@example.com',
+      amount: 450,
+      package: 'Team Training',
+      failedDate: 'Dec 9',
+      failedAt: '2026-12-09T12:00:00Z',
+      reason: 'Insufficient funds',
+      attempts: 2,
+      nextAttempt: 'Dec 16',
+      source: 'membership',
+      failureCount: 2,
+      isPaused: true,
+    },
+  ];
+
   const data = {
     kpis: {
-      mrr: 5000,
+      mrr: 10180,
       collectedMtd: 4700,
       autoPayRate: 92,
-      pastDue: 280,
+      pastDue: 450,
       // Intentionally differs from recurring EFT failedCount to verify the card
       // and Review button reflect the exact same 30-day recurring EFT dataset.
       failedPaymentsCount: 5,
       activeMembers: 20,
     },
-    packages: [
-      { name: 'Unlimited Monthly', planType: 'eft', price: 280, activeCount: 15, mrr: 4200, pctRevenue: 84, ltv: 3000 },
-    ],
+    mtdAdjustments: {
+      collected: 4700,
+      refunded: 280,
+      disputed: 120,
+      net: 4300,
+    },
+    packages,
     recentTransactions: [
       ...autoCollectAttempts,
+      {
+        id: 'tx-refund',
+        membershipId: memC,
+        kidId: kidC,
+        revenueCategory: 'membership',
+        date: 'Dec 11, 2026',
+        createdAt: '2026-12-11T10:00:00Z',
+        member: 'Noah Refunded',
+        package: 'Unlimited Monthly',
+        amount: 280,
+        method: 'CARD',
+        status: 'refunded',
+        refundedAmount: 280,
+      },
       {
         id: 'tx-otc',
         membershipId: memA,
@@ -404,89 +454,165 @@ test('BillingContent renders balanced 3-column KPI rows and aligns Auto-Collect 
     fetchedAt: '2026-12-12T12:00:00Z',
   };
 
-  // Static render checks: no Annual Projection or removed widgets, 3-column KPI rows, scope subtitle, aligned Review button
-  const html = renderToStaticMarkup(React.createElement(BillingContent, { data }));
+  // Static render checks: updated subtitle, 4-column KPI row, no removed widgets, Top 5 Recurring packages, horizontal Auto-Collect bar
+  const html = renderToStaticMarkup(React.createElement(BillingContent, { data, failedPayments }));
+  assert.match(html, /Monitor collections, payment health, and outstanding balances\./);
   assert.doesNotMatch(html, /Annual Projection/);
   assert.doesNotMatch(html, /Payment safety and adjustments/);
   assert.doesNotMatch(html, /Auto-Pay Rate/);
   assert.doesNotMatch(html, /MRR Summary/);
   assert.doesNotMatch(html, /Disputed \(MTD\)/);
+  assert.doesNotMatch(html, /gx-donut/);
   assert.doesNotMatch(html, /Refreshed /);
-  assert.match(html, /class="gx-kpi-grid--3"/);
-  assert.doesNotMatch(html, /class="gx-kpi-grid--4"/);
+  assert.match(html, /class="gx-kpi-grid--4"/);
+  assert.doesNotMatch(html, /class="gx-kpi-grid--3"/);
+  assert.match(html, /class="gx-billing-insights"/);
   assert.match(html, /Recurring EFT attempts · Last 30 days/);
   assert.match(html, /Review 1 Failed Payment →/);
   assert.doesNotMatch(html, /Review 5 Failed Payments/);
+  // Top 5 recurring plans shown; 6th recurring plan is excluded from initial Top 5
+  assert.match(html, /Unlimited Monthly/);
+  assert.doesNotMatch(html, /Sixth Recurring Plan/);
 
-  // Interactive checks: verify KPI rows, click Review button, click Failed row, filter inside modal, navigate to Failed Payments
-  await withDom(async ({ container, clientRoot }) => {
+  // Interactive checks: 4 KPI cards -> contextual drawers, Escape closes & restores focus, package toggle + All Packages drawer, Auto-Collect drawer
+  await withDom(async ({ dom, container, clientRoot }) => {
     await act(async () => {
-      clientRoot.render(React.createElement(BillingContent, { data }));
+      clientRoot.render(React.createElement(BillingContent, { data, failedPayments }));
     });
 
     assert.match(container.textContent, /Refreshed /);
 
-    const kpiRows = [...container.querySelectorAll('.gx-kpi-grid--3')];
-    assert.equal(kpiRows.length, 2, 'Billing Overview renders two 3-column KPI rows');
-    assert.equal(kpiRows[0].getAttribute('aria-label'), 'Monthly billing summary');
-    assert.match(kpiRows[0].textContent, /Collected \(MTD\)/);
-    assert.match(kpiRows[0].textContent, /Refunded \(MTD\)/);
-    assert.match(kpiRows[0].textContent, /Net \(MTD\)/);
-    assert.doesNotMatch(kpiRows[0].textContent, /Disputed \(MTD\)/);
+    const kpiGrid = container.querySelector('.gx-kpi-grid--4');
+    assert.ok(kpiGrid, 'Billing Overview renders a single 4-column KPI row');
+    assert.equal(kpiGrid.getAttribute('aria-label'), 'Financial summary');
+    const kpiCards = [...kpiGrid.querySelectorAll('.gx-kpi')];
+    assert.equal(kpiCards.length, 4, 'Financial summary has exactly 4 KPI cards');
+    assert.match(kpiCards[0].textContent, /Collected \(MTD\)/);
+    assert.match(kpiCards[1].textContent, /Refunded \(MTD\)/);
+    assert.match(kpiCards[2].textContent, /Net Collected \(MTD\)/);
+    assert.match(kpiCards[3].textContent, /Past Due/);
 
-    assert.match(kpiRows[1].textContent, /MRR/);
-    assert.match(kpiRows[1].textContent, /Past Due/);
-    assert.match(kpiRows[1].textContent, /Active Members/);
-    assert.doesNotMatch(kpiRows[1].textContent, /Auto-Pay Rate/);
-    assert.doesNotMatch(container.textContent, /Payment safety and adjustments/);
+    const getOpenDialog = () => container.querySelector('.gx-overlay[data-state="open"] [role="dialog"]');
 
-    // Review button uses recurring EFT 30-day count and links with ?window=30d
+    // 1. Collected (MTD) drawer
+    kpiCards[0].focus();
+    await act(async () => { kpiCards[0].click(); });
+    let dialog = getOpenDialog();
+    assert.ok(dialog, 'Collected Payments drawer opens');
+    assert.match(dialog.textContent, /Collected Payments/);
+    assert.match(dialog.textContent, /\$4,700\.00/);
+    assert.match(dialog.textContent, /Lucas Baseball/);
+    // Escape closes drawer and restores focus to originating KPI card
+    await act(async () => {
+      dom.window.document.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    assert.equal(getOpenDialog(), null, 'Escape closes drawer');
+    assert.equal(dom.window.document.activeElement, kpiCards[0], 'Focus restores to originating KPI card');
+
+    // 2. Refunded (MTD) drawer
+    await act(async () => { kpiCards[1].click(); });
+    dialog = getOpenDialog();
+    assert.ok(dialog, 'Refunded Transactions drawer opens');
+    assert.match(dialog.textContent, /Refunded Transactions/);
+    assert.match(dialog.textContent, /Noah Refunded/);
+    assert.match(dialog.textContent, /\$280\.00/);
+    await act(async () => {
+      dom.window.document.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+
+    // 3. Net Collected (MTD) drawer reconciles Gross, Refunds, Disputes -> Net
+    await act(async () => { kpiCards[2].click(); });
+    dialog = getOpenDialog();
+    assert.ok(dialog, 'Net Collections Breakdown drawer opens');
+    assert.match(dialog.textContent, /Net Collections Breakdown/);
+    assert.match(dialog.textContent, /Gross Collected \(MTD\)/);
+    assert.match(dialog.textContent, /\$4,700\.00/);
+    assert.match(dialog.textContent, /Less: Refunds \(MTD\)/);
+    assert.match(dialog.textContent, /\$280\.00/);
+    assert.match(dialog.textContent, /Less: Active & Lost Disputes \(MTD\)/);
+    assert.match(dialog.textContent, /\$120\.00/);
+    assert.match(dialog.textContent, /\$4,300\.00/);
+    await act(async () => {
+      dom.window.document.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+
+    // 4. Past Due -> Outstanding Payments drawer shows real failedPayments
+    await act(async () => { kpiCards[3].click(); });
+    dialog = getOpenDialog();
+    assert.ok(dialog, 'Outstanding Payments drawer opens');
+    assert.match(dialog.textContent, /Outstanding Payments/);
+    assert.match(dialog.textContent, /Maya Fastpitch/);
+    assert.match(dialog.textContent, /Insufficient funds/);
+    assert.match(dialog.textContent, /Membership Paused/);
+    const openFailedFromOutstanding = [...dialog.querySelectorAll('button')].find(b => b.textContent.includes('Open Failed Payments'));
+    assert.ok(openFailedFromOutstanding);
+    await act(async () => { openFailedFromOutstanding.click(); });
+    assert.equal(pushedUrls.at(-1), '/owner/failed-payments');
+
+    // 5. Revenue by Package: initially shows Top 5 Recurring (MRR) only (no OTC plans, no 6th plan), then switches to One-Time (Collected) and opens All Packages drawer
+    const pkgSection = container.querySelector('section[aria-label="Revenue by Package"]');
+    assert.match(pkgSection.textContent, /Unlimited Monthly/);
+    assert.doesNotMatch(pkgSection.textContent, /Sixth Recurring Plan/);
+    assert.doesNotMatch(pkgSection.textContent, /8-Pack Lessons/);
+
+    const oneTimeTab = [...container.querySelectorAll('[role="tab"]')].find(b => b.textContent.includes('One-Time (Collected)'));
+    assert.ok(oneTimeTab, 'One-Time (Collected) category tab exists');
+    await act(async () => { oneTimeTab.click(); });
+    assert.match(pkgSection.textContent, /8-Pack Lessons/);
+    assert.match(pkgSection.textContent, /4-Pack Lessons/);
+    assert.doesNotMatch(pkgSection.textContent, /Unlimited Monthly/);
+
+    const recurringTab = [...container.querySelectorAll('[role="tab"]')].find(b => b.textContent.includes('Recurring (MRR)'));
+    await act(async () => { recurringTab.click(); });
+    const viewAllPkgBtn = [...pkgSection.querySelectorAll('button')].find(b => b.textContent.includes('View All Packages'));
+    assert.ok(viewAllPkgBtn, 'View All Packages button exists');
+    await act(async () => { viewAllPkgBtn.click(); });
+    dialog = getOpenDialog();
+    assert.ok(dialog, 'All Packages drawer opens');
+    assert.match(dialog.textContent, /Sixth Recurring Plan/);
+    await act(async () => {
+      dom.window.document.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+
+    // 6. Auto-Collect Health: Review button uses 30-day recurring EFT count & Failed row opens drawer pre-filtered
     const reviewBtn = [...container.querySelectorAll('button')].find(b => b.textContent.includes('Review 1 Failed Payment'));
     assert.ok(reviewBtn, 'Review button reflects 30-day recurring EFT failed count');
     await act(async () => { reviewBtn.click(); });
     assert.equal(pushedUrls.at(-1), '/owner/failed-payments?window=30d');
 
-    // Clicking the Failed row opens modal pre-filtered to 30-day recurring EFT failed attempts only
     const failedRowBtn = [...container.querySelectorAll('button')].find(b => b.textContent.includes('Failed') && b.textContent.includes('1') && !b.textContent.includes('Review'));
     assert.ok(failedRowBtn, 'Failed status row is clickable');
     await act(async () => { failedRowBtn.click(); });
 
-    const dialog = container.querySelector('[role="dialog"]');
-    assert.ok(dialog, 'Auto-Collect Health modal opens');
+    dialog = getOpenDialog();
+    assert.ok(dialog, 'Auto-Collect Health attempts drawer opens');
     assert.match(dialog.textContent, /Auto-Collect Health — Payment Attempts/);
     assert.match(dialog.textContent, /Recurring EFT attempts · Last 30 days/);
     assert.match(dialog.textContent, /Maya Fastpitch/);
     assert.match(dialog.textContent, /Team Training/);
     assert.match(dialog.textContent, /\$450/);
-    assert.match(dialog.textContent, /Dec 9, 2026/);
     assert.doesNotMatch(dialog.textContent, /Lucas Baseball/);
     assert.doesNotMatch(dialog.textContent, /Owen Packbuyer/);
     assert.doesNotMatch(dialog.textContent, /Walk-in Retail/);
     assert.doesNotMatch(dialog.textContent, /Older Recurring/);
 
-    // Member profile link inside modal
     const profileLink = dialog.querySelector(`a[href="/owner/players/${kidB}?membership=${memB}#payment-history"]`);
-    assert.ok(profileLink, 'Modal links directly to member profile');
+    assert.ok(profileLink, 'Attempts drawer links directly to member profile');
 
-    // Switch to All inside modal -> shows only the 2 recurring EFT attempts, excluding OTC/retail/old
     const modalAllBtn = [...dialog.querySelectorAll('button')].find(b => b.textContent.trim().startsWith('All'));
     assert.match(modalAllBtn.textContent, /All\s*2/);
     await act(async () => { modalAllBtn.click(); });
     assert.match(dialog.textContent, /Lucas Baseball/);
     assert.match(dialog.textContent, /Maya Fastpitch/);
     assert.doesNotMatch(dialog.textContent, /Owen Packbuyer/);
-    assert.doesNotMatch(dialog.textContent, /Walk-in Retail/);
-    assert.doesNotMatch(dialog.textContent, /Older Recurring/);
 
-    // Switch to Paid inside modal -> shows only paid recurring EFT attempts
     const modalPaidBtn = [...dialog.querySelectorAll('button')].find(b => b.textContent.trim().startsWith('Paid'));
     await act(async () => { modalPaidBtn.click(); });
     assert.match(dialog.textContent, /Lucas Baseball/);
     assert.doesNotMatch(dialog.textContent, /Maya Fastpitch/);
 
-    // Direct link to Failed Payments view preserves 30d window
     const failedPaymentsBtn = [...dialog.querySelectorAll('button')].find(b => b.textContent.includes('Open Failed Payments'));
-    assert.ok(failedPaymentsBtn, 'Modal includes link to Failed Payments view');
+    assert.ok(failedPaymentsBtn, 'Attempts drawer includes link to Failed Payments view');
     await act(async () => { failedPaymentsBtn.click(); });
     assert.equal(pushedUrls.at(-1), '/owner/failed-payments?window=30d');
   });

@@ -36,8 +36,13 @@ import { type NextRequest, NextResponse } from 'next/server';
 import { enrollmentAuth, isMobileEnrollment } from '@/lib/enrollmentAuth';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { readAppRole, readTenantId } from '@/lib/auth';
-import { agreement, billingSafetyEnabled, provider, ready, durableCreate, ensureCustomer } from '@/lib/stripe/billingSafety';
+import { agreementIfSchemaReady, billingSafetyEnabled, provider, ready, durableCreate, ensureCustomer } from '@/lib/stripe/billingSafety';
 import { validateFutureChargeDate } from '@/lib/futureChargeDate';
+import {
+  buildStatementDescriptorSuffix,
+  calculateOneOffApplicationFeeCents,
+  loadTenantProcessingFeeConfig,
+} from '@/lib/stripe/processingFees';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -174,15 +179,17 @@ export async function POST(req: NextRequest) {
   )?.primary_location_id ?? null;
 
   let connectedAccountId: string | null = null;
+  let locationName: string | null = null;
   if (primaryLocationId) {
     const { data: location } = await serviceClient
       .from('locations')
-      .select('stripe_account_id, stripe_onboarding_status')
+      .select('name, stripe_account_id, stripe_onboarding_status')
       .eq('id', primaryLocationId)
       .single();
-    const loc = location as { stripe_account_id?: string; stripe_onboarding_status?: string } | null;
+    const loc = location as { name?: string | null; stripe_account_id?: string; stripe_onboarding_status?: string } | null;
     if (loc?.stripe_onboarding_status === 'connected') {
       connectedAccountId = loc.stripe_account_id ?? null;
+      locationName = loc.name ?? null;
     }
   }
 
@@ -190,13 +197,14 @@ export async function POST(req: NextRequest) {
   if (!connectedAccountId && !isMobileEnrollment(req) && !billingSafetyEnabled()) {
     const { data: fallbackLocs } = await serviceClient
       .from('locations')
-      .select('stripe_account_id')
+      .select('name, stripe_account_id')
       .eq('tenant_id', tenantId)
       .eq('stripe_onboarding_status', 'connected')
       .limit(1);
-    const fb = (fallbackLocs as Array<{ stripe_account_id?: string }> | null)?.[0];
+    const fb = (fallbackLocs as Array<{ name?: string | null; stripe_account_id?: string }> | null)?.[0];
     if (fb?.stripe_account_id) {
       connectedAccountId = fb.stripe_account_id;
+      locationName = fb.name ?? null;
     }
   }
 
@@ -204,40 +212,63 @@ export async function POST(req: NextRequest) {
     return err(422, 'Stripe account not configured for this location. Complete Stripe Connect onboarding before enrolling members.');
   }
 
+  let safetyOn = false;
+  let boundMerchant: Awaited<ReturnType<typeof agreementIfSchemaReady>> = null;
   if (billingSafetyEnabled()) {
     try {
-      const bound = await agreement(serviceClient, membership_id, tenantId);
-      connectedAccountId = bound.stripe_account_id;
-      await ready(provider(stripeKey), connectedAccountId);
+      boundMerchant = await agreementIfSchemaReady(serviceClient, membership_id, tenantId);
+      if (boundMerchant) {
+        safetyOn = true;
+        connectedAccountId = boundMerchant.stripe_account_id;
+        await ready(provider(stripeKey), connectedAccountId);
+      }
     } catch (e) { return err(409, e instanceof Error ? e.message : 'Merchant ownership could not be verified'); }
   }
+  if (!connectedAccountId) {
+    return err(422, 'Stripe account not configured for this location. Complete Stripe Connect onboarding before enrolling members.');
+  }
 
+  // Destination Charges: intents are created on the PLATFORM account (NO Stripe-Account header).
   const stripeHeaders: Record<string, string> = {
     Authorization: `Bearer ${stripeKey}`,
     'Content-Type': 'application/x-www-form-urlencoded',
     'Stripe-Version': STRIPE_VERSION,
   };
-  if (connectedAccountId) stripeHeaders['Stripe-Account'] = connectedAccountId;
-  if (isMobileEnrollment(req) || billingSafetyEnabled()) stripeHeaders['Idempotency-Key'] = `mobile-enroll-intent-${membership_id}`;
+  if (isMobileEnrollment(req) || safetyOn) stripeHeaders['Idempotency-Key'] = `mobile-enroll-intent-${membership_id}`;
 
   let clientSecret: string;
   // Deferred OTC uses a SetupIntent (vault only, charge fires later via cron)
   const intentType: 'setup' | 'payment' = (planType === 'otc' && !isDeferred) ? 'payment' : 'setup';
 
   if (intentType === 'payment') {
-    // OTC: PaymentIntent — charge deposit (split) or full amount (non-split)
+    // OTC: Platform Destination Charge PaymentIntent — charge deposit (split) or full amount (non-split)
     const chargeAmount = isSplit ? validatedDepositCents! : amountCents;
     if (!chargeAmount || chargeAmount <= 0) {
       return err(422, 'Plan amount must be greater than zero for OTC payment');
     }
+    const feeConfig = await loadTenantProcessingFeeConfig(serviceClient, tenantId);
+    const applicationFeeCents = calculateOneOffApplicationFeeCents(chargeAmount, feeConfig);
+    const statementSuffix = buildStatementDescriptorSuffix(locationName);
+
     const params = new URLSearchParams({
       amount: String(chargeAmount),
       currency: 'usd',
       'payment_method_types[]': 'card',
       capture_method: 'automatic',
+      application_fee_amount: String(applicationFeeCents),
       'metadata[membership_id]': membership_id,
+      'metadata[tenant_id]': tenantId,
       'metadata[is_split]': isSplit ? 'true' : 'false',
     });
+    // Under Destination Charges (default), route to the connected account via
+    // on_behalf_of + transfer_data[destination] on the platform account.
+    // When BILLING_SAFETY_ENABLED is true, durableCreate sends Stripe-Account,
+    // so on_behalf_of/transfer_data[destination] must be omitted.
+    if (!safetyOn && connectedAccountId) {
+      params.set('on_behalf_of', connectedAccountId);
+      params.set('transfer_data[destination]', connectedAccountId);
+    }
+    if (statementSuffix) params.set('statement_descriptor_suffix', statementSuffix);
     if (isSplit) {
       params.append('metadata[split_deposit_cents]', String(validatedDepositCents));
       params.append('metadata[split_balance_cents]', String(splitBalanceCents));
@@ -246,10 +277,10 @@ export async function POST(req: NextRequest) {
     if (customer_email) params.append('metadata[customer_email]', customer_email);
     if (customer_name) params.append('metadata[customer_name]', customer_name);
 
-    if (billingSafetyEnabled()) params.set('metadata[tenant_id]', tenantId);
-    if (billingSafetyEnabled()) params.set('customer', await ensureCustomer(serviceClient, provider(stripeKey), await agreement(serviceClient, membership_id, tenantId)));
-    const piRes = billingSafetyEnabled()
-      ? Response.json(await durableCreate(serviceClient, provider(stripeKey), await agreement(serviceClient, membership_id, tenantId),
+    if (safetyOn) params.set('metadata[tenant_id]', tenantId);
+    if (safetyOn && boundMerchant) params.set('customer', await ensureCustomer(serviceClient, provider(stripeKey), boundMerchant));
+    const piRes = safetyOn && boundMerchant
+      ? Response.json(await durableCreate(serviceClient, provider(stripeKey), boundMerchant,
         'payment_intents', Object.fromEntries(params)))
       : await fetch('https://api.stripe.com/v1/payment_intents', {
       method: 'POST',
@@ -282,10 +313,10 @@ export async function POST(req: NextRequest) {
     if (customer_email) params.append('metadata[customer_email]', customer_email);
     if (customer_name) params.append('metadata[customer_name]', customer_name);
 
-    if (billingSafetyEnabled()) params.set('metadata[tenant_id]', tenantId);
-    if (billingSafetyEnabled()) params.set('customer', await ensureCustomer(serviceClient, provider(stripeKey), await agreement(serviceClient, membership_id, tenantId)));
-    const siRes = billingSafetyEnabled()
-      ? Response.json(await durableCreate(serviceClient, provider(stripeKey), await agreement(serviceClient, membership_id, tenantId),
+    if (safetyOn) params.set('metadata[tenant_id]', tenantId);
+    if (safetyOn && boundMerchant) params.set('customer', await ensureCustomer(serviceClient, provider(stripeKey), boundMerchant));
+    const siRes = safetyOn && boundMerchant
+      ? Response.json(await durableCreate(serviceClient, provider(stripeKey), boundMerchant,
         'setup_intents', Object.fromEntries(params)))
       : await fetch('https://api.stripe.com/v1/setup_intents', {
       method: 'POST',
@@ -305,7 +336,8 @@ export async function POST(req: NextRequest) {
   return NextResponse.json({
     client_secret: clientSecret,
     intent_type: intentType,
-    connected_account_id: connectedAccountId,
+    connected_account_id: safetyOn ? connectedAccountId : null,
+    destination_account_id: connectedAccountId,
     is_split: isSplit,
     split_balance_cents: splitBalanceCents,
     split_due_date: validatedDueDate,

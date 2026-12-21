@@ -607,21 +607,24 @@ export function PosCheckoutContent({ role }: { role: 'owner' | 'admin' }) {
         return;
       }
 
-      if (json.client_secret && json.connected_account_id && json.order_id) {
+      if (json.client_secret && json.order_id) {
         if (!stripePublishableKey) {
           setCheckoutError('Stripe publishable key is not configured for card entry.');
           return;
         }
-        const connectedAcct = json.connected_account_id;
+        const connectedAcct = json.connected_account_id ?? null;
         setStripePromise(
           import('@stripe/stripe-js').then((m) =>
-            m.loadStripe(stripePublishableKey, { stripeAccount: connectedAcct }),
+            m.loadStripe(
+              stripePublishableKey,
+              connectedAcct ? { stripeAccount: connectedAcct } : undefined,
+            ),
           ),
         );
         setPendingIntent({
           orderId: json.order_id,
           clientSecret: json.client_secret,
-          connectedAccountId: connectedAcct,
+          connectedAccountId: connectedAcct ?? '',
           totalCents: json.total_cents ?? totals.totalCents,
         });
       } else {

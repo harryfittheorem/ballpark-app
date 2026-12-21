@@ -372,6 +372,16 @@ function hideBillingSafetyTables(db) {
   };
 }
 
+test('missing billing_bind falls back instead of blocking destination charges', async () => {
+  const missing = { rpc: async () => ({ error: { message: 'Could not find the function public.billing_bind(p_membership, p_tenant) in the schema cache' } }) };
+  assert.equal(await core.agreementIfSchemaReady(missing, 'membership', 'tenant'), null);
+  assert.equal(core.missingBillingSafetySchema(new Error('Could not find the function public.billing_bind(p_membership, p_tenant) in the schema cache')), true);
+  const legacy = { rpc: async () => ({ error: { message: 'Legacy merchant ownership requires verified adoption before billing' } }) };
+  await assert.rejects(core.agreementIfSchemaReady(legacy, 'membership', 'tenant'), /Legacy merchant ownership/);
+  const readyDb = { rpc: async () => ({ data: { id: 'agreement' } }) };
+  assert.deepEqual(await core.agreementIfSchemaReady(readyDb, 'membership', 'tenant'), { id: 'agreement' });
+});
+
 function missingTableQuery(table) {
   const error={message:`Could not find the table 'public.${table}' in the schema cache`,code:'PGRST205'};
   const query={

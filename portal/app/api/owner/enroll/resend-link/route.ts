@@ -9,7 +9,7 @@ import { type NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { readAppRole, readTenantId } from '@/lib/auth';
-import { buildEmailSender, sendResendEmail } from '@/lib/email';
+import { buildEmailSender, renderEmailLayout, resolveEmailBranding, sendResendEmail } from '@/lib/email';
 import {
   claimIdempotencyKey,
   completeIdempotencyKey,
@@ -163,33 +163,31 @@ async function handlePost(req: NextRequest, hold: IdempotencyHold) {
 
   let emailSent = false;
   if (process.env.RESEND_API_KEY) {
+    const branding = await resolveEmailBranding(serviceClient, {
+      tenantId,
+      locationId: fam.primary_location_id,
+      businessNameOverride: businessName,
+      replyToEmailOverride: replyToEmail,
+    });
     const sender = buildEmailSender({ businessName, replyToEmail });
-    const html = `
-      <div style="font-family:Inter,sans-serif;max-width:520px;margin:0 auto;background:#1C1B1A;color:#FAF6E8;border-radius:10px;padding:32px;">
-        <div style="text-align:center;margin-bottom:24px;">
-          <span style="font-size:28px;font-weight:900;letter-spacing:3px;color:#F1E5AD;font-family:Oswald,Impact,sans-serif;">BALLPARK</span>
-        </div>
-        <h1 style="font-size:22px;font-weight:700;color:#F1E5AD;margin:0 0 8px;">Finish Your Enrollment, ${fam.parent_first_name}!</h1>
-        <p style="color:#B0ABA8;margin:0 0 20px;">Your agreement is signed and saved — only payment is left to activate ${kidFullName}'s membership.</p>
-        <div style="background:#2D2B2A;border-radius:8px;padding:16px;margin-bottom:20px;">
-          <div style="margin-bottom:10px;">
-            <span style="color:#A8A3A0;font-size:12px;">ATHLETE</span><br/>
-            <strong style="font-size:15px;">${kidFullName}</strong>
-          </div>
-          <div>
-            <span style="color:#A8A3A0;font-size:12px;">PLAN</span><br/>
-            <strong style="font-size:15px;">${mem.plan_name}</strong>
-            <span style="color:#A8A3A0;font-size:12px;margin-left:8px;">${amountLabel}</span>
-          </div>
-        </div>
-        ${setupLink ? `
-          <div style="margin:24px 0;text-align:center;">
-            <a href="${setupLink}" style="background:#F1E5AD;color:#2D2B2A;padding:12px 28px;border-radius:8px;text-decoration:none;font-weight:700;display:inline-block;">Access Your Account & Complete Setup</a>
-          </div>
-        ` : ''}
-        <p style="color:#B0ABA8;font-size:13px;margin:0;">Reply to this email or stop by the front desk at ${businessName} to finish adding your payment method and activate ${kidFullName}'s membership.</p>
-      </div>
-    `;
+    const html = renderEmailLayout({
+      theme: branding.theme,
+      businessName: branding.businessName,
+      logoUrl: branding.logoUrl,
+      locationName: branding.locationName,
+      eyebrow: 'Enrollment Pending',
+      heading: `Finish Your Enrollment, ${fam.parent_first_name}!`,
+      subtitle: `Your agreement is signed and saved — only payment is left to activate ${kidFullName}'s membership.`,
+      details: [
+        { label: 'Athlete', value: kidFullName },
+        { label: 'Plan', value: mem.plan_name },
+        { label: 'Rate', value: amountLabel, emphasize: true, tone: 'accent' },
+      ],
+      cta: setupLink ? { label: 'Access Your Account & Complete Setup', url: setupLink } : null,
+      paragraphs: [
+        `Reply to this email or stop by the front desk at ${branding.businessName} to finish adding your payment method and activate ${kidFullName}'s membership.`,
+      ],
+    });
 
     const sendResult = await sendResendEmail({
       to: parentEmail,

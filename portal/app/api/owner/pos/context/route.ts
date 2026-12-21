@@ -40,7 +40,7 @@ export async function GET(req: Request) {
     supabase
       .from('families')
       .select(
-        'id, parent_first_name, parent_last_name, parent_email, parent_phone, primary_location_id, stripe_connected_customer_id, card_brand, card_last4, kids(id, first_name, last_name)',
+        'id, parent_first_name, parent_last_name, parent_email, parent_phone, primary_location_id, stripe_customer_id, stripe_connected_customer_id, card_brand, card_last4, kids(id, first_name, last_name)',
       )
       .eq('tenant_id', auth.tenantId)
       .order('parent_last_name', { ascending: true })
@@ -88,6 +88,7 @@ export async function GET(req: Request) {
       parent_email: string | null;
       parent_phone: string | null;
       primary_location_id: string | null;
+      stripe_customer_id: string | null;
       stripe_connected_customer_id: string | null;
       card_brand: string | null;
       card_last4: string | null;
@@ -103,7 +104,7 @@ export async function GET(req: Request) {
       email: row.parent_email ?? null,
       phone: row.parent_phone ?? null,
       primaryLocationId: row.primary_location_id ?? null,
-      hasSavedCard: Boolean(row.stripe_connected_customer_id && row.card_last4),
+      hasSavedCard: Boolean(row.stripe_customer_id && row.card_last4),
       cardBrand: row.card_brand ?? null,
       cardLast4: row.card_last4 ?? null,
       kidNames,

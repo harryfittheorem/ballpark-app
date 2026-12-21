@@ -33,5 +33,5 @@ test('location day bounds stay on the gym calendar, not UTC midnight', () => {
 test('signup requires first and last name fields', () => {
   const form = { ...blankSignup('plan'), phone: '5125550100', email: 'pat@example.com', waiver: 'text' };
   assert.equal(validateSignup(form).ok, false);
-  assert.equal(validateSignup({ ...form, firstName: 'Pat', lastName: 'Lee' }).ok, true);
+  assert.equal(validateSignup({ ...form, firstName: 'Pat', lastName: 'Lee', athleteFirstName: 'Sam' }).ok, true);
 });

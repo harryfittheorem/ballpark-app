@@ -17,7 +17,6 @@ import type { GlassItem, GlassSector } from './navigation/GlassNavigation';
 import { AskOrJump, type JumpDestination } from './navigation/AskOrJump';
 import { GlassShellFrame, type Crumb } from './navigation/GlassShellFrame';
 import { UserMenu } from './navigation/UserMenu';
-import { ThemeToggle } from './theme/ThemeToggle';
 import { LocationSwitcher } from './navigation/LocationSwitcher';
 import type { PortalLocation } from '@/lib/portalLocation';
 
@@ -99,7 +98,7 @@ const FRANCHISOR_NAV: NavSection[] = [
     label: 'Analytics',
     items: [
       { label: 'Retention', href: '/owner/retention', icon: TrendingUp },
-      { label: 'Churn Analysis', href: '/owner/churn-analysis', icon: TrendingDown },
+      // Hidden from the menu for now: { label: 'Churn Analysis', href: '/owner/churn-analysis', icon: TrendingDown },
     ],
   },
 ];
@@ -254,8 +253,7 @@ export function PortalShell({
       breadcrumbs={breadcrumbs}
       contextLabel={placeName}
       navigateRef={navigateRef}
-      topbarEnd={<>
-        <span className="hidden sm:block"><ThemeToggle compact /></span>
+      topbarEnd={(
         <UserMenu
           displayName={displayName}
           email={email}
@@ -270,7 +268,7 @@ export function PortalShell({
             </form>
           )}
         />
-      </>}
+      )}
       beforeContent={groupedNavigation ? <PortalFollowupNavigation role={role as 'owner' | 'admin'} /> : undefined}
       palette={({ open, onClose, onNavigate, recentHrefs }) => (
         <AskOrJump

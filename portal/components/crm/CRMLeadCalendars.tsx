@@ -267,6 +267,11 @@ export default function CRMLeadCalendars({ locationId, onOpenThread, live = fals
             <strong>Shared team (round robin)</strong>
             <span>One available {staffLower} from the team is assigned.</span>
           </button>
+          <button type="button" className="ui-card ui-card--interactive ui-card-pad-md cal-type-card" onClick={() => chooseType("Calendar only")}>
+            <span className="clc-summary-mark" aria-hidden="true"><CalendarDays size={18} /></span>
+            <strong>Calendar only</strong>
+            <span>Book the time and resource without assigning a coach.</span>
+          </button>
         </div>
       </section>
     ) : hub && screen === "directory" ? <>
@@ -298,8 +303,8 @@ export default function CRMLeadCalendars({ locationId, onOpenThread, live = fals
                 const people = record.hosts.map(id => snapshot?.hosts.find(host => host.id === id)?.name ?? id);
                 return <tr key={record.id}>
                   <td><div className="clc-name"><span><b>{record.name}</b><small>{calendarKindLabel(record.kind)}</small></span></div></td>
-                  <td><span className="ui-badge ui-badge--pill ui-badge--accent">{record.mode === "Shared pool" ? <><Users size={13} /> Shared pool</> : <><UserRound size={13} /> Personal</>}</span></td>
-                  <td><div className="clc-person">{record.mode === "Shared pool" ? <span>{people.length} available</span> : <><span className="clc-avatar" title={people[0] ?? ""}>{initials(people[0] ?? "?")}</span><span>{people[0] ?? "—"}</span></>}</div></td>
+                  <td><span className="ui-badge ui-badge--pill ui-badge--accent">{record.mode === "Calendar only" ? <><CalendarDays size={13} /> Calendar only</> : record.mode === "Shared pool" ? <><Users size={13} /> Shared pool</> : <><UserRound size={13} /> Personal</>}</span></td>
+                  <td><div className="clc-person">{record.mode === "Calendar only" ? <span>No coach assigned</span> : record.mode === "Shared pool" ? <span>{people.length} available</span> : <><span className="clc-avatar" title={people[0] ?? ""}>{initials(people[0] ?? "?")}</span><span>{people[0] ?? "—"}</span></>}</div></td>
                   <td><Switch checked={record.active} disabled={!snapshot?.manage || busy} aria-label={`${record.active ? "Deactivate" : "Activate"} ${record.name}`} onCheckedChange={checked => void toggleActive(record, checked)} /></td>
                   <td><button type="button" className="ui-btn ui-btn--ghost ui-btn--sm" onClick={() => void copyBookingUrl(record.slug)}><Link2 size={13} /> Copy link</button></td>
                   <td><KebabMenu name={record.name} bookingHref={`/book-lead/${encodeURIComponent(record.slug)}`} onEdit={snapshot?.manage ? () => beginEdit(record) : undefined} onCopy={() => void copyBookingUrl(record.slug)} /></td>
@@ -324,7 +329,7 @@ export default function CRMLeadCalendars({ locationId, onOpenThread, live = fals
         <button className={toneClass(false, "ghost")} onClick={() => { if (window.confirm("Discard the saved draft in this tab? Published calendars will not change.")) removeSavedDraft(); }}>Discard saved draft</button>
       </div>}
       <section className="crm-card clc-summary">
-        <div className="clc-summary-lead"><span className="clc-summary-mark"><CalendarDays size={17} /></span><span><b>Appointments for your front desk</b><small>Personal books one staff member; a shared pool assigns one available staff member.</small></span></div>
+        <div className="clc-summary-lead"><span className="clc-summary-mark"><CalendarDays size={17} /></span><span><b>Appointments for your front desk</b><small>Calendar-only bookings reserve a time and resource without assigning a coach.</small></span></div>
         <div className="clc-stat"><strong>{calendars.filter(item => item.active).length}</strong><span>active calendars</span></div>
         <div className="clc-stat"><strong>{calendars.length}</strong><span>calendars</span></div>
       </section>
@@ -332,7 +337,7 @@ export default function CRMLeadCalendars({ locationId, onOpenThread, live = fals
       <div className="clc-toolbar">
         <label className="clc-search"><Search size={15} /><input className="clc-field" placeholder="Search calendars or hosts" aria-label="Search calendars" value={query} onChange={event => setQuery(event.target.value)} /></label>
         <select className="clc-field" aria-label="Filter appointment type" value={kindFilter} onChange={event => setKindFilter(event.target.value)}><option value="All types">All types</option><option value="Assessment">{calendarKindLabel("Assessment")}</option><option value="Reassessment">{calendarKindLabel("Reassessment")}</option><option value="Custom">{calendarKindLabel("Custom")}</option></select>
-        <select className="clc-field" aria-label="Filter calendar mode" value={modeFilter} onChange={event => setModeFilter(event.target.value)}><option>All calendars</option><option>Personal</option><option>Shared pool</option></select>
+        <select className="clc-field" aria-label="Filter calendar mode" value={modeFilter} onChange={event => setModeFilter(event.target.value)}><option>All calendars</option><option>Calendar only</option><option>Personal</option><option>Shared pool</option></select>
       </div>
       <section className={cardClass}>
         <div className="clc-table-wrap"><table className="clc-table"><thead><tr><th>Calendar</th><th>Appointment type</th><th>Assignment</th><th>Host(s)</th><th>Service</th><th>Public link</th><th>Status</th><th aria-label="Actions" /></tr></thead>
@@ -342,8 +347,8 @@ export default function CRMLeadCalendars({ locationId, onOpenThread, live = fals
             return <tr key={record.id}>
               <td><div className="clc-name"><span className="clc-icon"><CalendarDays size={16} /></span><span><b>{record.name}</b><small>{calendarKindLabel(record.kind)}</small></span></div></td>
               <td><span className={tagClass()}>{calendarKindLabel(record.kind)}</span></td>
-              <td><span className={tagClass()}>{record.mode === "Shared pool" ? <Users size={13} /> : <UserRound size={13} />}{record.mode}</span></td>
-              <td><div className="clc-person"><span className="clc-avatar" title={people.join(", ")}>{people.length > 1 ? people.length : initials(people[0] ?? "?")}</span><span>{record.mode === "Shared pool" ? `${people.length} available` : people[0] ?? "—"}</span></div></td>
+              <td><span className={tagClass()}>{record.mode === "Calendar only" ? <CalendarDays size={13} /> : record.mode === "Shared pool" ? <Users size={13} /> : <UserRound size={13} />}{record.mode}</span></td>
+              <td><div className="clc-person">{record.mode === "Calendar only" ? <span>No coach assigned</span> : <><span className="clc-avatar" title={people.join(", ")}>{people.length > 1 ? people.length : initials(people[0] ?? "?")}</span><span>{record.mode === "Shared pool" ? `${people.length} available` : people[0] ?? "—"}</span></>}</div></td>
               <td>{serviceName}<small className="clc-subline">{record.duration} min</small></td>
               <td><button className="clc-link-button" onClick={() => void copyBookingUrl(record.slug)}><Link2 size={13} /> Copy link</button></td>
               <td><span className={tagClass(!record.active)}>{record.active ? "Active" : "Inactive"}</span></td>

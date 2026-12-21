@@ -458,21 +458,37 @@ async function readPhoneReviews(locationId: string | undefined): Promise<MoneyDe
   };
 }
 
+function resolvePortalBaseUrl(): string {
+  if (typeof window !== 'undefined' && window.location?.port === '8080') {
+    const host = window.location.hostname;
+    if (host === 'localhost' || host === '127.0.0.1') {
+      return `${window.location.protocol}//${host}:5000`;
+    }
+    return window.location.origin.replace(/:8080$/, '');
+  }
+  return process.env.EXPO_PUBLIC_PORTAL_URL?.replace(/\/$/, '') ?? '';
+}
+
 export async function portalSend(method: 'GET' | 'POST' | 'PATCH', path: string, body?: unknown): Promise<{ ok: boolean; status: number; message: string; json: Record<string, unknown> | null }> {
-  const base = process.env.EXPO_PUBLIC_PORTAL_URL?.replace(/\/$/, '');
+  const base = resolvePortalBaseUrl();
   if (!base) {
     return { ok: false, status: 0, message: 'The front desk portal link is not set on this phone.', json: null };
   }
   const { data: { session } } = await supabase.auth.getSession();
   const token = session?.access_token ?? '';
-  const response = await fetch(`${base}${path}`, {
-    method,
-    headers: {
-      Authorization: `Bearer ${token}`,
-      'Content-Type': 'application/json',
-    },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
+  let response: Response;
+  try {
+    response = await fetch(`${base}${path}`, {
+      method,
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch (error) {
+    return { ok: false, status: 0, message: errorMessage(error) || 'Could not reach the front desk portal.', json: null };
+  }
   const json = await response.json().catch(() => null) as Record<string, unknown> | null;
   if (response.status === 401 || response.status === 403) {
     return { ok: false, status: response.status, message: 'The front desk did not accept this phone session.', json };
@@ -485,19 +501,24 @@ export async function portalSend(method: 'GET' | 'POST' | 'PATCH', path: string,
 }
 
 export async function portalPost(path: string, body: unknown): Promise<{ ok: boolean; message: string }> {
-  const base = process.env.EXPO_PUBLIC_PORTAL_URL?.replace(/\/$/, '');
+  const base = resolvePortalBaseUrl();
   if (!base) {
     return { ok: false, message: 'This phone can prepare the sale. The front desk portal link is not set, so nothing was charged.' };
   }
   const { data: { session } } = await supabase.auth.getSession();
-  const response = await fetch(`${base}${path}`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${session?.access_token ?? ''}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify(body),
-  });
+  let response: Response;
+  try {
+    response = await fetch(`${base}${path}`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${session?.access_token ?? ''}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(body),
+    });
+  } catch {
+    return { ok: false, message: 'Could not reach the front desk portal. Nothing was charged.' };
+  }
   const payload = await response.json().catch(() => null) as { error?: string; ok?: boolean } | null;
   if (response.status === 401 || response.status === 403) {
     return { ok: false, message: 'The front desk web session has to approve this. Nothing was charged from this phone.' };

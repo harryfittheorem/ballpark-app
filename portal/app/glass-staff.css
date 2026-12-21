@@ -163,7 +163,7 @@ select.st-field option { background: var(--ui-solid); color: var(--ui-text); }
 .st-msg-sender { margin: 0 0 3px 4px; font-size: var(--ui-text-caption); font-weight: 600; color: var(--ui-accent-deep); }
 .st-bubble { position: relative; padding: 10px 14px; border-radius: 18px; font-size: var(--ui-text-label); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .st-msg--theirs .st-bubble { border: 1px solid var(--ui-line-gold); border-bottom-left-radius: 6px; background: var(--ui-raised-strong); color: var(--ui-text); }
-.st-msg--mine .st-bubble { border: 1px solid rgb(var(--ui-gold-deep-rgb) / 0.5); border-bottom-right-radius: 6px; background: linear-gradient(130deg, var(--ui-cta-from), var(--ui-cta-to)); color: var(--ui-cta-text); box-shadow: 0 6px 18px -10px rgb(var(--ui-gold-deep-rgb) / 0.8); }
+.st-msg--mine .st-bubble { border: 1px solid var(--ui-cta-border); border-bottom-right-radius: 6px; background: linear-gradient(130deg, var(--ui-cta-from), var(--ui-cta-to)); color: var(--ui-cta-text); box-shadow: 0 6px 18px -10px rgb(var(--ui-shadow-rgb) / 0.35); }
 .st-bubble--media { padding: 4px; overflow: hidden; }
 .st-bubble--media video, .st-bubble--media iframe, .st-bubble--media img { display: block; width: 100%; max-width: 360px; border-radius: 14px; }
 .st-msg-meta { display: inline-flex; align-items: center; gap: 6px; margin: 4px 6px 0; font-size: var(--ui-text-caption); color: var(--ui-text-4); }
@@ -174,12 +174,12 @@ select.st-field option { background: var(--ui-solid); color: var(--ui-text); }
 .st-composer textarea::placeholder { color: var(--ui-text-3); }
 .st-composer textarea:focus { outline: none; border-color: var(--ui-accent); box-shadow: 0 0 0 3px rgb(var(--ui-gold-rgb) / 0.18); }
 .st-composer[data-sending="true"] textarea { opacity: 0.7; }
-.st-send { display: inline-flex; align-items: center; justify-content: center; gap: 7px; flex-shrink: 0; min-width: 44px; height: 44px; padding: 0 16px; border: 1px solid rgb(var(--ui-gold-deep-rgb) / 0.5); border-radius: 22px; background: linear-gradient(125deg, var(--ui-cta-from), var(--ui-cta-to)); color: var(--ui-cta-text); font-size: 12.5px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; transition: box-shadow var(--ui-dur-base) var(--ui-ease), transform var(--ui-dur-instant) var(--ui-ease), opacity var(--ui-dur-fast) var(--ui-ease); }
-.st-send:hover:not(:disabled) { box-shadow: 0 6px 20px rgb(var(--ui-gold-deep-rgb) / 0.35); }
+.st-send { display: inline-flex; align-items: center; justify-content: center; gap: 7px; flex-shrink: 0; min-width: 44px; height: 44px; padding: 0 16px; border: 1px solid var(--ui-cta-border); border-radius: 22px; background: linear-gradient(125deg, var(--ui-cta-from), var(--ui-cta-to)); color: var(--ui-cta-text); font-size: 12.5px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; transition: box-shadow var(--ui-dur-base) var(--ui-ease), transform var(--ui-dur-instant) var(--ui-ease), opacity var(--ui-dur-fast) var(--ui-ease); }
+.st-send:hover:not(:disabled) { background: linear-gradient(125deg, var(--ui-cta-hover-from), var(--ui-cta-hover-to)); box-shadow: 0 6px 18px rgb(var(--ui-shadow-rgb) / 0.25); }
 .st-send:active:not(:disabled) { transform: scale(0.95); }
 .st-send:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 3px; }
 .st-send:disabled { opacity: 0.6; cursor: progress; }
-.st-send .ui-spinner { border-color: rgb(43 36 22 / 0.22); border-top-color: var(--ui-cta-text); }
+.st-send .ui-spinner { border-color: var(--ui-cta-spinner-track); border-top-color: var(--ui-cta-text); }
 .st-composer-error { margin: 0; padding: 0 16px 12px; font-size: 12px; color: var(--ui-danger-text); }
 
 /* ── QR scanner frame ────────────────────────────────────────────────────── */
@@ -212,8 +212,8 @@ select.st-field option { background: var(--ui-solid); color: var(--ui-text); }
 .cal-hub-tabs .ui-btn[aria-selected="true"] {
   background: linear-gradient(125deg, var(--ui-cta-from), var(--ui-cta-to));
   color: var(--ui-cta-text);
-  border-color: rgb(var(--ui-gold-deep-rgb) / 0.5);
-  box-shadow: 0 3px 13px rgb(var(--ui-gold-deep-rgb) / 0.18), inset 0 1px rgb(250 246 232 / 0.5);
+  border-color: var(--ui-cta-border);
+  box-shadow: 0 3px 12px rgb(var(--ui-shadow-rgb) / 0.16);
 }
 .cal-hub-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 12px 16px; min-width: 0; }
 .cal-hub-filters .ui-field { flex: 1 1 180px; max-width: 280px; min-width: min(100%, 160px); }

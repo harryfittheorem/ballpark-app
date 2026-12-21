@@ -38,7 +38,13 @@
 // =============================================================================
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { buildEmailSender, sendResendEmail as sendBrandedEmail } from '../_shared/email.ts';
+import {
+  buildEmailSender,
+  renderEmailLayout,
+  resolveEmailBranding,
+  sendResendEmail as sendBrandedEmail,
+  type EmailBranding,
+} from '../_shared/email.ts';
 
 const STRIPE_API_VERSION = '2024-06-20';
 const RESEND_API_KEY     = Deno.env.get('RESEND_API_KEY') ?? '';
@@ -62,49 +68,35 @@ async function sendResumeEmail(
   parentEmail: string,
   parentFirst: string,
   planName: string,
-  businessName?: string | null,
-  replyToEmail?: string | null,
+  branding: EmailBranding,
 ): Promise<void> {
   if (!RESEND_API_KEY) return;
   const today = formatDateLong(new Date().toISOString().slice(0, 10));
-  const html = `
-<!DOCTYPE html><html><head><meta charset="utf-8"></head>
-<body style="margin:0;padding:0;background:#f4f4f5;font-family:sans-serif;">
-  <table width="100%" cellpadding="0" cellspacing="0" style="background:#f4f4f5;padding:32px 0;">
-    <tr><td align="center">
-      <table width="560" cellpadding="0" cellspacing="0"
-        style="background:#1a1a1a;border-radius:12px;overflow:hidden;max-width:560px;width:100%;">
-        <tr>
-          <td style="background:#cfab56;padding:20px 28px;">
-            <span style="font-size:18px;font-weight:800;color:#1a1a1a;">⚾ Ballpark</span>
-          </td>
-        </tr>
-        <tr>
-          <td style="padding:28px;">
-            <p style="margin:0 0 14px;font-size:15px;font-weight:700;color:#f5f0e8;">Hi ${parentFirst},</p>
-            <p style="margin:0 0 14px;font-size:14px;color:#a0967e;line-height:1.6;">
-              Great news — your <strong style="color:#f5f0e8;">${planName}</strong> has
-              automatically resumed as of <strong style="color:#f5f0e8;">${today}</strong>.
-            </p>
-            <p style="margin:0 0 14px;font-size:13px;color:#a0967e;line-height:1.6;">
-              Your regular billing cycle will restart on your next billing date.
-              We're excited to have your athlete back!
-            </p>
-            <p style="margin:0;font-size:11px;color:#4a4438;">
-              This is an automated confirmation. Contact the facility if you have any questions.
-            </p>
-          </td>
-        </tr>
-      </table>
-    </td></tr>
-  </table>
-</body></html>`;
+  const html = renderEmailLayout({
+    theme: branding.theme,
+    businessName: branding.businessName,
+    logoUrl: branding.logoUrl,
+    locationName: branding.locationName,
+    eyebrow: 'Membership Active',
+    heading: `Your ${planName} has resumed`,
+    paragraphs: [
+      `Hi ${parentFirst},`,
+      `Great news — your ${planName} has automatically resumed as of ${today}.`,
+      "Your regular billing cycle will restart on your next billing date. We're excited to have your athlete back!",
+    ],
+    details: [
+      { label: 'Plan', value: planName },
+      { label: 'Status', value: 'Active', tone: 'success', emphasize: true },
+      { label: 'Resumed On', value: today },
+    ],
+    footerNote: `This is an automated confirmation. Contact ${branding.businessName} if you have any questions.`,
+  });
 
-  const sender = buildEmailSender({ businessName, replyToEmail });
+  const sender = buildEmailSender({ businessName: branding.businessName, replyToEmail: branding.replyToEmail });
   const result = await sendBrandedEmail({
     to: parentEmail,
     subject: `Your ${planName} has resumed`,
-    text: `Your ${planName} has resumed`,
+    text: `Hi ${parentFirst}, your ${planName} has automatically resumed as of ${today}.`,
     html,
     ...sender,
   });
@@ -365,13 +357,18 @@ Deno.serve(async (req) => {
       console.log(`[resume-paused-memberships] resumed membership=${mem.id}`);
       // Best-effort: email + push notification to parent
       const planName = mem.plan_name as string ?? 'your membership';
+      const branding = await resolveEmailBranding(supabase, {
+        tenantId: mem.tenant_id as string,
+        locationId: fam.primary_location_id,
+        businessNameOverride: nameByTenant[mem.tenant_id as string] ?? null,
+        replyToEmailOverride: emailByLocation[fam.primary_location_id] ?? null,
+      });
       Promise.allSettled([
         sendResumeEmail(
           fam.parent_email,
           fam.parent_first_name ?? 'there',
           planName,
-          nameByTenant[mem.tenant_id as string] ?? null,
-          emailByLocation[fam.primary_location_id] ?? null,
+          branding,
         ),
         fam.parent_user_id ? fetch(`${supabaseUrl}/functions/v1/send-push-notification`, {
           method: 'POST',

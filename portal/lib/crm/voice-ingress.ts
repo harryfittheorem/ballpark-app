@@ -84,10 +84,6 @@ export async function voiceIngress(request:Request,kind:"media"|"events"|"batch"
       }
       if(leg==="staff"&&b.call.method==="browser"&&(!b.config.enabled||b.config.state!=="ready"))return hangup();
       const entry=await voiceRPC(isolated,"crm_voice_event",{p_call:callId,p_leg:leg,p_kind:"entry",p_epoch:epoch,p_event:fields});
-      if(entry.allowed && leg==="staff" && b.call.method==="browser") {
-        try { await (await import("./pilot")).drainPilotLocation(isolated, b.call.location_id); }
-        catch { /* Customer leg stays queued for the location worker. */ }
-      }
       return entry.allowed?xmlReply(conferenceTwiML(b,leg as "staff"|"customer")):hangup();
     }
     const eventKind=url.searchParams.get("kind");
@@ -113,6 +109,10 @@ export async function voiceIngress(request:Request,kind:"media"|"events"|"batch"
       // No customer/model-supplied role, binding, tool name or endpoint is trusted.
     }
     await voiceRPC(isolated,"crm_voice_event",{p_call:callId,p_leg:leg,p_kind:eventKind,p_epoch:epoch,p_event:fields});
+    if(eventKind==="conference"&&leg==="staff"&&fields.StatusCallbackEvent==="participant-join"&&b.call.method==="browser") {
+      try { await (await import("./pilot")).drainPilotLocation(isolated, b.call.location_id); }
+      catch { /* Customer leg stays queued for the location worker. */ }
+    }
     return noContent();
   } catch {return deny();}
 }

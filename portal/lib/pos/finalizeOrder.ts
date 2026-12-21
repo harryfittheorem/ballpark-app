@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { buildEmailSender, sendResendEmail } from '@/lib/email';
+import { buildEmailSender, resolveEmailBranding, sendResendEmail } from '@/lib/email';
 import {
   buildPosReceiptEmail,
   derivePosRevenueCategory,
@@ -183,23 +183,19 @@ export async function finalizePaidPosOrder(opts: {
   const receiptTo = order.receipt_email?.trim();
   if (!receiptTo) receiptError = 'No receipt email address on file.';
   else try {
-    const [tenantRes, locationRes] = await Promise.all([
-      supabase.from('tenants').select('name').eq('id', order.tenant_id).maybeSingle(),
-      order.location_id
-        ? supabase.from('locations').select('name, email').eq('tenant_id', order.tenant_id).eq('id', order.location_id).maybeSingle()
-        : Promise.resolve({ data: null }),
-    ]);
-
-    const businessName = (tenantRes.data as { name?: string } | null)?.name ?? 'Infinite Hitting';
-    const loc = locationRes.data as { name?: string | null; email?: string | null } | null;
+    const branding = await resolveEmailBranding(supabase, {
+      tenantId: order.tenant_id,
+      locationId: order.location_id,
+      fallbackBusinessName: 'Infinite Hitting',
+    });
 
     const sender = buildEmailSender({
-      businessName,
-      replyToEmail: loc?.email ?? null,
+      businessName: branding.businessName,
+      replyToEmail: branding.replyToEmail ?? null,
     });
     const receipt = buildPosReceiptEmail({
-      businessName,
-      locationName: loc?.name ?? null,
+      businessName: branding.businessName,
+      locationName: branding.locationName ?? null,
       customerName: displayCustomerName,
       orderId: order.id,
       items: items.map((i) => ({
@@ -216,6 +212,8 @@ export async function finalizePaidPosOrder(opts: {
       cardBrand,
       cardLast4,
       paidAtIso,
+      theme: branding.theme,
+      logoUrl: branding.logoUrl,
     });
 
     const emailRes = await sendResendEmail({

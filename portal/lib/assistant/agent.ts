@@ -36,6 +36,8 @@ export interface AskResult {
   actions: ExecutedAction[];
   confident: boolean;
   needs: AskNeed[];
+  /** Mobile Ask holds writes until staff confirm. Empty on the web assistant. */
+  pendingActions?: { tool: string; title: string }[];
 }
 
 function cleanNeeds(raw: unknown): AskNeed[] {
@@ -231,6 +233,8 @@ export interface AskDeps {
   store?: DelegatedCookieStore;
   /** Threaded requests already have an interaction row. */
   recording?: { tools: string[]; onProgress: (actions: ExecutedAction[]) => Promise<void> };
+  /** When true, write tools are described and held. Nothing is changed until a later confirmed turn. */
+  holdWrites?: boolean;
 }
 
 export async function askAssistant(ctx: AssistantContext, question: string, history: AskTurn[] = [], origin = '', deps: AskDeps = {}): Promise<AskResult> {
@@ -255,6 +259,7 @@ async function runAsk(d: DelegatedContext, question: string, history: AskTurn[],
 
   const used: string[] = deps.recording?.tools ?? [];
   const actions: ExecutedAction[] = [];
+  const pendingActions: { tool: string; title: string }[] = [];
   const receipts = new Map<string, string>();
   let unverifiedBooking = false;
   type Final = { answer?: string; links?: { label: string; href: string }[]; confident?: boolean; needs?: unknown };
@@ -289,6 +294,16 @@ async function runAsk(d: DelegatedContext, question: string, history: AskTurn[],
           continue;
         }
         used.push(call.name!);
+        const toolMeta = byName.get(call.name!);
+        if (deps.holdWrites && toolMeta?.kind === 'write') {
+          pendingActions.push({ tool: toolMeta.name, title: toolMeta.title });
+          results.push({
+            type: 'tool_result',
+            tool_use_id: call.id,
+            content: 'This change needs staff confirmation on the phone. Describe the exact change, including any charge, and wait. Do not run the write until they confirm.',
+          });
+          continue;
+        }
         // Same registry call, same reply text and error flag as /api/mcp tools/call.
         const result = agentCallReply(await callAgentTool(d, call.name!, call.input));
         const action = executedAction(byName.get(call.name!), result);
@@ -332,5 +347,5 @@ async function runAsk(d: DelegatedContext, question: string, history: AskTurn[],
   const needs = cleanNeeds(final?.needs);
   const confident = needs.length > 0 || (final ? final.confident !== false : false);
   const interactionId = deps.recording ? null : await logInteraction(ctx, { question, answer, tools: used, outcome: confident ? 'answered' : 'unsure' });
-  return { interactionId, answer, links, actions, confident, needs };
+  return { interactionId, answer, links, actions, confident, needs, pendingActions };
 }

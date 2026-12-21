@@ -70,7 +70,15 @@
 
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { buildEmailSender, sendResendEmail as sendBrandedEmail } from '../_shared/email.ts';
+import {
+  buildEmailSender,
+  escapeEmailHtml,
+  getEmailPalette,
+  renderEmailLayout,
+  resolveEmailBranding,
+  sendResendEmail as sendBrandedEmail,
+  type EmailBranding,
+} from '../_shared/email.ts';
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -252,6 +260,7 @@ function buildEmailHtml(opts: {
   locationAddress: string;
   bookingId: string;
   reminderType: ReminderType;
+  branding: EmailBranding;
 }): string {
   const {
     parentFirstName,
@@ -263,48 +272,38 @@ function buildEmailHtml(opts: {
     locationAddress,
     bookingId,
     reminderType,
+    branding,
   } = opts;
 
-  const greeting = reminderType === "24h"
-    ? `${escapeHtml(kidFirstName)}'s session is tomorrow`
-    : `${escapeHtml(kidFirstName)}'s session starts in 2 hours`;
+  const heading = reminderType === "24h"
+    ? `${kidFirstName}'s session is tomorrow`
+    : `${kidFirstName}'s session starts in 2 hours`;
 
   const cancelLink = `ballpark://book/cancel/${bookingId}`;
+  const palette = getEmailPalette(branding.theme);
 
-  return `
-    <div style="font-family: -apple-system, Segoe UI, Roboto, sans-serif; max-width: 480px; margin: 0 auto; padding: 24px; color: #111;">
-      <h1 style="font-size: 20px; margin: 0 0 12px;">&#9200; ${escapeHtml(greeting)}</h1>
-      <p style="font-size: 16px; line-height: 1.5; margin: 0 0 16px;">
-        Hi ${escapeHtml(parentFirstName ?? "there")},
-      </p>
-      <p style="font-size: 16px; line-height: 1.5; margin: 0 0 16px;">
-        Just a reminder that <strong>${escapeHtml(kidFirstName)}</strong> has a
-        <strong>${escapeHtml(sessionTypeName)}</strong> with
-        <strong>Coach ${escapeHtml(coachFirstName)}</strong>
-        on <strong>${escapeHtml(fullTimeLabel)}</strong>.
-      </p>
-      <table style="width: 100%; border-collapse: collapse; margin: 0 0 24px; background: #f9f9f9; border-radius: 8px; overflow: hidden;">
-        <tr>
-          <td style="padding: 10px 14px; font-size: 14px; color: #666; width: 40%;">Location</td>
-          <td style="padding: 10px 14px; font-size: 14px; font-weight: 600;">${escapeHtml(locationName)}</td>
-        </tr>
-        <tr style="border-top: 1px solid #eee;">
-          <td style="padding: 10px 14px; font-size: 14px; color: #666;">Address</td>
-          <td style="padding: 10px 14px; font-size: 14px;">${escapeHtml(locationAddress)}</td>
-        </tr>
-      </table>
-      <p style="margin: 0 0 8px;">
-        <a href="ballpark://"
-           style="display: inline-block; background: #FF6A00; color: #fff; text-decoration: none; padding: 12px 20px; border-radius: 8px; font-weight: 600;">
-          Open in Ballpark
-        </a>
-      </p>
-      <p style="font-size: 12px; color: #999; margin: 16px 0 0;">
-        Need to cancel?
-        <a href="${escapeHtml(cancelLink)}" style="color: #999;">Tap here to cancel in the app.</a>
-      </p>
-    </div>
-  `;
+  return renderEmailLayout({
+    theme: branding.theme,
+    businessName: branding.businessName,
+    logoUrl: branding.logoUrl,
+    locationName,
+    eyebrow: reminderType === "24h" ? "24-Hour Session Reminder" : "2-Hour Session Reminder",
+    heading,
+    paragraphs: [
+      `Hi ${parentFirstName ?? "there"},`,
+      `Just a reminder that ${kidFirstName} has a ${sessionTypeName} with Coach ${coachFirstName} on ${fullTimeLabel}.`,
+    ],
+    details: [
+      { label: "Athlete", value: kidFirstName },
+      { label: "Session", value: sessionTypeName, tone: "accent" },
+      { label: "Coach", value: `Coach ${coachFirstName}` },
+      { label: "When", value: fullTimeLabel, emphasize: true },
+      { label: "Location", value: locationName },
+      { label: "Address", value: locationAddress },
+    ],
+    cta: { label: "Open in App", url: "ballpark://" },
+    afterCtaHtml: `<p style="font-size:12px;color:${palette.textSubtle};margin:0;text-align:center;">Need to cancel? <a href="${escapeEmailHtml(cancelLink)}" style="color:${palette.accent};text-decoration:underline;">Tap here to cancel in the app.</a></p>`,
+  });
 }
 
 /**
@@ -565,6 +564,12 @@ serve(async (req) => {
         ? `See you at ${location.name} on ${fullTimeLabel}.`
         : `Head to ${location.name} — see you soon!`;
 
+    const branding = await resolveEmailBranding(adminClient, {
+      tenantId: booking.tenant_id as string,
+      businessNameOverride: tenantNameById.get(booking.tenant_id as string) ?? null,
+      replyToEmailOverride: location.email,
+    });
+
     const emailHtml = buildEmailHtml({
       parentFirstName: family.parent_first_name,
       kidFirstName: kidFirst,
@@ -575,6 +580,7 @@ serve(async (req) => {
       locationAddress: buildAddress(location),
       bookingId: booking.id,
       reminderType,
+      branding,
     });
 
     const subject =

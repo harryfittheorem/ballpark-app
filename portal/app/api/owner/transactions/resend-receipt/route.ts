@@ -8,7 +8,7 @@ import { type NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { readAppRole, readTenantId } from '@/lib/auth';
-import { buildEmailSender, sendResendEmail } from '@/lib/email';
+import { buildEmailSender, renderEmailLayout, resolveEmailBranding, sendResendEmail } from '@/lib/email';
 import {
   claimIdempotencyKey,
   completeIdempotencyKey,
@@ -177,25 +177,31 @@ async function handlePost(req: NextRequest, hold: IdempotencyHold) {
     return NextResponse.json(responseBody, {status:503});
   }
 
+  const branding = await resolveEmailBranding(serviceClient, {
+    tenantId,
+    locationId: famObj?.primary_location_id ?? null,
+    businessNameOverride: businessName,
+    replyToEmailOverride: replyToEmail,
+  });
+
   const sender = buildEmailSender({ businessName, replyToEmail });
-  const html = `
-    <div style="font-family:Inter,sans-serif;max-width:520px;margin:0 auto;background:#1C1B1A;color:#FAF6E8;border-radius:10px;padding:32px;">
-      <div style="text-align:center;margin-bottom:20px;">
-        <span style="font-size:24px;font-weight:900;letter-spacing:2px;color:#F1E5AD;font-family:Oswald,Impact,sans-serif;">${businessName.toUpperCase()}</span>
-      </div>
-      <h1 style="font-size:20px;font-weight:700;color:#F1E5AD;margin:0 0 8px;">Payment Receipt</h1>
-      <p style="color:#B0ABA8;font-size:13px;margin:0 0 20px;">Receipt ${shortId} · ${datePart}${timePart ? ` at ${timePart}` : ''}</p>
-      <div style="background:#2D2B2A;border-radius:8px;padding:16px;font-size:13px;line-height:1.8;">
-        <div><span style="color:#A8A3A0;">Member:</span> <strong>${memberName}</strong></div>
-        <div><span style="color:#A8A3A0;">Package:</span> <strong>${pkg}</strong></div>
-        <div><span style="color:#A8A3A0;">Method:</span> <strong>${cardLine}</strong></div>
-        <div><span style="color:#A8A3A0;">Status:</span> <strong style="text-transform:capitalize;">${row.status}</strong></div>
-        <div style="margin-top:8px;padding-top:8px;border-top:1px solid #3A3836;font-size:16px;">
-          <span style="color:#A8A3A0;">Amount:</span> <strong style="color:#F1E5AD;">${formatCurrency(effectiveAmount)}</strong>
-        </div>
-      </div>
-    </div>
-  `;
+  const html = renderEmailLayout({
+    theme: branding.theme,
+    businessName: branding.businessName,
+    logoUrl: branding.logoUrl,
+    locationName: branding.locationName,
+    eyebrow: 'Payment Receipt',
+    heading: `Receipt ${shortId}`,
+    subtitle: `${datePart}${timePart ? ` at ${timePart}` : ''}`,
+    details: [
+      { label: 'Member', value: memberName },
+      { label: 'Package', value: pkg },
+      { label: 'Method', value: cardLine },
+      { label: 'Status', value: toTitleCase(row.status) },
+      { label: 'Amount', value: formatCurrency(effectiveAmount), emphasize: true, tone: 'accent' },
+    ],
+    footerNote: `Questions about this receipt? Reply directly to this email · ${branding.businessName}`,
+  });
 
   const sendResult = await sendResendEmail({
     to: recipientEmail,

@@ -35,7 +35,12 @@
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { INSTRUCTOR_ADULT_MESSAGING_APPROVED } from '../_shared/coachingPolicy.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { buildEmailSender, sendResendEmail as sendBrandedEmail } from '../_shared/email.ts';
+import {
+  buildEmailSender,
+  renderEmailLayout,
+  resolveEmailBranding,
+  sendResendEmail as sendBrandedEmail,
+} from '../_shared/email.ts';
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -206,53 +211,45 @@ serve(async (req) => {
     return jsonError(502, "resend_error", "Resend not configured");
   }
 
-  let businessName: string | null = null;
-  let replyToEmail: string | null = null;
-  const [tenantRes, locationRes] = await Promise.all([
-    family.tenant_id
-      ? adminClient.from("tenants").select("name").eq("id", family.tenant_id).maybeSingle()
-      : Promise.resolve({ data: null }),
-    family.primary_location_id
-      ? adminClient.from("locations").select("email").eq("id", family.primary_location_id).maybeSingle()
-      : Promise.resolve({ data: null }),
-  ]);
-  businessName = (tenantRes.data as { name: string } | null)?.name ?? null;
-  replyToEmail = (locationRes.data as { email: string | null } | null)?.email ?? null;
+  const branding = await resolveEmailBranding(adminClient, {
+    tenantId: family.tenant_id,
+    locationId: family.primary_location_id,
+    fallbackBusinessName: "Clubhouse",
+  });
 
   // ---- 4. Build + send the email -----------------------------------------
   const coachFirst = coach?.first_name ?? "Your coach";
   const kidFirst = kid.first_name;
   const subject = `Coach ${coachFirst} sent ${kidFirst} a new video`;
   // No per-message deep route exists yet — link to the app root so the OS
-  // resolves the universal/custom-scheme link and opens Ballpark.
+  // resolves the universal/custom-scheme link and opens the app.
   // TODO: replace with a deep link to the specific message screen once
   // the parent inbox supports `ballpark://messages/<id>`.
   const deepLink = "ballpark://";
 
-  const html = `
-    <div style="font-family: -apple-system, Segoe UI, Roboto, sans-serif; max-width: 480px; margin: 0 auto; padding: 24px; color: #111;">
-      <h1 style="font-size: 20px; margin: 0 0 12px;">New video from Coach ${escapeHtml(coachFirst)}</h1>
-      <p style="font-size: 16px; line-height: 1.5; margin: 0 0 16px;">
-        Hi ${escapeHtml(family.parent_first_name ?? "there")}, Coach ${escapeHtml(coachFirst)} just sent ${escapeHtml(kidFirst)} a new video in Ballpark.
-      </p>
-      <p style="margin: 0 0 24px;">
-        <a href="${deepLink}"
-           style="display: inline-block; background: #FF6A00; color: #fff; text-decoration: none; padding: 12px 20px; border-radius: 8px; font-weight: 600;">
-          Open in Ballpark
-        </a>
-      </p>
-      <p style="font-size: 12px; color: #666; margin: 0;">
-        If the button doesn't work, open Ballpark on your phone — the video is on ${escapeHtml(kidFirst)}'s home screen.
-      </p>
-    </div>
-  `;
+  const html = renderEmailLayout({
+    theme: branding.theme,
+    businessName: branding.businessName,
+    logoUrl: branding.logoUrl,
+    locationName: branding.locationName,
+    eyebrow: "Coach Video Message",
+    heading: `New video from Coach ${coachFirst}`,
+    paragraphs: [
+      `Hi ${family.parent_first_name ?? "there"}, Coach ${coachFirst} just sent ${kidFirst} a new training video.`,
+    ],
+    cta: { label: "Watch Video in App", url: deepLink },
+    callout: {
+      text: `If the button doesn't open the app, launch the mobile app on your phone — the video is waiting on ${kidFirst}'s home screen.`,
+      tone: "info",
+    },
+  });
 
-  const sender = buildEmailSender({ businessName, replyToEmail });
+  const sender = buildEmailSender({ businessName: branding.businessName, replyToEmail: branding.replyToEmail });
   const result = await sendBrandedEmail({
     to: family.parent_email,
     subject,
     html,
-    text: subject,
+    text: `Hi ${family.parent_first_name ?? "there"}, Coach ${coachFirst} sent ${kidFirst} a new video. Open the app to watch.`,
     ...sender,
   });
 

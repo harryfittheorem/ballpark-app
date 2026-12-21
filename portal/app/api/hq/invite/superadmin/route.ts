@@ -17,7 +17,7 @@ import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { readAppRole } from '@/lib/auth';
 import { checkRateLimit, getClientIp } from '@/lib/rateLimit';
-import { buildEmailSender, sendResendEmail } from '@/lib/email';
+import { buildEmailSender, renderEmailLayout, resolveEmailBranding, sendResendEmail } from '@/lib/email';
 import crypto from 'crypto';
 
 export const runtime = 'nodejs';
@@ -119,25 +119,31 @@ export async function POST(req: NextRequest) {
   const claimUrl = `${portalUrl}/auth/claim?token=${rawToken}`;
   const name = `${firstName} ${lastName}`.trim();
 
-  const inviteHtml = `
-    <p>Hi ${firstName},</p>
-    <p>You've been invited to join <strong>Ballpark HQ</strong> as a <strong>Super Admin</strong>.</p>
-    <p>As a Super Admin you'll have full access to the Ballpark network console across all franchise locations.</p>
-    <p>Click the button below to set your name and password. This link expires in <strong>72 hours</strong> and can only be used once.</p>
-    <p style="margin:24px 0;">
-      <a href="${claimUrl}" style="background:#F1E5AD;color:#2D2B2A;padding:13px 28px;border-radius:9px;text-decoration:none;font-weight:700;font-size:14px;display:inline-block;">
-        Accept Invitation
-      </a>
-    </p>
-    <p style="color:#888;font-size:12px;">If you weren't expecting this invitation, you can safely ignore this email.</p>
-    <p>— The Ballpark Team</p>
-  `;
+  const branding = await resolveEmailBranding(serviceClient, {
+    fallbackBusinessName: 'Clubhouse HQ',
+  });
+  const hqName = branding.businessName;
 
-  const sender = buildEmailSender({ businessName: 'Ballpark HQ' });
+  const inviteHtml = renderEmailLayout({
+    theme: branding.theme,
+    businessName: hqName,
+    logoUrl: branding.logoUrl,
+    eyebrow: 'HQ Super Admin Invitation',
+    heading: `You've been invited to ${hqName}`,
+    paragraphs: [
+      `Hi ${firstName},`,
+      `You've been invited to join ${hqName} as a Super Admin with full access to the network console across all franchise locations.`,
+      'Click the button below to set your name and password. This link expires in 72 hours and can only be used once.',
+    ],
+    cta: { label: 'Accept Invitation', url: claimUrl },
+    footerNote: `If you weren't expecting this invitation, you can safely ignore this email · ${hqName}`,
+  });
+
+  const sender = buildEmailSender({ businessName: hqName });
   const sendResult = await sendResendEmail({
     to: email,
-    subject: "You've been invited to Ballpark HQ",
-    text: `Hi ${firstName}, accept your HQ Admin invite: ${claimUrl}`,
+    subject: `You've been invited to ${hqName}`,
+    text: `Hi ${firstName}, accept your HQ Admin invite for ${hqName}: ${claimUrl}`,
     html: inviteHtml,
     ...sender,
   });

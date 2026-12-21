@@ -20,7 +20,13 @@
 // =============================================================================
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { buildEmailSender, sendResendEmail as sendBrandedEmail } from '../_shared/email.ts';
+import {
+  buildEmailSender,
+  getEmailPalette,
+  renderEmailLayout,
+  resolveEmailBranding,
+  sendResendEmail as sendBrandedEmail,
+} from '../_shared/email.ts';
 
 const SUPABASE_URL             = Deno.env.get("SUPABASE_URL")!;
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -43,13 +49,13 @@ function formatDateTime(iso: string): string {
   return `${months[d.getUTCMonth()]} ${d.getUTCDate()}, ${d.getUTCFullYear()} at ${hh}:${mm} UTC`;
 }
 
-// Convert newlines in waiver body text to <br> tags for HTML rendering
-function textToHtml(text: string): string {
+// Convert newlines in waiver body text to themed paragraphs for HTML rendering
+function textToHtml(text: string, textColor: string): string {
   return text
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
-    .replace(/\n\n/g, "</p><p style=\"margin:0 0 12px;font-size:12px;color:#a0967e;line-height:1.7;\">")
+    .replace(/\n\n/g, `</p><p style="margin:0 0 12px;font-size:13px;color:${textColor};line-height:1.7;">`)
     .replace(/\n/g, "<br>");
 }
 
@@ -133,92 +139,47 @@ Deno.serve(async (req) => {
   const fam     = fw.families as unknown as { parent_email: string; parent_first_name: string; tenant_id: string | null; primary_location_id: string | null };
   const waiver  = fw.waivers  as unknown as { body_text: string };
 
-  let businessName: string | null = null;
-  let replyToEmail: string | null = null;
-  if (fam.tenant_id) {
-    const { data: tenant } = await supabase.from("tenants").select("name").eq("id", fam.tenant_id).maybeSingle();
-    businessName = (tenant as { name?: string } | null)?.name ?? null;
-  }
-  if (fam.primary_location_id) {
-    const { data: loc } = await supabase.from("locations").select("email").eq("id", fam.primary_location_id).maybeSingle();
-    replyToEmail = (loc as { email?: string | null } | null)?.email ?? null;
-  }
+  const branding = await resolveEmailBranding(supabase, {
+    tenantId: fam.tenant_id,
+    locationId: fam.primary_location_id,
+    fallbackBusinessName: "Clubhouse",
+  });
+  const palette = getEmailPalette(branding.theme);
 
   const parentEmail  = fam.parent_email;
   const parentFirst  = fam.parent_first_name ?? "there";
   const signedAt     = formatDateTime(fw.signed_at as string);
-  const waiverBody   = textToHtml(waiver.body_text ?? "");
+  const waiverBody   = textToHtml(waiver.body_text ?? "", palette.textMuted);
 
-  const html = `
-<!DOCTYPE html>
-<html>
-<head><meta charset="utf-8"></head>
-<body style="margin:0;padding:0;background:#f4f4f5;font-family:sans-serif;">
-  <table width="100%" cellpadding="0" cellspacing="0" style="background:#f4f4f5;padding:32px 0;">
-    <tr><td align="center">
-      <table width="600" cellpadding="0" cellspacing="0"
-        style="background:#1a1a1a;border-radius:12px;overflow:hidden;max-width:600px;width:100%;">
-        <tr>
-          <td style="background:#cfab56;padding:20px 28px;">
-            <span style="font-size:18px;font-weight:800;color:#1a1a1a;letter-spacing:0.5px;">
-              ⚾ Ballpark
-            </span>
-          </td>
-        </tr>
-        <tr>
-          <td style="padding:28px 28px 20px;">
-            <p style="margin:0 0 16px;font-size:15px;font-weight:700;color:#f5f0e8;">
-              Hi ${parentFirst},
-            </p>
-            <p style="margin:0 0 20px;font-size:14px;color:#a0967e;line-height:1.6;">
-              This email confirms you have signed the Ballpark Liability Waiver.
-              A copy of the signed waiver is included below for your records.
-            </p>
-            <table width="100%" cellpadding="0" cellspacing="0"
-              style="background:#252525;border-radius:8px;margin:0 0 20px;">
-              <tr>
-                <td style="padding:14px 18px;">
-                  <span style="font-size:11px;color:#6b6354;font-weight:700;letter-spacing:1px;text-transform:uppercase;">
-                    SIGNED
-                  </span><br>
-                  <span style="font-size:13px;font-weight:700;color:#cfab56;">
-                    ${signedAt}
-                  </span>
-                </td>
-              </tr>
-            </table>
-          </td>
-        </tr>
-        <tr>
-          <td style="padding:0 28px 8px;">
-            <div style="border-top:1px solid #2e2a25;padding-top:20px;">
-              <p style="margin:0 0 12px;font-size:11px;font-weight:700;color:#6b6354;letter-spacing:1px;text-transform:uppercase;">
-                WAIVER TEXT
-              </p>
-              <p style="margin:0 0 12px;font-size:12px;color:#a0967e;line-height:1.7;">${waiverBody}</p>
-            </div>
-          </td>
-        </tr>
-        <tr>
-          <td style="padding:0 28px 28px;">
-            <p style="margin:0;font-size:11px;color:#4a4438;border-top:1px solid #2e2a25;padding-top:16px;">
-              This is a copy of the waiver you signed electronically in the Ballpark app.
-              Please keep this email for your records.
-            </p>
-          </td>
-        </tr>
-      </table>
-    </td></tr>
-  </table>
-</body>
-</html>`;
+  const html = renderEmailLayout({
+    theme: branding.theme,
+    businessName: branding.businessName,
+    logoUrl: branding.logoUrl,
+    locationName: branding.locationName,
+    eyebrow: "Signed Waiver Copy",
+    heading: `${branding.businessName} Liability Waiver`,
+    paragraphs: [
+      `Hi ${parentFirst},`,
+      `This email confirms you have signed the ${branding.businessName} Liability Waiver. A copy of the signed waiver is included below for your records.`,
+    ],
+    details: [
+      { label: "Signed", value: signedAt, tone: "accent" },
+    ],
+    bodyHtml: `
+      <div style="border-top:1px solid ${palette.border};padding-top:18px;margin-top:8px;">
+        <div style="margin:0 0 12px;font-size:12px;font-weight:700;color:${palette.textSubtle};letter-spacing:0.08em;text-transform:uppercase;">Waiver Text</div>
+        <p style="margin:0 0 12px;font-size:13px;color:${palette.textMuted};line-height:1.7;">${waiverBody}</p>
+      </div>
+    `,
+    footerNote: `This is a copy of the waiver you signed electronically for ${branding.businessName}. Please keep this email for your records.`,
+  });
 
   await sendResendEmail({
     to: parentEmail,
-    subject: "Your Ballpark Liability Waiver — signed copy",
+    subject: `Your ${branding.businessName} Liability Waiver — signed copy`,
     html,
-    businessName,
-    replyToEmail,
+    businessName: branding.businessName,
+    replyToEmail: branding.replyToEmail,
   });
 
   console.log(`[notify-waiver-signed] email sent to ${parentEmail} for family_waiver ${family_waiver_id}`);

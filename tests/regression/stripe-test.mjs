@@ -58,9 +58,24 @@ export async function stripeTest(method, path, account, params) {
   return payload;
 }
 
+export async function stripeTestOnPlatformOrConnected(method, path, connectedAccount, params) {
+  try {
+    return await stripeTest(method, path, null, params);
+  } catch (error) {
+    const status = error && typeof error === 'object' && 'status' in error ? error.status : null;
+    if (status !== 404 || !connectedAccount) throw error;
+    return stripeTest(method, path, connectedAccount, params);
+  }
+}
+
 export async function paymentIntentForInvoice(account, invoiceId) {
   const query = new URLSearchParams({ 'expand[]': 'payment_intent' });
-  const { response, payload } = await stripeRequest('GET', `invoices/${invoiceId}?${query}`, account);
+  let response;
+  let payload;
+  ({ response, payload } = await stripeRequest('GET', `invoices/${invoiceId}?${query}`, null));
+  if (response.status === 404 && account) {
+    ({ response, payload } = await stripeRequest('GET', `invoices/${invoiceId}?${query}`, account));
+  }
   if (!response.ok) {
     throw new Error(`could not read invoice ${invoiceId}: status=${response.status} ${errorMessage(payload, response)}`);
   }
@@ -74,7 +89,12 @@ export async function paymentIntentForInvoice(account, invoiceId) {
 }
 
 export async function refundTestPaymentIntent(account, paymentIntentId) {
-  const read = await stripeRequest('GET', `payment_intents/${paymentIntentId}`, account);
+  let scope = null;
+  let read = await stripeRequest('GET', `payment_intents/${paymentIntentId}`, scope);
+  if (read.response.status === 404 && account) {
+    scope = account;
+    read = await stripeRequest('GET', `payment_intents/${paymentIntentId}`, scope);
+  }
   if (!read.response.ok) {
     throw new Error(`could not read PaymentIntent ${paymentIntentId}: status=${read.response.status} ${errorMessage(read.payload, read.response)}`);
   }
@@ -82,7 +102,7 @@ export async function refundTestPaymentIntent(account, paymentIntentId) {
   if (read.payload.status !== 'succeeded') {
     throw new Error(`PaymentIntent ${paymentIntentId} status is ${read.payload.status}`);
   }
-  const refund = await stripeRequest('POST', 'refunds', account, { payment_intent: paymentIntentId });
+  const refund = await stripeRequest('POST', 'refunds', scope, { payment_intent: paymentIntentId });
   if (!refund.response.ok) {
     throw new Error(`refund ${paymentIntentId} failed: status=${refund.response.status} ${errorMessage(refund.payload, refund.response)}`);
   }
@@ -133,7 +153,12 @@ export async function deleteTestCustomer(account, customerId) {
 }
 
 export async function cancelTestSubscription(account, subscriptionId) {
-  const read = await stripeRequest('GET', `subscriptions/${subscriptionId}`, account);
+  let scope = null;
+  let read = await stripeRequest('GET', `subscriptions/${subscriptionId}`, scope);
+  if (read.response.status === 404 && account) {
+    scope = account;
+    read = await stripeRequest('GET', `subscriptions/${subscriptionId}`, scope);
+  }
   if (read.response.status === 404) {
     console.log(`subscription ${subscriptionId} is already gone`);
     return null;
@@ -146,7 +171,7 @@ export async function cancelTestSubscription(account, subscriptionId) {
     console.log(`subscription ${subscriptionId} already canceled livemode=false`);
     return read.payload;
   }
-  const cancel = await stripeRequest('DELETE', `subscriptions/${subscriptionId}`, account);
+  const cancel = await stripeRequest('DELETE', `subscriptions/${subscriptionId}`, scope);
   if (!cancel.response.ok) {
     throw new Error(`cancel subscription ${subscriptionId} failed: status=${cancel.response.status} ${errorMessage(cancel.payload, cancel.response)}`);
   }

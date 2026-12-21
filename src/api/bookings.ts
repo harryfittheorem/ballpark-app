@@ -334,6 +334,11 @@ export type StaffBooking = {
   session_type_name: string | null;
   membership_status: string | null;
   pending_assignment_count: number;
+  is_lead?: boolean;
+  lead_appointment_id?: string | null;
+  crm_prospect_id?: string | null;
+  lead_parent_name?: string | null;
+  lead_athlete_name?: string | null;
 };
 
 /**

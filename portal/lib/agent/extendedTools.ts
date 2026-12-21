@@ -593,7 +593,7 @@ const ADMIN: AgentTool[] = [
       const start = isoDay(a.start_date, daysAgo(365));
       // Same queries as the Revenue Reports page (the owner role was verified from the session).
       const client = createServiceClient() as unknown as SupabaseClient;
-      const [data, transactions] = await Promise.all([getRevenueReportsData(client, d.ctx.tenantId), getRevenueTransactions(client, d.ctx.tenantId, start, end)]);
+      const [data, transactions] = await Promise.all([getRevenueReportsData(client, d.ctx.tenantId, { from: start, to: end }), getRevenueTransactions(client, d.ctx.tenantId, start, end)]);
       return write(d, a, { command: 'messaging.revenue_report', group: 'messaging', summary: [`Email revenue report ${start} – ${end}`], method: 'POST', path: '/api/owner/send-revenue-report', body: () => ({ eftTotal: data.eftVsOtc.eftTotal, otcTotal: data.eftVsOtc.otcTotal, transactionCount: transactions.length, startDate: start, endDate: end }) });
     },
   },

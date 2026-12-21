@@ -1,12 +1,49 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { updateSession } from "@/lib/supabase/middleware";
 
+function devExpoWebCorsOrigin(request: NextRequest, path: string): string | null {
+  if (process.env.NODE_ENV === "production") return null;
+  if (!path.startsWith("/api/owner/") && !path.startsWith("/api/crm") && !path.startsWith("/api/mobile/")) {
+    return null;
+  }
+  const origin = request.headers.get("origin");
+  if (!origin) return null;
+  const replitDevDomain = process.env.REPLIT_DEV_DOMAIN;
+  const allowed = new Set<string>([
+    "http://localhost:8080",
+    "http://127.0.0.1:8080",
+    ...(replitDevDomain ? [`https://${replitDevDomain}:8080`] : []),
+  ]);
+  return allowed.has(origin) ? origin : null;
+}
+
+function applyCorsHeaders(headers: Headers, origin: string) {
+  headers.set("Access-Control-Allow-Origin", origin);
+  headers.set("Access-Control-Allow-Methods", "GET, POST, PATCH, PUT, DELETE, OPTIONS");
+  headers.set("Access-Control-Allow-Headers", "Authorization, Content-Type");
+  headers.set("Vary", "Origin");
+}
+
 export async function middleware(request: NextRequest) {
   if (request.headers.get("expo-platform")) {
     return NextResponse.next();
   }
 
   const path = request.nextUrl.pathname;
+  if (path === "/dashboard-review") {
+    const response = NextResponse.next();
+    response.headers.set("Cache-Control", "private, no-store");
+    response.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
+    response.headers.set("Referrer-Policy", "no-referrer");
+    return response;
+  }
+
+  const devCorsOrigin = devExpoWebCorsOrigin(request, path);
+  if (devCorsOrigin && request.method === "OPTIONS") {
+    const preflight = new NextResponse(null, { status: 204 });
+    applyCorsHeaders(preflight.headers, devCorsOrigin);
+    return preflight;
+  }
 
   // Deployment healthcheck — must return 200 immediately with no auth/DB calls.
   if (path === "/api/health") {
@@ -63,7 +100,11 @@ export async function middleware(request: NextRequest) {
     return NextResponse.next();
   }
 
-  return await updateSession(request);
+  const response = await updateSession(request);
+  if (devCorsOrigin) {
+    applyCorsHeaders(response.headers, devCorsOrigin);
+  }
+  return response;
 }
 
 export const config = {

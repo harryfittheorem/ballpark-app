@@ -3,29 +3,27 @@ import { getRevenueReportsData, getRevenueTransactions } from '@/lib/supabase/ow
 import { getPaymentAdjustments } from '@/lib/billing/adjustments';
 import { RevenueReportsContent } from './RevenueReportsContent';
 import { requireOwnerContext } from '@/lib/ownerAccess';
+import { REPORT_TIME_ZONE, parseRevenueRange } from '@/lib/reports/dateRange';
+import { formatDateInTimeZone } from '@/lib/marketing/metrics';
 
 export default async function RevenueReportsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ start?: string; end?: string }>;
+  searchParams: Promise<{ range?: string; start?: string; end?: string }>;
 }) {
   const params = await searchParams;
   const { tenantId } = await requireOwnerContext();
   const supabase = createServiceClient();
 
-  const now = new Date();
-  const twelveMonthsAgo = new Date(now.getTime() - 365 * 86_400_000);
-  const defaultStart = `${twelveMonthsAgo.getFullYear()}-${String(twelveMonthsAgo.getMonth() + 1).padStart(2, '0')}-${String(twelveMonthsAgo.getDate()).padStart(2, '0')}`;
-  const defaultEnd = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const today = formatDateInTimeZone(new Date(), REPORT_TIME_ZONE)!;
+  const range = parseRevenueRange(params, today);
 
-  const startDate = params.start ?? defaultStart;
-  const endDate   = params.end   ?? defaultEnd;
-  const startIso = new Date(startDate).toISOString();
-  const endIso = new Date(new Date(endDate).getTime() + 86_400_000).toISOString();
+  const startIso = new Date(`${range.from}T00:00:00`).toISOString();
+  const endIso = new Date(new Date(`${range.to}T00:00:00`).getTime() + 86_400_000).toISOString();
 
   const [data, transactions, periodAdjustments] = await Promise.all([
-    getRevenueReportsData(supabase, tenantId),
-    getRevenueTransactions(supabase, tenantId, startDate, endDate),
+    getRevenueReportsData(supabase, tenantId, range),
+    getRevenueTransactions(supabase, tenantId, range.from, range.to),
     getPaymentAdjustments(supabase, tenantId, { startIso, endIso }),
   ]);
 
@@ -43,11 +41,9 @@ export default async function RevenueReportsPage({
     <RevenueReportsContent
       data={data}
       transactions={transactions}
+      range={range}
+      today={today}
       periodSummary={{ gross, refunds, chargebacks, net }}
-      startDate={startDate}
-      endDate={endDate}
-      defaultStart={defaultStart}
-      defaultEnd={defaultEnd}
     />
   );
 }

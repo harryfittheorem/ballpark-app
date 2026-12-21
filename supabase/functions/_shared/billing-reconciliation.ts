@@ -63,14 +63,22 @@ async function paidReceipt(db: any, intent: string | undefined, account: string,
   return byInvoice;
 }
 
-export async function recordAdjustment(db: any, stripe: Provider, account: string, kind: 'refund' | 'dispute', object: StripeObject) {
+export async function recordAdjustment(
+  db: any,
+  stripe: Provider,
+  account: string,
+  kind: 'refund' | 'dispute',
+  object: StripeObject,
+  providerAccount: string | null = account,
+) {
+  const stripeScope = providerAccount ?? undefined;
   // Always read current provider state: stale webhooks cannot revert a refund or dispute.
-  const current = await stripe(`${kind === 'refund' ? 'refunds' : 'disputes'}/${object.id}`, account);
+  const current = await stripe(`${kind === 'refund' ? 'refunds' : 'disputes'}/${object.id}`, stripeScope);
   const chargeId = typeof current.charge === 'string' ? current.charge : current.charge?.id;
   let chargeObj: StripeObject | null = null;
   let intent = typeof current.payment_intent === 'string' ? current.payment_intent : current.payment_intent?.id;
   if (!intent && chargeId) {
-    chargeObj = await stripe(`charges/${chargeId}?expand[]=balance_transaction`, account);
+    chargeObj = await stripe(`charges/${chargeId}?expand[]=balance_transaction`, stripeScope);
     intent = typeof chargeObj.payment_intent === 'string' ? chargeObj.payment_intent : chargeObj.payment_intent?.id;
   }
   let p = intent ? await paidReceipt(db, intent, account) : null;
@@ -78,7 +86,7 @@ export async function recordAdjustment(db: any, stripe: Provider, account: strin
   // PaymentIntent. The charge still names both.
   if (!p && chargeId) {
     if (!chargeObj) {
-      chargeObj = await stripe(`charges/${chargeId}?expand[]=balance_transaction`, account);
+      chargeObj = await stripe(`charges/${chargeId}?expand[]=balance_transaction`, stripeScope);
     }
     const invoiceId = typeof chargeObj.invoice === 'string' ? chargeObj.invoice : chargeObj.invoice?.id;
     if (invoiceId) p = await paidReceipt(db, intent, account, invoiceId);
@@ -116,7 +124,7 @@ export async function recordAdjustment(db: any, stripe: Provider, account: strin
     ...values,
   }, { onConflict: 'stripe_account_id,kind,stripe_object_id', ignoreDuplicates: true }));
   if (chargeId) {
-    const charge = chargeObj ?? await stripe(`charges/${chargeId}?expand[]=balance_transaction`, account);
+    const charge = chargeObj ?? await stripe(`charges/${chargeId}?expand[]=balance_transaction`, stripeScope);
     const balance = typeof charge.balance_transaction === 'object' ? charge.balance_transaction : null;
     await checked(db.from('billing_provider_inputs').upsert({
       stripe_account_id: account, stripe_charge_id: charge.id, tenant_id: p.tenant_id,
@@ -228,21 +236,56 @@ export function isAdjustmentWebhookEvent(type: string): boolean {
   return type.startsWith('refund.') || type.startsWith('charge.dispute.') || type === 'charge.refunded';
 }
 
+function extractDestinationAccount(charge: StripeObject | null | undefined): string | null {
+  if (!charge) return null;
+  const dest = charge.transfer_data?.destination;
+  if (typeof dest === 'string' && dest.startsWith('acct_')) return dest;
+  if (dest && typeof dest === 'object' && typeof dest.id === 'string' && dest.id.startsWith('acct_')) return dest.id;
+  const obo = charge.on_behalf_of;
+  if (typeof obo === 'string' && obo.startsWith('acct_')) return obo;
+  if (obo && typeof obo === 'object' && typeof obo.id === 'string' && obo.id.startsWith('acct_')) return obo.id;
+  return null;
+}
+
+async function resolvePlatformDestinationAccount(
+  stripe: Provider,
+  kind: 'refund' | 'dispute',
+  object: StripeObject,
+): Promise<string | null> {
+  let chargeId = typeof object.charge === 'string' ? object.charge : object.charge?.id;
+  if (!chargeId && object.id) {
+    const fresh = await stripe(`${kind === 'refund' ? 'refunds' : 'disputes'}/${object.id}`);
+    chargeId = typeof fresh.charge === 'string' ? fresh.charge : fresh.charge?.id;
+  }
+  if (!chargeId) return null;
+  const charge = await stripe(`charges/${chargeId}`);
+  return extractDestinationAccount(charge);
+}
+
 export async function handleAdjustmentWebhook(db: any, stripe: Provider, event: StripeObject): Promise<boolean> {
-  const account = event.account;
+  const account = event.account as string | undefined;
   const object = event.data.object;
   if (event.type.startsWith('refund.') || event.type.startsWith('charge.dispute.')) {
-    if (!account) throw new Error('Connected merchant is required for billing adjustments');
-    await recordAdjustment(db, stripe, account, event.type.startsWith('refund.') ? 'refund' : 'dispute', object);
+    const kind = event.type.startsWith('refund.') ? 'refund' : 'dispute';
+    if (account) {
+      await recordAdjustment(db, stripe, account, kind, object, account);
+      return true;
+    }
+    // Destination Charge refund/dispute delivered to platform webhook (no event.account).
+    const destinationAccount = await resolvePlatformDestinationAccount(stripe, kind, object);
+    if (!destinationAccount) throw new Error('Connected merchant is required for billing adjustments');
+    await recordAdjustment(db, stripe, destinationAccount, kind, object, null);
     return true;
   }
   if (event.type === 'charge.refunded') {
-    if (!account) throw new Error('Connected merchant is required');
     const charge = await stripe(`charges/${object.id}`, account);
+    const merchantAccount = account ?? extractDestinationAccount(charge);
+    if (!merchantAccount) throw new Error('Connected merchant is required');
+    const providerAccount = account ?? null;
     let after = '';
     do {
       const page = await stripe(`refunds?charge=${charge.id}&limit=100${after ? `&starting_after=${after}` : ''}`, account);
-      for (const item of page.data ?? []) await recordAdjustment(db, stripe, account, 'refund', item);
+      for (const item of page.data ?? []) await recordAdjustment(db, stripe, merchantAccount, 'refund', item, providerAccount);
       if (!page.has_more) break;
       if (!page.data?.length) throw new Error('Incomplete refund list');
       after = page.data[page.data.length - 1].id;

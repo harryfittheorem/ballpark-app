@@ -23,7 +23,13 @@
 
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { buildEmailSender, sendResendEmail as sendBrandedEmail } from '../_shared/email.ts';
+import {
+  buildEmailSender,
+  renderEmailLayout,
+  resolveEmailBranding,
+  sendResendEmail as sendBrandedEmail,
+  type EmailTheme,
+} from '../_shared/email.ts';
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SUPABASE_ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY")!;
@@ -104,83 +110,39 @@ function buildConfirmationHtml(opts: {
   locationName: string;
   tenantName: string;
   bookingRef: string;
+  theme?: EmailTheme | null;
+  logoUrl?: string | null;
 }): string {
-  const e = escapeHtml;
   const greeting = opts.parentFirstName
-    ? `Hi ${e(opts.parentFirstName)},`
+    ? `Hi ${opts.parentFirstName},`
     : "Hi,";
+  const coachName = `${opts.coachFirstName} ${opts.coachLastName}`.trim();
 
-  return `<!DOCTYPE html>
-<html>
-<head><meta charset="utf-8"><title>Booking Confirmed</title></head>
-<body style="font-family:system-ui,sans-serif;background:#f9f6ee;margin:0;padding:0;">
-<table width="100%" cellpadding="0" cellspacing="0" style="background:#f9f6ee;padding:32px 16px;">
-<tr><td align="center">
-<table width="600" cellpadding="0" cellspacing="0" style="background:#1c1b1a;border-radius:16px;overflow:hidden;max-width:600px;width:100%;">
-  <tr>
-    <td style="background:#2d2b2a;padding:24px 32px;border-bottom:1px solid rgba(241,229,173,0.15);">
-      <span style="font-size:20px;font-weight:700;letter-spacing:0.2em;text-transform:uppercase;color:#fdfbf2;">${e(opts.tenantName)}</span>
-    </td>
-  </tr>
-  <tr>
-    <td style="padding:32px;">
-      <p style="color:#fdfbf2;font-size:16px;margin:0 0 8px;">${e(greeting)}</p>
-      <h1 style="color:#f1e5ad;font-size:26px;font-weight:700;margin:0 0 24px;">✓ You&apos;re booked!</h1>
-      <table width="100%" cellpadding="0" cellspacing="0"
-        style="background:#2d2b2a;border-radius:12px;border:1px solid rgba(241,229,173,0.15);margin-bottom:24px;">
-        <tr>
-          <td style="padding:20px 24px;">
-            ${[
-              ["Session", opts.sessionTypeName],
-              ["Athlete", opts.kidFirstName],
-              ["Coach", `${opts.coachFirstName} ${opts.coachLastName}`],
-              ["When", opts.timeLabel],
-              ["Location", opts.locationName],
-            ]
-              .map(
-                ([label, value]) => `
-            <table width="100%" cellpadding="0" cellspacing="0" style="margin-bottom:14px;">
-              <tr><td style="color:#b8a268;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.16em;padding-bottom:3px;">${e(label)}</td></tr>
-              <tr><td style="color:#fdfbf2;font-size:15px;">${e(value)}</td></tr>
-            </table>`,
-              )
-              .join("")}
-          </td>
-        </tr>
-      </table>
-      <p style="color:#9b9590;font-size:13px;margin:0 0 24px;">
-        Confirmation ref: <strong style="color:#fdfbf2;">${e(opts.bookingRef)}</strong>
-      </p>
-      <table width="100%" cellpadding="0" cellspacing="0"
-        style="background:#2d2b2a;border-radius:12px;border:1px solid rgba(241,229,173,0.15);">
-        <tr>
-          <td style="padding:20px 24px;text-align:center;">
-            <p style="color:#fdfbf2;font-size:14px;font-weight:600;margin:0 0 14px;">Track your progress in the Ballpark app</p>
-            <a href="https://apps.apple.com/app/ballpark"
-               style="display:inline-block;background:#f1e5ad;color:#1c1b1a;font-weight:600;font-size:13px;padding:10px 20px;border-radius:8px;text-decoration:none;margin:4px;">
-              🍎 App Store
-            </a>
-            <a href="https://play.google.com/store/apps/details?id=com.ballpark"
-               style="display:inline-block;background:#f1e5ad;color:#1c1b1a;font-weight:600;font-size:13px;padding:10px 20px;border-radius:8px;text-decoration:none;margin:4px;">
-              ▶ Google Play
-            </a>
-          </td>
-        </tr>
-      </table>
-    </td>
-  </tr>
-  <tr>
-    <td style="padding:16px 32px;border-top:1px solid rgba(241,229,173,0.1);">
-      <p style="color:#6b6560;font-size:12px;margin:0;">
-        Booked via the ${e(opts.tenantName)} online booking page.
-      </p>
-    </td>
-  </tr>
-</table>
-</td></tr>
-</table>
-</body>
-</html>`;
+  return renderEmailLayout({
+    theme: opts.theme,
+    businessName: opts.tenantName,
+    logoUrl: opts.logoUrl,
+    locationName: opts.locationName,
+    eyebrow: "Booking Confirmed",
+    heading: "You're booked!",
+    paragraphs: [greeting],
+    details: [
+      { label: "Session", value: opts.sessionTypeName, tone: "accent" },
+      { label: "Athlete", value: opts.kidFirstName },
+      { label: "Coach", value: coachName },
+      { label: "When", value: opts.timeLabel, emphasize: true },
+      { label: "Location", value: opts.locationName },
+      { label: "Confirmation Ref", value: opts.bookingRef },
+    ],
+    callout: {
+      title: "Track Your Progress",
+      text: "Download the mobile app to manage bookings, view coach feedback, and track athlete progress.",
+      tone: "info",
+    },
+    cta: { label: "Download on iOS", url: "https://apps.apple.com/app/ballpark" },
+    secondaryCta: { label: "Get on Google Play", url: "https://play.google.com/store/apps/details?id=com.ballpark" },
+    footerNote: `Booked via the ${opts.tenantName} online booking page.`,
+  });
 }
 
 function buildConfirmationText(opts: {
@@ -328,13 +290,13 @@ serve(async (req) => {
   const adminClient = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
-  const { data: tenantRow } = await adminClient
-    .from("tenants")
-    .select("name")
-    .eq("id", bk.tenant_id)
-    .maybeSingle();
+  const branding = await resolveEmailBranding(adminClient, {
+    tenantId: bk.tenant_id,
+    fallbackBusinessName: "Clubhouse",
+    replyToEmailOverride: bk.location?.email ?? null,
+  });
 
-  const tenantName = (tenantRow as { name?: string } | null)?.name ?? "Ballpark";
+  const tenantName = branding.businessName;
   const timeLabel = formatSessionTime(
     bk.scheduled_start,
     bk.location?.timezone ?? "America/Chicago"
@@ -350,6 +312,8 @@ serve(async (req) => {
     locationName: bk.location?.name ?? "the facility",
     tenantName,
     bookingRef: bk.id.slice(0, 8).toUpperCase(),
+    theme: branding.theme,
+    logoUrl: branding.logoUrl,
   };
 
   await sendResendEmail({

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 
 import { requireOwnerAdmin, type UserLookup } from '@/lib/mobileStaffAuth';
+import { resolveEmailBranding } from '@/lib/email';
 import * as textCheckout from '@/lib/textCheckout';
 import {
   resendCheckoutMail,
@@ -63,6 +64,19 @@ export async function POST(req: Request, _ctx?: unknown, lookup?: UserLookup, de
     }, { status: 503 });
   }
 
+  let branding = undefined;
+  if (process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY) {
+    try {
+      const { createServiceClient } = await import('@/lib/supabase/serviceClient');
+      branding = await resolveEmailBranding(createServiceClient(), {
+        tenantId: auth.tenantId,
+        locationId: body?.location_id ?? null,
+      });
+    } catch {
+      branding = undefined;
+    }
+  }
+
   const started = await startTextCheckout({
     body: {
       tenantId: auth.tenantId,
@@ -88,6 +102,7 @@ export async function POST(req: Request, _ctx?: unknown, lookup?: UserLookup, de
       age: body?.kid_age,
     })),
     mailer: deps?.mailer ?? resendCheckoutMail,
+    branding,
   });
   if (!started.ok) {
     return NextResponse.json({

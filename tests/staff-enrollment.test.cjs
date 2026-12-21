@@ -138,7 +138,21 @@ function load(relative) {
     if (name === '@/lib/supabase/serviceClient') return { createServiceClient: () => service };
     if (name === '@/lib/supabase/server') return { createClient: async () => callerClient() };
     if (name === '@/lib/supabase') return { supabase: callerClient() };
-    if (name === '@/lib/email') return { buildEmailSender: () => ({}), sendResendEmail: async args => { calls.emails.push(args); return { ok: true }; } };
+    if (name === '@/lib/email') return {
+      buildEmailSender: () => ({}),
+      sendResendEmail: async args => { calls.emails.push(args); return { ok: true }; },
+      resolveEmailBranding: async (_sb, opts = {}) => ({
+        theme: 'light',
+        businessName: opts.businessNameOverride || opts.fallbackBusinessName || 'Clubhouse',
+        logoUrl: null,
+        locationName: null,
+        replyToEmail: opts.replyToEmailOverride || null,
+      }),
+      renderEmailLayout: (opts = {}) =>
+        `<html><body><h1>${opts.heading || ''}</h1>${opts.cta ? `<a href="${opts.cta.url}">${opts.cta.label}</a>` : ''}${opts.afterCtaHtml || ''}</body></html>`,
+      escapeEmailHtml: (s) => String(s),
+      getEmailPalette: () => ({ accent: '#8a5f14', text: '#181614', textMuted: '#524e4a', textSubtle: '#57534e', border: '#ddd9ce' }),
+    };
     if (name.startsWith('@/')) return load(`portal/${name.slice(2)}.ts`);
     if (name.startsWith('.')) {
       const resolved = path.resolve(path.dirname(file), name.endsWith('.ts') ? name : `${name}.ts`);
@@ -193,10 +207,14 @@ async function fakeFetch(url, init = {}) {
   if (!url.startsWith('https://api.stripe.com/v1/')) throw new Error(`Unexpected HTTP ${url}`);
   const route = new URL(url).pathname.replace('/v1/', '');
   const headers = new Headers(init.headers);
-  assert.equal(headers.get('Stripe-Account'), 'acct_fixture', 'payment must remain on selected location');
+  assert.equal(headers.get('Stripe-Account'), null, 'Destination Charges must run on the platform account');
   const key = headers.get('Idempotency-Key');
   if (key && idempotency.has(key)) return json(idempotency.get(key));
   const form = new URLSearchParams(init.body);
+  if ((route === 'payment_intents' || route === 'subscriptions') && method === 'POST') {
+    assert.equal(form.get('on_behalf_of'), 'acct_fixture', 'payment must route to selected location via on_behalf_of');
+    assert.equal(form.get('transfer_data[destination]'), 'acct_fixture', 'payment must route to selected location via transfer_data[destination]');
+  }
   let result;
   if (['setup_intents', 'payment_intents'].includes(route) && method === 'POST') {
     const id = `${route === 'setup_intents' ? 'seti' : 'pi'}_${randomUUID().replaceAll('-', '')}`;

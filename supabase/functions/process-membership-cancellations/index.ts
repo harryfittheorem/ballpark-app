@@ -21,7 +21,13 @@
 // =============================================================================
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { buildEmailSender, sendResendEmail as sendBrandedEmail } from '../_shared/email.ts';
+import {
+  buildEmailSender,
+  renderEmailLayout,
+  resolveEmailBranding,
+  sendResendEmail as sendBrandedEmail,
+  type EmailBranding,
+} from '../_shared/email.ts';
 
 const STRIPE_API_VERSION  = '2024-06-20';
 const RESEND_API_KEY      = Deno.env.get('RESEND_API_KEY') ?? '';
@@ -59,49 +65,34 @@ async function sendCancellationEffectiveEmail(
   parentEmail: string,
   parentFirst: string,
   planName: string,
-  businessName?: string | null,
-  replyToEmail?: string | null,
+  branding: EmailBranding,
 ): Promise<void> {
   if (!RESEND_API_KEY) return;
   const today = formatDateLong(new Date().toISOString());
-  const html = `
-<!DOCTYPE html><html><head><meta charset="utf-8"></head>
-<body style="margin:0;padding:0;background:#f4f4f5;font-family:sans-serif;">
-  <table width="100%" cellpadding="0" cellspacing="0" style="background:#f4f4f5;padding:32px 0;">
-    <tr><td align="center">
-      <table width="560" cellpadding="0" cellspacing="0"
-        style="background:#1a1a1a;border-radius:12px;overflow:hidden;max-width:560px;width:100%;">
-        <tr>
-          <td style="background:#cfab56;padding:20px 28px;">
-            <span style="font-size:18px;font-weight:800;color:#1a1a1a;">⚾ Ballpark</span>
-          </td>
-        </tr>
-        <tr>
-          <td style="padding:28px;">
-            <p style="margin:0 0 14px;font-size:15px;font-weight:700;color:#f5f0e8;">Hi ${parentFirst},</p>
-            <p style="margin:0 0 14px;font-size:14px;color:#a0967e;line-height:1.6;">
-              Your <strong style="color:#f5f0e8;">${planName}</strong> membership has been cancelled
-              as of <strong style="color:#f5f0e8;">${today}</strong>.
-            </p>
-            <p style="margin:0 0 14px;font-size:13px;color:#a0967e;line-height:1.6;">
-              No further billing charges will occur. We hope to see your athlete
-              back on the field soon — reach out to the facility any time to re-enroll.
-            </p>
-            <p style="margin:0;font-size:11px;color:#4a4438;">
-              This is an automated confirmation. No action is required.
-            </p>
-          </td>
-        </tr>
-      </table>
-    </td></tr>
-  </table>
-</body></html>`;
+  const html = renderEmailLayout({
+    theme: branding.theme,
+    businessName: branding.businessName,
+    logoUrl: branding.logoUrl,
+    locationName: branding.locationName,
+    eyebrow: 'Membership Cancelled',
+    heading: `Your ${planName} membership has ended`,
+    paragraphs: [
+      `Hi ${parentFirst},`,
+      `Your ${planName} membership has been cancelled as of ${today}.`,
+      `No further billing charges will occur. We hope to see your athlete back on the field soon — reach out to ${branding.businessName} any time to re-enroll.`,
+    ],
+    details: [
+      { label: 'Plan', value: planName },
+      { label: 'Effective Date', value: today, tone: 'accent' },
+    ],
+    footerNote: `This is an automated confirmation. No action is required · ${branding.businessName}`,
+  });
 
-  const sender = buildEmailSender({ businessName, replyToEmail });
+  const sender = buildEmailSender({ businessName: branding.businessName, replyToEmail: branding.replyToEmail });
   const result = await sendBrandedEmail({
     to: parentEmail,
     subject: `Your ${planName} membership has been cancelled`,
-    text: `Your ${planName} membership has been cancelled`,
+    text: `Hi ${parentFirst}, your ${planName} membership has been cancelled as of ${today}. No further billing charges will occur.`,
     html,
     ...sender,
   });
@@ -242,7 +233,13 @@ Deno.serve(async (req) => {
       cancelled++;
       console.log(`[process-membership-cancellations] membership ${mem.id} → cancelled`);
       // Best-effort cancellation-effective email to parent
-      sendCancellationEffectiveEmail(fam.parent_email, fam.parent_first_name, mem.plan_name as string, businessName, replyToEmail)
+      const branding = await resolveEmailBranding(supabase, {
+        tenantId: (mem.tenant_id as string | null) ?? null,
+        locationId: fam?.primary_location_id ?? null,
+        businessNameOverride: businessName,
+        replyToEmailOverride: replyToEmail,
+      });
+      sendCancellationEffectiveEmail(fam.parent_email, fam.parent_first_name, mem.plan_name as string, branding)
         .catch(e => console.error(`[process-membership-cancellations] email failed for ${mem.id}:`, (e as Error).message));
     } catch (err) {
       const e = err as Error;
