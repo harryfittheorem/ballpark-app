@@ -469,7 +469,14 @@ function resolvePortalBaseUrl(): string {
   return process.env.EXPO_PUBLIC_PORTAL_URL?.replace(/\/$/, '') ?? '';
 }
 
-export async function portalSend(method: 'GET' | 'POST' | 'PATCH', path: string, body?: unknown): Promise<{ ok: boolean; status: number; message: string; json: Record<string, unknown> | null }> {
+export const PORTAL_SEND_TIMEOUT_MS = 12_000;
+
+export async function portalSend(
+  method: 'GET' | 'POST' | 'PATCH',
+  path: string,
+  body?: unknown,
+  timeoutMs: number = PORTAL_SEND_TIMEOUT_MS,
+): Promise<{ ok: boolean; status: number; message: string; json: Record<string, unknown> | null }> {
   const base = resolvePortalBaseUrl();
   if (!base) {
     return { ok: false, status: 0, message: 'The front desk portal link is not set on this phone.', json: null };
@@ -477,6 +484,8 @@ export async function portalSend(method: 'GET' | 'POST' | 'PATCH', path: string,
   const { data: { session } } = await supabase.auth.getSession();
   const token = session?.access_token ?? '';
   let response: Response;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     response = await fetch(`${base}${path}`, {
       method,
@@ -485,9 +494,20 @@ export async function portalSend(method: 'GET' | 'POST' | 'PATCH', path: string,
         'Content-Type': 'application/json',
       },
       body: body === undefined ? undefined : JSON.stringify(body),
+      signal: controller.signal,
     });
   } catch (error) {
-    return { ok: false, status: 0, message: errorMessage(error) || 'Could not reach the front desk portal.', json: null };
+    const aborted = error instanceof Error && error.name === 'AbortError';
+    return {
+      ok: false,
+      status: 0,
+      message: aborted
+        ? 'The front desk took too long to answer. Try again.'
+        : (errorMessage(error) || 'Could not reach the front desk portal.'),
+      json: null,
+    };
+  } finally {
+    clearTimeout(timer);
   }
   const json = await response.json().catch(() => null) as Record<string, unknown> | null;
   if (response.status === 401 || response.status === 403) {

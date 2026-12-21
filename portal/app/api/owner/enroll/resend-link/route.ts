@@ -6,7 +6,7 @@
  * the staff kiosk resume path (`/owner/enroll?resume=<membership_id>`).
  */
 import { type NextRequest, NextResponse } from 'next/server';
-import { createClient } from '@/lib/supabase/server';
+import { enrollmentAuth } from '@/lib/enrollmentAuth';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { readAppRole, readTenantId } from '@/lib/auth';
 import { buildEmailSender, renderEmailLayout, resolveEmailBranding, sendResendEmail } from '@/lib/email';
@@ -29,8 +29,7 @@ function err(status: number, message: string) {
 }
 
 async function handlePost(req: NextRequest, hold: IdempotencyHold) {
-  const supabase = await createClient();
-  const { data: { session } } = await supabase.auth.getSession();
+  const { session } = await enrollmentAuth(req);
   if (!session) return err(401, 'Unauthorized');
 
   const role = readAppRole(session);
